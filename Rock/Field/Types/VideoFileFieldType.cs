@@ -16,7 +16,8 @@
 //
 using System.Collections.Generic;
 using System.Linq;
-#if WEBFORMS
+using System.Text.RegularExpressions;
+#if NETFRAMEWORK
 using System.Web.UI;
 using System.Web.UI.WebControls;
 
@@ -44,6 +45,12 @@ namespace Rock.Field.Types
         private const string MIME_TYPE = "mimeType";
         private const string FILE_NAME = "fileName";
         private const string FILE_GUID = "fileGuid";
+
+        /// <summary>
+        /// Matches a plain video MIME type, such as video/mp4, with no
+        /// parameters or other characters.
+        /// </summary>
+        private static readonly Regex VideoMimeTypePattern = new Regex( @"^video/[a-z0-9][a-z0-9.+-]{0,126}\z", RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant );
 
         #region Formatting
 
@@ -111,7 +118,7 @@ namespace Rock.Field.Types
 
                 publicConfigurationValues[FILE_NAME] = binaryFileInfo.FileName;
                 publicConfigurationValues[MIME_TYPE] = binaryFileInfo.MimeType;
-                publicConfigurationValues[FILE_PATH] = System.Web.VirtualPathUtility.ToAbsolute( "~/GetFile.ashx" );
+                publicConfigurationValues[FILE_PATH] = RockApp.Current.ResolveRockUrl( "~/GetFile.ashx" );
                 publicConfigurationValues[FILE_GUID] = binaryFileGuid.ToString();
             }
 
@@ -177,11 +184,31 @@ namespace Rock.Field.Types
     Rock.controls.mediaPlayer.initialize();
 </script>
 ";
-                    return string.Format( htmlFormat, filePath, binaryFileInfo.MimeType );
+                    /*
+                        10/16/2026 - MSE
+
+                        The stored MimeType comes from the Content-Type the
+                        client sent with the upload. Only a plain video type
+                        is placed in the type attribute, and it is encoded,
+                        so the value can't end the attribute.
+
+                        Reason: The stored MimeType was rendered as raw HTML.
+                    */
+                    return string.Format( htmlFormat, filePath.EncodeHtml(), GetSafeVideoMimeType( binaryFileInfo.MimeType ).EncodeHtml() );
                 }
             }
 
             return string.Empty;
+        }
+
+        /// <summary>
+        /// Gets the MIME type if it is a plain video type, such as video/mp4.
+        /// </summary>
+        /// <param name="mimeType">The stored MIME type of the file.</param>
+        /// <returns>The MIME type, or an empty string if it is not a plain video type.</returns>
+        internal static string GetSafeVideoMimeType( string mimeType )
+        {
+            return mimeType != null && VideoMimeTypePattern.IsMatch( mimeType ) ? mimeType : string.Empty;
         }
 
         /// <inheritdoc/>
@@ -206,6 +233,42 @@ namespace Rock.Field.Types
 
                 return $"<a href=\"{FileUrlHelper.GetFileUrl( binaryFileGuid.Value )}\">{binaryFileName.EncodeHtml()}</a>";
             }
+        }
+
+        /// <inheritdoc/>
+        public override string FormatValue( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed )
+        {
+            // This intentionally deviates from the pattern to maintain compatibility.
+            // If we are not condensed then get the full HTML content. If we are
+            // condensed this method used to return just the filename.
+            return !condensed
+                ? GetHtmlValue( privateValue, privateConfigurationValues )
+                : GetTextValue( privateValue, privateConfigurationValues );
+        }
+
+        /// <inheritdoc/>
+        public override string FormatValueAsHtml( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed = false )
+        {
+            var formattedValue = FormatValue( privateValue, privateConfigurationValues, condensed );
+
+            /*
+                10/16/2026 - MSE
+
+                FormatValue returns the raw file name when condensed because Lava,
+                workflows and other plain text consumers use it. Grids place
+                this value directly in HTML, so it is encoded here instead.
+
+                Reason: The condensed value was rendered as raw HTML.
+            */
+            return condensed
+                ? formattedValue?.EncodeHtml()
+                : formattedValue;
+        }
+
+        /// <inheritdoc/>
+        public override string FormatValueAsHtml( int? entityTypeId, int? entityId, string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed = false )
+        {
+            return FormatValueAsHtml( privateValue, privateConfigurationValues, condensed );
         }
 
         #endregion
@@ -271,30 +334,6 @@ namespace Rock.Field.Types
             return hints;
         }
 
-        #endregion
-
-        #region WebForms
-#if WEBFORMS
-
-        /// <summary>
-        /// Returns the field's current value(s)
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">Information about the value</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">Flag indicating if the value should be condensed (i.e. for use in a grid column)</param>
-        /// <returns></returns>
-        public override string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            // This intentionally deviates from the pattern to maintain compatibility.
-            // If we are not condensed then get the full HTML content. If we are
-            // condensed this method used to return just the filename.
-            return !condensed
-                ? GetHtmlValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) )
-                : GetTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
-        }
-
-#endif
         #endregion
     }
 }

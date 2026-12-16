@@ -2,7 +2,7 @@
 <template>
     <Block title="Tag List">
         <template v-if="config.options?.isEntityTypePickerVisible" #headerActions>
-            <div class="form-inline panel-labels entity-type-picker-lg">
+            <div class="form-inline panel-labels tags-by-letter-entity-type-picker">
                 <EntityTypePicker v-model="selectedEntityType"
                                   label="Type"
                                   :showBlankItem="true"
@@ -64,17 +64,6 @@
         </NotificationBox>
     </Block>
 </template>
-
-<style scoped>
-.entity-type-picker-lg :deep(.form-control) {
-    width: 250px;
-}
-
-.entity-type-picker-lg :deep(.form-group label) {
-    margin-right: 8px;
-}
-</style>
-
 
 <script setup lang="ts">
     import { computed, ref, watch } from "vue";

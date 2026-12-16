@@ -70,6 +70,7 @@ namespace Rock.Model
         /// </value>
         [MaxLength( 128 )]
         [HideFromReporting]
+        [NotAudited]
         [StringValidation( StringValidationProfile.Unrestricted )]
         public string Password { get; set; }
         
@@ -90,6 +91,8 @@ namespace Rock.Model
         /// </value>
         [NotAudited]
         [DataMember]
+        [RockObsolete( "21.0" )]
+        [Obsolete( "Activity is now tracked on PersonSession. Read PersonSession.LastActivityDateTime instead." )]
         public DateTime? LastActivityDateTime { get; set; }
 
         /// <summary>
@@ -120,6 +123,8 @@ namespace Rock.Model
         /// </value>
         [NotAudited]
         [DataMember]
+        [RockObsolete( "21.0" )]
+        [Obsolete( "Online state is now derived from PersonSession. Treat a person as online when one of their active sessions has a recent PersonSession.LastActivityDateTime (the Active Users block uses 30 minutes)." )]
         public bool? IsOnLine { get; set; }
         
         /// <summary>
@@ -185,7 +190,6 @@ namespace Rock.Model
         /// </value>
         [MaxLength( 50 )]
         [HideFromReporting]
-        [DataMember]
         [StringValidation( StringValidationProfile.Unrestricted )]
         public string ApiKey { get; set; }
         

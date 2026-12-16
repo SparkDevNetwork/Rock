@@ -22,7 +22,7 @@ using Rock.Configuration;
 using Rock.Data;
 using Rock.Lava;
 using Rock.Model;
-using Rock.Tests.Integration.TestFramework.Lava;
+using Rock.Tests.Lava.Shared;
 
 namespace Rock.Tests.Integration.Core.Lava.Engine
 {
@@ -46,19 +46,35 @@ namespace Rock.Tests.Integration.Core.Lava.Engine
             var values = new LavaDataDictionary { { "Person", testPerson } };
 
             var input = @"
-{% for av in Person.AttributeValues %}
-    {% if av.ValueFormatted != null and av.ValueFormatted != '' %}
-        {{ av.AttributeName }}: {{ av.ValueFormatted }}<br>
-    {% endif %}
-{% endfor %}
+{%- for av in Person.AttributeValues -%}
+    {%- if av.ValueFormatted != null and av.ValueFormatted != '' -%}
+        [{{ av.AttributeName }}: {{ av.ValueFormatted }}]
+    {%- endif -%}
+{%- endfor -%}
 ";
-            var expectedOutput = @"
- Employer: Rock Solid Church<br>
-";
+            // A sample of Ted's attribute values, as the sample data loads them.
+            // The full list is long and changes with the sample data, so the
+            // test checks that values of several field types come through.
+            var expectedValues = new[]
+            {
+                "[Employer: Rock Solid Church]",
+                "[Position: Outreach Pastor]",
+                "[Baptism Date: 9/13/2004]",
+                "[Adaptive D: 62]",
+                "[Personality Type: ID]"
+            };
 
-            var options = new LavaTestRenderOptions() { MergeFields = values, OutputMatchType = LavaTestOutputMatchTypeSpecifier.Contains };
+            var options = new LavaRenderOptions() { MergeFields = values };
 
-            TestHelper.AssertTemplateOutput( expectedOutput, input, options );
+            LavaRenderTestHelper.ExecuteForActiveEngines( engine =>
+            {
+                var output = LavaRenderTestHelper.Render( engine, input, options );
+
+                foreach ( var expectedValue in expectedValues )
+                {
+                    Assert.Contains( expectedValue, output );
+                }
+            } );
         }
 
         #endregion

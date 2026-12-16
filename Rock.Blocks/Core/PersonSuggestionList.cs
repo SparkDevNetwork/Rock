@@ -37,7 +37,7 @@ namespace Rock.Blocks.Core
     [Category( "Follow" )]
     [Description( "Block for displaying people that have been suggested to current person to follow." )]
     [IconCssClass( "ti ti-list" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     [Rock.SystemGuid.EntityTypeGuid( "fd10b5b8-494c-4665-8f1f-8f92f2194f7e" )]
     [Rock.SystemGuid.BlockTypeGuid( "d29619d6-2ffe-4ef7-adaf-14db588944ea" )]
@@ -143,6 +143,16 @@ namespace Rock.Blocks.Core
         }
 
         /// <inheritdoc/>
+        protected override GridEntityKeyOptions GetGridEntityKeyOptions()
+        {
+            return new GridEntityKeyOptions
+            {
+                EntityTypeId = EntityTypeCache.GetId<Rock.Model.FollowingSuggested>(),
+                PersonKeyFieldPaths = new[] { "personIdKey" }
+            };
+        }
+
+        /// <inheritdoc/>
         protected override GridBuilder<PersonSuggestionData> GetGridBuilder()
         {
             return new GridBuilder<PersonSuggestionData>()
@@ -181,6 +191,8 @@ namespace Rock.Blocks.Core
                 var selectedPersonAliasIds = followingSuggestedService
                     .Queryable()
                     .Where( f => selectedItems.Contains( f.Guid ) )
+                    .Where( f => f.PersonAliasId == currentPersonAliasId.Value
+                        && f.EntityTypeId == personAliasEntityType.Id )
                     .Select( f => f.EntityId )
                     .AsEnumerable()
                     .Distinct();
@@ -225,13 +237,17 @@ namespace Rock.Blocks.Core
         [BlockAction]
         public BlockActionResult Ignore( List<Guid> selectedItems )
         {
-            // If any items were selected
-            if ( selectedItems.Any() )
+            var currentPersonAliasId = GetCurrentPerson()?.PrimaryAliasId;
+
+            // If we have a valid current person and items were selected
+            if ( currentPersonAliasId.HasValue && selectedItems.Any() )
             {
-                // Update the status of each suggestion to be ignored
+                // Update the status of each suggestion to be ignored, but only
+                // for suggestions that belong to the current person.
                 var followingSuggestedService = new FollowingSuggestedService( RockContext );
                 foreach ( var suggestion in followingSuggestedService.Queryable()
-                    .Where( f => selectedItems.Contains( f.Guid ) ) )
+                    .Where( f => selectedItems.Contains( f.Guid ) )
+                    .Where( f => f.PersonAliasId == currentPersonAliasId.Value ) )
                 {
                     suggestion.Status = FollowingSuggestedStatus.Ignored;
                 }

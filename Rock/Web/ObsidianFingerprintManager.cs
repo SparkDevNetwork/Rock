@@ -126,7 +126,7 @@ namespace Rock.Web
 
                 _fingerprint = ( lastWriteTime ?? now ).Ticks;
 
-#if WEBFORMS
+#if NETFRAMEWORK
                 // Check if we are in debug mode and if so enable the watchers.
                 var cfg = ( CompilationSection ) System.Configuration.ConfigurationManager.GetSection( "system.web/compilation" );
                 if ( cfg != null && cfg.Debug )

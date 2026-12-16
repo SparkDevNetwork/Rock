@@ -4,25 +4,19 @@
         <div v-for="notification in notifications"
              :key="notification.guid"
              :class="['alert', getAlertClass(notification)]">
-            <div class="pull-right">
-                <a class="action" @click.prevent="onDismiss(notification)">
+            <div class="notification-list-dismiss">
+                <a class="notification-list-dismiss-link" @click.prevent="onDismiss(notification)">
                     <i class="ti ti-x"></i>
                 </a>
             </div>
             <h4>
-                <i v-if="notification.iconCssClass" :class="notification.iconCssClass" class="mr-2"></i>
+                <i v-if="notification.iconCssClass" :class="notification.iconCssClass" class="notification-list-icon"></i>
                 <span>{{ notification.title }}</span>
             </h4>
             <div class="notification-content" v-html="notification.message"></div>
         </div>
     </Block>
 </template>
-
-<style scoped>
-.action {
-    cursor: pointer;
-}
-</style>
 
 <script setup lang="ts">
     import { ref } from "vue";

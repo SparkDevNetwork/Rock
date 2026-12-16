@@ -34,6 +34,8 @@ using Rock.Tasks;
 using Rock.Web.Cache;
 using Rock.Web.UI;
 
+using CommunicationType = Rock.Model.CommunicationType;
+
 namespace Rock.Blocks.Types.Mobile.Core
 {
     /// <summary>
@@ -45,7 +47,7 @@ namespace Rock.Blocks.Types.Mobile.Core
     [Category( "Mobile > Core" )]
     [Description( "Displays entity notes to the user and allows adding new notes." )]
     [IconCssClass( "ti ti-sticker-2" )]
-    [SupportedSiteTypes( Model.SiteType.Mobile )]
+    [SupportedSiteTypes( SiteType.Mobile )]
 
     #region Block Attributes
 
@@ -314,7 +316,7 @@ namespace Rock.Blocks.Types.Mobile.Core
                     if ( defaultNoteImageFile != null )
                     {
                         var url = defaultNoteImageFile.Path;
-                        url = url.StartsWith( "~" ) ? System.Web.VirtualPathUtility.ToAbsolute( url ) : url;
+                        url = url.StartsWith( "~" ) ? RequestContext.ResolveRockUrl( url ) : url;
                         if ( !url.StartsWith( "http", StringComparison.OrdinalIgnoreCase ) )
                         {
                             var uri = new Uri( GlobalAttributesCache.Get().GetValue( "PublicApplicationRoot" ) );
@@ -502,7 +504,8 @@ namespace Rock.Blocks.Types.Mobile.Core
         /// </summary>
         /// <param name="group">The group.</param>
         /// <param name="noteText">The note text.</param>
-        private void SendNoteAddedCommunicationToGroup( Group group, string noteText )
+        /// <param name="senderPersonAliasId">The primary alias identifier of the person who added the note.</param>
+        private void SendNoteAddedCommunicationToGroup( Group group, string noteText, int? senderPersonAliasId )
         {
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
@@ -514,8 +517,8 @@ namespace Rock.Blocks.Types.Mobile.Core
                 var communication = new Rock.Model.Communication();
                 communication.Status = CommunicationStatus.Approved;
                 communication.ReviewedDateTime = RockDateTime.Now;
-                communication.ReviewerPersonAliasId = RequestContext.CurrentPerson.PrimaryAliasId;
-                communication.SenderPersonAliasId = RequestContext.CurrentPerson.PrimaryAliasId;
+                communication.ReviewerPersonAliasId = senderPersonAliasId;
+                communication.SenderPersonAliasId = senderPersonAliasId;
                 communication.CommunicationType = CommunicationType.RecipientPreference;
                 communication.IsBulkCommunication = true;
 
@@ -654,19 +657,50 @@ namespace Rock.Blocks.Types.Mobile.Core
         [BlockAction]
         public BlockActionResult GetNote( Guid noteGuid )
         {
+            if ( noteGuid == Guid.Empty )
+            {
+                return ActionBadRequest();
+            }
+
+            var entityType = EntityTypeCache.Get( ContextEntityType );
+            var entity = entityType != null ? RequestContext.GetContextEntity( entityType.GetEntityType() ) : null;
+            if ( entity == null )
+            {
+                return ActionNotFound();
+            }
+
+            var viewableNoteTypeIds = GetViewableNoteTypes().Select( t => t.Id ).ToList();
+            var currentPerson = RequestContext.CurrentPerson;
+
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
+                /*
+                    10/16/2026 - MSE
 
-                if ( noteGuid == null )
-                {
-                    return ActionBadRequest();
-                }
+                    GetNote must only return a note that this block would list for the current
+                    person: one attached to the context entity, of a note type the block shows and
+                    the person can view, and visible to the person (private and approval rules).
+                    The note's own VIEW permission is then checked as GetViewableNotes does.
 
-                var note = new NoteService( rockContext ).Get( noteGuid );
+                    Reason: Prevent reading any note, including private notes, by Guid.
+                */
+                var note = new NoteService( rockContext ).Queryable()
+                    .Include( a => a.NoteType )
+                    .Include( a => a.CreatedByPersonAlias )
+                    .AreViewableBy( currentPerson?.Id )
+                    .Where( a => a.Guid == noteGuid
+                        && a.EntityId == entity.Id
+                        && viewableNoteTypeIds.Contains( a.NoteTypeId ) )
+                    .FirstOrDefault();
 
                 if ( note == null )
                 {
                     return ActionNotFound();
+                }
+
+                if ( !note.IsAuthorized( Authorization.VIEW, currentPerson ) )
+                {
+                    return ActionForbidden( "Not authorized to view note." );
                 }
 
                 return ActionOk( new Rock.Common.Mobile.Blocks.Core.Notes.Note
@@ -725,7 +759,11 @@ namespace Rock.Blocks.Types.Mobile.Core
                         return ActionForbidden( "Not authorized to add note." );
                     }
 
+#if REVIEW_NET
+                    note = rockContext.Set<Note>().CreateProxy();
+#else
                     note = rockContext.Set<Note>().Create();
+#endif
                     note.IsSystem = false;
                     note.EntityId = entity.Id;
                     note.ParentNoteId = parentNote?.Id;
@@ -792,24 +830,38 @@ namespace Rock.Blocks.Types.Mobile.Core
                     // If there is a Group context, send the communication. Even in the cases where the note entity type is Group.
                     var contextGroupEntity = RequestContext.GetContextEntity<Group>();
 
-                    if ( contextGroupEntity != null )
+                    // The communication is sent as the person who added the
+                    // note, so it is skipped when there is none. The person is
+                    // read before the work starts, since the request may have
+                    // ended by the time it runs.
+                    var senderPersonAliasId = RequestContext.CurrentPerson?.PrimaryAliasId;
+
+                    if ( contextGroupEntity != null && senderPersonAliasId.HasValue )
                     {
-                        Task.Run( () =>
+                        RequestContext.RunInBackground( () =>
                         {
-                            SendNoteAddedCommunicationToGroup( contextGroupEntity, text );
+                            SendNoteAddedCommunicationToGroup( contextGroupEntity, text, senderPersonAliasId );
                         } );
                     }
                 }
 
                 // If we have any new mentioned person ids, start a background
-                // task to create the notifications.
-                if ( mentionedPersonIds.Any() )
+                // task to create the notifications. They name the person who
+                // wrote the content, so they are skipped when there is none.
+                // The person is read before the work starts, since the request
+                // may have ended by the time it runs.
+                var currentPersonId = RequestContext.CurrentPerson?.Id;
+
+                if ( mentionedPersonIds.Any() && currentPersonId.HasValue )
                 {
-                    Task.Run( () =>
+                    var pageId = PageCache.Id;
+                    var pageParameters = RequestContext.GetPageParameters();
+
+                    RequestContext.RunInBackground( () =>
                     {
                         foreach ( var personId in mentionedPersonIds )
                         {
-                            NoteMention.CreateNotificationMessage( note, personId, RequestContext.CurrentPerson.Id, PageCache.Id, RequestContext.GetPageParameters() );
+                            NoteMention.CreateNotificationMessage( note, personId, currentPersonId.Value, pageId, pageParameters );
                         }
                     } );
                 }

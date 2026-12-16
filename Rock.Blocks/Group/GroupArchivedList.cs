@@ -44,7 +44,7 @@ namespace Rock.Blocks.Group
     [Category( "Utility" )]
     [Description( "Lists Groups that have been archived." )]
     [IconCssClass( "ti ti-list" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     [Rock.SystemGuid.EntityTypeGuid( "b67a0c89-1550-4960-8aaf-baa713be3277" )]
     [Rock.SystemGuid.BlockTypeGuid( "972ad143-8294-4462-b2a7-1b36ea127374" )]
@@ -317,9 +317,18 @@ namespace Rock.Blocks.Group
                     return ActionBadRequest( $"{Rock.Model.Group.FriendlyTypeName} not found." );
                 }
 
-                if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+                /*
+                    11/25/2026 - MSE
+
+                    Edit rights on this block are not enough to restore a group. The person
+                    must also be able to edit the archived group itself.
+
+                    Reason: Restoring a group changes that group.
+                */
+                if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson )
+                    || !entity.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
                 {
-                    return ActionBadRequest( $"Not authorized to edit ${Rock.Model.Group.FriendlyTypeName}." );
+                    return ActionBadRequest( $"Not authorized to edit {Rock.Model.Group.FriendlyTypeName}." );
                 }
 
                 entity.IsArchived = false;

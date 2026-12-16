@@ -40,7 +40,7 @@ namespace Rock.Blocks.CheckIn.Manager
     [Category( "Check-in > Manager" )]
     [Description( "Block that can be used to set the various context values for the check-in manager pages." )]
     [IconCssClass( "ti ti-building" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -139,6 +139,16 @@ namespace Rock.Blocks.CheckIn.Manager
             // issues by rendering the initial HTML server-side.
             var options = GetConfigurationOptionsBag();
 
+            /*
+                10/16/2026 - MSE
+
+                The campus, location and schedule labels are written into raw
+                HTML here. A location label can be a street address that anyone
+                can type on a public form, so encode every label before it is
+                added to the markup.
+
+                Reason: Stored text rendered as HTML in the Check-in Context Setter.
+            */
             var sb = new StringBuilder();
 
             sb.Append( @"
@@ -150,7 +160,7 @@ namespace Rock.Blocks.CheckIn.Manager
     <ul class=""nav navbar-nav contextsetter contextsetter-campus"">
         <li class=""dropdown"">
             <a class=""dropdown-toggle navbar-link"" href=""#"" data-toggle=""dropdown"">
-                {options.SelectedCampus?.Text}
+                {options.SelectedCampus?.Text.EncodeHtml()}
                 <b class=""ti ti-caret-down-filled""></b>
             </a>
         </li>
@@ -164,7 +174,7 @@ namespace Rock.Blocks.CheckIn.Manager
             <div>
                 <div class=""picker picker-obsidian picker-select rollover-container picker-show-clear"">
                     <a class=""picker-label"" href=""#"">
-                        <span class=""selected-names"">{options.SelectedLocation?.Text ?? "Select Location"}</span>
+                        <span class=""selected-names"">{options.SelectedLocation?.Text.EncodeHtml() ?? "Select Location"}</span>
                         <b class=""ti ti-caret-down-filled""></b>
                     </a>
                 </div>
@@ -175,7 +185,7 @@ namespace Rock.Blocks.CheckIn.Manager
     <ul class=""nav navbar-nav contextsetter contextsetter-schedule"">
         <li class=""dropdown"">
             <a class=""dropdown-toggle navbar-link"" href=""#"" data-toggle=""dropdown"">
-                {options.SelectedSchedule?.Text ?? "All Schedules"}
+                {options.SelectedSchedule?.Text.EncodeHtml() ?? "All Schedules"}
                 <b class=""ti ti-caret-down-filled""></b>
             </a>
         </li>
@@ -222,6 +232,7 @@ namespace Rock.Blocks.CheckIn.Manager
                 // If the context entities had to be updated based on the query
                 // string, then we need to return early since a redirect has been
                 // triggered and the options will be reloaded on the next request.
+                // Campuses is left null here, so callers must allow for that.
                 _options = options;
 
                 return options;
@@ -361,6 +372,8 @@ namespace Rock.Blocks.CheckIn.Manager
             var location = GetContextLocation( ref redirectRequired );
             var schedule = GetContextSchedule( ref redirectRequired );
 
+            campus = GetCampusFromLocationParameter( campus, location );
+
             if ( redirectRequired )
             {
                 // We also need to redirect back to the current page without
@@ -461,6 +474,48 @@ namespace Rock.Blocks.CheckIn.Manager
         }
 
         /// <summary>
+        /// Gets the campus of the location provided in the LocationId query
+        /// string parameter and updates the campus context to match. This
+        /// keeps the campus picker in sync with the location, since the
+        /// location picker only shows locations for the selected campus. A
+        /// CampusId query string parameter always takes priority over the
+        /// campus of the location.
+        /// </summary>
+        /// <param name="campus">The current campus context.</param>
+        /// <param name="location">The current location context.</param>
+        /// <returns>The campus that should be used as the campus context.</returns>
+        private Campus GetCampusFromLocationParameter( Campus campus, Location location )
+        {
+            var hasCampusParameter = RequestContext.GetPageParameter( PageParameterKey.CampusId ).IsNotNullOrWhiteSpace();
+            var hasLocationParameter = RequestContext.GetPageParameter( PageParameterKey.LocationId ).IsNotNullOrWhiteSpace();
+
+            if ( hasCampusParameter || !hasLocationParameter || location == null )
+            {
+                return campus;
+            }
+
+            // CampusId walks up the parent locations until it finds the one
+            // that belongs to a campus.
+            var locationCampusId = NamedLocationCache.Get( location.Id, RockContext )?.CampusId;
+
+            if ( !locationCampusId.HasValue || campus?.Id == locationCampusId.Value )
+            {
+                return campus;
+            }
+
+            var locationCampus = new CampusService( RockContext ).Get( locationCampusId.Value );
+
+            if ( locationCampus == null )
+            {
+                return campus;
+            }
+
+            SetCampusContext( locationCampus );
+
+            return locationCampus;
+        }
+
+        /// <summary>
         /// Get the context schedule, taking into account that the query string
         /// might have provided a custom schedule that should be used instead.
         /// </summary>
@@ -507,6 +562,15 @@ namespace Rock.Blocks.CheckIn.Manager
         [BlockAction]
         public BlockActionResult GetSchedulesByLocation( Guid locationGuid )
         {
+            // The location picker is scoped to the selected campus, so only
+            // return schedules for locations that belong to a campus.
+            var location = NamedLocationCache.Get( locationGuid, RockContext );
+
+            if ( location == null || !location.CampusId.HasValue )
+            {
+                return ActionOk( new List<ListItemBag>() );
+            }
+
             return ActionOk( GetScheduleBagsByLocation( locationGuid ) );
         }
 

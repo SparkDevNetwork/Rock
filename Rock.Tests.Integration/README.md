@@ -34,8 +34,11 @@ This setting determines the type of container that will be used for the test dat
    This type of container supports multiple databases, each with its own dataset. The database for the current test run can be specified.
 3. **remote** - uses a remote database server; these databases are not created or replaced automatically.
 
-### SampleDataUrl
-This setting specifies the URL from which the Rock sample data can be downloaded.
+### SampleDataPackagePath
+Optional. The path of a local Rock Sample Data package (.zip) to load instead of the pinned one.
+This is for people working on the sample data itself. Without it, the test database is built from the package pinned in
+`TestFramework/Database/TestSampleDataPackage.cs`, which is downloaded from Spark's package storage once and then cached
+in `%TEMP%\RockUnitTests\SampleData`.
 
 ### DatabaseInitializer
 This setting specifies a `System.Type` name of a class that is capable of initializing the data for a new test database instance.
@@ -44,7 +47,7 @@ This eliminates the need to repopulate large test datasets for each test executi
 
 These initializers are currently available:
 1. **BasicDataset** - an empty initializer that results in a new Rock database containing only basic configuration data.
-2. **SampleDataset (default)** - adds the default set of Rock sample data.
+2. **SampleDataset (default)** - adds the Rock Sample Data package, the same data the Docker image is built with.
 
 The intention is that other initializers will be added in the future, targeted toward testing specific Rock feature sets.
 For example, a CommunicationDataset could provide a variety of email and SMS communications for testing communication features.
@@ -69,11 +72,6 @@ If not specified or set to "false", tests that perform utility actions will retu
 A name that is embedded in databases created by the integration tests project, to distinguish them from other LocalDB databases on your system.
 The name is stored in the Rock System Settings Key `com.rockrms.test.DatabaseCreator`.
 
-### LocalDbResetMigrationName
-This setting specifies an optional migration to which the test database should be reset.
-If not specified, the most recent migration is restored.
-This can be useful for testing new migrations.
-
 ### LocalDbArchiveRetentionDays
 This setting specifies the number of days after which a database image will be deleted from the local file system.
 If not specified or set to "0", database images will be retained indefinitely.
@@ -85,15 +83,26 @@ This operates as a safety mechanism to prevent accidental database overwrites, a
 to prevent the loss of test data that has been manually added.
 
 # Managing the Test Database
-The majority of tests in the integration test project require a Rock database populated with the appropriate version of the Rock sample data.
+The majority of tests in the integration test project require a Rock database populated with the Rock sample data.
+The sample data is the Core 3 dataset from Rock Sample Data, loaded by the same loader Rock's Sample Data Installer block uses.
+Its people (the Deckers, Marbles, Joneses and the rest of the Cast) keep the Guids in `TestGuids.TestPeople`.
 The currently configured database container manages the process of creating, archiving and restoring snapshots of the test database.
 
 In order for tests to run in a predictable environment, the initial database state is restored for each set of tests.
 When a test set is executed, the container locates a snapshot matching the current configuration in which the tests are executing.
-The snapshot is tagged with the current migration number of the Rock instance, and the identifier of the specified `DatabaseInitializer`.
+The snapshot is named `{newestMigrationId}-{hash}`, for example the Docker image `rockrms/tests-integration:20261110221328-3fa9c01e`.
+The hash covers every migration Id and the sample data (or the `DatabaseInitializer` dataset for LocalDB), so any change to either,
+including a merge that brings in an older migration, builds a new snapshot.
 If the snapshot exists, it is restored and testing proceeds.
-If the snapshot is not found, it is automatically created. This process can take a significant amount of time (15 - 25 minutes, depending on environment) as it also installs the sample data.
+If the snapshot is not found, it is automatically created from an empty database. This takes about 2 minutes, including the sample data.
 Once the base image is built it will be used whenever a clean database is required.
+
+Old snapshots are not removed automatically. Each new set of migrations leaves the previous Docker image behind; remove the ones you no longer need, for example:
+
+```powershell
+docker images rockrms/tests-integration
+docker rmi rockrms/tests-integration:<tag>
+```
 
 By default, each test suite (C# class) will get a new database instance for all tests contained in that suite.
 Usually this is sufficient as those tests are generally related and expect the same test data.
@@ -108,6 +117,22 @@ However, configuring Docker to run on a Virtual Machine requires some additional
 General advice on how to run Docker Desktop in a virtualized environment can be found [here](https://docs.docker.com/desktop/vm-vdi/).
 
 To configure Docker for a Hyper-V virtual machine, follow the more specific instructions [here](https://learn.microsoft.com/en-us/virtualization/hyper-v-on-windows/user-guide/enable-nested-virtualization).
+
+### Using a Docker host other than the local default
+The test framework finds the Docker host the way Testcontainers does, so a Docker
+installation that is not in the default local location is picked up automatically.
+Set `DOCKER_HOST`, or add a `docker.host` entry to `~/.testcontainers.properties`,
+and both the containers and the database image will use it. This covers Colima,
+Rancher Desktop, Podman and rootless Docker, as well as a daemon on another machine.
+
+A remote host has two extra requirements. The daemon has to be reachable from this
+machine, over TLS if it is not on a trusted network. Each container also publishes
+SQL Server on a randomly chosen port on the Docker host, and this machine has to be
+able to reach those ports directly - an SSH tunnel to the daemon alone is not enough.
+
+Set `CONTAINER_POOL_SIZE` when using a remote host. The pool otherwise sizes itself
+from the memory of the machine running the tests, which is not the machine the
+containers run on.
 
 ## Configuring LocalDb
 LocalDB is a minimal instance of SQL Server Express that is specifically targeted for local development and testing.
@@ -137,7 +162,7 @@ The following decorators can give you more control over setup and cleanup for yo
 To run or debug a test, simply right-click the class name and choose `Run Tests` or `Debug Tests` -- but you should probably set a breakpoint in your test if you're going to select Debug Tests.  Alternatively you can choose the Test > Windows > Test Explorer from the menu to run tests a bit easier.
 
 ## Timings
-The very first initial run, meaning where it has to generate the database image, may take around 15 - 20 minutes.
+The very first run, meaning where it has to generate the database image, takes about 2 minutes, plus a one-time download of the sample data package.
 Once that image is created, it takes about 5 seconds to bring up a clean database.
 
 # Designing Tests

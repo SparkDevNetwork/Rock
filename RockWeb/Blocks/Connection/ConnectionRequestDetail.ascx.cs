@@ -282,11 +282,32 @@ namespace RockWeb.Blocks.Connection
                 AddDynamicControls();
             }
 
-            BuildGroupMemberAttributes(
-                ViewState["PlacementGroupId"] as int?,
-                ViewState["PlacementGroupRoleId"] as int?,
-                ViewState["PlacementGroupStatus"] as GroupMemberStatus?,
-                false );
+            var placementGroupId = ViewState["PlacementGroupId"] as int?;
+            if ( placementGroupId.HasValue )
+            {
+                using ( var rockContext = RockApp.Current.CreateRockContext() )
+                {
+                    /*
+                        10/27/2026 - MSE
+
+                        Display controls need saved values on every postback, even when edit
+                        controls must keep their posted values. Child hidden fields have not
+                        loaded yet, so resolve the request from the page and recheck access.
+
+                        Reason: Validation must not replace read-only values with defaults.
+                    */
+                    var connectionRequest = GetEditableConnectionRequest( rockContext, GetConnectionRequestIdPageParameter() );
+                    if ( connectionRequest != null )
+                    {
+                        BuildGroupMemberAttributes(
+                            placementGroupId,
+                            ViewState["PlacementGroupRoleId"] as int?,
+                            ViewState["PlacementGroupStatus"] as GroupMemberStatus?,
+                            false,
+                            connectionRequest );
+                    }
+                }
+            }
 
             IsEditAllowed = ViewState["IsEditAllowed"] as bool?;
         }
@@ -428,7 +449,7 @@ namespace RockWeb.Blocks.Connection
 
             if ( connectionRequest != null )
             {
-                breadCrumbs.Add( new BreadCrumb( connectionRequest.PersonAlias.Person.FullName, pageReference ) );
+                breadCrumbs.Add( new BreadCrumb( connectionRequest.PersonAlias.Person.FullName.EncodeHtml(), pageReference ) );
             }
             else
             {
@@ -438,7 +459,7 @@ namespace RockWeb.Blocks.Connection
                     : null;
                 if ( connectionOpportunity != null )
                 {
-                    breadCrumbs.Add( new BreadCrumb( string.Format( "New {0} Connection Request", connectionOpportunity.Name ), pageReference ) );
+                    breadCrumbs.Add( new BreadCrumb( string.Format( "New {0} Connection Request", connectionOpportunity.Name.EncodeHtml() ), pageReference ) );
                 }
                 else
                 {
@@ -544,7 +565,7 @@ namespace RockWeb.Blocks.Connection
             var service = new ConnectionRequestService( rockContext );
             var request = service.Get( connectionRequestId.Value );
 
-            if ( request == null )
+            if ( request == null || !CanEditConnectionRequest( request, rockContext ) )
             {
                 return;
             }
@@ -578,7 +599,13 @@ namespace RockWeb.Blocks.Connection
         {
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
-                ShowEditDetails( new ConnectionRequestService( rockContext ).Get( hfConnectionRequestId.ValueAsInt() ), rockContext );
+                var connectionRequest = new ConnectionRequestService( rockContext ).Get( hfConnectionRequestId.ValueAsInt() );
+                if ( !CanEditConnectionRequest( connectionRequest, rockContext ) )
+                {
+                    return;
+                }
+
+                ShowEditDetails( connectionRequest, rockContext );
             }
         }
 
@@ -592,13 +619,19 @@ namespace RockWeb.Blocks.Connection
             int connectionRequestId = hfConnectionRequestId.ValueAsInt();
             if ( connectionRequestId > 0 )
             {
+                var connectionRequest = new ConnectionRequestService( RockApp.Current.CreateRockContext() ).Get( connectionRequestId );
+                if ( !CanViewConnectionRequest( connectionRequest ) )
+                {
+                    return;
+                }
+
                 /*
                  SK - 09/04/2022
                  Technically Show Add as well as IsDeleteEnabled will always be true here as User with Edit access can only reach to Edit Panel and invoke the current event.
                  */
                 gConnectionRequestActivities.Actions.ShowAdd = true;
                 gConnectionRequestActivities.IsDeleteEnabled = true;
-                ShowReadonlyDetails( new ConnectionRequestService( RockApp.Current.CreateRockContext() ).Get( connectionRequestId ) );
+                ShowReadonlyDetails( connectionRequest );
                 pnlReadDetails.Visible = true;
                 pnlConnectionRequestActivities.Visible = true;
                 wpConnectionRequestWorkflow.Visible = true;
@@ -624,7 +657,7 @@ namespace RockWeb.Blocks.Connection
                 {
                     ConnectionRequestService connectionRequestService = new ConnectionRequestService( rockContext );
 
-                    int connectionOpportunityId = hfConnectionOpportunityId.ValueAsInt();
+                    int connectionOpportunityId = GetConnectionOpportunityId( rockContext );
 
                     // Check if this person already has a connection request for this opportunity.
                     var connectionRequest = connectionRequestService.Queryable().AsNoTracking()
@@ -674,13 +707,21 @@ namespace RockWeb.Blocks.Connection
                     int connectionRequestId = hfConnectionRequestId.ValueAsInt();
                     var isAddMode = false;
 
+                    // The request (or the opportunity of a new request) must be one the current person can edit.
+                    var editableConnectionRequest = GetEditableConnectionRequest( rockContext );
+                    if ( editableConnectionRequest == null )
+                    {
+                        ShowErrorMessage( "Not Authorized", EditModeMessage.ReadOnlyEditActionNotAllowed( ConnectionRequest.FriendlyTypeName ) );
+                        return;
+                    }
+
                     // if adding a new connection request
                     if ( connectionRequestId.Equals( 0 ) )
                     {
                         isAddMode = true;
                         connectionRequest = new ConnectionRequest();
-                        connectionRequest.ConnectionOpportunityId = hfConnectionOpportunityId.ValueAsInt();
-                        connectionRequest.ConnectionTypeId = new ConnectionOpportunityService( rockContext ).Get( connectionRequest.ConnectionOpportunityId ).ConnectionTypeId;
+                        connectionRequest.ConnectionOpportunityId = editableConnectionRequest.ConnectionOpportunityId;
+                        connectionRequest.ConnectionTypeId = editableConnectionRequest.ConnectionTypeId;
 
                         if ( cpCampus.SelectedCampusId.HasValue )
                         {
@@ -754,11 +795,12 @@ namespace RockWeb.Blocks.Connection
 
                     if ( oldState != ConnectionState.Connected )
                     {
+                        var groupMemberAttributeValues = GetGroupMemberAttributeValues( connectionRequest );
                         connectionRequest.CampusId = cpCampus.SelectedCampusId;
                         connectionRequest.AssignedGroupId = ddlPlacementGroup.SelectedValueAsId();
                         connectionRequest.AssignedGroupMemberRoleId = ddlPlacementGroupRole.SelectedValueAsInt();
                         connectionRequest.AssignedGroupMemberStatus = ddlPlacementGroupStatus.SelectedValueAsEnumOrNull<GroupMemberStatus>();
-                        connectionRequest.AssignedGroupMemberAttributeValues = GetGroupMemberAttributeValues();
+                        connectionRequest.AssignedGroupMemberAttributeValues = groupMemberAttributeValues;
                     }
 
                     connectionRequest.Comments = tbComments.Text.SanitizeHtml();
@@ -837,6 +879,11 @@ namespace RockWeb.Blocks.Connection
                     .FirstOrDefault( cr => cr.Id == connectionRequestId );
 
                 if ( connectionRequest == null || connectionRequest.PersonAlias == null || connectionRequest.ConnectionOpportunity == null )
+                {
+                    return;
+                }
+
+                if ( !CanEditConnectionRequest( connectionRequest, rockContext ) )
                 {
                     return;
                 }
@@ -987,7 +1034,8 @@ namespace RockWeb.Blocks.Connection
                 var connectionRequest = connectionRequestService.Get( hfConnectionRequestId.ValueAsInt() );
                 if ( connectionRequest != null &&
                     connectionRequest.ConnectionOpportunity != null &&
-                    connectionRequest.ConnectionOpportunity.ConnectionType != null )
+                    connectionRequest.ConnectionOpportunity.ConnectionType != null &&
+                    CanEditConnectionRequest( connectionRequest, rockContext ) )
                 {
                     pnlReadDetails.Visible = false;
                     pnlConnectionRequestActivities.Visible = false;
@@ -997,6 +1045,7 @@ namespace RockWeb.Blocks.Connection
                     ddlTransferOpportunity.Items.Clear();
 
                     // Filter opportunities to only those associated with the current request's campus
+                    // Only offer opportunities the person can view. The request's own opportunity stays so the list can preselect it.
                     var currentCampusId = connectionRequest.CampusId;
                     var associatedCampusOpportunities = connectionRequest.ConnectionOpportunity.ConnectionType.ConnectionOpportunities
                         .Where(
@@ -1006,6 +1055,7 @@ namespace RockWeb.Blocks.Connection
                                 || o.ConnectionOpportunityCampuses.Any( c => currentCampusId.HasValue && c.CampusId == currentCampusId.Value )
                             )
                         )
+                        .Where( o => o.Id == connectionRequest.ConnectionOpportunityId || o.IsAuthorized( Authorization.VIEW, CurrentPerson ) )
                         .OrderBy( o => o.Order )
                         .ThenBy( o => o.Name );
 
@@ -1069,6 +1119,23 @@ namespace RockWeb.Blocks.Connection
                     var connectionWorkflow = new ConnectionWorkflowService( rockContext ).Get( e.CommandArgument.ToString().AsInteger() );
                     if ( connectionRequest != null && connectionWorkflow != null && connectionWorkflow.WorkflowType.IsAuthorized( Authorization.VIEW, CurrentPerson ) )
                     {
+                        // The request and workflow come from client values, so require that the request can be
+                        // viewed and that the workflow is one of the manual workflows ShowReadonlyDetails lists for it.
+                        if ( !CanViewConnectionRequest( connectionRequest ) )
+                        {
+                            return;
+                        }
+
+                        var isListedWorkflow = connectionWorkflow.TriggerType == ConnectionWorkflowTriggerType.Manual
+                            && ( connectionWorkflow.ConnectionOpportunityId == connectionRequest.ConnectionOpportunityId
+                                || ( connectionWorkflow.ConnectionTypeId.HasValue && connectionWorkflow.ConnectionTypeId == connectionRequest.ConnectionOpportunity.ConnectionTypeId ) )
+                            && ( connectionWorkflow.ManualTriggerFilterConnectionStatusId == null || connectionWorkflow.ManualTriggerFilterConnectionStatusId == connectionRequest.ConnectionStatusId );
+
+                        if ( !isListedWorkflow )
+                        {
+                            return;
+                        }
+
                         LaunchWorkflow( rockContext, connectionRequest, connectionWorkflow );
                     }
                 }
@@ -1118,18 +1185,11 @@ namespace RockWeb.Blocks.Connection
         {
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
-                var connectionRequestService = new ConnectionRequestService( rockContext );
-                var connectionRequest = connectionRequestService.Get( hfConnectionRequestId.ValueAsInt() );
+                // The request (or the opportunity of a new request) must be one the current person can edit.
+                var connectionRequest = GetEditableConnectionRequest( rockContext );
                 if ( connectionRequest == null )
                 {
-                    connectionRequest = new ConnectionRequest();
-                    var connectionOpportunity = new ConnectionOpportunityService( rockContext ).Get( hfConnectionOpportunityId.ValueAsInt() );
-                    if ( connectionOpportunity != null )
-                    {
-                        connectionRequest.ConnectionOpportunity = connectionOpportunity;
-                        connectionRequest.ConnectionOpportunityId = connectionOpportunity.Id;
-                        connectionRequest.ConnectionTypeId = connectionOpportunity.ConnectionTypeId;
-                    }
+                    return;
                 }
 
                 RebindGroupsAndConnectors( connectionRequest, rockContext );
@@ -1140,18 +1200,11 @@ namespace RockWeb.Blocks.Connection
         {
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
-                var connectionRequestService = new ConnectionRequestService( rockContext );
-                var connectionRequest = connectionRequestService.Get( hfConnectionRequestId.ValueAsInt() );
+                // The request (or the opportunity of a new request) must be one the current person can edit.
+                var connectionRequest = GetEditableConnectionRequest( rockContext );
                 if ( connectionRequest == null )
                 {
-                    connectionRequest = new ConnectionRequest();
-                    var connectionOpportunity = new ConnectionOpportunityService( rockContext ).Get( hfConnectionOpportunityId.ValueAsInt() );
-                    if ( connectionOpportunity != null )
-                    {
-                        connectionRequest.ConnectionOpportunity = connectionOpportunity;
-                        connectionRequest.ConnectionOpportunityId = connectionOpportunity.Id;
-                        connectionRequest.ConnectionTypeId = connectionOpportunity.ConnectionTypeId;
-                    }
+                    return;
                 }
 
                 RebindGroupRole( connectionRequest, rockContext );
@@ -1162,18 +1215,11 @@ namespace RockWeb.Blocks.Connection
         {
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
-                var connectionRequestService = new ConnectionRequestService( rockContext );
-                var connectionRequest = connectionRequestService.Get( hfConnectionRequestId.ValueAsInt() );
+                // The request (or the opportunity of a new request) must be one the current person can edit.
+                var connectionRequest = GetEditableConnectionRequest( rockContext );
                 if ( connectionRequest == null )
                 {
-                    connectionRequest = new ConnectionRequest();
-                    var connectionOpportunity = new ConnectionOpportunityService( rockContext ).Get( hfConnectionOpportunityId.ValueAsInt() );
-                    if ( connectionOpportunity != null )
-                    {
-                        connectionRequest.ConnectionOpportunity = connectionOpportunity;
-                        connectionRequest.ConnectionOpportunityId = connectionOpportunity.Id;
-                        connectionRequest.ConnectionTypeId = connectionOpportunity.ConnectionTypeId;
-                    }
+                    return;
                 }
 
                 RebindGroupStatus( connectionRequest, rockContext );
@@ -1215,7 +1261,7 @@ namespace RockWeb.Blocks.Connection
                 var connectionRequestActivityService = new ConnectionRequestActivityService( rockContext );
 
                 var connectionRequest = connectionRequestService.Get( hfConnectionRequestId.ValueAsInt() );
-                if ( connectionRequest != null )
+                if ( connectionRequest != null && CanEditConnectionRequest( connectionRequest, rockContext ) )
                 {
                     int? newOpportunityId = ddlTransferOpportunity.SelectedValueAsId();
 
@@ -1236,6 +1282,20 @@ namespace RockWeb.Blocks.Connection
                     if ( newOpportunityId.HasValue && transferredActivityId > 0 )
                     {
                         var newOpportunity = new ConnectionOpportunityService( rockContext ).Get( newOpportunityId.Value );
+
+                        // The target must be one of the opportunities lbTransfer_Click offers: an active opportunity
+                        // of the same connection type that serves the request's campus, or any campus when the
+                        // request has none, and one the current person can view.
+                        var currentCampusId = connectionRequest.CampusId;
+                        if ( newOpportunity == null
+                            || !newOpportunity.IsActive
+                            || newOpportunity.ConnectionTypeId != connectionRequest.ConnectionOpportunity.ConnectionTypeId
+                            || ( currentCampusId.HasValue && !newOpportunity.ConnectionOpportunityCampuses.Any( c => c.CampusId == currentCampusId.Value ) )
+                            || !newOpportunity.IsAuthorized( Authorization.VIEW, CurrentPerson ) )
+                        {
+                            nbTranferFailed.Visible = true;
+                            return;
+                        }
 
                         ConnectionRequestActivity connectionRequestActivity = new ConnectionRequestActivity();
                         connectionRequestActivity.ConnectionRequestId = connectionRequest.Id;
@@ -1322,7 +1382,8 @@ namespace RockWeb.Blocks.Connection
                 var connectionRequest = connectionRequestService.Get( hfConnectionRequestId.ValueAsInt() );
                 if ( connectionRequest != null &&
                     connectionRequest.ConnectionOpportunity != null &&
-                    connectionRequest.ConnectionOpportunity.ConnectionType != null )
+                    connectionRequest.ConnectionOpportunity.ConnectionType != null &&
+                    CanEditConnectionRequest( connectionRequest, rockContext ) )
                 {
                     cblCampus.DataSource = CampusCache.All();
                     cblCampus.DataBind();
@@ -1335,7 +1396,10 @@ namespace RockWeb.Blocks.Connection
                     BindAttributes();
                     AddDynamicControls();
 
-                    rptSearchResult.DataSource = connectionRequest.ConnectionOpportunity.ConnectionType.ConnectionOpportunities.ToList();
+                    // Only list opportunities the person can view.
+                    rptSearchResult.DataSource = connectionRequest.ConnectionOpportunity.ConnectionType.ConnectionOpportunities
+                        .Where( o => o.Id == connectionRequest.ConnectionOpportunityId || o.IsAuthorized( Authorization.VIEW, CurrentPerson ) )
+                        .ToList();
                     rptSearchResult.DataBind();
                     ShowDialog( "Search", true );
                 }
@@ -1355,7 +1419,8 @@ namespace RockWeb.Blocks.Connection
                 var connectionRequest = connectionRequestService.Get( hfConnectionRequestId.ValueAsInt() );
                 if ( connectionRequest != null &&
                     connectionRequest.ConnectionOpportunity != null &&
-                    connectionRequest.ConnectionOpportunity.ConnectionType != null )
+                    connectionRequest.ConnectionOpportunity.ConnectionType != null &&
+                    CanEditConnectionRequest( connectionRequest, rockContext ) )
                 {
                     var connectionOpportunityService = new ConnectionOpportunityService( rockContext );
                     var connectionTypeId = connectionRequest.ConnectionOpportunity.ConnectionTypeId;
@@ -1384,7 +1449,10 @@ namespace RockWeb.Blocks.Connection
                         }
                     }
 
-                    rptSearchResult.DataSource = qrySearch.ToList();
+                    // Only list opportunities the person can view. This runs after ToList() because it cannot be translated to SQL.
+                    rptSearchResult.DataSource = qrySearch.ToList()
+                        .Where( o => o.Id == connectionRequest.ConnectionOpportunityId || o.IsAuthorized( Authorization.VIEW, CurrentPerson ) )
+                        .ToList();
                     rptSearchResult.DataBind();
                 }
             }
@@ -1401,19 +1469,20 @@ namespace RockWeb.Blocks.Connection
 
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
+                var connectionRequestService = new ConnectionRequestService( rockContext );
+                var connectionRequest = connectionRequestService.Get( hfConnectionRequestId.ValueAsInt() );
+
                 // only allow deleting if current user created the activity, and not a system activity
+                // The activity must also belong to this request, which the current person must be able to view.
                 var connectionRequestActivityService = new ConnectionRequestActivityService( rockContext );
                 var activity = connectionRequestActivityService.Get( activityId );
-                if ( activity != null &&
-                    ( activity.CreatedByPersonAliasId.Equals( CurrentPersonAliasId ) || activity.ConnectorPersonAliasId.Equals( CurrentPersonAliasId ) ) &&
-                    activity.ConnectionActivityType.ConnectionTypeId.HasValue )
+                if ( CanEditActivity( activity ) &&
+                    CanViewConnectionRequest( connectionRequest ) &&
+                    IsActivityListedForRequest( activity, connectionRequest ) )
                 {
                     connectionRequestActivityService.Delete( activity );
                     rockContext.SaveChanges();
                 }
-
-                var connectionRequestService = new ConnectionRequestService( rockContext );
-                var connectionRequest = connectionRequestService.Get( hfConnectionRequestId.ValueAsInt() );
             }
 
             var pageParams = new Dictionary<string, string>
@@ -1447,7 +1516,7 @@ namespace RockWeb.Blocks.Connection
             {
                 var connectionRequestService = new ConnectionRequestService( rockContext );
                 var connectionRequest = connectionRequestService.Get( hfConnectionRequestId.ValueAsInt() );
-                if ( connectionRequest != null )
+                if ( CanViewConnectionRequest( connectionRequest ) )
                 {
                     var instantiatedWorkflows = connectionRequest.ConnectionRequestWorkflows
                         .Where( c =>
@@ -1534,7 +1603,7 @@ namespace RockWeb.Blocks.Connection
                 var personAliasService = new PersonAliasService( rockContext );
 
                 var connectionRequest = connectionRequestService.Get( hfConnectionRequestId.ValueAsInt() );
-                if ( connectionRequest != null )
+                if ( CanViewConnectionRequest( connectionRequest ) )
                 {
                     int? activityTypeId = ddlActivity.SelectedValueAsId();
                     int? personAliasId = personAliasService.GetPrimaryAliasId( ddlActivityConnector.SelectedValueAsId() ?? 0 );
@@ -1545,6 +1614,22 @@ namespace RockWeb.Blocks.Connection
                         if ( guid.HasValue )
                         {
                             connectionRequestActivity = connectionRequestActivityService.Get( guid.Value );
+                        }
+
+                        if ( connectionRequestActivity != null )
+                        {
+                            // Editing an existing activity uses the grid's rule (gConnectionRequestActivities_Edit),
+                            // and the activity must be one listed for this request.
+                            if ( !CanEditActivity( connectionRequestActivity ) || !IsActivityListedForRequest( connectionRequestActivity, connectionRequest ) )
+                            {
+                                return;
+                            }
+                        }
+                        else if ( ViewState[ViewStateKey.ActivityWebViewMode]?.ToStringOrDefault( "False" ) == "False" && !CanEditConnectionRequest( connectionRequest, rockContext ) )
+                        {
+                            // The activities grid only offers Add to people who can edit the request
+                            // (the Lava activity view offers it to anyone who can view the request).
+                            return;
                         }
 
                         if ( connectionRequestActivity == null )
@@ -1597,7 +1682,7 @@ namespace RockWeb.Blocks.Connection
             {
                 var connectionRequestService = new ConnectionRequestService( rockContext );
                 var connectionRequest = connectionRequestService.Get( hfConnectionRequestId.ValueAsInt() );
-                if ( connectionRequest != null )
+                if ( CanViewConnectionRequest( connectionRequest ) )
                 {
                     BindConnectionRequestActivitiesGrid( connectionRequest, rockContext );
                 }
@@ -1623,10 +1708,12 @@ namespace RockWeb.Blocks.Connection
         {
             // only allow editing if current user created the activity, and not a system activity
             var activityGuid = e.RowKeyValue.ToString().AsGuid();
-            var activity = new ConnectionRequestActivityService( RockApp.Current.CreateRockContext() ).Get( activityGuid );
-            if ( activity != null &&
-                ( activity.CreatedByPersonAliasId.Equals( CurrentPersonAliasId ) || activity.ConnectorPersonAliasId.Equals( CurrentPersonAliasId ) ) &&
-                activity.ConnectionActivityType.ConnectionTypeId.HasValue )
+            var rockContext = RockApp.Current.CreateRockContext();
+            var activity = new ConnectionRequestActivityService( rockContext ).Get( activityGuid );
+            var connectionRequest = new ConnectionRequestService( rockContext ).Get( hfConnectionRequestId.ValueAsInt() );
+            if ( CanEditActivity( activity ) &&
+                CanViewConnectionRequest( connectionRequest ) &&
+                IsActivityListedForRequest( activity, connectionRequest ) )
             {
                 ShowActivityDialog( activityGuid );
             }
@@ -1670,16 +1757,22 @@ namespace RockWeb.Blocks.Connection
                 var activityGuid = e.RowKeyValue.ToString().AsGuid();
                 var connectionRequestActivityService = new ConnectionRequestActivityService( rockContext );
                 var activity = connectionRequestActivityService.Get( activityGuid );
-                if ( activity != null &&
-                    ( activity.CreatedByPersonAliasId.Equals( CurrentPersonAliasId ) || activity.ConnectorPersonAliasId.Equals( CurrentPersonAliasId ) ) &&
-                    activity.ConnectionActivityType.ConnectionTypeId.HasValue )
+
+                var connectionRequestService = new ConnectionRequestService( rockContext );
+                var connectionRequest = connectionRequestService.Get( hfConnectionRequestId.ValueAsInt() );
+
+                // Delete is only enabled for people who can edit the request, and the activity must be listed for it.
+                if ( !CanEditConnectionRequest( connectionRequest, rockContext ) )
+                {
+                    return;
+                }
+
+                if ( CanEditActivity( activity ) && IsActivityListedForRequest( activity, connectionRequest ) )
                 {
                     connectionRequestActivityService.Delete( activity );
                     rockContext.SaveChanges();
                 }
 
-                var connectionRequestService = new ConnectionRequestService( rockContext );
-                var connectionRequest = connectionRequestService.Get( hfConnectionRequestId.ValueAsInt() );
                 BindConnectionRequestActivitiesGrid( connectionRequest, rockContext );
             }
         }
@@ -1883,6 +1976,11 @@ namespace RockWeb.Blocks.Connection
             rbTransferDefaultConnector.Text = "Default Connector for " + connectionOpportunity.Name;
 
             var connectionRequest = new ConnectionRequestService( RockApp.Current.CreateRockContext() ).Get( hfConnectionRequestId.ValueAsInt() );
+            if ( connectionRequest != null && !CanEditConnectionRequest( connectionRequest, rockContext ) )
+            {
+                connectionRequest = null;
+            }
+
             if ( connectionOpportunity != null )
             {
                 if ( connectionOpportunity.ConnectionType != null && connectionRequest != null )
@@ -1960,8 +2058,8 @@ namespace RockWeb.Blocks.Connection
         /// <returns></returns>
         private List<ConnectorViewModel> GetConnectors( bool includeCurrentPerson, int? campusId )
         {
-            var connectionOpportunityId = hfConnectionOpportunityId.ValueAsInt();
             var rockContext = RockApp.Current.CreateRockContext();
+            var connectionOpportunityId = GetConnectionOpportunityId( rockContext );
             var service = new ConnectionOpportunityConnectorGroupService( rockContext );
 
             var connectors = service.Queryable()
@@ -2010,11 +2108,11 @@ namespace RockWeb.Blocks.Connection
 
             if ( connector != null )
             {
-                lConnectorFullName.Text = connector.FullName;
+                lConnectorFullName.Text = connector.FullName.EncodeHtml();
                 lConnectorProfilePhoto.Text = string.Format(
                     @"<div class=""board-card-photo mb-1"" style=""background-image: url( '{0}' );"" title=""{1} Profile Photo""></div>",
                     connector.PhotoUrl,
-                    connector.FullName );
+                    connector.FullName.EncodeHtml() );
             }
             else
             {
@@ -2175,40 +2273,7 @@ namespace RockWeb.Blocks.Connection
                     lTitle.Text = string.Format( "New {0} Connection Request", connectionOpportunity.Name );
                 }
 
-                // Only users that have edit rights to the opportunity
-                if ( !editAllowed )
-                {
-                    editAllowed = connectionRequest.IsAuthorized( Authorization.EDIT, CurrentPerson );
-                }
-
-                // Grants edit access to those in the opportunity's connector groups
-                if ( !editAllowed && CurrentPersonId.HasValue )
-                {
-                    var qryConnectionOpportunityConnectorGroups = new ConnectionOpportunityConnectorGroupService( rockContext ).Queryable().AsNoTracking()
-                        .Where( a => a.ConnectionOpportunityId == connectionOpportunity.Id );
-
-                    var campuses = CampusCache.All().Where( c => c.IsActive ?? true ).ToList();
-                    // Grant edit access to any of those in a non campus-specific connector group
-                    editAllowed = qryConnectionOpportunityConnectorGroups
-                        .Any( g =>
-                            ( campuses.Count == 1 || !g.CampusId.HasValue ) &&
-                            g.ConnectorGroup != null &&
-                            g.ConnectorGroup.Members.Any( m => m.PersonId == CurrentPersonId && m.GroupMemberStatus == GroupMemberStatus.Active ) );
-
-                    if ( !editAllowed )
-                    {
-                        // If this is a new request, grant edit access to any connector group. Otherwise, match the request's campus to the corresponding campus-specific connector group
-                        foreach ( var groupCampus in qryConnectionOpportunityConnectorGroups
-                            .Where( g =>
-                                ( connectionRequest.Id == 0 || ( connectionRequest.CampusId.HasValue && g.CampusId == connectionRequest.CampusId.Value ) ) &&
-                                g.ConnectorGroup != null &&
-                                g.ConnectorGroup.Members.Any( m => m.PersonId == CurrentPersonId ) ) )
-                        {
-                            editAllowed = true;
-                            break;
-                        }
-                    }
-                }
+                editAllowed = IsConnectionRequestEditAllowed( connectionRequest, connectionOpportunity, rockContext );
 
                 lbConnect.Visible = editAllowed;
                 lbEdit.Visible = editAllowed;
@@ -2245,6 +2310,173 @@ namespace RockWeb.Blocks.Connection
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// Determines whether the current person can edit the connection request. This is
+        /// the rule <see cref="ShowDetail(int, int?)"/> uses to show the edit controls.
+        /// </summary>
+        /// <param name="connectionRequest">The connection request.</param>
+        /// <param name="connectionOpportunity">The connection opportunity of the request.</param>
+        /// <param name="rockContext">The rock context.</param>
+        /// <returns><c>true</c> if the current person can edit the request; otherwise, <c>false</c>.</returns>
+        private bool IsConnectionRequestEditAllowed( ConnectionRequest connectionRequest, ConnectionOpportunity connectionOpportunity, RockContext rockContext )
+        {
+            // Only users that have edit rights to the opportunity
+            var editAllowed = connectionRequest.IsAuthorized( Authorization.EDIT, CurrentPerson );
+
+            // Grants edit access to those in the opportunity's connector groups
+            if ( !editAllowed && CurrentPersonId.HasValue )
+            {
+                var qryConnectionOpportunityConnectorGroups = new ConnectionOpportunityConnectorGroupService( rockContext ).Queryable().AsNoTracking()
+                    .Where( a => a.ConnectionOpportunityId == connectionOpportunity.Id );
+
+                var campuses = CampusCache.All().Where( c => c.IsActive ?? true ).ToList();
+                // Grant edit access to any of those in a non campus-specific connector group
+                editAllowed = qryConnectionOpportunityConnectorGroups
+                    .Any( g =>
+                        ( campuses.Count == 1 || !g.CampusId.HasValue ) &&
+                        g.ConnectorGroup != null &&
+                        g.ConnectorGroup.Members.Any( m => m.PersonId == CurrentPersonId && m.GroupMemberStatus == GroupMemberStatus.Active ) );
+
+                if ( !editAllowed )
+                {
+                    // If this is a new request, grant edit access to any connector group. Otherwise, match the request's campus to the corresponding campus-specific connector group
+                    foreach ( var groupCampus in qryConnectionOpportunityConnectorGroups
+                        .Where( g =>
+                            ( connectionRequest.Id == 0 || ( connectionRequest.CampusId.HasValue && g.CampusId == connectionRequest.CampusId.Value ) ) &&
+                            g.ConnectorGroup != null &&
+                            g.ConnectorGroup.Members.Any( m => m.PersonId == CurrentPersonId ) ) )
+                    {
+                        editAllowed = true;
+                        break;
+                    }
+                }
+            }
+
+            return editAllowed;
+        }
+
+        /// <summary>
+        /// Determines whether the current person can view the connection request,
+        /// the same check <see cref="ShowDetail(int, int?)"/> applies.
+        /// </summary>
+        /// <param name="connectionRequest">The connection request.</param>
+        /// <returns><c>true</c> if the request exists and the current person can view it; otherwise, <c>false</c>.</returns>
+        private bool CanViewConnectionRequest( ConnectionRequest connectionRequest )
+        {
+            return connectionRequest != null
+                && connectionRequest.ConnectionOpportunity != null
+                && connectionRequest.IsAuthorized( Authorization.VIEW, CurrentPerson );
+        }
+
+        /// <summary>
+        /// Determines whether the current person can view and edit the connection request,
+        /// the same checks <see cref="ShowDetail(int, int?)"/> applies before showing the edit controls.
+        /// </summary>
+        /// <param name="connectionRequest">The connection request.</param>
+        /// <param name="rockContext">The rock context.</param>
+        /// <returns><c>true</c> if the request exists and the current person can edit it; otherwise, <c>false</c>.</returns>
+        private bool CanEditConnectionRequest( ConnectionRequest connectionRequest, RockContext rockContext )
+        {
+            return CanViewConnectionRequest( connectionRequest )
+                && IsConnectionRequestEditAllowed( connectionRequest, connectionRequest.ConnectionOpportunity, rockContext );
+        }
+
+        /// <summary>
+        /// Gets the connection opportunity identifier this block is working with. The
+        /// hidden field is client controlled, so for an existing request this is the
+        /// request's opportunity and for a new request it is the page parameter.
+        /// </summary>
+        /// <param name="rockContext">The rock context.</param>
+        /// <returns>The connection opportunity identifier.</returns>
+        private int GetConnectionOpportunityId( RockContext rockContext )
+        {
+            var connectionRequestId = hfConnectionRequestId.ValueAsInt();
+            if ( connectionRequestId > 0 )
+            {
+                return new ConnectionRequestService( rockContext ).Queryable()
+                    .AsNoTracking()
+                    .Where( r => r.Id == connectionRequestId )
+                    .Select( r => r.ConnectionOpportunityId )
+                    .FirstOrDefault();
+            }
+
+            return GetConnectionOpportunityIdPageParameter() ?? 0;
+        }
+
+        /// <summary>
+        /// Gets the connection request being edited, or a new unsaved request for the
+        /// page parameter's opportunity when adding one, only if the current person can
+        /// edit it.
+        /// </summary>
+        /// <param name="rockContext">The rock context.</param>
+        /// <param name="requestId">The request identifier, or <c>null</c> to use the form's identifier.</param>
+        /// <returns>The connection request, or <c>null</c> if it does not exist or the current person cannot edit it.</returns>
+        private ConnectionRequest GetEditableConnectionRequest( RockContext rockContext, int? requestId = null )
+        {
+            var connectionRequestId = requestId ?? hfConnectionRequestId.ValueAsInt();
+            if ( connectionRequestId > 0 )
+            {
+                var existingConnectionRequest = new ConnectionRequestService( rockContext ).Get( connectionRequestId );
+                return CanEditConnectionRequest( existingConnectionRequest, rockContext ) ? existingConnectionRequest : null;
+            }
+
+            var connectionOpportunity = new ConnectionOpportunityService( rockContext ).Get( GetConnectionOpportunityId( rockContext ) );
+            if ( connectionOpportunity == null )
+            {
+                return null;
+            }
+
+            var connectionRequest = new ConnectionRequest();
+            connectionRequest.ConnectionOpportunity = connectionOpportunity;
+            connectionRequest.ConnectionOpportunityId = connectionOpportunity.Id;
+            connectionRequest.ConnectionTypeId = connectionOpportunity.ConnectionTypeId;
+
+            return CanEditConnectionRequest( connectionRequest, rockContext ) ? connectionRequest : null;
+        }
+
+        /// <summary>
+        /// Determines whether the activity is one the activities grid lists for the connection request.
+        /// </summary>
+        /// <param name="activity">The activity.</param>
+        /// <param name="connectionRequest">The connection request.</param>
+        /// <returns><c>true</c> if the activity is listed for the request; otherwise, <c>false</c>.</returns>
+        private bool IsActivityListedForRequest( ConnectionRequestActivity activity, ConnectionRequest connectionRequest )
+        {
+            if ( activity == null || connectionRequest == null || connectionRequest.PersonAlias == null
+                || activity.ConnectionRequest == null || activity.ConnectionRequest.PersonAlias == null || activity.ConnectionOpportunity == null )
+            {
+                return false;
+            }
+
+            if ( activity.ConnectionRequest.PersonAlias.PersonId != connectionRequest.PersonAlias.PersonId )
+            {
+                return false;
+            }
+
+            // Match BindConnectionRequestActivitiesGrid.
+            if ( connectionRequest.ConnectionOpportunity != null &&
+                connectionRequest.ConnectionOpportunity.ConnectionType != null &&
+                connectionRequest.ConnectionOpportunity.ConnectionType.EnableFullActivityList )
+            {
+                return activity.ConnectionOpportunity.ConnectionTypeId == connectionRequest.ConnectionOpportunity.ConnectionTypeId;
+            }
+
+            return activity.ConnectionRequestId == connectionRequest.Id;
+        }
+
+        /// <summary>
+        /// Determines whether the current person can edit or delete the activity, the rule
+        /// the activities grid uses for its CanEdit column.
+        /// </summary>
+        /// <param name="activity">The activity.</param>
+        /// <returns><c>true</c> if the current person can edit the activity; otherwise, <c>false</c>.</returns>
+        private bool CanEditActivity( ConnectionRequestActivity activity )
+        {
+            return activity != null &&
+                ( activity.CreatedByPersonAliasId.Equals( CurrentPersonAliasId ) || activity.ConnectorPersonAliasId.Equals( CurrentPersonAliasId ) ) &&
+                activity.ConnectionActivityType.ConnectionTypeId.HasValue;
         }
 
         /// <summary>
@@ -2343,7 +2575,7 @@ namespace RockWeb.Blocks.Connection
 
             BindPhoto( person );
 
-            lComments.Text = connectionRequest != null && connectionRequest.Comments != null ? connectionRequest.Comments.ConvertMarkdownToHtml() : string.Empty;
+            lComments.Text = connectionRequest != null && connectionRequest.Comments != null ? connectionRequest.Comments.ConvertMarkdownToSanitizedHtml() : string.Empty;
             lRequestDate.Text = connectionRequest != null && connectionRequest.CreatedDateTime.HasValue ? connectionRequest.CreatedDateTime.Value.ToShortDateString() : string.Empty;
 
             if ( !connectionRequest.DueDate.HasValue )
@@ -2397,8 +2629,7 @@ namespace RockWeb.Blocks.Connection
                     string.Format( "<a href='{0}'>{1}</a>{2}", url, connectionRequest.AssignedGroup.Name, roleStatus ) :
                     connectionRequest.AssignedGroup.Name;
 
-                hfGroupMemberAttributeValues.Value = connectionRequest.AssignedGroupMemberAttributeValues;
-                BuildGroupMemberAttributes( connectionRequest.AssignedGroupId, connectionRequest.AssignedGroupMemberRoleId, connectionRequest.AssignedGroupMemberStatus, true );
+                BuildGroupMemberAttributes( connectionRequest.AssignedGroupId, connectionRequest.AssignedGroupMemberRoleId, connectionRequest.AssignedGroupMemberStatus, true, connectionRequest );
             }
             else
             {
@@ -2647,8 +2878,6 @@ namespace RockWeb.Blocks.Connection
             var campuses = CampusCache.All( false ).Where( c => campusIds.Contains( c.Id ) && ( c.IsActive ?? false ) ).ToList();
             cpCampus.Campuses = campuses;
             cpCampus.SelectedCampusId = connectionRequest.CampusId;
-
-            hfGroupMemberAttributeValues.Value = connectionRequest.AssignedGroupMemberAttributeValues;
 
             avcAttributes.AddEditControls( connectionRequest, Rock.Security.Authorization.EDIT, CurrentPerson );
 
@@ -2909,7 +3138,7 @@ namespace RockWeb.Blocks.Connection
             cpCampus.Enabled = enableConnectionRelatedControl;
             if ( enableConnectionRelatedControl )
             {
-                BuildGroupMemberAttributes( groupId, roleId, ddlPlacementGroupStatus.SelectedValueAsEnumOrNull<GroupMemberStatus>(), true );
+                BuildGroupMemberAttributes( groupId, roleId, ddlPlacementGroupStatus.SelectedValueAsEnumOrNull<GroupMemberStatus>(), true, connectionRequest );
             }
         }
 
@@ -2957,7 +3186,15 @@ namespace RockWeb.Blocks.Connection
             }
         }
 
-        private void BuildGroupMemberAttributes( int? groupId, int? groupMemberRoleId, GroupMemberStatus? groupMemberStatus, bool setValues )
+        /// <summary>
+        /// Builds the placement member's authorized edit and display controls.
+        /// </summary>
+        /// <param name="groupId">The placement group identifier.</param>
+        /// <param name="groupMemberRoleId">The placement member role identifier.</param>
+        /// <param name="groupMemberStatus">The placement member status.</param>
+        /// <param name="setValues">Whether to initialize the controls' values.</param>
+        /// <param name="sourceConnectionRequest">The authorized request with its previously saved placement and values.</param>
+        private void BuildGroupMemberAttributes( int? groupId, int? groupMemberRoleId, GroupMemberStatus? groupMemberStatus, bool setValues, ConnectionRequest sourceConnectionRequest )
         {
             phGroupMemberAttributes.Controls.Clear();
             phGroupMemberAttributesView.Controls.Clear();
@@ -2978,26 +3215,174 @@ namespace RockWeb.Blocks.Connection
 
                         groupMember.LoadAttributes();
 
-                        if ( setValues && !string.IsNullOrWhiteSpace( hfGroupMemberAttributeValues.Value ) )
+                        var savedValues = GetSavedGroupMemberAttributeValues( sourceConnectionRequest, groupMember, rockContext );
+                        foreach ( var item in savedValues )
                         {
-                            var savedValues = JsonConvert.DeserializeObject<Dictionary<string, string>>( hfGroupMemberAttributeValues.Value );
-                            if ( savedValues != null )
+                            groupMember.SetAttributeValue( item.Key, item.Value );
+                        }
+
+                        /*
+                            10/27/2026 - MSE
+
+                            Use the same member attribute permissions as Group Member Detail.
+                            Saved values stay on the server so hidden attributes are not exposed
+                            through a client-controlled hidden field.
+
+                            Reason: Placement member attributes must honor their own security.
+                        */
+                        var editableKeys = GetEditableGroupMemberAttributeKeys( groupMember );
+                        var viewableKeys = GetViewableGroupMemberAttributeKeys( groupMember );
+                        var attributeCategories = Rock.Attribute.Helper.GetAttributeCategories( groupMember );
+
+                        foreach ( var category in attributeCategories )
+                        {
+                            var editableAttributes = category.Attributes.Where( a => editableKeys.Contains( a.Key ) ).ToList();
+                            if ( editableAttributes.Any() )
                             {
-                                foreach ( var item in savedValues )
+                                var controlIndex = phGroupMemberAttributes.Controls.Count;
+                                Rock.Attribute.Helper.AddEditControlsForCategory( category.CategoryName, groupMember, phGroupMemberAttributes, BlockValidationGroup, setValues,
+                                    new AttributeAddEditControlsOptions
+                                    {
+                                        IncludedAttributes = editableAttributes,
+                                        NumberOfColumns = 2
+                                    } );
+
+                                /*
+                                    10/27/2026 - MSE
+
+                                    Rebinding can assign different automatic IDs to the helper's
+                                    wrappers. Keep category and row identities stable so the next
+                                    postback loads their state into the same control types.
+
+                                    Reason: A placement change must preserve editable ViewState.
+                                */
+                                var categoryControl = phGroupMemberAttributes.Controls[controlIndex];
+                                categoryControl.ID = "groupMemberAttributeCategory_" + ( category.Category?.Id ?? 0 ).ToString();
+                                foreach ( Control row in categoryControl.Controls )
                                 {
-                                    groupMember.SetAttributeValue( item.Key, item.Value );
+                                    row.ID = categoryControl.ID + ( row is DynamicControlsHtmlGenericControl ? "_attributes" : "_heading" );
                                 }
                             }
                         }
 
-                        Rock.Attribute.Helper.AddEditControls( groupMember, phGroupMemberAttributes, setValues, BlockValidationGroup, 2 );
-                        Rock.Attribute.Helper.AddDisplayControls( groupMember, phGroupMemberAttributesView, null, false, false );
+                        var viewableCategories = attributeCategories.Select( c => new AttributeCategory
+                        {
+                            Category = c.Category,
+                            Attributes = c.Attributes.Where( a => viewableKeys.Contains( a.Key ) ).ToList()
+                        } ).Where( c => c.Attributes.Any() ).ToList();
+                        // Display values are rebuilt from the trusted model on each edit postback.
+                        var viewValues = new PlaceHolder { ID = "groupMemberAttributeViewValues", EnableViewState = false };
+                        phGroupMemberAttributesView.Controls.Add( viewValues );
+                        Rock.Attribute.Helper.AddDisplayControls( groupMember, viewableCategories, viewValues, null, false );
+
+                        var viewOnlyCategories = viewableCategories.Select( c => new AttributeCategory
+                        {
+                            Category = c.Category,
+                            Attributes = c.Attributes.Where( a => !editableKeys.Contains( a.Key ) ).ToList()
+                        } ).Where( c => c.Attributes.Any() ).ToList();
+                        var readOnlyValues = new PlaceHolder { ID = "groupMemberAttributeReadOnlyValues", EnableViewState = false };
+                        phGroupMemberAttributes.Controls.Add( readOnlyValues );
+                        Rock.Attribute.Helper.AddDisplayControls( groupMember, viewOnlyCategories, readOnlyValues, null, false );
                     }
                 }
             }
         }
 
-        private string GetGroupMemberAttributeValues()
+        /// <summary>
+        /// Gets the placement member attributes the current person may edit.
+        /// </summary>
+        /// <param name="groupMember">The placement member with its group and attributes loaded.</param>
+        /// <returns>The editable attribute keys.</returns>
+        private List<string> GetEditableGroupMemberAttributeKeys( GroupMember groupMember )
+        {
+            if ( groupMember.Group.IsAuthorized( Authorization.ADMINISTRATE, CurrentPerson ) )
+            {
+                return groupMember.Attributes.Keys.ToList();
+            }
+
+            return groupMember.Attributes
+                .Where( a => a.Value.IsAuthorized( Authorization.EDIT, CurrentPerson ) )
+                .Select( a => a.Key )
+                .ToList();
+        }
+
+        /// <summary>
+        /// Gets the placement member attributes the current person may view.
+        /// </summary>
+        /// <param name="groupMember">The placement member with its group and attributes loaded.</param>
+        /// <returns>The viewable attribute keys.</returns>
+        private List<string> GetViewableGroupMemberAttributeKeys( GroupMember groupMember )
+        {
+            if ( groupMember.Group.IsAuthorized( Authorization.ADMINISTRATE, CurrentPerson ) )
+            {
+                return groupMember.Attributes.Keys.ToList();
+            }
+
+            return groupMember.Attributes
+                .Where( a => a.Value.IsAuthorized( Authorization.VIEW, CurrentPerson ) )
+                .Select( a => a.Key )
+                .ToList();
+        }
+
+        /// <summary>
+        /// Gets saved values that still represent the same attributes in the selected placement.
+        /// </summary>
+        /// <param name="sourceConnectionRequest">The authorized request with its original placement and values.</param>
+        /// <param name="targetGroupMember">The selected placement member with its attributes loaded.</param>
+        /// <param name="rockContext">The rock context.</param>
+        /// <returns>The saved values whose source and target attribute identifiers match.</returns>
+        private Dictionary<string, string> GetSavedGroupMemberAttributeValues( ConnectionRequest sourceConnectionRequest, GroupMember targetGroupMember, RockContext rockContext )
+        {
+            var values = new Dictionary<string, string>();
+            if ( sourceConnectionRequest == null
+                || !sourceConnectionRequest.AssignedGroupId.HasValue
+                || !sourceConnectionRequest.AssignedGroupMemberRoleId.HasValue
+                || !sourceConnectionRequest.AssignedGroupMemberStatus.HasValue
+                || string.IsNullOrWhiteSpace( sourceConnectionRequest.AssignedGroupMemberAttributeValues ) )
+            {
+                return values;
+            }
+
+            /*
+                10/27/2026 - MSE
+
+                A different group or role can define another attribute with the same key.
+                Carry saved values only when they still belong to the same attribute,
+                before the request's original placement is replaced on Save.
+
+                Reason: Attribute keys alone must not transfer protected values.
+            */
+            var sourceGroupMember = new GroupMember
+            {
+                GroupId = sourceConnectionRequest.AssignedGroupId.Value,
+                GroupRoleId = sourceConnectionRequest.AssignedGroupMemberRoleId.Value,
+                GroupMemberStatus = sourceConnectionRequest.AssignedGroupMemberStatus.Value
+            };
+            sourceGroupMember.LoadAttributes( rockContext );
+
+            var savedValues = JsonConvert.DeserializeObject<Dictionary<string, string>>( sourceConnectionRequest.AssignedGroupMemberAttributeValues );
+            if ( savedValues != null )
+            {
+                foreach ( var attribute in targetGroupMember.Attributes )
+                {
+                    if ( sourceGroupMember.Attributes.TryGetValue( attribute.Key, out var sourceAttribute )
+                        && sourceAttribute.Id == attribute.Value.Id
+                        && savedValues.TryGetValue( attribute.Key, out var savedValue ) )
+                    {
+                        values.Add( attribute.Key, savedValue );
+                    }
+                }
+            }
+
+            return values;
+        }
+
+        /// <summary>
+        /// Merges editable placement member values with the request's previously saved values.
+        /// </summary>
+        /// <param name="sourceConnectionRequest">The authorized request with its original placement and values.</param>
+        /// <returns>The applicable placement member values as JSON.</returns>
+        private string GetGroupMemberAttributeValues( ConnectionRequest sourceConnectionRequest )
         {
             var groupId = ddlPlacementGroup.SelectedValueAsInt();
             var groupMemberRoleId = ddlPlacementGroupRole.SelectedValueAsInt();
@@ -3021,11 +3406,31 @@ namespace RockWeb.Blocks.Connection
                         groupMember.GroupMemberStatus = groupMemberStatus.Value;
 
                         groupMember.LoadAttributes();
+
+                        /*
+                            10/27/2026 - MSE
+
+                            Recheck Edit permissions when saving and preserve values authored
+                            by another person from the stored request, not from posted data.
+                            Missing controls must not replace those values with defaults.
+
+                            Reason: A connector may not edit every placement member attribute.
+                        */
+                        var savedValues = GetSavedGroupMemberAttributeValues( sourceConnectionRequest, groupMember, rockContext );
+                        var editableKeys = GetEditableGroupMemberAttributeKeys( groupMember );
+                        var editControls = Rock.Attribute.Helper.GetAttributeEditControls( phGroupMemberAttributes, groupMember );
                         Rock.Attribute.Helper.GetEditValues( phGroupMemberAttributes, groupMember );
 
-                        foreach ( var attrValue in groupMember.AttributeValues )
+                        foreach ( var attribute in groupMember.Attributes )
                         {
-                            values.Add( attrValue.Key, attrValue.Value.Value );
+                            if ( editableKeys.Contains( attribute.Key ) && editControls.ContainsKey( attribute.Value ) )
+                            {
+                                values.Add( attribute.Key, groupMember.GetAttributeValue( attribute.Key ) );
+                            }
+                            else if ( savedValues.TryGetValue( attribute.Key, out var savedValue ) )
+                            {
+                                values.Add( attribute.Key, savedValue );
+                            }
                         }
 
                         return JsonConvert.SerializeObject( values, Formatting.None );
@@ -3050,7 +3455,7 @@ namespace RockWeb.Blocks.Connection
                 bool passedAllRequirements = true;
 
                 var connectionRequest = new ConnectionRequestService( rockContext ).Get( connectionRequestId );
-                if ( connectionRequest != null && connectionRequest.PersonAlias != null )
+                if ( CanViewConnectionRequest( connectionRequest ) && connectionRequest.PersonAlias != null )
                 {
                     var group = new GroupService( rockContext ).Get( connectionRequest.AssignedGroupId.Value );
                     if ( group != null )
@@ -3213,8 +3618,7 @@ namespace RockWeb.Blocks.Connection
             {
                 var connectionRequestService = new ConnectionRequestService( rockContext );
                 var connectionRequest = connectionRequestService.Get( hfConnectionRequestId.ValueAsInt() );
-                if ( connectionRequest != null &&
-                    connectionRequest.ConnectionOpportunity != null )
+                if ( CanViewConnectionRequest( connectionRequest ) )
                 {
                     // Parse the attribute filters
                     SearchAttributes = new List<AttributeCache>();
@@ -3291,8 +3695,7 @@ namespace RockWeb.Blocks.Connection
 
                 var connectionRequestService = new ConnectionRequestService( rockContext );
                 var connectionRequest = connectionRequestService.Get( hfConnectionRequestId.ValueAsInt() );
-                if ( connectionRequest != null &&
-                    connectionRequest.ConnectionOpportunity != null &&
+                if ( CanViewConnectionRequest( connectionRequest ) &&
                     connectionRequest.ConnectionOpportunity.ConnectionType != null )
                 {
                     foreach ( var activityType in connectionRequest.ConnectionOpportunity.ConnectionType.ConnectionActivityTypes.OrderBy( a => a.Name ) )
@@ -3354,7 +3757,7 @@ namespace RockWeb.Blocks.Connection
                 dlgConnectionRequestActivities.SaveButtonText = "Save";
             }
 
-            int connectionOpportunityId = int.Parse( hfConnectionOpportunityId.Value );
+            int connectionOpportunityId = GetConnectionOpportunityId( RockApp.Current.CreateRockContext() );
             avcActivityAttributes.AddEditControls( activity ?? new ConnectionRequestActivity() { ConnectionOpportunityId = connectionOpportunityId } );
 
             ShowDialog( "ConnectionRequestActivities", true );

@@ -258,6 +258,89 @@ namespace Rock.Workflow
             return GetAttributeValue( action, key, checkWorkflowAttributeValue:true );
         }
 
+        /*
+            10/26/2026 - MSE
+
+            A text or attribute setting can either hold text the administrator typed or
+            select a workflow attribute. The selected attribute's value often comes from
+            untrusted input (entry forms, page parameters, webhooks, SMS), so it must be
+            used as data. Only text typed into the setting is rendered as Lava. Actions
+            should use GetTextOrAttributeValue instead of chaining GetAttributeValue( ...,
+            true ) with ResolveMergeFields.
+
+            Reason: Attribute values selected by an action setting must not run as Lava.
+        */
+        /// <summary>
+        /// Determines whether a text or attribute setting selects an attribute. When it does,
+        /// GetAttributeValue( action, key, true ) returns that attribute's value instead of
+        /// text the administrator typed into the setting.
+        /// </summary>
+        internal static bool IsAttributeSourcedSetting( WorkflowAction action, string key )
+        {
+            var attributeGuid = GetActionAttributeValue( action, key ).AsGuidOrNull();
+            return attributeGuid.HasValue && AttributeCache.Get( attributeGuid.Value ) != null;
+        }
+
+        /// <summary>
+        /// Gets the value of a text or attribute setting. Text typed into the setting is
+        /// rendered as Lava once. A value read from the selected attribute is data and is
+        /// returned without rendering.
+        /// </summary>
+        internal string GetTextOrAttributeValue( WorkflowAction action, string key, Dictionary<string, object> mergeFields )
+        {
+            if ( IsAttributeSourcedSetting( action, key ) )
+            {
+                return GetAttributeValue( action, key, checkWorkflowAttributeValue: true ) ?? string.Empty;
+            }
+
+            return GetActionAttributeValue( action, key ).ResolveMergeFields( mergeFields );
+        }
+
+        /// <summary>
+        /// Splits the delimited email addresses and returns only the valid ones.
+        /// Any skipped address is noted in the workflow log.
+        /// </summary>
+        /// <param name="delimitedEmails">The delimited email addresses.</param>
+        /// <param name="recipientTypePrefix">The recipient type prefix used in log entries, for example "CC ".</param>
+        /// <param name="action">The action.</param>
+        /// <returns>The valid email addresses.</returns>
+        internal static List<string> GetValidEmailAddresses( string delimitedEmails, string recipientTypePrefix, WorkflowAction action )
+        {
+            var validEmails = Rock.Communication.EmailAddressFieldValidator.GetValidEmailAddresses( delimitedEmails, out var hasLavaAddress, out var hasInvalidAddress );
+
+            if ( hasLavaAddress )
+            {
+                action.AddLogEntry( $"Email was not sent to a {recipientTypePrefix}recipient address that contains Lava.", true );
+            }
+
+            if ( hasInvalidAddress )
+            {
+                action.AddLogEntry( $"Email was not sent to a {recipientTypePrefix}recipient address that is not valid.", true );
+            }
+
+            return validEmails;
+        }
+
+        /// <summary>
+        /// Returns the value, or an empty string if it contains a Lava brace. A
+        /// skipped value is noted in the workflow log. Use this for email values
+        /// such as From or Reply To that the email transport renders as Lava.
+        /// </summary>
+        /// <param name="value">The value.</param>
+        /// <param name="fieldName">The name of the field used in the log entry.</param>
+        /// <param name="action">The action.</param>
+        /// <returns>The value, or an empty string.</returns>
+        internal static string GetValueWithoutLava( string value, string fieldName, WorkflowAction action )
+        {
+            if ( Rock.Communication.EmailAddressFieldValidator.ContainsLavaBrace( value ) )
+            {
+                action.AddLogEntry( $"The {fieldName} value contains Lava and was not used.", true );
+                return string.Empty;
+            }
+
+            return value;
+        }
+
         /// <summary>
         /// Gets the action attribute value.
         /// </summary>
@@ -401,6 +484,51 @@ namespace Rock.Workflow
             }
 
             return attr;
+        }
+
+        /// <summary>
+        /// Determines whether the attribute stores its values encrypted.
+        /// </summary>
+        /// <param name="attribute">The attribute to check.</param>
+        /// <returns><c>true</c> if the attribute is an Encrypted Text or SSN attribute; otherwise <c>false</c>.</returns>
+        internal static bool IsEncryptedStorageField( AttributeCache attribute )
+        {
+            return attribute != null
+                && attribute.FieldType != null
+                && ( attribute.FieldType.Field is Field.Types.EncryptedTextFieldType || attribute.FieldType.Field is Field.Types.SSNFieldType );
+        }
+
+        /// <summary>
+        /// Gets the value to store in the target attribute, encrypted when the attribute stores its values encrypted.
+        /// </summary>
+        /// <param name="targetAttribute">The attribute the value will be saved to.</param>
+        /// <param name="value">The value to store.</param>
+        /// <param name="valueIsAlreadyEncrypted"><c>true</c> if <paramref name="value"/> was copied from an Encrypted Text or SSN workflow attribute and is already encrypted.</param>
+        /// <returns>The value to save to <paramref name="targetAttribute"/>.</returns>
+        internal static string GetStoredAttributeValue( AttributeCache targetAttribute, string value, bool valueIsAlreadyEncrypted = false )
+        {
+            if ( valueIsAlreadyEncrypted || value.IsNullOrWhiteSpace() || !IsEncryptedStorageField( targetAttribute ) )
+            {
+                return value;
+            }
+
+            return Security.Encryption.EncryptString( value );
+        }
+
+        /// <summary>
+        /// Gets the text to show for an attribute value in the workflow log or an error message.
+        /// </summary>
+        /// <param name="attribute">The attribute the value belongs to.</param>
+        /// <param name="value">The value.</param>
+        /// <returns>The text "(hidden)" when the attribute's field type is sensitive; otherwise <paramref name="value"/>.</returns>
+        internal static string GetLoggableAttributeValue( AttributeCache attribute, string value )
+        {
+            if ( attribute?.FieldType?.Field?.IsSensitive() == true )
+            {
+                return "(hidden)";
+            }
+
+            return value;
         }
 
         /// <summary>

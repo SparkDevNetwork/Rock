@@ -43,7 +43,7 @@ namespace Rock.Blocks.Cms
     [Category( "CMS" )]
     [Description( "Displays a list of persisted datasets." )]
     [IconCssClass( "ti ti-list" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     [LinkedPage( "Detail Page",
         Description = "The page that will show the persisted dataset details.",
@@ -172,6 +172,15 @@ namespace Rock.Blocks.Cms
         }
 
         /// <inheritdoc/>
+        protected override GridEntityKeyOptions GetGridEntityKeyOptions()
+        {
+            return new GridEntityKeyOptions
+            {
+                EntityTypeId = EntityTypeCache.GetId<Rock.Model.PersistedDataset>()
+            };
+        }
+
+        /// <inheritdoc/>
         protected override GridBuilder<PersistedDatasetListBag> GetGridBuilder()
         {
             return new GridBuilder<PersistedDatasetListBag>()
@@ -206,6 +215,11 @@ namespace Rock.Blocks.Cms
         [BlockAction]
         public BlockActionResult RefreshDataset( string datasetId )
         {
+            if ( !GetIsAddEnabled() )
+            {
+                return ActionBadRequest( "Not authorized to refresh datasets." );
+            }
+
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
                 var persistedDatasetService = new PersistedDatasetService( rockContext );
@@ -214,6 +228,11 @@ namespace Rock.Blocks.Cms
                 if ( persistedDataset == null )
                 {
                     return ActionNotFound();
+                }
+
+                if ( !persistedDataset.AllowManualRefresh )
+                {
+                    return ActionBadRequest( "Manual refresh is not allowed for this dataset." );
                 }
 
                 // Refresh the dataset and save changes
@@ -251,7 +270,7 @@ namespace Rock.Blocks.Cms
 
                     var response = new
                     {
-                        RefreshJson = ( string.Format( "<pre>{0}</pre>", result?.WarningMessage?.TruncateHtml( maxPreviewSizeLength ) ) ),
+                        RefreshJson = result?.WarningMessage?.Truncate( maxPreviewSizeLength ),
                         RefreshMaxLengthWarning = refreshMaxLengthWarning,
                     };
 
@@ -263,6 +282,11 @@ namespace Rock.Blocks.Cms
         [BlockAction]
         public BlockActionResult PreviewDataset( string datasetId )
         {
+            if ( !GetIsAddEnabled() )
+            {
+                return ActionBadRequest( "Not authorized to preview datasets." );
+            }
+
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
                 var persistedDatasetService = new PersistedDatasetService( rockContext );

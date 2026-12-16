@@ -246,7 +246,9 @@ namespace Rock.Storage.Provider
                 Bucket = bucketName,
                 Size = Convert.ToUInt64( binaryFile.FileSize ),
                 UpdatedDateTimeOffset = binaryFile.ModifiedDateTime?.ToRockDateTimeOffset(),
+#if REVIEW_NETFRAMEWORK
                 ContentType = System.Web.MimeMapping.GetMimeMapping( binaryFile.FileName )
+#endif
             };
         }
 

@@ -14,18 +14,20 @@
 // limitations under the License.
 // </copyright>
 //
+using Rock;
+using Rock.Configuration;
+using Rock.Data;
+using Rock.Model;
+using Rock.Net;
+using Rock.Security;
+using Rock.Utility;
+using Rock.Web.Cache;
+
 using System;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Web;
-using Rock;
-using Rock.Configuration;
-using Rock.Data;
-using Rock.Model;
-using Rock.Security;
-using Rock.Utility;
-using Rock.Web.Cache;
 
 namespace RockWeb
 {
@@ -105,25 +107,29 @@ namespace RockWeb
                 {
                     binaryFile.BinaryFileType = binaryFile.BinaryFileType ?? new BinaryFileTypeService( rockContext ).Get( binaryFile.BinaryFileTypeId.Value );
 
-                    // Resolve the current person from the request's HttpContext directly rather than via
-                    // UserLoginService.GetCurrentUser(). That helper reads identity through HttpContext.Current /
-                    // Thread.CurrentPrincipal, which is not reliable inside this IHttpAsyncHandler's EndProcessRequest
-                    // continuation: the ADO.NET completion callback runs on a thread pool worker where
-                    // HttpContext.Current can be null and Thread.CurrentPrincipal may not carry the request's identity.
-                    // The passed-in `context` (via IAsyncResult.AsyncState) IS the request's HttpContext, so read
-                    // Identity.Name from it and translate "rckipid=<token>" ourselves via PersonTokenService.
-                    Person currentPerson = null;
-                    var identityName = context.User?.Identity?.Name ?? string.Empty;
-                    if ( identityName.StartsWith( "rckipid=" ) )
-                    {
-                        var personToken = new PersonTokenService( rockContext ).GetByImpersonationToken( identityName.Substring( 8 ) );
-                        currentPerson = personToken?.PersonAlias?.Person;
-                    }
-                    else if ( identityName.IsNotNullOrWhiteSpace() )
-                    {
-                        currentPerson = new UserLoginService( rockContext ).GetByUserName( identityName )?.Person;
-                    }
+                    /*
+                        9/14/26 - CLAUDE
 
+                        Resolve the current person from the RockRequestContext stored on the
+                        request's HttpContext.Items (attached in Application_BeginRequest under
+                        RockRequestContext.HttpContextItemsKey), NOT from the ambient
+                        IRockRequestContextAccessor. This runs in EndProcessRequest, the async
+                        completion of the IHttpAsyncHandler, which executes on an APM completion
+                        thread. The accessor is AsyncLocal-backed and its value is not guaranteed
+                        to flow across that raw completion boundary (OnExecuteRequestStep re-seats
+                        it per pipeline step, but the ADO.NET completion is not a pipeline step),
+                        so reading the accessor here can return null and deny an authorized user.
+                        `context` (from IAsyncResult.AsyncState) is the real request HttpContext,
+                        and Items survives the boundary because it lives on that object.
+
+                        When this handler is converted to OWIN / HttpTaskAsyncHandler, resolve
+                        from IRockRequestContextAccessor instead: an awaited continuation restores
+                        the ExecutionContext (and the AsyncLocal), and OWIN endpoints do not
+                        populate HttpContext.Items the same way.
+
+                        Reason: AsyncLocal accessor is unreliable in the APM completion; read the context from Items.
+                    */
+                    var currentPerson = ( context.Items[RockRequestContext.HttpContextItemsKey] as RockRequestContext )?.CurrentPerson;
                     var parentEntityAllowsView = binaryFile.ParentEntityAllowsView( currentPerson );
 
                     // If no parent entity is specified then check if there is security on the BinaryFileType
@@ -237,6 +243,8 @@ namespace RockWeb
             context.Response.AddHeader( "content-disposition", string.Format( "{1};filename={0}", fileName.MakeValidFileName(), sendAsAttachment ? "attachment" : "inline" ) );
             context.Response.AddHeader( "content-length", responseLength.ToString() );
 
+            AddResponseSecurityHeaders( context, mimeType );
+
             rockCacheability.SetupHttpCachePolicy( context.Response.Cache );
 
             context.Response.Cache.SetETag( eTag ); // required for IE9 resumable downloads
@@ -314,6 +322,42 @@ namespace RockWeb
             context.Response.StatusCode = code;
             context.Response.StatusDescription = message;
             context.ApplicationInstance.CompleteRequest();
+        }
+
+        /// <summary>
+        /// Adds the security headers that prevent an uploaded file from executing script in the
+        /// context of the Rock domain. Uploaded files are stored and served with a client-supplied
+        /// mime type, so a text file can be served as text/html or image/svg+xml and would then
+        /// execute its script as an active document on the Rock domain. The sandbox directive places
+        /// the response in an opaque origin with scripting disabled (even on direct top-level
+        /// navigation), so script inside an uploaded file cannot run, read the Rock auth cookie, or
+        /// call Rock's API as the viewing user. default-src 'none' additionally blocks the file from
+        /// making any outbound request, preventing data exfiltration and hardening the response if the
+        /// sandbox is ever relaxed. nosniff is included so a file with a benign declared type cannot be
+        /// sniffed into a dangerous one. PDF files are the one exception to the sandbox directive,
+        /// see the comment in the method body.
+        /// </summary>
+        /// <param name="context">The context.</param>
+        /// <param name="mimeType">The mime type the file is being sent with.</param>
+        private void AddResponseSecurityHeaders( HttpContext context, string mimeType )
+        {
+            /*
+                11/16/2026 - KH
+
+                PDF files are sent without the sandbox directive. Some PDF viewer browser extensions
+                (such as Adobe Acrobat for Chrome) block a sandboxed PDF opened directly, showing
+                ERR_BLOCKED_BY_CLIENT. A response sent as application/pdf is displayed by the browser's
+                PDF viewer, never as an HTML or SVG document, so the sandbox is not what keeps script
+                from running in it. default-src 'none' and nosniff are still sent.
+
+                Reason: Issue #7153 (PDFs blocked in Chrome since the sandbox header was added).
+            */
+            var mediaType = mimeType?.Split( ';' )[0].Trim();
+            var isPdf = string.Equals( mediaType, "application/pdf", StringComparison.OrdinalIgnoreCase );
+
+            // allow-downloads keeps the attachment download path working without re-enabling scripting.
+            context.Response.AddHeader( "Content-Security-Policy", isPdf ? "default-src 'none'" : "default-src 'none'; sandbox allow-downloads" );
+            context.Response.AddHeader( "X-Content-Type-Options", "nosniff" );
         }
 
         /// <summary>

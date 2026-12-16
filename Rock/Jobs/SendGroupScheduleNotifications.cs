@@ -177,7 +177,11 @@ namespace Rock.Jobs
                 sendConfirmationAttendancesQuery = sendConfirmationAttendancesQuery
                     .Where( a => a.Occurrence.Group.GroupType.ScheduleConfirmationEmailOffsetDays.HasValue )
                     .Where( a => !a.Occurrence.ScheduleId.HasValue || a.StartDateTime >= currentDateTime )
+#if REVIEW_NETFRAMEWORK
                     .Where( a => System.Data.Entity.SqlServer.SqlFunctions.DateDiff( "day", currentDate, a.Occurrence.OccurrenceDate ) <= a.Occurrence.Group.GroupType.ScheduleConfirmationEmailOffsetDays.Value );
+#else
+                    .Where( a => Microsoft.EntityFrameworkCore.EF.Functions.DateDiffDay( currentDate, a.Occurrence.OccurrenceDate ) <= a.Occurrence.Group.GroupType.ScheduleConfirmationEmailOffsetDays.Value );
+#endif
 
                 var messageResult = attendanceService.SendScheduleConfirmationCommunication( sendConfirmationAttendancesQuery );
                 rockContext.SaveChanges();
@@ -264,7 +268,11 @@ namespace Rock.Jobs
                 // limit to ones within offset
                 sendReminderAttendancesQuery = sendReminderAttendancesQuery
                     .Where( a =>
+#if REVIEW_NETFRAMEWORK
                         System.Data.Entity.SqlServer.SqlFunctions.DateDiff( "day", currentDate, a.Occurrence.OccurrenceDate )
+#else
+                        Microsoft.EntityFrameworkCore.EF.Functions.DateDiffDay( currentDate, a.Occurrence.OccurrenceDate )
+#endif
                             <= ( a.Occurrence.Group.Members.Where( m => m.PersonId == a.PersonAlias.PersonId )
                                 .OrderBy( r => r.GroupRole.IsLeader )
                                 .FirstOrDefault()

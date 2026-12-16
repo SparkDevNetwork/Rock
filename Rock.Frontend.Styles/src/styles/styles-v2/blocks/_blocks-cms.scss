@@ -16,6 +16,9 @@
 //  + Active Users - Used for displaying active users on internal homepage
 //  + Library Viewer
 //  + Lava Shortcode List
+//  + Content Channel Item Metrics
+//  + Content Channel Item List
+//  + Universal Search
 // =============================================================
 
 
@@ -956,6 +959,22 @@ ul.activeusers {
     padding-left: 0px;
 }
 
+.active-users-item,
+.active-users-guests {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--spacing-tiny);
+}
+
+.active-users-item.recent i {
+  color: var(--color-success-strong);
+}
+
+.active-users-item.not-recent i {
+  color: var(--color-warning-strong);
+}
+
 // ==================== END ACTIVE USERS =====================
 
 // ===================== LIBRARY VIEWER =====================
@@ -1191,3 +1210,67 @@ ul.activeusers {
 }
 
 // ===================== END LAVA SHORTCODE LIST =====================
+
+// ==================== CONTENT CHANNEL ITEM METRICS =====================
+.content-channel-item-metrics {
+
+  /* The inner Ant Select sizes to its content, so pin its width here; otherwise the picker grows
+    and shrinks with the selected dimension's label. :deep pierces into the DropDownList control. */
+  .utm-dimension-picker .ant-select {
+      min-width: $dropdown-min-width;
+  }
+
+  /* No label on the picker, so drop the control's default bottom spacing. */
+  .utm-dimension-picker {
+      margin-bottom: 0;
+  }
+
+  /* Loading placeholder sized to the ranked list it stands in for. The base .skeleton class supplies
+    the shimmer animation. */
+  .utm-skeleton {
+      height: 220px;
+      border-radius: var(--rounded-small);
+  }
+
+}
+
+// ================== END CONTENT CHANNEL ITEM METRICS ===================
+
+// ==================== CONTENT CHANNEL ITEM LIST =====================
+/* Placeholder that holds the width of the linked media elements button when an item has none. */
+.content-channel-item-no-media-tooltip {
+  width:                32px;
+  height:               32px;
+}
+
+/* The flyout's list sits last in the flyout, so drop the default list bottom margin. */
+.content-channel-item-linked-media-elements {
+  margin-bottom:        0;
+}
+
+// ================== END CONTENT CHANNEL ITEM LIST ===================
+
+// ==================== UNIVERSAL SEARCH ====================
+.universal-search-results {
+  margin-top: $grid-gutter-width;
+
+  &.universal-search-results-loading {
+    opacity: 0.65;
+    pointer-events: none;
+    transition: opacity 120ms ease-in-out;
+  }
+
+  .model-cannavigate {
+    cursor: pointer;
+  }
+
+  .photo-round {
+    opacity: 0;
+    transition: opacity 200ms ease-in-out;
+
+    &.photo-round-loaded {
+      opacity: 1;
+    }
+  }
+}
+// ==================== END UNIVERSAL SEARCH ====================

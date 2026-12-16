@@ -27,6 +27,7 @@ using Rock.Obsidian.UI;
 using Rock.Security;
 using Rock.ViewModels.Blocks;
 using Rock.ViewModels.Blocks.Core.CategoryList;
+using Rock.ViewModels.Core.Grid;
 using Rock.ViewModels.Utility;
 using Rock.Web;
 using Rock.Web.Cache;
@@ -43,7 +44,7 @@ namespace Rock.Blocks.Core
     [Category( "Core" )]
     [Description( "Block for managing categories for a specific, configured entity type." )]
     [IconCssClass( "ti ti-folder-open" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     [EntityTypeField( "Entity Type",
         Description = "The entity type to manage categories for.",
@@ -175,6 +176,11 @@ namespace Rock.Blocks.Core
         /// <inheritdoc/>
         protected override string RenewSecurityGrantToken()
         {
+            if ( !IsAdministrator() )
+            {
+                return null;
+            }
+
             return GetSecurityGrantToken();
         }
 
@@ -341,6 +347,19 @@ namespace Rock.Blocks.Core
             }
 
             return queryable;
+        }
+
+        /// <summary>
+        /// Determines whether the category is one of the categories this block
+        /// lists for the current scope. Block actions use this so a tampered
+        /// key can not be used to edit or delete a category of some other
+        /// entity type, qualifier or parent.
+        /// </summary>
+        /// <param name="category">The category to check.</param>
+        /// <returns><c>true</c> if the category is shown by this block; otherwise <c>false</c>.</returns>
+        private bool IsListedCategory( Category category )
+        {
+            return GetListQueryable( RockContext ).Any( c => c.Id == category.Id );
         }
 
         /// <inheritdoc/>
@@ -534,6 +553,39 @@ namespace Rock.Blocks.Core
         #region Block Actions
 
         /// <summary>
+        /// Determines whether the current person has Administrate on this
+        /// block, which is required to view or act on any category rows.
+        /// </summary>
+        /// <returns><c>true</c> if the current person is an administrator of the block; otherwise, <c>false</c>.</returns>
+        private bool IsAdministrator()
+        {
+            return BlockCache.IsAuthorized( Authorization.ADMINISTRATE, RequestContext.CurrentPerson );
+        }
+
+        /// <inheritdoc/>
+        public override BlockActionResult GetGridData()
+        {
+            if ( !IsAdministrator() )
+            {
+                return ActionForbidden( "Not authorized to view categories." );
+            }
+
+            return base.GetGridData();
+        }
+
+        /// <inheritdoc/>
+        protected override bool IsAllowedToCreateEntitySet( GridEntitySetBag entitySetBag )
+        {
+            return IsAdministrator();
+        }
+
+        /// <inheritdoc/>
+        protected override bool IsAllowedToCreateCommunication( GridCommunicationBag communicationBag )
+        {
+            return IsAdministrator();
+        }
+
+        /// <summary>
         /// Gets the specified category for editing. An empty key indicates a
         /// new category — the resulting bag is pre-populated with the active
         /// entity-type context (from parent drill-down or block config).
@@ -564,7 +616,7 @@ namespace Rock.Blocks.Core
             else
             {
                 category = new CategoryService( RockContext ).Get( key, !PageCache.Layout.Site.DisablePredictableIds );
-                if ( category == null )
+                if ( category == null || !IsListedCategory( category ) )
                 {
                     return ActionBadRequest( "Category not found." );
                 }
@@ -604,8 +656,11 @@ namespace Rock.Blocks.Core
             }
             else
             {
+                // Only categories in the current scope may be updated. This also
+                // keeps ApplyEntityTypeAssignment() from moving a category of
+                // another entity type into this block's entity type.
                 category = entityService.Get( bag.IdKey, !PageCache.Layout.Site.DisablePredictableIds );
-                if ( category == null )
+                if ( category == null || !IsListedCategory( category ) )
                 {
                     return ActionBadRequest( "Category not found." );
                 }
@@ -660,7 +715,7 @@ namespace Rock.Blocks.Core
             var entityService = new CategoryService( RockContext );
             var category = entityService.Get( key, !PageCache.Layout.Site.DisablePredictableIds );
 
-            if ( category == null )
+            if ( category == null || !IsListedCategory( category ) )
             {
                 return ActionBadRequest( "Category not found." );
             }

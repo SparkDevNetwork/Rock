@@ -39,7 +39,7 @@ namespace Rock.Blocks.Core
     [Category( "Follow" )]
     [Description( "Block for editing the following suggestion types." )]
     [IconCssClass( "ti ti-question-mark" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -292,7 +292,7 @@ namespace Rock.Blocks.Core
 
             if ( !entity.IsAuthorized( Rock.Security.Authorization.EDIT, RequestContext.CurrentPerson ) )
             {
-                error = ActionBadRequest( $"Not authorized to edit ${FollowingSuggestionType.FriendlyTypeName}." );
+                error = ActionBadRequest( $"Not authorized to edit {FollowingSuggestionType.FriendlyTypeName}." );
                 return false;
             }
 
@@ -323,6 +323,11 @@ namespace Rock.Blocks.Core
                 return ActionNotFound();
             }
 
+            if ( Rock.Follow.SuggestionContainer.GetComponent( entityType.Name ) == null )
+            {
+                return ActionNotFound();
+            }
+
             FollowingSuggestionType entity = new FollowingSuggestionType() { Id = 0, EntityTypeId = entityType.Id, Guid = Guid.Empty };
 
             if ( !string.IsNullOrWhiteSpace( idKey ) )
@@ -330,6 +335,13 @@ namespace Rock.Blocks.Core
                 var rockContext = RockApp.Current.CreateRockContext();
                 var followingSuggestionTypeService = new FollowingSuggestionTypeService( rockContext );
                 var existingEntity = followingSuggestionTypeService.Get( idKey, !PageCache.Layout.Site.DisablePredictableIds );
+
+                var isViewable = existingEntity != null && existingEntity.IsAuthorized( Rock.Security.Authorization.VIEW, RequestContext.CurrentPerson );
+
+                if ( !isViewable )
+                {
+                    return ActionNotFound();
+                }
 
                 if ( existingEntity.EntityTypeId == entityType.Id )
                 {

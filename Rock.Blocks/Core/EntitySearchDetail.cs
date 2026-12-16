@@ -358,7 +358,7 @@ namespace Rock.Blocks.Core
 
             if ( !entity.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
             {
-                error = ActionBadRequest( $"Not authorized to edit ${EntitySearch.FriendlyTypeName}." );
+                error = ActionBadRequest( $"Not authorized to edit {EntitySearch.FriendlyTypeName}." );
                 return false;
             }
 
@@ -528,7 +528,7 @@ namespace Rock.Blocks.Core
 
                 var sw = System.Diagnostics.Stopwatch.StartNew();
                 var results = EntitySearchService.GetSearchResults( entity, null, RequestContext.CurrentPerson, rockContext );
-#if REVIEW_WEBFORMS
+#if REVIEW_NETFRAMEWORK
                 resultsBag.Data = Rock.Rest.Utility.BlockUtilities.ToV2ResponseJson( results.Items, true );
 #else
                 throw new NotImplementedException();

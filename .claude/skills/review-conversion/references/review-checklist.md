@@ -90,7 +90,7 @@ Work through each category below. Check every item against both the WebForms sou
 - [ ] `int.Parse` / `int.TryParse` used correctly (not swapped, not missing error handling)
 - [ ] Entity lookups handle "not found" case (null check after `.Get()`)
 - [ ] String comparisons use `StringComparison.OrdinalIgnoreCase` where appropriate
-- [ ] No `System.Web` references outside `#if WEBFORMS` blocks
+- [ ] No `System.Web` references outside `#if NETFRAMEWORK` or `#if REVIEW_NETFRAMEWORK` blocks
 - [ ] `RockDateTime` used instead of `DateTime`
 
 ### TypeScript / Vue
@@ -145,7 +145,7 @@ Work through each category below. Check every item against both the WebForms sou
 ### C# Block Structure
 - [ ] Correct base class used (`RockBlockType`, `RockDetailBlockType`, `RockListBlockType`, or `RockEntityDetailBlockType`)
 - [ ] `[BlockType]` attribute has correct `Name`, `Category`, `Description`
-- [ ] `[SystemGuid.BlockType]` attribute present with valid GUID
+- [ ] `[SystemGuid.BlockType]` attribute present and equal to the WebForms block's `[BlockTypeGuid]` (reused so Rock converts existing block instances in place; a new GUID orphans them unless the developer approved it)
 - [ ] `[SystemGuid.EntityType]` attribute present with valid GUID
 - [ ] `GetObsidianBlockInitialization` populates both bags correctly
 - [ ] Block actions decorated with `[BlockAction]`
@@ -153,7 +153,7 @@ Work through each category below. Check every item against both the WebForms sou
 - [ ] Block actions return `ActionBadRequest()` for invalid input, not exceptions
 
 ### Vue Component
-- [ ] Uses `defineComponent` with proper setup
+- [ ] Uses `<script setup lang="ts">` with the block order and region order in `.claude/rules/obsidian-conventions.md`
 - [ ] `useConfigurationValues` for options bag
 - [ ] `useInvokeBlockAction` for server calls
 - [ ] Template uses Obsidian UI components (not raw HTML where components exist)
@@ -206,7 +206,7 @@ These patterns are acceptable in WebForms but should be improved during conversi
 - [ ] No `string.Format()` — use string interpolation
 - [ ] No deep null-check nesting — use `?.`, `??`, and early returns
 - [ ] No empty `catch { }` without intentional-ignore comment
-- [ ] No `#region` blocks carried from WebForms (Obsidian blocks should be clean enough not to need them)
+- [ ] No WebForms lifecycle regions carried over (e.g. `Base Control Methods`, `Events`); `#region` sections follow the canonical Obsidian blocks (`Keys`, `Methods`, `Block Actions`)
 - [ ] No commented-out WebForms code
 - [ ] No `ViewState` or `IsPostBack` remnants or equivalents
 

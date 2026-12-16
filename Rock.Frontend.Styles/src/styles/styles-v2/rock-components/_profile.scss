@@ -79,124 +79,6 @@
   }
 }
 
-.zone-badgebar {
-  .badges {
-    min-height: 102px;
-    background: var(--color-interface-softest);
-    border: 1px solid var(--color-interface-soft);
-    border-radius: var(--rounded-small);
-    box-shadow: 0 1px 3px rgba(0,0,0,.1);
-  }
-
-  .card-badges {
-    min-height: 100px;
-    margin-bottom: 0;
-    background: transparent;
-    border: 0 !important;
-    overflow: visible;
-  }
-}
-.card-badge-top {
-  display: flex;
-  flex-wrap: wrap;
-
-  .rockbadge-container {
-    --badge-size: 36px;
-    display: flex;
-    flex: 1 1 auto;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: center;
-    min-height: 60px;
-    padding: var(--spacing-tiny) var(--spacing-small);
-    overflow: hidden;
-    border-bottom: 1px solid var(--color-interface-soft);
-    row-gap: calc(var(--badge-size) * .13333);
-
-    &:empty {
-      display: none;
-    }
-
-    &:first-child {
-      border-right: 1px solid var(--color-interface-soft);
-    }
-
-    &:first-child,
-    &:last-child {
-      flex: 0 0 50%;
-      order: -1;
-      border-bottom: 1px solid var(--color-interface-soft);
-    }
-
-    &:last-child {
-      border-right: 0;
-    }
-
-    .rockbadge {
-      margin: 0 .222222em;
-    }
-  }
-
-  @media (min-width: $screen-large) {
-    .rockbadge-container {
-      justify-content: start;
-      border-right: 1px solid var(--color-interface-soft);
-
-      &:first-child,
-      &:last-child {
-        flex: 0 0 auto;
-        order: initial;
-        padding: 0 var(--spacing-small);
-      }
-    }
-  }
-
-  .rockbadge-attendance {
-    --badge-size: 48px;
-    align-self: flex-end;
-    margin-bottom: calc(var(--spacing-tiny) * -1) !important;
-
-    .trend-chart {
-        width: 286px;
-    }
-  }
-}
-.card-badge-bottom {
-  display: flex;
-  flex-flow: column wrap;
-  align-items: center;
-  min-height: 40px;
-  padding: 6px 18px;
-
-  /* TODO FIX */
-
-  @media (min-width: 576px) {
-    flex-flow: row nowrap;
-  }
-
-  .rockbadge-container {
-    display: flex;
-    flex: 1 0 0;
-    justify-content: center;
-    width: 100%;
-    padding: 6px 0;
-
-    @media (min-width: 576px) {
-      justify-content: unset;
-      width: auto;
-      padding: 0;
-    }
-
-    &:empty {
-      display: none;
-    }
-
-    &:last-child {
-      flex: 0 0 auto;
-    }
-  }
-}
-
 @media (min-width: 647px) {
   .profile-main {
     flex: 0 0 auto;
@@ -289,8 +171,6 @@
     align-items: center;
     padding: var(--spacing-small) var(--spacing-xsmall) var(--spacing-small) var(--spacing-medium);
     font-weight: var(--font-weight-semibold);
-    border-top-left-radius: var(--rounded-small);
-    border-top-right-radius: var(--rounded-small);
 
     .card-title {
         margin: 0 auto 0 0;
@@ -363,14 +243,14 @@
   position: relative;
   width: 100%;
   padding-bottom: 60%;
-  border-radius: var(--rounded-small) var(--rounded-small) 0 0;
+  border-radius: calc(var(--panel-radius) - 1px) calc(var(--panel-radius) - 1px) 0 0;
 
   .fluid-crop {
-    border-radius: var(--rounded-small) var(--rounded-small) 0 0;
+    border-radius: calc(var(--panel-radius) - 1px) calc(var(--panel-radius) - 1px) 0 0;
   }
 
   img {
-    border-radius: var(--rounded-small) var(--rounded-small) 0 0;
+    border-radius: calc(var(--panel-radius) - 1px) calc(var(--panel-radius) - 1px) 0 0;
   }
 }
 
@@ -474,17 +354,6 @@ background: var(--color-interface-softer);
 .fluidbox-ghost {
   pointer-events: none;
 }
-}
-
-.trend-chart li span {
-position:   absolute;
-bottom:     0;
-display:    block;
-width:      100%;
-min-width:  2px;
-min-height: 1px;
-max-height: 100%;
-background: currentColor;
 }
 
 .card-section dl.reversed-label {
@@ -940,5 +809,27 @@ background: currentColor;
 
   dd {
     color: var(--color-interface-medium);
+  }
+}
+
+// Person Profile cards follow the panel radius. These sit on `.card.card-profile` so they win over the
+// generic `.card` radius, which stays small for every other card in the system.
+.card.card-profile {
+  border-radius: var(--panel-radius);
+
+  > .card-header,
+  > .card-header:first-child {
+    border-top-left-radius:   calc(var(--panel-radius) - 1px);
+    border-top-right-radius:  calc(var(--panel-radius) - 1px);
+  }
+
+  // A header, section or body that is the last child (a card with no content below it) closes the card, so it
+  // takes the bottom corners too, otherwise its square background pokes out of the rounded border.
+  > .card-header:last-child,
+  > .card-section:last-child,
+  > .card-body:last-child,
+  > .card-footer:last-child {
+    border-bottom-left-radius:  calc(var(--panel-radius) - 1px);
+    border-bottom-right-radius: calc(var(--panel-radius) - 1px);
   }
 }

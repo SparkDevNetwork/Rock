@@ -63,3 +63,21 @@ if (typeof Range.prototype.getClientRects !== "function") {
 if (typeof Range.prototype.getBoundingClientRect !== "function") {
     Range.prototype.getBoundingClientRect = (): DOMRect => new DOMRect();
 }
+
+// Layout observation API. jsdom has no layout engine, so there is nothing to
+// observe; controls such as Modal construct one and expect it to exist.
+if (typeof window.ResizeObserver !== "function") {
+    window.ResizeObserver = class ResizeObserver {
+        observe(): void {
+            // Intentionally does nothing: there is no layout to observe in jsdom.
+        }
+
+        unobserve(): void {
+            // Intentionally does nothing: there is no layout to observe in jsdom.
+        }
+
+        disconnect(): void {
+            // Intentionally does nothing: there is no layout to observe in jsdom.
+        }
+    };
+}

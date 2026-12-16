@@ -873,11 +873,24 @@ var barChart = new Chart(barCtx, {{
 
             if ( declines.Any() )
             {
-                DoughnutChartDeclineLabelsJSON = "['" + declines
-                .OrderByDescending( d => d.Count )
-                .Select( d => d.Reason.HasValue ? DefinedValueCache.Get( d.Reason.Value ).Value : "Declined without reason" )
-                .ToList()
-                .AsDelimited( "','" ) + "']";
+                /*
+                    11/30/2026 - MSE
+
+                    The labels are written into a script block. Decline reasons are defined
+                    values that can contain quotes or "</script>", so they are serialized as
+                    JSON with HTML characters escaped instead of being joined into a quoted string.
+
+                    Reason: Keep decline reason text from breaking out of the chart script.
+                */
+                var declineLabels = declines
+                    .OrderByDescending( d => d.Count )
+                    .Select( d => d.Reason.HasValue ? DefinedValueCache.Get( d.Reason.Value ).Value : "Declined without reason" )
+                    .ToList();
+
+                DoughnutChartDeclineLabelsJSON = Newtonsoft.Json.JsonConvert.SerializeObject( declineLabels, new Newtonsoft.Json.JsonSerializerSettings
+                {
+                    StringEscapeHandling = Newtonsoft.Json.StringEscapeHandling.EscapeHtml
+                } );
 
                 DoughnutChartDeclineValuesJSON = declines.OrderByDescending( d => d.Count ).Select( d => d.Count ).ToJson();
             }

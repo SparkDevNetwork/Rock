@@ -93,17 +93,18 @@ namespace Rock.Rest.Controllers
                 return NotFound();
             }
 
-            // Ensure the user login is still active, otherwise log them out.
-            var principal = ControllerContext.Request.GetUserPrincipal();
-            if ( person != null && !principal.Identity.Name.StartsWith( "rckipid=" ) )
-            {
-                var userLogin = new UserLoginService( rockContext ).GetByUserName( principal.Identity.Name );
+            // The locked-out / unconfirmed UserLogin check that used to live here was
+            // removed: session resolution now enforces it centrally (ResolveSessionForRequest
+            // for new-format cookies, UpgradeLegacyTicket for the legacy path), so a
+            // locked-out or unconfirmed user never reaches this method with a valid person.
 
-                if ( userLogin?.IsConfirmed != true || userLogin?.IsLockedOut == true )
-                {
-                    person = null;
-                }
-            }
+            // TODO: Reading identity from the Web API principal (GetUserPrincipal /
+            // Identity.Name) is the legacy pattern; this should resolve the current person /
+            // user from RockRequestContext / PersonSession instead. Left as-is for now because
+            // the passwordless AuthToken generated below for the mobile client is keyed off
+            // the principal's user name, so switching the source also means reworking how
+            // those device logins are generated.
+            var principal = ControllerContext.Request.GetUserPrincipal();
 
             var launchPacket = new LaunchPacket
             {
@@ -128,7 +129,25 @@ namespace Rock.Rest.Controllers
             if ( person != null )
             {
                 launchPacket.CurrentPerson = MobileHelper.GetMobilePerson( person, site );
-                launchPacket.CurrentPerson.AuthToken = MobileHelper.GetAuthenticationToken( principal.Identity.Name );
+
+                /*
+                    9/14/26 - CLAUDE
+
+                    person and principal are resolved by independent mechanisms: person comes
+                    from RockRequestContext.CurrentPerson (the PersonSession authority), while
+                    principal is set only when the session is UserLogin-backed. So person != null
+                    does not guarantee a non-null principal. Read the identity name defensively so
+                    a person-without-principal session (not reachable through the mobile pipeline
+                    today, but not locally enforced) degrades to a null AuthToken rather than
+                    throwing a NullReferenceException on principal.Identity.
+
+                    Reason: Guard principal.Identity.Name at the launch packet against NRE.
+                */
+                var authUserName = principal?.Identity?.Name;
+                if ( authUserName.IsNotNullOrWhiteSpace() )
+                {
+                    launchPacket.CurrentPerson.AuthToken = MobileHelper.GetAuthenticationToken( authUserName, RockRequestContext );
+                }
 
                 if ( ChatHelper.IsChatEnabled )
                 {
@@ -147,14 +166,17 @@ namespace Rock.Rest.Controllers
                     }
                 }
 
-                UserLoginService.UpdateLastLogin(
-                    new UpdateLastLoginArgs
-                    {
-                        UserName = principal.Identity.Name,
-                        SourceSiteIdOverride = site.Id,
-                        ShouldSkipWritingHistoryLog = true
-                    }
-                );
+                if ( authUserName.IsNotNullOrWhiteSpace() )
+                {
+                    UserLoginService.UpdateLastLogin(
+                        new UpdateLastLoginArgs
+                        {
+                            UserName = authUserName,
+                            SourceSiteIdOverride = site.Id,
+                            ShouldSkipWritingHistoryLog = true
+                        }
+                    );
+                }
             }
 
             // Get or create the personal device.
@@ -280,6 +302,7 @@ namespace Rock.Rest.Controllers
         {
             var person = GetPerson();
             var ipAddress = System.Web.HttpContext.Current?.Request?.UserHostAddress;
+            var personSessionId = InteractionService.GetPersonSessionIdForInteraction( RockRequestContext );
 
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
@@ -388,7 +411,8 @@ namespace Rock.Rest.Controllers
                                 // Get or create a new component with the details we have.
                                 if ( mobileInteraction.ComponentEntityId.HasValue )
                                 {
-                                    interactionComponentId = InteractionComponentCache.GetComponentIdByChannelIdAndEntityId( interactionChannelId.Value, mobileInteraction.ComponentEntityId, mobileInteraction.ComponentName );
+                                    // The client may name a new component but must not rename an existing one.
+                                    interactionComponentId = InteractionComponentCache.GetComponentIdByChannelIdAndEntityId( interactionChannelId.Value, mobileInteraction.ComponentEntityId, mobileInteraction.ComponentName, false );
                                 }
                                 else
                                 {
@@ -459,7 +483,8 @@ namespace Rock.Rest.Controllers
                                 mobileSession.ClientType,
                                 null,
                                 ipAddress,
-                                mobileSession.Guid );
+                                mobileSession.Guid,
+                                personSessionId );
 
                             interaction.Guid = mobileInteraction.Guid;
                             interaction.PersonalDeviceId = personalDeviceId;
@@ -516,7 +541,23 @@ namespace Rock.Rest.Controllers
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
                 var userLoginService = new UserLoginService( rockContext );
-                var userLogin = userLoginService.GetByUserName( loginParameters.Username );
+
+                /*
+                    10/6/26 - PS
+
+                    Use the userName returned by IsLoginValid, never the posted
+                    Username. When a JWT is used, IsLoginValid resolves the login
+                    from the token and ignores the posted Username, so trusting the
+                    posted value would let a caller sign in as any other account.
+
+                    Reason: Prevent JWT logins from impersonating another username.
+                */
+                var userLogin = userLoginService.GetByUserName( userName );
+
+                if ( userLogin?.Person == null )
+                {
+                    return StatusCode( System.Net.HttpStatusCode.Unauthorized );
+                }
 
                 if ( personalDeviceGuid.HasValue )
                 {
@@ -533,7 +574,7 @@ namespace Rock.Rest.Controllers
                 rockContext.SaveChanges();
 
                 var mobilePerson = MobileHelper.GetMobilePerson( userLogin.Person, site );
-                mobilePerson.AuthToken = MobileHelper.GetAuthenticationToken( loginParameters.Username );
+                mobilePerson.AuthToken = MobileHelper.GetAuthenticationToken( userLogin.UserName, RockRequestContext );
 
                 return Ok( mobilePerson );
             }

@@ -45,7 +45,7 @@ namespace Rock.Blocks.CheckIn.Configuration
     [DisplayName( "Check-in Configuration Settings" )]
     [Category( "Check-in > Configuration" )]
     [Description( "Displays the settings for a check-in configuration." )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -520,6 +520,28 @@ namespace Rock.Blocks.CheckIn.Configuration
                 return false;
             }
 
+            // This block only manages check-in templates (the ones the check-in
+            // configuration list shows), so a key for any other group type is
+            // treated as not found.
+            if ( entity.Id != 0 )
+            {
+                var templatePurposeId = DefinedValueCache.GetId( Rock.SystemGuid.DefinedValue.GROUPTYPE_PURPOSE_CHECKIN_TEMPLATE.AsGuid() );
+
+                if ( !templatePurposeId.HasValue || entity.GroupTypePurposeValueId != templatePurposeId.Value )
+                {
+                    error = ActionBadRequest( $"{FRIENDLY_TYPE_NAME} not found." );
+                    return false;
+                }
+
+                // Changing an existing template requires EDIT permission on
+                // the template itself, in addition to the block EDIT check.
+                if ( !entity.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+                {
+                    error = ActionBadRequest( $"Not authorized to edit {FRIENDLY_TYPE_NAME}." );
+                    return false;
+                }
+            }
+
             if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
             {
                 error = ActionBadRequest( $"Not authorized to edit {FRIENDLY_TYPE_NAME}." );
@@ -666,7 +688,8 @@ namespace Rock.Blocks.CheckIn.Configuration
             }
 
             var isViewable = entity.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson );
-            box.IsEditable = entity.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) || BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson );
+            box.IsEditable = BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson )
+                && ( entity.Id == 0 || entity.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) );
             entity.LoadAttributes( RockContext );
 
             if ( entity.Id != 0 )
@@ -1246,7 +1269,7 @@ namespace Rock.Blocks.CheckIn.Configuration
         /// </summary>
         private void RefreshConnectedKiosks()
         {
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
             // Temporary until legacy check-in is removed.
             KioskDevice.Clear();
 #endif

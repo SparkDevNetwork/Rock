@@ -18,7 +18,7 @@ using System;
 using System.Collections.Generic;
 using System.Data.Entity;
 using System.Linq;
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web.UI;
 using System.Web.UI.WebControls;
 #endif
@@ -58,7 +58,7 @@ namespace Rock.Field.Types
 
             if ( !configurationProperties.ContainsKey( CONNECTION_TYPE_OPTIONS ) )
             {
-                var connectionTypes = ConnectionTypeCache.All().ToListItemBagList();
+                var connectionTypes = ConnectionTypeCache.All().Where( t => Helper.IsVisibleInList( t, t.Guid, null ) ).ToListItemBagList();
                 configurationProperties[CONNECTION_TYPE_OPTIONS] = connectionTypes.ToCamelCaseJson( false, true );
             }
 
@@ -96,7 +96,13 @@ namespace Rock.Field.Types
 
                     if ( connectionType != null )
                     {
-                        configurationValues[CONNECTION_TYPE_FILTER_KEY] = connectionType.ToListItemBag().ToCamelCaseJson( false, true );
+                        // The client needs the guid to apply the filter, but the
+                        // name is only sent to people who can view the type.
+                        var filterBag = Helper.IsVisibleInList( connectionType, connectionType.Guid, null )
+                            ? connectionType.ToListItemBag()
+                            : new ListItemBag { Value = connectionType.Guid.ToString() };
+
+                        configurationValues[CONNECTION_TYPE_FILTER_KEY] = filterBag.ToCamelCaseJson( false, true );
                     }
                 }
 
@@ -104,15 +110,18 @@ namespace Rock.Field.Types
                 var query = new ConnectionStatusService( rockContext )
                     .Queryable()
                     .Where( ca => ca.IsActive || includeInactive )
+                    .Include( o => o.ConnectionType )
                     .AsNoTracking();
 
                 var clientValues = query.OrderBy( o => o.ConnectionType.Name )
                     .ThenBy( o => o.Name )
+                    .ToList()
+                    .Where( o => Helper.IsVisibleInList( o, o.Guid, value ) )
                     .Select( o => new ListItemBag()
                     {
                         Value = o.Guid.ToString().ToUpper(),
                         Text = o.Name,
-                        Category = o.ConnectionType.Name
+                        Category = o.ConnectionType?.Name
                     } )
                     .ToList();
 
@@ -261,7 +270,7 @@ namespace Rock.Field.Types
 
         #endregion
         #region WebForms
-#if WEBFORMS
+#if NETFRAMEWORK
         /// <summary>
         /// Returns a list of the configuration keys
         /// </summary>
@@ -354,21 +363,6 @@ namespace Rock.Field.Types
                     ( ( DropDownList ) controls[1] ).SelectedValue = configurationValues[CONNECTION_TYPE_FILTER_KEY].Value;
                 }
             }
-        }
-
-        /// <summary>
-        /// Returns the field's current value(s)
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">Information about the value</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">Flag indicating if the value should be condensed (i.e. for use in a grid column)</param>
-        /// <returns></returns>
-        public override string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            return !condensed
-                ? GetTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) )
-                : GetCondensedTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
         }
 
         /// <summary>

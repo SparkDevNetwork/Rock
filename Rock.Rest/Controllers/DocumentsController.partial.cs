@@ -27,6 +27,7 @@ using Rock.Data;
 using Rock.Model;
 using Rock.Rest.Filters;
 using Rock.Utility;
+using Rock.Web.Cache;
 
 namespace Rock.Rest.Controllers
 {
@@ -89,13 +90,36 @@ namespace Rock.Rest.Controllers
                     GenerateResponse( HttpStatusCode.Unauthorized, "Not authorized to upload this type of file." );
                 }
 
+                // Ensure the target record exists and is one the document type allows.
+                var entity = Reflection.GetIEntityForEntityType( documentType.EntityTypeId, entityId, rockContext );
+
+                if ( entity == null )
+                {
+                    GenerateResponse( HttpStatusCode.BadRequest, "Invalid entity." );
+                }
+
+                if ( !IsDocumentTypeValidForEntity( documentType, entity ) )
+                {
+                    GenerateResponse( HttpStatusCode.BadRequest, "Document type is not valid for this entity." );
+                }
+
                 string fileName = Path.GetFileName( uploadedFile.FileName );
+
+                // Clients often send images as application/octet-stream, which
+                // GetImage.ashx refuses to serve. When the client did not send an
+                // image type, use the type from the file's contents. Image types
+                // are kept because GetFileContentStream re-encodes the image in
+                // that format.
+                var isImageContentType = uploadedFile.ContentType?.StartsWith( "image/" ) == true;
+                var mimeType = isImageContentType
+                    ? uploadedFile.ContentType
+                    : FileUtilities.GetImageMimeType( uploadedFile.InputStream ) ?? uploadedFile.ContentType;
 
                 // Create the binary file.
                 var binaryFile = new BinaryFile
                 {
                     BinaryFileTypeId = documentType.BinaryFileTypeId,
-                    MimeType = uploadedFile.ContentType,
+                    MimeType = mimeType,
                     FileName = fileName,
                     FileSize = uploadedFile.ContentLength,
                     ContentStream = FileUtilities.GetFileContentStream( uploadedFile )
@@ -115,6 +139,12 @@ namespace Rock.Rest.Controllers
                 new DocumentService( rockContext ).Add( document );
 
                 // Save the object graph.
+                rockContext.SaveChanges();
+
+                // Make sure the associated BinaryFile is using the Document Entity for security.
+                binaryFile.ParentEntityTypeId = EntityTypeCache.GetId( Rock.SystemGuid.EntityType.DOCUMENT );
+                binaryFile.ParentEntityId = document.Id;
+
                 rockContext.SaveChanges();
 
                 // Return the ID of the newly-saved document.
@@ -177,6 +207,30 @@ namespace Rock.Rest.Controllers
                     Content = new StringContent( "Unhandled exception" )
                 };
             }
+        }
+
+        /// <summary>
+        /// Determines whether the entity matches the document type's entity qualifier. A document type with no
+        /// qualifier allows any entity of its entity type.
+        /// </summary>
+        /// <param name="documentType">The document type.</param>
+        /// <param name="entity">The entity the document will be attached to.</param>
+        /// <returns><c>true</c> if the document type can be used for the entity; otherwise <c>false</c>.</returns>
+        private static bool IsDocumentTypeValidForEntity( DocumentType documentType, IEntity entity )
+        {
+            if ( documentType.EntityTypeQualifierColumn.IsNullOrWhiteSpace() )
+            {
+                return true;
+            }
+
+            if ( entity.GetType().GetProperty( documentType.EntityTypeQualifierColumn ) == null )
+            {
+                return false;
+            }
+
+            var entityValue = entity.GetPropertyValue( documentType.EntityTypeQualifierColumn )?.ToString();
+
+            return entityValue == documentType.EntityTypeQualifierValue;
         }
 
         /// <summary>

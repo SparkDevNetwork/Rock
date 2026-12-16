@@ -17,7 +17,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web.UI;
 #endif
 
@@ -25,6 +25,8 @@ using Rock.Attribute;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
+using Rock.Security;
+using Rock.Security.SecurityGrantRules;
 using Rock.ViewModels.Utility;
 using Rock.Web.Cache;
 using Rock.Web.UI.Controls;
@@ -38,7 +40,7 @@ namespace Rock.Field.Types
     [FieldTypeUsage( FieldTypeUsage.Administrative )]
     [RockPlatformSupport( Utility.RockPlatform.WebForms, Utility.RockPlatform.Obsidian )]
     [Rock.SystemGuid.FieldTypeGuid( Rock.SystemGuid.FieldType.GROUP )]
-    public class GroupFieldType : FieldType, IEntityFieldType, IEntityReferenceFieldType
+    public class GroupFieldType : FieldType, IEntityFieldType, IEntityReferenceFieldType, IPublicSecurityGrantFieldType
     {
         #region Formatting
 
@@ -211,23 +213,18 @@ namespace Rock.Field.Types
 
         #endregion
 
-        #region WebForms
-#if WEBFORMS
+        #region IPublicSecurityGrantFieldType
 
-        /// <summary>
-        /// Returns the field's current value(s)
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">Information about the value</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">Flag indicating if the value should be condensed (i.e. for use in a grid column)</param>
-        /// <returns></returns>
-        public override string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
+        /// <inheritdoc/>
+        public void AddRulesToSecurityGrant( SecurityGrant grant, Dictionary<string, string> privateConfigurationValues )
         {
-            return !condensed
-                ? GetTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) )
-                : GetCondensedTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
+            grant.AddRule( new GroupPickerSecurityGrantRule() );
         }
+
+        #endregion
+
+        #region WebForms
+#if NETFRAMEWORK
 
         /// <summary>
         /// Creates the control(s) necessary for prompting user for a new value

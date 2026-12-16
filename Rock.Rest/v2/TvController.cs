@@ -24,7 +24,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.ServiceModel.Channels;
 using System.Text;
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web;
 using System.Web.Http;
 #endif
@@ -43,7 +43,7 @@ using Rock.Tv.Classes;
 using Rock.Utility;
 using Rock.Web.Cache;
 
-#if WEBFORMS
+#if NETFRAMEWORK
 using FromBodyAttribute = System.Web.Http.FromBodyAttribute;
 using HttpGetAttribute = System.Web.Http.HttpGetAttribute;
 using HttpPostAttribute = System.Web.Http.HttpPostAttribute;
@@ -75,6 +75,7 @@ namespace Rock.Rest.v2.Controllers
         /// <returns>The data that describes the application launch details.</returns>
         [HttpGet]
         [Route( "apple/GetLaunchPacket" )]
+        [Authenticate]
         [ExcludeSecurityActions( Security.Authorization.EXECUTE_READ, Security.Authorization.EXECUTE_WRITE, Security.Authorization.EXECUTE_UNRESTRICTED_READ, Security.Authorization.EXECUTE_UNRESTRICTED_WRITE )]
         [ProducesResponse( HttpStatusCode.OK, Type = typeof( AppleLaunchPacket ) )]
         [Rock.SystemGuid.RestActionGuid( "55D648CD-0533-4FE6-99B1-CE301728DB73" )]
@@ -86,6 +87,7 @@ namespace Rock.Rest.v2.Controllers
         /// <returns>The data that describes the application launch details.</returns>
         [HttpGet]
         [Route( "roku/GetLaunchPacket" )]
+        [Authenticate]
         [ExcludeSecurityActions( Security.Authorization.EXECUTE_READ, Security.Authorization.EXECUTE_WRITE, Security.Authorization.EXECUTE_UNRESTRICTED_READ, Security.Authorization.EXECUTE_UNRESTRICTED_WRITE )]
         [ProducesResponse( HttpStatusCode.OK, Type = typeof( AppleLaunchPacket ) )]
         [Rock.SystemGuid.RestActionGuid( "1E8C3F94-98F0-4D2D-A2B3-FA304C77C7C0" )]
@@ -139,6 +141,7 @@ namespace Rock.Rest.v2.Controllers
         /// <returns>The TV Markup Language content for the requested page.</returns>
         [HttpGet]
         [Route( "apple/GetTvmlForPage/{pageGuid}" )]
+        [Authenticate]
         [ExcludeSecurityActions( Security.Authorization.EXECUTE_READ, Security.Authorization.EXECUTE_WRITE, Security.Authorization.EXECUTE_UNRESTRICTED_READ, Security.Authorization.EXECUTE_UNRESTRICTED_WRITE )]
         [ProducesResponse( HttpStatusCode.OK, Type = typeof( AppleTvPageSettings ) )]
         [Rock.SystemGuid.RestActionGuid( "AE76F738-7380-48EB-85BD-C42102E2A4A0" )]
@@ -280,6 +283,7 @@ namespace Rock.Rest.v2.Controllers
         {
             var person = GetPerson();
             var ipAddress = System.Web.HttpContext.Current?.Request?.UserHostAddress;
+            var personSessionId = InteractionService.GetPersonSessionIdForInteraction( RockRequestContext );
 
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
@@ -382,7 +386,8 @@ namespace Rock.Rest.v2.Controllers
                                 // Get or create a new component with the details we have.
                                 if ( mobileInteraction.ComponentEntityId.HasValue )
                                 {
-                                    interactionComponentId = InteractionComponentCache.GetComponentIdByChannelIdAndEntityId( interactionChannelId.Value, mobileInteraction.ComponentEntityId, mobileInteraction.ComponentName );
+                                    // The client may name a new component but must not rename an existing one.
+                                    interactionComponentId = InteractionComponentCache.GetComponentIdByChannelIdAndEntityId( interactionChannelId.Value, mobileInteraction.ComponentEntityId, mobileInteraction.ComponentName, false );
                                 }
                                 else
                                 {
@@ -445,7 +450,8 @@ namespace Rock.Rest.v2.Controllers
                                 tvSession.ClientType,
                                 null,
                                 ipAddress,
-                                tvSession.Guid );
+                                tvSession.Guid,
+                                personSessionId );
 
                             interaction.Guid = tvInteraction.Guid;
                             interaction.PersonalDeviceId = personalDeviceId;
@@ -853,18 +859,57 @@ namespace Rock.Rest.v2.Controllers
 
                 if ( person != null )
                 {
+                    // TODO: Reading identity from the Web API principal (GetUserPrincipal /
+                    // Identity.Name) is the legacy pattern; this should resolve the current
+                    // person / user from RockRequestContext / PersonSession instead. Left as-is
+                    // for now because the passwordless AuthToken generated below for the TV client
+                    // is keyed off the principal's user name, so switching the source also means
+                    // reworking how those device logins are generated.
                     var principal = ControllerContext.Request.GetUserPrincipal();
 
-                    launchPacket.CurrentPerson = TvHelper.GetTvPerson( person );
-                    launchPacket.CurrentPerson.AuthToken = TvHelper.GetAuthenticationTokenFromUsername( principal.Identity.Name );
+                    /*
+                        12/10/26 - CLAUDE
 
-                    UserLoginService.UpdateLastLogin(
-                        new UpdateLastLoginArgs {
-                            UserName = principal.Identity.Name,
-                            SourceSiteIdOverride = site.Id,
-                            ShouldSkipWritingHistoryLog = true
-                        }
-                    );
+                        The launch packet only hands out a sign-in token to a session
+                        backed by a login (the principal below), and mints it from that
+                        session's own login. GetTvPerson used to mint one from the
+                        person's first login for any session REST accepts, so someone
+                        holding only an email link (a UserToken session, possibly
+                        limited to one page or a few uses) could trade it here for a
+                        full, long-lived sign-in. It also replaced the device's own
+                        session whenever the person had more than one login. The mobile
+                        launch packet already refuses these sessions the same way.
+
+                        Reason: A launch packet must not turn a limited session into a full sign-in.
+                    */
+                    launchPacket.CurrentPerson = TvHelper.GetTvPerson( person, false );
+
+                    /*
+                        9/14/26 - CLAUDE
+
+                        person and principal are resolved by independent mechanisms: person comes
+                        from RockRequestContext.CurrentPerson (the PersonSession authority), while
+                        principal is set only when the session is UserLogin-backed. So person != null
+                        does not guarantee a non-null principal. Read the identity name defensively so
+                        a person-without-principal session (a UserToken or Impersonation session)
+                        degrades gracefully - the launch packet simply carries no AuthToken - rather
+                        than throwing a NullReferenceException on principal.Identity.
+
+                        Reason: Guard principal.Identity.Name at the launch packet against NRE.
+                    */
+                    var authUserName = principal?.Identity?.Name;
+                    if ( authUserName.IsNotNullOrWhiteSpace() )
+                    {
+                        launchPacket.CurrentPerson.AuthToken = TvHelper.GetAuthenticationTokenFromUsername( authUserName, RockRequestContext );
+
+                        UserLoginService.UpdateLastLogin(
+                            new UpdateLastLoginArgs {
+                                UserName = authUserName,
+                                SourceSiteIdOverride = site.Id,
+                                ShouldSkipWritingHistoryLog = true
+                            }
+                        );
+                    }
                 }
 
                 // Get or create the personal device.

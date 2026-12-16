@@ -19,7 +19,7 @@ import { getFieldConfigurationProps, getFieldEditorProps } from "./utils";
 import { useHttp } from "@Obsidian/Utility/http";
 import { debounce } from "@Obsidian/Utility/util";
 import CheckBoxList from "@Obsidian/Controls/checkBoxList.obs";
-import { ComponentPickerGetComponentsOptionsBag } from "@Obsidian/ViewModels/Rest/Controls/ComponentPickerGetComponentsOptionsBag";
+import { ComponentPickerGetComponentsOptionsBag } from "@Obsidian/ViewModels/Rest/Controls/componentPickerGetComponentsOptionsBag";
 import TextBox from "@Obsidian/Controls/textBox.obs";
 import { ConfigurationKey } from "./componentsField.partial";
 import { ListItemBag } from "@Obsidian/ViewModels/Utility/listItemBag";

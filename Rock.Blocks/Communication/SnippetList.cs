@@ -38,7 +38,7 @@ namespace Rock.Blocks.Communication
     [Category( "Communication" )]
     [Description( "Lists the snippets currently in the system." )]
     [IconCssClass( "fa fa-list" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     [LinkedPage( "Snippet Detail",
         Description = "The page that will show the snippet details.",
@@ -182,6 +182,36 @@ namespace Rock.Blocks.Communication
         }
 
         /// <inheritdoc/>
+        protected override List<Snippet> GetListItems( IQueryable<Snippet> queryable, RockContext rockContext )
+        {
+            var currentPerson = RequestContext.CurrentPerson;
+            var currentPersonId = currentPerson?.Id;
+
+            /*
+                10/23/2026 - MSE
+
+                Personal snippets require an identified owner. The model's
+                owner override does not exclude an anonymous person.
+
+                Reason: Keep personal snippets visible only to their owner.
+            */
+            queryable = queryable.Where( s => !s.OwnerPersonAliasId.HasValue
+                || ( currentPersonId.HasValue && s.OwnerPersonAlias.PersonId == currentPersonId ) );
+
+            /*
+                10/23/2026 - MSE
+
+                Check each snippet before exposing its fields in a grid row.
+                Page and block access do not grant access to every snippet.
+
+                Reason: Respect snippet View authorization.
+            */
+            return base.GetListItems( queryable, rockContext )
+                .Where( s => s.IsAuthorized( Authorization.VIEW, currentPerson ) )
+                .ToList();
+        }
+
+        /// <inheritdoc/>
         protected override GridBuilder<Snippet> GetGridBuilder()
         {
             return new GridBuilder<Snippet>()
@@ -210,6 +240,27 @@ namespace Rock.Blocks.Communication
             var entity = entityService.Get( key, !PageCache.Layout.Site.DisablePredictableIds );
 
             if ( entity == null )
+            {
+                return ActionBadRequest( $"{Snippet.FriendlyTypeName} not found." );
+            }
+
+            var snippetTypeGuid = GetAttributeValue( AttributeKey.SnippetType ).AsGuidOrNull();
+            var snippetTypeId = snippetTypeGuid.HasValue
+                ? new SnippetTypeService( RockContext ).GetId( snippetTypeGuid.Value )
+                : null;
+            var isBlockSnippetType = snippetTypeId.HasValue && entity.SnippetTypeId == snippetTypeId.Value;
+
+            if ( !isBlockSnippetType )
+            {
+                return ActionBadRequest( $"{Snippet.FriendlyTypeName} not found." );
+            }
+
+            var currentPerson = RequestContext.CurrentPerson;
+            var isOtherPersonsSnippet = entity.OwnerPersonAliasId.HasValue
+                && ( currentPerson == null || entity.OwnerPersonAlias?.PersonId != currentPerson.Id );
+
+            // Apply the same rules as GetListItems, so a posted key can't reach a snippet the grid hides.
+            if ( isOtherPersonsSnippet || !entity.IsAuthorized( Authorization.VIEW, currentPerson ) )
             {
                 return ActionBadRequest( $"{Snippet.FriendlyTypeName} not found." );
             }

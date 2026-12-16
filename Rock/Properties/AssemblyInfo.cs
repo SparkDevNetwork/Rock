@@ -20,11 +20,14 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo( "Rock.AI.Agent.Tests" )]
 [assembly: InternalsVisibleTo( "Rock.Blocks" )]
 [assembly: InternalsVisibleTo( "Rock.CodeGeneration" )]
-[assembly: InternalsVisibleTo( "Rock.Migrations" )]
+[assembly: InternalsVisibleTo( "Rock.Data.Migrations" )]
+[assembly: InternalsVisibleTo( "Rock.Data.Migrations.Tests.Integration" )]
 [assembly: InternalsVisibleTo( "Rock.ModelMapBuilder" )]
 [assembly: InternalsVisibleTo( "Rock.Oidc" )]
 [assembly: InternalsVisibleTo( "Rock.RealTime.Dynamic" )]
+[assembly: InternalsVisibleTo( "Rock.Security.Authentication.Auth0" )]
 [assembly: InternalsVisibleTo( "Rock.Rest" )]
+[assembly: InternalsVisibleTo( "Rock.SchemaCheck" )]
 [assembly: InternalsVisibleTo( "Rock.Tests.Shared" )]
 [assembly: InternalsVisibleTo( "Rock.Tests" )]
 [assembly: InternalsVisibleTo( "Rock.Tests.Integration" )]
@@ -33,6 +36,7 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo( "Rock.Update" )]
 [assembly: InternalsVisibleTo( "Rock.WebStartup" )]
 [assembly: InternalsVisibleTo( "Rock.AI.OpenAI" )]
+[assembly: InternalsVisibleTo( "Rock.Security.Authentication.Auth0" )]
 [assembly: InternalsVisibleTo( "DynamicProxyGenAssembly2" )] // Used by Moq
 
 // Register friendly logging category names.
@@ -44,6 +48,7 @@ using System.Runtime.CompilerServices;
 [assembly: Rock.Logging.RockLoggingCategory( "Rock.Financial" )]
 [assembly: Rock.Logging.RockLoggingCategory( "Rock.Lava" )]
 [assembly: Rock.Logging.RockLoggingCategory( "Rock.Model" )]
+[assembly: Rock.Logging.RockLoggingCategory( "Rock.Oidc" )]
 [assembly: Rock.Logging.RockLoggingCategory( "Rock.Transactions" )]
 [assembly: Rock.Logging.RockLoggingCategory( "Rock.Transactions.RockQueue" )]
 [assembly: Rock.Logging.RockLoggingCategory( "Rock.Web" )]
@@ -57,6 +62,18 @@ using System.Runtime.CompilerServices;
 [assembly: Rock.Logging.RockLoggingCategory( "RockWeb.Blocks.Examples.SampleData" )]
 [assembly: Rock.Logging.RockLoggingCategory( "RockWeb.Blocks.Security.PhoneNumberIdentification" )]
 
+/*
+    10/29/26 - CLAUDE
+
+    Type forwarding exists so plugins compiled against an older Rock.dll keep
+    resolving types that moved to other assemblies. On .NET every plugin must
+    be recompiled anyway, and many of the forwarded enums live in a different
+    namespace there (Rock.Enums.[Domain] instead of Rock.Model), so the
+    forwards are only declared for the .NET Framework build.
+
+    Reason: Type forwards are only needed for .NET Framework plugin compatibility.
+*/
+#if !NET
 // The following type forwardings were setup in Rock 1.13.0
 [assembly: TypeForwardedTo( typeof( Rock.RockObsolete ) )]
 [assembly: TypeForwardedTo( typeof( Rock.RockDateTime ) )]
@@ -180,3 +197,7 @@ using System.Runtime.CompilerServices;
 // The following type forwardings were setup in Rock 20.0.4
 [assembly: TypeForwardedTo( typeof( Rock.Utility.Enums.ElevatedSecurityLevel ) )] 
 [assembly: TypeForwardedTo( typeof( Rock.Utility.Enums.AccountProtectionProfile ) )]
+
+// The following type forwardings were setup in Rock 21.0.2
+[assembly: TypeForwardedTo( typeof( Rock.Model.RegistrationNotify ) )]
+#endif

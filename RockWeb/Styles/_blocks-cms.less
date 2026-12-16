@@ -11,6 +11,7 @@
     8. Media ELement Details - Used for media element details block
     9. Library Viewer
     10. Lava Shortcode List
+    11. Universal Search
 */
 
 
@@ -880,4 +881,30 @@
 .lava-shortcode-documentation pre {
   white-space: pre-wrap;
   word-break: break-all;
+}
+
+// 11. Universal Search
+// -------------------------
+
+.universal-search-results {
+  margin-top: @spacing-lg-px;
+
+  &.universal-search-results-loading {
+    opacity: 0.65;
+    pointer-events: none;
+    transition: opacity 120ms ease-in-out;
+  }
+
+  .model-cannavigate {
+    cursor: pointer;
+  }
+
+  .photo-round {
+    opacity: 0;
+    transition: opacity 200ms ease-in-out;
+
+    &.photo-round-loaded {
+      opacity: 1;
+    }
+  }
 }

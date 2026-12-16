@@ -1,5 +1,5 @@
 @import "../../../Styles/summernote/summernote.min.css";
-@import "../../../Styles/styles-v2/sass-variable";
+@import "../../../styles/styles-v2/sass-variable";
 @import "../../../Styles/styles-v2/core.css";
 
 // @import "../../../Styles/style-v2/icons/fontawesome-icon.css";
@@ -119,6 +119,17 @@ body.navbar-side-open {
     padding: var(--spacing-medium) var(--spacing-large);
     margin: 0 0 var(--spacing-medium) 0;
 
+    &.page-header-empty {
+      background-color: transparent;
+      border: 0;
+      padding: 0;
+      margin: 0;
+
+      > .page-title {
+        display: none;
+      }
+    }
+
     .title {
       margin: 0;
       font-size: 24px;
@@ -170,7 +181,7 @@ body.navbar-side-open {
   margin: 24px 0 0px;
   padding: 16px 24px;
   box-shadow: var(--box-shadow);
-  border-radius: var(--rounded-medium);
+  border-radius: var(--panel-radius);
   border: 1px solid var(--color-interface-soft);
 
   p {
@@ -249,7 +260,7 @@ body.navbar-side-open {
     height: $navbar-top-height;
 
     .navbar-brand-corner {
-      border-radius:  var(--rounded-large) var(--rounded-large) 0 0;
+      border-radius:  var(--rounded-huge) var(--rounded-huge) 0 0;
       margin-top:     var(--spacing-xsmall);
       margin-left:    var(--spacing-xsmall);
     }
@@ -618,7 +629,7 @@ a.rock-bookmark {
   display: none;
   width: 100%;
   height: 100%;
-  color: #FFF; /* Hard coded because in dark mode it looks weird with dark color. */
+  color: var(--base-interface-softest); /* Hard coded because in dark mode it looks weird with dark color. */
   background-color: var(--color-primary);
 
   .zone-navigation {
@@ -882,7 +893,7 @@ a.rock-bookmark {
     top: $navbar-top-height;
     margin-left:    var(--spacing-xsmall);
     height:         calc(100% - 88px) !important;
-    border-radius: 0 0 12px 12px;
+    border-radius: 0 0 var(--rounded-huge) var(--rounded-huge);
 
     & .navbar-side {
       margin-top: 32px;
@@ -890,8 +901,6 @@ a.rock-bookmark {
 
     .nav-open & {
       z-index: 2000;
-      // Glass Nav keeps the rail's bottom-right corner rounded when a flyout is open.
-      border-radius: var(--nav-glass-rail-radius, 0 0 0 var(--rounded-large));
     }
 
     .navbar-side:first-child {
@@ -1129,8 +1138,6 @@ $hamburger-spacing: 4px;
   .nav-open {
     & .rock-top-header .navbar-brand-corner {
       background-color: var(--color-primary);
-      // Glass Nav keeps the brand corner's top-right rounded since the detached flyout no longer meets it.
-      border-radius: var(--nav-glass-brand-radius, var(--rounded-large) 0 0 0);
     }
   }
 }
@@ -1219,7 +1226,8 @@ $hamburger-spacing: 4px;
 .panel-widget .panel-heading {
   display: flex;
   align-items: center;
-  border-radius: var(--rounded-medium);
+  // Flush with the panel's top edge, so it takes the panel's inner radius. The bottom stays square because the body sits directly under it.
+  border-radius: calc(var(--panel-radius) - 1px) calc(var(--panel-radius) - 1px) 0 0;
 
   .pull-left {
     margin-right: auto;
@@ -1228,6 +1236,11 @@ $hamburger-spacing: 4px;
   .pull-right {
     margin-left: auto;
   }
+}
+
+// A collapsed item shows only its header, so the header needs all four corners.
+.panel-widget.collapsed .panel-heading {
+  border-radius: calc(var(--panel-radius) - 1px);
 }
 
 .block-config-buttons .btn-sm {

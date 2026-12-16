@@ -70,7 +70,7 @@ namespace Rock.CodeGeneration.FileGenerators
             usingMaps.Add( ("HttpDeleteAttribute", "System.Web.Http.HttpDeleteAttribute") );
 
             // Emit all the mappings used for compatibility with webforms.
-            codeBuilder.AppendLine( "#if WEBFORMS" );
+            codeBuilder.AppendLine( "#if NETFRAMEWORK" );
             foreach ( var (name, source) in usingMaps )
             {
                 codeBuilder.AppendLine( $"    using {name} = {source};" );

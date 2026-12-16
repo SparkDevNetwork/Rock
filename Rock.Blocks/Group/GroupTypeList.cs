@@ -42,7 +42,7 @@ namespace Rock.Blocks.Group
     [Category( "Group" )]
     [Description( "Displays a list of group types." )]
     [IconCssClass( "ti ti-list" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     [LinkedPage( "Detail Page",
         Description = "The page that will show the group type details.",
@@ -166,6 +166,15 @@ namespace Rock.Blocks.Group
         }
 
         /// <inheritdoc/>
+        protected override GridEntityKeyOptions GetGridEntityKeyOptions()
+        {
+            return new GridEntityKeyOptions
+            {
+                EntityTypeId = EntityTypeCache.GetId<Rock.Model.GroupType>()
+            };
+        }
+
+        /// <inheritdoc/>
         protected override GridBuilder<GroupTypeWithGroupCounts> GetGridBuilder()
         {
             var blockOptions = new GridBuilderGridOptions<GroupTypeWithGroupCounts>
@@ -214,6 +223,11 @@ namespace Rock.Blocks.Group
         [BlockAction]
         public BlockActionResult ReorderItem( string key, string beforeKey )
         {
+            if ( !GetIsAddEnabled() )
+            {
+                return ActionBadRequest( "Not authorized to reorder items." );
+            }
+
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
                 // Get the queryable and make sure it is ordered correctly.

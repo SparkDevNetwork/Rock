@@ -231,7 +231,9 @@ namespace Rock.Model
         /// <value>
         /// The order.
         /// </value>
+#if NETFRAMEWORK
         [Index]
+#endif
         [DataMember]
         public int Order { get; set; }
 

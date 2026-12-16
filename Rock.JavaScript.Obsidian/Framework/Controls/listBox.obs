@@ -130,6 +130,20 @@
 
     watch(() => props.items, () => {
         syncValue();
+
+        /*
+            12/11/26 - CH
+
+            syncValue() only refreshes Chosen when the value changes, so new
+            items alone left Chosen showing the options from its first render.
+
+            Reason: Enhanced list boxes did not show updated options.
+        */
+        if (isMounted && props.enhanceForLongLists) {
+            nextTick(() => {
+                getChosenJqueryEl().trigger("chosen:updated");
+            });
+        }
     }, { immediate: true });
 
     watch(internalValue, () => {

@@ -23,6 +23,8 @@ using System.Web.UI;
 using System.Web.UI.HtmlControls;
 using System.Web.UI.WebControls;
 
+using Microsoft.EntityFrameworkCore;
+
 using Rock;
 using Rock.Attribute;
 using Rock.Configuration;
@@ -129,6 +131,15 @@ namespace RockWeb.Blocks.Communication
 
         #endregion Attribute Keys
 
+        #region Fields
+
+        /// <summary>
+        /// Whether the current person can edit at least one of the note types the note editor offers.
+        /// </summary>
+        private bool _hasEditableNoteType;
+
+        #endregion Fields
+
         #region Control Overrides
 
         /// <summary>
@@ -207,31 +218,7 @@ namespace RockWeb.Blocks.Communication
         /// <returns></returns>
         private bool LoadPhoneNumbers()
         {
-            // First load up all of the available numbers
-            var smsNumbers = SystemPhoneNumberCache.All( false )
-                .Where( spn => spn.IsAuthorized( Rock.Security.Authorization.VIEW, CurrentPerson ) )
-                .OrderBy( spn => spn.Order )
-                .ThenBy( spn => spn.Name )
-                .ThenBy( spn => spn.Id )
-                .ToList();
-
-            var selectedNumberGuids = GetAttributeValue( AttributeKey.AllowedSMSNumbers ).SplitDelimitedValues( true ).AsGuidList();
-            if ( selectedNumberGuids.Any() )
-            {
-                smsNumbers = smsNumbers.Where( spn => selectedNumberGuids.Contains( spn.Guid ) ).ToList();
-            }
-
-            // filter personal numbers (any that have a response recipient) if the hide personal option is enabled
-            if ( GetAttributeValue( AttributeKey.HidePersonalSmsNumbers ).AsBoolean() )
-            {
-                smsNumbers = smsNumbers.Where( spn => !spn.AssignedToPersonAliasId.HasValue ).ToList();
-            }
-
-            // Show only numbers 'tied to the current' individual...unless they have 'Admin rights'.
-            if ( GetAttributeValue( AttributeKey.ShowOnlyPersonalSmsNumber ).AsBoolean() && !IsUserAuthorized( Authorization.ADMINISTRATE ) )
-            {
-                smsNumbers = smsNumbers.Where( spn => CurrentPerson.Aliases.Any( a => a.Id == spn.AssignedToPersonAliasId ) ).ToList();
-            }
+            var smsNumbers = GetAllowedSmsNumbers();
 
             if ( smsNumbers.Any() )
             {
@@ -276,6 +263,92 @@ namespace RockWeb.Blocks.Communication
             return true;
         }
 
+        /// <summary>
+        /// Gets the SMS numbers that the current person is allowed to use with this block.
+        /// </summary>
+        /// <returns>A list of <see cref="SystemPhoneNumberCache"/> objects.</returns>
+        private List<SystemPhoneNumberCache> GetAllowedSmsNumbers()
+        {
+            // First load up all of the available numbers
+            var smsNumbers = SystemPhoneNumberCache.All( false )
+                .Where( spn => spn.IsAuthorized( Rock.Security.Authorization.VIEW, CurrentPerson ) )
+                .OrderBy( spn => spn.Order )
+                .ThenBy( spn => spn.Name )
+                .ThenBy( spn => spn.Id )
+                .ToList();
+
+            var selectedNumberGuids = GetAttributeValue( AttributeKey.AllowedSMSNumbers ).SplitDelimitedValues( true ).AsGuidList();
+            if ( selectedNumberGuids.Any() )
+            {
+                smsNumbers = smsNumbers.Where( spn => selectedNumberGuids.Contains( spn.Guid ) ).ToList();
+            }
+
+            // filter personal numbers (any that have a response recipient) if the hide personal option is enabled
+            if ( GetAttributeValue( AttributeKey.HidePersonalSmsNumbers ).AsBoolean() )
+            {
+                smsNumbers = smsNumbers.Where( spn => !spn.AssignedToPersonAliasId.HasValue ).ToList();
+            }
+
+            // Show only numbers 'tied to the current' individual...unless they have 'Admin rights'.
+            if ( GetAttributeValue( AttributeKey.ShowOnlyPersonalSmsNumber ).AsBoolean() && !IsUserAuthorized( Authorization.ADMINISTRATE ) )
+            {
+                smsNumbers = smsNumbers.Where( spn => CurrentPerson.Aliases.Any( a => a.Id == spn.AssignedToPersonAliasId ) ).ToList();
+            }
+
+            return smsNumbers;
+        }
+
+        /// <summary>
+        /// Gets the selected SMS number identifier. The value comes from a hidden
+        /// field, so it is only returned if it is one of the numbers the current
+        /// person is allowed to use.
+        /// </summary>
+        /// <returns>The <see cref="SystemPhoneNumber"/> identifier or <c>0</c> if not valid.</returns>
+        private int GetSelectedSmsNumberId()
+        {
+            var smsSystemPhoneNumberId = hfSmsNumber.ValueAsInt();
+
+            if ( smsSystemPhoneNumberId == 0 || !GetAllowedSmsNumbers().Any( spn => spn.Id == smsSystemPhoneNumberId ) )
+            {
+                return 0;
+            }
+
+            return smsSystemPhoneNumberId;
+        }
+
+        /// <summary>
+        /// Gets the selected conversation recipient when that person has a conversation on the selected SMS number.
+        /// </summary>
+        /// <returns>The <see cref="Person"/> identifier or <c>null</c> if there is no valid selection.</returns>
+        private int? TryGetSelectedRecipientPersonId()
+        {
+            // The browser posts the hidden field back, so it can name any person.
+            var recipientPersonAliasId = hfSelectedRecipientPersonAliasId.Value.AsIntegerOrNull();
+            if ( !recipientPersonAliasId.HasValue )
+            {
+                return null;
+            }
+
+            var smsSystemPhoneNumberId = GetSelectedSmsNumberId();
+            if ( smsSystemPhoneNumberId == 0 )
+            {
+                return null;
+            }
+
+            int? recipientPersonId;
+            using ( var rockContext = new RockContext() )
+            {
+                recipientPersonId = new PersonAliasService( rockContext ).GetPersonId( recipientPersonAliasId.Value );
+            }
+
+            if ( !recipientPersonId.HasValue || !HasConversationWithRecipient( recipientPersonId.Value, smsSystemPhoneNumberId ) )
+            {
+                return null;
+            }
+
+            return recipientPersonId;
+        }
+
         private void LoadResponseListing()
         {
             LoadResponseListing( null );
@@ -300,7 +373,7 @@ namespace RockWeb.Blocks.Communication
             lbShowImagePicker.Visible = false;
             noteEditor.Visible = false;
 
-            var smsSystemPhoneNumberId = hfSmsNumber.ValueAsInt();
+            var smsSystemPhoneNumberId = GetSelectedSmsNumberId();
             if ( smsSystemPhoneNumberId == 0 )
             {
                 return;
@@ -310,7 +383,7 @@ namespace RockWeb.Blocks.Communication
             {
                 using ( var rockContext = RockApp.Current.CreateRockContext() )
                 {
-                    rockContext.Database.CommandTimeout = GetAttributeValue( AttributeKey.DatabaseTimeoutSeconds ).AsIntegerOrNull() ?? 180;
+                    rockContext.Database.SetCommandTimeout( GetAttributeValue( AttributeKey.DatabaseTimeoutSeconds ).AsIntegerOrNull() ?? 180 );
 
                     var communicationResponseService = new CommunicationResponseService( rockContext );
 
@@ -358,7 +431,7 @@ namespace RockWeb.Blocks.Communication
         /// <returns></returns>
         private string LoadResponsesForRecipientPerson( int recipientPersonId )
         {
-            var smsSystemPhoneNumberId = hfSmsNumber.ValueAsInt();
+            var smsSystemPhoneNumberId = GetSelectedSmsNumberId();
             var smsSystemPhoneNumber = smsSystemPhoneNumberId != 0
                 ? SystemPhoneNumberCache.Get( smsSystemPhoneNumberId )
                 : null;
@@ -371,7 +444,7 @@ namespace RockWeb.Blocks.Communication
             try
             {
                 var rockContext = RockApp.Current.CreateRockContext();
-                rockContext.Database.CommandTimeout = GetAttributeValue( AttributeKey.DatabaseTimeoutSeconds ).AsIntegerOrNull() ?? 180;
+                rockContext.Database.SetCommandTimeout( GetAttributeValue( AttributeKey.DatabaseTimeoutSeconds ).AsIntegerOrNull() ?? 180 );
                 var communicationResponseService = new CommunicationResponseService( rockContext );
                 List<CommunicationRecipientResponse> responses = communicationResponseService.GetCommunicationConversationForPerson( recipientPersonId, smsSystemPhoneNumber );
 
@@ -421,8 +494,58 @@ namespace RockWeb.Blocks.Communication
         private void BindConversationRepeater( List<CommunicationRecipientResponse> responses )
         {
             rptConversation.Visible = true;
-            rptConversation.DataSource = responses;
+
+            // Order by the time shown on each message so a scheduled message
+            // appears where it was sent, not where it was written.
+            rptConversation.DataSource = responses
+                .OrderBy( r => GetMessageDateTime( r ) )
+                .ToList();
             rptConversation.DataBind();
+        }
+
+        /// <summary>
+        /// Gets the date and time to show for a message in the conversation. A sent
+        /// message uses the time it was sent. Every other message uses the time it was
+        /// created, which is also when a reply was received.
+        /// </summary>
+        /// <param name="response">The message in the conversation.</param>
+        /// <returns>The date and time to show for the message.</returns>
+        private static DateTime? GetMessageDateTime( CommunicationRecipientResponse response )
+        {
+            if ( response.MessageStatus == CommunicationRecipientStatus.Pending )
+            {
+                return response.CreatedDateTime;
+            }
+
+            return response.SendDateTime ?? response.CreatedDateTime;
+        }
+
+        /// <summary>
+        /// Gets the text that describes when a message in the conversation was sent
+        /// or received, in the same format as <see cref="CommunicationRecipientResponse.HumanizedCreatedDateTime"/>.
+        /// </summary>
+        /// <param name="response">The message in the conversation.</param>
+        /// <returns>The text to show under the message.</returns>
+        private static string GetMessageDateTimeText( CommunicationRecipientResponse response )
+        {
+            var messageDateTime = GetMessageDateTime( response );
+
+            if ( !messageDateTime.HasValue )
+            {
+                return string.Empty;
+            }
+
+            var now = RockDateTime.Now;
+            var messageDateTimeText = now.Date == messageDateTime.Value.Date
+                ? messageDateTime.Value.ToShortTimeString()
+                : Humanizer.DateHumanizeExtensions.Humanize( messageDateTime, true, now, null );
+
+            if ( response.MessageStatus == CommunicationRecipientStatus.Pending )
+            {
+                messageDateTimeText += " (Pending)";
+            }
+
+            return messageDateTimeText;
         }
 
         /// <summary>
@@ -455,7 +578,16 @@ namespace RockWeb.Blocks.Communication
                     var mergeFields = Rock.Lava.LavaHelper.GetCommonMergeFields( RockPage, CurrentPerson );
                     mergeFields.Add( "Person", recipientPerson );
 
-                    html = lava.ResolveMergeFields( mergeFields );
+                    /*
+                        10/16/2026 - MSE
+
+                        The person's name and other values in the template can be set by anonymous
+                        visitors and the result is rendered as HTML. Encode every {{ }} output value
+                        as HTML while keeping the template's own markup.
+
+                        Reason: Prevent stored person text from rendering as HTML in the conversation header.
+                    */
+                    html = lava.ResolveMergeFields( mergeFields, true );
                 }
             }
 
@@ -476,7 +608,7 @@ namespace RockWeb.Blocks.Communication
             }
             else
             {
-                preferences.SetValue( "smsNumber", hfSmsNumber.Value.ToString() );
+                preferences.SetValue( "smsNumber", GetSelectedSmsNumberId().ToString() );
             }
 
             preferences.SetValue( "messageFilter", ddlMessageFilter.SelectedValue );
@@ -499,22 +631,36 @@ namespace RockWeb.Blocks.Communication
                 string fromPersonName = CurrentUser.Person.FullName;
 
                 // The sending phone is the selected one
-                var fromPhone = SystemPhoneNumberCache.Get( hfSmsNumber.ValueAsInt() );
+                var fromPhone = SystemPhoneNumberCache.Get( GetSelectedSmsNumberId() );
+
+                if ( fromPhone == null )
+                {
+                    return;
+                }
 
                 string responseCode = Rock.Communication.Medium.Sms.GenerateResponseCode( rockContext );
 
                 BinaryFile binaryFile = null;
                 List<BinaryFile> photos = null;
+                var binaryFileService = new BinaryFileService( rockContext );
 
                 if ( !newMessage && ImageUploaderConversation.BinaryFileId.IsNotNullOrZero() )
                 {
                     // If this is a response using the conversation window and a photo file has been uploaded then add it
-                    binaryFile = new BinaryFileService( rockContext ).Get( ImageUploaderConversation.BinaryFileId.Value );
+                    // Only accept a new upload by the current person.
+                    if ( binaryFileService.IsUploadedBinaryFileAllowedForPerson( ImageUploaderConversation.BinaryFileId, null, CurrentPerson ) )
+                    {
+                        binaryFile = binaryFileService.Get( ImageUploaderConversation.BinaryFileId.Value );
+                    }
                 }
                 else if ( newMessage && ImageUploaderModal.BinaryFileId.IsNotNullOrZero() )
                 {
                     // If this is a new message using the modal and a photo file has been uploaded then add it
-                    binaryFile = new BinaryFileService( rockContext ).Get( ImageUploaderModal.BinaryFileId.Value );
+                    // Only accept a new upload by the current person.
+                    if ( binaryFileService.IsUploadedBinaryFileAllowedForPerson( ImageUploaderModal.BinaryFileId, null, CurrentPerson ) )
+                    {
+                        binaryFile = binaryFileService.Get( ImageUploaderModal.BinaryFileId.Value );
+                    }
                 }
 
                 photos = binaryFile != null ? new List<BinaryFile> { binaryFile } : null;
@@ -553,7 +699,14 @@ namespace RockWeb.Blocks.Communication
                     }
                     else
                     {
-                        literal.Text = message;
+                        /*
+                            10/16/2026 - MSE
+
+                            The message is plain SMS text and the Literal renders HTML, so encode it.
+
+                            Reason: Prevent SMS text from rendering as HTML in the conversation list.
+                        */
+                        literal.Text = message.EncodeHtml();
                     }
 
                     break;
@@ -662,10 +815,43 @@ namespace RockWeb.Blocks.Communication
                 return;
             }
 
+            // With sending disabled, replies in an existing conversation are still
+            // allowed. A message to anyone else would start a new conversation.
+            if ( !GetAttributeValue( AttributeKey.EnableSmsSend ).AsBoolean() && !HasConversationWithRecipient( toPersonId.Value, GetSelectedSmsNumberId() ) )
+            {
+                return;
+            }
+
             SendMessageToPerson( toPersonId.Value, message, false );
             tbNewMessage.Text = string.Empty;
             LoadResponsesForRecipientPerson( toPersonId.Value );
             UpdateMessagePart( message );
+        }
+
+        /// <summary>
+        /// Determines whether the person has a conversation on the system phone number.
+        /// </summary>
+        /// <param name="personId">The identifier of the person.</param>
+        /// <param name="smsSystemPhoneNumberId">The identifier of the system phone number.</param>
+        /// <returns><c>true</c> if the person has sent a message to the number or been sent one from it; otherwise <c>false</c>.</returns>
+        /// <remarks>Outbound messages count when they are SMS, pending or delivered, and on an approved communication.</remarks>
+        private static bool HasConversationWithRecipient( int personId, int smsSystemPhoneNumberId )
+        {
+            var smsMediumEntityTypeId = EntityTypeCache.GetId( Rock.SystemGuid.EntityType.COMMUNICATION_MEDIUM_SMS.AsGuid() );
+
+            using ( var rockContext = new RockContext() )
+            {
+                return new CommunicationResponseService( rockContext )
+                        .Queryable()
+                        .Any( r => r.FromPersonAlias.PersonId == personId && r.RelatedSmsFromSystemPhoneNumberId == smsSystemPhoneNumberId )
+                    || new CommunicationRecipientService( rockContext )
+                        .Queryable()
+                        .Any( r => r.PersonAlias.PersonId == personId
+                            && r.MediumEntityTypeId == smsMediumEntityTypeId
+                            && r.Communication.SmsFromSystemPhoneNumberId == smsSystemPhoneNumberId
+                            && r.Communication.Status == CommunicationStatus.Approved
+                            && ( r.Status == CommunicationRecipientStatus.Delivered || r.Status == CommunicationRecipientStatus.Pending ) );
+            }
         }
 
         /// <summary>
@@ -675,6 +861,12 @@ namespace RockWeb.Blocks.Communication
         /// <param name="e">The <see cref="EventArgs"/> instance containing the event data.</param>
         protected void mdNewMessage_SaveClick( object sender, EventArgs e )
         {
+            if ( !GetAttributeValue( AttributeKey.EnableSmsSend ).AsBoolean() )
+            {
+                mdNewMessage.Hide();
+                return;
+            }
+
             string message = tbSMSTextMessage.Text.Trim();
             if ( message.IsNullOrWhiteSpace() )
             {
@@ -758,8 +950,11 @@ namespace RockWeb.Blocks.Communication
                 recipientPerson = new PersonAliasService( rockContext ).GetPerson( recipientPersonAliasId.Value );
             }
 
-            if ( recipientPerson == null )
+            // The row's hidden field is posted back by the browser, so only accept
+            // a person who has a conversation on the selected SMS number.
+            if ( recipientPerson == null || !HasConversationWithRecipient( recipientPerson.Id, GetSelectedSmsNumberId() ) )
             {
+                hfSelectedRecipientPersonAliasId.Value = string.Empty;
                 return;
             }
 
@@ -772,12 +967,20 @@ namespace RockWeb.Blocks.Communication
             }
             else
             {
-                litMessagePart.Text = messagePart;
+                /*
+                    10/16/2026 - MSE
+
+                    The latest message can be an inbound SMS from anyone who texts the church
+                    and the Literal renders HTML, so encode it.
+
+                    Reason: Prevent inbound SMS text from rendering as HTML in the conversation list.
+                */
+                litMessagePart.Text = messagePart.EncodeHtml();
             }
 
-            var smsSystemPhoneNumberId = hfSmsNumber.Value.AsIntegerOrNull();
-            var smsSystemPhoneNumber = smsSystemPhoneNumberId.HasValue
-                ? SystemPhoneNumberCache.Get( smsSystemPhoneNumberId.Value )
+            var smsSystemPhoneNumberId = GetSelectedSmsNumberId();
+            var smsSystemPhoneNumber = smsSystemPhoneNumberId != 0
+                ? SystemPhoneNumberCache.Get( smsSystemPhoneNumberId )
                 : null;
 
             if ( smsSystemPhoneNumber != null && recipientPersonAliasId.HasValue )
@@ -787,7 +990,7 @@ namespace RockWeb.Blocks.Communication
 
             tbNewMessage.Visible = true;
             btnSend.Visible = true;
-            btnEditNote.Visible = true;
+            btnEditNote.Visible = _hasEditableNoteType;
             lbShowImagePicker.Visible = true;
 
             upConversation.Attributes.Add( "class", "conversation-panel has-focus" );
@@ -840,17 +1043,25 @@ namespace RockWeb.Blocks.Communication
             hfRecipientPersonAliasId.Value = responseListItem.RecipientPersonAliasId.ToString();
             hfConversationKey.Value = responseListItem.ConversationKey;
             hfPhoneNumber.Value = responseListItem.ContactKey;
+            /*
+                10/16/2026 - MSE
+
+                The name can be set by anonymous visitors and the message can be an inbound SMS
+                from anyone who texts the church. The Label and Literal render HTML, so encode both.
+
+                Reason: Prevent names and inbound SMS text from rendering as HTML in the conversation list.
+            */
             if ( responseListItem.IsNamelessPerson )
             {
                 lblName.Text = PhoneNumber.FormattedNumber( null, responseListItem.ContactKey );
             }
             else
             {
-                lblName.Text = responseListItem.FullName;
+                lblName.Text = responseListItem.FullName.EncodeHtml();
             }
 
             litDateTime.Text = responseListItem.HumanizedCreatedDateTime;
-            litMessagePart.Text = responseListItem.SMSMessage;
+            litMessagePart.Text = responseListItem.SMSMessage.EncodeHtml();
 
             if ( responseListItem.SMSMessage.IsNullOrWhiteSpace() && responseListItem.HasAttachments( RockApp.Current.CreateRockContext() ) )
             {
@@ -889,7 +1100,15 @@ namespace RockWeb.Blocks.Communication
                 }
                 else
                 {
-                    lSMSMessage.Text = communicationRecipientResponse.SMSMessage;
+                    /*
+                        10/16/2026 - MSE
+
+                        The message can be an inbound SMS from anyone who texts the church and
+                        the Literal renders HTML, so encode it.
+
+                        Reason: Prevent inbound SMS text from rendering as HTML in the conversation.
+                    */
+                    lSMSMessage.Text = communicationRecipientResponse.SMSMessage.EncodeHtml();
                 }
 
                 var rockContext = RockApp.Current.CreateRockContext();
@@ -899,28 +1118,47 @@ namespace RockWeb.Blocks.Communication
                     var lSMSAttachments = ( Literal ) e.Item.FindControl( "lSMSAttachments" );
                     string applicationRoot = GlobalAttributesCache.Value( "PublicApplicationRoot" );
 
-                    foreach ( var binaryFileGuid in communicationRecipientResponse.GetBinaryFileGuids( rockContext ) )
-                    {
-                        // Show the image thumbnail by appending the html to lSMSMessage.Text
-                        string imageUrl = FileUrlHelper.GetImageUrl( binaryFileGuid, new GetImageUrlOptions{ Width = 200 } );
-                        string imageElement = $"<a href='{imageUrl}' target='_blank' rel='noopener noreferrer'><img src='{imageUrl}' class='img-responsive sms-image'></a>";
+                    var binaryFileGuids = communicationRecipientResponse.GetBinaryFileGuids( rockContext );
+                    var binaryFiles = new BinaryFileService( rockContext ).Queryable()
+                        .Where( bf => binaryFileGuids.Contains( bf.Guid ) )
+                        .Select( bf => new
+                        {
+                            bf.Guid,
+                            bf.FileName,
+                            bf.MimeType
+                        } )
+                        .ToList();
 
-                        // If there is a text portion or previous image then drop down a line before appending the image element
-                        lSMSAttachments.Text += imageElement;
+                    foreach ( var binaryFile in binaryFiles )
+                    {
+                        if ( binaryFile.MimeType?.StartsWith( "image/", StringComparison.OrdinalIgnoreCase ) == true )
+                        {
+                            // Show the image thumbnail by appending the html to lSMSMessage.Text
+                            string imageUrl = FileUrlHelper.GetImageUrl( binaryFile.Guid, new GetImageUrlOptions { Width = 200 } );
+                            lSMSAttachments.Text += $"<a href='{imageUrl}' target='_blank' rel='noopener noreferrer'><img src='{imageUrl}' class='img-responsive sms-image'></a>";
+                        }
+                        else
+                        {
+                            // Non-image files can't be served by GetImage, so link to the file instead.
+                            string fileUrl = FileUrlHelper.GetFileUrl( binaryFile.Guid );
+                            lSMSAttachments.Text += $"<div class='sms-file'><i class='fa fa-file'></i><a href='{fileUrl}' target='_blank' rel='noopener noreferrer'>{binaryFile.FileName.EncodeHtml()}</a></div>";
+                        }
                     }
                 }
 
                 var lSenderName = ( Literal ) e.Item.FindControl( "lSenderName" );
-                lSenderName.Text = communicationRecipientResponse.OutboundSenderFullName;
+                /*
+                    10/16/2026 - MSE
+
+                    The sender name is person text and the Literal renders HTML, so encode it.
+
+                    Reason: Prevent stored names from rendering as HTML in the conversation.
+                */
+                lSenderName.Text = communicationRecipientResponse.OutboundSenderFullName.EncodeHtml();
 
                 var lblMessageDateTime = ( Label ) e.Item.FindControl( "lblMessageDateTime" );
-                lblMessageDateTime.ToolTip = communicationRecipientResponse.CreatedDateTime.ToString();
-                lblMessageDateTime.Text = communicationRecipientResponse.HumanizedCreatedDateTime.ToString();
-
-                if ( communicationRecipientResponse.MessageStatus == CommunicationRecipientStatus.Pending )
-                {
-                    lblMessageDateTime.Text += " (Pending)";
-                }
+                lblMessageDateTime.ToolTip = GetMessageDateTime( communicationRecipientResponse ).ToString();
+                lblMessageDateTime.Text = GetMessageDateTimeText( communicationRecipientResponse );
 
                 var divCommunication = ( HtmlGenericControl ) e.Item.FindControl( "divCommunication" );
 
@@ -950,17 +1188,23 @@ namespace RockWeb.Blocks.Communication
         {
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
-                var personAliasService = new PersonAliasService( rockContext );
                 var personService = new PersonService( rockContext );
 
                 // Get the Person Record from the selected conversation. (It should be a 'NamelessPerson' record type)
-                int namelessPersonAliasId = hfSelectedRecipientPersonAliasId.Value.AsInteger();
+                var namelessPersonId = TryGetSelectedRecipientPersonId();
                 var phoneNumberService = new PhoneNumberService( rockContext );
-                Person namelessPerson = personAliasService.GetPerson( namelessPersonAliasId );
+                Person namelessPerson = namelessPersonId.HasValue ? personService.Get( namelessPersonId.Value ) : null;
 
                 if ( namelessPerson == null )
                 {
                     // shouldn't happen, but just in case
+                    return;
+                }
+
+                // Same rule gRecipients_RowSelected uses to show the Link button:
+                // only a nameless person that is not already part of a merge request.
+                if ( !namelessPerson.IsNameless() || namelessPerson.IsPartOfMergeRequest() )
+                {
                     return;
                 }
 
@@ -974,6 +1218,11 @@ namespace RockWeb.Blocks.Communication
                     }
 
                     var existingPerson = personService.Get( existingPersonId.Value );
+                    if ( existingPerson == null )
+                    {
+                        return;
+                    }
+
                     mergeRequest = namelessPerson.CreateMergeRequest( existingPerson );
                     var entitySetService = new EntitySetService( rockContext );
                     entitySetService.Add( mergeRequest );
@@ -1027,12 +1276,22 @@ namespace RockWeb.Blocks.Communication
         /// <param name="e">The <see cref="EventArgs"/> instance containing the event data.</param>
         protected void lbViewMergeRequest_Click( object sender, EventArgs e )
         {
-            var namelessPersonAliasId = hfSelectedRecipientPersonAliasId.Value.AsInteger();
+            var namelessPersonId = TryGetSelectedRecipientPersonId();
+            if ( !namelessPersonId.HasValue )
+            {
+                return;
+            }
 
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
-                var personAliasService = new PersonAliasService( rockContext );
-                var namelessPerson = personAliasService.GetPerson( namelessPersonAliasId );
+                var personService = new PersonService( rockContext );
+                var namelessPerson = personService.Get( namelessPersonId.Value );
+
+                // Same rule gRecipients_RowSelected uses to show the View Merge Request button.
+                if ( namelessPerson == null || !namelessPerson.IsNameless() || !namelessPerson.IsPartOfMergeRequest() )
+                {
+                    return;
+                }
 
                 var mergeRequest = namelessPerson.GetMergeRequest( rockContext );
 
@@ -1083,7 +1342,10 @@ namespace RockWeb.Blocks.Communication
             };
 
             noteEditor.SetNoteOptions( noteOptions );
-            noteEditor.NoteTypeId = noteTypes.FirstOrDefault()?.Id;
+
+            var editableNoteTypes = noteOptions.GetEditableNoteTypes( CurrentPerson );
+            _hasEditableNoteType = editableNoteTypes.Any();
+            noteEditor.NoteTypeId = editableNoteTypes.FirstOrDefault()?.Id;
         }
 
         /// <summary>
@@ -1093,11 +1355,17 @@ namespace RockWeb.Blocks.Communication
         /// <param name="e">The <see cref="EventArgs"/> instance containing the event data.</param>
         protected void btnEditNote_Click( object sender, EventArgs e )
         {
+            var selectedPersonId = TryGetSelectedRecipientPersonId();
+            if ( !selectedPersonId.HasValue || !_hasEditableNoteType )
+            {
+                noteEditor.Visible = false;
+                return;
+            }
+
             noteEditor.Style.Remove( "display" );
             noteEditor.Visible = true;
             noteEditor.ShowEditMode = true;
 
-            var selectedPersonId = new PersonAliasService( RockApp.Current.CreateRockContext() ).GetPersonId( hfSelectedRecipientPersonAliasId.Value.AsInteger() );
             var note = new Note
             {
                 EntityId = selectedPersonId,

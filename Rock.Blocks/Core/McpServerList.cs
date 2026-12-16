@@ -29,7 +29,7 @@ using Rock.ViewModels.Blocks.Core.McpServerList;
 using Rock.Web.Cache;
 using Rock.Web.Cache.Entities;
 
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web.UI;
 
 using Rock.Web;
@@ -135,7 +135,7 @@ namespace Rock.Blocks.Core
 
         #endregion
 
-#if WEBFORMS
+#if NETFRAMEWORK
         #region Custom Settings
 
         /// <summary>
@@ -154,7 +154,7 @@ namespace Rock.Blocks.Core
             Reason: Tooltips can't extend past an iframe's boundary; widening them keeps
             the rendered tooltip short enough to fit.
         */
-        [CustomSettingsBlockType( typeof( McpServerList ), Model.SiteType.Web )]
+        [CustomSettingsBlockType( typeof( McpServerList ), SiteType.Web )]
         public class McpServerListCustomSettingsProvider : RockCustomSettingsProvider
         {
             private const string TooltipWidthScript = @"

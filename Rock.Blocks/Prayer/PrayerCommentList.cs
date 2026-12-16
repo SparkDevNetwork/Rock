@@ -43,7 +43,7 @@ namespace Rock.Blocks.Prayer
     [Category( "Core" )]
     [Description( "Displays a list of prayer comments for the configured top-level group category." )]
     [IconCssClass( "ti ti-list" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     [LinkedPage( "Detail Page",
         Key = AttributeKey.DetailPage )]
@@ -257,6 +257,15 @@ namespace Rock.Blocks.Prayer
         }
 
         /// <inheritdoc/>
+        protected override GridEntityKeyOptions GetGridEntityKeyOptions()
+        {
+            return new GridEntityKeyOptions
+            {
+                EntityTypeId = EntityTypeCache.GetId<Rock.Model.Note>()
+            };
+        }
+
+        /// <inheritdoc/>
         protected override GridBuilder<PrayerCommentData> GetGridBuilder()
         {
             var gridOptions = new GridBuilderGridOptions<PrayerCommentData>
@@ -302,8 +311,10 @@ namespace Rock.Blocks.Prayer
         {
             var entityService = new NoteService( RockContext );
             var entity = entityService.Get( key, !PageCache.Layout.Site.DisablePredictableIds );
+            var prayerCommentNoteTypeId = NoteTypeCache.GetId( Rock.SystemGuid.NoteType.PRAYER_COMMENT.AsGuid() );
 
-            if ( entity == null )
+            // Only allow prayer comments to be deleted by this block.
+            if ( entity == null || !prayerCommentNoteTypeId.HasValue || entity.NoteTypeId != prayerCommentNoteTypeId.Value )
             {
                 return ActionBadRequest( $"{Note.FriendlyTypeName} not found." );
             }

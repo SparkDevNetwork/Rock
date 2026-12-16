@@ -18,7 +18,7 @@ using System;
 using System.Collections.Generic;
 using System.Data.Entity;
 using System.Linq;
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web.UI;
 using System.Web.UI.WebControls;
 #endif
@@ -103,6 +103,8 @@ namespace Rock.Field.Types
                     .AsNoTracking()
                     .Where( c => ( !c.IsActive.HasValue || c.IsActive.Value || includeInactive ) )
                     .OrderBy( d => d.Title )
+                    .ToList()
+                    .Where( sc => Helper.IsVisibleInList( sc, sc.Guid, value ) )
                     .Select( sc => new ListItemBag()
                     {
                         Text = sc.Title,
@@ -216,7 +218,7 @@ namespace Rock.Field.Types
 
         #endregion
         #region WebForms
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Returns a list of the configuration keys
@@ -286,21 +288,6 @@ namespace Rock.Field.Types
                     cbIncludeInactive.Checked = configurationValues.GetValueOrNull( INCLUDE_INACTIVE_KEY ).AsBooleanOrNull() ?? false;
                 }
             }
-        }
-
-        /// <summary>
-        /// Returns the field's current value(s)
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">Information about the value</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">Flag indicating if the value should be condensed (i.e. for use in a grid column)</param>
-        /// <returns></returns>
-        public override string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            return !condensed
-                ? GetTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) )
-                : GetCondensedTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
         }
 
         /// <summary>

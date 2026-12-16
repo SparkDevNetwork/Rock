@@ -215,7 +215,12 @@ namespace Rock.Jobs
 
             if ( runContext.Errors.Count > 0 )
             {
-                runContext.Warning( "Some steps have errors. See exception log for details." );
+                // List the errors in the status, since job warnings are not written to the Exception Log.
+                runContext.Warning( "Some steps have errors:" );
+                foreach ( var errorDetail in RockJobStatusHelper.GetLimitedExceptionDetails( runContext.Errors ) )
+                {
+                    runContext.Messages.Add( errorDetail.EncodeHtml() );
+                }
             }
 
             Result = "Summary\n\n" + string.Join( "\n", runContext.Messages );

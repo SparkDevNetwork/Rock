@@ -37,7 +37,7 @@ namespace Rock.Blocks.Types.Mobile.Groups
     [Category( "Mobile > Groups" )]
     [Description( "Allows the user to view the details about a group." )]
     [IconCssClass( "ti ti-users" )]
-    [SupportedSiteTypes( Model.SiteType.Mobile )]
+    [SupportedSiteTypes( SiteType.Mobile )]
 
     #region Block Attributes
 
@@ -206,7 +206,7 @@ namespace Rock.Blocks.Types.Mobile.Groups
                             a.Value.Key,
                             a.Value.Name,
                             Value = rawValue,
-                            FormattedValue = a.Value.FieldType.Field.FormatValue( null, a.Value.EntityTypeId, group.Id, rawValue, a.Value.QualifierValues, false )
+                            FormattedValue = a.Value.FieldType.Field.FormatValue( a.Value.EntityTypeId, group.Id, rawValue, a.Value.ConfigurationValues, false )
                         };
                     } )
                     .OrderBy( a => a.Name )

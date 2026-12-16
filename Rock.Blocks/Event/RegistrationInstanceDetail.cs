@@ -43,7 +43,7 @@ namespace Rock.Blocks.Event
     [Category( "Event" )]
     [Description( "Displays the details of a Registration Instance for viewing and editing." )]
     [IconCssClass( "ti ti-file" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -156,11 +156,56 @@ namespace Rock.Blocks.Event
         {
             var securityGrant = new SecurityGrant();
 
-            securityGrant.AddRule( new AssetAndFileManagerSecurityGrantRule( Authorization.VIEW ) );
-            securityGrant.AddRule( new AssetAndFileManagerSecurityGrantRule( Authorization.EDIT ) );
-            securityGrant.AddRule( new AssetAndFileManagerSecurityGrantRule( Authorization.DELETE ) );
+            // The asset manager endpoints trust this token alone. Anyone who
+            // can view the block may browse and select existing files within
+            // the block's root folder. Only block editors may upload, rename,
+            // move or delete files and folders.
+            if ( IsAssetManagerViewAuthorized() )
+            {
+                securityGrant.AddRule( new AssetAndFileManagerSecurityGrantRule( Authorization.VIEW ) );
+            }
+
+            if ( IsAssetManagerEditAuthorized() )
+            {
+                securityGrant.AddRule( new AssetAndFileManagerSecurityGrantRule( Authorization.EDIT ) );
+                securityGrant.AddRule( new AssetAndFileManagerSecurityGrantRule( Authorization.DELETE ) );
+
+                // Uploads are checked separately from the asset manager, so
+                // allow uploads to the default folder the editors use.
+                securityGrant.AddRule( new FileUploadSecurityGrantRule( "~/Content" ) );
+            }
 
             return securityGrant.ToToken();
+        }
+
+        /// <summary>
+        /// Determines whether the current person may browse and select
+        /// existing files with the asset manager. Requires VIEW, EDIT or
+        /// ADMINISTRATE on the block.
+        /// </summary>
+        /// <returns><c>true</c> if the current person may browse the asset manager; otherwise <c>false</c>.</returns>
+        private bool IsAssetManagerViewAuthorized()
+        {
+            var currentPerson = GetCurrentPerson();
+
+            return currentPerson != null
+                && ( BlockCache.IsAuthorized( Authorization.VIEW, currentPerson )
+                    || IsAssetManagerEditAuthorized() );
+        }
+
+        /// <summary>
+        /// Determines whether the current person may upload, rename, move
+        /// and delete files and folders with the asset manager. Requires EDIT
+        /// or ADMINISTRATE on the block.
+        /// </summary>
+        /// <returns><c>true</c> if the current person may manage files in the asset manager; otherwise <c>false</c>.</returns>
+        private bool IsAssetManagerEditAuthorized()
+        {
+            var currentPerson = GetCurrentPerson();
+
+            return currentPerson != null
+                && ( BlockCache.IsAuthorized( Authorization.EDIT, currentPerson )
+                    || BlockCache.IsAuthorized( Authorization.ADMINISTRATE, currentPerson ) );
         }
 
         /// <summary>
@@ -421,6 +466,15 @@ namespace Rock.Blocks.Event
                 return false;
             }
 
+            // The gateway and payment plan flags are posted by the client, so they are taken from the template.
+            var template = GetRegistrationTemplateWithGateway( entity.RegistrationTemplateId );
+            box.Bag.IsFinancialGatewayConfigured = template?.FinancialGatewayId.HasValue == true;
+            box.Bag.IsPaymentPlanAllowed = template?.IsPaymentPlanAllowed == true;
+            box.Bag.IsRedirectionGateway = template?.FinancialGateway?.IsRedirectionGateway() == true;
+
+            // Posted ids that the server would not have offered make the whole save invalid.
+            var isValid = true;
+
             box.IfValidProperty( nameof( box.Bag.Name ),
                 () => entity.Name = box.Bag.Name );
 
@@ -447,7 +501,18 @@ namespace Rock.Blocks.Event
                 } );
 
             box.IfValidProperty( nameof( box.Bag.RegistrationWorkflowType ),
-                () => entity.RegistrationWorkflowTypeId = box.Bag.RegistrationWorkflowType.GetEntityId<WorkflowType>( RockContext ) );
+                () =>
+                {
+                    var workflowTypeId = box.Bag.RegistrationWorkflowType.GetEntityId<WorkflowType>( RockContext );
+                    if ( IsWorkflowTypeAllowed( workflowTypeId, entity.RegistrationWorkflowTypeId ) )
+                    {
+                        entity.RegistrationWorkflowTypeId = workflowTypeId;
+                    }
+                    else
+                    {
+                        isValid = false;
+                    }
+                } );
 
             box.IfValidProperty( nameof( box.Bag.RegistrantRecordSource ),
                 () => entity.RegistrantRecordSourceValueId = box.Bag.RegistrantRecordSource.GetEntityId<DefinedValue>( RockContext ) );
@@ -462,7 +527,18 @@ namespace Rock.Blocks.Event
                 () => entity.DefaultPayment = box.Bag.DefaultPayment );
 
             box.IfValidProperty( nameof( box.Bag.Account ),
-                () => entity.AccountId = box.Bag.Account.GetEntityId<FinancialAccount>( RockContext ) );
+                () =>
+                {
+                    var accountId = box.Bag.Account.GetEntityId<FinancialAccount>( RockContext );
+                    if ( IsAccountAllowed( accountId, entity, box.Bag.CopiedFromRegistrationInstanceIdKey ) )
+                    {
+                        entity.AccountId = accountId;
+                    }
+                    else
+                    {
+                        isValid = false;
+                    }
+                } );
 
             box.IfValidProperty( nameof( box.Bag.ContactPersonAlias ),
                 () => entity.ContactPersonAliasId = box.Bag.ContactPersonAlias.GetEntityId<PersonAlias>( RockContext ) );
@@ -499,11 +575,44 @@ namespace Rock.Blocks.Event
 
             if ( box.Bag.IsRedirectionGateway )
             {
-                box.IfValidProperty( nameof( box.Bag.ExternalGatewayMerchantId ),
-                    () => entity.ExternalGatewayMerchantId = box.Bag.ExternalGatewayMerchantId.AsIntegerOrNull() );
+                var gatewayComponent = template.FinancialGateway.GetGatewayComponent() as IRedirectionGatewayComponent;
+                var currentMerchantId = entity.ExternalGatewayMerchantId;
+                var currentFundId = entity.ExternalGatewayFundId;
 
+                box.IfValidProperty( nameof( box.Bag.ExternalGatewayMerchantId ),
+                    () =>
+                    {
+                        var postedMerchantId = box.Bag.ExternalGatewayMerchantId.AsIntegerOrNull();
+                        if ( IsGatewayValueAllowed( postedMerchantId, currentMerchantId, () => gatewayComponent.GetMerchants() ) )
+                        {
+                            entity.ExternalGatewayMerchantId = postedMerchantId;
+                        }
+                        else
+                        {
+                            isValid = false;
+                        }
+                    } );
+
+                var fundId = currentFundId;
                 box.IfValidProperty( nameof( box.Bag.ExternalGatewayFundId ),
-                    () => entity.ExternalGatewayFundId = box.Bag.ExternalGatewayFundId.AsIntegerOrNull() );
+                    () => fundId = box.Bag.ExternalGatewayFundId.AsIntegerOrNull() );
+
+                // A fund belongs to a merchant, so the current fund only carries over while the merchant stays the same.
+                var merchantId = entity.ExternalGatewayMerchantId;
+                var unchangedFundId = merchantId == currentMerchantId ? currentFundId : null;
+
+                if ( !merchantId.HasValue )
+                {
+                    entity.ExternalGatewayFundId = null;
+                }
+                else if ( IsGatewayValueAllowed( fundId, unchangedFundId, () => gatewayComponent.GetMerchantFunds( merchantId.Value.ToString() ) ) )
+                {
+                    entity.ExternalGatewayFundId = fundId;
+                }
+                else
+                {
+                    isValid = false;
+                }
             }
             else
             {
@@ -518,7 +627,7 @@ namespace Rock.Blocks.Event
                     entity.SetPublicAttributeValues( box.Bag.AttributeValues, RequestContext.CurrentPerson, enforceSecurity: true );
                 } );
 
-            return true;
+            return isValid;
         }
 
         /// <inheritdoc/>
@@ -538,7 +647,9 @@ namespace Rock.Blocks.Event
                 var parentTemplateId = new RegistrationTemplateService( RockContext ).GetSelect( PageParameter( PageParameterKey.RegistrationTemplateId ), t => ( int? ) t.Id, !PageCache.Layout.Site.DisablePredictableIds );
                 if ( parentTemplateId.HasValue )
                 {
+                    // The edit check below inherits from the registration template, so it must be loaded.
                     entity.RegistrationTemplateId = parentTemplateId.Value;
+                    entity.RegistrationTemplate = new RegistrationTemplateService( RockContext ).Get( parentTemplateId.Value );
                 }
 
                 entityService.Add( entity );
@@ -577,6 +688,172 @@ namespace Rock.Blocks.Event
 
             return entity.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson )
                 || entity.IsAuthorized( Authorization.ADMINISTRATE, RequestContext.CurrentPerson );
+        }
+
+        /// <summary>
+        /// Sets the template of a new instance from a template key sent by the
+        /// client, when the page did not supply one (such as when copying an
+        /// instance), and checks edit rights again against that template.
+        /// </summary>
+        /// <param name="entity">The instance loaded by <see cref="TryGetEntityForEditAction"/>.</param>
+        /// <param name="templateKey">The registration template identifier key from the client.</param>
+        /// <param name="error">Contains the action error result when <c>false</c> is returned.</param>
+        /// <returns><c>true</c> if the instance may still be edited.</returns>
+        private bool TrySetNewInstanceTemplateFromKey( RegistrationInstance entity, string templateKey, out BlockActionResult error )
+        {
+            error = null;
+
+            if ( entity.Id != 0 || entity.RegistrationTemplateId != 0 || templateKey.IsNullOrWhiteSpace() )
+            {
+                return true;
+            }
+
+            var resolvedTemplateId = new RegistrationTemplateService( RockContext )
+                .GetSelect( templateKey, t => ( int? ) t.Id, !PageCache.Layout.Site.DisablePredictableIds );
+            if ( !resolvedTemplateId.HasValue )
+            {
+                return true;
+            }
+
+            entity.RegistrationTemplateId = resolvedTemplateId.Value;
+
+            // The registration template came from the client, so edit rights are checked again against it.
+            entity.RegistrationTemplate = new RegistrationTemplateService( RockContext ).Get( resolvedTemplateId.Value );
+            if ( !IsAuthorizedForEdit( entity ) )
+            {
+                error = ActionForbidden( $"Not authorized to edit {RegistrationInstance.FriendlyTypeName}." );
+                return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Gets the registration template, including its financial gateway.
+        /// </summary>
+        /// <param name="registrationTemplateId">The registration template identifier.</param>
+        /// <returns>The registration template, or <c>null</c> if it was not found.</returns>
+        private RegistrationTemplate GetRegistrationTemplateWithGateway( int registrationTemplateId )
+        {
+            if ( registrationTemplateId <= 0 )
+            {
+                return null;
+            }
+
+            return new RegistrationTemplateService( RockContext )
+                .Queryable()
+                .Include( t => t.FinancialGateway )
+                .AsNoTracking()
+                .FirstOrDefault( t => t.Id == registrationTemplateId );
+        }
+
+        /// <summary>
+        /// Determines whether the posted workflow type may be assigned to the registration instance.
+        /// </summary>
+        /// <param name="postedWorkflowTypeId">The workflow type identifier posted by the client.</param>
+        /// <param name="currentWorkflowTypeId">The workflow type identifier currently on the registration instance.</param>
+        /// <returns><c>true</c> if the posted value is empty, unchanged or an active workflow type the person can view; otherwise <c>false</c>.</returns>
+        private bool IsWorkflowTypeAllowed( int? postedWorkflowTypeId, int? currentWorkflowTypeId )
+        {
+            if ( !postedWorkflowTypeId.HasValue || postedWorkflowTypeId == currentWorkflowTypeId )
+            {
+                return true;
+            }
+
+            var workflowType = WorkflowTypeCache.Get( postedWorkflowTypeId.Value );
+
+            return workflowType != null
+                && workflowType.IsActive == true
+                && workflowType.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson );
+        }
+
+        /// <summary>
+        /// Determines whether the posted financial account may be assigned to the registration instance.
+        /// </summary>
+        /// <param name="postedAccountId">The account identifier posted by the client.</param>
+        /// <param name="entity">The registration instance being saved.</param>
+        /// <param name="copiedFromIdKey">The identifier key of the registration instance that a new registration instance was copied from, if any.</param>
+        /// <returns><c>true</c> if the posted value is empty, unchanged, an active account the person may choose, or an account the server filled in on a new registration instance; otherwise <c>false</c>.</returns>
+        private bool IsAccountAllowed( int? postedAccountId, RegistrationInstance entity, string copiedFromIdKey )
+        {
+            if ( !postedAccountId.HasValue || postedAccountId == entity.AccountId )
+            {
+                return true;
+            }
+
+            var account = FinancialAccountCache.Get( postedAccountId.Value );
+            if ( account == null || !account.IsActive )
+            {
+                return false;
+            }
+
+            // The account picker only offers public accounts to people who can't view accounts.
+            if ( account.IsPublic == true || new FinancialAccount().IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
+            {
+                return true;
+            }
+
+            if ( entity.Id != 0 )
+            {
+                return false;
+            }
+
+            /*
+                11/18/26 - JMH
+
+                A new registration instance starts with an account the server chose: the block's default account
+                on Add, or the account of the registration instance being copied on Copy. Those accounts are often
+                not public, so they are accepted even when the person can't choose them in the account picker.
+
+                Reason: Add and Copy keep their pre-filled account for people who can't view accounts.
+            */
+            if ( account.Guid == GetAttributeValue( AttributeKey.DefaultAccount ).AsGuidOrNull() )
+            {
+                return true;
+            }
+
+            return IsCopiedAccount( account.Id, entity, copiedFromIdKey );
+        }
+
+        /// <summary>
+        /// Determines whether the account is the one on the registration instance that a new registration instance was copied from.
+        /// </summary>
+        /// <param name="accountId">The account identifier.</param>
+        /// <param name="entity">The new registration instance being saved.</param>
+        /// <param name="copiedFromIdKey">The identifier key of the registration instance it was copied from.</param>
+        /// <returns><c>true</c> if the person can edit that registration instance, it shares the registration template and it uses the account; otherwise <c>false</c>.</returns>
+        private bool IsCopiedAccount( int accountId, RegistrationInstance entity, string copiedFromIdKey )
+        {
+            if ( copiedFromIdKey.IsNullOrWhiteSpace() )
+            {
+                return false;
+            }
+
+            var copiedFrom = new RegistrationInstanceService( RockContext ).Get( copiedFromIdKey, !PageCache.Layout.Site.DisablePredictableIds );
+
+            return copiedFrom != null
+                && copiedFrom.AccountId == accountId
+                && copiedFrom.RegistrationTemplateId == entity.RegistrationTemplateId
+                && IsAuthorizedForEdit( copiedFrom );
+        }
+
+        /// <summary>
+        /// Determines whether a posted merchant or fund identifier may be stored for a redirection gateway.
+        /// </summary>
+        /// <param name="postedId">The identifier posted by the client.</param>
+        /// <param name="currentId">The identifier currently on the registration instance.</param>
+        /// <param name="getOfferedItems">Gets the items the gateway offers, or <c>null</c> when none can be offered.</param>
+        /// <returns><c>true</c> if the posted value is empty, unchanged or offered by the gateway; otherwise <c>false</c>.</returns>
+        private static bool IsGatewayValueAllowed( int? postedId, int? currentId, Func<IEnumerable<KeyValuePair<string, string>>> getOfferedItems )
+        {
+            if ( !postedId.HasValue || postedId == currentId )
+            {
+                return true;
+            }
+
+            var offeredItems = getOfferedItems();
+
+            return offeredItems != null && offeredItems.Any( kvp => kvp.Key == postedId.Value.ToString() );
         }
 
         /// <inheritdoc/>
@@ -849,16 +1126,9 @@ namespace Rock.Blocks.Event
 
                  Reason: Ensure copied Registration Instances keep the correct Registration Template.
             */
-            if ( entity.Id == 0
-                && entity.RegistrationTemplateId == 0
-                && box.Bag.RegistrationTemplateIdKey.IsNotNullOrWhiteSpace() )
+            if ( !TrySetNewInstanceTemplateFromKey( entity, box.Bag.RegistrationTemplateIdKey, out actionError ) )
             {
-                var resolvedTemplateId = new RegistrationTemplateService( RockContext )
-                    .GetSelect( box.Bag.RegistrationTemplateIdKey, t => ( int? ) t.Id, !PageCache.Layout.Site.DisablePredictableIds );
-                if ( resolvedTemplateId.HasValue )
-                {
-                    entity.RegistrationTemplateId = resolvedTemplateId.Value;
-                }
+                return actionError;
             }
 
             if ( !UpdateEntityFromBox( entity, box ) )
@@ -867,8 +1137,8 @@ namespace Rock.Blocks.Event
             }
 
             // Server-side validation of required fields so a client that bypasses the frontend
-            // rules can't persist an invalid record. Uses the bag's Is* flags because the
-            // entity's RegistrationTemplate navigation may not be loaded at this point.
+            // rules can't persist an invalid record. UpdateEntityFromBox has already replaced
+            // the bag's Is* flags with the registration template's values.
             if ( entity.Name.IsNullOrWhiteSpace() )
             {
                 return ActionBadRequest( "Registration Instance Name is required." );
@@ -959,16 +1229,25 @@ namespace Rock.Blocks.Event
                     out var error,
                     out var warning );
 
-                var registrationInfo = $"Registration Id {registration.Id} ({registration.FirstName} {registration.LastName})";
+                /*
+                    10/18/2026 - MSE
+
+                    These messages are joined with <br/> and shown as HTML by the block, so
+                    encode the registration name and the gateway error and warning text.
+
+                    Reason: Prevent HTML in a registration name from running in the staff
+                    person's browser.
+                */
+                var registrationInfo = $"Registration Id {registration.Id} ({registration.FirstName.EncodeHtml()} {registration.LastName.EncodeHtml()})";
 
                 if ( !success )
                 {
-                    errors.Add( $"{registrationInfo}: {error ?? "Unknown error"}" );
+                    errors.Add( $"{registrationInfo}: {( error ?? "Unknown error" ).EncodeHtml()}" );
                 }
 
                 if ( warning.IsNotNullOrWhiteSpace() )
                 {
-                    warnings.Add( $"{registrationInfo}: {warning}" );
+                    warnings.Add( $"{registrationInfo}: {warning.EncodeHtml()}" );
                 }
             }
 
@@ -1059,6 +1338,7 @@ namespace Rock.Blocks.Event
 
             var bag = GetEntityBagForEdit( hydrated );
             bag.IdKey = null;
+            bag.CopiedFromRegistrationInstanceIdKey = hydrated.IdKey;
             bag.Name = $"{hydrated.Name} - Copy";
             bag.IsActive = true;
             bag.ReminderSent = false;
@@ -1068,6 +1348,12 @@ namespace Rock.Blocks.Event
             if ( hydrated.Account != null && !hydrated.Account.IsActive )
             {
                 bag.Account = null;
+            }
+
+            // Don't carry forward a workflow type that Save would refuse on the new registration instance.
+            if ( !IsWorkflowTypeAllowed( hydrated.RegistrationWorkflowTypeId, null ) )
+            {
+                bag.RegistrationWorkflowType = null;
             }
 
             return ActionOk( new ValidPropertiesBox<RegistrationInstanceBag>
@@ -1082,10 +1368,32 @@ namespace Rock.Blocks.Event
         /// Used by the edit panel to auto-fill blank contact fields when the user
         /// picks a person.
         /// </summary>
+        /// <param name="key">The identifier key of the instance being edited, or <c>null</c> for a new instance.</param>
         /// <param name="personAliasGuid">The PersonAlias Guid emitted by the PersonPicker.</param>
         [BlockAction]
-        public BlockActionResult GetContactInfo( Guid personAliasGuid )
+        public BlockActionResult GetContactInfo( string key, Guid personAliasGuid )
         {
+            /*
+                10/1/26 - CLAUDE
+
+                Only the edit panel calls this, so require the same edit access as
+                Save. The key (and, for a new instance, the RegistrationTemplateId
+                page parameter) comes from the client, so this does not tie the
+                lookup to the instance being edited: anyone who can edit some
+                instance, or create one under some template, passes with that key,
+                and block EDIT holders pass with any key. That is intended, since
+                the contact person can be any person by design. What the check does
+                stop is a person who can only view this block (no edit rights on any
+                instance) from looking up any person's email and work phone by
+                PersonAlias Guid. Do not remove it because the key can be chosen.
+
+                Reason: Limit contact lookups to people who can edit an instance.
+            */
+            if ( !TryGetEntityForEditAction( key, out _, out var actionError ) )
+            {
+                return actionError;
+            }
+
             var personId = new PersonAliasService( RockContext ).GetPersonId( personAliasGuid );
             if ( !personId.HasValue )
             {
@@ -1118,20 +1426,42 @@ namespace Rock.Blocks.Event
         /// Returns the fund list for a selected gateway merchant. Used by the edit
         /// panel to cascade the fund dropdown when the merchant changes.
         /// </summary>
-        /// <param name="templateKey">The registration template identifier key (from the bag).
-        /// The template — not the instance — owns the gateway, so this works for both
-        /// existing and new (unsaved) instances.</param>
+        /// <param name="key">The identifier key of the instance being edited, or <c>null</c> for a new instance.</param>
+        /// <param name="templateKey">The registration template identifier key from the bag. Only used
+        /// for a new instance when the page does not supply the template (such as a copy).</param>
         /// <param name="merchantId">The selected merchant identifier.</param>
         [BlockAction]
-        public BlockActionResult GetGatewayFunds( string templateKey, string merchantId )
+        public BlockActionResult GetGatewayFunds( string key, string templateKey, string merchantId )
         {
-            if ( templateKey.IsNullOrWhiteSpace() || merchantId.IsNullOrWhiteSpace() )
+            if ( merchantId.IsNullOrWhiteSpace() )
             {
                 return ActionOk( new List<ListItemBag>() );
             }
 
-            var gateway = new RegistrationTemplateService( RockContext )
-                .GetSelect( templateKey, t => t.FinancialGateway, !PageCache.Layout.Site.DisablePredictableIds );
+            /*
+                11/25/2026 - MSE
+
+                Only the edit panel calls this, so require the same edit access as
+                Save, take the gateway from the instance's template and only ask the
+                gateway about a merchant it offers.
+
+                Reason: View-only people must not query the payment gateway.
+            */
+            if ( !TryGetEntityForEditAction( key, out var entity, out var actionError ) )
+            {
+                return actionError;
+            }
+
+            if ( !TrySetNewInstanceTemplateFromKey( entity, templateKey, out actionError ) )
+            {
+                return actionError;
+            }
+
+            var templateId = entity.RegistrationTemplateId;
+            var gateway = new RegistrationTemplateService( RockContext ).Queryable()
+                .Where( t => t.Id == templateId )
+                .Select( t => t.FinancialGateway )
+                .FirstOrDefault();
 
             if ( gateway == null || !gateway.IsRedirectionGateway() )
             {
@@ -1139,6 +1469,11 @@ namespace Rock.Blocks.Event
             }
 
             if ( !( gateway.GetGatewayComponent() is IRedirectionGatewayComponent gatewayComponent ) )
+            {
+                return ActionOk( new List<ListItemBag>() );
+            }
+
+            if ( !gatewayComponent.GetMerchants().Any( m => m.Key == merchantId ) )
             {
                 return ActionOk( new List<ListItemBag>() );
             }

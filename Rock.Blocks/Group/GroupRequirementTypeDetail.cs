@@ -40,7 +40,7 @@ namespace Rock.Blocks.Group
     [Category( "Group" )]
     [Description( "Displays the details of the given group requirement type for editing." )]
     [IconCssClass( "ti ti-question-mark" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -235,7 +235,7 @@ namespace Rock.Blocks.Group
 
             var bag = GetCommonEntityBag( entity );
 
-            bag.LoadAttributesAndValuesForPublicView( entity, GetCurrentPerson(), enforceSecurity: false );
+            bag.LoadAttributesAndValuesForPublicView( entity, GetCurrentPerson(), enforceSecurity: false, attributeFilter: IsAttributeViewable );
 
             return bag;
         }
@@ -253,6 +253,49 @@ namespace Rock.Blocks.Group
             bag.LoadAttributesAndValuesForPublicEdit( entity, RequestContext.CurrentPerson, enforceSecurity: true );
 
             return bag;
+        }
+
+        /// <summary>
+        /// Gets the Lava debug help that lists the merge fields available to the SQL expressions.
+        /// </summary>
+        /// <param name="entity">The group requirement type being edited.</param>
+        /// <returns>The HTML that describes the available merge fields.</returns>
+        private string GetSqlMergeFieldsHelp( GroupRequirementType entity )
+        {
+            if ( entity.Attributes == null )
+            {
+                entity.LoadAttributes( RockContext );
+            }
+
+            /*
+                11/30/2026 - MSE
+
+                The Lava debug help lists the value of every attribute on the
+                requirement type. Limit it to the attributes the person may view,
+                the same as the attribute values in the bag, and put the full set
+                back afterwards so nothing else using the entity is affected.
+
+                Reason: Honor View security set on individual attributes.
+            */
+            var attributes = entity.Attributes;
+            var attributeValues = entity.AttributeValues;
+
+            try
+            {
+                entity.Attributes = attributes
+                    .Where( a => IsAttributeViewable( a.Value ) )
+                    .ToDictionary( a => a.Key, a => a.Value );
+                entity.AttributeValues = attributeValues?
+                    .Where( av => entity.Attributes.ContainsKey( av.Key ) )
+                    .ToDictionary( av => av.Key, av => av.Value );
+
+                return entity.GetMergeObjects( new Rock.Model.Group(), this.GetCurrentPerson() ).lavaDebugInfo();
+            }
+            finally
+            {
+                entity.Attributes = attributes;
+                entity.AttributeValues = attributeValues;
+            }
         }
 
         /// <inheritdoc/>
@@ -342,7 +385,7 @@ namespace Rock.Blocks.Group
                 {
                     entity.LoadAttributes( RockContext );
 
-                    entity.SetPublicAttributeValues( box.Bag.AttributeValues, RequestContext.CurrentPerson, enforceSecurity: false );
+                    entity.SetPublicAttributeValues( box.Bag.AttributeValues, RequestContext.CurrentPerson, enforceSecurity: false, attributeFilter: IsAttributeEditable );
                 } );
 
             return true;
@@ -394,11 +437,50 @@ namespace Rock.Blocks.Group
 
             if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
             {
-                error = ActionBadRequest( $"Not authorized to edit ${GroupRequirementType.FriendlyTypeName}." );
+                error = ActionBadRequest( $"Not authorized to edit {GroupRequirementType.FriendlyTypeName}." );
                 return false;
             }
 
             return true;
+        }
+
+        /*
+            11/30/2026 - MSE
+
+            This block is secured by block security, so the attribute helpers
+            are called with enforceSecurity: false. Turning it on would fall back
+            to entity and Global Default security when an attribute has no rule of
+            its own, which would hide every attribute from non-administrators.
+            These filters apply only the rules set directly on the attribute
+            (AuthorizedForEntity without the parent authority walk), and block
+            security decides when the attribute has no rule for the action.
+
+            Reason: Honor View and Edit security set on individual attributes.
+        */
+
+        /// <summary>
+        /// Determines whether the current person may view the attribute, based only on rules set on the attribute itself.
+        /// </summary>
+        /// <param name="attribute">The attribute to check.</param>
+        /// <returns><c>true</c> if the attribute can be viewed; otherwise, <c>false</c>.</returns>
+        private bool IsAttributeViewable( AttributeCache attribute )
+        {
+            return Authorization.AuthorizedForEntity( attribute, Authorization.VIEW, RequestContext.CurrentPerson ) ?? true;
+        }
+
+        /// <summary>
+        /// Determines whether the current person may edit the attribute, based only on rules set on the attribute itself.
+        /// </summary>
+        /// <param name="attribute">The attribute to check.</param>
+        /// <returns><c>true</c> if the attribute can be viewed and edited; otherwise, <c>false</c>.</returns>
+        private bool IsAttributeEditable( AttributeCache attribute )
+        {
+            if ( !IsAttributeViewable( attribute ) )
+            {
+                return false;
+            }
+
+            return Authorization.AuthorizedForEntity( attribute, Authorization.EDIT, RequestContext.CurrentPerson ) ?? true;
         }
 
         #endregion
@@ -504,25 +586,27 @@ namespace Rock.Blocks.Group
 SELECT [Id] FROM [Person]
 WHERE [LastName] = 'Decker'</pre>
 </pre>
-The SQL can include Lava merge fields:
+The SQL can use these parameters:
 
 <ul>
-   <li>Group</i>
-   <li>GroupRequirementType</i>
+   <li><strong>@PersonId</strong> - The Id of the person being checked, or NULL when checking the whole group.</li>
+   <li><strong>@GroupId</strong> - The Id of the group.</li>
+   <li><strong>@GroupTypeId</strong> - The Id of the group's type.</li>
+   <li><strong>@GroupRequirementTypeId</strong> - The Id of this requirement type.</li>
 </ul>
 
-TIP: When calculating for a specific Person, a <strong>Person</strong> merge field will also be included. This can improve performance in cases when the system is checking requirements for a specific person. Example:
+TIP: When calculating for a specific Person, <strong>@PersonId</strong> is set. Filtering on it can improve performance in cases when the system is checking requirements for a specific person. Example:
 
 <pre>
     SELECT [Id] FROM [Person]
         WHERE [LastName] = 'Decker'
-    {% if Person != empty %}
-        AND [Id] = {{ Person.Id }}
-    {% endif %}
+        AND ( @PersonId IS NULL OR [Id] = @PersonId )
 </pre>
+
+The SQL can also include the Lava merge fields listed below (Group, GroupRequirementType and Person). Use the parameters above for any value that comes from a person or group record, and never place a Lava merge field inside quotes.
 ";
             var entity = GetInitialEntity() ?? new GroupRequirementType();
-            html += entity.GetMergeObjects( new Rock.Model.Group(), this.GetCurrentPerson() ).lavaDebugInfo();
+            html += GetSqlMergeFieldsHelp( entity );
 
             return ActionOk( html );
         }

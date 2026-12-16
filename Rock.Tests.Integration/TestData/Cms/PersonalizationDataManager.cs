@@ -66,6 +66,7 @@ namespace Rock.Tests.Integration.TestData.Crm
         {
             LogHelper.Log( $"Personalization Data: adding sample data..." );
 
+            DeactivateSampleDataSegments();
             ConfigurePersonalizationSegments();
             ConfigurePersonalizationRequestFilters();
 
@@ -74,6 +75,36 @@ namespace Rock.Tests.Integration.TestData.Crm
             ConfigurePersonalizationForContentChannels();
 
             LogHelper.Log( $"Personalization Data: sample data added." );
+        }
+
+        /// <summary>
+        /// Deactivates the personalization segments the sample data loads, so
+        /// the personalization tests see only the segments they create.
+        /// </summary>
+        private void DeactivateSampleDataSegments()
+        {
+            /*
+                12/1/26 - CLAUDE
+
+                The sample data loads its own segments (such as "already-leading")
+                and puts its people in them. The personalization tests check the
+                exact list of segments a person is in, using the segments created
+                below, so the sample data's segments are turned off first. The
+                loader marks every row it writes with a "SampleData:" foreign key.
+
+                Reason: Keep the sample data's segments out of the personalization tests.
+            */
+            var rockContext = RockApp.Current.CreateRockContext();
+            var sampleDataSegments = new PersonalizationSegmentService( rockContext ).Queryable()
+                .Where( segment => segment.ForeignKey.StartsWith( "SampleData:" ) && segment.IsActive )
+                .ToList();
+
+            foreach ( var segment in sampleDataSegments )
+            {
+                segment.IsActive = false;
+            }
+
+            rockContext.SaveChanges();
         }
 
         private void ConfigurePersonalizationSegments()

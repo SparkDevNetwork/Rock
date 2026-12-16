@@ -131,6 +131,7 @@ namespace Rock.Model
         /// The Logo file identifier.
         /// </value>
         [DataMember]
+        [UploadedBinaryFileOnly]
         public int? LogoBinaryFileId { get; set; }
 
         #endregion Entity Properties

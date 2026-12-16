@@ -16,12 +16,13 @@
 //
 using System.Collections.Generic;
 using System.Linq;
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web.UI.WebControls;
 using System.Web.UI;
 #endif
 
 using Rock.Attribute;
+using Rock.Model;
 using Rock.Reporting;
 using Rock.Web.UI.Controls;
 
@@ -55,6 +56,19 @@ namespace Rock.Field.Types
             }
 
             return value.AsDecimal().FormatAsCurrency( CurrencyCodeDefinedValueId );
+        }
+
+        /// <inheritdoc/>
+        public override object ValueAsFieldType( string value, Dictionary<string, ConfigurationValue> configurationValues )
+        {
+            return value.AsDecimalOrNull();
+        }
+
+        /// <inheritdoc/>
+        public override object SortValue( string privateValue, Dictionary<string, string> privateConfigurationValues )
+        {
+            // return ValueAsFieldType which returns the value as a Decimal
+            return ValueAsFieldType( privateValue, privateConfigurationValues?.ToDictionary( k => k.Key, k => new ConfigurationValue( k.Value ) ) );
         }
 
         #endregion
@@ -95,7 +109,7 @@ namespace Rock.Field.Types
         /// <value>
         /// The type of the filter comparison.
         /// </value>
-        public override Model.ComparisonType FilterComparisonType
+        public override ComparisonType FilterComparisonType
         {
             get
             {
@@ -120,7 +134,7 @@ namespace Rock.Field.Types
         #endregion
 
         #region WebForms
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Gets the align value that should be used when displaying value
@@ -134,21 +148,6 @@ namespace Rock.Field.Types
         }
 
         /// <summary>
-        /// Formats the value.
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">The value.</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">if set to <c>true</c> [condensed].</param>
-        /// <returns></returns>
-        public override string FormatValue( System.Web.UI.Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            return !condensed
-                ? GetTextValue( value, configurationValues.ToDictionary( k => k.Key, k => k.Value.Value ) )
-                : GetCondensedTextValue( value, configurationValues.ToDictionary( k => k.Key, k => k.Value.Value ) );
-        }
-
-        /// <summary>
         /// Creates the control(s) necessary for prompting user for a new value
         /// </summary>
         /// <param name="configurationValues">The configuration values.</param>
@@ -159,31 +158,6 @@ namespace Rock.Field.Types
         public override Control EditControl( System.Collections.Generic.Dictionary<string, ConfigurationValue> configurationValues, string id )
         {
             return new CurrencyBox { ID = id };
-        }
-
-        /// <summary>
-        /// Returns the value using the most appropriate datatype
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">The value.</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <returns></returns>
-        public override object ValueAsFieldType( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues )
-        {
-            return value.AsDecimalOrNull();
-        }
-
-        /// <summary>
-        /// Returns the value that should be used for sorting, using the most appropriate datatype
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">The value.</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <returns></returns>
-        public override object SortValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues )
-        {
-            // return ValueAsFieldType which returns the value as a Decimal
-            return this.ValueAsFieldType( parentControl, value, configurationValues );
         }
 
 #endif

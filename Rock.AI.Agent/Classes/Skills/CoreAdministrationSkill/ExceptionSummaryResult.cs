@@ -22,7 +22,7 @@ namespace Rock.AI.Agent.Classes.Skills.CoreAdministrationSkill;
 
 /// <summary>
 /// One group of similar exceptions, matching how Rock's own Exception List
-/// summarizes them: exceptions sharing an exception type and the first 95
+/// summarizes them: exceptions sharing an exception type and the first 255
 /// characters of their description are counted together.
 /// </summary>
 /// <remarks>

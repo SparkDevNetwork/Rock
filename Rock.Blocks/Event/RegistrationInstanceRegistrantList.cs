@@ -22,6 +22,8 @@ using System.Data.Entity;
 using System.Data.SqlClient;
 using System.Linq;
 
+using Microsoft.EntityFrameworkCore;
+
 using Rock.Attribute;
 using Rock.Data;
 using Rock.Model;
@@ -43,7 +45,7 @@ namespace Rock.Blocks.Event
     [Category( "Event" )]
     [Description( "Displays the list of Registrants related to a Registration Instance." )]
     [IconCssClass( "ti ti-users" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -439,7 +441,7 @@ namespace Rock.Blocks.Event
         /// <inheritdoc/>
         protected override List<RegistrationRegistrant> GetListItems( IQueryable<RegistrationRegistrant> queryable, RockContext rockContext )
         {
-            rockContext.Database.CommandTimeout = 180;
+            rockContext.Database.SetCommandTimeout( 180 );
 
             var items = queryable.ToList();
 
@@ -518,7 +520,6 @@ namespace Rock.Blocks.Event
                 .AddTextField( "lastName", r => r.PersonAlias?.Person?.LastName )
                 .AddTextField( "personIdKey", r => r.PersonAlias?.Person?.IdKey )
                 .AddTextField( "registrationIdKey", r => IdHasher.Instance.GetHash( r.RegistrationId ) )
-                .AddField( "registrantId", r => r.Id )
                 .AddTextField( "groupName", r => r.GroupMember?.Group?.Name )
                 .AddField( "groupId", r => r.GroupMember?.GroupId )
                 .AddField( "fees", GetFeeSummaries )
@@ -762,18 +763,27 @@ namespace Rock.Blocks.Event
             return GetRegistrationTemplatePlacements()
                 .Select( placement =>
                 {
-                    var placedGroupNames = personId.HasValue && _placementGroupsByPlacementId.TryGetValue( placement.Id, out var placementGroups )
-                        ? placementGroups
-                            .Where( g => g.PersonIds.Contains( personId.Value ) )
-                            .Select( g => g.GroupName )
-                            .ToList()
-                        : new List<string>();
+                    var placementGroups = personId.HasValue && _placementGroupsByPlacementId.TryGetValue( placement.Id, out var groupsForPlacement )
+                        ? groupsForPlacement
+                        : new List<PlacementGroupInfo>();
+
+                    var activeGroupNames = placementGroups
+                        .Where( g => g.ActivePersonIds.Contains( personId.Value ) )
+                        .Select( g => g.GroupName )
+                        .ToList();
+
+                    // An inactive membership still counts as placed, but only the active ones drive the count and green state.
+                    var inactiveGroupNames = placementGroups
+                        .Where( g => g.InactivePersonIds.Contains( personId.Value ) )
+                        .Select( g => g.GroupName )
+                        .ToList();
 
                     return new RegistrantPlacementBag
                     {
                         PlacementId = placement.Id,
-                        GroupCount = placedGroupNames.Count,
-                        GroupNames = placedGroupNames
+                        GroupCount = activeGroupNames.Count,
+                        GroupNames = activeGroupNames,
+                        InactiveGroupNames = inactiveGroupNames
                     };
                 } )
                 .ToList();
@@ -1181,7 +1191,12 @@ WHERE [g].[GroupTypeId] = @FamilyGroupTypeId
                     {
                         g.Id,
                         g.Name,
-                        PersonIds = g.Members.Select( m => m.PersonId )
+                        ActivePersonIds = g.Members
+                            .Where( m => !m.IsArchived && m.GroupMemberStatus != GroupMemberStatus.Inactive )
+                            .Select( m => m.PersonId ),
+                        InactivePersonIds = g.Members
+                            .Where( m => !m.IsArchived && m.GroupMemberStatus == GroupMemberStatus.Inactive )
+                            .Select( m => m.PersonId )
                     } )
                     .ToList();
 
@@ -1192,7 +1207,12 @@ WHERE [g].[GroupTypeId] = @FamilyGroupTypeId
                     {
                         g.Id,
                         g.Name,
-                        PersonIds = g.Members.Select( m => m.PersonId )
+                        ActivePersonIds = g.Members
+                            .Where( m => !m.IsArchived && m.GroupMemberStatus != GroupMemberStatus.Inactive )
+                            .Select( m => m.PersonId ),
+                        InactivePersonIds = g.Members
+                            .Where( m => !m.IsArchived && m.GroupMemberStatus == GroupMemberStatus.Inactive )
+                            .Select( m => m.PersonId )
                     } )
                     .ToList();
 
@@ -1220,7 +1240,8 @@ WHERE [g].[GroupTypeId] = @FamilyGroupTypeId
                     placementGroups.Add( new PlacementGroupInfo
                     {
                         GroupName = groupInfo.Name,
-                        PersonIds = new HashSet<int>( groupInfo.PersonIds )
+                        ActivePersonIds = new HashSet<int>( groupInfo.ActivePersonIds ),
+                        InactivePersonIds = new HashSet<int>( groupInfo.InactivePersonIds )
                     } );
                 }
 
@@ -1432,8 +1453,25 @@ WHERE [g].[GroupTypeId] = @FamilyGroupTypeId
             _registrationInstance = new RegistrationInstanceService( RockContext )
                 .GetQueryableByKey( registrationInstanceKey, !PageCache.Layout.Site.DisablePredictableIds )
                 .Include( a => a.RegistrationTemplate )
+                .Include( a => a.RegistrationTemplate.Category )
                 .AsNoTracking()
                 .FirstOrDefault();
+
+            /*
+                10/16/2026 - MSE
+
+                The instance comes from the page parameter, so a person could swap in
+                the IdKey of an instance they are not allowed to see and get its
+                registrants, placements and form fields, or email its registrars. VIEW
+                on the instance falls back to the template and its category, which is
+                eager loaded because the query is AsNoTracking.
+
+                Reason: Registration instance lists skipped VIEW on the instance.
+            */
+            if ( _registrationInstance != null && !_registrationInstance.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
+            {
+                _registrationInstance = null;
+            }
 
             return _registrationInstance;
         }
@@ -1535,8 +1573,12 @@ WHERE [g].[GroupTypeId] = @FamilyGroupTypeId
         {
             var registrantService = new RegistrationRegistrantService( RockContext );
             var registrant = registrantService.Get( key, !PageCache.Layout.Site.DisablePredictableIds );
+            var registrationInstance = GetRegistrationInstance();
+            var isRegistrantInListedInstance = registrant?.Registration != null
+                && registrationInstance != null
+                && registrant.Registration.RegistrationInstanceId == registrationInstance.Id;
 
-            if ( registrant == null )
+            if ( !isRegistrantInListedInstance )
             {
                 return ActionBadRequest( $"{RegistrationRegistrant.FriendlyTypeName} not found." );
             }
@@ -1781,9 +1823,17 @@ WHERE [g].[GroupTypeId] = @FamilyGroupTypeId
             public string GroupName { get; set; }
 
             /// <summary>
-            /// Gets or sets the person identifiers of the group's members.
+            /// Gets or sets the person identifiers of the group's non-archived
+            /// members whose status is Active or Pending.
             /// </summary>
-            public HashSet<int> PersonIds { get; set; }
+            public HashSet<int> ActivePersonIds { get; set; }
+
+            /// <summary>
+            /// Gets or sets the person identifiers of the group's non-archived
+            /// members whose status is Inactive. These people are still placed
+            /// but are shown in a muted state.
+            /// </summary>
+            public HashSet<int> InactivePersonIds { get; set; }
         }
 
         /// <summary>

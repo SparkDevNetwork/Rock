@@ -103,6 +103,7 @@ namespace Rock.Model
         /// A <see cref="System.String"/> representing the phone number without string formatting.
         /// </value>
         [DatabaseGenerated( DatabaseGeneratedOption.Computed )]
+        [MaxLength( 20 )]
         [StringValidation( StringValidationProfile.PlainText )]
         public string NumberReversed { get; set; }
 

@@ -35,13 +35,13 @@ namespace Rock.Tests.Field.Types
             var expectedUrl = "http://test.com/test";
             var expectedResult = $@"<a href='{expectedUrl}'>{expectedUrl}</a>";
 
-            Assert.AreEqual( expectedResult, urlLinkField.FormatValue( null, expectedUrl, new Dictionary<string, ConfigurationValue>(), false ) );
+            Assert.AreEqual( expectedResult, urlLinkField.FormatValue( expectedUrl, new Dictionary<string, string>(), false ) );
 
-            var configValues = new Dictionary<string, ConfigurationValue>
+            var configValues = new Dictionary<string, string>
             {
-                { ConfigurationKey.ShouldAlwaysShowCondensed, new ConfigurationValue("false") }
+                { ConfigurationKey.ShouldAlwaysShowCondensed, "false" }
             };
-            Assert.AreEqual( expectedUrl, urlLinkField.FormatValue( null, expectedUrl, configValues, true ) );
+            Assert.AreEqual( expectedUrl, urlLinkField.FormatValue( expectedUrl, configValues, true ) );
         }
 
         [TestMethod]
@@ -50,13 +50,13 @@ namespace Rock.Tests.Field.Types
             var urlLinkField = new UrlLinkFieldType();
             var expectedUrl = "http://test.com/test";
 
-            Assert.AreEqual( expectedUrl, urlLinkField.FormatValue( null, expectedUrl, new Dictionary<string, ConfigurationValue>(), true ) );
+            Assert.AreEqual( expectedUrl, urlLinkField.FormatValue( expectedUrl, new Dictionary<string, string>(), true ) );
 
-            var configValues = new Dictionary<string, ConfigurationValue>
+            var configValues = new Dictionary<string, string>
             {
-                { ConfigurationKey.ShouldAlwaysShowCondensed, new ConfigurationValue("false") }
+                { ConfigurationKey.ShouldAlwaysShowCondensed, "false" }
             };
-            Assert.AreEqual( expectedUrl, urlLinkField.FormatValue( null, expectedUrl, configValues, true ) );
+            Assert.AreEqual( expectedUrl, urlLinkField.FormatValue( expectedUrl, configValues, true ) );
         }
 
         [TestMethod]
@@ -64,13 +64,142 @@ namespace Rock.Tests.Field.Types
         {
             var urlLinkField = new UrlLinkFieldType();
             var expectedUrl = "http://test.com/test";
-            var configValues = new Dictionary<string, ConfigurationValue>
+            var configValues = new Dictionary<string, string>
             {
-                { ConfigurationKey.ShouldAlwaysShowCondensed, new ConfigurationValue("true") }
+                { ConfigurationKey.ShouldAlwaysShowCondensed, "true" }
             };
 
-            Assert.AreEqual( expectedUrl, urlLinkField.FormatValue( null, expectedUrl, configValues, true ) );
-            Assert.AreEqual( expectedUrl, urlLinkField.FormatValue( null, expectedUrl, configValues, false ) );
+            Assert.AreEqual( expectedUrl, urlLinkField.FormatValue( expectedUrl, configValues, true ) );
+            Assert.AreEqual( expectedUrl, urlLinkField.FormatValue( expectedUrl, configValues, false ) );
+        }
+
+        [TestMethod]
+        [DataRow( "https://www.rockrms.com", "<a href='https://www.rockrms.com/'>https://www.rockrms.com</a>" )]
+        [DataRow( "http://www.rockrms.com/page/12", "<a href='http://www.rockrms.com/page/12'>http://www.rockrms.com/page/12</a>" )]
+        [DataRow( "/page/12", "<a href='/page/12'>/page/12</a>" )]
+        [DataRow( "www.rockrms.com", "<a href='http://www.rockrms.com/'>www.rockrms.com</a>" )]
+        public void GetHtmlValue_WithSafeUrl_ReturnsLink( string value, string expected )
+        {
+            var fieldType = new UrlLinkFieldType();
+
+            Assert.AreEqual( expected, fieldType.GetHtmlValue( value, new Dictionary<string, string>() ) );
+        }
+
+        [TestMethod]
+        [DataRow( "https://x.example/'><b>TH120-marker</b>" )]
+        [DataRow( "/page/12'><b>TH120-marker</b>" )]
+        [DataRow( "<b>TH120-marker</b>" )]
+        public void GetHtmlValue_WithMarkup_ReturnsEncodedValue( string value )
+        {
+            var fieldType = new UrlLinkFieldType();
+
+            var html = fieldType.GetHtmlValue( value, new Dictionary<string, string>() );
+
+            Assert.IsFalse( html.Contains( "<b>" ), html );
+            Assert.IsFalse( html.Contains( "/'" ) || html.Contains( "12'" ), html );
+            Assert.IsTrue( html.Contains( "&lt;b&gt;TH120-marker&lt;/b&gt;" ), html );
+        }
+
+        [TestMethod]
+        [DataRow( "javascript:alert(1)" )]
+        [DataRow( "JaVaScRiPt:alert(1)" )]
+        [DataRow( "mailto:ted@rocksolidchurchdemo.com" )]
+        [DataRow( "data:text/html,<script>alert(1)</script>" )]
+        public void GetHtmlValue_WithUnsafeScheme_ReturnsEncodedTextWithoutLink( string value )
+        {
+            var fieldType = new UrlLinkFieldType();
+
+            var html = fieldType.GetHtmlValue( value, new Dictionary<string, string>() );
+
+            Assert.AreEqual( value.EncodeHtml(), html );
+        }
+
+        [TestMethod]
+        public void GetHtmlValue_WithAlwaysShowCondensed_ReturnsEncodedValue()
+        {
+            var fieldType = new UrlLinkFieldType();
+            var configurationValues = new Dictionary<string, string>
+            {
+                ["ShouldAlwaysShowCondensed"] = "True"
+            };
+
+            var html = fieldType.GetHtmlValue( "<b>TH120-marker</b>", configurationValues );
+
+            Assert.AreEqual( "&lt;b&gt;TH120-marker&lt;/b&gt;", html );
+        }
+
+        [TestMethod]
+        public void GetHtmlValue_WithQueryString_EncodesAmpersand()
+        {
+            var fieldType = new UrlLinkFieldType();
+
+            var html = fieldType.GetHtmlValue( "https://x.example/?a=1&b=2", new Dictionary<string, string>() );
+
+            Assert.AreEqual( "<a href='https://x.example/?a=1&amp;b=2'>https://x.example/?a=1&amp;b=2</a>", html );
+        }
+
+        [TestMethod]
+        [DataRow( "https://x.example/?a=1&b=2" )]
+        [DataRow( "<b>TH120-marker</b>" )]
+        public void FormatValue_Condensed_ReturnsRawValue( string value )
+        {
+            var fieldType = new UrlLinkFieldType();
+
+            var text = fieldType.FormatValue( value, new Dictionary<string, string>(), true );
+
+            Assert.AreEqual( value, text );
+        }
+
+        [TestMethod]
+        [DataRow( "https://x.example/?a=1&b=2" )]
+        [DataRow( "<b>TH120-marker</b>" )]
+        public void FormatValue_WithAlwaysShowCondensed_ReturnsRawValue( string value )
+        {
+            var fieldType = new UrlLinkFieldType();
+
+            var text = fieldType.FormatValue( value, GetAlwaysShowCondensedConfiguration(), false );
+
+            Assert.AreEqual( value, text );
+        }
+
+        [TestMethod]
+        [DataRow( "https://x.example/?a=1&b=2", "https://x.example/?a=1&amp;b=2" )]
+        [DataRow( "<b>TH120-marker</b>", "&lt;b&gt;TH120-marker&lt;/b&gt;" )]
+        public void FormatValueAsHtml_Condensed_ReturnsEncodedValue( string value, string expected )
+        {
+            var fieldType = new UrlLinkFieldType();
+
+            Assert.AreEqual( expected, fieldType.FormatValueAsHtml( value, new Dictionary<string, string>(), true ) );
+            Assert.AreEqual( expected, fieldType.FormatValueAsHtml( null, null, value, new Dictionary<string, string>(), true ) );
+        }
+
+        [TestMethod]
+        [DataRow( "https://x.example/?a=1&b=2", "https://x.example/?a=1&amp;b=2" )]
+        [DataRow( "<b>TH120-marker</b>", "&lt;b&gt;TH120-marker&lt;/b&gt;" )]
+        public void FormatValueAsHtml_WithAlwaysShowCondensed_ReturnsEncodedValue( string value, string expected )
+        {
+            var fieldType = new UrlLinkFieldType();
+
+            Assert.AreEqual( expected, fieldType.FormatValueAsHtml( value, GetAlwaysShowCondensedConfiguration(), false ) );
+            Assert.AreEqual( expected, fieldType.FormatValueAsHtml( null, null, value, GetAlwaysShowCondensedConfiguration(), false ) );
+        }
+
+        [TestMethod]
+        public void FormatValueAsHtml_NotCondensed_ReturnsLink()
+        {
+            var fieldType = new UrlLinkFieldType();
+
+            var html = fieldType.FormatValueAsHtml( "https://x.example/?a=1&b=2", new Dictionary<string, string>(), false );
+
+            Assert.AreEqual( "<a href='https://x.example/?a=1&amp;b=2'>https://x.example/?a=1&amp;b=2</a>", html );
+        }
+
+        private static Dictionary<string, string> GetAlwaysShowCondensedConfiguration()
+        {
+            return new Dictionary<string, string>
+            {
+                [UrlLinkFieldType.ConfigurationKey.ShouldAlwaysShowCondensed] = "True"
+            };
         }
     }
 }

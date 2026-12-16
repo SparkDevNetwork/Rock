@@ -17,6 +17,11 @@
 using System;
 using System.Diagnostics;
 using System.Linq;
+#if REVIEW_NET
+using System.Threading;
+using System.Threading.Tasks;
+#endif
+
 
 using Microsoft.Extensions.Logging;
 
@@ -84,6 +89,10 @@ namespace Rock.Jobs
         {
         }
 
+#if REVIEW_NET
+        /// <inheritdoc/>
+        public Task JobToBeExecuted( IJobExecutionContext context, CancellationToken cancellationToken )
+#else
         /// <summary>
         /// Called by the <see cref="IScheduler" /> when a <see cref="IJobDetail" />
         /// is about to be executed (an associated <see cref="ITrigger" />
@@ -97,6 +106,7 @@ namespace Rock.Jobs
         /// <returns>Task.</returns>
         /// <seealso cref="M:Quartz.IJobListener.JobExecutionVetoed(Quartz.IJobExecutionContext,System.Threading.CancellationToken)" />
         public void JobToBeExecuted( IJobExecutionContext context )
+#endif
         {
             // get job type id
             int jobId = context.JobDetail.Description.AsInteger();
@@ -165,14 +175,53 @@ namespace Rock.Jobs
             // Add job observability if this is a legacy job.
             if ( !( context.JobInstance is RockJob ) )
             {
+                /*
+                    10/29/2026 - MSE
+
+                    Start legacy job activities as the root of their own trace. See the
+                    note in RockJob.ExecuteInternal. JobWasExecuted disposes this activity
+                    on the same Quartz thread, which leaves Current null again.
+
+                    Reason: Keep job traces separate from the startup trace.
+                */
+                Activity.Current = null;
+
                 var activity = ObservabilityHelper.StartActivity( $"JOB: {job.Class.Replace( "Rock.Jobs.", "" )} - {job.Name}" );
                 activity?.AddTag( "rock.otel_type", "rock-job" );
                 activity?.AddTag( "rock.job.id", job.Id );
                 activity?.AddTag( "rock.job.type", job.Class.Replace( "Rock.Jobs.", "" ) );
                 activity?.AddTag( "rock.job.description", job.Description );
             }
+
+#if REVIEW_NET
+            return Task.CompletedTask;
+#endif
         }
 
+#if REVIEW_NET
+        /// <inheritdoc/>
+        public virtual Task JobExecutionVetoed( IJobExecutionContext context, CancellationToken cancellationToken )
+        {
+            var jobId = context.JobDetail?.Description.AsIntegerOrNull();
+            var jobKey = context.JobDetail?.Key;
+
+            Logger.LogDebug(
+                "Job ID: {jobId} (App PID: {processId}-{domainId}), Job Key: {jobKey}, Job was vetoed.",
+                jobId,
+                Rock.WebFarm.RockWebFarm.ProcessId,
+                AppDomain.CurrentDomain.Id,
+                jobKey
+            );
+
+            // Defensive: when the veto came from our own distributed-lock
+            // check, RockTriggerListener does not stash a handle on the
+            // context. But if a future code path ever stashes a handle and
+            // then vetoes anyway, this call prevents the leak.
+            ReleaseDistributedLock( context );
+
+            return Task.CompletedTask;
+        }
+#else
         /// <summary>
         /// Called by the <see cref="IScheduler" /> when a <see cref="IJobDetail" />
         /// was about to be executed (an associated <see cref="ITrigger" />
@@ -201,7 +250,12 @@ namespace Rock.Jobs
             // then vetoes anyway, this call prevents the leak.
             ReleaseDistributedLock( context );
         }
+#endif
 
+#if REVIEW_NET
+        /// <inheritdoc/>
+        public virtual Task JobWasExecuted( IJobExecutionContext context, JobExecutionException jobException, CancellationToken cancellationToken )
+#else
         /// <summary>
         /// Called by the <see cref="IScheduler" /> after a <see cref="IJobDetail" />
         /// has been executed, and before the associated <see cref="Quartz.Spi.IOperableTrigger" />'s
@@ -211,6 +265,7 @@ namespace Rock.Jobs
         /// <param name="jobException">The job exception.</param>
         /// <returns>Task.</returns>
         public virtual void JobWasExecuted( IJobExecutionContext context, JobExecutionException jobException )
+#endif
         {
             // get job id
 #pragma warning disable CS0612 // Type or member is obsolete
@@ -244,7 +299,11 @@ namespace Rock.Jobs
                     AppDomain.CurrentDomain.Id,
                     jobKey
                 );
+#if REVIEW_NET
+                return Task.CompletedTask;
+#else
                 return;
+#endif
             }
 
             // if notification status is all set flag to send message
@@ -288,11 +347,23 @@ namespace Rock.Jobs
 
                 var warningException = exceptionToLog as RockJobWarningException;
 
-                // log the exception to the database (even if it is a RockJobWarningException)
-                ExceptionLogService.LogException( exceptionToLog, null );
+                /*
+                    12/1/26 - CLAUDE
 
+                    A RockJobWarningException means the job ran to the end but some items had problems.
+                    It is not a crash, and its details belong in the job's status message, where the job
+                    puts them through Result. Writing it to the Exception Log too filled the log with noise
+                    (one broken metric made an hourly job write thousands of rows a month), and buried the
+                    real crashes that need a stack trace. Warnings now go to the Rock logger at Warning
+                    level instead. Every other job exception still goes to the Exception Log.
+
+                    Reason: The Exception Log is for real crashes, not for jobs that finish with warnings.
+                */
                 if ( warningException == null )
                 {
+                    // log the exception to the database
+                    ExceptionLogService.LogException( exceptionToLog, null );
+
                     // put the exception into the status
                     job.LastStatus = "Exception";
 
@@ -309,6 +380,14 @@ namespace Rock.Jobs
                 }
                 else
                 {
+                    Logger.LogWarning(
+                        warningException,
+                        "Job ID: {jobId}, Job Name: {jobName}, Job completed with warnings: {warningMessage}",
+                        jobId,
+                        job.Name,
+                        warningException.Message
+                    );
+
                     // if the this.Result hasn't been set, use the warningException.Message
                     job.LastStatus = "Warning";
                     job.LastStatusMessage = rockJobInstance?.Result ?? context.Result?.ToString() ?? warningException.Message;
@@ -387,6 +466,10 @@ namespace Rock.Jobs
             // updates ServiceJob run-history columns; another node cannot
             // fire this job and race the same columns until we release.
             ReleaseDistributedLock( context );
+
+#if REVIEW_NET
+            return Task.CompletedTask;
+#endif
         }
 
         /// <summary>

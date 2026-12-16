@@ -20,6 +20,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Content Include="..\Dev Tools\schema-check\schema-check-allow-list.json" Link="TestData\schema-check-allow-list.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
     <Content Include="TestData\test.jpg">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
@@ -41,12 +44,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="..\Documentation\sampledata_1_14_1.xml">
-      <Link>TestFramework\sampledata_1_14_1.xml</Link>
-    </EmbeddedResource>
-  </ItemGroup>
-
-  <ItemGroup>
     <PackageReference Include="CsvHelper" Version="2.16.3" />
     <PackageReference Include="HttpSimulator" Version="2.3.0" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.1" />
@@ -54,18 +51,34 @@
     <PackageReference Include="Moq" Version="4.20.72" />
     <PackageReference Include="MSTest" Version="4.0.2" />
     <PackageReference Include="SmtpServer" Version="10.0.1" />
+    <!-- Keep the same version as Rock.Blocks, so tests load sample data with the loader Rock ships. -->
+    <PackageReference Include="SparkDevNetwork.Rock.SampleData.Loader" Version="0.1.0-alpha.19" />
     <PackageReference Include="Testcontainers.MsSql" Version="4.9.0" />
   </ItemGroup>
 
+  <!--
+    The Lava test framework under Rock.Tests\Lava\Shared is compiled into both test
+    projects from a single copy of the source. It is linked rather than referenced
+    so that neither test project takes a dependency on the other, and so that
+    Rock.Tests.Shared - which plugin authors consume - stays free of the Lava test
+    framework. Everything in that folder must build against Rock alone plus the
+    Lava assemblies both projects already reference; anything needing a database
+    belongs in TestFramework\Lava instead.
+  -->
   <ItemGroup>
+    <Compile Include="..\Rock.Tests\Lava\Shared\*.cs" Link="TestFramework\Lava\Shared\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Dev Tools\schema-check\Rock.SchemaCheck.csproj" />
     <ProjectReference Include="..\Rock.Blocks\Rock.Blocks.csproj" />
     <ProjectReference Include="..\Rock.Common\Rock.Common.csproj" />
+    <ProjectReference Include="..\Rock.Data.Migrations\Rock.Data.Migrations.csproj" />
     <ProjectReference Include="..\Rock.Enums\Rock.Enums.csproj" />
     <ProjectReference Include="..\Rock.Lava.Fluid\Rock.Lava.Fluid.csproj" />
     <ProjectReference Include="..\Rock.Lava.Shared\Rock.Lava.Shared.csproj" />
     <ProjectReference Include="..\Rock.Lava\Rock.Lava.csproj" />
     <ProjectReference Include="..\Rock.Mailgun\Rock.Mailgun.csproj" />
-    <ProjectReference Include="..\Rock.Migrations\Rock.Migrations.csproj" />
     <ProjectReference Include="..\Rock.Oidc\Rock.Oidc.csproj" />
     <ProjectReference Include="..\Rock.Rest\Rock.Rest.csproj" />
     <ProjectReference Include="..\Rock.Tests.Shared\Rock.Tests.Shared.csproj" />

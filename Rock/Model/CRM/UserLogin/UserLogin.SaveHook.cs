@@ -19,6 +19,7 @@ using System.Linq;
 
 using Rock.Configuration;
 using Rock.Data;
+using Rock.Utility.Enums;
 using Rock.Web.Cache;
 
 namespace Rock.Model
@@ -108,6 +109,8 @@ namespace Rock.Model
 
                     case EntityContextState.Deleted:
                         {
+                            EndActiveSessions();
+
                             // By this point EF has stripped out some of the data we need to save history
                             // Reload the data using a new context.
                             RockContext newRockContext = RockApp.Current.CreateRockContext();
@@ -148,6 +151,44 @@ namespace Rock.Model
             }
 
             /// <summary>
+            /// Marks the active sessions that were started with this login as inactive.
+            /// </summary>
+            private void EndActiveSessions()
+            {
+                /*
+                    12/15/26 - CLAUDE
+
+                    This must happen in PreSave because the delete clears
+                    PersonSession.UserLoginId, so the sessions cannot be found
+                    afterwards. The sessions are loaded into the same RockContext
+                    rather than bulk updated so they are saved in the same
+                    transaction as the delete.
+
+                    UserLoginId is cleared here because EF6 refuses to update a
+                    row that still points at an entity being deleted. MarkInactive
+                    is used because a session the context had already loaded was
+                    modified by the delete itself, so its own save hook may have
+                    run before this one and would not stamp InactiveDateTime.
+
+                    PersonSessionService.ResolveSessionForRequest is what actually
+                    blocks these sessions. This keeps the data accurate.
+
+                    Reason: A session must not look active after its login is deleted.
+                */
+                var userLoginId = Entity.Id;
+                var activeSessions = new PersonSessionService( RockContext )
+                    .Queryable()
+                    .Where( s => s.UserLoginId == userLoginId && s.IsActive )
+                    .ToList();
+
+                foreach ( var session in activeSessions )
+                {
+                    session.MarkInactive();
+                    session.UserLoginId = null;
+                }
+            }
+
+            /// <summary>
             /// Called after the save operation has been executed
             /// </summary>
             /// <remarks>
@@ -164,9 +205,9 @@ namespace Rock.Model
 
                     // If this is a new userLogin for this person, ensure that the AccountProtection profile is at least Medium.
                     // Note that if this UserLogin is deleted, we'll let the RockCleanup job re-calculate their AccountProtectionProfile.
-                    if ( userLoginPerson != null && userLoginPerson.AccountProtectionProfile < Utility.Enums.AccountProtectionProfile.Medium )
+                    if ( userLoginPerson != null && userLoginPerson.AccountProtectionProfile < AccountProtectionProfile.Medium )
                     {
-                        userLoginPerson.AccountProtectionProfile = Utility.Enums.AccountProtectionProfile.Medium;
+                        userLoginPerson.AccountProtectionProfile = AccountProtectionProfile.Medium;
                         RockContext.SaveChanges();
                     }
                 }

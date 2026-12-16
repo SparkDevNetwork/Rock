@@ -109,5 +109,26 @@ namespace Rock.Reporting
         /// AI agent report runner) that we want to be able to change freely.
         /// </remarks>
         internal bool UseAttributePersistedTextValues { get; set; }
+
+        /// <summary>
+        /// Gets or sets the person viewing the report, whose access limits the values that data select columns return.
+        /// </summary>
+        /// <value>
+        /// The person viewing the report, or <c>null</c> for an anonymous viewer.
+        /// </value>
+        /// <remarks>
+        /// Only used when <see cref="IsCurrentPersonKnown"/> is <c>true</c>.
+        /// Attribute columns in <see cref="Attributes"/> are not checked here,
+        /// so the caller must leave out the ones this person may not view.
+        /// </remarks>
+        public Person CurrentPerson { get; set; }
+
+        /// <summary>
+        /// Gets or sets a value indicating whether <see cref="CurrentPerson"/> holds the person viewing the report.
+        /// </summary>
+        /// <value>
+        ///   <c>true</c> if <see cref="CurrentPerson"/> is the viewer, even when it is <c>null</c>; <c>false</c> if no viewer was provided.
+        /// </value>
+        public bool IsCurrentPersonKnown { get; set; }
     }
 }

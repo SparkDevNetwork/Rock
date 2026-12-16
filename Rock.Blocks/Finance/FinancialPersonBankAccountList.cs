@@ -39,7 +39,7 @@ namespace Rock.Blocks.Finance
     [Category( "Finance" )]
     [Description( "Lists bank accounts for a person." )]
     [IconCssClass( "ti ti-list" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     [Rock.SystemGuid.EntityTypeGuid( "30150fa5-a4e9-4767-a320-c9092b8ffd61" )]
     [Rock.SystemGuid.BlockTypeGuid( "e1dce349-2f5b-46ed-9f3d-8812af857f69" )]
@@ -121,6 +121,20 @@ namespace Rock.Blocks.Finance
             var entity = entityService.Get( key, !PageCache.Layout.Site.DisablePredictableIds );
 
             if ( entity == null )
+            {
+                return ActionBadRequest( $"{FinancialPersonBankAccount.FriendlyTypeName} not found." );
+            }
+
+            if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+            {
+                return ActionBadRequest( $"Not authorized to delete {FinancialPersonBankAccount.FriendlyTypeName}." );
+            }
+
+            // Only allow deleting bank accounts that belong to the person
+            // this list is displaying.
+            var personId = GetPersonForBankAccountList( RockContext )?.Id;
+
+            if ( !personId.HasValue || entity.PersonAlias?.PersonId != personId.Value )
             {
                 return ActionBadRequest( $"{FinancialPersonBankAccount.FriendlyTypeName} not found." );
             }

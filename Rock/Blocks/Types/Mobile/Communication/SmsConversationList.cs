@@ -41,7 +41,7 @@ namespace Rock.Blocks.Types.Mobile.Communication
     [Category( "Mobile > Communication" )]
     [Description( "Displays a list of SMS conversations that the individual can interact with." )]
     [IconCssClass( "ti ti-device-mobile-message" )]
-    [SupportedSiteTypes( Model.SiteType.Mobile )]
+    [SupportedSiteTypes( SiteType.Mobile )]
 
     #region Block Attributes
 
@@ -217,7 +217,7 @@ namespace Rock.Blocks.Types.Mobile.Communication
                 return ActionBadRequest( "Invalid Rock phone number specified." );
             }
 
-            if ( !phoneNumber.IsAuthorized( Rock.Security.Authorization.VIEW, RequestContext.CurrentPerson ) )
+            if ( !LoadPhoneNumbers().Any( n => n.Guid == phoneNumberGuid ) )
             {
                 return ActionForbidden( "Not authorized to view conversations for this phone number." );
             }

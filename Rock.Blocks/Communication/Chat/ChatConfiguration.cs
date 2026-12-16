@@ -38,7 +38,7 @@ namespace Rock.Blocks.Communication.Chat
     [DisplayName( "Chat Configuration" )]
     [Category( "Communication > Chat" )]
     [Description( "Settings for chat: who is visible to whom, who may be messaged, the youngest age that may take part, the badges members carry, and the missed message email." )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     [Rock.SystemGuid.EntityTypeGuid( "4E1EF8E8-8984-47EA-A6FC-31125C3B6153" )]
     [Rock.SystemGuid.BlockTypeGuid( "D5BE6AAE-70A2-4021-93F7-DD66A09B08CB" )]
@@ -109,7 +109,7 @@ namespace Rock.Blocks.Communication.Chat
                 return ActionBadRequest( "No settings were supplied." );
             }
 
-            var isAuthorizedToEdit = BlockCache.IsAuthorized( Authorization.EDIT, GetCurrentPerson() );
+            var isAuthorizedToEdit = BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson );
             var result = ChatPlatformConfigurationService.SaveConfiguration( bag, isAuthorizedToEdit, IsPersonDataView );
 
             if ( !result.IsSaved )
@@ -133,7 +133,7 @@ namespace Rock.Blocks.Communication.Chat
         [BlockAction]
         public BlockActionResult RequestSyncNow()
         {
-            return ChatPlatformSyncHelper.RequestSyncNow( RockContext, BlockCache.IsAuthorized( Authorization.EDIT, GetCurrentPerson() ) );
+            return ChatPlatformSyncHelper.RequestSyncNow( RockContext, BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) );
         }
 
         /// <summary>
@@ -144,7 +144,7 @@ namespace Rock.Blocks.Communication.Chat
         [BlockAction]
         public BlockActionResult GetSyncNowStatus( int runMarker )
         {
-            return ChatPlatformSyncHelper.GetSyncNowStatus( RockContext, BlockCache.IsAuthorized( Authorization.EDIT, GetCurrentPerson() ), runMarker );
+            return ChatPlatformSyncHelper.GetSyncNowStatus( RockContext, BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ), runMarker );
         }
 
         #endregion Block Actions
@@ -161,7 +161,7 @@ namespace Rock.Blocks.Communication.Chat
         {
             var page = PageCache.Get( Rock.SystemGuid.Page.CHAT_ADMINISTRATOR_READS.AsGuid() );
 
-            if ( page == null || !ChatAdministratorReads.MayRead( page, GetCurrentPerson(), RockContext ) )
+            if ( page == null || !ChatAdministratorReads.MayRead( page, RequestContext.CurrentPerson, RockContext ) )
             {
                 return null;
             }
@@ -178,7 +178,7 @@ namespace Rock.Blocks.Communication.Chat
         {
             var page = PageCache.Get( Rock.SystemGuid.Page.CHAT_REPORTS.AsGuid() );
 
-            if ( page == null || !ChatSessionHelper.MayOpenStaffPage( page, GetCurrentPerson(), RockContext ) )
+            if ( page == null || !ChatSessionHelper.MayOpenStaffPage( page, RequestContext.CurrentPerson, RockContext ) )
             {
                 return null;
             }

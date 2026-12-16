@@ -149,7 +149,7 @@ namespace Rock.Jobs
 
                     if ( !groupLeaders.Any() )
                     {
-                        errorList.Add( "Unable to send emails to members in group " + group.Name + " because there is no group leader" );
+                        errorList.Add( "Unable to send emails to members in group " + group.Name.EncodeHtml() + " because there is no group leader" );
                         continue;
                     }
 
@@ -205,8 +205,12 @@ namespace Rock.Jobs
             }
             catch ( Exception ex )
             {
+#if REVIEW_NETFRAMEWORK
                 HttpContext context2 = HttpContext.Current;
                 ExceptionLogService.LogException( ex, context2 );
+#else
+                ExceptionLogService.LogException( ex );
+#endif
                 throw;
             }
         }

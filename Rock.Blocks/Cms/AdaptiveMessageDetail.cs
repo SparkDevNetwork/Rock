@@ -43,7 +43,7 @@ namespace Rock.Blocks.Cms
     [Category( "CMS" )]
     [Description( "Displays the details of a particular adaptive message." )]
     [IconCssClass( "ti ti-question-mark" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -324,7 +324,7 @@ namespace Rock.Blocks.Cms
             else
             {
                 qry = qry.Where( a =>
-                    a.EntityTypeQualifierColumn.Equals( qualifierColumn, StringComparison.OrdinalIgnoreCase ) &&
+                    a.EntityTypeQualifierColumn == qualifierColumn &&
                     a.EntityTypeQualifierValue.Equals( qualifierValue ) );
             }
 
@@ -432,7 +432,7 @@ namespace Rock.Blocks.Cms
 
             if ( !entity.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
             {
-                error = ActionBadRequest( $"Not authorized to edit ${AdaptiveMessage.FriendlyTypeName}." );
+                error = ActionBadRequest( $"Not authorized to edit {AdaptiveMessage.FriendlyTypeName}." );
                 return false;
             }
 
@@ -587,6 +587,13 @@ namespace Rock.Blocks.Cms
 
             var isNew = entity.Id == 0;
 
+            // Make sure the adaptation attributes are either new or already
+            // belong to this adaptive message.
+            if ( !PublicAttributeHelper.AreAttributeEditsAllowed( box.Bag.AdaptationAttributes, new AdaptiveMessageAdaptation().TypeId, "AdaptiveMessageId", isNew ? null : entity.Id.ToString(), RockContext ) )
+            {
+                return ActionBadRequest( "Invalid attribute." );
+            }
+
             RockContext.WrapTransaction( () =>
             {
                 RockContext.SaveChanges();
@@ -719,7 +726,7 @@ namespace Rock.Blocks.Cms
 
             if ( !entity.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
             {
-                return ActionBadRequest( $"Not authorized to edit ${AdaptiveMessageAdaptation.FriendlyTypeName}." );
+                return ActionBadRequest( $"Not authorized to edit {AdaptiveMessageAdaptation.FriendlyTypeName}." );
             }
 
             if ( !entityService.CanDelete( entity, out var errorMessage ) )

@@ -17,7 +17,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web.UI;
 using System.Web.UI.WebControls;
 
@@ -55,20 +55,6 @@ namespace Rock.Field.Types
         public override string GetCondensedTextValue( string value, Dictionary<string, string> configurationValues )
         {
             return GetTextOrCondensedValue( value, configurationValues, true );
-        }
-
-        /// <summary>
-        /// Formats the value for display as a date.
-        /// </summary>
-        /// <param name="value">Information about the value</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">Flag indicating if the value should be condensed (i.e. for use in a grid column)</param>
-        /// <returns></returns>
-        private string FormatValue( string value, Dictionary<string, string> configurationValues, bool condensed )
-        {
-            return !condensed
-                ? GetTextValue( value, configurationValues )
-                : GetCondensedTextValue( value, configurationValues );
         }
 
         private static string GetTextOrCondensedValue( string value, Dictionary<string, string> configurationValues, bool condensed )
@@ -223,7 +209,7 @@ namespace Rock.Field.Types
         #endregion
 
         #region WebForms
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Creates the HTML controls required to configure this type of field
@@ -247,19 +233,6 @@ namespace Rock.Field.Types
             values["format"].Description = "The format string to use for date (default is system short date and time).";
             values["displayCurrentOption"].Description = "Include option to specify value as the current time.";
             return values;
-        }
-
-        /// <summary>
-        /// Formats date display
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">Information about the value</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">Flag indicating if the value should be condensed (i.e. for use in a grid column)</param>
-        /// <returns></returns>
-        public override string FormatValue( System.Web.UI.Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            return FormatValue( value, configurationValues.ToDictionary( k => k.Key, k => k.Value.Value ), condensed );
         }
 
         /// <summary>

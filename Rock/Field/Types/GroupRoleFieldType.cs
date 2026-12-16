@@ -18,7 +18,7 @@ using System;
 using System.Collections.Generic;
 using System.Data.Entity;
 using System.Linq;
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web.UI;
 using System.Web.UI.WebControls;
 #endif
@@ -27,6 +27,8 @@ using Rock.Attribute;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
+using Rock.Security;
+using Rock.Security.SecurityGrantRules;
 using Rock.ViewModels.Utility;
 using Rock.Web.Cache;
 using Rock.Web.UI.Controls;
@@ -40,7 +42,7 @@ namespace Rock.Field.Types
     [FieldTypeUsage( FieldTypeUsage.Administrative )]
     [RockPlatformSupport( Utility.RockPlatform.WebForms, Utility.RockPlatform.Obsidian )]
     [Rock.SystemGuid.FieldTypeGuid( Rock.SystemGuid.FieldType.GROUP_ROLE )]
-    public class GroupRoleFieldType : FieldType, IEntityFieldType, IEntityReferenceFieldType
+    public class GroupRoleFieldType : FieldType, IEntityFieldType, IEntityReferenceFieldType, IPublicSecurityGrantFieldType
     {
         #region Configuration
 
@@ -249,8 +251,30 @@ namespace Rock.Field.Types
         }
 
         #endregion
+
+        #region IPublicSecurityGrantFieldType
+
+        /// <inheritdoc/>
+        public void AddRulesToSecurityGrant( SecurityGrant grant, Dictionary<string, string> privateConfigurationValues )
+        {
+            // Limit the roles to the configured group type, if there is one.
+            int? groupTypeId = null;
+
+            if ( privateConfigurationValues != null
+                && privateConfigurationValues.TryGetValue( GROUP_TYPE_KEY, out var groupTypeIdValue )
+                && int.TryParse( groupTypeIdValue, out var configuredGroupTypeId )
+                && configuredGroupTypeId > 0 )
+            {
+                groupTypeId = configuredGroupTypeId;
+            }
+
+            grant.AddRule( new GroupRolePickerSecurityGrantRule( groupTypeId ) );
+        }
+
+        #endregion
+
         #region WebForms
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Returns a list of the configuration keys
@@ -326,21 +350,6 @@ namespace Rock.Field.Types
                     ( ( DropDownList ) controls[0] ).SelectedValue = configurationValues[GROUP_TYPE_KEY].Value;
                 }
             }
-        }
-
-        /// <summary>
-        /// Returns the field's current value(s)
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">Information about the value</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">Flag indicating if the value should be condensed (i.e. for use in a grid column)</param>
-        /// <returns></returns>
-        public override string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            return !condensed
-                ? GetTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) )
-                : GetCondensedTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
         }
 
         /// <summary>

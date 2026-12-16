@@ -48,7 +48,7 @@ namespace Rock.Blocks.Lms
     [Category( "LMS" )]
     [Description( "Displays the details of a particular learning class activity completion." )]
     [IconCssClass( "ti ti-question-mark" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     [Rock.SystemGuid.EntityTypeGuid( "19474eb0-eeda-4fcb-b1ea-a35e23e6f691" )]
     [Rock.SystemGuid.BlockTypeGuid( "4569f28d-1efb-4b95-a506-0d9043c24775" )]
@@ -143,7 +143,8 @@ namespace Rock.Blocks.Lms
             }
 
             var isAuthorizedToEditGrades = entity.IsAuthorized( Authorization.EDIT_GRADES, RequestContext.CurrentPerson );
-            var isViewable = isAuthorizedToEditGrades;
+            // This page presents the completion the way a facilitator sees it, so viewing requires View Grades (Edit Grades and facilitators count) rather than the student's own view rule.
+            var isViewable = entity.IsAuthorized( Authorization.VIEW_GRADES, RequestContext.CurrentPerson );
             box.IsEditable = isAuthorizedToEditGrades;
 
             if ( entity.Id != 0 )
@@ -509,6 +510,24 @@ namespace Rock.Blocks.Lms
                 participantId = IdHasher.Instance.GetId( participantIdParam ).ToIntSafe();
             }
 
+            var student = new LearningParticipantService( RockContext ).Get( participantId );
+            var classActivity = new LearningClassActivityService( RockContext ).Get( classActivityId );
+
+            /*
+                12/04/2026 - MSE
+
+                Authorization for a completion comes from the activity's class.
+                The student must belong to that same class, otherwise a person
+                who can grade one class could record a completion for a student
+                in a class they cannot grade.
+
+                Reason: The student must be in the class the person was authorized for.
+            */
+            if ( student == null || classActivity == null || student.LearningClassId != classActivity.LearningClassId )
+            {
+                return null;
+            }
+
             var existingActivity = new LearningClassActivityCompletionService( RockContext )
                 .Queryable()
                 .FirstOrDefault( a => a.LearningClassActivityId == classActivityId && a.StudentId == participantId );
@@ -523,9 +542,6 @@ namespace Rock.Blocks.Lms
             // The completion record doesn't yet exist
             // We'll need to get a default for the class activity and student.
             // (This can happen when a class activity is completed by the facilitator).
-            var student = new LearningParticipantService( RockContext ).Get( participantId );
-            var classActivity = new LearningClassActivityService( RockContext ).Get( classActivityId );
-
             return LearningClassActivityCompletionService.GetNew( classActivity, student );
         }
 
@@ -560,7 +576,11 @@ namespace Rock.Blocks.Lms
             {
                 // Create a new entity.
                 entity = GetNewEntity();
-                entityService.Add( entity );
+
+                if ( entity != null )
+                {
+                    entityService.Add( entity );
+                }
             }
 
             if ( entity == null )

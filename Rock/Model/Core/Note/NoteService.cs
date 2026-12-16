@@ -30,6 +30,7 @@ using Rock.Configuration;
 using Rock.Data;
 using Rock.Lava;
 using Rock.Utility;
+using Rock.Utility.HtmlSanitization;
 using Rock.Web.Cache;
 using Rock.Web.Cache.Entities;
 
@@ -243,6 +244,41 @@ FROM [NoteCte];
         }
 
         /// <summary>
+        /// The markup allowed in note text: text, line breaks and mentions.
+        /// </summary>
+        /// <remarks>
+        /// The note editor writes text with literal newlines (Enter inserts a
+        /// newline text node, paste inserts plain text, and the note list uses
+        /// white-space: pre-wrap). The browser itself can add a trailing br, or
+        /// a div when a mobile keyboard's Enter skips the keydown handler.
+        /// Mentions are written as a span with only class and data-identifier.
+        /// Every other element is unwrapped so its text is kept, while
+        /// elements that must never pass, such as script and style, are still
+        /// dropped with their content.
+        /// </remarks>
+        private static readonly HtmlSanitizeOptions NoteTextSanitizeOptions = new HtmlSanitizeOptions()
+            .AllowTag( "br" )
+            .AllowTag( "div" )
+            .AllowTag( "span" )
+            .AllowAttribute( "span", "class" )
+            .AllowAttribute( "span", "data-identifier" )
+            .SetDefaultRemovalMode( HtmlTagRemovalMode.Unwrap )
+            .MakeReadOnly();
+
+        /// <summary>
+        /// Removes all markup from note text except line breaks and mentions.
+        /// </summary>
+        /// <param name="text">The note text, as written by the note editor or any other source.</param>
+        /// <returns>The text that is safe to render as HTML, or <paramref name="text"/> itself when it is <c>null</c> or empty.</returns>
+        /// <remarks>
+        /// Text the note editor produces is returned unchanged.
+        /// </remarks>
+        internal static string SanitizeNoteText( string text )
+        {
+            return text.SanitizeHtml( NoteTextSanitizeOptions );
+        }
+
+        /// <summary>
         /// Gets the person identifiers that are mentioned in <paramref name="content"/>
         /// but were not mentioned in <paramref name="oldContent"/>.
         /// </summary>
@@ -359,7 +395,19 @@ FROM [NoteCte];
             var response = await service.GetChatCompletionAsync( completionsRequest );
             var responseText = response.GetText();
 
-            return responseText.AsBooleanOrNull();
+            var reply = responseText?.Trim();
+
+            if ( string.Equals( reply, "true", System.StringComparison.OrdinalIgnoreCase ) )
+            {
+                return true;
+            }
+
+            if ( string.Equals( reply, "false", System.StringComparison.OrdinalIgnoreCase ) )
+            {
+                return false;
+            }
+
+            return null;
         }
     }
 }

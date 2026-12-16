@@ -104,7 +104,7 @@ namespace Rock.ClientService.Core.Note
                     ? IdHasher.Instance.GetHash( note.ParentNoteId.Value )
                     : null,
                 NoteTypeIdKey = IdHasher.Instance.GetHash( note.NoteTypeId ),
-                Text = note.Text,
+                Text = NoteService.SanitizeNoteText( note.Text ),
                 IsAlert = note.IsAlert ?? false,
                 IsPrivate = note.IsPrivateNote,
                 IsPinned = note.IsPinned,
@@ -254,14 +254,51 @@ namespace Rock.ClientService.Core.Note
                     return null;
                 }
 
+#if REVIEW_NETFRAMEWORK
                 noteEntity = RockContext.Set<Model.Note>().Create();
+#else
+                noteEntity = RockContext.Set<Model.Note>().CreateProxy();
+#endif
                 noteEntity.EntityId = contextEntity.Id;
                 noteEntity.ParentNoteId = IdHasher.Instance.GetId( note.Bag.ParentNoteIdKey );
 
                 // If this is a reply, check if a reply is allowed.
                 if ( noteEntity.ParentNoteId.HasValue )
                 {
-                    var parentNote = noteService.Get( noteEntity.ParentNoteId.Value );
+                    // Apply the same filters as GetViewableNotes, but for the
+                    // single parent note so we don't load the whole note list.
+                    var parentNoteId = noteEntity.ParentNoteId.Value;
+                    var contextEntityTypeId = contextEntity.TypeId;
+                    var parentNoteQry = noteService.Queryable();
+
+                    if ( EnableSecurity )
+                    {
+                        parentNoteQry = parentNoteQry.AreViewableBy( Person?.Id );
+                    }
+
+                    parentNoteQry = parentNoteQry.Where( n => n.Id == parentNoteId
+                        && n.EntityId == contextEntity.Id
+                        && n.NoteType.EntityTypeId == contextEntityTypeId );
+
+                    if ( AllowedNoteTypes != null )
+                    {
+                        var allowedNoteTypeIds = AllowedNoteTypes.Select( nt => nt.Id ).ToList();
+
+                        parentNoteQry = parentNoteQry.Where( n => allowedNoteTypeIds.Contains( n.NoteTypeId ) );
+                    }
+
+                    var parentNote = parentNoteQry.FirstOrDefault();
+
+                    if ( parentNote != null && EnableSecurity && !parentNote.IsAuthorized( Authorization.VIEW, Person ) )
+                    {
+                        parentNote = null;
+                    }
+
+                    if ( parentNote == null )
+                    {
+                        errorMessage = "Parent note is invalid.";
+                        return null;
+                    }
 
                     if ( !noteService.CanReplyToNote( parentNote, out errorMessage ) )
                     {
@@ -302,12 +339,13 @@ namespace Rock.ClientService.Core.Note
 
             note.IfValidProperty( nameof( note.Bag.Text ), () =>
             {
+                var sanitizedText = NoteService.SanitizeNoteText( note.Bag.Text );
                 var noteTypeCache = NoteTypeCache.Get( noteEntity.NoteTypeId );
                 if ( noteTypeCache.FormatType != NoteFormatType.Unstructured && noteTypeCache.IsMentionEnabled )
                 {
-                    mentionedPersonIds = noteService.GetNewPersonIdsMentionedInContent( note.Bag.Text, noteEntity.Text );
+                    mentionedPersonIds = noteService.GetNewPersonIdsMentionedInContent( sanitizedText, noteEntity.Text );
                 }
-                noteEntity.Text = note.Bag.Text;
+                noteEntity.Text = sanitizedText;
             } );
 
             note.IfValidProperty( nameof( note.Bag.IsAlert ),
@@ -355,7 +393,7 @@ namespace Rock.ClientService.Core.Note
                 // The request context will not be safe to use inside Task.Run.
                 var pageParameters = requestContext.GetPageParameters();
 
-                Task.Run( () =>
+                requestContext.RunInBackground( () =>
                 {
                     foreach ( var personId in mentionedPersonIds )
                     {
@@ -381,7 +419,11 @@ namespace Rock.ClientService.Core.Note
             var entityTypeId = entity.TypeId;
 
             var noteService = new NoteService( RockContext );
+#if REVIEW_NETFRAMEWORK
             var noteQry = noteService.Queryable()
+#else
+            IQueryable<Model.Note> noteQry = noteService.Queryable()
+#endif
                 .Include( n => n.CreatedByPersonAlias.Person )
                 .Include( n => n.EditedByPersonAlias.Person );
 
@@ -474,7 +516,7 @@ namespace Rock.ClientService.Core.Note
                 IdKey = note.IdKey,
                 NoteTypeIdKey = noteType.IdKey,
                 Caption = note.Caption,
-                Text = note.Text,
+                Text = NoteService.SanitizeNoteText( note.Text ),
                 ApprovalStatus = noteType.RequiresApprovals
                     ? note.ApprovalStatus
                     : NoteApprovalStatus.Approved,

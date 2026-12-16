@@ -39,7 +39,7 @@ namespace Rock.Blocks.Crm.PersonDetail
     [DisplayName( "Group Members" )]
     [Category( "CRM > Person Detail" )]
     [Description( "Allows you to view the other members of a group person belongs to (e.g. Family groups)." )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -164,11 +164,11 @@ namespace Rock.Blocks.Crm.PersonDetail
             box.Options = new GroupMembersOptionsBag
             {
                 IsEditAllowed = isEditAuthorized,
-                IsAddressVerificationAvailable = Rock.Address.VerificationContainer.Instance.Components.Any( c => c.Value.Value.IsActive ),
+                IsAddressVerificationAvailable = isEditAuthorized && Rock.Address.VerificationContainer.Instance.Components.Any( c => c.Value.Value.IsActive ),
 
                 // Only show the reorder handle when there is more than one
                 // group to order.
-                IsReorderVisible = groups.Count > 1
+                IsReorderVisible = isEditAuthorized && groups.Count > 1
             };
 
             return box;
@@ -517,12 +517,19 @@ namespace Rock.Blocks.Crm.PersonDetail
 
             foreach ( var attribute in authorizedAttributes )
             {
-                var value = attribute.DefaultValue;
+                /*
+                    10/16/2026 - MSE
 
-                if ( group.AttributeValues.ContainsKey( attribute.Key ) && group.AttributeValues[attribute.Key] != null )
-                {
-                    value = group.AttributeValues[attribute.Key].ValueFormatted;
-                }
+                    The value is bound with v-html on the family card. Family
+                    attribute values can come from public forms such as Family
+                    Pre-Registration, so use the HTML value. Text and plain Memo
+                    values are encoded. Only field types that format as HTML
+                    (links, memos that allow HTML) keep their markup. It also
+                    falls back to the default value when the group has no value.
+
+                    Reason: Stored text rendered as HTML in the Group Members family card.
+                */
+                var value = group.GetAttributeHtmlValue( attribute.Key );
 
                 if ( value.IsNullOrWhiteSpace() )
                 {
@@ -627,7 +634,15 @@ namespace Rock.Blocks.Crm.PersonDetail
                 return location.FormattedHtmlAddress;
             }
 
-            return $"{location.Street1}<br/>{location.Street2}<br/>{location.City}{( location.County.IsNotNullOrWhiteSpace() ? ", " + location.County : string.Empty )}, {location.State} {location.PostalCode}"
+            /*
+                10/19/2026 - MSE
+
+                The family card renders this with v-html, so each stored address part is
+                encoded before it is joined with <br/> tags.
+
+                Reason: Stored address text must not render as HTML.
+            */
+            return $"{location.Street1.EncodeHtml()}<br/>{location.Street2.EncodeHtml()}<br/>{location.City.EncodeHtml()}{( location.County.IsNotNullOrWhiteSpace() ? ", " + location.County.EncodeHtml() : string.Empty )}, {location.State.EncodeHtml()} {location.PostalCode.EncodeHtml()}"
                 .ReplaceWhileExists( "  ", " " )
                 .ReplaceWhileExists( "<br/><br/>", "<br/>" );
         }
@@ -675,6 +690,11 @@ namespace Rock.Blocks.Crm.PersonDetail
         [BlockAction]
         public BlockActionResult ReorderGroup( string groupIdKey, int newIndex )
         {
+            if ( !IsEditAuthorized() )
+            {
+                return ActionForbidden( "You are not authorized to reorder groups." );
+            }
+
             var person = GetPerson();
 
             if ( person == null || person.Id == 0 )
@@ -723,6 +743,11 @@ namespace Rock.Blocks.Crm.PersonDetail
         [BlockAction]
         public BlockActionResult VerifyLocation( int locationId )
         {
+            if ( !IsEditAuthorized() )
+            {
+                return ActionForbidden( "You are not authorized to verify addresses." );
+            }
+
             var person = GetPerson();
 
             if ( person == null || person.Id == 0 || person.IsNameless() )

@@ -44,7 +44,7 @@ namespace Rock.Blocks.Reporting
     [DisplayName( "Merge Template Detail" )]
     [Category( "Core" )]
     [Description( "Displays the details of a particular merge template." )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -171,6 +171,12 @@ namespace Rock.Blocks.Reporting
             if ( entity == null )
             {
                 box.ErrorMessage = $"The {MergeTemplate.FriendlyTypeName} was not found.";
+                return;
+            }
+
+            if ( entity.Id != 0 && !entity.IsAuthorized( Rock.Security.Authorization.VIEW, RequestContext.CurrentPerson ) )
+            {
+                box.ErrorMessage = EditModeMessage.NotAuthorizedToView( MergeTemplate.FriendlyTypeName );
                 return;
             }
 
@@ -468,9 +474,25 @@ namespace Rock.Blocks.Reporting
                 return false;
             }
 
+            /*
+                12/02/2026 - MSE
+
+                MergeTemplate.IsAuthorized limits a personal template to its
+                owner only for VIEW; EDIT uses the normal security rules. Check
+                VIEW first so a person with EDIT on merge templates cannot
+                load, save or delete another person's personal template.
+
+                Reason: Personal merge templates stay private to their owner.
+            */
+            if ( entity.Id != 0 && !entity.IsAuthorized( Rock.Security.Authorization.VIEW, RequestContext.CurrentPerson ) )
+            {
+                error = ActionBadRequest( $"Not authorized to view {MergeTemplate.FriendlyTypeName}." );
+                return false;
+            }
+
             if ( !entity.IsAuthorized( Rock.Security.Authorization.EDIT, RequestContext.CurrentPerson ) )
             {
-                error = ActionBadRequest( $"Not authorized to edit ${MergeTemplate.FriendlyTypeName}." );
+                error = ActionBadRequest( $"Not authorized to edit {MergeTemplate.FriendlyTypeName}." );
                 return false;
             }
 
@@ -591,10 +613,18 @@ namespace Rock.Blocks.Reporting
                     return actionError;
                 }
 
+                var originalTemplateBinaryFileId = entity.TemplateBinaryFileId;
+
                 // Update the entity instance from the information in the bag.
                 if ( !UpdateEntityFromBox( entity, box, rockContext ) )
                 {
                     return ActionBadRequest( "Invalid data." );
+                }
+
+                // Only allow the template file to be changed to one the person is allowed to use.
+                if ( !new BinaryFileService( rockContext ).IsUploadedBinaryFileAllowedForPerson( entity.TemplateBinaryFileId, originalTemplateBinaryFileId, RequestContext.CurrentPerson ) )
+                {
+                    return ActionBadRequest( "Invalid template file." );
                 }
 
                 // Ensure everything is valid before saving.

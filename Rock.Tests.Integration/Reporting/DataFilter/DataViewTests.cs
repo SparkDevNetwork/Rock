@@ -154,17 +154,65 @@ namespace Rock.Tests.Integration.Reporting.DataFilter
         [TestMethod]
         public void DataView_KnownDataViews_ReturnExpectedRowCounts()
         {
-            VerifyDataViewResultSetCount( TestGuids.DataViews.AdultMembersAndAttendees, 28 );
-            VerifyDataViewResultSetCount( TestGuids.DataViews.AdultMembersAndAttendeesMales, 16 );
-            VerifyDataViewResultSetCount( TestGuids.DataViews.AdultMembersAndAttendeesFemales, 11 );
-            VerifyDataViewResultSetCount( TestGuids.DataViews.MembersAndAttendees, 34 );
+            /*
+                12/1/26 - CLAUDE
 
-            VerifyDataViewResultSetCount( TestGuids.DataViews.Males, 34 );
-            VerifyDataViewResultSetCount( TestGuids.DataViews.Females, 19 );
+                The counts are not fixed numbers. The sample data generates
+                people and their history relative to the day the test database
+                is built, and several of these Data Views filter on age, so the
+                exact counts change from one build to the next. The test checks
+                that each Data View returns people, that the narrower Data Views
+                never return more people than the ones they filter, and that
+                known people whose membership does not depend on the build day
+                are in the right Data Views.
+
+                Reason: Sample data counts depend on the build day.
+            */
+            var adultMembersAndAttendees = GetDataViewResultIds( TestGuids.DataViews.AdultMembersAndAttendees );
+            var adultMembersAndAttendeesMales = GetDataViewResultIds( TestGuids.DataViews.AdultMembersAndAttendeesMales );
+            var adultMembersAndAttendeesFemales = GetDataViewResultIds( TestGuids.DataViews.AdultMembersAndAttendeesFemales );
+            var membersAndAttendees = GetDataViewResultIds( TestGuids.DataViews.MembersAndAttendees );
+
+            var males = GetDataViewResultIds( TestGuids.DataViews.Males );
+            var females = GetDataViewResultIds( TestGuids.DataViews.Females );
 
             // These Data Views require that the RockCleanup Job has been executed in the sample database.
-            VerifyDataViewResultSetCount( TestGuids.DataViews.UnderThirtyFive, 14 );
-            VerifyDataViewResultSetCount( TestGuids.DataViews.ThirtyFiveAndOlder, 35 );
+            var underThirtyFive = GetDataViewResultIds( TestGuids.DataViews.UnderThirtyFive );
+            var thirtyFiveAndOlder = GetDataViewResultIds( TestGuids.DataViews.ThirtyFiveAndOlder );
+
+            Assert.IsGreaterThan( 0, adultMembersAndAttendeesMales.Count, "Adult Member & Attendees > Males returned nobody." );
+            Assert.IsGreaterThan( 0, adultMembersAndAttendeesFemales.Count, "Adult Member & Attendees > Females returned nobody." );
+            Assert.IsLessThanOrEqualTo( adultMembersAndAttendees.Count, adultMembersAndAttendeesMales.Count + adultMembersAndAttendeesFemales.Count );
+            Assert.IsLessThanOrEqualTo( membersAndAttendees.Count, adultMembersAndAttendees.Count );
+
+            Assert.IsGreaterThan( 0, males.Count, "Males returned nobody." );
+            Assert.IsGreaterThan( 0, females.Count, "Females returned nobody." );
+            Assert.IsLessThanOrEqualTo( males.Count, adultMembersAndAttendeesMales.Count );
+            Assert.IsLessThanOrEqualTo( females.Count, adultMembersAndAttendeesFemales.Count );
+
+            Assert.IsGreaterThan( 0, underThirtyFive.Count, "Under 35 returned nobody." );
+            Assert.IsGreaterThan( 0, thirtyFiveAndOlder.Count, "35 and older returned nobody." );
+
+            // Known people, who don't depend on the build day: Sam Hanks is an
+            // adult man and a member, and Cindy Decker is an adult woman and a
+            // member. Ted Decker is not used, because his Leading status is not
+            // one these Data Views include.
+            var rockContext = RockApp.Current.CreateRockContext();
+            var personService = new PersonService( rockContext );
+            var samHanksId = personService.Get( TestGuids.TestPeople.SamHanks.AsGuid() ).Id;
+            var cindyDeckerId = personService.Get( TestGuids.TestPeople.CindyDecker.AsGuid() ).Id;
+
+            Assert.IsTrue( adultMembersAndAttendees.Contains( samHanksId ), "Sam Hanks should be in Adult Member & Attendees." );
+            Assert.IsTrue( adultMembersAndAttendeesMales.Contains( samHanksId ), "Sam Hanks should be in Adult Member & Attendees > Males." );
+            Assert.IsFalse( adultMembersAndAttendeesFemales.Contains( samHanksId ), "Sam Hanks should not be in Adult Member & Attendees > Females." );
+            Assert.IsTrue( males.Contains( samHanksId ), "Sam Hanks should be in Males." );
+            Assert.IsFalse( females.Contains( samHanksId ), "Sam Hanks should not be in Females." );
+
+            Assert.IsTrue( adultMembersAndAttendees.Contains( cindyDeckerId ), "Cindy Decker should be in Adult Member & Attendees." );
+            Assert.IsTrue( adultMembersAndAttendeesFemales.Contains( cindyDeckerId ), "Cindy Decker should be in Adult Member & Attendees > Females." );
+            Assert.IsFalse( adultMembersAndAttendeesMales.Contains( cindyDeckerId ), "Cindy Decker should not be in Adult Member & Attendees > Males." );
+            Assert.IsTrue( females.Contains( cindyDeckerId ), "Cindy Decker should be in Females." );
+            Assert.IsFalse( males.Contains( cindyDeckerId ), "Cindy Decker should not be in Males." );
         }
 
         [TestMethod]
@@ -249,7 +297,12 @@ namespace Rock.Tests.Integration.Reporting.DataFilter
             VerifyDataFilterResultSetCount( filter.Guid.ToString(), typeof( Rock.Model.ContentChannelItem ), 4 );
         }
 
-        private void VerifyDataViewResultSetCount( string dataViewGuid, int expectedCount )
+        /// <summary>
+        /// Runs a Data View and returns the Ids of the records it returned.
+        /// </summary>
+        /// <param name="dataViewGuid">The Guid of the Data View.</param>
+        /// <returns>The Ids of the records the Data View returned.</returns>
+        private List<int> GetDataViewResultIds( string dataViewGuid )
         {
             var dataContext = RockApp.Current.CreateRockContext();
             var manager = DataViewQueryBuilder.Instance;
@@ -257,8 +310,6 @@ namespace Rock.Tests.Integration.Reporting.DataFilter
             var dataView = manager.GetDataViewDefinition( dataViewGuid.AsGuid() );
 
             LogHelper.Log( $"Evaluating Data View \"{dataView.Name}\"..." );
-
-            var resultCount = 0;
 
             try
             {
@@ -271,16 +322,12 @@ namespace Rock.Tests.Integration.Reporting.DataFilter
                 var query = manager.GetDataViewQuery( dataView, args );
 
                 var stopwatch = Stopwatch.StartNew();
-                var results = query.Select( x => x.Id ).ToList();
+                var results = query.Select( entity => entity.Id ).ToList();
                 stopwatch.Stop();
 
-                resultCount = results.Count;
-                if ( resultCount != expectedCount )
-                {
-                    throw new Exception( $"Invalid result count [Expected={expectedCount}, Actual={resultCount}]" );
-                }
-
                 LogHelper.Log( $"Data View processed. [ItemCount={results.Count}, Time={stopwatch.Elapsed.TotalSeconds:0.00}s]" );
+
+                return results;
             }
             catch ( Exception ex )
             {

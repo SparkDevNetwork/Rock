@@ -52,7 +52,9 @@ namespace Rock.Model
         /// </value>
         [Required]
         [DataMember( IsRequired = true )]
-        [Index( "IX_PersonAliasIdKey", 0, IsUnique = true )]
+#if NETFRAMEWORK
+        [Index( "IX_PersonAliasId_Key", 0, IsUnique = true )]
+#endif
         public int PersonAliasId { get; set; }
 
         /// <summary>
@@ -74,7 +76,9 @@ namespace Rock.Model
         [Required]
         [MaxLength( 250 )]
         [DataMember( IsRequired = true )]
-        [Index( "IX_PersonAliasIdKey", 1, IsUnique = true )]
+#if NETFRAMEWORK
+        [Index( "IX_PersonAliasId_Key", 1, IsUnique = true )]
+#endif
         [StringValidation( StringValidationProfile.PlainText )]
         public string Key { get; set; }
 

@@ -348,6 +348,9 @@
      */
     function onChevronClick(): void {
         section.isCollapsed.value = !section.isCollapsed.value;
+
+        emit("onSectionTransition", section.isCollapsed.value);
+        emit("onSectionHeaderClick", section);
         emit("update:isCollapsed", section.isCollapsed.value);
     }
 

@@ -50,7 +50,11 @@ namespace Rock.Tasks
                     }
                     catch ( Exception exception )
                     {
+#if REVIEW_NET
+                        ExceptionLogService.LogException( exception );
+#else
                         ExceptionLogService.LogException( exception, null, null, null, null );
+#endif
                     }
                     finally
                     {

@@ -21,6 +21,7 @@ using System.Web.UI;
 
 using Rock.Attribute;
 using Rock.Enums.Security;
+using Rock.Model;
 using Rock.Reporting;
 
 namespace Rock.Field
@@ -84,6 +85,7 @@ namespace Rock.Field
         /// <returns>A <see cref="Dictionary{TKey, TValue}"/> of options that are safe to store to the database.</returns>
         Dictionary<string, string> GetPrivateConfigurationValues( Dictionary<string, string> publicConfigurationValues );
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the HTML controls required to configure this type of field
         /// </summary>
@@ -103,15 +105,18 @@ namespace Rock.Field
         /// <param name="controls">The controls.</param>
         /// <param name="configurationValues">The configuration values.</param>
         void SetConfigurationValues( List<Control> controls, Dictionary<string, ConfigurationValue> configurationValues );
+#endif
 
         #endregion
 
         #region Formatting
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the align value that should be used when displaying value
         /// </summary>
         System.Web.UI.WebControls.HorizontalAlign AlignValue { get; }
+#endif
 
         /// <summary>
         /// Formats the value into a user-friendly string of plain text.
@@ -157,6 +162,98 @@ namespace Rock.Field
         /// <returns>A string of text to send to the device.</returns>
         string GetPublicValue( string privateValue, Dictionary<string, string> privateConfigurationValues );
 
+        /*
+            12/8/26 - CLAUDE
+
+            The FormatValue and FormatValueAsHtml overloads without a Control
+            parameter are internal forever. They only exist so core callers
+            could move off the obsolete Control overloads with identical
+            output. They still return text for some field types and HTML for
+            others, so each core caller should move to GetTextValue or
+            GetHtmlValue. Once no core code calls them they can be removed
+            without breaking plugins.
+
+            Reason: Temporary bridge for core callers; plugins must use the Get*Value methods.
+        */
+
+        /// <summary>
+        /// Formats the value for display. Most field types return plain text,
+        /// but some return HTML, so callers that know whether they need text
+        /// or HTML should use <see cref="GetTextValue(string, Dictionary{string, string})"/>
+        /// or <see cref="GetHtmlValue(string, Dictionary{string, string})"/> and
+        /// their condensed variants instead.
+        /// </summary>
+        /// <param name="privateValue">The private (database) value.</param>
+        /// <param name="privateConfigurationValues">The private (database) configuration values.</param>
+        /// <param name="condensed">If set to <c>true</c> the value is condensed, such as for a grid column.</param>
+        /// <returns>The formatted value.</returns>
+        [RockInternal( "21.0", true )]
+        string FormatValue( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed );
+
+        /// <summary>
+        /// Formats the value for display, using the entity that owns the value
+        /// when the field type needs it (such as to resolve Lava). See
+        /// <see cref="FormatValue(string, Dictionary{string, string}, bool)"/>.
+        /// </summary>
+        /// <param name="entityTypeId">The identifier of the entity type that owns the value.</param>
+        /// <param name="entityId">The identifier of the entity that owns the value.</param>
+        /// <param name="privateValue">The private (database) value.</param>
+        /// <param name="privateConfigurationValues">The private (database) configuration values.</param>
+        /// <param name="condensed">If set to <c>true</c> the value is condensed, such as for a grid column.</param>
+        /// <returns>The formatted value.</returns>
+        [RockInternal( "21.0", true )]
+        string FormatValue( int? entityTypeId, int? entityId, string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed );
+
+        /// <summary>
+        /// Formats the value for display in HTML.
+        /// </summary>
+        /// <param name="privateValue">The private (database) value.</param>
+        /// <param name="privateConfigurationValues">The private (database) configuration values.</param>
+        /// <param name="condensed">If set to <c>true</c> the value is condensed, such as for a grid column.</param>
+        /// <returns>The formatted value.</returns>
+        [RockInternal( "21.0", true )]
+        string FormatValueAsHtml( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed = false );
+
+        /// <summary>
+        /// Formats the value for display in HTML, using the entity that owns
+        /// the value when the field type needs it (such as to resolve Lava).
+        /// </summary>
+        /// <param name="entityTypeId">The identifier of the entity type that owns the value.</param>
+        /// <param name="entityId">The identifier of the entity that owns the value.</param>
+        /// <param name="privateValue">The private (database) value.</param>
+        /// <param name="privateConfigurationValues">The private (database) configuration values.</param>
+        /// <param name="condensed">If set to <c>true</c> the value is condensed, such as for a grid column.</param>
+        /// <returns>The formatted value.</returns>
+        [RockInternal( "21.0", true )]
+        string FormatValueAsHtml( int? entityTypeId, int? entityId, string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed = false );
+
+        /// <summary>
+        /// Returns the value using the most appropriate datatype
+        /// </summary>
+        /// <param name="value">The value.</param>
+        /// <param name="configurationValues">The configuration values.</param>
+        /// <returns></returns>
+        object ValueAsFieldType( string value, Dictionary<string, ConfigurationValue> configurationValues );
+
+        /// <summary>
+        /// Returns the value that should be used for sorting, using the most appropriate datatype.
+        /// </summary>
+        /// <param name="privateValue">The private (database) value.</param>
+        /// <param name="privateConfigurationValues">The private (database) configuration values.</param>
+        /// <returns>The value to sort by.</returns>
+        object SortValue( string privateValue, Dictionary<string, string> privateConfigurationValues );
+
+#if NETFRAMEWORK
+        /*
+            12/8/26 - CLAUDE
+
+            The Control parameter on these methods was never used by any core
+            field type, and System.Web.UI.Control does not exist on .NET Core.
+            Each one now forwards to the overload without a Control.
+
+            Reason: .NET Core conversion.
+        */
+
         /// <summary>
         /// Formats the value based on the type and qualifiers
         /// </summary>
@@ -165,6 +262,8 @@ namespace Rock.Field
         /// <param name="configurationValues">The configuration values.</param>
         /// <param name="condensed">if set to <c>true</c> [condensed].</param>
         /// <returns></returns>
+        [Obsolete( "Use GetTextValue / GetCondensedTextValue, or GetHtmlValue / GetCondensedHtmlValue, depending on whether the caller needs text or HTML." )]
+        [RockObsolete( "21.0" )]
         string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed );
 
         /// <summary>
@@ -177,6 +276,8 @@ namespace Rock.Field
         /// <param name="configurationValues">The configuration values.</param>
         /// <param name="condensed">if set to <c>true</c> [condensed].</param>
         /// <returns></returns>
+        [Obsolete( "Use GetTextValue / GetCondensedTextValue, or GetHtmlValue / GetCondensedHtmlValue, depending on whether the caller needs text or HTML." )]
+        [RockObsolete( "21.0" )]
         string FormatValue( Control parentControl, int? entityTypeId, int? entityId, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed );
 
         /// <summary>
@@ -187,6 +288,8 @@ namespace Rock.Field
         /// <param name="configurationValues">The configuration values.</param>
         /// <param name="condensed">if set to <c>true</c> [condensed].</param>
         /// <returns></returns>
+        [Obsolete( "Use GetHtmlValue / GetCondensedHtmlValue instead." )]
+        [RockObsolete( "21.0" )]
         string FormatValueAsHtml( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed = false );
 
         /// <summary>
@@ -199,6 +302,8 @@ namespace Rock.Field
         /// <param name="configurationValues">The configuration values.</param>
         /// <param name="condensed">if set to <c>true</c> [condensed].</param>
         /// <returns></returns>
+        [Obsolete( "Use GetHtmlValue / GetCondensedHtmlValue instead." )]
+        [RockObsolete( "21.0" )]
         string FormatValueAsHtml( Control parentControl, int? entityTypeId, int? entityId, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed = false );
 
         /// <summary>
@@ -208,15 +313,9 @@ namespace Rock.Field
         /// <param name="value">The value.</param>
         /// <param name="configurationValues">The configuration values.</param>
         /// <returns></returns>
+        [Obsolete( "Use ValueAsFieldType( string, Dictionary<string, ConfigurationValue> ) instead." )]
+        [RockObsolete( "21.0" )]
         object ValueAsFieldType( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues );
-
-        /// <summary>
-        /// Returns the value using the most appropriate datatype
-        /// </summary>
-        /// <param name="value">The value.</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <returns></returns>
-        object ValueAsFieldType( string value, Dictionary<string, ConfigurationValue> configurationValues );
 
         /// <summary>
         /// Returns the value that should be used for sorting, using the most appropriate datatype
@@ -225,7 +324,10 @@ namespace Rock.Field
         /// <param name="value">The value.</param>
         /// <param name="configurationValues">The configuration values.</param>
         /// <returns></returns>
+        [Obsolete( "Use SortValue( string, Dictionary<string, string> ) instead." )]
+        [RockObsolete( "21.0" )]
         object SortValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues );
+#endif
 
         /// <summary>
         /// Setting to determine whether the value from this control is sensitive.  This is used for determining
@@ -266,6 +368,7 @@ namespace Rock.Field
         /// <returns>A string value to store in the database.</returns>
         string GetPrivateEditValue( string publicValue, Dictionary<string, string> privateConfigurationValues );
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates an HTML control.
         /// </summary>
@@ -305,6 +408,7 @@ namespace Rock.Field
         /// <param name="editControl">The edit control.</param>
         /// <param name="action">The action.</param>
         void AddChangeHandler( Control editControl, Action action );
+#endif
 
         /// <summary>
         /// Tests the value to ensure that it is a valid value.  If not, message will indicate why
@@ -350,6 +454,7 @@ namespace Rock.Field
         /// <returns>A string value to store in the database.</returns>
         string GetPrivateFilterValue( ComparisonValue publicValue, Dictionary<string, string> privateConfigurationValues );
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the control needed to filter (query) values using this field type using the specified FilterMode
         /// </summary>
@@ -359,6 +464,7 @@ namespace Rock.Field
         /// <param name="filterMode">The filter mode.</param>
         /// <returns></returns>
         Control FilterControl( Dictionary<string, ConfigurationValue> configurationValues, string id, bool required, FilterMode filterMode );
+#endif
 
         /// <summary>
         /// Returns the ComparisonType options that the field supports
@@ -366,7 +472,7 @@ namespace Rock.Field
         /// <value>
         /// The type of the filter comparison.
         /// </value>
-        Rock.Model.ComparisonType FilterComparisonType { get; }
+        ComparisonType FilterComparisonType { get; }
 
         /// <summary>
         /// Determines whether this filter type has a FilterControl
@@ -374,6 +480,7 @@ namespace Rock.Field
         /// <returns></returns>
         bool HasFilterControl();
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the filter values.
         /// </summary>
@@ -384,7 +491,7 @@ namespace Rock.Field
         List<string> GetFilterValues( Control filterControl, Dictionary<string, ConfigurationValue> configurationValues, FilterMode filterMode );
 
         /// <summary>
-        /// Gets the filter compare value (int or string version of <seealso cref="Rock.Model.ComparisonType"/> as a string)
+        /// Gets the filter compare value (int or string version of <seealso cref="ComparisonType"/> as a string)
         /// </summary>
         /// <param name="control">The control that has the comparison options (or null if this fieldtype doesn't have one).</param>
         /// <param name="filterMode">The filter mode.</param>
@@ -398,6 +505,7 @@ namespace Rock.Field
         /// <param name="configurationValues">The configuration values.</param>
         /// <returns></returns>
         string GetFilterValueValue( Control control, Dictionary<string, ConfigurationValue> configurationValues );
+#endif
 
         /// <summary>
         /// Gets the equal to compare value (types that don't support an equalto comparison (i.e. singleselect) should return null
@@ -405,6 +513,7 @@ namespace Rock.Field
         /// <returns></returns>
         string GetEqualToCompareValue();
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Sets the filter value.
         /// </summary>
@@ -412,6 +521,7 @@ namespace Rock.Field
         /// <param name="configurationValues">The configuration values.</param>
         /// <param name="filterValues">The filter values.</param>
         void SetFilterValues( Control filterControl, Dictionary<string, ConfigurationValue> configurationValues, List<string> filterValues );
+#endif
 
         /// <summary>
         /// Formats the filter values.
@@ -449,6 +559,7 @@ namespace Rock.Field
         /// <returns></returns>
         Expression AttributeFilterExpression( Dictionary<string, ConfigurationValue> configurationValues, List<string> filterValues, ParameterExpression parameterExpression );
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Applies the attribute query filter based on the values configured in the filterControl
         /// </summary>
@@ -459,7 +570,8 @@ namespace Rock.Field
         /// <param name="serviceInstance">The service instance.</param>
         /// <param name="filterMode">The filter mode.</param>
         /// <returns></returns>
-        System.Linq.IQueryable<T> ApplyAttributeQueryFilter<T>( System.Linq.IQueryable<T> qry, Control filterControl, Rock.Web.Cache.AttributeCache attribute, Rock.Data.IService serviceInstance, Rock.Reporting.FilterMode filterMode ) where T : Rock.Data.Entity<T>, new();
+        System.Linq.IQueryable<T> ApplyAttributeQueryFilter<T>( System.Linq.IQueryable<T> qry, Control filterControl, Rock.Web.Cache.AttributeCache attribute, Rock.Data.IService serviceInstance, FilterMode filterMode ) where T : Rock.Data.Entity<T>, new();
+#endif
 
         /// <summary>
         /// Determines whether the filter is an 'Equal To' comparison and the filtered value is equal to the specified value.

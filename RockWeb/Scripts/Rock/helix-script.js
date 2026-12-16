@@ -60,7 +60,14 @@ var htmx = function () { "use strict"; const Q = { onLoad: null, process: null, 
             const checkboxListNames = Array.from(form.querySelectorAll('input[type=checkbox]'), node => node.name).filter((value, index, array) => array.indexOf(value) === index);
 
             for (const checkboxListName of checkboxListNames) {
-                const checkboxListControl = form.querySelector(`.js-rockcheckboxlist.cbl-${checkboxListName}`).closest('.rock-check-box-list');
+                const checkboxListElement = form.querySelector(`.js-rockcheckboxlist.cbl-${CSS.escape(checkboxListName)}`);
+                const checkboxListControl = checkboxListElement != null ? checkboxListElement.closest('.rock-check-box-list') : null;
+
+                // Standalone checkboxes are not part of a checkboxlist shortcode. Skip them here;
+                // the checkValidity() loop above already covers them if the input has the required attribute.
+                if (checkboxListControl == null) {
+                    continue;
+                }
 
                 // Validate if required
                 const isChecklistRequired = checkboxListControl.classList.contains('required');
@@ -165,7 +172,8 @@ var htmx = function () { "use strict"; const Q = { onLoad: null, process: null, 
     // Function to get a controls validation message
     function getElementValidationMessage(control, element) {
 
-        let validationControl = control.querySelector('.validation-error');
+        // Inputs that are not inside a form-group (such as a plain checkbox) have no control to read from.
+        let validationControl = control != null ? control.querySelector('.validation-error') : null;
 
         if (validationControl != undefined) {
             return validationControl.innerHTML;

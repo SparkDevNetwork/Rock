@@ -103,19 +103,6 @@
 
 </template>
 
-<style scoped>
-.exception-list-chart {
-    flex: 1 0 auto;
-    height: 280px;
-    min-width: 0;
-    max-width: 100%;
-}
-
-.exception-list-clear-all {
-    margin-right: var(--spacing-medium);
-}
-</style>
-
 <script setup lang="ts">
     import { computed, reactive, ref, watch } from "vue";
     import BreakpointObserver from "./ExceptionList/breakpointObserver.partial.obs";

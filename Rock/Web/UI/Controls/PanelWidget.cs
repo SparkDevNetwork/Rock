@@ -68,6 +68,7 @@ namespace Rock.Web.UI.Controls
             {
                 EnsureChildControls();
                 _hfTitle.Value = HttpUtility.HtmlEncode( value );
+                ViewState["TrustedTitle"] = value;
             }
         }
 
@@ -326,8 +327,19 @@ $('.js-stop-immediate-propagation').on('click', function (event) {
                     writer.Write( " " );
                 }
 
-                // also write out the title (also stored in _hfTitle.value)
-                writer.Write( Title );
+                /*
+                    12/07/26 - JMH
+
+                    Some server code sets the title to HTML on purpose, but the title round trips
+                    through a hidden field the browser can change. Only a title that matches what
+                    server code last set (kept in view state, which the browser can't alter) is
+                    written as HTML. Anything else is written as text.
+
+                    Reason: Keep intentional HTML titles while refusing browser supplied markup.
+                */
+                var title = Title;
+                var isTitleSetByServer = title == ViewState["TrustedTitle"] as string;
+                writer.Write( isTitleSetByServer ? title : title.EncodeHtml() );
 
                 writer.RenderEndTag();
 

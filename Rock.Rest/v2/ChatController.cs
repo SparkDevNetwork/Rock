@@ -22,7 +22,7 @@ using Rock.Communication.Chat;
 using Rock.Communication.Chat.Sync;
 using Rock.Transactions;
 
-#if WEBFORMS
+#if NETFRAMEWORK
 using HttpPostAttribute = System.Web.Http.HttpPostAttribute;
 using IActionResult = System.Web.Http.IHttpActionResult;
 using RouteAttribute = System.Web.Http.RouteAttribute;

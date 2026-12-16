@@ -52,7 +52,7 @@
         </div>
 
         <div ref="resultsContainerElement"
-             class="margin-t-lg"
+             class="universal-search-results"
              :class="{ 'universal-search-results-loading': isLoadingResults }"
              v-html="resultsHtml"></div>
 
@@ -487,25 +487,3 @@
 
     onConfigurationValuesChanged(reloadBlock);
 </script>
-
-<style>
-.model-cannavigate {
-    cursor: pointer;
-}
-</style>
-<style scoped>
-.universal-search-results-loading {
-    opacity: 0.65;
-    pointer-events: none;
-    transition: opacity 120ms ease-in-out;
-}
-
-:deep(.photo-round) {
-    opacity: 0;
-    transition: opacity 200ms ease-in-out;
-}
-
-:deep(.photo-round.photo-round-loaded) {
-    opacity: 1;
-}
-</style>

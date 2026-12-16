@@ -61,7 +61,9 @@ namespace Rock.Model
         [MaxLength( 50 )]
         [DataMember]
         [Previewable]
+#if NETFRAMEWORK
         [Index( "IX_LastName", IsUnique = false )]
+#endif
         [StringValidation( StringValidationProfile.Name )]
         public string LastName { get; set; }
 

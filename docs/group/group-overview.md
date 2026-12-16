@@ -1,6 +1,6 @@
 ---
 title: Groups Domain Overview
-last_updated: 2026-05-26
+last_updated: 2026-12-01
 related_files:
   - Rock/Model/Group/Group/Group.cs
   - Rock/Model/Group/Group/Group.Logic.cs
@@ -100,7 +100,7 @@ The full set of entities under `Rock/Model/Group/`:
 | `GroupType` | Template defining shared configuration. See [group-types.md](group-types.md). |
 | `GroupTypeRole` | Role within a GroupType, with permission flags. |
 | `GroupMember` | Person + Group + Role join row. See [group-members-and-roles.md](group-members-and-roles.md). |
-| `GroupMemberAssignment` | Scheduled position for a member. See [group-scheduling.md](group-scheduling.md). |
+| `GroupMemberAssignment` | Scheduling preference for a member (group scheduling), or a project slot (Sign-Up Groups). See [group-scheduling.md](group-scheduling.md). |
 | `GroupMemberScheduleTemplate` | Recurring availability template. |
 | `GroupMemberRequirement` | Per-member requirement evaluation result. See [group-requirements.md](group-requirements.md). |
 | `GroupMemberWorkflowTrigger` | Workflow launches on member events. |
@@ -118,7 +118,7 @@ The full set of entities under `Rock/Model/Group/`:
 | `GroupDemographicType` / `GroupDemographicValue` | Demographic trait template + value. |
 | `PeerNetwork` | Inferred peer relationships from shared membership. |
 
-Group key columns ([Rock/Model/Group/Group/Group.cs](../../Rock/Model/Group/Group/Group.cs)): `GroupTypeId`, `ParentGroupId`, `CampusId`, `ScheduleId`, `IsActive`, `InactiveDateTime`, `IsArchived`, `ArchivedDateTime`, `ArchivedByPersonAliasId`, `IsSystem`, `Order`, `GroupCapacity`, `PhotoId`, plus chat and scheduling override flags. `PhotoId` ([Group.cs:190](../../Rock/Model/Group/Group/Group.cs)) is a nullable FK to `BinaryFile` (no cascade per the configuration at [Group.cs:960](../../Rock/Model/Group/Group/Group.cs)) mirroring `Person.PhotoId`; added in EF migration [Rock.Migrations/Migrations/202605261726398_AddGroupPhotoId.cs](../../Rock.Migrations/Migrations/202605261726398_AddGroupPhotoId.cs).
+Group key columns ([Rock/Model/Group/Group/Group.cs](../../Rock/Model/Group/Group/Group.cs)): `GroupTypeId`, `ParentGroupId`, `CampusId`, `ScheduleId`, `IsActive`, `InactiveDateTime`, `IsArchived`, `ArchivedDateTime`, `ArchivedByPersonAliasId`, `IsSystem`, `Order`, `GroupCapacity`, `PhotoId`, plus chat and scheduling override flags. `PhotoId` ([Group.cs:190](../../Rock/Model/Group/Group/Group.cs)) is a nullable FK to `BinaryFile` (no cascade per the configuration at [Group.cs:960](../../Rock/Model/Group/Group/Group.cs)) mirroring `Person.PhotoId`; added in migration [Rock.Data.Migrations/Migrations/Version 20.0/20260526172639_AddGroupPhotoId.cs](../../Rock.Data.Migrations/Migrations/Version%2020.0/20260526172639_AddGroupPhotoId.cs).
 
 The Z.EntityFramework.Plus global query filter is registered in `GroupConfiguration` ([Group.cs:938](../../Rock/Model/Group/Group/Group.cs)) and excludes `IsArchived = true` from every default query. The filter does not propagate through navigation properties: `someGroup.ParentGroup` returns the parent regardless of its archive state.
 
@@ -151,7 +151,7 @@ Four cache classes back the domain: `GroupCache`, `GroupTypeCache`, `GroupTypeRo
 - C# blocks: [Rock.Blocks/Group/](../../Rock.Blocks/Group/)
 - Obsidian blocks: [Rock.JavaScript.Obsidian.Blocks/src/Group/](../../Rock.JavaScript.Obsidian.Blocks/src/Group/)
 - Caches: [Rock/Web/Cache/Entities/Group*.cs](../../Rock/Web/Cache/Entities/)
-- Jobs: [Rock/Jobs/CalculateGroupRequirements.cs](../../Rock/Jobs/CalculateGroupRequirements.cs), [GroupSync.cs](../../Rock/Jobs/GroupSync.cs), [SendSignUpReminders.cs](../../Rock/Jobs/SendSignUpReminders.cs), [ProcessGroupHistory.cs](../../Rock/Jobs/ProcessGroupHistory.cs)
+- Jobs: [Rock/Jobs/CalculateGroupRequirements.cs](../../Rock/Jobs/CalculateGroupRequirements.cs), [GroupSync.cs](../../Rock/Jobs/GroupSync.cs), [SendGroupScheduleNotifications.cs](../../Rock/Jobs/SendGroupScheduleNotifications.cs), [SendSignUpReminders.cs](../../Rock/Jobs/SendSignUpReminders.cs), [ProcessGroupHistory.cs](../../Rock/Jobs/ProcessGroupHistory.cs)
 
 ## Recent Impactful Changes
 

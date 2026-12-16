@@ -24,6 +24,8 @@ using System.Linq;
 using System.Text;
 using System.Web.UI.WebControls;
 
+using Microsoft.Extensions.DependencyInjection;
+
 using Rock;
 using Rock.Attribute;
 using Rock.BulkExport;
@@ -31,6 +33,7 @@ using Rock.Communication.Chat;
 using Rock.Communication.Chat.DTO;
 using Rock.Configuration;
 using Rock.Data;
+using Rock.Net;
 using Rock.Security;
 using Rock.SystemKey;
 using Rock.Utility;
@@ -942,7 +945,7 @@ namespace Rock.Model
             var matchedPersons = new List<Person>();
             if ( email.IsNotNullOrWhiteSpace() )
             {
-                var emailMatchingQry = query.Where( a => a.Email.Equals( email, StringComparison.CurrentCultureIgnoreCase ) );
+                var emailMatchingQry = query.Where( a => a.Email == email );
                 var emailMatchedPerson = emailMatchingQry.FirstOrDefault();
                 if ( emailMatchedPerson != null )
                 {
@@ -950,27 +953,39 @@ namespace Rock.Model
                 }
             }
 
+            /*
+                12/08/2026 - MSE
+
+                The phone and street must match exactly. A partial match (one digit, a phone with no
+                digits, or part of a street) let a form submission match a business it does not belong to.
+
+                Reason: Prevent matching an unrelated business on a partial phone number or street.
+            */
             if ( phone.IsNotNullOrWhiteSpace() )
             {
-                var workPhoneTypeId = DefinedValueCache.Get( SystemGuid.DefinedValue.PERSON_PHONE_TYPE_WORK ).Id;
                 var numericPhone = phone.AsNumeric();
-                var phnNumberMatchingQry = query.Where( p => p.PhoneNumbers.Any( n => n.NumberTypeValueId == workPhoneTypeId && n.Number.Contains( numericPhone ) ) );
-                var phnNumberMatchedPerson = phnNumberMatchingQry.FirstOrDefault();
-                if ( phnNumberMatchedPerson != null )
+                if ( numericPhone.IsNotNullOrWhiteSpace() )
                 {
-                    return phnNumberMatchedPerson;
+                    var workPhoneTypeId = DefinedValueCache.Get( SystemGuid.DefinedValue.PERSON_PHONE_TYPE_WORK ).Id;
+                    var phnNumberMatchingQry = query.Where( p => p.PhoneNumbers.Any( n => n.NumberTypeValueId == workPhoneTypeId && n.Number == numericPhone ) );
+                    var phnNumberMatchedPerson = phnNumberMatchingQry.FirstOrDefault();
+                    if ( phnNumberMatchedPerson != null )
+                    {
+                        return phnNumberMatchedPerson;
+                    }
                 }
             }
 
             if ( street1.IsNotNullOrWhiteSpace() )
             {
+                var trimmedStreet = street1.Trim();
                 var rockContext = this.Context as RockContext;
                 var groupMemberService = new GroupMemberService( rockContext );
                 int groupTypeIdFamilyOrBusiness = GroupTypeCache.GetFamilyGroupType().Id;
 
                 var personIdAddressQry = groupMemberService.Queryable()
                     .Where( m => m.Group.GroupTypeId == groupTypeIdFamilyOrBusiness )
-                    .Where( m => m.Group.GroupLocations.Any( gl => gl.Location.Street1.Contains( street1 ) ) )
+                    .Where( m => m.Group.GroupLocations.Any( gl => gl.Location.Street1 == trimmedStreet ) )
                     .Select( a => a.PersonId );
 
                 return query.Where( a => personIdAddressQry.Contains( a.Id ) ).FirstOrDefault();
@@ -1963,6 +1978,23 @@ namespace Rock.Model
         }
 
         /// <summary>
+        /// Determines whether the other person is a member of the person's
+        /// family or a business the person is a Business Contact for.
+        /// </summary>
+        /// <param name="personId">The identifier of the person.</param>
+        /// <param name="otherPersonId">The identifier of the family member or business to check.</param>
+        /// <returns><c>true</c> if the other person is in the person's family or is one of their businesses; otherwise <c>false</c>.</returns>
+        internal bool IsFamilyMemberOrBusinessOf( int personId, int otherPersonId )
+        {
+            if ( GetFamilyMembers( personId ).Any( gm => gm.PersonId == otherPersonId ) )
+            {
+                return true;
+            }
+
+            return GetBusinesses( personId ).Any( b => b.Id == otherPersonId );
+        }
+
+        /// <summary>
         /// Gets the families sorted by the person's GroupOrder (GroupMember.GroupOrder)
         /// </summary>
         /// <param name="personId">The person identifier.</param>
@@ -2830,10 +2862,20 @@ namespace Rock.Model
         /// Gets the current person.
         /// </summary>
         /// <returns>Person.</returns>
+        [RockObsolete( "21.0" )]
+        [Obsolete( "Use RockRequestContext.CurrentPerson instead." )]
         public Person GetCurrentPerson()
         {
-            var currentUser = new UserLoginService( ( RockContext ) this.Context ).GetByUserName( UserLogin.GetCurrentUserName() );
-            return currentUser != null ? currentUser.Person : null;
+            var currentPerson = RockApp.Current.GetRequiredService<IRockRequestContextAccessor>().RockRequestContext?.CurrentPerson;
+
+            if ( currentPerson == null )
+            {
+                return null;
+            }
+
+            // Load a new person to match the previous logic of always returning
+            // a new Person instance loaded from the current Context.
+            return new PersonService( ( RockContext ) Context ).Get( currentPerson.Id );
         }
 
         /// <summary>
@@ -4277,6 +4319,16 @@ namespace Rock.Model
                 return string.Empty;
             }
 
+            // Get the mime type from the photo's contents. The caller doesn't
+            // send one, and GetImage.ashx won't serve a file unless its mime
+            // type is an image type. If it isn't an image we can read, fail.
+            var mimeType = FileUtilities.GetImageMimeType( new MemoryStream( photoBytes ) );
+
+            if ( mimeType.IsNullOrWhiteSpace() )
+            {
+                return string.Empty;
+            }
+
             // Get the BinaryFileType object for person images.
             BinaryFileType binaryFileType = new BinaryFileTypeService( rockContext ).Get( SystemGuid.BinaryFiletype.PERSON_IMAGE.AsGuid() );
 
@@ -4288,7 +4340,7 @@ namespace Rock.Model
             // Set properties for the new BinaryFile object.
             binaryFile.IsTemporary = false;
             binaryFile.BinaryFileTypeId = binaryFileType.Id;
-            binaryFile.MimeType = "octet/stream";
+            binaryFile.MimeType = mimeType;
             binaryFile.FileSize = photoBytes.Length;
             binaryFile.FileName = filename;
             binaryFile.ContentStream = new MemoryStream( photoBytes );

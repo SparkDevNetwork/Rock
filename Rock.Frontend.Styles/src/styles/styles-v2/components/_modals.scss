@@ -32,7 +32,7 @@ body.modal-open,
   width:          500px;
   margin-left:    -250px;
   background:     var(--color-interface-softest);
-  border-radius:  var(--rounded-small);
+  border-radius:  var(--panel-radius);
   box-shadow:     0 3px 9px rgba(0, 0, 0, 0.5);
   background-clip:              padding-box;
   -webkit-overflow-scrolling:   touch;
@@ -73,7 +73,7 @@ body.modal-open,
   background-clip:  padding-box;
   border:           1px solid var(--color-interface-strong); //old browsers fallback (ie8 etc)
   border:           1px solid rgba(0,0,0,2);
-  border-radius:    var(--rounded-small);
+  border-radius:    var(--panel-radius);
   box-shadow:       0 3px 9px rgba(0, 0, 0, .5);
   outline:          0;
 }
@@ -157,7 +157,7 @@ body.modal-open,
 	left:     0;
 	right:    0;
 	background:     var(--color-interface-softest);
-	border-radius:  var(--rounded-small);
+	border-radius:  var(--panel-radius);
 }
 // ===================== END BASE STYLE =====================
 
@@ -406,7 +406,7 @@ body.rock-modal {
     margin-top:         0;
     color:              var(--color-interface-medium);
     background-color:   var(--color-interface-softer);
-    border-radius:      0 0 var(--rounded-small) var(--rounded-small);
+    border-radius:      0 0 var(--panel-radius) var(--panel-radius);
   }
 }
 
@@ -418,7 +418,7 @@ body.rock-modal {
 }
 
 .rock-modal-frame {
-  border-radius: var(--rounded-large) !important;
+  border-radius: var(--panel-radius) !important;
 }
 
 // Fix for overflow scrolling on iOS

@@ -22,7 +22,13 @@ namespace Rock.Tests.Integration.TestFramework.Database.Initializer
     /// </summary>
     public class BasicDataset : ITestDatabaseInitializer
     {
-        public string DatasetIdentifier => "basic";
+        /// <summary>
+        /// The dataset identity of a database with no sample data.
+        /// </summary>
+        public const string Identifier = "sampledata:none";
+
+        /// <inheritdoc/>
+        public string DatasetIdentifier => Identifier;
 
         public void Initialize()
         {

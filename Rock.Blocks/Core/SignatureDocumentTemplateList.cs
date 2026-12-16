@@ -40,7 +40,7 @@ namespace Rock.Blocks.Core
     [Category( "Core" )]
     [Description( "Lists all the signature document templates and allows for managing them." )]
     [IconCssClass( "ti ti-list" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     [LinkedPage( "Detail Page",
         Description = "The page that will show the signature document template details.",
@@ -150,6 +150,15 @@ namespace Rock.Blocks.Core
         }
 
         /// <inheritdoc/>
+        protected override GridEntityKeyOptions GetGridEntityKeyOptions()
+        {
+            return new GridEntityKeyOptions
+            {
+                EntityTypeId = EntityTypeCache.GetId<Rock.Model.SignatureDocumentTemplate>()
+            };
+        }
+
+        /// <inheritdoc/>
         protected override GridBuilder<SignatureDocumentTemplateData> GetGridBuilder()
         {
             var blockOptions = new GridBuilderGridOptions<SignatureDocumentTemplateData>
@@ -190,7 +199,10 @@ namespace Rock.Blocks.Core
                     return ActionBadRequest( $"{SignatureDocumentTemplate.FriendlyTypeName} not found." );
                 }
 
-                if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+                // The list only shows templates the person can view, so do
+                // not allow any other template to be deleted.
+                if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson )
+                    || !entity.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
                 {
                     return ActionBadRequest( $"Not authorized to delete {SignatureDocumentTemplate.FriendlyTypeName}." );
                 }

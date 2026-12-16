@@ -58,11 +58,13 @@ namespace Rock.Personalization
 
         #endregion Configuration
 
+#if REVIEW_NETFRAMEWORK
         /// <inheritdoc/>
         public override bool IsMatch( HttpRequest httpRequest )
         {
             return IsMatch( httpRequest?.QueryString );
         }
+#endif
 
         /// <inheritdoc/>
         internal override bool IsMatch( RockRequestContext request )

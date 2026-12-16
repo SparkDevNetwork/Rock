@@ -21,7 +21,7 @@
 // </copyright>
 //
 
-import { FormAnalyticsSeriesBag } from "@Obsidian/ViewModels/Blocks/WorkFlow/FormBuilder/FormAnalytics/formAnalyticsSeriesBag";
+import { FormAnalyticsSeriesBag } from "@Obsidian/ViewModels/Blocks/Workflow/FormBuilder/FormAnalytics/formAnalyticsSeriesBag";
 
 /**
  * KPIs and chart payload for the Form Analytics block. The server emits sparse

@@ -28,7 +28,7 @@ using Rock.Security;
 using Rock.ViewModels.Rest.Models.Workflows;
 using Rock.Web.Cache;
 
-#if WEBFORMS
+#if NETFRAMEWORK
 using FromBody = System.Web.Http.FromBodyAttribute;
 using HttpPostAttribute = System.Web.Http.HttpPostAttribute;
 using IActionResult = System.Web.Http.IHttpActionResult;
@@ -164,11 +164,15 @@ namespace Rock.Rest.v2.Models.Actions
                 }
                 else if ( request?.Immediate == true )
                 {
-                    Task.Run( () =>
+                    // Read before the work starts, since the request may have
+                    // ended by the time it runs.
+                    var initiatorPersonAliasId = RockRequestContext.CurrentPerson?.PrimaryAliasId;
+
+                    RockRequestContext.RunInBackground( () =>
                     {
                         try
                         {
-                            LaunchWorkflowNow( workflowType, entity, request, RockRequestContext.CurrentPerson?.PrimaryAliasId );
+                            LaunchWorkflowNow( workflowType, entity, request, initiatorPersonAliasId );
                         }
                         catch ( Exception ex )
                         {

@@ -454,9 +454,10 @@ You may have noticed that distance values are returned in meters. If you're more
 
             // Process the residual content and output results
             var mergeFields = context.GetMergeFields();
+            mergeFields.AddInternalFieldsFrom( context );
             mergeFields.AddOrReplace( "MatchedGroups", results );
 
-            result.Write( residualBlockContent.ResolveMergeFields( mergeFields ) );
+            result.Write( residualBlockContent.ResolveMergeFields( mergeFields, context.GetEnabledCommands() ) );
         }
 
 
@@ -474,19 +475,14 @@ You may have noticed that distance values are returned in meters. If you're more
             }
 
             // Next check the RockRequestContext in the lava context.
-            if ( context.GetInternalField( "RockRequestContext" ) is RockRequestContext currentRequest )
+            var currentRequest = context.GetRockRequestContext();
+            if ( currentRequest != null )
             {
                 return currentRequest.CurrentPerson;
             }
 
-            // Finally check the HttpContext.
-            var httpContext = System.Web.HttpContext.Current;
-            if ( httpContext != null && httpContext.Items.Contains( "CurrentPerson" ) )
-            {
-                return httpContext.Items["CurrentPerson"] as Person;
-            }
-
-            return null;
+            // Finally, fall back to the ambient RockRequestContext.
+            return Rock.Net.RockRequestContextAccessor.Current?.CurrentPerson;
         }
 
         /// <summary>

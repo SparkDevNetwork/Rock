@@ -10,7 +10,7 @@
         <ul v-if="activeUsers.length > 0" class="activeusers">
             <li v-for="(user, index) in activeUsers"
                 :key="index"
-                class="active-user"
+                class="active-users-item"
                 :class="user.isRecent ? 'recent' : 'not-recent'">
                 <i class="ti ti-circle-filled"></i>
                 <a v-if="user.profileUrl"
@@ -24,7 +24,7 @@
             {{ emptyMessage }}
         </p>
 
-        <p v-if="hasGuests" class="margin-l-sm js-current-guests">
+        <p v-if="hasGuests" class="margin-l-sm active-users-guests js-current-guests">
             Current Guests:
             <span v-if="recentGuestCount > 0"
                   class="badge badge-success"
@@ -39,24 +39,6 @@
         </p>
     </template>
 </template>
-
-<style scoped>
-.active-user,
-.js-current-guests {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 4px;
-}
-
-.active-user.recent i {
-    color: var(--color-success-strong);
-}
-
-.active-user.not-recent i {
-    color: var(--color-warning-strong);
-}
-</style>
 
 <script setup lang="ts">
     import { onConfigurationValuesChanged, useConfigurationValues, useReloadBlock } from "@Obsidian/Utility/block";

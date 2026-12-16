@@ -18,6 +18,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Threading;
 using System.Web;
 using System.Web.UI;
 using System.Web.UI.WebControls;
@@ -83,6 +84,73 @@ namespace Rock.Reporting
             ///   <c>true</c> if this instance is communication; otherwise, <c>false</c>.
             /// </value>
             public bool IsCommunication { get; set; }
+        }
+
+        /// <summary>
+        /// The report viewer set by <see cref="UseReportViewer(Person)"/> for the current execution context.
+        /// </summary>
+        private static readonly AsyncLocal<ReportViewerHolder> _reportViewer = new AsyncLocal<ReportViewerHolder>();
+
+        /// <summary>
+        /// Sets the person viewing a report for the current execution context until the returned object is disposed.
+        /// </summary>
+        /// <param name="viewer">The person viewing the report, or <c>null</c> for an anonymous viewer.</param>
+        /// <returns>An object that restores the previous viewer when disposed.</returns>
+        internal static IDisposable UseReportViewer( Person viewer )
+        {
+            var previousViewer = _reportViewer.Value;
+
+            _reportViewer.Value = new ReportViewerHolder { Viewer = viewer };
+
+            return new ReportViewerScope( previousViewer );
+        }
+
+        /// <summary>
+        /// Gets the person viewing the report that is being built.
+        /// </summary>
+        /// <param name="viewer">The person viewing the report, or <c>null</c> for an anonymous viewer or when there is no viewer.</param>
+        /// <returns>
+        ///   <c>true</c> if a viewer is known and report columns should limit their values to what it may view;
+        ///   <c>false</c> if the report is running in the background with no viewer.
+        /// </returns>
+        /// <remarks>
+        /// A viewer set by <see cref="UseReportViewer(Person)"/> is used first, then the person of the current web request.
+        /// </remarks>
+        internal static bool TryGetReportViewer( out Person viewer )
+        {
+            var viewerHolder = _reportViewer.Value;
+
+            if ( viewerHolder != null )
+            {
+                viewer = viewerHolder.Viewer;
+                return true;
+            }
+
+            var requestContext = Rock.Net.RockRequestContextAccessor.Current;
+
+            if ( requestContext != null )
+            {
+                viewer = requestContext.CurrentPerson;
+                return true;
+            }
+
+            viewer = null;
+            return false;
+        }
+
+        /// <summary>
+        /// Gets the identifiers of the note types the viewer may view.
+        /// </summary>
+        /// <param name="viewer">The person viewing the report, or <c>null</c> for an anonymous viewer.</param>
+        /// <param name="entityTypeId">The entity type the note types must belong to, or <c>null</c> for every entity type.</param>
+        /// <returns>The identifiers of the note types the viewer may view.</returns>
+        internal static List<int> GetViewableNoteTypeIds( Person viewer, int? entityTypeId )
+        {
+            return NoteTypeCache.All()
+                .Where( nt => ( !entityTypeId.HasValue || nt.EntityTypeId == entityTypeId.Value )
+                    && nt.IsAuthorized( Authorization.VIEW, viewer ) )
+                .Select( nt => nt.Id )
+                .ToList();
         }
 
         /// <summary>
@@ -217,9 +285,9 @@ namespace Rock.Reporting
                     }
 
                     var attribute = AttributeCache.Get( attributeGuid.Value, rockContext );
-                    if ( attribute == null || !attribute.IsActive )
+                    if ( attribute == null || !attribute.IsActive || !attribute.IsAuthorized( Authorization.VIEW, currentPerson ) )
                     {
-                        // if the attribute doesn't exist (or no longer exists), or if the active is not active, just ignore this field
+                        // if the attribute doesn't exist (or no longer exists), is not active, or the current person may not view it, just ignore this field
                         continue;
                     }
 
@@ -249,7 +317,7 @@ namespace Rock.Reporting
                             {
                                 // If the field has no maximum length specified, show the default condensed value.
                                 var condensed = !maximumLength.HasValue;
-                                resultHtml = attribute.FieldType.Field.FormatValueAsHtml( gReport, attributeValue.ToString(), attribute.QualifierValues, condensed );
+                                resultHtml = attribute.FieldType.Field.FormatValueAsHtml( attributeValue.ToString(), attribute.ConfigurationValues, condensed );
                                 if ( maximumLength.HasValue )
                                 {
                                     resultHtml = resultHtml.TruncateHtml( maximumLength.Value );
@@ -416,7 +484,9 @@ namespace Rock.Reporting
                     SortProperty = sortProperty,
                     DataViewFilterOverrides = bindGridOptions?.DataViewFilterOverrides,
                     DatabaseTimeoutSeconds = bindGridOptions?.DatabaseTimeoutSeconds ?? 180,
-                    IsCommunication = bindGridOptions?.IsCommunication ?? false
+                    IsCommunication = bindGridOptions?.IsCommunication ?? false,
+                    CurrentPerson = currentPerson,
+                    IsCurrentPersonKnown = true
                 };
 
                 dynamic qry = report.GetQueryable( reportGetQueryableArgs );
@@ -486,6 +556,76 @@ namespace Rock.Reporting
         }
 
         /// <summary>
+        /// Gets the page parameter values for use as merge fields in SQL text.
+        /// Any value that contains SQL quoting or comment characters (a single
+        /// quote, a semicolon, two hyphens in a row or a slash followed by an
+        /// asterisk) is replaced by an empty string. A value that contains a
+        /// Unicode character SQL Server turns into a single quote when it
+        /// converts nvarchar to varchar (U+02BC, U+FF07, U+02B9 or U+2032) is
+        /// also replaced. Other values, including <c>null</c>, are returned
+        /// unchanged.
+        /// </summary>
+        /// <param name="pageParameters">The page parameters.</param>
+        /// <returns>A case-insensitive dictionary of the page parameter values that are safe to print into SQL text.</returns>
+        [Rock.Attribute.RockInternal( "17.12", true )]
+        public static Dictionary<string, object> GetSqlSafePageParameters( IEnumerable<KeyValuePair<string, string>> pageParameters )
+        {
+            /*
+                10/21/2026 - MSE
+
+                Dynamic Data style blocks render their SQL with Lava and page
+                parameters are request values, so a value printed into the SQL
+                can change the statement. A value printed inside a quoted literal
+                can only escape it with a single quote, so any value with SQL
+                quoting or comment characters becomes blank. That includes the
+                Unicode characters U+02BC, U+FF07, U+02B9 and U+2032, which SQL
+                Server turns into a single quote when it converts nvarchar to
+                varchar, so they could break out of a literal in SQL that is
+                built again later (for example dynamic SQL in a stored
+                procedure). This does not protect values printed without
+                quotes; @Name SQL parameters are the supported way to pass page
+                values to SQL. It is public only so RockWeb blocks can call it.
+
+                Reason: Keep request values from changing Lava rendered SQL text.
+            */
+            var safePageParameters = new Dictionary<string, object>( StringComparer.OrdinalIgnoreCase );
+
+            if ( pageParameters == null )
+            {
+                return safePageParameters;
+            }
+
+            foreach ( var pageParameter in pageParameters )
+            {
+                safePageParameters[pageParameter.Key] = IsUnsafeSqlText( pageParameter.Value ) ? string.Empty : pageParameter.Value;
+            }
+
+            return safePageParameters;
+        }
+
+        /// <summary>
+        /// Determines whether the value contains SQL quoting or comment characters.
+        /// </summary>
+        /// <param name="value">The value to check.</param>
+        /// <returns><c>true</c> if the value contains a single quote, a Unicode character that SQL Server converts to a single quote (U+02BC, U+FF07, U+02B9 or U+2032), a semicolon, a SQL line comment marker or a SQL block comment marker; otherwise <c>false</c>.</returns>
+        private static bool IsUnsafeSqlText( string value )
+        {
+            if ( value == null )
+            {
+                return false;
+            }
+
+            return value.Contains( "'" )
+                || value.Contains( "\u02BC" )
+                || value.Contains( "\uFF07" )
+                || value.Contains( "\u02B9" )
+                || value.Contains( "\u2032" )
+                || value.Contains( ";" )
+                || value.Contains( "--" )
+                || value.Contains( "/*" );
+        }
+
+        /// <summary>
         /// Gets the filter overrides from controls.
         /// </summary>
         /// <param name="dataView">The data view.</param>
@@ -496,12 +636,21 @@ namespace Rock.Reporting
             if ( phFilters.Controls.Count > 0 )
             {
                 var dataViewFilter = GetFilterFromControls( phFilters );
-                var dataViewFilterOverrideList = phFilters.ControlsOfTypeRecursive<FilterField>().Select( a => new DataViewFilterOverride
+                var filterFields = phFilters.ControlsOfTypeRecursive<FilterField>().ToList();
+                var dataViewFilterOverrideList = filterFields.Select( a => new DataViewFilterOverride
                 {
                     DataFilterGuid = a.DataViewFilterGuid,
                     IncludeFilter = a.ShowCheckbox ? a.CheckBoxChecked.GetValueOrDefault( true ) : true,
                     Selection = a.GetSelection()
                 } ).ToList();
+
+                // Compare against the original selection the filter control
+                // computed with the same round trip, when it has one, so a
+                // stored selection in another format does not look changed.
+                var originalSelections = filterFields
+                    .Where( a => a.OriginalSelection != null )
+                    .GroupBy( a => a.DataViewFilterGuid )
+                    .ToDictionary( g => g.Key, g => g.First().OriginalSelection );
 
                 List<int> ignoreDataViewPersistedValues = new List<int>();
 
@@ -514,12 +663,14 @@ namespace Rock.Reporting
                         var originalFilter = filters.FirstOrDefault( a => a.Guid == dataViewFilterOverride.DataFilterGuid );
                         if ( originalFilter != null )
                         {
-                            if ( dataViewFilterOverride.IncludeFilter && originalFilter.Selection == dataViewFilterOverride.Selection )
+                            var originalSelection = originalSelections.GetValueOrNull( dataViewFilterOverride.DataFilterGuid ) ?? originalFilter.Selection;
+
+                            if ( dataViewFilterOverride.IncludeFilter && originalSelection == dataViewFilterOverride.Selection )
                             {
                                 // the filter override is the same as the saved dataview, so no need to override it
                                 dataViewFilterOverrideList.Remove( dataViewFilterOverride );
                             }
-                            else if ( originalFilter.Selection != dataViewFilterOverride.Selection )
+                            else if ( originalSelection != dataViewFilterOverride.Selection )
                             {
                                 // if the selection has changed, and it is from a 'other data view'  filter, add the other dataview and the dataviews it impacts to the list of dataviews that should not use the persisted values
                                 if ( originalFilter.ImpactedDataViews?.Any() == true )
@@ -1156,6 +1307,45 @@ namespace Rock.Reporting
             public Guid? AttributeGuid { get; set; }
 
             public int? MaximumLength { get; set; }
+        }
+
+        /// <summary>
+        /// Holds the person viewing a report, which may be <c>null</c> for an anonymous viewer.
+        /// </summary>
+        private class ReportViewerHolder
+        {
+            /// <summary>
+            /// Gets or sets the person viewing the report.
+            /// </summary>
+            /// <value>
+            /// The person viewing the report, or <c>null</c> for an anonymous viewer.
+            /// </value>
+            public Person Viewer { get; set; }
+        }
+
+        /// <summary>
+        /// Restores the previous report viewer when disposed.
+        /// </summary>
+        private class ReportViewerScope : IDisposable
+        {
+            private readonly ReportViewerHolder _previousViewer;
+
+            /// <summary>
+            /// Initializes a new instance of the <see cref="ReportViewerScope"/> class.
+            /// </summary>
+            /// <param name="previousViewer">The viewer to restore when disposed, or <c>null</c> when none was set.</param>
+            public ReportViewerScope( ReportViewerHolder previousViewer )
+            {
+                _previousViewer = previousViewer;
+            }
+
+            /// <summary>
+            /// Restores the previous report viewer.
+            /// </summary>
+            public void Dispose()
+            {
+                _reportViewer.Value = _previousViewer;
+            }
         }
     }
 }

@@ -109,7 +109,8 @@ namespace Rock.Reporting.DataFilter.ContentChannelItem
 
             List<EntityField> entityAttributeFields = new List<EntityField>();
             var allEntityFields = EntityHelper.GetEntityFields( typeof( Rock.Model.ContentChannelItem ) )
-                .Where( a => a.FieldKind == FieldKind.Attribute );
+                .Where( a => a.FieldKind == FieldKind.Attribute )
+                .Where( a => IsAttributeViewable( a.AttributeGuid, requestContext?.CurrentPerson ) );
             // Go through all the entity fields and add them to the dictionary based on content channel type indicated by their entity type qualifier
             foreach ( var entityField in allEntityFields )
             {
@@ -227,6 +228,30 @@ namespace Rock.Reporting.DataFilter.ContentChannelItem
             return selectionValues.ToJson();
         }
 
+        /// <inheritdoc/>
+        public override bool IsSelectionAuthorizedForEdit( Type entityType, string selection, Rock.Model.Person person )
+        {
+            var values = selection.FromJsonOrNull<List<string>>();
+            if ( values == null || values.Count < 2 )
+            {
+                return true;
+            }
+
+            int contentChannelTypeId;
+            using ( var rockContext = new RockContext() )
+            {
+                var contentChannelType = new ContentChannelTypeService( rockContext ).Get( values[0].AsGuid() );
+                if ( contentChannelType == null )
+                {
+                    return true;
+                }
+
+                contentChannelTypeId = contentChannelType.Id;
+            }
+
+            return IsFieldSelectionViewable( GetContentChannelItemAttributes( contentChannelTypeId ), values[1], person );
+        }
+
         #endregion
 
         #region Public Methods
@@ -266,8 +291,8 @@ namespace Rock.Reporting.DataFilter.ContentChannelItem
             string result = "Content Channel Item Property";
 
             // First value is content channel type, second value is attribute, remaining values are the field type's filter values
-            var values = selection.FromJsonOrNull<List<string>>();
-            if ( values != null && values.Count >= 2 )
+            var values = selection.FromJsonOrNull<List<string>>() ?? new List<string>();
+            if ( values.Count >= 2 )
             {
                 var contentChannelType = new ContentChannelTypeService( RockApp.Current.CreateRockContext() ).Get( values[0].AsGuid() );
                 if ( contentChannelType != null )
@@ -284,7 +309,7 @@ namespace Rock.Reporting.DataFilter.ContentChannelItem
             return result;
         }
 
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Creates the child controls.
@@ -350,6 +375,10 @@ namespace Rock.Reporting.DataFilter.ContentChannelItem
             ddlProperty.Items.Add( new ListItem() );
 
             var entityFields = GetContentChannelItemAttributes( contentChannelTypePicker.SelectedValue.AsIntegerOrNull() );
+
+            // Only viewable attributes are offered, but value controls are built for every attribute
+            // so a saved filter on an attribute the person cannot view still round-trips unchanged.
+            var viewableEntityFields = GetViewableAttributeFields( entityFields, filterControl.RockBlock()?.CurrentPerson );
             foreach ( var entityField in entityFields )
             {
                 string controlId = string.Format( "{0}_{1}", containerControl.ID, entityField.UniqueName );
@@ -357,13 +386,16 @@ namespace Rock.Reporting.DataFilter.ContentChannelItem
                 if ( control != null )
                 {
                     // Add the field to the dropdown of available fields
-                    if ( AttributeCache.Get( entityField.AttributeGuid.Value )?.EntityTypeQualifierColumn == "ContentChannelTypeId" )
+                    if ( viewableEntityFields.Contains( entityField ) )
                     {
-                        ddlProperty.Items.Add( new ListItem( entityField.TitleWithoutQualifier, entityField.UniqueName ) );
-                    }
-                    else
-                    {
-                        ddlProperty.Items.Add( new ListItem( entityField.Title, entityField.UniqueName ) );
+                        if ( AttributeCache.Get( entityField.AttributeGuid.Value )?.EntityTypeQualifierColumn == "ContentChannelTypeId" )
+                        {
+                            ddlProperty.Items.Add( new ListItem( entityField.TitleWithoutQualifier, entityField.UniqueName ) );
+                        }
+                        else
+                        {
+                            ddlProperty.Items.Add( new ListItem( entityField.Title, entityField.UniqueName ) );
+                        }
                     }
 
                     containerControl.Controls.Add( control );
@@ -376,7 +408,7 @@ namespace Rock.Reporting.DataFilter.ContentChannelItem
             var selectedValue = ddlProperty.Page.Request.Params[ddlProperty.UniqueID];
             if ( selectedValue != null )
             {
-                ddlProperty.SelectedValue = selectedValue;
+                ddlProperty.SetValue( selectedValue );
                 ddlProperty_SelectedIndexChanged( ddlProperty, new EventArgs() );
             }
 

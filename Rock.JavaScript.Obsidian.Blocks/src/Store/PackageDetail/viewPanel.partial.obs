@@ -11,7 +11,7 @@
                 <div class="col-md-3">
                     <div v-if="modelValue?.storeKey || modelValue?.isFree">
                         <div class="pricelabel" :class="modelValue?.isFree ? 'free' : 'cost'">
-                            <h4>{{ modelValue?.isFree ? 'Free' : `$${modelValue?.price}` }}</h4>
+                            <h4>{{ modelValue?.isFree ? 'Free' : toCurrencyOrNull(modelValue?.price) }}</h4>
                         </div>
                         <button type="button" class="btn btn-primary btn-install" :disabled="modelValue?.installedStatusMessage?.toLowerCase() === 'installed'" @click="onSelectInstall">
                             {{ modelValue?.installedStatusMessage }}
@@ -146,6 +146,7 @@
 <script setup lang="ts">
     import { PropType, ref } from "vue";
     import { PackageBag } from "@Obsidian/ViewModels/Blocks/Store/PackageDetail/packageBag";
+    import { toCurrencyOrNull } from "@Obsidian/Utility/numberUtils";
 
     const props = defineProps({
         modelValue: {

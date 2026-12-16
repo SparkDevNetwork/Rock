@@ -35,6 +35,7 @@ namespace Rock.Cms.Utm
         private static Guid _utmMediumGuid = SystemGuid.DefinedType.UTM_MEDIUM.AsGuid();
         private static Guid _utmCampaignGuid = SystemGuid.DefinedType.UTM_CAMPAIGN.AsGuid();
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Retrieve UTM data for the current request from the associated cookie.
         /// </summary>
@@ -52,6 +53,7 @@ namespace Rock.Cms.Utm
 
             return utmInfo;
         }
+#endif
 
         /// <summary>
         /// Retrieve UTM data for the current request from the associated cookie.
@@ -65,6 +67,7 @@ namespace Rock.Cms.Utm
             return utmCookieValue.FromJsonOrNull<UtmCookieData>();
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Store UTM data for the current request in a cookie.
         /// </summary>
@@ -90,6 +93,7 @@ namespace Rock.Cms.Utm
         {
             SetUtmCookieDataForRequest( new HttpContextWrapper( httpContext ), utmCookieData );
         }
+#endif
 
         /// <summary>
         /// Add UTM data to an action that registers a page interaction.

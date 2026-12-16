@@ -37,12 +37,14 @@ using Rock.ViewModels.Utility;
 using Rock.Web.Cache;
 using Rock.Web.UI.Controls;
 
+using CommunicationType = Rock.Model.CommunicationType;
+
 namespace Rock.Blocks.Crm
 {
     [DisplayName( "Family Pre Registration" )]
     [Category( "CRM" )]
     [Description( "Provides a way to allow people to pre-register their families for weekend check-in." )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -935,6 +937,13 @@ namespace Rock.Blocks.Crm
                 } );
             }
 
+            // Make sure the family, people and photos in the request are the
+            // ones this block would have offered to the current person.
+            if ( !TryRestrictRequestToCurrentFamily( bag, out var restrictErrorMessage ) )
+            {
+                return ActionBadRequest( restrictErrorMessage );
+            }
+
             // Get some system values
             var familyGroupType = GroupTypeCache.Get( Rock.SystemGuid.GroupType.GROUPTYPE_FAMILY.AsGuid() );
             var adultRoleId = familyGroupType.Roles.FirstOrDefault( r => r.Guid == Rock.SystemGuid.GroupRole.GROUPROLE_FAMILY_MEMBER_ADULT.AsGuid() ).Id;
@@ -1296,21 +1305,25 @@ namespace Rock.Blocks.Crm
                     // Save the mobile phone number but do not allow deletes.
                     if ( showChildMobilePhone && child.MobilePhone.IsNotNullOrWhiteSpace() )
                     {
-                        var isSmsNumber = false;
+                        // A null value leaves the stored messaging setting unchanged.
+                        bool? isMessagingEnabled = null;
                         var displaySmsOptInSetting = GetSmsOptInFieldBag();
 
-                        if ( displaySmsOptInSetting.IsHidden && isChildCommunicationPreferenceShown )
+                        if ( displaySmsOptInSetting.IsHidden )
                         {
-                            // If the SMS Opt-In is not shown then use the communication preference to indicate if SMS should be enabled for the phone number.
+                            // If the SMS Opt-In is not shown then choosing SMS as the communication preference enables SMS for the phone number.
                             // Since person.CommunicationPreference has already been updated use that instead of the child bag and doing the cast again.
-                            isSmsNumber = person.CommunicationPreference == CommunicationType.SMS;
+                            if ( isChildCommunicationPreferenceShown && person.CommunicationPreference == CommunicationType.SMS )
+                            {
+                                isMessagingEnabled = true;
+                            }
                         }
                         else if ( displaySmsOptInSetting.IsShowChildren )
                         {
-                            isSmsNumber = child.IsMessagingEnabled;
+                            isMessagingEnabled = child.IsMessagingEnabled;
                         }
 
-                        SavePhoneNumber( rockContext, person.Id, child.MobilePhoneCountryCode, child.MobilePhone, isSmsNumber );
+                        SavePhoneNumber( rockContext, person.Id, child.MobilePhoneCountryCode, child.MobilePhone, isMessagingEnabled );
                     }
 
                     // Save the attributes for the child.
@@ -1586,7 +1599,7 @@ namespace Rock.Blocks.Crm
             var user = UserLoginService.Create(
                 rockContext,
                 person,
-                Rock.Model.AuthenticationServiceType.Internal,
+                AuthenticationServiceType.Internal,
                 EntityTypeCache.Get( Rock.SystemGuid.EntityType.AUTHENTICATION_DATABASE.AsGuid() ).Id,
                 username,
                 password,
@@ -2176,6 +2189,99 @@ namespace Rock.Blocks.Crm
             }
 
             return relationshipTypes;
+        }
+
+        /// <summary>
+        /// Restricts the save request to the family, adults and children that
+        /// <see cref="GetCurrentOrNewFamily(RockContext, Person, Dictionary{int, ListItemBag})"/>
+        /// returns for the current person. Any other family is treated as a
+        /// new family and any other person is treated as a new person, which
+        /// then goes through the normal matching logic. Profile photos must be
+        /// the person's current photo or a temporary file uploaded by the
+        /// current person.
+        /// </summary>
+        /// <param name="bag">The save request bag, which will be updated.</param>
+        /// <param name="errorMessage">On <c>false</c> return, contains the error message.</param>
+        /// <returns><c>true</c> if the request can be saved; otherwise <c>false</c>.</returns>
+        private bool TryRestrictRequestToCurrentFamily( FamilyPreRegistrationSaveRequestBag bag, out string errorMessage )
+        {
+            errorMessage = null;
+
+            using ( var rockContext = RockApp.Current.CreateRockContext() )
+            {
+                var currentPerson = GetCurrentPerson();
+                var childRelationshipTypes = GetChildRelationshipTypes();
+                var (allowedAdult1, allowedAdult2, allowedChildren, allowedFamily) = GetCurrentOrNewFamily( rockContext, currentPerson, childRelationshipTypes );
+
+                // Child roles the block offers. The family Child role is always allowed.
+                var allowedChildRoleGuids = childRelationshipTypes.Values
+                    .Select( v => v.Value.AsGuidOrNull() )
+                    .Where( g => g.HasValue )
+                    .Select( g => g.Value )
+                    .ToList();
+                allowedChildRoleGuids.Add( Rock.SystemGuid.GroupRole.GROUPROLE_FAMILY_MEMBER_CHILD.AsGuid() );
+
+                // Only the existing family offered to the current person may be updated.
+                if ( bag.FamilyGuid.HasValue && ( allowedFamily == null || allowedFamily.Id == 0 || allowedFamily.Guid != bag.FamilyGuid.Value ) )
+                {
+                    bag.FamilyGuid = null;
+                }
+
+                var allowedAdults = new[] { allowedAdult1, allowedAdult2 }
+                    .Where( p => p != null && p.Id != 0 )
+                    .ToList();
+                var allowedChildPeople = allowedChildren
+                    .Select( c => c.Person )
+                    .Where( p => p != null && p.Id != 0 )
+                    .ToList();
+
+                var binaryFileService = new BinaryFileService( rockContext );
+
+                // Validates a single person bag against the allowed people.
+                bool RestrictPersonBag( FamilyPreRegistrationPersonBag personBag, List<Person> allowedPeople )
+                {
+                    if ( personBag == null )
+                    {
+                        return true;
+                    }
+
+                    var existingPerson = allowedPeople.FirstOrDefault( p => p.Guid == personBag.Guid );
+
+                    // Anything other than an allowed person is a new person.
+                    if ( existingPerson == null )
+                    {
+                        personBag.Guid = Guid.NewGuid();
+                    }
+
+                    return binaryFileService.IsUploadedBinaryFileAllowedForPerson( personBag.ProfilePhotoGuid, existingPerson?.Photo?.Guid, currentPerson );
+                }
+
+                if ( !RestrictPersonBag( bag.Adult1, allowedAdults ) || !RestrictPersonBag( bag.Adult2, allowedAdults ) )
+                {
+                    errorMessage = "Invalid profile photo.";
+                    return false;
+                }
+
+                if ( bag.Children != null )
+                {
+                    foreach ( var child in bag.Children )
+                    {
+                        if ( child?.FamilyRoleGuid != null && !allowedChildRoleGuids.Contains( child.FamilyRoleGuid.Value ) )
+                        {
+                            errorMessage = "Invalid child relationship.";
+                            return false;
+                        }
+
+                        if ( !RestrictPersonBag( child, allowedChildPeople ) )
+                        {
+                            errorMessage = "Invalid profile photo.";
+                            return false;
+                        }
+                    }
+                }
+            }
+
+            return true;
         }
 
         /// <summary>
@@ -2899,22 +3005,26 @@ namespace Rock.Blocks.Crm
             // Save the mobile phone number.
             if ( GetFieldBag( AttributeKey.AdultMobilePhone ).IsShown )
             {
-                var isSmsNumber = false;
+                // A null value leaves the stored messaging setting unchanged.
+                bool? isMessagingEnabled = null;
                 var displaySmsOptInSetting = GetSmsOptInFieldBag();
                 var showCommunicationPreference = !GetFieldBag( AttributeKey.AdultDisplayCommunicationPreference ).IsHidden;
 
-                if ( displaySmsOptInSetting.IsHidden && showCommunicationPreference )
+                if ( displaySmsOptInSetting.IsHidden )
                 {
-                    // If the SMS Opt-In is not shown then use the communication preference to indicate if SMS should be enabled for the phone number.
-                    isSmsNumber = adult.CommunicationPreference == CommunicationType.SMS;
+                    // If the SMS Opt-In is not shown then choosing SMS as the communication preference enables SMS for the phone number.
+                    if ( showCommunicationPreference && adult.CommunicationPreference == CommunicationType.SMS )
+                    {
+                        isMessagingEnabled = true;
+                    }
                 }
                 else if ( isFirstAdult || displaySmsOptInSetting.IsShowAllAdults )
                 {
-                    // If the control is not hidden and this the first adult or the sms display is set to show for all adulsts then use use it to set the SMS number
-                    isSmsNumber = bag.IsMessagingEnabled;
+                    // The SMS Opt-In is shown for this adult, so use its value.
+                    isMessagingEnabled = bag.IsMessagingEnabled;
                 }
 
-                SavePhoneNumber( rockContext, adult.Id, bag.MobilePhoneCountryCode, bag.MobilePhone, isSmsNumber );
+                SavePhoneNumber( rockContext, adult.Id, bag.MobilePhoneCountryCode, bag.MobilePhone, isMessagingEnabled );
             }
 
             // Save any attribute values
@@ -2937,7 +3047,8 @@ namespace Rock.Blocks.Crm
         /// <param name="personId">The person identifier.</param>
         /// <param name="number">The number.</param>
         /// <param name="countryCode">The country code.</param>
-        private void SavePhoneNumber( RockContext rockContext, int personId, string countryCode, string number, bool isSmsNumber )
+        /// <param name="isMessagingEnabled">Whether SMS is enabled for the number, or <c>null</c> to keep the stored value when the number is unchanged (new or changed numbers have SMS disabled).</param>
+        private void SavePhoneNumber( RockContext rockContext, int personId, string countryCode, string number, bool? isMessagingEnabled )
         {
             var mobilePhoneDefinedValueId = DefinedValueCache.GetId( Rock.SystemGuid.DefinedValue.PERSON_PHONE_TYPE_MOBILE.AsGuid() );
 
@@ -2971,9 +3082,18 @@ namespace Rock.Blocks.Crm
                     phoneNumberService.Add( mobilePhoneNumber );
                 }
 
-                mobilePhoneNumber.CountryCode = PhoneNumber.CleanNumber( countryCode );
-                mobilePhoneNumber.Number = number;
-                mobilePhoneNumber.IsMessagingEnabled = isSmsNumber;
+                /*
+                    11/17/2026 - KH
+
+                    Only change the messaging setting when the person made a choice on the form.
+                    When the SMS Opt-In is hidden for this person (and SMS was not chosen as the
+                    communication preference), keep whatever is already stored so a pre-registration
+                    does not silently turn off SMS for an existing number. If the number itself
+                    changed, the stored consent belonged to the old number, so SMS is turned off.
+
+                    Reason: Saving the form was turning off SMS Enabled for people. (Fixes #7169)
+                */
+                mobilePhoneNumber.SetNumberAndMessagingEnabled( countryCode, number, isMessagingEnabled );
             }
             else
             {

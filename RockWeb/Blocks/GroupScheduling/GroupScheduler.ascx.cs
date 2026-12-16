@@ -153,8 +153,6 @@ namespace RockWeb.Blocks.GroupScheduling
 
             RockPage.AddScriptLink( "~/Scripts/dragula.min.js", true );
             RockPage.AddScriptLink( "~/Scripts/Rock/Controls/GroupScheduler/groupScheduler.js" );
-            RockPage.AddCSSLink( "~/Themes/Rock/Styles/group-scheduler.css", true );
-
             this.AddConfigurationUpdateTrigger( upnlContent );
 
             LoadDropDowns();
@@ -194,7 +192,7 @@ btnCopyToClipboard.ClientID );
         /// </summary>
         private void HandleCustomPostbackEvents()
         {
-            string postbackArgs = Request.Params["__EVENTARGUMENT"];
+            string postbackArgs = Request.Form["__EVENTARGUMENT"];
             if ( !string.IsNullOrWhiteSpace( postbackArgs ) )
             {
                 // var postbackArgument = 'update-preference|attendanceId:' + attendanceId|groupMemberId: + groupMemberId;
@@ -355,7 +353,16 @@ btnCopyToClipboard.ClientID );
                 group = new GroupService( rockContext ).GetNoTracking( groupId.Value );
             }
 
-            return group;
+            /*
+                12/03/2026 - MSE
+
+                The selected group id comes from a hidden field the browser posts back, so only
+                return the group when the person can EDIT or SCHEDULE it, the same rule the group
+                list uses. Auto Schedule and Send Now act on this group.
+
+                Reason: Prevent acting on groups the person cannot schedule.
+            */
+            return IsAuthorizedToScheduleGroup( group ) ? group : null;
         }
 
         /// <summary>
@@ -522,6 +529,13 @@ btnCopyToClipboard.ClientID );
             SetStateForShowChildGroupsButton( showChildGroups );
 
             hfSelectedGroupId.Value = selectedGroupId.ToString();
+
+            // The selected group can come from the URL or a saved preference. GetCurrentlySelectedGroup
+            // returns null when the person cannot edit or schedule it, so don't start with that group.
+            if ( selectedGroupId.HasValue && GetCurrentlySelectedGroup() == null )
+            {
+                hfSelectedGroupId.Value = string.Empty;
+            }
 
             var authorizedListedGroups = GetAuthorizedListedGroups();
 
@@ -1292,6 +1306,13 @@ btnCopyToClipboard.ClientID );
 
             var selectedGroupId = hfSelectedGroupId.Value.AsInteger();
 
+            // The selected group id is posted back by the browser. Only use it for the
+            // "No Location Preference" occurrences when it is one of the authorized listed groups.
+            if ( !authorizedListedGroups.Any( g => g.Id == selectedGroupId ) )
+            {
+                selectedGroupId = 0;
+            }
+
             var attendanceOccurrencesOrderedList = attendanceOccurrencesList.OrderBy( a => a.ScheduledDateTime ).ThenBy( a => a.GroupLocationOrder ).ThenBy( a => a.LocationName ).ToList();
 
             // limit to occurrences where the GroupLocation has the schedule configured
@@ -1994,7 +2015,10 @@ btnCopyToClipboard.ClientID );
             var rockContext = RockApp.Current.CreateRockContext();
 
             var displayedAttendanceOccurrenceIdList = hfDisplayedOccurrenceIds.Value.SplitDelimitedValues().AsIntegerList();
-            var groupIds = groups.Select( a => a.Id ).ToList();
+
+            // Only auto schedule groups the person can edit or schedule. This also limits the
+            // posted occurrence ids to those groups.
+            var groupIds = groups.Where( g => IsAuthorizedToScheduleGroup( g ) ).Select( a => a.Id ).ToList();
 
             var attendanceOccurrenceIdList = new AttendanceOccurrenceService( rockContext )
                 .Queryable()
@@ -2051,7 +2075,10 @@ btnCopyToClipboard.ClientID );
             var rockContext = RockApp.Current.CreateRockContext();
 
             var displayedAttendanceOccurrenceIdList = hfDisplayedOccurrenceIds.Value.SplitDelimitedValues().AsIntegerList();
-            var groupIds = groups.Select( a => a.Id ).ToList();
+
+            // Only send confirmations for groups the person can edit or schedule. This also limits
+            // the posted occurrence ids to those groups.
+            var groupIds = groups.Where( g => IsAuthorizedToScheduleGroup( g ) ).Select( a => a.Id ).ToList();
 
             var attendanceOccurrenceIdList = new AttendanceOccurrenceService( rockContext )
                 .Queryable()
@@ -2325,6 +2352,22 @@ btnCopyToClipboard.ClientID );
         }
 
         /// <summary>
+        /// Determines whether the current person has EDIT or SCHEDULE permission on the group.
+        /// This is the same check used by <see cref="GetAuthorizedListedGroups"/>.
+        /// </summary>
+        /// <param name="group">The group.</param>
+        /// <returns><c>true</c> if the current person is authorized; otherwise, <c>false</c>.</returns>
+        private bool IsAuthorizedToScheduleGroup( Group group )
+        {
+            if ( group == null )
+            {
+                return false;
+            }
+
+            return group.IsAuthorized( Authorization.EDIT, this.CurrentPerson ) || group.IsAuthorized( Authorization.SCHEDULE, this.CurrentPerson );
+        }
+
+        /// <summary>
         /// Updates the group schedule assignment preference.
         /// </summary>
         /// <param name="attendanceId">The attendance identifier.</param>
@@ -2342,6 +2385,12 @@ btnCopyToClipboard.ClientID );
             var attendanceOccurrence = attendanceService.GetSelect( attendanceId, s => s.Occurrence );
 
             if ( attendanceOccurrence == null || groupMemberPerson == null )
+            {
+                return;
+            }
+
+            // The group member id comes from the postback argument, so make sure the current person can schedule the member's group.
+            if ( !IsAuthorizedToScheduleGroup( groupMemberPerson.Group ) )
             {
                 return;
             }
@@ -2526,6 +2575,12 @@ btnCopyToClipboard.ClientID );
             if ( groupMember == null )
             {
                 // shouldn't happen
+                return;
+            }
+
+            // The group member id comes from a hidden field, so make sure the current person can schedule the member's group.
+            if ( !IsAuthorizedToScheduleGroup( groupMember.Group ) )
+            {
                 return;
             }
 

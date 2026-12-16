@@ -54,6 +54,7 @@ namespace Rock.Model
         /// </value>
         [Required]
         [DataMember]
+        [UploadedBinaryFileOnly]
         public int BinaryFileId { get; set; }
 
         /// <summary>

@@ -163,7 +163,7 @@ namespace Rock.Web.UI.Controls
                 writer.RenderBeginTag( HtmlTextWriterTag.Tr );
 
                 writer.RenderBeginTag( HtmlTextWriterTag.Td );
-                writer.Write( PersonName );
+                writer.WriteEncodedText( PersonName ?? string.Empty );
                 writer.RenderEndTag();
 
                 foreach ( Control control in Controls )

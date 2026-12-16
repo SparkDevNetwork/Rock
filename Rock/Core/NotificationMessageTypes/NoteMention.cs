@@ -26,7 +26,9 @@ using Rock.Data;
 using Rock.Enums.Core;
 using Rock.Model;
 using Rock.Net;
+using Rock.Security;
 using Rock.ViewModels.Core;
+using Rock.Utility;
 using Rock.Web;
 using Rock.Web.Cache;
 
@@ -114,6 +116,17 @@ namespace Rock.Core.NotificationMessageTypes
                     return;
                 }
 
+                // Only notify a person who can view the note and the record it is on.
+                if ( !note.IsAuthorized( Authorization.VIEW, mentionedPerson ) )
+                {
+                    return;
+                }
+
+                if ( !( entity is Person ) && entity is ISecured securedEntity && !securedEntity.IsAuthorized( Authorization.VIEW, mentionedPerson ) )
+                {
+                    return;
+                }
+
                 // Generate the data to store with the notification.
                 var componentData = new MessageData
                 {
@@ -187,7 +200,21 @@ namespace Rock.Core.NotificationMessageTypes
         public override NotificationMessageMetadataBag GetMetadata( NotificationMessage message )
         {
             var messageData = message.ComponentDataJson.FromJsonOrNull<MessageData>();
-            var url = messageData != null ? $"~/GetAvatar.ashx?PersonAliasId={messageData.PersonAliasId}" : "~/GetAvatar.ashx?Style=Icon";
+            var url = "~/GetAvatar.ashx?Style=Icon";
+
+            // The shared URL builder signs the avatar URL, which GetAvatar.ashx requires before it shows a photo.
+            if ( messageData != null )
+            {
+                using ( var rockContext = new RockContext() )
+                {
+                    var person = new PersonAliasService( rockContext ).GetPerson( messageData.PersonAliasId );
+
+                    if ( person != null )
+                    {
+                        url = Person.GetPersonPhotoUrl( person );
+                    }
+                }
+            }
 
             return new NotificationMessageMetadataBag
             {

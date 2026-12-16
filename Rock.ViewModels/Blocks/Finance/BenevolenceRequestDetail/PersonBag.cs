@@ -76,6 +76,14 @@ namespace Rock.ViewModels.Blocks.Finance.BenevolenceRequestDetail
         public string FirstName { get; set; }
 
         /// <summary>
+        /// Gets or sets the middle name of the Person.
+        /// </summary>
+        /// <value>
+        /// A <see cref="System.String"/> representing the middle name of the Person.
+        /// </value>
+        public string MiddleName { get; set; }
+
+        /// <summary>
         /// Gets or sets the last name (Sir Name) of the Person.
         /// </summary>
         /// <value>

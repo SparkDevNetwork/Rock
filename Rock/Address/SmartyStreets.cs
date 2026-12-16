@@ -48,11 +48,10 @@ namespace Rock.Address
         DefaultValue = "",
         Category = "",
         Order = 2 )]
-    [TextField( "Auth Token",
+    [EncryptedTextField( "Auth Token",
         Description = "The Smarty Streets Authorization Token. NOTE: This can be left blank and will be ignored if 'Use Managed API Key' is enabled.",
         IsRequired = false,
-        DefaultValue = "",
-        Category = "",
+        IsPassword = true,
         Order = 3 )]
     [TextField( "Acceptable DPV Codes",
         Description = "The Smarty Streets Delivery Point Validation (DPV) match code values that are considered acceptable levels of standardization (see http://smartystreets.com/kb/liveaddress-api/field-definitions#dpvmatchcode for details).",
@@ -238,7 +237,10 @@ namespace Rock.Address
             {
                 apiKey = new SmartyStreetsAPIKey();
                 apiKey.AuthID = GetAttributeValue( "AuthID" );
-                apiKey.AuthToken = GetAttributeValue( "AuthToken" );
+
+                // A plain text value is still stored until start-up encrypts it.
+                var storedAuthToken = GetAttributeValue( "AuthToken" );
+                apiKey.AuthToken = Rock.Security.Encryption.DecryptString( storedAuthToken ) ?? storedAuthToken;
             }
 
             return apiKey;

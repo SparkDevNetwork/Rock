@@ -49,7 +49,7 @@ namespace Rock.Blocks.Administration
     [Category( "Administration" )]
     [Description( "Used for making configuration changes to configurable items in the web.config." )]
     [IconCssClass( "ti ti-question-mark" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     [SystemGuid.EntityTypeGuid( "7ECDCE1B-D63F-42AA-88B6-7C5585E1F33A" )]
     [SystemGuid.BlockTypeGuid( "3855B15B-C903-446A-AE5B-891AB52851CB" )]
@@ -180,7 +180,7 @@ namespace Rock.Blocks.Administration
             {
                 EnabledFeatures = enabledFeatures,
                 Endpoint = Rock.Web.SystemSettings.GetValue( SystemSetting.OBSERVABILITY_ENDPOINT ),
-                EndpointHeaders = GetKeyValueListItems( Rock.Web.SystemSettings.GetValue( SystemSetting.OBSERVABILITY_ENDPOINT_HEADERS ) ),
+                EndpointHeaders = GetKeyValueListItems( ObservabilityHelper.GetEndpointHeaders() ),
                 EndpointProtocol = Rock.Web.SystemSettings.GetValue( SystemSetting.OBSERVABILITY_ENDPOINT_PROTOCOL ),
                 TraceLevel = Rock.Web.SystemSettings.GetValue( SystemSetting.OBSERVABILITY_TRACE_LEVEL ).ConvertToEnum<TraceLevel>( TraceLevel.Minimal ),
                 IncludeQueryStatements = Rock.Web.SystemSettings.GetValue( SystemSetting.OBSERVABILITY_INCLUDE_QUERY_STATEMENTS ).AsBoolean(),
@@ -632,7 +632,7 @@ namespace Rock.Blocks.Administration
 
             Rock.Web.SystemSettings.SetValue( SystemSetting.OBSERVABILITY_ENABLED, bag.EnabledFeatures.ConvertToInt().ToString() );
             Rock.Web.SystemSettings.SetValue( SystemSetting.OBSERVABILITY_ENDPOINT_PROTOCOL, bag.EndpointProtocol );
-            Rock.Web.SystemSettings.SetValue( SystemSetting.OBSERVABILITY_ENDPOINT_HEADERS, JoinKeyValueListItems( bag.EndpointHeaders ) );
+            ObservabilityHelper.SetEndpointHeaders( JoinKeyValueListItems( bag.EndpointHeaders ) );
             Rock.Web.SystemSettings.SetValue( SystemSetting.OBSERVABILITY_ENDPOINT, bag.Endpoint );
             Rock.Web.SystemSettings.SetValue( SystemSetting.OBSERVABILITY_TRACE_LEVEL, bag.TraceLevel.ConvertToInt().ToString() );
             Rock.Web.SystemSettings.SetValue( SystemSetting.OBSERVABILITY_SPAN_COUNT_LIMIT, bag.SpanCountLimit?.ToString() );

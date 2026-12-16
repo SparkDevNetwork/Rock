@@ -41,7 +41,7 @@ namespace Rock.Blocks.Finance
     [Category( "Finance" )]
     [Description( "Displays the details of the given financial gateway." )]
     [IconCssClass( "ti ti-question-mark" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -230,7 +230,21 @@ namespace Rock.Blocks.Finance
 
             var bag = GetCommonEntityBag( entity );
 
-            bag.LoadAttributesAndValuesForPublicView( entity, RequestContext.CurrentPerson, enforceSecurity: true, attributeFilter: IsAttributeIncluded );
+            /*
+                10/15/2026 - MSE
+
+                Gateway attributes hold the payment processor credentials (for example
+                the NMI Security Key and the PayFlow Pro password). Those attributes have
+                no security of their own, so VIEW on them falls through to the global
+                default. The view panel never shows them, so they are only sent to
+                people who can edit the gateway.
+
+                Reason: Keep gateway credentials away from people who can only view the gateway.
+            */
+            if ( entity.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+            {
+                bag.LoadAttributesAndValuesForPublicView( entity, RequestContext.CurrentPerson, enforceSecurity: true, attributeFilter: IsAttributeIncluded );
+            }
 
             return bag;
         }
@@ -354,7 +368,7 @@ namespace Rock.Blocks.Finance
 
             if ( !entity.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
             {
-                error = ActionBadRequest( $"Not authorized to edit ${FinancialGateway.FriendlyTypeName}." );
+                error = ActionBadRequest( $"Not authorized to edit {FinancialGateway.FriendlyTypeName}." );
                 return false;
             }
 
@@ -383,7 +397,7 @@ namespace Rock.Blocks.Finance
                 return message;
             }
 
-            var registrationNames = " To prevent this choose a different payment gateway for these registrations: <b>'" + string.Join( "', '", activeRegistrations.Select( r => r.Name ) ).Trim().TrimEnd( ',' ) + "'</b>";
+            var registrationNames = " To prevent this choose a different payment gateway for these registrations: <b>'" + string.Join( "', '", activeRegistrations.Select( r => r.Name.EncodeHtml() ) ).Trim().TrimEnd( ',' ) + "'</b>";
             message += registrationNames;
 
             return message;

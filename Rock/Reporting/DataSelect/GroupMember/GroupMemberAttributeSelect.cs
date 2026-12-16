@@ -267,8 +267,21 @@ namespace Rock.Reporting.DataSelect.GroupMember
 
             var entityTypeId = EntityTypeCache.GetId( typeof( Rock.Model.GroupMember ) );
 
+            // Group types can share an attribute key, so each matching attribute is checked on its own.
+            var attributeIds = new AttributeService( context ).Queryable()
+                .Where( a => a.EntityTypeId == entityTypeId && a.Key == settings.AttributeKey )
+                .Select( a => a.Id )
+                .ToList();
+
+            if ( ReportingHelper.TryGetReportViewer( out var viewer ) )
+            {
+                attributeIds = attributeIds
+                    .Where( id => AttributeCache.Get( id )?.IsAuthorized( Rock.Security.Authorization.VIEW, viewer ) == true )
+                    .ToList();
+            }
+
             var valuesQuery = serviceInstance.Queryable()
-                                             .Where( x => x.Attribute.Key == settings.AttributeKey && x.Attribute.EntityTypeId == entityTypeId )
+                                             .Where( x => attributeIds.Contains( x.AttributeId ) )
                                              .Select( x => new { x.EntityId, x.Value } );
 
             var groupMemberService = new GroupMemberService( context );

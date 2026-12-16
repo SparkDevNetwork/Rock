@@ -43,7 +43,7 @@ namespace Rock.Blocks.Engagement
     [Category( "Engagement" )]
     [Description( "Block for viewing list of campaign connection configurations." )]
     [IconCssClass( "ti ti-list" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     [LinkedPage( "Detail Page",
         Description = "The page that will show the campaign details.",
@@ -195,8 +195,8 @@ namespace Rock.Blocks.Engagement
             return new GridBuilder<CampaignConnectionRow>()
                 .WithBlock( this )
                 .AddTextField( "name", a => a.Name )
-                .AddTextField( "dataView", a => a.DataView.Name )
-                .AddTextField( "connectionOpportunity", a => a.ConnectionOpportunity.Name )
+                .AddTextField( "dataView", a => a.DataView?.Name )
+                .AddTextField( "connectionOpportunity", a => a.ConnectionOpportunity?.Name )
                 .AddField( "activeRequests", a => a.ActiveRequests )
                 .AddField( "pendingConnections", a => a.PendingConnections )
                 .AddField( "isActive", a => a.IsActive )

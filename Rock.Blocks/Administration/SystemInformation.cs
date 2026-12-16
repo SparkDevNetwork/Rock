@@ -40,7 +40,7 @@ using Rock.ViewModels.Blocks.Administration.SystemInformation;
 using Rock.Web.Cache;
 using Rock.WebFarm;
 
-#if REVIEW_WEBFORMS
+#if REVIEW_NETFRAMEWORK
 using System.Web.Routing;
 #endif
 
@@ -194,8 +194,19 @@ namespace Rock.Blocks.Administration
         /// <returns>A tuple of the last core migration name and the list of plugin migrations.</returns>
         private (string LastCoreMigration, List<PluginMigrationBag> PluginMigrations) GetMigrationData()
         {
+            /*
+                10/30/26 - CLAUDE
+
+                Core migrations are recorded in [RockMigration] by the SQL
+                migration runner, which imports any EF6 __MigrationHistory rows
+                first. A database built from the baseline has no
+                __MigrationHistory table. [Id] order is the order migrations
+                were recorded, so the last row is the last one applied.
+
+                Reason: Read the migration history the SQL migration runner keeps.
+            */
             var lastCoreMigration = DbService.ExecuteScalar(
-                "SELECT TOP 1 [MigrationId] FROM [__MigrationHistory] ORDER BY [MigrationId] DESC",
+                "SELECT TOP 1 CONCAT( [MigrationId], '_', [MigrationName] ) FROM [RockMigration] ORDER BY [Id] DESC",
                 CommandType.Text,
                 null ) as string;
 
@@ -302,7 +313,7 @@ WHERE s.section = 1", CommandType.Text, null );
         {
             var routes = new List<RouteInformationBag>();
 
-#if REVIEW_WEBFORMS
+#if REVIEW_NETFRAMEWORK
             /*
                 6/17/26 - MSE
 
@@ -351,7 +362,7 @@ WHERE s.section = 1", CommandType.Text, null );
         /// </summary>
         private void RestartWebApplication()
         {
-#if REVIEW_WEBFORMS
+#if REVIEW_NETFRAMEWORK
             /*
                 6/17/26 - MSE
 
@@ -402,7 +413,7 @@ WHERE s.section = 1", CommandType.Text, null );
             AppendDiagnostic( sb, "Routes", FormatRoutesForFile( diagnostics.Routes ) );
             AppendDiagnostic( sb, "Threads", $"{diagnostics.Threads.ThreadsInUse} out of {diagnostics.Threads.MaxThreads} worker threads in use ({diagnostics.Threads.PercentInUse}%)" );
 
-#if REVIEW_WEBFORMS
+#if REVIEW_NETFRAMEWORK
             /*
                 6/17/26 - MSE
 

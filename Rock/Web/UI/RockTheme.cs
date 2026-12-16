@@ -20,7 +20,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
 using dotless.Core;
 using dotless.Core.configuration;
 using dotless.Core.Loggers;
@@ -102,7 +102,7 @@ namespace Rock.Web.UI
                 this.RelativePath = "/Themes/" + this.Name;
 
                 this.IsSystem = File.Exists( themeDirectory.FullName + @"\.system" );
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
                 this.AllowsCompile = !File.Exists( themeDirectory.FullName + @"\Styles\.nocompile" );
 #endif
             }
@@ -121,7 +121,7 @@ namespace Rock.Web.UI
         /// </summary>
         public bool Compile( bool onlyCompileIfNeeded, out string messages )
         {
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
             messages = string.Empty;
             bool compiledSuccessfully = true;
             var rockWebStyleFiles = Directory.GetFiles( _rockWebStylesDirectory, "*.*", SearchOption.AllDirectories );
@@ -486,7 +486,7 @@ namespace Rock.Web.UI
             }
         }
 
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
         private class DotlessLogger : Logger
         {
             public List<string> LogLines = new List<string>();

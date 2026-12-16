@@ -54,7 +54,7 @@ namespace Rock.PayFlowPro
         IsRequired = false,
         Order = 2,
         Key = "User" )]
-    [TextField( "PayPal Password",
+    [EncryptedTextField( "PayPal Password",
         IsRequired = true,
         Order = 3,
         Key = "Password",
@@ -650,7 +650,7 @@ namespace Rock.PayFlowPro
                 GetAttributeValue( financialGateway, "User" ),
                 GetAttributeValue( financialGateway, "Vendor" ),
                 GetAttributeValue( financialGateway, "Partner" ),
-                GetAttributeValue( financialGateway, "Password" ),
+                GetPassword( financialGateway ),
                 GetAttributeValue( financialGateway, "Mode" ).Equals( "Test", StringComparison.CurrentCultureIgnoreCase ) );
 
             // Query the PayFlowPro Recurring Billing Report for transactions that were processed during data range
@@ -862,12 +862,32 @@ namespace Rock.PayFlowPro
             return new PayflowConnectionData( GetGatewayUrl( financialGateway ) );
         }
 
+        /// <summary>
+        /// Gets the decrypted PayPal password of the gateway.
+        /// </summary>
+        /// <param name="financialGateway">The financial gateway.</param>
+        /// <returns>The PayPal password.</returns>
+        private string GetPassword( FinancialGateway financialGateway )
+        {
+            /*
+                12/04/2026 - MSE
+
+                The PayPal password is stored encrypted. A value saved before it
+                became an encrypted field is plain text until start-up encrypts
+                it, so fall back to the stored value when it does not decrypt.
+
+                Reason: Keep payment gateway credentials encrypted at rest.
+            */
+            var storedPassword = GetAttributeValue( financialGateway, "Password" );
+            return Rock.Security.Encryption.DecryptString( storedPassword ) ?? storedPassword;
+        }
+
         private UserInfo GetUserInfo( FinancialGateway financialGateway )
         {
             string user = GetAttributeValue( financialGateway, "User" );
             string vendor = GetAttributeValue( financialGateway, "Vendor" );
             string partner = GetAttributeValue( financialGateway, "Partner" );
-            string password = GetAttributeValue( financialGateway, "Password" );
+            string password = GetPassword( financialGateway );
 
             if ( string.IsNullOrWhiteSpace( user ) )
             {

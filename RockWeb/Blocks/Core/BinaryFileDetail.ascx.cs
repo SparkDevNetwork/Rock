@@ -205,6 +205,23 @@ namespace RockWeb.Blocks.Core
             if ( !binaryFileId.Equals( 0 ) )
             {
                 binaryFile = binaryFileService.Get( binaryFileId );
+
+                /*
+                    11/02/2026 - MSE
+
+                    Block VIEW alone must not show a file. Check the file the same way GetFile.ashx does
+                    (parent record first, then the file type) before showing any of its details.
+
+                    Reason: The block displayed any file the page parameter named, whatever its type security.
+                */
+                if ( binaryFile != null && !CanViewFile( binaryFile ) )
+                {
+                    pnlDetails.Visible = false;
+                    nbNotAuthorized.Text = EditModeMessage.NotAuthorizedToView( BinaryFile.FriendlyTypeName );
+                    nbNotAuthorized.Visible = true;
+                    return;
+                }
+
                 pdAuditDetails.SetEntity( binaryFile, ResolveRockUrl( "~" ) );
             }
 
@@ -311,6 +328,22 @@ namespace RockWeb.Blocks.Core
             return fsFile.BinaryFileId.HasValue && !string.IsNullOrWhiteSpace( GetAttributeValue( AttributeKey.EditLabelPage ) ) && fsFile.BinaryFileTypeGuid == Rock.SystemGuid.BinaryFiletype.CHECKIN_LABEL.AsGuid();
         }
 
+        /// <summary>
+        /// Determines whether the current person can view the file, in the same order GetFile.ashx checks it.
+        /// </summary>
+        /// <param name="binaryFile">The binary file.</param>
+        /// <returns><c>true</c> if the current person can view the file; otherwise <c>false</c>.</returns>
+        private bool CanViewFile( BinaryFile binaryFile )
+        {
+            var parentEntityAllowsView = binaryFile.ParentEntityAllowsView( CurrentPerson );
+            if ( parentEntityAllowsView.HasValue )
+            {
+                return parentEntityAllowsView.Value;
+            }
+
+            return binaryFile.IsAuthorized( Authorization.VIEW, CurrentPerson );
+        }
+
         #endregion
 
         #region Edit Events
@@ -358,6 +391,15 @@ namespace RockWeb.Blocks.Core
 
             int binaryFileId = int.Parse( hfBinaryFileId.Value );
 
+            // Re-check the same block EDIT permission that ShowBinaryFileDetail uses, and only
+            // allow saving the file from the page parameter (or a new file).
+            if ( !IsUserAuthorized( Authorization.EDIT )
+                || ( binaryFileId != 0 && binaryFileId != PageParameter( "BinaryFileId" ).AsInteger() ) )
+            {
+                nbEditModeMessage.Text = EditModeMessage.NotAuthorizedToEdit( BinaryFile.FriendlyTypeName );
+                return;
+            }
+
             if ( binaryFileId == 0 )
             {
                 binaryFile = new BinaryFile();
@@ -366,7 +408,29 @@ namespace RockWeb.Blocks.Core
             else
             {
                 binaryFile = binaryFileService.Get( binaryFileId );
-                prevBinaryFileTypeId = binaryFile != null ? binaryFile.BinaryFileTypeId : ( int? ) null;
+
+                /*
+                    11/02/2026 - MSE
+
+                    Saving an existing file needs EDIT on the file itself (its type security), not just
+                    EDIT on the block, and the person must also be able to view it.
+
+                    Reason: Block EDIT alone allowed replacing the contents of any file.
+                */
+                if ( binaryFile == null || !CanViewFile( binaryFile ) || !binaryFile.IsAuthorized( Authorization.EDIT, CurrentPerson ) )
+                {
+                    nbEditModeMessage.Text = EditModeMessage.NotAuthorizedToEdit( BinaryFile.FriendlyTypeName );
+                    return;
+                }
+
+                prevBinaryFileTypeId = binaryFile.BinaryFileTypeId;
+            }
+
+            // Only accept the file's current contents or a new upload, otherwise keep the current contents.
+            int? currentBinaryFileId = binaryFileId != 0 ? binaryFile?.Id : ( int? ) null;
+            if ( !binaryFileService.IsUploadedBinaryFileAllowedForPerson( fsFile.BinaryFileId, currentBinaryFileId, CurrentPerson ) )
+            {
+                fsFile.BinaryFileId = currentBinaryFileId;
             }
 
             // if a new file was uploaded, copy the uploaded file to this binaryFile (uploaded files are always new temporary binaryFiles)
@@ -466,6 +530,15 @@ namespace RockWeb.Blocks.Core
             var rockContext = RockApp.Current.CreateRockContext();
             var binaryFileService = new BinaryFileService( rockContext );
             BinaryFile binaryFile = null;
+
+            // Only accept a new upload by the current person, otherwise go back to the current file.
+            if ( !binaryFileService.IsUploadedBinaryFileAllowedForPerson( fsFile.BinaryFileId, null, CurrentPerson ) )
+            {
+                var currentBinaryFileId = PageParameter( "BinaryFileId" ).AsInteger();
+                fsFile.BinaryFileId = currentBinaryFileId != 0 ? currentBinaryFileId : ( int? ) null;
+                return;
+            }
+
             if ( fsFile.BinaryFileId.HasValue )
             {
                 binaryFile = binaryFileService.Get( fsFile.BinaryFileId.Value );
@@ -515,7 +588,23 @@ namespace RockWeb.Blocks.Core
                 using ( var rockContext = RockApp.Current.CreateRockContext() )
                 {
                     var binaryFileService = new BinaryFileService( rockContext );
+
+                    // Only run the workflow on the current file or a new upload by the current person.
+                    var currentBinaryFileId = PageParameter( "BinaryFileId" ).AsIntegerOrNull();
+                    if ( !binaryFileService.IsUploadedBinaryFileAllowedForPerson( fsFile.BinaryFileId, currentBinaryFileId, CurrentPerson ) )
+                    {
+                        return;
+                    }
+
                     var binaryFile = binaryFileService.Get( fsFile.BinaryFileId.Value );
+
+                    // A saved file needs the same view and edit rights as Save.
+                    if ( binaryFile != null && !binaryFile.IsTemporary && ( !CanViewFile( binaryFile ) || !binaryFile.IsAuthorized( Authorization.EDIT, CurrentPerson ) ) )
+                    {
+                        nbEditModeMessage.Text = EditModeMessage.NotAuthorizedToEdit( BinaryFile.FriendlyTypeName );
+                        return;
+                    }
+
                     if ( binaryFile != null )
                     {
                         LaunchFileUploadWorkflow( binaryFile, binaryFileService );

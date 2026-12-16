@@ -18,7 +18,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web.UI;
 using System.Web.UI.WebControls;
 
@@ -97,7 +97,7 @@ namespace Rock.Field.Types
                 // Get the defined values that are available to be selected.
                 var definedValues = definedTypeCache
                     .DefinedValues
-                    .Where( v => v.IsActive || includeInactive )
+                    .Where( v => ( v.IsActive || includeInactive ) && Helper.IsVisibleInList( v, v.Guid, null ) )
                     .OrderBy( v => v.Order )
                     .Select( v => new ListItemBag
                     {
@@ -154,7 +154,8 @@ namespace Rock.Field.Types
                 var includeInactive = privateConfigurationValues.GetValueOrNull( INCLUDE_INACTIVE_KEY ).AsBooleanOrNull() ?? false;
                 var definedValues = definedType.DefinedValues
                     .Where( v => ( includeInactive || v.IsActive )
-                        && ( selectableValues == null || selectableValues.Contains( v.Id ) ) );
+                        && ( selectableValues == null || selectableValues.Contains( v.Id ) )
+                        && Helper.IsVisibleInList( v, v.Guid, privateValue ) );
 
                 if ( usage == ConfigurationValueUsage.View )
                 {
@@ -297,6 +298,33 @@ namespace Rock.Field.Types
             }
 
             return formattedValue.Truncate( CondensedTruncateLength );
+        }
+
+        /// <inheritdoc/>
+        public override object SortValue( string privateValue, Dictionary<string, string> privateConfigurationValues )
+        {
+            if ( !string.IsNullOrWhiteSpace( privateValue ) )
+            {
+                bool useDescription = false;
+                if ( privateConfigurationValues != null &&
+                     privateConfigurationValues.ContainsKey( DISPLAY_DESCRIPTION ) &&
+                     privateConfigurationValues[DISPLAY_DESCRIPTION].AsBoolean() )
+                {
+                    useDescription = true;
+                }
+
+                // if there are multiple defined values, just pick the first one as the sort value
+                Guid guid = privateValue.Split( new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries ).AsGuidList().FirstOrDefault();
+                var definedValue = DefinedValueCache.Get( guid );
+                if ( definedValue != null )
+                {
+                    // sort by Order then Description/Value (using a padded string)
+                    var sortValue = definedValue.Order.ToString().PadLeft( 10 ) + "," + ( useDescription && definedValue.Description.IsNotNullOrWhiteSpace() ? definedValue.Description : definedValue.Value );
+                    return sortValue;
+                }
+            }
+
+            return base.SortValue( privateValue, privateConfigurationValues );
         }
 
         #endregion
@@ -808,7 +836,7 @@ namespace Rock.Field.Types
         #endregion
 
         #region WebForms
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Returns a list of the configuration keys.
@@ -1108,54 +1136,6 @@ namespace Rock.Field.Types
                     }
                 }
             }
-        }
-
-        /// <summary>
-        /// Returns the field's current value(s)
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">Information about the value</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">Flag indicating if the value should be condensed (i.e. for use in a grid column)</param>
-        /// <returns></returns>
-        public override string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            return !condensed
-                ? GetTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) )
-                : GetCondensedTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
-        }
-
-        /// <summary>
-        /// Returns the value that should be used for sorting, using the most appropriate datatype
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">The value.</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <returns></returns>
-        public override object SortValue( System.Web.UI.Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues )
-        {
-            if ( !string.IsNullOrWhiteSpace( value ) )
-            {
-                bool useDescription = false;
-                if ( configurationValues != null &&
-                     configurationValues.ContainsKey( DISPLAY_DESCRIPTION ) &&
-                     configurationValues[DISPLAY_DESCRIPTION].Value.AsBoolean() )
-                {
-                    useDescription = true;
-                }
-
-                // if there are multiple defined values, just pick the first one as the sort value
-                Guid guid = value.Split( new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries ).AsGuidList().FirstOrDefault();
-                var definedValue = DefinedValueCache.Get( guid );
-                if ( definedValue != null )
-                {
-                    // sort by Order then Description/Value (using a padded string)
-                    var sortValue = definedValue.Order.ToString().PadLeft( 10 ) + "," + ( useDescription && definedValue.Description.IsNotNullOrWhiteSpace() ? definedValue.Description : definedValue.Value );
-                    return sortValue;
-                }
-            }
-
-            return base.SortValue( parentControl, value, configurationValues );
         }
 
         /// <summary>

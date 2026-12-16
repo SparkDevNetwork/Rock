@@ -22,6 +22,10 @@ using Rock.Data;
 using Rock.Enums.Security;
 using Rock.Security;
 
+#if NET
+using DbGeography = NetTopologySuite.Geometries.Geometry;
+#endif
+
 namespace Rock.Model
 {
     /// <summary>

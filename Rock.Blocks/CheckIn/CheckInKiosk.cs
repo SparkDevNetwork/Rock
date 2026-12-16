@@ -51,7 +51,7 @@ namespace Rock.Blocks.CheckIn
     [Category( "Check-in" )]
     [Description( "The standard Rock block for performing check-in at a kiosk." )]
     [IconCssClass( "ti ti-clipboard-check" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -375,6 +375,38 @@ WHERE [RT].[Guid] = '" + SystemGuid.DefinedValue.PERSON_RECORD_TYPE_RESTUSER + "
         }
 
         /// <summary>
+        /// Determines whether the attendance record is one of the current
+        /// attendance records that can be reprinted, using the same rules as
+        /// <see cref="GetCurrentAttendanceForReprint(int?)"/>.
+        /// </summary>
+        /// <param name="attendanceId">The attendance identifier.</param>
+        /// <param name="campusId">The campus to limit the attendance records to and determine the current timestamp.</param>
+        /// <returns><c>true</c> if the attendance record can be reprinted; otherwise <c>false</c>.</returns>
+        private bool IsAttendanceAvailableForReprint( int attendanceId, int? campusId )
+        {
+            var now = RockDateTime.Now;
+
+            if ( campusId.HasValue )
+            {
+                var campus = CampusCache.Get( campusId.Value );
+
+                if ( campus != null )
+                {
+                    now = campus.CurrentDateTime;
+                }
+            }
+
+            var attendanceQry = CheckInDirector.GetDailyAttendanceQuery( now, RockContext );
+
+            if ( campusId.HasValue )
+            {
+                attendanceQry = attendanceQry.Where( a => a.CampusId.HasValue && a.CampusId.Value == campusId.Value );
+            }
+
+            return attendanceQry.Any( a => a.Id == attendanceId );
+        }
+
+        /// <summary>
         /// Gets the curent attendance to be used with calculation room counts.
         /// </summary>
         /// <param name="locationIds">The locations to query to get attendance.</param>
@@ -403,11 +435,13 @@ WHERE [RT].[Guid] = '" + SystemGuid.DefinedValue.PERSON_RECORD_TYPE_RESTUSER + "
         /// Gets the groups and related location identifiers for the set of areas.
         /// </summary>
         /// <param name="areaIds">The area identifiers whose groups and locations are retrieved.</param>
+        /// <param name="locationIds">The location identifiers the groups must be attached to. Groups with no matching location are excluded.</param>
         /// <returns>A collection of <see cref="GroupOpportunityBag"/> objects that represent the groups and locations.</returns>
-        private List<GroupOpportunityBag> GetGroupsAndLocationsForAreas( List<int> areaIds )
+        private List<GroupOpportunityBag> GetGroupsAndLocationsForAreas( List<int> areaIds, List<int> locationIds )
         {
             var groupLocationQry = new GroupLocationService( RockContext ).Queryable()
-                .Where( gl => gl.Schedules.Any( s => s.IsActive ) )
+                .Where( gl => locationIds.Contains( gl.LocationId )
+                    && gl.Schedules.Any( s => s.IsActive ) )
                 .Select( gl => new
                 {
                     gl.LocationId,
@@ -532,6 +566,28 @@ WHERE [RT].[Guid] = '" + SystemGuid.DefinedValue.PERSON_RECORD_TYPE_RESTUSER + "
         }
 
         /// <summary>
+        /// Gets the group type identifiers whose group locations a kiosk may schedule: the check-in areas and all their
+        /// check-in descendants. Group types that are not check-in areas are ignored.
+        /// </summary>
+        /// <param name="areaIdNumbers">The identifiers of the areas the kiosk is configured for.</param>
+        /// <returns>The group type identifiers that may be scheduled.</returns>
+        private List<int> GetSchedulableGroupTypeIds( List<int> areaIdNumbers )
+        {
+            var groupTypeService = new GroupTypeService( RockContext );
+            var groupTypeIds = new List<int>();
+            var checkInAreas = GroupTypeCache.GetMany( areaIdNumbers )
+                .Where( gt => gt.GetCheckInConfigurationType() != null );
+
+            foreach ( var groupType in checkInAreas )
+            {
+                groupTypeIds.Add( groupType.Id );
+                groupTypeIds.AddRange( groupTypeService.GetCheckinAreaDescendants( groupType.Id ).Select( a => a.Id ) );
+            }
+
+            return groupTypeIds;
+        }
+
+        /// <summary>
         /// Populates the person attribute definitions in <paramref name="responseBag"/>
         /// with the configured values.
         /// </summary>
@@ -630,7 +686,7 @@ WHERE [RT].[Guid] = '" + SystemGuid.DefinedValue.PERSON_RECORD_TYPE_RESTUSER + "
         /// <returns>An instance of <see cref="PrintResponseBag"/> that contains the result of the operation.</returns>
         private PrintResponseBag PrintLegacyLabelsForAttendanceIds( List<int> attendanceIds )
         {
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
             var attendanceData = new AttendanceService( RockContext ).Queryable()
                 .AsNoTracking()
                 .Where( a => attendanceIds.Contains( a.Id ) )
@@ -804,7 +860,10 @@ WHERE [RT].[Guid] = '" + SystemGuid.DefinedValue.PERSON_RECORD_TYPE_RESTUSER + "
 
             if ( familyId.IsNotNullOrWhiteSpace() )
             {
+                var familyGroupTypeId = GroupTypeCache.GetFamilyGroupType( rockContext ).Id;
+
                 group = new GroupService( rockContext ).GetQueryableByKey( familyId, false )
+                    .Where( g => g.GroupTypeId == familyGroupTypeId )
                     .Include( g => g.Members.Select( gm => gm.Person ) )
                     .FirstOrDefault();
 
@@ -1121,8 +1180,6 @@ WHERE [RT].[Guid] = '" + SystemGuid.DefinedValue.PERSON_RECORD_TYPE_RESTUSER + "
                 await topicChannels.AddToChannelAsync( connectionId, channel );
             }
 
-            await topicChannels.AddToChannelAsync( connectionId, EntityUpdatedTopic.GetAttendanceDeletedChannel() );
-
             return ActionOk( new SubscribeToRealTimeResponseBag
             {
                 LocationMap = locationMap,
@@ -1156,10 +1213,31 @@ WHERE [RT].[Guid] = '" + SystemGuid.DefinedValue.PERSON_RECORD_TYPE_RESTUSER + "
                 return ActionBadRequest( "Invalid person or family specified." );
             }
 
+            var family = new GroupService( RockContext ).Get( familyId, false );
+
+            if ( family == null || family.GroupTypeId != GroupTypeCache.GetFamilyGroupType( RockContext ).Id )
+            {
+                return ActionBadRequest( "Family not found." );
+            }
+
+            // Only people the kiosk lists as able to check in with this
+            // family may be removed.
+            var canCheckInPersonIds = new CheckInDirector( RockContext )
+                .CreateSession( configuration )
+                .SearchProvider
+                .GetCanCheckInFamilyMembersQuery( family.IdKey )
+                .Select( gm => gm.PersonId )
+                .ToList();
+
+            if ( !canCheckInPersonIds.Contains( attendeeIdNumber.Value ) )
+            {
+                return ActionBadRequest( "Invalid person." );
+            }
+
             var groupMemberService = new GroupMemberService( RockContext );
             var familyMemberPersonIds = groupMemberService
                 .Queryable()
-                .Where( fm => fm.GroupId == familyIdNumber.Value )
+                .Where( fm => fm.GroupId == family.Id )
                 .Select( fm => fm.PersonId )
                 .ToList();
 
@@ -1211,7 +1289,16 @@ WHERE [RT].[Guid] = '" + SystemGuid.DefinedValue.PERSON_RECORD_TYPE_RESTUSER + "
                 .Select( id => id.Value )
                 .ToList();
 
-            var groups = GetGroupsAndLocationsForAreas( areaIdNumbers );
+            /*
+                10/29/2026 - MSE
+
+                Only include groups that are attached to one of this kiosk's
+                locations. Otherwise groups from other campuses that share the
+                same area show up in the counts with no rooms.
+
+                Reason: Supervisor counts showed groups not in the kiosk configuration.
+            */
+            var groups = GetGroupsAndLocationsForAreas( areaIdNumbers, kioskLocationIds );
 
             // Translate all the locations into bags the client will be able
             // to use.
@@ -1277,10 +1364,20 @@ WHERE [RT].[Guid] = '" + SystemGuid.DefinedValue.PERSON_RECORD_TYPE_RESTUSER + "
                 return ActionBadRequest( "Location not found." );
             }
 
+            // Only allow changing the status of locations that are attached
+            // to a device, which is where the kiosk gets its list of locations.
+            var isDeviceLocation = DeviceCache.All( RockContext )
+                .Any( d => d.GetAllLocationIds().Contains( location.Id ) );
+
+            if ( !isDeviceLocation )
+            {
+                return ActionBadRequest( "Location not found." );
+            }
+
             location.IsActive = isOpen;
             RockContext.SaveChanges();
 
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
             // Clear the old v1 cache to match functionality.
             Rock.CheckIn.KioskDevice.Clear();
 #endif
@@ -1352,6 +1449,13 @@ WHERE [RT].[Guid] = '" + SystemGuid.DefinedValue.PERSON_RECORD_TYPE_RESTUSER + "
                 return ActionBadRequest( "Invalid attendance." );
             }
 
+            // Only allow printing attendance records that would be shown
+            // in the reprint list for this kiosk.
+            if ( !IsAttendanceAvailableForReprint( attendanceIdNumber.Value, kiosk.GetCampusId() ) )
+            {
+                return ActionBadRequest( "Invalid attendance." );
+            }
+
             var response = await PrintLabelsForAttendanceIds( director, kiosk, printer, new List<int> { attendanceIdNumber.Value } );
 
             if ( response == null )
@@ -1405,7 +1509,6 @@ WHERE [RT].[Guid] = '" + SystemGuid.DefinedValue.PERSON_RECORD_TYPE_RESTUSER + "
             var locationIds = kiosk.GetAllLocationIds().ToList();
 
             var templateGroupPaths = new Dictionary<int, List<CheckinAreaPath>>();
-            var currentAndDescendantGroupTypeIds = new List<int>();
             foreach ( var groupType in GroupTypeCache.GetMany( areaIdNumbers ) )
             {
                 foreach ( var parentGroupType in groupType.ParentGroupTypes )
@@ -1415,11 +1518,9 @@ WHERE [RT].[Guid] = '" + SystemGuid.DefinedValue.PERSON_RECORD_TYPE_RESTUSER + "
                         templateGroupPaths.Add( parentGroupType.Id, groupTypeService.GetCheckinAreaDescendantsPath( parentGroupType.Id ).ToList() );
                     }
                 }
-
-                currentAndDescendantGroupTypeIds.Add( groupType.Id );
-                currentAndDescendantGroupTypeIds.AddRange( groupTypeService.GetCheckinAreaDescendants( groupType.Id ).Select( a => a.Id ).ToList() );
             }
 
+            var currentAndDescendantGroupTypeIds = GetSchedulableGroupTypeIds( areaIdNumbers );
             var areaPaths = new List<CheckinAreaPath>( templateGroupPaths.Values.SelectMany( v => v ) );
 
             var groupLocations = groupLocationService.Queryable()
@@ -1488,10 +1589,12 @@ WHERE [RT].[Guid] = '" + SystemGuid.DefinedValue.PERSON_RECORD_TYPE_RESTUSER + "
         /// match the provided values.
         /// </summary>
         /// <param name="pinCode">The PIN code to authorize the request.</param>
+        /// <param name="kioskId">The encrypted identifier of the kiosk.</param>
+        /// <param name="areaIds">The encrypted identifiers of the areas the kiosk is configured for.</param>
         /// <param name="scheduledLocations">The group locations and selected schedules.</param>
         /// <returns>A 200-OK response that indicates everything was saved correctly.</returns>
         [BlockAction]
-        public BlockActionResult SaveScheduledLocations( string pinCode, List<ScheduledLocationBag> scheduledLocations )
+        public BlockActionResult SaveScheduledLocations( string pinCode, string kioskId, List<string> areaIds, List<ScheduledLocationBag> scheduledLocations )
         {
             var director = new CheckInDirector( RockContext );
 
@@ -1500,13 +1603,24 @@ WHERE [RT].[Guid] = '" + SystemGuid.DefinedValue.PERSON_RECORD_TYPE_RESTUSER + "
                 return ActionBadRequest( errorMessage );
             }
 
-            // Normally we would want to validate all the data to be sure it
-            // only specified valid locations and groups. But in the case of
-            // this block we have decided that we are trusting the client by
-            // way of the pinCode.
+            var kiosk = DeviceCache.GetByIdKey( kioskId, RockContext );
 
-            // Load all the group locations in a single query, along with the
-            // schedule information.
+            if ( kiosk == null )
+            {
+                return ActionBadRequest( "Invalid kiosk." );
+            }
+
+            var areaIdNumbers = ( areaIds ?? new List<string>() )
+                .Select( id => IdHasher.Instance.GetId( id ) )
+                .Where( id => id.HasValue )
+                .Select( id => id.Value )
+                .ToList();
+            var allowedGroupTypeIds = GetSchedulableGroupTypeIds( areaIdNumbers );
+            var allowedLocationIds = kiosk.GetAllLocationIds().ToList();
+
+            // Only group locations the kiosk is configured for may be changed,
+            // the same set GetScheduledLocations returns. Load them in a single
+            // query, along with the schedule information.
             var groupLocationIds = scheduledLocations
                 .Select( sl => IdHasher.Instance.GetId( sl.GroupLocationId ) )
                 .Where( id => id.HasValue )
@@ -1515,6 +1629,8 @@ WHERE [RT].[Guid] = '" + SystemGuid.DefinedValue.PERSON_RECORD_TYPE_RESTUSER + "
             var groupLocations = new GroupLocationService( RockContext )
                 .Queryable()
                 .Include( gl => gl.Schedules )
+                .Where( gl => allowedGroupTypeIds.Contains( gl.Group.GroupTypeId )
+                    && allowedLocationIds.Contains( gl.LocationId ) )
                 .Where( gl => groupLocationIds.Contains( gl.Id ) )
                 .ToList();
 
@@ -1542,6 +1658,14 @@ WHERE [RT].[Guid] = '" + SystemGuid.DefinedValue.PERSON_RECORD_TYPE_RESTUSER + "
                         continue;
                     }
 
+                    // Skip rather than reject, since the client posts back
+                    // every schedule already on the group location, including
+                    // ones that are no longer selectable.
+                    if ( !validScheduleIds.Contains( scheduleIdKey ) )
+                    {
+                        continue;
+                    }
+
                     if ( !groupLocation.Schedules.Any( s => s.Id == scheduleId ) )
                     {
                         groupLocation.Schedules.Add( scheduleService.Get( scheduleId.Value ) );
@@ -1560,7 +1684,7 @@ WHERE [RT].[Guid] = '" + SystemGuid.DefinedValue.PERSON_RECORD_TYPE_RESTUSER + "
 
             if ( RockContext.SaveChanges() > 0 )
             {
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
                 // Temporary until legacy check-in is removed.
                 KioskDevice.Clear();
 #endif
@@ -1634,6 +1758,50 @@ WHERE [RT].[Guid] = '" + SystemGuid.DefinedValue.PERSON_RECORD_TYPE_RESTUSER + "
                 return ActionBadRequest( "This kiosk does not support family registration." );
             }
 
+            // Existing people may only be the ones that EditFamily returned
+            // for this family: the family members and the people that can
+            // check in with the family.
+            var allowedPersonIds = new HashSet<int>();
+
+            if ( familyId.IsNotNullOrWhiteSpace() )
+            {
+                var group = new GroupService( RockContext ).Get( familyId, false );
+
+                if ( group == null || group.GroupTypeId != GroupTypeCache.GetFamilyGroupType( RockContext ).Id )
+                {
+                    return ActionBadRequest( "Family not found." );
+                }
+
+                allowedPersonIds.UnionWith( group.Members.Select( gm => gm.PersonId ) );
+
+                var canCheckInPersonIds = new CheckInDirector( RockContext )
+                    .CreateSession( template )
+                    .SearchProvider
+                    .GetCanCheckInFamilyMembersQuery( group.IdKey )
+                    .Select( gm => gm.PersonId )
+                    .ToList();
+
+                allowedPersonIds.UnionWith( canCheckInPersonIds );
+            }
+
+            var personService = new PersonService( RockContext );
+            var postedPersonIdKeys = ( options.People ?? new List<ValidPropertiesBox<RegistrationPersonBag>>() )
+                .Select( p => p?.Bag?.Id )
+                .Concat( options.RemovedPersonIds ?? new List<string>() )
+                .Where( id => id.IsNotNullOrWhiteSpace() )
+                .Distinct()
+                .ToList();
+
+            foreach ( var personIdKey in postedPersonIdKeys )
+            {
+                var personId = personService.Get( personIdKey, false )?.Id;
+
+                if ( personId.HasValue && !allowedPersonIds.Contains( personId.Value ) )
+                {
+                    return ActionBadRequest( "Invalid person." );
+                }
+            }
+
             var registration = new FamilyRegistration( RockContext, RequestContext.CurrentPerson, template );
             var result = registration.SaveRegistration( options.Family, options.People, kiosk.GetCampusId(), options.RemovedPersonIds );
 
@@ -1641,7 +1809,7 @@ WHERE [RT].[Guid] = '" + SystemGuid.DefinedValue.PERSON_RECORD_TYPE_RESTUSER + "
 
             var response = new SaveFamilyResponseBag
             {
-                FamilyId = result.PrimaryFamily.IdKey,
+                FamilyId = result.PrimaryFamily?.IdKey,
                 IsCheckInAllowed = template.IsCheckInAfterRegistrationAllowed,
                 IsSuccess = result.IsSuccess,
                 ErrorMessage = result.ErrorMessage
@@ -1677,6 +1845,29 @@ WHERE [RT].[Guid] = '" + SystemGuid.DefinedValue.PERSON_RECORD_TYPE_RESTUSER + "
                 return ActionBadRequest( "Missing family identifier." );
             }
 
+            var family = new GroupService( RockContext ).GetNoTracking( options.FamilyId, false );
+
+            if ( family == null || family.GroupTypeId != GroupTypeCache.GetFamilyGroupType( RockContext ).Id )
+            {
+                return ActionBadRequest( "Family not found." );
+            }
+
+            // Make the same kiosk check that BeginAddIndividual makes.
+            var addMode = kiosk.GetAttributeValue( SystemKey.DeviceAttributeKey.DEVICE_KIOSK_ALLOW_ADDING_INDIVIDUALS_TO_EXISTING_FAMILIES ).ConvertToEnum<AdultsOrChildrenSelectionMode>();
+
+            if ( addMode == AdultsOrChildrenSelectionMode.None )
+            {
+                return ActionBadRequest( "This kiosk does not support individual registration." );
+            }
+
+            // Adding an individual always creates (or matches) a new family
+            // member, so an existing person identifier is never sent. Without
+            // this check a posted identifier would update that person.
+            if ( options.Person?.Bag?.Id.IsNotNullOrWhiteSpace() == true )
+            {
+                return ActionBadRequest( "Invalid person." );
+            }
+
             var registration = new FamilyRegistration( RockContext, RequestContext.CurrentPerson, template );
             var result = registration.AddIndividual( options.FamilyId, options.Person, kiosk.GetCampusId() );
 
@@ -1684,7 +1875,7 @@ WHERE [RT].[Guid] = '" + SystemGuid.DefinedValue.PERSON_RECORD_TYPE_RESTUSER + "
 
             var response = new SaveFamilyResponseBag
             {
-                FamilyId = result.PrimaryFamily.IdKey,
+                FamilyId = result.PrimaryFamily?.IdKey,
                 IsCheckInAllowed = true,
                 IsSuccess = result.IsSuccess,
                 ErrorMessage = result.ErrorMessage

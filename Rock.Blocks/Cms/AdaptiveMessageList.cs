@@ -43,7 +43,7 @@ namespace Rock.Blocks.Cms
     [Category( "CMS" )]
     [Description( "Displays a list of adaptive messages." )]
     [IconCssClass( "ti ti-list" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     [LinkedPage( "Detail Page",
         Description = "The page that will show the adaptive message details.",
@@ -201,6 +201,15 @@ namespace Rock.Blocks.Cms
         }
 
         /// <inheritdoc/>
+        protected override GridEntityKeyOptions GetGridEntityKeyOptions()
+        {
+            return new GridEntityKeyOptions
+            {
+                EntityTypeId = EntityTypeCache.GetId<Rock.Model.AdaptiveMessage>()
+            };
+        }
+
+        /// <inheritdoc/>
         protected override GridBuilder<AdaptiveMessageData> GetGridBuilder()
         {
             var blockOptions = new GridBuilderGridOptions<AdaptiveMessageData>
@@ -314,6 +323,11 @@ namespace Rock.Blocks.Cms
         [BlockAction]
         public BlockActionResult ReorderItem( string idKey, string beforeIdKey )
         {
+            if ( !GetIsAddEnabled() )
+            {
+                return ActionBadRequest( "Not authorized to reorder adaptive messages." );
+            }
+
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
                 var adaptiveMessageCategoryService = new AdaptiveMessageCategoryService( rockContext );

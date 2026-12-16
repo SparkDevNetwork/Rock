@@ -47,7 +47,7 @@ namespace Rock.Blocks.Group
     [Category( "Groups" )]
     [Description( "Displays the details of a particular group type." )]
     [IconCssClass( "ti ti-question-mark" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -799,6 +799,41 @@ namespace Rock.Blocks.Group
         }
 
         /// <summary>
+        /// Gets the page's group type if the current person is authorized to edit it.
+        /// Used by the edit panel helper actions, which do not change the group type.
+        /// </summary>
+        /// <param name="groupType">The page's group type, or a new one when the page has none.</param>
+        /// <param name="error">The error to return when the group type is not found or not editable.</param>
+        /// <returns><c>true</c> if the group type was found and can be edited; otherwise, <c>false</c>.</returns>
+        private bool TryGetPageGroupTypeForEdit( out GroupType groupType, out BlockActionResult error )
+        {
+            /*
+                11/25/2026 - MSE
+
+                The edit panel helper actions are only used while editing, so they
+                need the same Edit right that Save requires on the page's group type.
+
+                Reason: Prevent reading group type details without Edit rights.
+            */
+            groupType = GetInitialEntity();
+            error = null;
+
+            if ( groupType == null )
+            {
+                error = ActionBadRequest( $"{GroupType.FriendlyTypeName} not found." );
+                return false;
+            }
+
+            if ( !groupType.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+            {
+                error = ActionBadRequest( $"Not authorized to edit {GroupType.FriendlyTypeName}." );
+                return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>
         /// Synchronizes related entities by comparing existing entities with incoming data, deleting removed items,
         /// and adding or updating entities as needed.
         /// </summary>
@@ -1319,7 +1354,7 @@ namespace Rock.Blocks.Group
             bag.GroupAttributes = attributeService.GetByEntityTypeId( new Rock.Model.Group().TypeId, true )
                 .AsNoTracking()
                 .Where( a =>
-                    a.EntityTypeQualifierColumn.Equals( "GroupTypeId", StringComparison.OrdinalIgnoreCase ) &&
+                    a.EntityTypeQualifierColumn == "GroupTypeId" &&
                     a.EntityTypeQualifierValue.Equals( qualifierValue ) )
                 .OrderBy( a => a.Order )
                 .ThenBy( a => a.Name )
@@ -1330,7 +1365,7 @@ namespace Rock.Blocks.Group
             bag.GroupMemberAttributes = attributeService.GetByEntityTypeId( new GroupMember().TypeId, true )
                 .AsNoTracking()
                 .Where( a =>
-                    a.EntityTypeQualifierColumn.Equals( "GroupTypeId", StringComparison.OrdinalIgnoreCase ) &&
+                    a.EntityTypeQualifierColumn == "GroupTypeId" &&
                     a.EntityTypeQualifierValue.Equals( qualifierValue ) )
                 .OrderBy( a => a.Order )
                 .ThenBy( a => a.Name )
@@ -1341,7 +1376,7 @@ namespace Rock.Blocks.Group
             bag.GroupTypeAttributes = attributeService.GetByEntityTypeId( new GroupType().TypeId, true )
                 .AsNoTracking()
                 .Where( a =>
-                    a.EntityTypeQualifierColumn.Equals( "Id", StringComparison.OrdinalIgnoreCase ) &&
+                    a.EntityTypeQualifierColumn == "Id" &&
                     a.EntityTypeQualifierValue.Equals( qualifierValue ) )
                 .OrderBy( a => a.Order )
                 .ThenBy( a => a.Name )
@@ -1473,6 +1508,20 @@ namespace Rock.Blocks.Group
             if ( !ValidateGroupType( entity, box.Bag, out var validationMessage ) )
             {
                 return ActionBadRequest( validationMessage );
+            }
+
+            // Make sure each attribute list only references attributes that are
+            // new or already belong to this group type, using the same entity
+            // type and qualifier that SaveAttributes() will save them with.
+            // Otherwise a tampered Guid could take over an unrelated attribute.
+            var attributeQualifierValue = entity.Id == 0 ? null : entity.Id.ToString();
+            var areGroupAttributeEditsAllowed = PublicAttributeHelper.AreAttributeEditsAllowed( box.Bag.GroupAttributes, new Rock.Model.Group().TypeId, "GroupTypeId", attributeQualifierValue, RockContext );
+            var areGroupMemberAttributeEditsAllowed = PublicAttributeHelper.AreAttributeEditsAllowed( box.Bag.GroupMemberAttributes, new GroupMember().TypeId, "GroupTypeId", attributeQualifierValue, RockContext );
+            var areGroupTypeAttributeEditsAllowed = PublicAttributeHelper.AreAttributeEditsAllowed( box.Bag.GroupTypeAttributes, new GroupType().TypeId, "Id", attributeQualifierValue, RockContext );
+
+            if ( !areGroupAttributeEditsAllowed || !areGroupMemberAttributeEditsAllowed || !areGroupTypeAttributeEditsAllowed )
+            {
+                return ActionBadRequest( "Invalid attribute." );
             }
 
             var isNew = entity.Id == 0;
@@ -1854,16 +1903,18 @@ namespace Rock.Blocks.Group
         [BlockAction]
         public BlockActionResult GetChatEnabledGroupCount()
         {
-            var key = PageParameter( PageParameterKey.GroupTypeId );
-            var groupTypeId = new GroupTypeService( RockContext ).GetSelect( key, gt => ( int? ) gt.Id );
+            if ( !TryGetPageGroupTypeForEdit( out var groupType, out var error ) )
+            {
+                return error;
+            }
 
-            if ( !groupTypeId.HasValue || groupTypeId.Value == 0 )
+            if ( groupType.Id == 0 )
             {
                 return ActionOk( 0 );
             }
 
             var count = new GroupTypeService( RockContext )
-                .GetChatEnabledGroupCount( groupTypeId.Value );
+                .GetChatEnabledGroupCount( groupType.Id );
 
             return ActionOk( count );
         }
@@ -1906,6 +1957,12 @@ namespace Rock.Blocks.Group
                 return ActionBadRequest( "Invalid entity." );
             }
 
+            if ( !TryGetPageGroupTypeForEdit( out var pageGroupType, out var error ) )
+            {
+                return error;
+            }
+
+            // Each branch below only answers for records of the page's group type.
             var entityKey = request.EntityKey;
             string errorMessage;
             bool canDelete;
@@ -1919,6 +1976,11 @@ namespace Rock.Blocks.Group
                     return ActionOk( new CanDeleteResponseBag { CanDelete = true } );
                 }
 
+                if ( entity.GroupTypeId != pageGroupType.Id )
+                {
+                    return ActionBadRequest( "Invalid entity." );
+                }
+
                 canDelete = service.CanDelete( entity, out errorMessage );
             }
             else if ( entityKey == EntityKey.ScheduleExclusion )
@@ -1928,6 +1990,11 @@ namespace Rock.Blocks.Group
                 if ( entity == null )
                 {
                     return ActionOk( new CanDeleteResponseBag { CanDelete = true } );
+                }
+
+                if ( entity.GroupTypeId != pageGroupType.Id )
+                {
+                    return ActionBadRequest( "Invalid entity." );
                 }
 
                 canDelete = service.CanDelete( entity, out errorMessage );
@@ -1941,6 +2008,11 @@ namespace Rock.Blocks.Group
                     return ActionOk( new CanDeleteResponseBag { CanDelete = true } );
                 }
 
+                if ( entity.GroupTypeId != pageGroupType.Id )
+                {
+                    return ActionBadRequest( "Invalid entity." );
+                }
+
                 canDelete = service.CanDelete( entity, out errorMessage );
             }
             else if ( entityKey == EntityKey.GroupMemberWorkflowTrigger )
@@ -1950,6 +2022,11 @@ namespace Rock.Blocks.Group
                 if ( entity == null )
                 {
                     return ActionOk( new CanDeleteResponseBag { CanDelete = true } );
+                }
+
+                if ( entity.GroupTypeId != pageGroupType.Id )
+                {
+                    return ActionBadRequest( "Invalid entity." );
                 }
 
                 canDelete = service.CanDelete( entity, out errorMessage );
@@ -1969,6 +2046,11 @@ namespace Rock.Blocks.Group
         [BlockAction]
         public BlockActionResult GetInheritedAttributes( Guid inheritedGroupTypeGuid )
         {
+            if ( !TryGetPageGroupTypeForEdit( out _, out var error ) )
+            {
+                return error;
+            }
+
             var responseBag = new GetInheritedAttributesResponseBag
             {
                 InheritedGroupAttributes = new List<GroupTypeInheritedAttributeBag>(),
@@ -2003,6 +2085,20 @@ namespace Rock.Blocks.Group
                             return ActionBadRequest( "A circular Group Type inheritance relationship was detected. Please examine the 'Inherited Group Type' setting." );
                         }
 
+                        /*
+                            11/25/2026 - MSE
+
+                            Stop at a group type the person cannot view, so its attribute
+                            definitions (and those of the types it inherits from) are not
+                            listed.
+
+                            Reason: Prevent reading attributes of group types without View rights.
+                        */
+                        if ( !inheritedGroupType.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
+                        {
+                            break;
+                        }
+
                         var qualifierValue = inheritedGroupType.Id.ToString();
 
                         var inheritedFromName = inheritedGroupType.Name;
@@ -2030,7 +2126,7 @@ namespace Rock.Blocks.Group
                         responseBag.InheritedGroupAttributes.AddRange(
                             attributeService.GetByEntityTypeId( groupEntityTypeId, false )
                                 .Where( a =>
-                                    a.EntityTypeQualifierColumn.Equals( "GroupTypeId", StringComparison.OrdinalIgnoreCase ) &&
+                                    a.EntityTypeQualifierColumn == "GroupTypeId" &&
                                     a.EntityTypeQualifierValue.Equals( qualifierValue ) )
                                 .OrderBy( a => a.Order )
                                 .ThenBy( a => a.Name )
@@ -2049,7 +2145,7 @@ namespace Rock.Blocks.Group
                         responseBag.InheritedGroupMemberAttributes.AddRange(
                             attributeService.GetByEntityTypeId( groupMemberEntityTypeId, false )
                                 .Where( a =>
-                                    a.EntityTypeQualifierColumn.Equals( "GroupTypeId", StringComparison.OrdinalIgnoreCase ) &&
+                                    a.EntityTypeQualifierColumn == "GroupTypeId" &&
                                     a.EntityTypeQualifierValue.Equals( qualifierValue ) )
                                 .OrderBy( a => a.Order )
                                 .ThenBy( a => a.Name )
@@ -2068,7 +2164,7 @@ namespace Rock.Blocks.Group
                         responseBag.InheritedGroupTypeAttributes.AddRange(
                             attributeService.GetByEntityTypeId( groupTypeEntityTypeId, false )
                                 .Where( a =>
-                                    a.EntityTypeQualifierColumn.Equals( "Id", StringComparison.OrdinalIgnoreCase ) &&
+                                    a.EntityTypeQualifierColumn == "Id" &&
                                     a.EntityTypeQualifierValue.Equals( qualifierValue ) )
                                 .OrderBy( a => a.Order )
                                 .ThenBy( a => a.Name )

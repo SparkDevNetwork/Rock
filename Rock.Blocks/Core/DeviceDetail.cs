@@ -18,7 +18,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
-#if REVIEW_WEBFORMS
+#if REVIEW_NETFRAMEWORK
 using System.Data.Entity.Spatial;
 #endif
 using System.Linq;
@@ -44,7 +44,7 @@ namespace Rock.Blocks.Core
     [Category( "Core" )]
     [Description( "Displays the details of the given device." )]
     [IconCssClass( "ti ti-question-mark" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -390,7 +390,7 @@ namespace Rock.Blocks.Core
         {
             if ( entity.Location != null )
             {
-#if REVIEW_WEBFORMS
+#if REVIEW_NETFRAMEWORK
                 entity.Location.GeoFence = bag.GeoFence.IsNullOrWhiteSpace() ? null : DbGeography.PolygonFromText( bag.GeoFence, DbGeography.DefaultCoordinateSystemId );
 #else
                 throw new NotImplementedException();
@@ -407,7 +407,7 @@ namespace Rock.Blocks.Core
         {
             if ( entity.Location != null )
             {
-#if REVIEW_WEBFORMS
+#if REVIEW_NETFRAMEWORK
                 entity.Location.GeoPoint = bag.GeoPoint.IsNullOrWhiteSpace() ? null : DbGeography.FromText( bag.GeoPoint );
 #else
                 throw new NotImplementedException();
@@ -503,7 +503,7 @@ namespace Rock.Blocks.Core
 
             if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
             {
-                error = ActionBadRequest( $"Not authorized to edit ${Device.FriendlyTypeName}." );
+                error = ActionBadRequest( $"Not authorized to edit {Device.FriendlyTypeName}." );
                 return false;
             }
 
@@ -546,7 +546,7 @@ namespace Rock.Blocks.Core
                 entity.Location = new Location();
             }
 
-#if REVIEW_WEBFORMS
+#if REVIEW_NETFRAMEWORK
             entity.Location.GeoPoint = bag.GeoPoint.IsNotNullOrWhiteSpace() ? DbGeography.FromText( bag.GeoPoint ) : null;
             entity.Location.GeoFence = bag.GeoFence.IsNotNullOrWhiteSpace() ? DbGeography.PolygonFromText( bag.GeoFence, DbGeography.DefaultCoordinateSystemId ) : null;
 #else

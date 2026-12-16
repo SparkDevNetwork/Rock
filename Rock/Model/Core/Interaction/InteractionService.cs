@@ -31,6 +31,7 @@ using Rock.BulkImport;
 using Rock.Configuration;
 using Rock.Core;
 using Rock.Data;
+using Rock.Enums.Security;
 using Rock.Net;
 using Rock.Net.Geolocation;
 using Rock.Transactions;
@@ -267,7 +268,8 @@ namespace Rock.Model
                     info.IpAddress,
                     deviceTypeId,
                     interaction.InteractionDateKey,
-                    interactionSessionLocationId );
+                    interactionSessionLocationId,
+                    info.PersonSessionId );
 
                 interaction.InteractionSessionId = interactionSessionId;
             }
@@ -293,6 +295,31 @@ namespace Rock.Model
         /// <param name="browserSessionId">The browser session identifier.</param>
         /// <returns></returns>
         public Interaction CreateInteraction( int interactionComponentId, int? entityId, string operation, string interactionSummary, string interactionData, int? personAliasId, DateTime dateTime, string deviceApplication, string deviceOs, string deviceClientType, string deviceTypeData, string ipAddress, Guid? browserSessionId )
+        {
+            return CreateInteraction( interactionComponentId, entityId, operation, interactionSummary, interactionData, personAliasId, dateTime, deviceApplication, deviceOs, deviceClientType, deviceTypeData, ipAddress, browserSessionId, null );
+        }
+
+        /// <summary>
+        /// Creates a new interaction and links its <see cref="InteractionSession"/>
+        /// to a <see cref="PersonSession"/>. Used by the mobile and TV apps,
+        /// which report their own device details.
+        /// </summary>
+        /// <param name="interactionComponentId">The interaction component identifier.</param>
+        /// <param name="entityId">The entity identifier.</param>
+        /// <param name="operation">The operation.</param>
+        /// <param name="interactionSummary">The interaction summary.</param>
+        /// <param name="interactionData">The interaction data.</param>
+        /// <param name="personAliasId">The person alias identifier.</param>
+        /// <param name="dateTime">The date time.</param>
+        /// <param name="deviceApplication">The device application.</param>
+        /// <param name="deviceOs">The device os.</param>
+        /// <param name="deviceClientType">Type of the device client.</param>
+        /// <param name="deviceTypeData">The device type data.</param>
+        /// <param name="ipAddress">The ip address.</param>
+        /// <param name="browserSessionId">The browser session identifier.</param>
+        /// <param name="personSessionId">The identifier of the <see cref="PersonSession"/> to link, see <see cref="GetPersonSessionIdForInteraction(RockRequestContext)"/>. When <c>null</c> an existing link is not changed.</param>
+        /// <returns>The new interaction, which has not been added to the context.</returns>
+        internal Interaction CreateInteraction( int interactionComponentId, int? entityId, string operation, string interactionSummary, string interactionData, int? personAliasId, DateTime dateTime, string deviceApplication, string deviceOs, string deviceClientType, string deviceTypeData, string ipAddress, Guid? browserSessionId, int? personSessionId )
         {
             /*
                 5/22/2024 - JPH
@@ -326,7 +353,7 @@ namespace Rock.Model
             // but at least one of these has a value, then we should lookup or create a session
             if ( browserSessionId.HasValue || ipAddress.IsNotNullOrWhiteSpace() || deviceTypeId.HasValue )
             {
-                var interactionSessionId = GetInteractionSessionId( browserSessionId ?? Guid.NewGuid(), ipAddress, deviceTypeId, interaction.InteractionDateKey );
+                var interactionSessionId = GetInteractionSessionId( browserSessionId ?? Guid.NewGuid(), ipAddress, deviceTypeId, interaction.InteractionDateKey, personSessionId: personSessionId );
                 interaction.InteractionSessionId = interactionSessionId;
             }
 
@@ -534,6 +561,23 @@ namespace Rock.Model
                 }
             }
 
+            /*
+                10/30/2026 - MSE
+
+                Clamp the values to the InteractionDeviceType column lengths here, before
+                the lookup key is built and before the database lookup. The cache key and
+                the lookup/insert must see the same value, otherwise an over-long value
+                would miss the cache every time and the insert would throw a validation
+                exception (ClientType is only 25 characters). Callers pass strings that
+                come from outside Rock (webhooks, mobile apps, media players), so the
+                values cannot be trusted to fit.
+
+                Reason: An over-long device value made the insert fail instead of being stored.
+            */
+            application = ClampDeviceTypeValue( application, MaxDeviceTypeApplicationLength );
+            operatingSystem = ClampDeviceTypeValue( operatingSystem, MaxDeviceTypeOperatingSystemLength );
+            clientType = ClampDeviceTypeValue( clientType, MaxDeviceTypeClientTypeLength );
+
             var lookupKey = $"{application}|{operatingSystem}|{clientType}";
             int? deviceTypeId = lookupTable.GetValueOrNull( lookupKey );
             if ( deviceTypeId == null )
@@ -543,6 +587,39 @@ namespace Rock.Model
             }
 
             return deviceTypeId.Value;
+        }
+
+        /// <summary>
+        /// The maximum length of <see cref="InteractionDeviceType.Application"/>.
+        /// </summary>
+        internal const int MaxDeviceTypeApplicationLength = 100;
+
+        /// <summary>
+        /// The maximum length of <see cref="InteractionDeviceType.OperatingSystem"/>.
+        /// </summary>
+        internal const int MaxDeviceTypeOperatingSystemLength = 100;
+
+        /// <summary>
+        /// The maximum length of <see cref="InteractionDeviceType.ClientType"/>.
+        /// </summary>
+        internal const int MaxDeviceTypeClientTypeLength = 25;
+
+        /// <summary>
+        /// Cuts a device type value down to the specified length so it fits the
+        /// <see cref="InteractionDeviceType"/> column. A null value stays null so
+        /// the lookup still matches existing rows that have a null value.
+        /// </summary>
+        /// <param name="value">The value to clamp.</param>
+        /// <param name="maxLength">The maximum length of the column.</param>
+        /// <returns>The value, cut at <paramref name="maxLength"/> characters if it was longer.</returns>
+        internal static string ClampDeviceTypeValue( string value, int maxLength )
+        {
+            if ( value == null || value.Length <= maxLength )
+            {
+                return value;
+            }
+
+            return value.Left( maxLength );
         }
 
         /// <summary>
@@ -594,6 +671,26 @@ namespace Rock.Model
         }
 
         /// <summary>
+        /// Gets the identifier of the <see cref="PersonSession"/> that
+        /// interactions sent by a request should be linked to.
+        /// </summary>
+        /// <param name="requestContext">The request that is recording the interactions, or <c>null</c>.</param>
+        /// <returns>The identifier, or <c>null</c> when the interactions should not be linked.</returns>
+        internal static int? GetPersonSessionIdForInteraction( RockRequestContext requestContext )
+        {
+            var personSession = requestContext?.PersonSession;
+
+            // An API key belongs to an integration that reports what other
+            // people did, so its own session is not the one to link.
+            if ( personSession == null || personSession.CreationSource == PersonSessionCreationSource.ApiKey )
+            {
+                return null;
+            }
+
+            return personSession.Id;
+        }
+
+        /// <summary>
         /// Ensures there is an InteractionSessionId for the specified browserSessionId and returns it
         /// </summary>
         /// <param name="browserSessionId">The browser session identifier.</param>
@@ -601,8 +698,14 @@ namespace Rock.Model
         /// <param name="interactionDeviceTypeId">The interaction device type identifier.</param>
         /// <param name="interactionDateKey">The interaction date key.</param>
         /// <param name="interactionSessionLocationId">The interaction session location identifier.</param>
+        /// <param name="personSessionId">
+        /// The current <c>PersonSession.Id</c>, or <c>null</c> for an anonymous
+        /// request. When non-null, this value is stamped onto a new
+        /// <c>InteractionSession</c> row at INSERT, or written into an existing
+        /// row keyed by <paramref name="browserSessionId"/> via UPDATE.
+        /// </param>
         /// <returns></returns>
-        private int GetInteractionSessionId( Guid browserSessionId, string ipAddress, int? interactionDeviceTypeId, int? interactionDateKey = null, int? interactionSessionLocationId = null )
+        internal int GetInteractionSessionId( Guid browserSessionId, string ipAddress, int? interactionDeviceTypeId, int? interactionDateKey = null, int? interactionSessionLocationId = null, int? personSessionId = null )
         {
             // Guid.Empty is not a valid browser session identifier. This typically
             // occurs when a RockPage falls through to the Guid.Empty fallback before
@@ -630,13 +733,37 @@ namespace Rock.Model
                 sessionLocationId = interactionSessionLocationId;
             }
 
-            // To make this more thread safe and to avoid overhead of an extra database call, etc, run a SQL block to Get/Create in one quick SQL round trip
+            object personSessionIdParam = DBNull.Value;
+            if ( personSessionId != null )
+            {
+                personSessionIdParam = personSessionId.Value;
+            }
+
+            // To make this more thread safe and to avoid overhead of an extra database call, etc, run a SQL block to Get/Create in one quick SQL round trip.
+            //
+            // The PersonSessionId column rides along with the existing
+            // unique-key-mediated upsert:
+            // - On INSERT, the supplied @personSessionId stamps the new row at
+            //   creation (anonymous browsers pass NULL; authenticated requests
+            //   pass their PersonSession.Id).
+            // - On the existing-row path, when @personSessionId is non-null AND
+            //   differs from the row's current value, the row is updated in
+            //   place to point at the new PersonSession. This is the adoption
+            //   path that attaches an anonymous browser's pre-auth journey to
+            //   the PersonSession created at login, and the same path the
+            //   legacy-cookie upgrade uses.
+            // - SET NOCOUNT ON suppresses rowcount messages from the UPDATE so
+            //   they do not pollute the single-int result set returned to
+            //   SqlQuery<int>().
             int interactionSessionId = this.Context.Database.SqlQuery<int>(
                 @"BEGIN
-                    DECLARE @InteractionSessionId INT;
+                    SET NOCOUNT ON;
 
-                    SELECT @InteractionSessionId = Id
-                    FROM InteractionSession
+                    DECLARE @InteractionSessionId INT;
+                    DECLARE @ExistingPersonSessionId INT;
+
+                    SELECT @InteractionSessionId = [Id], @ExistingPersonSessionId = [PersonSessionId]
+                    FROM [InteractionSession]
                     WHERE [Guid] = @browserSessionId
 
                     IF (@InteractionSessionId IS NULL)
@@ -649,6 +776,7 @@ namespace Rock.Model
                             ,[ModifiedDateTime]
                             ,[SessionStartDateKey]
                             ,[InteractionSessionLocationId]
+                            ,[PersonSessionId]
                             )
                         OUTPUT inserted.Id
                         VALUES (
@@ -659,10 +787,20 @@ namespace Rock.Model
                             ,@currentDateTime
                             ,@sessionStartDateKey
                             ,@interactionSessionLocationId
+                            ,@personSessionId
                             )
                     END
                     ELSE
                     BEGIN
+                        IF (@personSessionId IS NOT NULL
+                            AND (@ExistingPersonSessionId IS NULL OR @ExistingPersonSessionId <> @personSessionId))
+                        BEGIN
+                            UPDATE [dbo].[InteractionSession]
+                            SET [PersonSessionId] = @personSessionId
+                                ,[ModifiedDateTime] = @currentDateTime
+                            WHERE [Id] = @InteractionSessionId
+                        END
+
                         SELECT @InteractionSessionId
                     END
                 END",
@@ -671,7 +809,8 @@ namespace Rock.Model
                 new SqlParameter( "@interactionDeviceTypeId", deviceTypeId ),
                 new SqlParameter( "@currentDateTime", currentDateTime ),
                 new SqlParameter( "@sessionStartDateKey", interactionDateKey ),
-                new SqlParameter( "@interactionSessionLocationId", sessionLocationId ) )
+                new SqlParameter( "@interactionSessionLocationId", sessionLocationId ),
+                new SqlParameter( "@personSessionId", personSessionIdParam ) )
                 .FirstOrDefault();
 
             return interactionSessionId;
@@ -733,14 +872,9 @@ namespace Rock.Model
             // Get the interaction channel and component for a page interaction.
             var dvWebsiteChannelType = DefinedValueCache.Get( SystemGuid.DefinedValue.INTERACTIONCHANNELTYPE_WEBSITE );
 
-            // Use the Page Title as the InteractionSummary.
-            var title = page.BrowserTitle ?? page.PageTitle ?? string.Empty;
-
-            if ( title.Contains( "|" ) )
-            {
-                // Remove the site name.
-                title = title.Substring( 0, title.LastIndexOf( '|' ) ).Trim();
-            }
+            // Use the Page Title as the InteractionSummary, without the site name and
+            // stored as plain text, the same as a page view recorded by the page itself.
+            var title = InteractionTransactionInfo.GetInteractionSummaryFromPageTitle( page.BrowserTitle ?? page.PageTitle ?? string.Empty );
 
             // Create the interaction transaction.
             var interactionTransactionInfo = new InteractionTransactionInfo

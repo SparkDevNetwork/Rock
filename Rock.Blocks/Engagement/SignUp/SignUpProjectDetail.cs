@@ -46,7 +46,7 @@ namespace Rock.Blocks.Engagement.SignUp
     [Category( "Engagement > Sign-Up" )]
     [Description( "Displays details about the scheduled opportunities for a given project group." )]
     [IconCssClass( "ti ti-clipboard-text" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -508,7 +508,7 @@ namespace Rock.Blocks.Engagement.SignUp
             var attributes = new AttributeService( RockContext ).GetByEntityTypeId( new GroupMember().TypeId, false )
                 .AsNoTracking()
                 .Where( a =>
-                    a.EntityTypeQualifierColumn.Equals( "GroupTypeId", StringComparison.OrdinalIgnoreCase )
+                    a.EntityTypeQualifierColumn == "GroupTypeId"
                     && qualifierValues.Contains( a.EntityTypeQualifierValue ) )
                 .OrderBy( a => a.Order )
                 .ThenBy( a => a.Name )
@@ -1164,7 +1164,7 @@ namespace Rock.Blocks.Engagement.SignUp
             return new AttributeService( RockContext ).GetByEntityTypeId( entityTypeId, true )
                 .AsNoTracking()
                 .Where( a =>
-                    a.EntityTypeQualifierColumn.Equals( "GroupId", StringComparison.OrdinalIgnoreCase )
+                    a.EntityTypeQualifierColumn == "GroupId"
                     && a.EntityTypeQualifierValue.Equals( qualifierValue ) )
                 .OrderBy( a => a.Order )
                 .ThenBy( a => a.Name )
@@ -1601,10 +1601,25 @@ namespace Rock.Blocks.Engagement.SignUp
                 return new BreadCrumbResult { BreadCrumbs = new List<IBreadCrumb> { addCrumb } };
             }
 
-            var project = new GroupService( RockContext ).GetSelect( key, g => new { g.Name, g.Id }, !PageCache.Layout.Site.DisablePredictableIds );
-            if ( project == null )
+            var project = new GroupService( RockContext ).Get( key, !PageCache.Layout.Site.DisablePredictableIds );
+
+            /*
+                12/1/2026 - MSE
+
+                Breadcrumbs are built for any person who can view the page, before the block body
+                runs its own checks. Only show the name of a sign-up project the person can view,
+                the same checks the block body makes. RequestContext is not set when breadcrumbs
+                are built, so fall back to the current request for the person.
+
+                Reason: Prevent the breadcrumb from showing the name of a group the person cannot view.
+            */
+            var currentPerson = RequestContext?.CurrentPerson ?? Rock.Net.RockRequestContextAccessor.Current?.CurrentPerson;
+            if ( project == null
+                || !SignUpOpportunityHelper.IsSignUpGroupType( project.GroupTypeId )
+                || !project.IsAuthorized( Authorization.VIEW, currentPerson ) )
             {
-                return new BreadCrumbResult { BreadCrumbs = new List<IBreadCrumb>() };
+                var genericCrumb = new BreadCrumbLink( "Sign-Up Project", new PageReference( pageReference.PageId, 0 ) );
+                return new BreadCrumbResult { BreadCrumbs = new List<IBreadCrumb> { genericCrumb } };
             }
 
             var pageParameters = new Dictionary<string, string>
@@ -1612,7 +1627,15 @@ namespace Rock.Blocks.Engagement.SignUp
                 [PageParameterKey.GroupId] = IdHasher.Instance.GetHash( project.Id )
             };
             var breadCrumbPageRef = new PageReference( pageReference.PageId, 0, pageParameters );
-            var breadCrumb = new BreadCrumbLink( project.Name, breadCrumbPageRef );
+
+            /*
+                12/1/2026 - MSE
+
+                The breadcrumb name is written to the page as HTML, so the project name must be encoded.
+
+                Reason: Prevent stored HTML in a project name from rendering in the breadcrumb.
+            */
+            var breadCrumb = new BreadCrumbLink( project.Name.EncodeHtml(), breadCrumbPageRef );
 
             return new BreadCrumbResult
             {
@@ -1727,6 +1750,27 @@ namespace Rock.Blocks.Engagement.SignUp
                 {
                     return ActionBadRequest( duplicateRequirementMessage );
                 }
+            }
+
+            /*
+                10/18/2026 - MSE
+
+                The member and member opportunity attributes may only reference attributes
+                that are new or already belong to this project, using the same entity type
+                and qualifier that SaveMemberAttributes() saves them with. The attribute Guids
+                come from the browser, and Helper.SaveAttributeEdits() would otherwise load
+                any attribute by Guid and move it under this project. This must run before
+                the transaction because the project is saved inside it.
+
+                Reason: Prevent taking over unrelated attributes through a tampered Save.
+            */
+            var memberAttributeQualifierValue = isNew ? null : entity.Id.ToString();
+            if ( ( box.IsValidProperty( nameof( box.Bag.MemberAttributes ) )
+                    && !PublicAttributeHelper.AreAttributeEditsAllowed( box.Bag.MemberAttributes, EntityTypeCache.Get<GroupMember>().Id, "GroupId", memberAttributeQualifierValue, RockContext ) )
+                || ( box.IsValidProperty( nameof( box.Bag.MemberOpportunityAttributes ) )
+                    && !PublicAttributeHelper.AreAttributeEditsAllowed( box.Bag.MemberOpportunityAttributes, EntityTypeCache.Get<GroupMemberAssignment>().Id, "GroupId", memberAttributeQualifierValue, RockContext ) ) )
+            {
+                return ActionBadRequest( "Invalid attribute." );
             }
 
             RockContext.WrapTransaction( () =>

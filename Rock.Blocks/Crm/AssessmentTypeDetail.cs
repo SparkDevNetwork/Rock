@@ -42,7 +42,7 @@ namespace Rock.Blocks.Crm
     [Category( "Assessments" )]
     [Description( "Displays the details of a particular assessment type." )]
     [IconCssClass( "ti ti-question-mark" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -403,7 +403,7 @@ namespace Rock.Blocks.Crm
 
             if ( !entity.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
             {
-                error = ActionBadRequest( $"Not authorized to edit ${AssessmentType.FriendlyTypeName}." );
+                error = ActionBadRequest( $"Not authorized to edit {AssessmentType.FriendlyTypeName}." );
                 return false;
             }
 

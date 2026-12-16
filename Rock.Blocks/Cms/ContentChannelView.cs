@@ -29,6 +29,7 @@ using Rock.Data;
 using Rock.Enums.Cms;
 using Rock.Lava;
 using Rock.Model;
+using Rock.Net;
 using Rock.Reporting;
 using Rock.Security;
 using Rock.Security.SecurityGrantRules;
@@ -50,7 +51,7 @@ namespace Rock.Blocks.Cms
     [Category( "CMS" )]
     [Description( "Block to display dynamic content channel items." )]
     [IconCssClass( "ti ti-article" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
     [ConfigurationChangedReload( BlockReloadMode.Block )]
 
     #region Block Attributes
@@ -299,12 +300,25 @@ namespace Rock.Blocks.Cms
         [BlockAction]
         public BlockActionResult GetCustomSettings()
         {
+            // The settings include the Guid of this block's stored filter,
+            // which SaveCustomSettings trusts, so only block administrators
+            // (the people who can open the settings modal) may read them.
+            if ( !BlockCache.IsAuthorized( Rock.Security.Authorization.ADMINISTRATE, this.RequestContext.CurrentPerson ) )
+            {
+                return ActionForbidden( "Not authorized to edit block settings." );
+            }
+
             return GetSettingsForContentChannel( GetAttributeValue( AttributeKey.Channel ).AsGuidOrNull() );
         }
 
         [BlockAction]
         public BlockActionResult GetCustomSettingsForContentChannel( Guid contentChannelGuid )
         {
+            if ( !BlockCache.IsAuthorized( Rock.Security.Authorization.ADMINISTRATE, this.RequestContext.CurrentPerson ) )
+            {
+                return ActionForbidden( "Not authorized to edit block settings." );
+            }
+
             return GetSettingsForContentChannel( contentChannelGuid );
         }
 
@@ -388,11 +402,24 @@ namespace Rock.Blocks.Cms
                     }
                     else
                     {
-                        var dataViewFilter = DataFilterObsidianHelper.ToEntity( box.Settings.DataViewFilter, typeof( ContentChannelItem ), RockContext, RequestContext );
+                        // Pass this block's own saved filter so selections the person
+                        // is not authorized for are kept and cannot be replaced.
+                        var currentFilterId = block.GetAttributeValue( AttributeKey.FilterId ).AsIntegerOrNull();
+                        var currentDataViewFilter = currentFilterId.HasValue ? dataViewFilterService.Get( currentFilterId.Value ) : null;
+                        var dataViewFilter = DataFilterObsidianHelper.ToEntity( box.Settings.DataViewFilter, typeof( ContentChannelItem ), currentDataViewFilter, RockContext, RequestContext );
 
                         // Look up any previously stored filter by GUID so we can decide whether to delete it.
                         // The bag carries the GUID of the filter that was last persisted for this block.
                         var oldDataViewFilter = dataViewFilterService.Get( dataViewFilter.Guid );
+
+                        // The Guid comes from the client, so only treat it as the old
+                        // filter when it is the filter this block currently uses.
+                        // Otherwise it could be used to delete another block's filter,
+                        // so fall back to this block's own filter.
+                        if ( oldDataViewFilter != null && oldDataViewFilter.Id != currentFilterId )
+                        {
+                            oldDataViewFilter = currentFilterId.HasValue ? dataViewFilterService.Get( currentFilterId.Value ) : null;
+                        }
 
                         // If another ContentChannelView block uses the same DataViewFilter don't delete it.
                         // In this case it likely means this block is a copy of, or was copied from another page/block.
@@ -514,14 +541,23 @@ namespace Rock.Blocks.Cms
             var breadCrumbName = contentChannel.Name;
             var itemParam = pageReference.GetPageParameter( PageParameterKey.Item );
 
-            if ( itemParam.IsNotNullOrWhiteSpace() )
+            var itemId = itemParam.AsIntegerOrNull();
+            if ( itemId.HasValue )
             {
-                var itemTitle = new ContentChannelItemService( RockContext )
-                    .GetSelect( itemParam.AsInteger(), i => i.Title );
+                var requiresApproval = contentChannel.RequiresApproval && !contentChannel.ContentChannelType.DisableStatus;
+                var statuses = GetApprovedStatuses();
+                var item = new ContentChannelItemService( RockContext )
+                    .Queryable()
+                    .Include( i => i.ContentChannel )
+                    .Where( i => i.Id == itemId.Value
+                        && i.ContentChannelId == contentChannel.Id
+                        && ( !requiresApproval || !statuses.Any() || statuses.Contains( i.Status ) ) )
+                    .FirstOrDefault();
+                var currentPerson = RequestContext?.CurrentPerson ?? RockRequestContextAccessor.Current?.CurrentPerson;
 
-                if ( itemTitle.IsNotNullOrWhiteSpace() )
+                if ( item != null && item.Title.IsNotNullOrWhiteSpace() && item.IsAuthorized( Authorization.VIEW, currentPerson ) )
                 {
-                    breadCrumbName = itemTitle;
+                    breadCrumbName = item.Title;
                 }
             }
 
@@ -533,6 +569,20 @@ namespace Rock.Blocks.Cms
         #endregion IBreadCrumbBlock Implementation
 
         #region Private Methods
+
+        /// <summary>
+        /// Gets the item statuses the block is configured to show.
+        /// </summary>
+        /// <returns>The list of statuses from the Status block setting.</returns>
+        private List<ContentChannelItemStatus> GetApprovedStatuses()
+        {
+            return ( GetAttributeValue( AttributeKey.Status ) ?? "2" )
+                .Split( new[] { ',' }, StringSplitOptions.RemoveEmptyEntries )
+                .Select( s => s.ConvertToEnumOrNull<ContentChannelItemStatus>() )
+                .Where( s => s.HasValue )
+                .Select( s => s.Value )
+                .ToList();
+        }
 
         private string OrderItemsByListItemBagsToString( List<ListItemBag> orderItemsBy )
         {
@@ -1278,12 +1328,7 @@ namespace Rock.Blocks.Cms
                 var contentChannelItemService = new ContentChannelItemService( contentRockContext );
                 var itemId = PageParameter( PageParameterKey.Item ).AsIntegerOrNull();
                 var dataFilterId = GetAttributeValue( AttributeKey.FilterId ).AsIntegerOrNull();
-                var statuses = ( GetAttributeValue( AttributeKey.Status ) ?? "2" )
-                    .Split( new[] { ',' }, StringSplitOptions.RemoveEmptyEntries )
-                    .Select( s => s.ConvertToEnumOrNull<ContentChannelItemStatus>() )
-                    .Where( s => s.HasValue )
-                    .Select( s => s.Value )
-                    .ToList();
+                var statuses = GetApprovedStatuses();
 
                 var contentChannelItemQuery = GetContentChannelItemQuery(
                     contentRockContext,
@@ -1309,7 +1354,8 @@ namespace Rock.Blocks.Cms
                     var tagQuery = new TaggedItemService( contentRockContext )
                         .Queryable()
                         .AsNoTracking()
-                        .Include( ti => ti.Tag );
+                        .Include( ti => ti.Tag )
+                        .Where( ti => ti.Tag.OwnerPersonAliasId == null );
 
                     tags = tagQuery
                         .Where( ti => contentChannelItemQuery.Any( cci => cci.Guid == ti.EntityGuid ) )

@@ -15,6 +15,8 @@
 // </copyright>
 //
 
+using System;
+
 namespace Rock.ViewModels.Blocks.Tv.RemoteAuthentication
 {
     /// <summary>
@@ -40,7 +42,8 @@ namespace Rock.ViewModels.Blocks.Tv.RemoteAuthentication
 
         /// <summary>
         /// Gets or sets a value indicating whether authentication already succeeded
-        /// during block initialization (for example, via an AuthCode page parameter).
+        /// during block initialization. Always <c>false</c> because opening the page
+        /// never completes a sign-in; kept for compatibility.
         /// </summary>
         public bool IsSuccess { get; set; }
 
@@ -50,9 +53,33 @@ namespace Rock.ViewModels.Blocks.Tv.RemoteAuthentication
         public string SuccessHtml { get; set; }
 
         /// <summary>
-        /// Gets or sets an error message from an initialization-time authentication
-        /// attempt. When set, the form remains available so the person can retry.
+        /// Gets or sets an error message shown when the prefilled code from the
+        /// AuthCode page parameter is not valid or has expired. When set, the form
+        /// remains available so the person can enter another code.
         /// </summary>
         public string ErrorMessage { get; set; }
+
+        /// <summary>
+        /// Gets or sets the security code from the AuthCode page parameter,
+        /// used to prefill the code entry box.
+        /// </summary>
+        public string PrefilledCode { get; set; }
+
+        /// <summary>
+        /// Gets or sets the name of the application that requested the prefilled
+        /// code. Only set when the prefilled code matches a pending sign-in request.
+        /// </summary>
+        public string RequestingApplicationName { get; set; }
+
+        /// <summary>
+        /// Gets or sets the date and time the prefilled code was requested.
+        /// </summary>
+        public DateTime? RequestedDateTime { get; set; }
+
+        /// <summary>
+        /// Gets or sets the confirmation token that must be sent back when the
+        /// person submits or confirms a code.
+        /// </summary>
+        public string ConfirmationToken { get; set; }
     }
 }

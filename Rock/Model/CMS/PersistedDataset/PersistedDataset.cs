@@ -52,7 +52,9 @@ namespace Rock.Model
         [MaxLength( 100 )]
         [DataMember( IsRequired = true )]
         [HideFromReporting]
+#if NETFRAMEWORK
         [Index( IsUnique = true )]
+#endif
         [StringValidation( StringValidationProfile.PlainText )]
         public string AccessKey { get; set; }
 

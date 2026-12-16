@@ -30,6 +30,20 @@ namespace Rock.Tests.Integration.CheckIn.v2
         private readonly Guid AllergyPersonAttributeGuid = new Guid( "dbd192c9-0aa1-46ec-92ab-a3da8e056d31" );
         private readonly Guid SeniorSuffixDefinedValueGuid = new Guid( "852732d0-51a7-4803-bfc9-b50b035457e8" );
 
+        /*
+            12/1/26 - CLAUDE
+
+            Person matching never considers people whose account protection
+            profile is one Rock's security settings exclude from duplicate
+            detection, which by default are High and Extreme. In the sample
+            data Ted Decker is on staff and has the Extreme profile, so he can
+            never be matched. Tests that need a person to be matched use Craig
+            Lowe, whose profile is Low.
+
+            Reason: Match tests need a person that matching is allowed to find.
+        */
+        private static readonly string MatchablePersonGuid = TestGuids.TestPeople.CraigLowe;
+
         #region GetPersonBag
 
         [TestMethod]
@@ -238,12 +252,13 @@ namespace Rock.Tests.Integration.CheckIn.v2
 
                 Assert.AreEqual( deckerFamily.IdKey, registrationFamily.Bag.Id );
                 Assert.AreEqual( deckerFamily.Name, registrationFamily.Bag.FamilyName );
-                Assert.AreEqual( "11624 N 31st Dr", registrationFamily.Bag.Address.Street1 );
+                // The sample data's address has no county and a five digit postal code.
+                Assert.AreEqual( "11622 N 31st Dr", registrationFamily.Bag.Address.Street1 );
                 Assert.IsNull( registrationFamily.Bag.Address.Street2 );
                 Assert.AreEqual( "Phoenix", registrationFamily.Bag.Address.City );
-                Assert.AreEqual( "Maricopa", registrationFamily.Bag.Address.Locality );
+                Assert.IsTrue( registrationFamily.Bag.Address.Locality.IsNullOrWhiteSpace() );
                 Assert.AreEqual( "AZ", registrationFamily.Bag.Address.State );
-                Assert.AreEqual( "85029-3202", registrationFamily.Bag.Address.PostalCode );
+                Assert.AreEqual( "85029", registrationFamily.Bag.Address.PostalCode );
             }
         }
 
@@ -1053,9 +1068,9 @@ DELETE [AV]
             {
                 Bag = new RegistrationPersonBag
                 {
-                    LastName = "Decker",
-                    Email = "ted@rocksolidchurchdemo.com",
-                    BirthDate = RockDateTime.New( 1985, 2, 10 ).Value,
+                    LastName = "Lowe",
+                    Email = "craig.lowe@example.org",
+                    BirthDate = RockDateTime.New( 1989, 8, 1 ).Value,
                     IsAdult = true,
                 },
                 ValidProperties = new List<string>
@@ -1068,7 +1083,7 @@ DELETE [AV]
             var saveResult = new FamilyRegistrationSaveResult();
             var person = registration.CreateOrUpdatePerson( registrationPerson, ref primaryFamily, saveResult );
 
-            Assert.AreEqual( TestGuids.TestPeople.TedDecker.AsGuid(), person.Guid );
+            Assert.AreEqual( MatchablePersonGuid.AsGuid(), person.Guid );
         }
 
         [TestMethod]
@@ -1112,9 +1127,9 @@ DELETE [AV]
             {
                 Bag = new RegistrationPersonBag
                 {
-                    LastName = "Decker",
-                    Email = "ted@rocksolidchurchdemo.com",
-                    BirthDate = RockDateTime.New( 1985, 2, 10 ).Value,
+                    LastName = "Lowe",
+                    Email = "craig.lowe@example.org",
+                    BirthDate = RockDateTime.New( 1989, 8, 1 ).Value,
                     IsAdult = true,
                 },
                 ValidProperties = new List<string>
@@ -1149,9 +1164,9 @@ DELETE [AV]
             {
                 Bag = new RegistrationPersonBag
                 {
-                    LastName = "Decker",
-                    Email = "ted@rocksolidchurchdemo.com",
-                    BirthDate = RockDateTime.New( 1985, 2, 10 ).Value,
+                    LastName = "Lowe",
+                    Email = "craig.lowe@example.org",
+                    BirthDate = RockDateTime.New( 1989, 8, 1 ).Value,
                     IsAdult = true,
                 },
                 ValidProperties = new List<string>
@@ -1164,8 +1179,8 @@ DELETE [AV]
             var saveResult = new FamilyRegistrationSaveResult();
             var person = registration.CreateOrUpdatePerson( registrationPerson, ref primaryFamily, saveResult );
 
-            // Make sure we matched Ted, but did not update the family.
-            Assert.AreEqual( TestGuids.TestPeople.TedDecker.AsGuid(), person.Guid );
+            // Make sure we matched Craig, but did not update the family.
+            Assert.AreEqual( MatchablePersonGuid.AsGuid(), person.Guid );
             Assert.AreEqual( expectedGuid, primaryFamily.Guid );
         }
 
@@ -1626,21 +1641,21 @@ DELETE [AV]
             var templateConfigurationDataMock = GetTemplateConfigurationDataMock();
             var registration = new FamilyRegistration( rockContextMock.Object, null, templateConfigurationDataMock.Object );
 
-            var tedDecker = new PersonService( rockContextMock.Object )
-                .Get( TestGuids.TestPeople.TedDecker );
+            var matchablePerson = new PersonService( rockContextMock.Object )
+                .Get( MatchablePersonGuid );
 
             // Set a value so we can know if it changed.
-            tedDecker.SuffixValueId = expectedSuffixId;
+            matchablePerson.SuffixValueId = expectedSuffixId;
 
             Group primaryFamily = null;
             var registrationPerson = new ValidPropertiesBox<RegistrationPersonBag>
             {
                 Bag = new RegistrationPersonBag
                 {
-                    NickName = tedDecker.NickName,
-                    LastName = tedDecker.LastName,
-                    Email = tedDecker.Email,
-                    BirthDate = tedDecker.BirthDate,
+                    NickName = matchablePerson.NickName,
+                    LastName = matchablePerson.LastName,
+                    Email = matchablePerson.Email,
+                    BirthDate = matchablePerson.BirthDate,
                     Suffix = new ListItemBag()
                 },
                 ValidProperties = new List<string>
@@ -1654,8 +1669,8 @@ DELETE [AV]
             var saveResult = new FamilyRegistrationSaveResult();
             var person = registration.CreateOrUpdatePerson( registrationPerson, ref primaryFamily, saveResult );
 
-            Assert.AreSame( tedDecker, person );
-            Assert.AreEqual( expectedSuffixId, tedDecker.SuffixValueId );
+            Assert.AreSame( matchablePerson, person );
+            Assert.AreEqual( expectedSuffixId, matchablePerson.SuffixValueId );
         }
 
         [TestMethod]
@@ -1667,21 +1682,21 @@ DELETE [AV]
             var templateConfigurationDataMock = GetTemplateConfigurationDataMock();
             var registration = new FamilyRegistration( rockContextMock.Object, null, templateConfigurationDataMock.Object );
 
-            var tedDecker = new PersonService( rockContextMock.Object )
-                .Get( TestGuids.TestPeople.TedDecker );
+            var matchablePerson = new PersonService( rockContextMock.Object )
+                .Get( MatchablePersonGuid );
 
             // Set a value so we can know if it changed.
-            tedDecker.SuffixValueId = null;
+            matchablePerson.SuffixValueId = null;
 
             Group primaryFamily = null;
             var registrationPerson = new ValidPropertiesBox<RegistrationPersonBag>
             {
                 Bag = new RegistrationPersonBag
                 {
-                    NickName = tedDecker.NickName,
-                    LastName = tedDecker.LastName,
-                    Email = tedDecker.Email,
-                    BirthDate = tedDecker.BirthDate,
+                    NickName = matchablePerson.NickName,
+                    LastName = matchablePerson.LastName,
+                    Email = matchablePerson.Email,
+                    BirthDate = matchablePerson.BirthDate,
                     Suffix = new ListItemBag
                     {
                         Value = expectedSuffix.Guid.ToString()
@@ -1698,8 +1713,8 @@ DELETE [AV]
             var saveResult = new FamilyRegistrationSaveResult();
             var person = registration.CreateOrUpdatePerson( registrationPerson, ref primaryFamily, saveResult );
 
-            Assert.AreSame( tedDecker, person );
-            Assert.AreEqual( expectedSuffix.Id, tedDecker.SuffixValueId );
+            Assert.AreSame( matchablePerson, person );
+            Assert.AreEqual( expectedSuffix.Id, matchablePerson.SuffixValueId );
         }
 
         #endregion
@@ -1786,21 +1801,21 @@ DELETE [AV]
             var templateConfigurationDataMock = GetTemplateConfigurationDataMock();
             var registration = new FamilyRegistration( rockContextMock.Object, null, templateConfigurationDataMock.Object );
 
-            var tedDecker = new PersonService( rockContextMock.Object )
-                .Get( TestGuids.TestPeople.TedDecker );
+            var matchablePerson = new PersonService( rockContextMock.Object )
+                .Get( MatchablePersonGuid );
 
             // Set a value so we can know if it changed.
-            tedDecker.Email = expectedEmail;
+            matchablePerson.Email = expectedEmail;
 
             Group primaryFamily = null;
             var registrationPerson = new ValidPropertiesBox<RegistrationPersonBag>
             {
                 Bag = new RegistrationPersonBag
                 {
-                    NickName = tedDecker.NickName,
-                    LastName = tedDecker.LastName,
+                    NickName = matchablePerson.NickName,
+                    LastName = matchablePerson.LastName,
                     Email = string.Empty,
-                    BirthDate = tedDecker.BirthDate,
+                    BirthDate = matchablePerson.BirthDate,
                 },
                 ValidProperties = new List<string>
                 {
@@ -1812,8 +1827,8 @@ DELETE [AV]
             var saveResult = new FamilyRegistrationSaveResult();
             var person = registration.CreateOrUpdatePerson( registrationPerson, ref primaryFamily, saveResult );
 
-            Assert.AreSame( tedDecker, person );
-            Assert.AreEqual( expectedEmail, tedDecker.Email );
+            Assert.AreSame( matchablePerson, person );
+            Assert.AreEqual( expectedEmail, matchablePerson.Email );
         }
 
         [TestMethod]
@@ -1825,21 +1840,21 @@ DELETE [AV]
             var templateConfigurationDataMock = GetTemplateConfigurationDataMock();
             var registration = new FamilyRegistration( rockContextMock.Object, null, templateConfigurationDataMock.Object );
 
-            var tedDecker = new PersonService( rockContextMock.Object )
-                .Get( TestGuids.TestPeople.TedDecker );
+            var matchablePerson = new PersonService( rockContextMock.Object )
+                .Get( MatchablePersonGuid );
 
             // Set a value so we can know if it changed.
-            tedDecker.Email = null;
+            matchablePerson.Email = null;
 
             Group primaryFamily = null;
             var registrationPerson = new ValidPropertiesBox<RegistrationPersonBag>
             {
                 Bag = new RegistrationPersonBag
                 {
-                    NickName = tedDecker.NickName,
-                    LastName = tedDecker.LastName,
+                    NickName = matchablePerson.NickName,
+                    LastName = matchablePerson.LastName,
                     Email = expectedEmail,
-                    BirthDate = tedDecker.BirthDate
+                    BirthDate = matchablePerson.BirthDate
                 },
                 ValidProperties = new List<string>
                 {
@@ -1851,8 +1866,8 @@ DELETE [AV]
             var saveResult = new FamilyRegistrationSaveResult();
             var person = registration.CreateOrUpdatePerson( registrationPerson, ref primaryFamily, saveResult );
 
-            Assert.AreSame( tedDecker, person );
-            Assert.AreEqual( expectedEmail, tedDecker.Email );
+            Assert.AreSame( matchablePerson, person );
+            Assert.AreEqual( expectedEmail, matchablePerson.Email );
         }
 
         #endregion
@@ -1937,20 +1952,20 @@ DELETE [AV]
             var templateConfigurationDataMock = GetTemplateConfigurationDataMock();
             var registration = new FamilyRegistration( rockContextMock.Object, null, templateConfigurationDataMock.Object );
 
-            var tedDecker = new PersonService( rockContextMock.Object )
-                .Get( TestGuids.TestPeople.TedDecker );
+            var matchablePerson = new PersonService( rockContextMock.Object )
+                .Get( MatchablePersonGuid );
 
             // Set a value so we can know if it changed.
-            tedDecker.SetBirthDate( expectedBirthDate );
+            matchablePerson.SetBirthDate( expectedBirthDate );
 
             Group primaryFamily = null;
             var registrationPerson = new ValidPropertiesBox<RegistrationPersonBag>
             {
                 Bag = new RegistrationPersonBag
                 {
-                    NickName = tedDecker.NickName,
-                    LastName = tedDecker.LastName,
-                    Email = tedDecker.Email,
+                    NickName = matchablePerson.NickName,
+                    LastName = matchablePerson.LastName,
+                    Email = matchablePerson.Email,
                 },
                 ValidProperties = new List<string>
                 {
@@ -1961,8 +1976,8 @@ DELETE [AV]
             var saveResult = new FamilyRegistrationSaveResult();
             var person = registration.CreateOrUpdatePerson( registrationPerson, ref primaryFamily, saveResult );
 
-            Assert.AreSame( tedDecker, person );
-            Assert.AreEqual( expectedBirthDate, tedDecker.BirthDate );
+            Assert.AreSame( matchablePerson, person );
+            Assert.AreEqual( expectedBirthDate, matchablePerson.BirthDate );
         }
 
         [TestMethod]
@@ -1973,24 +1988,24 @@ DELETE [AV]
             var templateConfigurationDataMock = GetTemplateConfigurationDataMock();
             var registration = new FamilyRegistration( rockContextMock.Object, null, templateConfigurationDataMock.Object );
 
-            var tedDecker = new PersonService( rockContextMock.Object )
-                .Get( TestGuids.TestPeople.TedDecker );
+            var matchablePerson = new PersonService( rockContextMock.Object )
+                .Get( MatchablePersonGuid );
 
             // If we provide a birthdate then at least the month
             // and day must match. So subtract a year from the current
             // birth date so it's easy to spot and we can still have
             // the matching logic work.
-            var expectedBirthDate = tedDecker.BirthDate.Value.AddYears( -1 );
+            var expectedBirthDate = matchablePerson.BirthDate.Value.AddYears( -1 );
 
             Group primaryFamily = null;
             var registrationPerson = new ValidPropertiesBox<RegistrationPersonBag>
             {
                 Bag = new RegistrationPersonBag
                 {
-                    NickName = tedDecker.NickName,
-                    LastName = tedDecker.LastName,
-                    Email = tedDecker.Email,
-                    Gender = tedDecker.Gender,
+                    NickName = matchablePerson.NickName,
+                    LastName = matchablePerson.LastName,
+                    Email = matchablePerson.Email,
+                    Gender = matchablePerson.Gender,
                     BirthDate = expectedBirthDate
                 },
                 ValidProperties = new List<string>
@@ -2004,8 +2019,8 @@ DELETE [AV]
             var saveResult = new FamilyRegistrationSaveResult();
             var person = registration.CreateOrUpdatePerson( registrationPerson, ref primaryFamily, saveResult );
 
-            Assert.AreSame( tedDecker, person );
-            Assert.AreEqual( expectedBirthDate, tedDecker.BirthDate );
+            Assert.AreSame( matchablePerson, person );
+            Assert.AreEqual( expectedBirthDate, matchablePerson.BirthDate );
         }
 
         #endregion
@@ -2093,21 +2108,21 @@ DELETE [AV]
             var templateConfigurationDataMock = GetTemplateConfigurationDataMock();
             var registration = new FamilyRegistration( rockContextMock.Object, null, templateConfigurationDataMock.Object );
 
-            var tedDecker = new PersonService( rockContextMock.Object )
-                .Get( TestGuids.TestPeople.TedDecker );
+            var matchablePerson = new PersonService( rockContextMock.Object )
+                .Get( MatchablePersonGuid );
 
             // Set a value so we can know if it changed.
-            tedDecker.GradeOffset = expectedGradeOffset;
+            matchablePerson.GradeOffset = expectedGradeOffset;
 
             Group primaryFamily = null;
             var registrationPerson = new ValidPropertiesBox<RegistrationPersonBag>
             {
                 Bag = new RegistrationPersonBag
                 {
-                    NickName = tedDecker.NickName,
-                    LastName = tedDecker.LastName,
-                    Email = tedDecker.Email,
-                    BirthDate = tedDecker.BirthDate,
+                    NickName = matchablePerson.NickName,
+                    LastName = matchablePerson.LastName,
+                    Email = matchablePerson.Email,
+                    BirthDate = matchablePerson.BirthDate,
                     Grade = new ListItemBag()
                 },
                 ValidProperties = new List<string>
@@ -2121,8 +2136,8 @@ DELETE [AV]
             var saveResult = new FamilyRegistrationSaveResult();
             var person = registration.CreateOrUpdatePerson( registrationPerson, ref primaryFamily, saveResult );
 
-            Assert.AreSame( tedDecker, person );
-            Assert.AreEqual( expectedGradeOffset, tedDecker.GradeOffset );
+            Assert.AreSame( matchablePerson, person );
+            Assert.AreEqual( expectedGradeOffset, matchablePerson.GradeOffset );
         }
 
         [TestMethod]
@@ -2134,21 +2149,21 @@ DELETE [AV]
             var templateConfigurationDataMock = GetTemplateConfigurationDataMock();
             var registration = new FamilyRegistration( rockContextMock.Object, null, templateConfigurationDataMock.Object );
 
-            var tedDecker = new PersonService( rockContextMock.Object )
-                .Get( TestGuids.TestPeople.TedDecker );
+            var matchablePerson = new PersonService( rockContextMock.Object )
+                .Get( MatchablePersonGuid );
 
             // Set a value so we can know if it changed.
-            tedDecker.GradeOffset = null;
+            matchablePerson.GradeOffset = null;
 
             Group primaryFamily = null;
             var registrationPerson = new ValidPropertiesBox<RegistrationPersonBag>
             {
                 Bag = new RegistrationPersonBag
                 {
-                    NickName = tedDecker.NickName,
-                    LastName = tedDecker.LastName,
-                    Email = tedDecker.Email,
-                    BirthDate = tedDecker.BirthDate,
+                    NickName = matchablePerson.NickName,
+                    LastName = matchablePerson.LastName,
+                    Email = matchablePerson.Email,
+                    BirthDate = matchablePerson.BirthDate,
                     Grade = new ListItemBag
                     {
                         Value = expectedGradeOffset.ToString()
@@ -2165,8 +2180,8 @@ DELETE [AV]
             var saveResult = new FamilyRegistrationSaveResult();
             var person = registration.CreateOrUpdatePerson( registrationPerson, ref primaryFamily, saveResult );
 
-            Assert.AreSame( tedDecker, person );
-            Assert.AreEqual( expectedGradeOffset, tedDecker.GradeOffset );
+            Assert.AreSame( matchablePerson, person );
+            Assert.AreEqual( expectedGradeOffset, matchablePerson.GradeOffset );
         }
 
         #endregion
@@ -2254,21 +2269,21 @@ DELETE [AV]
             var templateConfigurationDataMock = GetTemplateConfigurationDataMock();
             var registration = new FamilyRegistration( rockContextMock.Object, null, templateConfigurationDataMock.Object );
 
-            var tedDecker = new PersonService( rockContextMock.Object )
-                .Get( TestGuids.TestPeople.TedDecker );
+            var matchablePerson = new PersonService( rockContextMock.Object )
+                .Get( MatchablePersonGuid );
 
             // Set a value so we can know if it changed.
-            tedDecker.RecordStatusValueId = expectedRecordStatusId;
+            matchablePerson.RecordStatusValueId = expectedRecordStatusId;
 
             Group primaryFamily = null;
             var registrationPerson = new ValidPropertiesBox<RegistrationPersonBag>
             {
                 Bag = new RegistrationPersonBag
                 {
-                    NickName = tedDecker.NickName,
-                    LastName = tedDecker.LastName,
-                    Email = tedDecker.Email,
-                    BirthDate = tedDecker.BirthDate,
+                    NickName = matchablePerson.NickName,
+                    LastName = matchablePerson.LastName,
+                    Email = matchablePerson.Email,
+                    BirthDate = matchablePerson.BirthDate,
                     RecordStatus = new ListItemBag()
                 },
                 ValidProperties = new List<string>
@@ -2282,8 +2297,8 @@ DELETE [AV]
             var saveResult = new FamilyRegistrationSaveResult();
             var person = registration.CreateOrUpdatePerson( registrationPerson, ref primaryFamily, saveResult );
 
-            Assert.AreSame( tedDecker, person );
-            Assert.AreEqual( expectedRecordStatusId, tedDecker.RecordStatusValueId );
+            Assert.AreSame( matchablePerson, person );
+            Assert.AreEqual( expectedRecordStatusId, matchablePerson.RecordStatusValueId );
         }
 
         [TestMethod]
@@ -2295,21 +2310,21 @@ DELETE [AV]
             var templateConfigurationDataMock = GetTemplateConfigurationDataMock();
             var registration = new FamilyRegistration( rockContextMock.Object, null, templateConfigurationDataMock.Object );
 
-            var tedDecker = new PersonService( rockContextMock.Object )
-                .Get( TestGuids.TestPeople.TedDecker );
+            var matchablePerson = new PersonService( rockContextMock.Object )
+                .Get( MatchablePersonGuid );
 
             // Set a value so we can know if it changed.
-            tedDecker.RecordStatusValueId = expectedRecordStatusId;
+            matchablePerson.RecordStatusValueId = expectedRecordStatusId;
 
             Group primaryFamily = null;
             var registrationPerson = new ValidPropertiesBox<RegistrationPersonBag>
             {
                 Bag = new RegistrationPersonBag
                 {
-                    NickName = tedDecker.NickName,
-                    LastName = tedDecker.LastName,
-                    Email = tedDecker.Email,
-                    BirthDate = tedDecker.BirthDate,
+                    NickName = matchablePerson.NickName,
+                    LastName = matchablePerson.LastName,
+                    Email = matchablePerson.Email,
+                    BirthDate = matchablePerson.BirthDate,
                     RecordStatus = new ListItemBag
                     {
                         Value = SystemGuid.DefinedValue.PERSON_RECORD_STATUS_ACTIVE
@@ -2326,8 +2341,8 @@ DELETE [AV]
             var saveResult = new FamilyRegistrationSaveResult();
             var person = registration.CreateOrUpdatePerson( registrationPerson, ref primaryFamily, saveResult );
 
-            Assert.AreSame( tedDecker, person );
-            Assert.AreEqual( expectedRecordStatusId, tedDecker.RecordStatusValueId );
+            Assert.AreSame( matchablePerson, person );
+            Assert.AreEqual( expectedRecordStatusId, matchablePerson.RecordStatusValueId );
         }
 
         #endregion
@@ -2415,21 +2430,21 @@ DELETE [AV]
             var templateConfigurationDataMock = GetTemplateConfigurationDataMock();
             var registration = new FamilyRegistration( rockContextMock.Object, null, templateConfigurationDataMock.Object );
 
-            var tedDecker = new PersonService( rockContextMock.Object )
-                .Get( TestGuids.TestPeople.TedDecker );
+            var matchablePerson = new PersonService( rockContextMock.Object )
+                .Get( MatchablePersonGuid );
 
             // Set a value so we can know if it changed.
-            tedDecker.ConnectionStatusValueId = expectedConnectionStatusId;
+            matchablePerson.ConnectionStatusValueId = expectedConnectionStatusId;
 
             Group primaryFamily = null;
             var registrationPerson = new ValidPropertiesBox<RegistrationPersonBag>
             {
                 Bag = new RegistrationPersonBag
                 {
-                    NickName = tedDecker.NickName,
-                    LastName = tedDecker.LastName,
-                    Email = tedDecker.Email,
-                    BirthDate = tedDecker.BirthDate,
+                    NickName = matchablePerson.NickName,
+                    LastName = matchablePerson.LastName,
+                    Email = matchablePerson.Email,
+                    BirthDate = matchablePerson.BirthDate,
                     ConnectionStatus = new ListItemBag()
                 },
                 ValidProperties = new List<string>
@@ -2443,8 +2458,8 @@ DELETE [AV]
             var saveResult = new FamilyRegistrationSaveResult();
             var person = registration.CreateOrUpdatePerson( registrationPerson, ref primaryFamily, saveResult );
 
-            Assert.AreSame( tedDecker, person );
-            Assert.AreEqual( expectedConnectionStatusId, tedDecker.ConnectionStatusValueId );
+            Assert.AreSame( matchablePerson, person );
+            Assert.AreEqual( expectedConnectionStatusId, matchablePerson.ConnectionStatusValueId );
         }
 
         [TestMethod]
@@ -2456,21 +2471,21 @@ DELETE [AV]
             var templateConfigurationDataMock = GetTemplateConfigurationDataMock();
             var registration = new FamilyRegistration( rockContextMock.Object, null, templateConfigurationDataMock.Object );
 
-            var tedDecker = new PersonService( rockContextMock.Object )
-                .Get( TestGuids.TestPeople.TedDecker );
+            var matchablePerson = new PersonService( rockContextMock.Object )
+                .Get( MatchablePersonGuid );
 
             // Set a value so we can know if it changed.
-            tedDecker.ConnectionStatusValueId = expectedConnectionStatusId;
+            matchablePerson.ConnectionStatusValueId = expectedConnectionStatusId;
 
             Group primaryFamily = null;
             var registrationPerson = new ValidPropertiesBox<RegistrationPersonBag>
             {
                 Bag = new RegistrationPersonBag
                 {
-                    NickName = tedDecker.NickName,
-                    LastName = tedDecker.LastName,
-                    Email = tedDecker.Email,
-                    BirthDate = tedDecker.BirthDate,
+                    NickName = matchablePerson.NickName,
+                    LastName = matchablePerson.LastName,
+                    Email = matchablePerson.Email,
+                    BirthDate = matchablePerson.BirthDate,
                     ConnectionStatus = new ListItemBag
                     {
                         Value = SystemGuid.DefinedValue.PERSON_CONNECTION_STATUS_MEMBER
@@ -2487,8 +2502,8 @@ DELETE [AV]
             var saveResult = new FamilyRegistrationSaveResult();
             var person = registration.CreateOrUpdatePerson( registrationPerson, ref primaryFamily, saveResult );
 
-            Assert.AreSame( tedDecker, person );
-            Assert.AreEqual( expectedConnectionStatusId, tedDecker.ConnectionStatusValueId );
+            Assert.AreSame( matchablePerson, person );
+            Assert.AreEqual( expectedConnectionStatusId, matchablePerson.ConnectionStatusValueId );
         }
 
         #endregion
@@ -2576,21 +2591,21 @@ DELETE [AV]
             var templateConfigurationDataMock = GetTemplateConfigurationDataMock();
             var registration = new FamilyRegistration( rockContextMock.Object, null, templateConfigurationDataMock.Object );
 
-            var tedDecker = new PersonService( rockContextMock.Object )
-                .Get( TestGuids.TestPeople.TedDecker );
+            var matchablePerson = new PersonService( rockContextMock.Object )
+                .Get( MatchablePersonGuid );
 
             // Set a value so we can know if it changed.
-            tedDecker.EthnicityValueId = expectedEthnicityId;
+            matchablePerson.EthnicityValueId = expectedEthnicityId;
 
             Group primaryFamily = null;
             var registrationPerson = new ValidPropertiesBox<RegistrationPersonBag>
             {
                 Bag = new RegistrationPersonBag
                 {
-                    NickName = tedDecker.NickName,
-                    LastName = tedDecker.LastName,
-                    Email = tedDecker.Email,
-                    BirthDate = tedDecker.BirthDate,
+                    NickName = matchablePerson.NickName,
+                    LastName = matchablePerson.LastName,
+                    Email = matchablePerson.Email,
+                    BirthDate = matchablePerson.BirthDate,
                     Ethnicity = new ListItemBag()
                 },
                 ValidProperties = new List<string>
@@ -2604,8 +2619,8 @@ DELETE [AV]
             var saveResult = new FamilyRegistrationSaveResult();
             var person = registration.CreateOrUpdatePerson( registrationPerson, ref primaryFamily, saveResult );
 
-            Assert.AreSame( tedDecker, person );
-            Assert.AreEqual( expectedEthnicityId, tedDecker.EthnicityValueId );
+            Assert.AreSame( matchablePerson, person );
+            Assert.AreEqual( expectedEthnicityId, matchablePerson.EthnicityValueId );
         }
 
         [TestMethod]
@@ -2617,21 +2632,21 @@ DELETE [AV]
             var templateConfigurationDataMock = GetTemplateConfigurationDataMock();
             var registration = new FamilyRegistration( rockContextMock.Object, null, templateConfigurationDataMock.Object );
 
-            var tedDecker = new PersonService( rockContextMock.Object )
-                .Get( TestGuids.TestPeople.TedDecker );
+            var matchablePerson = new PersonService( rockContextMock.Object )
+                .Get( MatchablePersonGuid );
 
             // Set a value so we can know if it changed.
-            tedDecker.EthnicityValueId = expectedEthnicityId;
+            matchablePerson.EthnicityValueId = expectedEthnicityId;
 
             Group primaryFamily = null;
             var registrationPerson = new ValidPropertiesBox<RegistrationPersonBag>
             {
                 Bag = new RegistrationPersonBag
                 {
-                    NickName = tedDecker.NickName,
-                    LastName = tedDecker.LastName,
-                    Email = tedDecker.Email,
-                    BirthDate = tedDecker.BirthDate,
+                    NickName = matchablePerson.NickName,
+                    LastName = matchablePerson.LastName,
+                    Email = matchablePerson.Email,
+                    BirthDate = matchablePerson.BirthDate,
                     Ethnicity = new ListItemBag
                     {
                         Value = SystemGuid.DefinedValue.PERSON_ETHNICITY_NOT_HISPANIC_OR_LATINO
@@ -2648,8 +2663,8 @@ DELETE [AV]
             var saveResult = new FamilyRegistrationSaveResult();
             var person = registration.CreateOrUpdatePerson( registrationPerson, ref primaryFamily, saveResult );
 
-            Assert.AreSame( tedDecker, person );
-            Assert.AreEqual( expectedEthnicityId, tedDecker.EthnicityValueId );
+            Assert.AreSame( matchablePerson, person );
+            Assert.AreEqual( expectedEthnicityId, matchablePerson.EthnicityValueId );
         }
 
         #endregion
@@ -2737,21 +2752,21 @@ DELETE [AV]
             var templateConfigurationDataMock = GetTemplateConfigurationDataMock();
             var registration = new FamilyRegistration( rockContextMock.Object, null, templateConfigurationDataMock.Object );
 
-            var tedDecker = new PersonService( rockContextMock.Object )
-                .Get( TestGuids.TestPeople.TedDecker );
+            var matchablePerson = new PersonService( rockContextMock.Object )
+                .Get( MatchablePersonGuid );
 
             // Set a value so we can know if it changed.
-            tedDecker.RaceValueId = expectedRaceId;
+            matchablePerson.RaceValueId = expectedRaceId;
 
             Group primaryFamily = null;
             var registrationPerson = new ValidPropertiesBox<RegistrationPersonBag>
             {
                 Bag = new RegistrationPersonBag
                 {
-                    NickName = tedDecker.NickName,
-                    LastName = tedDecker.LastName,
-                    Email = tedDecker.Email,
-                    BirthDate = tedDecker.BirthDate,
+                    NickName = matchablePerson.NickName,
+                    LastName = matchablePerson.LastName,
+                    Email = matchablePerson.Email,
+                    BirthDate = matchablePerson.BirthDate,
                     Race = new ListItemBag()
                 },
                 ValidProperties = new List<string>
@@ -2765,8 +2780,8 @@ DELETE [AV]
             var saveResult = new FamilyRegistrationSaveResult();
             var person = registration.CreateOrUpdatePerson( registrationPerson, ref primaryFamily, saveResult );
 
-            Assert.AreSame( tedDecker, person );
-            Assert.AreEqual( expectedRaceId, tedDecker.RaceValueId );
+            Assert.AreSame( matchablePerson, person );
+            Assert.AreEqual( expectedRaceId, matchablePerson.RaceValueId );
         }
 
         [TestMethod]
@@ -2778,21 +2793,21 @@ DELETE [AV]
             var templateConfigurationDataMock = GetTemplateConfigurationDataMock();
             var registration = new FamilyRegistration( rockContextMock.Object, null, templateConfigurationDataMock.Object );
 
-            var tedDecker = new PersonService( rockContextMock.Object )
-                .Get( TestGuids.TestPeople.TedDecker );
+            var matchablePerson = new PersonService( rockContextMock.Object )
+                .Get( MatchablePersonGuid );
 
             // Set a value so we can know if it changed.
-            tedDecker.RaceValueId = expectedRaceId;
+            matchablePerson.RaceValueId = expectedRaceId;
 
             Group primaryFamily = null;
             var registrationPerson = new ValidPropertiesBox<RegistrationPersonBag>
             {
                 Bag = new RegistrationPersonBag
                 {
-                    NickName = tedDecker.NickName,
-                    LastName = tedDecker.LastName,
-                    Email = tedDecker.Email,
-                    BirthDate = tedDecker.BirthDate,
+                    NickName = matchablePerson.NickName,
+                    LastName = matchablePerson.LastName,
+                    Email = matchablePerson.Email,
+                    BirthDate = matchablePerson.BirthDate,
                     Race = new ListItemBag
                     {
                         Value = SystemGuid.DefinedValue.PERSON_RACE_OTHER
@@ -2809,8 +2824,8 @@ DELETE [AV]
             var saveResult = new FamilyRegistrationSaveResult();
             var person = registration.CreateOrUpdatePerson( registrationPerson, ref primaryFamily, saveResult );
 
-            Assert.AreSame( tedDecker, person );
-            Assert.AreEqual( expectedRaceId, tedDecker.RaceValueId );
+            Assert.AreSame( matchablePerson, person );
+            Assert.AreEqual( expectedRaceId, matchablePerson.RaceValueId );
         }
 
         #endregion

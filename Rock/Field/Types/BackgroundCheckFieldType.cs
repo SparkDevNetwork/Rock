@@ -18,7 +18,7 @@ using System;
 using System.Collections.Generic;
 using System.Data.Entity;
 using System.Linq;
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web.UI;
 #endif
 
@@ -114,7 +114,7 @@ namespace Rock.Field.Types
                 publicConfigurationValues[ORIGINAL_PROVIDER_ENTITY_TYPE_GUID] = internalValue.ProviderEntityTypeGuid.ToString();
             }
 
-            publicConfigurationValues[FILE_PATH] = System.Web.VirtualPathUtility.ToAbsolute( "~/GetBackgroundCheck.ashx" );
+            publicConfigurationValues[FILE_PATH] = RockApp.Current.ResolveRockUrl( "~/GetBackgroundCheck.ashx" );
 
             // There must be a case where the publicConfigurationValues[BINARY_FILE_TYPE] is a simple Guid, and in this case
             // we need to turn it into a a ListItemBag.
@@ -214,7 +214,7 @@ namespace Rock.Field.Types
                 return string.Empty;
             }
 
-            var filePath = System.Web.VirtualPathUtility.ToAbsolute( "~/GetBackgroundCheck.ashx" );
+            var filePath = RockApp.Current.ResolveRockUrl( "~/GetBackgroundCheck.ashx" );
 
             if ( internalValue.IsFileBased )
             {
@@ -222,7 +222,7 @@ namespace Rock.Field.Types
             }
             else
             {
-                return $"<a href='{filePath}?EntityTypeId={internalValue.ProviderEntityTypeId}&RecordKey={internalValue.RecordKey}' title='Report' class='btn btn-xs btn-default'>View</a>";
+                return $"<a href='{filePath}?EntityTypeId={internalValue.ProviderEntityTypeId}&RecordKey={Uri.EscapeDataString( internalValue.RecordKey ).EncodeHtml()}' title='Report' class='btn btn-xs btn-default'>View</a>";
             }
         }
 
@@ -385,6 +385,15 @@ namespace Rock.Field.Types
             return internalValue;
         }
 
+        /// <inheritdoc/>
+        public override string FormatValue( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed )
+        {
+            // For compatibility reasons condensed value is always the text value encoded for HTML.
+            return !condensed
+                ? GetHtmlValue( privateValue, privateConfigurationValues )
+                : GetTextValue( privateValue, privateConfigurationValues )?.EncodeHtml();
+        }
+
         #endregion
 
         #region Persistence
@@ -476,7 +485,7 @@ namespace Rock.Field.Types
         #endregion
 
         #region WebForms
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Creates the HTML controls required to configure this type of field
@@ -639,29 +648,13 @@ namespace Rock.Field.Types
                 backgroundCheckDocument.ProviderEntityTypeGuid = providerEntityType.Guid;
             }
         }
-
-        /// <summary>
-        /// Returns the field's current value(s)
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">Information about the value</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">Flag indicating if the value should be condensed (i.e. for use in a grid column)</param>
-        /// <returns></returns>
-        public override string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            // For compatibility reasons condensed value is always the text value encoded for HTML.
-            return !condensed
-                ? GetHtmlValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) )
-                : GetTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) )?.EncodeHtml();
-        }
+#endif
 
         private string HtmlEncodeFileName( string fileName )
         {
             return System.Web.HttpUtility.HtmlEncode( fileName );
         }
 
-#endif
         #endregion
         private class PublicValueItem
         {

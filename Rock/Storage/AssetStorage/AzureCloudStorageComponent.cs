@@ -26,6 +26,7 @@ using Microsoft.Azure.Storage.Auth;
 using Microsoft.Azure.Storage.Blob;
 
 using Rock.Attribute;
+using Rock.Configuration;
 using Rock.Model;
 using Rock.Security;
 
@@ -165,6 +166,7 @@ namespace Rock.Storage.AssetStorage
         {
             string rootFolder = FixRootFolder( GetAttributeValue( assetStorageProvider, AttributeKey.RootFolder ) );
             asset.Key = FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
 
             try
             {
@@ -201,6 +203,7 @@ namespace Rock.Storage.AssetStorage
         {
             string rootFolder = FixRootFolder( GetAttributeValue( assetStorageProvider, AttributeKey.RootFolder ) );
             asset.Key = FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
             HasRequirementsFolder( asset );
 
             try
@@ -238,6 +241,7 @@ namespace Rock.Storage.AssetStorage
         {
             string rootFolder = FixRootFolder( GetAttributeValue( assetStorageProvider, AttributeKey.RootFolder ) );
             asset.Key = FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
             HasRequirementsFolder( asset );
 
             try
@@ -273,6 +277,7 @@ namespace Rock.Storage.AssetStorage
         {
             string rootFolder = FixRootFolder( GetAttributeValue( assetStorageProvider, AttributeKey.RootFolder ) );
             asset.Key = FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
             HasRequirementsFile( asset );
 
             try
@@ -316,6 +321,19 @@ namespace Rock.Storage.AssetStorage
 
                 // Retrieve reference to a blob named "myblob".
                 CloudBlockBlob blockBlob = container.GetBlockBlobReference( asset.Key );
+
+                /*
+                    10/29/2026 - MSE
+
+                    Azure stores a blob uploaded without a content type as application/octet-stream, which makes
+                    browsers download images and PDFs instead of displaying them. Set the type from the file name.
+
+                    Reason: Assets uploaded to Azure Cloud Storage must be served with the correct Content-Type.
+                    https://github.com/SparkDevNetwork/Rock/issues/7112
+                 */
+#if REVIEW_NETFRAMEWORK
+                blockBlob.Properties.ContentType = System.Web.MimeMapping.GetMimeMapping( GetNameFromKey( asset.Key ) );
+#endif
                 blockBlob.UploadFromStream( asset.AssetStream );
                 return true;
             }
@@ -337,6 +355,7 @@ namespace Rock.Storage.AssetStorage
         {
             string rootFolder = FixRootFolder( GetAttributeValue( assetStorageProvider, AttributeKey.RootFolder ) );
             asset.Key = FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
 
             try
             {
@@ -369,6 +388,7 @@ namespace Rock.Storage.AssetStorage
         {
             string rootFolder = FixRootFolder( GetAttributeValue( assetStorageProvider, AttributeKey.RootFolder ) );
             asset.Key = FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
 
             try
             {
@@ -444,6 +464,7 @@ namespace Rock.Storage.AssetStorage
 
                 var path = GetPathFromKey( originalAsset.Key );
                 newAsset.Key = $"{path}{newName}";
+                VerifyKeyIsWithinRoot( assetStorageProvider, newAsset.Key );
 
                 UploadObject( assetStorageProvider, newAsset );
                 DeleteAsset( assetStorageProvider, originalAsset );
@@ -478,14 +499,23 @@ namespace Rock.Storage.AssetStorage
                 var blob = container.GetBlobReferenceFromServer( asset.Key ) as CloudBlob;
 
                 // Create a new access policy and define its constraints.
-                // Note that the SharedAccessBlobPolicy class is used both to define the parameters of an ad-hoc SAS, and 
-                // to construct a shared access policy that is saved to the container's shared access policies. 
+                // Note that the SharedAccessBlobPolicy class is used both to define the parameters of an ad-hoc SAS, and
+                // to construct a shared access policy that is saved to the container's shared access policies.
+                /*
+                    10/9/2026 - MSE
+
+                    The SAS is read-only because this link is handed to anyone who
+                    can see the asset value. Rock never writes through this link;
+                    uploads, renames and deletes use the account key.
+
+                    Reason: Download links only need read access.
+                */
                 SharedAccessBlobPolicy adHocSAS = new SharedAccessBlobPolicy()
                 {
-                    // When the start time for the SAS is omitted, the start time is assumed to be the time when the storage service receives the request. 
+                    // When the start time for the SAS is omitted, the start time is assumed to be the time when the storage service receives the request.
                     // Omitting the start time for a SAS that is effective immediately helps to avoid clock skew.
                     SharedAccessExpiryTime = DateTime.UtcNow.AddHours( 24 ),
-                    Permissions = SharedAccessBlobPermissions.Read | SharedAccessBlobPermissions.Write | SharedAccessBlobPermissions.Create
+                    Permissions = SharedAccessBlobPermissions.Read
                 };
 
                 // Generate the shared access signature on the blob, setting the constraints directly on the signature.
@@ -514,6 +544,7 @@ namespace Rock.Storage.AssetStorage
         {
             string rootFolder = FixRootFolder( GetAttributeValue( assetStorageProvider, AttributeKey.RootFolder ) );
             asset.Key = FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
             HasRequirementsFolder( asset );
 
             try
@@ -537,6 +568,7 @@ namespace Rock.Storage.AssetStorage
         /// <returns></returns>
         public override string GetThumbnail( AssetStorageProvider assetStorageProvider, string assetKey, DateTime? lastModifiedDateTime )
         {
+#if REVIEW_NETFRAMEWORK
             string name = GetNameFromKey( assetKey );
             string path = GetPathFromKey( assetKey );
 
@@ -548,10 +580,10 @@ namespace Rock.Storage.AssetStorage
 
             // check if thumbnail exists
             string thumbDir = $"{ThumbnailRootPath}/{assetStorageProvider.Id}/{path}";
-            Directory.CreateDirectory( FileSystemComponentHttpContext.Server.MapPath( thumbDir ) );
+            Directory.CreateDirectory( RockApp.Current.MapPath( thumbDir ) );
 
             string virtualThumbPath = Path.Combine( thumbDir, name );
-            string physicalThumbPath = FileSystemComponentHttpContext.Server.MapPath( virtualThumbPath );
+            string physicalThumbPath = RockApp.Current.MapPath( virtualThumbPath );
 
             // Encode the name thumb path since it can contain special characters
             virtualThumbPath = virtualThumbPath.EncodeHtml();
@@ -569,8 +601,12 @@ namespace Rock.Storage.AssetStorage
             CreateImageThumbnail( assetStorageProvider, new Asset { Name = name, Key = assetKey, Type = AssetType.File }, physicalThumbPath, false );
 
             return virtualThumbPath;
+#else
+            throw new NotImplementedException();
+#endif
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Deletes the image thumbnail for the provided Asset. If the asset is a file then the singel thumbnail
         /// is deleted. If the asset is a directory then a recurrsive delete is done.
@@ -581,6 +617,7 @@ namespace Rock.Storage.AssetStorage
         {
             base.DeleteImageThumbnail( assetStorageProvider, asset );
         }
+#endif
 
         #endregion Override Methods
 

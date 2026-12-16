@@ -109,7 +109,17 @@ namespace Rock.Workflow.Action
             // Get the entity
             EntityTypeService entityTypeService = new EntityTypeService( _rockContext );
             IEntity entityObject = null;
-            string entityIdGuidString = GetAttributeValue( action, AttributeKeys.EntityIdGuid, true ).ResolveMergeFields( mergeFields ).Trim();
+            /*
+                10/26/2026 - MSE
+
+                Values read from a selected workflow attribute are data and are not rendered
+                as Lava; only text typed into the setting is rendered. See
+                ActionComponent.GetTextOrAttributeValue.
+                The same rule applies to Attribute Key and Attribute Value below.
+
+                Reason: Attribute values can hold untrusted input and must not run as Lava.
+            */
+            string entityIdGuidString = GetTextOrAttributeValue( action, AttributeKeys.EntityIdGuid, mergeFields ).Trim();
             var entityId = entityIdGuidString.AsIntegerOrNull();
             if ( entityId.HasValue )
             {
@@ -144,11 +154,12 @@ namespace Rock.Workflow.Action
             }
 
             // Get the property settings
-            string attributeKey = GetAttributeValue( action, AttributeKeys.AttributeKey, true ).ResolveMergeFields( mergeFields );
-            string attributeValue = GetAttributeValue( action, AttributeKeys.AttributeValue, true ).ResolveMergeFields( mergeFields );
+            string attributeKey = GetTextOrAttributeValue( action, AttributeKeys.AttributeKey, mergeFields );
+            string attributeValue = GetTextOrAttributeValue( action, AttributeKeys.AttributeValue, mergeFields );
 
             entityWithAttributes.LoadAttributes(_rockContext);
-            entityWithAttributes.SetAttributeValue( attributeKey, attributeValue );
+            var targetAttribute = entityWithAttributes.Attributes.GetValueOrNull( attributeKey );
+            entityWithAttributes.SetAttributeValue( attributeKey, GetStoredAttributeValue( targetAttribute, attributeValue ) );
 
             try
             {
@@ -156,11 +167,11 @@ namespace Rock.Workflow.Action
             }
             catch ( Exception ex )
             {
-                errorMessages.Add( string.Format( "Could not save value ('{0}')! {1}", attributeValue, ex.Message ) );
+                errorMessages.Add( string.Format( "Could not save value ('{0}')! {1}", GetLoggableAttributeValue( targetAttribute, attributeValue ), ex.Message ) );
                 return false;
             }
 
-            action.AddLogEntry( string.Format( "Set '{0}' attribute to '{1}'.", attributeKey, attributeValue ) );
+            action.AddLogEntry( string.Format( "Set '{0}' attribute to '{1}'.", attributeKey, GetLoggableAttributeValue( targetAttribute, attributeValue ) ) );
 
             return true;
         }

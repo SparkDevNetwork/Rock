@@ -278,33 +278,32 @@ See `.claude/rules/data-model.md` for the full FK cascade convention table. Summ
 ## Entity File Structure (Region Order)
 
 ```csharp
-namespace Rock.Model
+namespace Rock.Model;
+
+/// <summary> ... </summary>
+[RockDomain( "Domain" )]
+[Table( "TableName" )]
+[DataContract]
+[CodeGenerateRest]
+[Rock.SystemGuid.EntityTypeGuid( "GUID" )]
+public partial class EntityName : Model<EntityName>
 {
-    /// <summary> ... </summary>
-    [RockDomain( "Domain" )]
-    [Table( "TableName" )]
-    [DataContract]
-    [CodeGenerateRest]
-    [Rock.SystemGuid.EntityTypeGuid( "GUID" )]
-    public partial class EntityName : Model<EntityName>
-    {
-        #region Entity Properties
-        // Scalar properties (Name, Description, FKs, etc.)
-        #endregion
+    #region Entity Properties
+    // Scalar properties (Name, Description, FKs, etc.)
+    #endregion
 
-        #region Navigation Properties
-        // Virtual navigation properties
-        #endregion
+    #region Navigation Properties
+    // Virtual navigation properties
+    #endregion
 
-        #region Public Methods
-        // ToString() override, any public helpers
-        #endregion
-    }
-
-    #region Entity Configuration
-    // EntityTypeConfiguration<EntityName>
+    #region Public Methods
+    // ToString() override, any public helpers
     #endregion
 }
+
+#region Entity Configuration
+// EntityTypeConfiguration<EntityName>
+#endregion
 ```
 
 ---
@@ -338,23 +337,22 @@ If the entity uses a new enum, create it in `Rock.Enums/[Domain]/EnumName.cs`:
 ```csharp
 // <copyright>...</copyright>
 
-namespace Rock.Enums.Domain
+namespace Rock.Enums.Domain;
+
+/// <summary>
+/// Description of the enum's purpose.
+/// </summary>
+public enum EnumName
 {
     /// <summary>
-    /// Description of the enum's purpose.
+    /// Description of first value.
     /// </summary>
-    public enum EnumName
-    {
-        /// <summary>
-        /// Description of first value.
-        /// </summary>
-        FirstValue = 0,
+    FirstValue = 0,
 
-        /// <summary>
-        /// Description of second value.
-        /// </summary>
-        SecondValue = 1
-    }
+    /// <summary>
+    /// Description of second value.
+    /// </summary>
+    SecondValue = 1
 }
 ```
 
@@ -378,22 +376,21 @@ Only needed when the entity has custom query methods. Create as a partial class:
 
 using System.Linq;
 
-namespace Rock.Model
+namespace Rock.Model;
+
+/// <summary>
+/// Data access/service class for <see cref="Rock.Model.EntityName"/> entities.
+/// </summary>
+public partial class EntityNameService
 {
     /// <summary>
-    /// Data access/service class for <see cref="Rock.Model.EntityName"/> entities.
+    /// Gets entities by their category identifier.
     /// </summary>
-    public partial class EntityNameService
+    /// <param name="categoryId">The category identifier.</param>
+    /// <returns>A queryable of matching entities.</returns>
+    public IQueryable<EntityName> GetByCategoryId( int categoryId )
     {
-        /// <summary>
-        /// Gets entities by their category identifier.
-        /// </summary>
-        /// <param name="categoryId">The category identifier.</param>
-        /// <returns>A queryable of matching entities.</returns>
-        public IQueryable<EntityName> GetByCategoryId( int categoryId )
-        {
-            return Queryable().Where( e => e.CategoryId == categoryId );
-        }
+        return Queryable().Where( e => e.CategoryId == categoryId );
     }
 }
 ```
@@ -413,20 +410,19 @@ For methods with multiple behavior-modifying parameters:
 
 using System.Collections.Generic;
 
-namespace Rock.Model.[Domain].[EntityName].Options
+namespace Rock.Model.[Domain].[EntityName].Options;
+
+/// <summary>
+/// Options that define the behavior when querying entities.
+/// </summary>
+public class EntityNameQueryOptions
 {
     /// <summary>
-    /// Options that define the behavior when querying entities.
+    /// Gets or sets a value indicating whether to include inactive entities.
+    /// If <c>false</c>, only active entities are returned.
     /// </summary>
-    public class EntityNameQueryOptions
-    {
-        /// <summary>
-        /// Gets or sets a value indicating whether to include inactive entities.
-        /// If <c>false</c>, only active entities are returned.
-        /// </summary>
-        /// <value><c>true</c> to include inactive entities; otherwise <c>false</c>.</value>
-        public bool IncludeInactive { get; set; }
-    }
+    /// <value><c>true</c> to include inactive entities; otherwise <c>false</c>.</value>
+    public bool IncludeInactive { get; set; }
 }
 ```
 
@@ -488,24 +484,23 @@ For entities that need custom logic during save operations (~95 entities have on
 
 using Rock.Data;
 
-namespace Rock.Model
+namespace Rock.Model;
+
+public partial class EntityName
 {
-    public partial class EntityName
+    /// <summary>
+    /// Save hook implementation for <see cref="EntityName"/>.
+    /// </summary>
+    internal class SaveHook : EntitySaveHook<EntityName>
     {
         /// <summary>
-        /// Save hook implementation for <see cref="EntityName"/>.
+        /// Called before the save is executed.
         /// </summary>
-        internal class SaveHook : EntitySaveHook<EntityName>
+        protected override void PreSave()
         {
-            /// <summary>
-            /// Called before the save is executed.
-            /// </summary>
-            protected override void PreSave()
+            if ( PreSaveState == EntityContextState.Added )
             {
-                if ( PreSaveState == EntityContextState.Added )
-                {
-                    // Auto-populate fields on creation
-                }
+                // Auto-populate fields on creation
             }
         }
     }

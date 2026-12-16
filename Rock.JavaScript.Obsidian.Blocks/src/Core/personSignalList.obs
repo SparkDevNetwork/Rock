@@ -49,7 +49,7 @@
     import RockForm from "@Obsidian/Controls/rockForm.obs";
     import RockButton from "@Obsidian/Controls/rockButton.obs";
     import SignalEditor from "./PersonSignalList/signalEditor.partial.obs";
-    import { PersonSignalBag } from "@Obsidian/ViewModels/Blocks/Core/PersonSignalList/PersonSignalBag";
+    import { PersonSignalBag } from "@Obsidian/ViewModels/Blocks/Core/PersonSignalList/personSignalBag";
     import { ValidPropertiesBox } from "@Obsidian/ViewModels/Utility/validPropertiesBox";
     import { CurrentPersonBag } from "@Obsidian/ViewModels/Crm/currentPersonBag";
 

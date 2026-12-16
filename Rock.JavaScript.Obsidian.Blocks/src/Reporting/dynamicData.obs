@@ -6,6 +6,8 @@
 
     <template v-else class="dynamic-data">
 
+        <LoadingIndicator v-if="isLoadingDynamicData" :delay="500" />
+
         <div v-if="isLavaTemplateDisplayMode"
              ref="lavaTemplateResultsElement"
              class="dynamic-data-lava-template-resuts"></div>
@@ -19,6 +21,7 @@
                   :keyField="GridFieldName.RowKey"
                   :personKeyField="personKeyField"
                   :communicationRecipientPersonKeyFields="communicationRecipientPersonKeyFields"
+                  :gridActionArgs="gridActionArgs"
                   :liveUpdates="true"
                   :stickyHeader="stickyHeader"
                   :entityTypeGuid="entityTypeGuid"
@@ -57,6 +60,7 @@
     import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
     import { GridFieldName, NavigationUrlKey } from "./DynamicData/types.partial";
     import Grid, { BooleanColumn, CurrencyColumn, DateColumn, DateTimeColumn, defaultColumnFilters, DynamicColumns, HtmlColumn, NumberColumn, PersonColumn, pickExistingValueFilter, SelectColumn, TextColumn } from "@Obsidian/Controls/grid";
+    import LoadingIndicator from "@Obsidian/Controls/loadingIndicator.obs";
     import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
     import { getRowKey } from "@Obsidian/Core/Controls/grid";
     import { setInnerHTML } from "@Obsidian/Core/Utilities/domUtils";
@@ -102,6 +106,13 @@
 
     const errorMessage = ref(config.errorMessage);
 
+    /**
+     * Whether the dynamic data is being loaded. This can take as long as the
+     * query itself when the header, footer, page title or Lava template needs
+     * the rows, so a loading indicator is shown in the meantime.
+     */
+    const isLoadingDynamicData = ref(false);
+
     const isLavaTemplateDisplayMode = ref(config.isLavaTemplateDisplayMode);
     const lavaTemplateResults = ref<LavaTemplateResultsBag | null | undefined>(undefined);
     const gridResults = ref<GridResultsBag | null | undefined>(undefined);
@@ -110,6 +121,13 @@
 
     const gridDataSource = ref<Promise<GridDataBag>>();
     let gridData: GridDataBag | undefined;
+
+    /**
+     * The page parameter overrides used for the most recent data load. These
+     * are sent with the grid's entity set and communication actions so the
+     * server rebuilds the same rows the person is looking at.
+     */
+    const lastPageParameterOverrides = ref<Record<string, string> | undefined>();
 
     const gridHeaderElement = ref<HTMLElement | null>(null);
     const gridFooterElement = ref<HTMLElement | null>(null);
@@ -140,6 +158,12 @@
 
     const communicationRecipientPersonKeyFields = computed((): string[] | undefined => {
         return gridResults.value?.communicationRecipientFields ?? undefined;
+    });
+
+    const gridActionArgs = computed((): Record<string, unknown> => {
+        return {
+            pageParameterOverrides: lastPageParameterOverrides.value
+        };
     });
 
     const stickyHeader = computed((): boolean | undefined => {
@@ -248,22 +272,36 @@
             pageParameterOverrides
         };
 
+        isLoadingDynamicData.value = true;
+
         const result = await invokeBlockAction<GetDynamicDataResponseBag>("GetDynamicData", { bag });
 
         if (cancellationToken.isCancellationRequested) {
+            // A newer load has started and now owns the loading indicator.
             return;
         }
+
+        isLoadingDynamicData.value = false;
 
         if (!result.isSuccess || !result.data) {
             errorMessage.value = result.errorMessage || "Unknown error while trying to load block data.";
             return;
         }
 
+        lastPageParameterOverrides.value = pageParameterOverrides;
         lavaTemplateResults.value = result.data.lavaTemplateResults;
         gridResults.value = result.data.gridResults;
 
         if (!isLavaTemplateDisplayMode.value) {
-            gridDataSource.value = loadGridData(cancellationToken, pageParameterOverrides);
+            if (result.data.gridData) {
+                // The server already loaded the rows to build this response,
+                // so use them instead of running the query again.
+                gridData = reactive(result.data.gridData);
+                gridDataSource.value = Promise.resolve(gridData);
+            }
+            else {
+                gridDataSource.value = loadGridData(cancellationToken, pageParameterOverrides);
+            }
         }
 
         // Add a quick return link if a title is provided in the response.

@@ -27,6 +27,8 @@ using Rock.Attribute;
 using Rock.CheckIn;
 using Rock.Data;
 using Rock.Model;
+using Rock.Security;
+using Rock.Security.SecurityGrantRules;
 using Rock.Utility;
 using Rock.ViewModels.Blocks.CheckIn.Configuration.CheckInScheduleBuilder;
 using Rock.ViewModels.Utility;
@@ -44,7 +46,7 @@ namespace Rock.Blocks.CheckIn.Configuration
     [Category( "Check-in > Configuration" )]
     [Description( "Helps to build schedules used for check-in." )]
     [IconCssClass( "ti ti-clipboard" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
     [ContextAware( typeof( Campus ) )]
 
     [SystemGuid.EntityTypeGuid( "28B9DAB2-C58A-4459-9EE7-8D1895C09592" )]
@@ -199,6 +201,26 @@ namespace Rock.Blocks.CheckIn.Configuration
             return GetBoxOptions();
         }
 
+        /// <inheritdoc/>
+        protected override string RenewSecurityGrantToken()
+        {
+            /*
+                10/30/2026 - MSE
+
+                The Parent Location picker calls the Controls API, which rejects users that
+                lack Execute Read on the endpoint unless a security grant covers it. Anyone
+                who can load this block needs the picker to work, so the grant is issued
+                without an Edit check. Each location is still checked for View access.
+
+                Reason: Parent Location picker returned 401 for non-staff users.
+            */
+            var grant = new SecurityGrant();
+
+            grant.AddRule( new LocationItemPickerSecurityGrantRule() );
+
+            return grant.ToToken();
+        }
+
         #endregion RockBlockType Implementation
 
         #region Block Actions
@@ -224,6 +246,12 @@ namespace Rock.Blocks.CheckIn.Configuration
                 .Where( gl => groupLocationIds.Contains( gl.Id ) )
                 .ToList();
 
+            // Only the check-in group locations shown by this block may be changed.
+            var allowedGroupLocationIds = GetGroupLocationQuery( out _ )
+                .Where( gl => groupLocationIds.Contains( gl.Id ) )
+                .Select( gl => gl.Id )
+                .ToList();
+
             // Get the schedule IdKey values that are valid. This is used so we
             // don't delete a schedule that wasn't available for selection.
             var validScheduleIds = GetSchedules().Select( s => s.Value ).ToList();
@@ -233,7 +261,7 @@ namespace Rock.Blocks.CheckIn.Configuration
             {
                 var groupLocation = groupLocations.FirstOrDefault( gl => gl.IdKey == scheduledLocation.GroupLocationId );
 
-                if ( groupLocation == null )
+                if ( groupLocation == null || !allowedGroupLocationIds.Contains( groupLocation.Id ) )
                 {
                     return ActionBadRequest( "Group or Location was not valid." );
                 }
@@ -250,7 +278,16 @@ namespace Rock.Blocks.CheckIn.Configuration
 
                     if ( !groupLocation.Schedules.Any( s => s.Id == scheduleId ) )
                     {
-                        groupLocation.Schedules.Add( scheduleService.Get( scheduleId.Value ) );
+                        var schedule = scheduleService.Get( scheduleId.Value );
+
+                        // Only check-in schedules may be added, the same rule
+                        // used by the schedule list and the clone schedule option.
+                        if ( schedule == null || !schedule.CheckInStartOffsetMinutes.HasValue )
+                        {
+                            continue;
+                        }
+
+                        groupLocation.Schedules.Add( schedule );
                     }
                 }
 
@@ -362,13 +399,23 @@ namespace Rock.Blocks.CheckIn.Configuration
             {
                 HasValidCheckInConfigurationPageParam = GroupTypeIdFromPageParameter.HasValue,
                 GroupTypes = new List<Guid>(),
-                Areas = new List<ListItemBag>()
+                GroupTypeItems = new List<ListItemBag>(),
+                Areas = new List<ListItemBag>(),
+                SecurityGrantToken = RenewSecurityGrantToken()
             };
 
             var groupTypes = GetTopGroupTypes();
             foreach ( var groupType in groupTypes )
             {
                 bag.GroupTypes.Add( groupType.Guid );
+
+                // The Group Type filter is a plain dropdown fed from this list, because the
+                // Controls API group type picker is not available to non-staff users.
+                bag.GroupTypeItems.Add( new ListItemBag
+                {
+                    Text = groupType.Name,
+                    Value = groupType.Guid.ToString()
+                } );
             }
 
             var groupTypeService = new GroupTypeService( RockContext );
@@ -716,7 +763,7 @@ namespace Rock.Blocks.CheckIn.Configuration
         /// </summary>
         private void RefreshConnectedKiosks()
         {
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
             // Temporary until legacy check-in is removed.
             KioskDevice.Clear();
 #endif

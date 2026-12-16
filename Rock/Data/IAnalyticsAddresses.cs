@@ -14,7 +14,11 @@
 // limitations under the License.
 // </copyright>
 //
+#if REVIEW_NET
+using DbGeography = NetTopologySuite.Geometries.Geometry;
+#else
 using System.Data.Entity.Spatial;
+#endif
 
 namespace Rock.Data
 {

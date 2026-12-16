@@ -13,6 +13,10 @@
 //  + Notifications
 //  + Webfarm Settings
 //  + Exception Detail
+//  + Exception List
+//  + Exception Occurrence List
+//  + Campus Detail
+//  + Tags By Letter
 // =============================================================
 
 .rock-fullscreen-toggle {
@@ -100,7 +104,7 @@
     position:         relative;
     padding:          18px;
     background:       var(--color-interface-softer);
-    border-radius:    var(--color-interface-soft)-radius var(--color-interface-soft)-radius 0 0;
+    border-radius:    calc(var(--panel-radius) - 1px) calc(var(--panel-radius) - 1px) 0 0;
     &::after {
       position:       absolute;
       right:          var(--spacing-medium);
@@ -123,7 +127,7 @@
 
   > .panel-body {
     background:       var(--color-interface-softer);
-    border-radius:    0 0 var(--color-interface-soft)-radius var(--color-interface-soft)-radius;
+    border-radius:    0 0 calc(var(--panel-radius) - 1px) calc(var(--panel-radius) - 1px);
   }
 }
 
@@ -833,6 +837,41 @@
   margin-top:         64px;
 }
 
+.workflow-type-detail {
+  .panel-widget,
+  .workflow-activity {
+    --panel-radius: var(--rounded-large);
+  }
+
+  .workflow-action {
+    --panel-radius: var(--rounded-medium);
+  }
+
+  // Activity Attributes is a nested action-level section, so it follows the 8px action step.
+  .workflow-activity .panel-widget.attribute-panel {
+    --panel-radius: var(--rounded-medium);
+
+    &.collapsed > .panel-heading,
+    &.collapsed > .panel-header {
+      border-bottom-left-radius: calc(var(--panel-radius) - 1px);
+      border-bottom-right-radius: calc(var(--panel-radius) - 1px);
+    }
+  }
+
+  .panel.workflow-activity::before {
+    border-radius: calc(var(--panel-radius) - 1px) 0 0 calc(var(--panel-radius) - 1px);
+  }
+
+  // A collapsed activity's header is the only painted surface at the bottom, so it must carry both outer bottom corners.
+  .panel.workflow-activity:has(> header .workflow-activity-state.ti-chevron-down) {
+    > .panel-heading,
+    > .panel-header {
+      border-bottom-left-radius: calc(var(--panel-radius) - 1px);
+      border-bottom-right-radius: calc(var(--panel-radius) - 1px);
+    }
+  }
+}
+
 .workflow-activities-readonly-header {
   color:              var(--color-interface-stronger);
 
@@ -1402,4 +1441,47 @@ body.hide-block-role-secondary .block-instance.block-role-secondary:not(.block-r
 
 // ====================== END EXCEPTION DETAIL ======================
 
+// ======================== EXCEPTION LIST ========================
+
+.exception-list-chart {
+  flex: 1 0 auto;
+  height: 280px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.exception-list-clear-all {
+  margin-right: var(--spacing-medium);
+}
+
+// ====================== END EXCEPTION LIST ======================
+
+// ======================== EXCEPTION OCCURRENCE LIST ========================
+
+.exception-occurrence-header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-small);
+
+  .exception-occurrence-chevron-collapsed {
+    transform: rotate(180deg);
+  }
+}
+
+// ====================== END EXCEPTION OCCURRENCE LIST ======================
+
 // ===================== END WEBFARM SETTINGS ======================
+
+// ======================== TAGS BY LETTER ========================
+
+.tags-by-letter-entity-type-picker {
+  .form-control {
+    width: 250px;
+  }
+
+  .form-group label {
+    margin-right: var(--spacing-xsmall);
+  }
+}
+
+// ====================== END TAGS BY LETTER ======================

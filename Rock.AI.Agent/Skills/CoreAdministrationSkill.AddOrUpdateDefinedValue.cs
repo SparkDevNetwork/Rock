@@ -117,11 +117,17 @@ internal sealed partial class CoreAdministrationSkill
                     .WithInstructions( $"Call the {nameof( ListDefinedTypes )} function to determine the available defined types." );
             }
 
+            if ( !definedType.IsAuthorized( Authorization.EDIT, AgentRequestContext.CurrentPerson ) )
+            {
+                return Error( "You are not authorized to add values to that defined type." );
+            }
+
             // Created through the context rather than with new, so Entity Framework
             // hands back a proxy and can track the navigation properties set later.
             definedValue = rockContext.Set<Rock.Model.DefinedValue>().Create();
 
             definedValue.DefinedTypeId = definedType.Id;
+            definedValue.DefinedType = definedType;
             definedValue.IsActive = true;
 
             // File the new value after its existing siblings. Nothing supplies an

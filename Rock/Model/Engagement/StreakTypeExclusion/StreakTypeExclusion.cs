@@ -26,6 +26,10 @@ using Rock.Tasks;
 using Rock.Utility;
 using Rock.Web.Cache;
 
+#if NET
+using DbEntityEntry = Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry;
+#endif
+
 namespace Rock.Model
 {
     /// <summary>

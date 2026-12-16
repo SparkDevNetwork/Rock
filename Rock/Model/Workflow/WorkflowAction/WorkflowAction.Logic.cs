@@ -95,7 +95,7 @@ namespace Rock.Model
 
                             var field = attribute.FieldType.Field;
 
-                            string formattedValue = field.FormatValue( null, attribute.EntityTypeId, entityId, value, attribute.QualifierValues, false );
+                            string formattedValue = field.FormatValue( attribute.EntityTypeId, entityId, value, attribute.ConfigurationValues, false );
 
                             var liquidFormAttribute = new LiquidFormAttribute();
                             liquidFormAttribute.Name = attribute.Name;
@@ -317,7 +317,7 @@ namespace Rock.Model
                 {
                     if ( formatted )
                     {
-                        value = attribute.FieldType.Field.FormatValue( null, attribute.EntityTypeId, entityId, value, attribute.QualifierValues, condensed );
+                        value = attribute.FieldType.Field.FormatValue( attribute.EntityTypeId, entityId, value, attribute.ConfigurationValues, condensed );
                     }
                 }
 

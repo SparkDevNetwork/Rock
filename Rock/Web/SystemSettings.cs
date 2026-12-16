@@ -248,7 +248,7 @@ namespace Rock.Web
             {
                 attribute = new Rock.Model.Attribute
                 {
-                    FieldTypeId = FieldTypeCache.Get( new Guid( SystemGuid.FieldType.TEXT ) ).Id,
+                    FieldTypeId = FieldTypeCache.Get( new Guid( SystemGuid.FieldType.TEXT ), rockContext ).Id,
                     EntityTypeQualifierColumn = Rock.Model.Attribute.SYSTEM_SETTING_QUALIFIER,
                     EntityTypeQualifierValue = string.Empty,
                     Key = key,
@@ -262,6 +262,9 @@ namespace Rock.Web
             {
                 attribute.DefaultValue = value;
             }
+
+            // Keep the persisted copies in sync so they never hold an older value than DefaultValue.
+            Rock.Attribute.Helper.UpdateAttributeDefaultPersistedValues( attribute );
 
             // NOTE: Service Layer will automatically update this Cache (see Attribute.cs UpdateCache)
             rockContext.SaveChanges();

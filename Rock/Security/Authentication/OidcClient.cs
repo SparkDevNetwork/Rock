@@ -18,12 +18,9 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.ComponentModel.Composition;
-using System.Drawing;
-using System.Drawing.Imaging;
 using System.IdentityModel.Tokens.Jwt;
 using System.IO;
 using System.Linq;
-using System.Net.Http;
 using System.Web;
 
 using IdentityModel;
@@ -81,6 +78,11 @@ namespace Rock.Security.ExternalAuthentication
         IsRequired = false,
         Key = AttributeKey.RequestedScopes,
         Order = 6 )]
+    [BooleanField( "Require Verified Email",
+        Key = AttributeKey.RequireVerifiedEmail,
+        Description = "When enabled, a first sign-in is matched to an existing person only if the identity provider reports the email address as verified (the email_verified claim). Otherwise a new person is created. Disable this only if your provider verifies every email address but does not send the email_verified claim.",
+        DefaultBooleanValue = true,
+        Order = 7 )]
     [Rock.SystemGuid.EntityTypeGuid( "2C964ABD-3F4D-43F8-B170-21A2A210EB30")]
     public class OidcClient : AuthenticationComponent, IExternalRedirectAuthentication
     {
@@ -118,6 +120,11 @@ namespace Rock.Security.ExternalAuthentication
             /// The post logout redirect URI
             /// </summary>
             public const string PostLogoutRedirectUri = "PostLogoutRedirectUri";
+
+            /// <summary>
+            /// Whether a first sign-in requires a verified email to link to an existing person.
+            /// </summary>
+            internal const string RequireVerifiedEmail = "RequireVerifiedEmail";
         }
 
         /// <summary>
@@ -199,6 +206,7 @@ namespace Rock.Security.ExternalAuthentication
             throw new NotImplementedException();
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <inheritdoc/>
         public override bool Authenticate( HttpRequest request, out string userName, out string returnUrl )
         {
@@ -215,6 +223,7 @@ namespace Rock.Security.ExternalAuthentication
 
             return result.IsAuthenticated;
         }
+#endif
 
         /// <summary>
         /// Changes the password.
@@ -242,6 +251,7 @@ namespace Rock.Security.ExternalAuthentication
             throw new NotImplementedException();
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Generates the log in URL.
         /// </summary>
@@ -251,6 +261,7 @@ namespace Rock.Security.ExternalAuthentication
         {
             return GenerateExternalLoginUrl( GetRedirectUrl(), request.QueryString[PageParameterKey.ReturnUrl] );
         }
+#endif
 
         /// <summary>
         /// Gets the URL of an image that should be displayed.
@@ -261,6 +272,7 @@ namespace Rock.Security.ExternalAuthentication
             return string.Empty;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Tests the Http Request to determine if authentication should be tested by this
         /// authentication provider.
@@ -271,6 +283,7 @@ namespace Rock.Security.ExternalAuthentication
         {
             return IsReturningFromExternalAuthentication( request.QueryString.ToSimpleQueryStringDictionary() );
         }
+#endif
 
         /// <summary>
         /// Sets the password.
@@ -408,8 +421,22 @@ namespace Rock.Security.ExternalAuthentication
 
                     Person person = null;
 
+                    /*
+                        10/19/2026 - MSE
+
+                        An email that the identity provider has not verified is not proof that the
+                        caller owns the matched record, so only look for an existing person when the
+                        ID token has email_verified set to true (unless an admin turned off Require
+                        Verified Email). A missing claim counts as not verified. Otherwise a new
+                        pending person is created below.
+
+                        Reason: Link a first sign-in to an existing person only by a verified email.
+                    */
+                    var requireVerifiedEmail = GetAttributeValue( AttributeKey.RequireVerifiedEmail ).AsBooleanOrNull() ?? true;
+                    var isEmailVerified = idToken.GetClaimValue( JwtClaimTypes.EmailVerified ).AsBoolean();
+
                     // If person had an email, get the first person with the same name and email address.
-                    if ( !string.IsNullOrWhiteSpace( email ) )
+                    if ( !string.IsNullOrWhiteSpace( email ) && ( isEmailVerified || !requireVerifiedEmail ) )
                     {
                         var personService = new PersonService( rockContext );
                         person = personService.FindPerson( firstName, lastName, email, true );
@@ -486,37 +513,9 @@ namespace Rock.Security.ExternalAuthentication
         {
             if ( !person.PhotoId.HasValue && photoUri.IsNotNullOrWhiteSpace() )
             {
-                byte[] bytes = null;
-                string contentType = string.Empty;
-                var photoExtension = string.Empty;
-                using ( var client = new HttpClient() )
+                if ( !Rock.Net.RemoteImageDownloader.TryDownloadImage( photoUri, out var bytes, out var contentType, out var photoExtension ) )
                 {
-                    var photoResponse = client.GetAsync( photoUri ).GetAwaiter().GetResult();
-                    if ( photoResponse.IsSuccessStatusCode )
-                    {
-                        bytes = photoResponse.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult();
-                        contentType = photoResponse.Content.Headers.ContentType.MediaType;
-                        photoExtension = GetValidExtensionFromContentType( contentType );
-
-                        // if content type is empty assume jpeg.
-                        if ( contentType.IsNullOrWhiteSpace() )
-                        {
-                            using ( MemoryStream mem = new MemoryStream( bytes ) )
-                            {
-                                using ( var yourImage = Image.FromStream( mem ) )
-                                {
-                                    contentType = "image/jpeg";
-                                    photoExtension = "jpg";
-
-                                    using ( MemoryStream tempImage = new MemoryStream() )
-                                    {
-                                        yourImage.Save( tempImage, ImageFormat.Jpeg );
-                                        bytes = tempImage.ToArray();
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    return;
                 }
 
                 if ( bytes != null && contentType.IsNotNullOrWhiteSpace() && photoExtension.IsNotNullOrWhiteSpace() )
@@ -636,31 +635,6 @@ namespace Rock.Security.ExternalAuthentication
             }
         }
 
-        /// <summary>
-        /// Gets the valid image extension. This method will return only gif, jpg, or png. All other content types will return empty string and therefore should not be processed.
-        /// </summary>
-        /// <param name="contentType">Content type</param>
-        /// <returns></returns>
-        private string GetValidExtensionFromContentType( string contentType )
-        {
-            if ( contentType.Equals( "image/gif", StringComparison.InvariantCultureIgnoreCase ) )
-            {
-                return "gif";
-            }
-
-            if ( contentType.Equals( "image/jpeg", StringComparison.InvariantCultureIgnoreCase ) )
-            {
-                return "jpg";
-            }
-
-            if ( contentType.Equals( "image/png", StringComparison.InvariantCultureIgnoreCase ) )
-            {
-                return "png";
-            }
-
-            return string.Empty;
-        }
-
         private string EncodeBcrypt( string input )
         {
             var salt = BCrypt.Net.BCrypt.GenerateSalt( 12 );
@@ -735,7 +709,11 @@ namespace Rock.Security.ExternalAuthentication
             }
             catch ( Exception ex )
             {
+#if REVIEW_NETFRAMEWORK
                 ExceptionLogService.LogException( ex, HttpContext.Current );
+#else
+                ExceptionLogService.LogException( ex );
+#endif
             }
             finally
             {
@@ -791,6 +769,7 @@ namespace Rock.Security.ExternalAuthentication
         /// <param name="cookieName">The cookie name.</param>
         private void DeleteResponseCookie( string cookieName )
         {
+#if REVIEW_NETFRAMEWORK
             // To delete a cookie, the value must be cleared
             // and the expiration date should be a past date.
 
@@ -802,8 +781,12 @@ namespace Rock.Security.ExternalAuthentication
             cookie.Expires = new DateTime( 1970, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc );
 
             HttpContext.Current.Response.Cookies.Set( cookie );
+#else
+            throw new NotImplementedException();
+#endif
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates and returns a new cookie instance with the flags required for the OIDC process.
         /// </summary>
@@ -821,13 +804,23 @@ namespace Rock.Security.ExternalAuthentication
                 SameSite = SameSiteMode.Lax,
 
                 // Only add the Secure option if the request site is using HTTPS.
+                /*
+                    10/26/2026 - MSE
+
+                    The Secure flag must follow the scheme the browser actually used. UrlProxySafe now uses the
+                    PublicApplicationRoot scheme on hosts that are not site domains, which would mark this
+                    cookie Secure on a plain http request and the browser would drop it.
+
+                    Reason: Decide the Secure flag from the received scheme.
+                */
                 Secure = HttpContext.Current.Request.IsSecureConnection
-                         || string.Equals( HttpContext.Current.Request.UrlProxySafe().Scheme, "https", StringComparison.OrdinalIgnoreCase ),
+                         || string.Equals( HttpContext.Current.Request.UrlForwardedUnvalidated().Scheme, "https", StringComparison.OrdinalIgnoreCase ),
 
                 // Encrypt the cookie value as an extra layer of security.
                 Value = Encryption.EncryptString( cookieValue ),
             };
         }
+#endif
 
         /// <summary>
         /// Gets a request cookie value or <c>""</c> if not found.
@@ -836,6 +829,7 @@ namespace Rock.Security.ExternalAuthentication
         /// <returns>The cookie value.</returns>
         private string GetRequestCookieValue( string cookieName )
         {
+#if REVIEW_NETFRAMEWORK
             var cookie = HttpContext.Current.Request.Cookies[cookieName];
 
             if ( cookie == null )
@@ -844,6 +838,9 @@ namespace Rock.Security.ExternalAuthentication
             }
 
             return Encryption.DecryptString( cookie?.Value ).ToStringSafe();
+#else
+            throw new NotImplementedException();
+#endif
         }
 
         /// <summary>
@@ -853,8 +850,12 @@ namespace Rock.Security.ExternalAuthentication
         /// <param name="cookieValue">The cookie value.</param>
         private void SetResponseCookieValue( string cookieName, string cookieValue )
         {
+#if REVIEW_NETFRAMEWORK
             var cookie = GetCookieInstance( cookieName, cookieValue );
             HttpContext.Current.Response.Cookies.Set( cookie );
+#else
+            throw new NotImplementedException();
+#endif
         }
 
         #endregion

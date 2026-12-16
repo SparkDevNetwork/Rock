@@ -38,7 +38,7 @@ namespace Rock.Blocks.Engagement
     [Category( "Streaks" )]
     [Description( "Lists all the exclusions for a streak type." )]
     [IconCssClass( "ti ti-list" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     [LinkedPage( "Detail Page",
         Description = "The page that will show the streak type exclusion details.",
@@ -160,7 +160,7 @@ namespace Rock.Blocks.Engagement
         {
             var streakType = GetStreakType();
 
-            if ( streakType == null )
+            if ( streakType == null || !GetCanView() )
             {
                 return new List<StreakTypeExclusion>().AsQueryable();
             }

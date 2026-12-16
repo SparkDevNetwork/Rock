@@ -16,11 +16,12 @@
 //
 using System.Collections.Generic;
 using System.Linq;
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web.UI;
 #endif
 
 using Rock.Attribute;
+using Rock.Reporting;
 
 namespace Rock.Field.Types
 {
@@ -44,6 +45,25 @@ namespace Rock.Field.Types
             }
 
             var videoUrl = privateValue;
+
+            /*
+                10/16/2026 - MSE
+
+                The stored value can come from forms that do not check its
+                format. Only an http or https (or relative) URL is placed in
+                the player's src, and it is encoded so a quote can't end the
+                attribute. Anything else is shown as plain encoded text with
+                no player.
+
+                Reason: Stored values were rendered as raw HTML.
+            */
+            var safeUrl = SocialMediaAccountFieldType.GetSafeUrl( videoUrl );
+
+            if ( safeUrl.IsNullOrWhiteSpace() )
+            {
+                return videoUrl.EncodeHtml();
+            }
+
             var htmlFormat = @"
 <video
     src='{0}'
@@ -68,7 +88,7 @@ namespace Rock.Field.Types
                 typeTag = "type='video/youtube' width=640 height=480";
             }
 
-            return string.Format( htmlFormat, videoUrl, typeTag );
+            return string.Format( htmlFormat, safeUrl.EncodeHtml(), typeTag );
         }
 
         /// <inheritdoc/>
@@ -80,7 +100,57 @@ namespace Rock.Field.Types
             }
 
             var encodedUrl = privateValue.EncodeHtml();
-            return $"<a href=\"{encodedUrl}\">{encodedUrl}</a>";
+
+            /*
+                10/16/2026 - MSE
+
+                Only an http or https (or relative) URL becomes a link, so a
+                value with the javascript scheme can't be clicked in a grid.
+
+                Reason: Any URL scheme was allowed in the href.
+            */
+            var safeUrl = SocialMediaAccountFieldType.GetSafeUrl( privateValue );
+
+            if ( safeUrl == null )
+            {
+                return encodedUrl;
+            }
+
+            return $"<a href=\"{safeUrl.EncodeHtml()}\">{encodedUrl}</a>";
+        }
+
+        /// <inheritdoc/>
+        public override string FormatValue( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed )
+        {
+            // Original implementation simply returns the text value for condensed.
+            return !condensed
+                ? GetHtmlValue( privateValue, privateConfigurationValues )
+                : GetTextValue( privateValue, privateConfigurationValues );
+        }
+
+        /// <inheritdoc/>
+        public override string FormatValueAsHtml( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed = false )
+        {
+            var formattedValue = FormatValue( privateValue, privateConfigurationValues, condensed );
+
+            /*
+                10/16/2026 - MSE
+
+                FormatValue returns the raw URL when condensed because Lava,
+                workflows and other plain text consumers use it. Grids place
+                this value directly in HTML, so it is encoded here instead.
+
+                Reason: The condensed value was rendered as raw HTML.
+            */
+            return condensed
+                ? formattedValue?.EncodeHtml()
+                : formattedValue;
+        }
+
+        /// <inheritdoc/>
+        public override string FormatValueAsHtml( int? entityTypeId, int? entityId, string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed = false )
+        {
+            return FormatValueAsHtml( privateValue, privateConfigurationValues, condensed );
         }
 
         #endregion
@@ -106,30 +176,14 @@ namespace Rock.Field.Types
             return new FieldTypeHints
             {
                 IsCompleteList = false,
-                ValueFormat = "A url pointing at a video file, stored as supplied. It is a link rather than the video itself, and nothing checks what the url returns, so a url that is not video saves cleanly and then fails to play."
+                ValueFormat = "A url pointing at a video file, stored as supplied. It is a link rather than the video itself, and nothing checks what the url returns, so a url that is not video saves cleanly and then fails to play. Only an http, https or relative url is given a player; any other scheme is stored but displayed as plain text."
             };
         }
 
         #endregion
 
         #region WebForms
-#if WEBFORMS
-
-        /// <summary>
-        /// Returns the field's current value(s)
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">Information about the value</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">Flag indicating if the value should be condensed (i.e. for use in a grid column)</param>
-        /// <returns></returns>
-        public override string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            // Original implementation simply returns the text value for condensed.
-            return !condensed
-                ? GetHtmlValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) )
-                : GetTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
-        }
+#if NETFRAMEWORK
 
         /// <summary>
         /// Creates the control needed to filter (query) values using this field type.
@@ -139,7 +193,7 @@ namespace Rock.Field.Types
         /// <param name="required">if set to <c>true</c> [required].</param>
         /// <param name="filterMode">The filter mode.</param>
         /// <returns></returns>
-        public override System.Web.UI.Control FilterControl( System.Collections.Generic.Dictionary<string, ConfigurationValue> configurationValues, string id, bool required, Rock.Reporting.FilterMode filterMode )
+        public override System.Web.UI.Control FilterControl( System.Collections.Generic.Dictionary<string, ConfigurationValue> configurationValues, string id, bool required, FilterMode filterMode )
         {
             // This field type does not support filtering
             return null;

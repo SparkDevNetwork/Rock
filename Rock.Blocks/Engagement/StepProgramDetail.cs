@@ -49,7 +49,7 @@ namespace Rock.Blocks.Engagement
     [Category( "Steps" )]
     [Description( "Displays the details of the given Step Program for editing." )]
     [IconCssClass( "ti ti-question-mark" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
     [ContextAware( typeof( Campus ) )]
 
     #region Block Attributes
@@ -305,7 +305,7 @@ namespace Rock.Blocks.Engagement
             var defaultDateRange = GetAttributeValue( AttributeKey.SlidingDateRange );
 
             bag.DefaultDateRange = GetSlidingDateRangeBag( defaultDateRange );
-            bag.StepFlowPageUrl = RequestContext.ResolveRockUrl( $"~/steps/program/{entity.Id}/flow" );
+            bag.StepFlowPageUrl = RequestContext.ResolveRockUrl( $"~/steps/program/{entity.IdKey}/flow" );
 
             var kpi = GetKpi( defaultDateRange, entity.Id, out string errorMessage );
             if ( kpi.IsNullOrWhiteSpace() )
@@ -386,7 +386,7 @@ namespace Rock.Blocks.Engagement
         {
             return new AttributeService( RockContext ).GetByEntityTypeId( new StepType().TypeId, true ).AsQueryable()
                 .Where( a =>
-                    a.EntityTypeQualifierColumn.Equals( "StepProgramId", StringComparison.OrdinalIgnoreCase ) &&
+                    a.EntityTypeQualifierColumn == "StepProgramId" &&
                     a.EntityTypeQualifierValue.Equals( stepProgramId ) )
                 .OrderBy( a => a.Order )
                 .ThenBy( a => a.Name )
@@ -539,7 +539,7 @@ namespace Rock.Blocks.Engagement
 
             if ( !entity.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
             {
-                error = ActionBadRequest( $"Not authorized to edit ${StepProgram.FriendlyTypeName}." );
+                error = ActionBadRequest( $"Not authorized to edit {StepProgram.FriendlyTypeName}." );
                 return false;
             }
 
@@ -2013,8 +2013,8 @@ namespace Rock.Blocks.Engagement
         /// <returns>An HTML-formatted tooltip string.</returns>
         private string BuildTooltip( StepTypeCache source, StepTypeCache target, int units, int? days )
         {
-            string sourceName = source?.Name ?? "Unknown Source";
-            string targetName = target?.Name ?? "Unknown Target";
+            string sourceName = ( source?.Name ?? "Unknown Source" ).EncodeHtml();
+            string targetName = ( target?.Name ?? "Unknown Target" ).EncodeHtml();
             string dayString = days.HasValue ? days.Value.ToString() : "Unknown";
 
             return $"<p><strong>{sourceName} > {targetName}</strong></p>" +
@@ -2049,7 +2049,7 @@ namespace Rock.Blocks.Engagement
             var parameters = new Dictionary<string, object>();
 
             // Generate a date range from the SlidingDateRangePicker's value
-#if REVIEW_WEBFORMS
+#if REVIEW_NETFRAMEWORK
             var testRange = new SlidingDateRangePicker
             {
                 SlidingDateRangeMode = ( SlidingDateRangePicker.SlidingDateRangeType ) ( int ) date.RangeType,
@@ -2173,6 +2173,13 @@ namespace Rock.Blocks.Engagement
 
             var isNew = entity.Id == 0;
 
+            // Make sure the step attributes are either new or already
+            // belong to this step program.
+            if ( !PublicAttributeHelper.AreAttributeEditsAllowed( box.Bag.StepProgramAttributes, new StepType().TypeId, "StepProgramId", isNew ? null : entity.Id.ToString(), RockContext ) )
+            {
+                return ActionBadRequest( "Invalid attribute." );
+            }
+
             RockContext.WrapTransaction( () =>
             {
                 RockContext.SaveChanges();
@@ -2192,9 +2199,9 @@ namespace Rock.Blocks.Engagement
                 SaveWorkflowTriggers( box.Bag, entity, RockContext );
 
                 RockContext.SaveChanges();
-            } );
 
-            SaveAttributes( new StepType().TypeId, "StepProgramId", entity.Id.ToString(), box.Bag.StepProgramAttributes );
+                SaveAttributes( new StepType().TypeId, "StepProgramId", entity.Id.ToString(), box.Bag.StepProgramAttributes );
+            } );
 
             entity = entityService.Get( entity.Id );
 
@@ -2270,8 +2277,24 @@ namespace Rock.Blocks.Engagement
             }
 
             string errorMessage = null;
-            RockContext.WrapTransaction( () =>
+
+            /*
+                10/19/2026 - MSE
+
+                The step types used to be deleted and saved before the program's
+                CanDelete check, and WrapTransaction always commits, so a refused
+                program delete still removed its step types and every Step record.
+                Check the program first and roll back on every refusal.
+
+                Reason: A refused delete must not remove anything.
+            */
+            RockContext.WrapTransactionIf( () =>
             {
+                if ( !entityService.CanDelete( entity, out errorMessage ) )
+                {
+                    return false;
+                }
+
                 var stepTypes = entity.StepTypes.ToList();
                 var stepTypeService = new StepTypeService( RockContext );
 
@@ -2280,12 +2303,12 @@ namespace Rock.Blocks.Engagement
                     if ( stepType.IsSystem )
                     {
                         errorMessage = $"This program contains the Step Type, '{stepType.Name}', which is a system Step Type and cannot be deleted.";
-                        return;
+                        return false;
                     }
 
                     if ( !stepTypeService.CanDelete( stepType, out errorMessage ) )
                     {
-                        return;
+                        return false;
                     }
 
                     stepTypeService.Delete( stepType );
@@ -2293,13 +2316,10 @@ namespace Rock.Blocks.Engagement
 
                 RockContext.SaveChanges();
 
-                if ( !entityService.CanDelete( entity, out errorMessage ) )
-                {
-                    return;
-                }
-
                 entityService.Delete( entity );
                 RockContext.SaveChanges();
+
+                return true;
             } );
 
             return string.IsNullOrWhiteSpace( errorMessage ) ? ActionOk( this.GetParentPageUrl() ) : ActionBadRequest( errorMessage );
@@ -2318,6 +2338,12 @@ namespace Rock.Blocks.Engagement
             if ( stepProgram == null )
             {
                 return ActionBadRequest( "Could not find the specified Step Program" );
+            }
+
+            // Use the same VIEW check that is used when the block loads.
+            if ( !stepProgram.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
+            {
+                return ActionBadRequest( "You are not authorized to view this Step Program." );
             }
 
             DateTime startDate = startDateTime.ToOrganizationDateTime();
@@ -2390,7 +2416,15 @@ namespace Rock.Blocks.Engagement
         [BlockAction]
         public BlockActionResult GetStepFlowData( SlidingDateRangeBag dateRange, int maxLevels, List<Guid> startingStepTypes )
         {
-            List<StepTypeCache> stepTypes = StepProgramCache.Get( PageParameter( PageParameterKey.StepProgramId ), !PageCache.Layout.Site.DisablePredictableIds ).StepTypes;
+            var stepProgram = StepProgramCache.Get( PageParameter( PageParameterKey.StepProgramId ), !PageCache.Layout.Site.DisablePredictableIds );
+
+            // Use the same VIEW check that is used when the block loads.
+            if ( stepProgram == null || !stepProgram.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
+            {
+                return ActionBadRequest( "You are not authorized to view this Step Program." );
+            }
+
+            List<StepTypeCache> stepTypes = stepProgram.StepTypes;
             var nodeResults = new List<SankeyDiagramNodeBag>();
             List<int> startingStepTypeIds = new List<int>();
             int order = 0;
@@ -2425,8 +2459,8 @@ namespace Rock.Blocks.Engagement
             string lavaTemplate = "<div class=\"flow-legend\">\n" +
             "{% for stepItem in Steps %}\n" +
             "    <div class=\"flow-key\">\n" +
-            "        <span class=\"color\" style=\"background-color:{{stepItem.Color}};\"></span>\n" +
-            "        <span class=\"step-text\">{{forloop.index}}. {{stepItem.StepName}}</span>\n" +
+            "        <span class=\"color\" style=\"background-color:{{stepItem.Color | Escape}};\"></span>\n" +
+            "        <span class=\"step-text\">{{forloop.index}}. {{stepItem.StepName | Escape}}</span>\n" +
             "    </div>\n" +
             "{% endfor %}\n" +
             "</div>";

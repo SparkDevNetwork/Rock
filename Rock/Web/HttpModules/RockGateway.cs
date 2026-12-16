@@ -72,6 +72,51 @@ namespace Rock.Web.HttpModules
             context.BeginRequest += Application_BeginRequest;
             context.EndRequest += Application_EndRequest;
             context.Error += Application_Error;
+
+            /*
+                9/9/26 - CLAUDE
+
+                Re-seat the AsyncLocal-backed RockRequestContext from HttpContext.Items
+                at the start of each pipeline step. RockRequestContext.AttachToCurrentRequest
+                (called in Application_BeginRequest) sets both stores, but an AsyncLocal
+                written during a pipeline event does not flow to later steps once the
+                request crosses an async boundary (a real awaited continuation, or a
+                thread-agile hand-off under load), so downstream consumers (RockPage, the
+                REST ServiceScopeHandler, OWIN middleware) could read null. OnExecuteRequestStep
+                (.NET Framework 4.7.1+) runs on the correct ExecutionContext for each step, so
+                re-seating here restores the value for the step and everything it flows into.
+                It lives on this module rather than Global.asax because the accessor's setter
+                is exposed only on the internal RockRequestContextAccessor, which RockWeb
+                cannot reach.
+
+                Reason: Fix intermittent "no RockRequestContext was attached" failures from the AsyncLocal not flowing across pipeline steps.
+            */
+            try
+            {
+                context.OnExecuteRequestStep( ( httpContext, nextStep ) =>
+                {
+                    try
+                    {
+                        RockRequestContext.ReseatCurrentRequestFromItems( httpContext );
+                    }
+                    catch ( Exception ex )
+                    {
+                        // Re-seating is best-effort; never let it fault the request. The
+                        // consumer's own null guard still handles a genuinely missing context.
+                        System.Diagnostics.Debug.WriteLine( ex.Message );
+                    }
+
+                    // Always advance the pipeline, even if re-seating threw above.
+                    nextStep();
+                } );
+            }
+            catch ( Exception ex )
+            {
+                // OnExecuteRequestStep requires the app to be running on .NET Framework
+                // 4.7.1+. If that is somehow not the case, log and continue rather than
+                // failing module initialization; the prior behavior is unchanged.
+                System.Diagnostics.Debug.WriteLine( ex.Message );
+            }
         }
 
         /// <summary>
@@ -307,7 +352,18 @@ namespace Rock.Web.HttpModules
                 // Set Attributes
                 activity?.AddTag( "http.host", context.Request.UrlProxySafe().Host );
                 activity?.AddTag( "http.request.method", context.Request.HttpMethod );
-                activity?.AddTag( "http.url", context.Request.UrlProxySafe().AbsoluteUri );
+                /*
+                    12/01/2026 - MSE
+
+                    Traces can go to an outside collector. A person token in the URL
+                    (the rckipid links Rock emails, also inside a return URL) would let
+                    anyone reading the traces sign in as that person, so only the token
+                    is hidden; the rest of the URL is unchanged. A {rckipid} route
+                    segment is hidden at the end of the request, once routing has run.
+
+                    Reason: Traces must not store person tokens.
+                */
+                activity?.AddTag( "http.url", HidePersonToken( context.Request.UrlProxySafe().AbsoluteUri, null ) );
                 activity?.AddTag( "http.user_agent", context.Request.UserAgent );
                 activity?.AddTag( "server.address", context.Request.ServerVariables["LOCAL_ADDR"] );
                 activity?.AddTag( "client.address", Rock.Utility.WebRequestHelper.GetXForwardedForIpAddress( context.Request.ServerVariables["HTTP_X_FORWARDED_FOR"] )
@@ -356,6 +412,23 @@ namespace Rock.Web.HttpModules
             {
                 activity.AddTag( "http.status_code", context.Response.StatusCode );
 
+                /*
+                    12/01/2026 - MSE
+
+                    A page route can carry a person token as a {rckipid} segment,
+                    which is only known after routing. Hide it in the URL tag and the
+                    span name before the span is exported. Nothing else changes.
+
+                    Reason: Traces must not store person tokens.
+                */
+                var routeToken = context.Request.RequestContext?.RouteData?.Values["rckipid"] as string;
+
+                if ( routeToken.IsNotNullOrWhiteSpace() )
+                {
+                    activity.SetTag( "http.url", HidePersonToken( activity.GetTagItem( "http.url" ) as string, routeToken ) );
+                    activity.DisplayName = HidePersonToken( activity.DisplayName, routeToken );
+                }
+
                 if ( context.Items[GeolocationContextKey] is IpGeolocation geolocation )
                 {
                     activity.AddTag( "client.city", geolocation.City );
@@ -401,7 +474,16 @@ namespace Rock.Web.HttpModules
         /// <returns><c>true</c> if tracing was enabled; otherwise <c>false</c>.</returns>
         private bool EnableDebugTracing( HttpContext context )
         {
-            var showDebugTimingsKey = context.Request.QueryString["ShowDebugTimings"]?.Split( '_' );
+            /*
+                10/29/2026 - MSE
+
+                This runs on every request in BeginRequest. The validated Request.QueryString throws
+                HttpRequestValidationException when this value contains markup, so read it unvalidated.
+                The value is only used after its HMAC is checked and is never rendered.
+
+                Reason: Debug tracing detection must not be able to fail a request.
+            */
+            var showDebugTimingsKey = context.Request.Unvalidated.QueryString["ShowDebugTimings"]?.Split( '_' );
 
             if ( showDebugTimingsKey == null || showDebugTimingsKey.Length != 3 )
             {
@@ -502,6 +584,50 @@ namespace Rock.Web.HttpModules
         private readonly ILogger _requestLogger = RockLogger.LoggerFactory.CreateLogger( "WebServer.Logs" );
 
         /// <summary>
+        /// The text written in place of a person token. Matches <see cref="Rock.Model.PersonToken.ObfuscateRockMagicToken(string)"/>.
+        /// </summary>
+        private const string PersonTokenMask = "XXXXXXXXXXXXXXXXXXXXXXXXXXXX";
+
+        /// <summary>
+        /// The shortest {rckipid} route value treated as a person token. Rock's tokens are far
+        /// longer, so a short value that also appears elsewhere in the URL is left alone.
+        /// </summary>
+        private const int MinimumRouteTokenLength = 16;
+
+        /// <summary>
+        /// Matches the value of an rckipid parameter, in any key case, including one inside
+        /// a return URL that is encoded once (%3d) or twice (%253d). The value runs to the
+        /// next &amp;, #, %26 or %2526.
+        /// </summary>
+        private static readonly System.Text.RegularExpressions.Regex _personTokenValueRegex = new System.Text.RegularExpressions.Regex(
+            @"(?<=rckipid(?:=|%3d|%253d))(?:(?!%26|%2526)[^&#])+",
+            System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant );
+
+        /// <summary>
+        /// Replaces person tokens in a URL or part of one with <see cref="PersonTokenMask"/>.
+        /// Everything else is left exactly as it was.
+        /// </summary>
+        /// <param name="text">The URL, path, query string or span name.</param>
+        /// <param name="routeToken">The {rckipid} route value of the current request, or <c>null</c>.</param>
+        /// <returns>The text with any person token replaced.</returns>
+        private static string HidePersonToken( string text, string routeToken )
+        {
+            if ( string.IsNullOrEmpty( text ) )
+            {
+                return text;
+            }
+
+            text = _personTokenValueRegex.Replace( text, PersonTokenMask );
+
+            if ( routeToken != null && routeToken.Length >= MinimumRouteTokenLength )
+            {
+                text = text.Replace( routeToken, PersonTokenMask );
+            }
+
+            return text;
+        }
+
+        /// <summary>
         /// Begins tracking the request. This provides logging details
         /// similar to what IIS would log in its own log files.
         /// </summary>
@@ -516,10 +642,28 @@ namespace Rock.Web.HttpModules
             var clientInfo = new ClientInformation( context.Request );
             var username = context.User?.Identity?.Name ?? string.Empty;
 
-            if ( username.StartsWith( "rckipid" ) )
-            {
-                username = "<ImpersonationToken>";
-            }
+            /*
+                The legacy `rckipid=` identity-name sanitization branch is
+                gone: under the PersonSession model the `.ROCK` cookie no
+                longer carries `rckipid=` in the identity name, so this
+                branch only ever matched the legacy auth ticket. New-format
+                cookies surface the impersonated person's `UserLogin.UserName`
+                directly here, which is the same value the legacy branch was
+                substituting toward.
+            */
+
+            /*
+                10/29/2026 - MSE
+
+                This runs in BeginRequest, before the pipeline. Reading Request.QueryString triggers
+                lazy request validation and throws HttpRequestValidationException for any value that
+                contains markup, which turned every such request into an unlogged HTTP 500 while this
+                logger was enabled. The log is written to a file and is never rendered as HTML, so it
+                reads the unvalidated collection. The pipeline still validates whatever it reads.
+
+                Reason: Request logging must never be able to fail a request.
+            */
+            var queryString = context.Request.Unvalidated.QueryString;
 
             var request = new RequestDetail
             {
@@ -530,7 +674,7 @@ namespace Rock.Web.HttpModules
                 Username = username.IfEmpty( "-" ),
                 Method = context.Request.HttpMethod,
                 Path = context.Request.Path,
-                Query = context.Request.QueryString.ToQueryString( false ).IfEmpty( "-" ),
+                Query = queryString.ToQueryString( false ).IfEmpty( "-" ),
                 ServerIp = context.Request.ServerVariables["LOCAL_ADDR"],
                 ServerPort = context.Request.ServerVariables["SERVER_PORT"].AsIntegerOrNull() ?? 0,
             };
@@ -554,6 +698,55 @@ namespace Rock.Web.HttpModules
             request.Substatus = context.Response.SubStatusCode;
 
             var geolocation = context.Items[GeolocationContextKey] as IpGeolocation;
+
+            /*
+                12/01/2026 - MSE
+
+                The request log is written to a file and can be sent to an outside
+                collector. A person token in the path ({rckipid} route), the query
+                string (also inside a return URL) or the referrer would let anyone
+                reading the log sign in as that person, so only the token is hidden;
+                every other value is logged as before. This runs at the end of the
+                request so the route token is known. A referrer with no rckipid key
+                also goes through ObfuscateRockMagicToken, which looks up the route of
+                the page the person came from to find a {rckipid} segment (one with
+                the key is already handled, and an empty rckipid= stays as it was).
+
+                Reason: The request log must not store person tokens.
+            */
+            var routeToken = context.Request.RequestContext?.RouteData?.Values["rckipid"] as string;
+
+            request.Path = HidePersonToken( request.Path, routeToken );
+            request.Query = HidePersonToken( request.Query, routeToken );
+
+            if ( request.Referer != "-" )
+            {
+                var maskedReferer = HidePersonToken( request.Referer, routeToken );
+
+                try
+                {
+                    if ( maskedReferer.IndexOf( "rckipid=", StringComparison.OrdinalIgnoreCase ) < 0 )
+                    {
+                        maskedReferer = Rock.Model.PersonToken.ObfuscateRockMagicToken( maskedReferer );
+                    }
+                }
+                catch
+                {
+                    /*
+                        12/01/2026 - MSE
+
+                        The referrer is sent by the client and the route lookup in
+                        ObfuscateRockMagicToken can throw on some of them (for example
+                        a path outside the application path on a virtual directory
+                        install). Keep the referrer with its rckipid values already
+                        hidden and write the log line anyway.
+
+                        Reason: Logging must never fail a request or lose the log line.
+                    */
+                }
+
+                request.Referer = maskedReferer;
+            }
 
             _requestLogger.LogInformation( RequestLogFormat,
                 request.DateTime.ToString( "O" ),

@@ -384,6 +384,15 @@ namespace Rock.Transactions
         /// </value>
         public Guid? BrowserSessionId { get; set; }
 
+        /// <inheritdoc cref="InteractionSession.PersonSessionId"/>
+        /// <remarks>
+        /// This usually doesn't need to be set; the default is the current
+        /// request's <c>PersonSession.Id</c> (or <c>null</c> for anonymous
+        /// requests). When set, the <c>InteractionSession</c> upsert stamps
+        /// this value onto the row keyed by <see cref="BrowserSessionId"/>.
+        /// </remarks>
+        public int? PersonSessionId { get; set; }
+
         #endregion InteractionSession Properties
 
         #region InteractionSessionLocation Properties
@@ -477,7 +486,7 @@ namespace Rock.Transactions
 
         /// <inheritdoc cref="Interaction.InteractionComponentId"/>
         /// <remarks>
-        /// This will be determined automatically from <seealso cref="InteractionComponentCache.GetComponentIdByChannelIdAndEntityId"/> 
+        /// This will be determined automatically from <seealso cref="InteractionComponentCache.GetComponentIdByChannelIdAndEntityId(int, int?, string)"/> 
         /// </remarks>
         public int? InteractionComponentId { get; private set; }
 
@@ -566,6 +575,7 @@ namespace Rock.Transactions
         /// <param name="queue">The <see cref="ConcurrentQueue{InterationInfo}"/> into which this info object should be enqueued.</param>
         public void Initialize( ConcurrentQueue<InteractionTransactionInfo> queue )
         {
+#if REVIEW_NETFRAMEWORK
             RockPage rockPage = null;
             HttpRequest request = null;
 
@@ -596,10 +606,12 @@ namespace Rock.Transactions
                     // Intentionally ignore exception (.Request will throw an exception instead of simply returning null if it isn't available).
                 }
             }
+#endif
 
             // Fall back to values from the HTTP request if specified by the caller AND the values weren't explicitly set on the info object:
             // (The rockPage and request variables will only be defined if this.GetValuesFromHttpRequest was true.)
 
+#if REVIEW_NETFRAMEWORK
             this.InteractionData = this.InteractionData ?? request?.UrlProxySafe().ToString();
             this.UserAgent = this.UserAgent ?? request?.UserAgent;
             this.UserAgentPlatformVersion = this.UserAgentPlatformVersion ?? request.UserAgentPlatformVersion();
@@ -613,11 +625,21 @@ namespace Rock.Transactions
                 this.IPAddress = string.Empty;
             }
 
+            // The browser-session identifier is the cookie-backed
+            // RockRequestContext.SessionGuid, not ASP.NET Session["RockSessionId"].
             this.BrowserSessionId = this.BrowserSessionId
-                ?? rockPage?.Session["RockSessionId"]?.ToString().AsGuidOrNull()
                 ?? RockRequestContextAccessor.Current?.SessionGuid;
 
+            this.PersonSessionId = this.PersonSessionId
+                ?? InteractionService.GetPersonSessionIdForInteraction( RockRequestContextAccessor.Current );
+
             this.PersonAliasId = this.PersonAliasId ?? rockPage?.CurrentPersonAliasId ?? rockPage?.CurrentVisitor?.Id;
+#else
+            // The request context accessor does not depend on System.Web, so
+            // the session fallback still works without a RockPage.
+            this.BrowserSessionId = this.BrowserSessionId ?? RockRequestContextAccessor.Current?.SessionGuid;
+            this.PersonSessionId = this.PersonSessionId ?? InteractionService.GetPersonSessionIdForInteraction( RockRequestContextAccessor.Current );
+#endif
 
             // Make sure we don't exceed this field's character limit.
             this.InteractionOperation = EnforceLengthLimitation( this.InteractionOperation, 25 );
@@ -626,6 +648,7 @@ namespace Rock.Transactions
             {
                 // If InteractionSummary was not specified, use the Page title.
                 var title = string.Empty;
+#if REVIEW_NETFRAMEWORK
                 if ( rockPage != null )
                 {
                     if ( rockPage.BrowserTitle.IsNotNullOrWhiteSpace() )
@@ -637,14 +660,9 @@ namespace Rock.Transactions
                         title = rockPage.PageTitle;
                     }
                 }
+#endif
 
-                // Remove the site name from the title.
-                if ( title?.Contains( "|" ) == true )
-                {
-                    title = title.Substring( 0, title.LastIndexOf( '|' ) ).Trim();
-                }
-
-                this.InteractionSummary = title;
+                this.InteractionSummary = GetInteractionSummaryFromPageTitle( title );
             }
 
             // Make sure we don't exceed these fields' character limit.
@@ -682,6 +700,35 @@ namespace Rock.Transactions
             }
 
             queue.Enqueue( this );
+        }
+
+        /// <summary>
+        /// Gets the interaction summary to store for a page view from the page's
+        /// browser or page title: the site name is removed and the title is HTML
+        /// decoded into plain text.
+        /// </summary>
+        /// <param name="title">The browser or page title, as it is written into the page.</param>
+        /// <returns>The plain text summary.</returns>
+        internal static string GetInteractionSummaryFromPageTitle( string title )
+        {
+            // Remove the site name from the title.
+            if ( title?.Contains( "|" ) == true )
+            {
+                title = title.Substring( 0, title.LastIndexOf( '|' ) ).Trim();
+            }
+
+            /*
+                10/19/2026 - MSE
+
+                Page titles are written into the page as HTML, so some blocks HTML encode
+                the values they put in them (for example the Person Bio blocks encode the
+                person's name). The summary is stored as plain text and the blocks that
+                show it encode it, so the title is decoded here. Otherwise a name such as
+                O'Brien would be stored as O&#39;Brien and shown with the entity.
+
+                Reason: Store page view summaries as plain text.
+            */
+            return HttpUtility.HtmlDecode( title );
         }
 
         /// <summary>

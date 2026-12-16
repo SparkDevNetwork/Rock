@@ -222,6 +222,11 @@ namespace Rock.Blocks.Communication
 
             var currentPerson = GetCurrentPerson();
 
+            if ( !CanEditPageFlow( currentPerson ) )
+            {
+                return ActionForbidden( EditModeMessage.NotAuthorizedToEdit( CommunicationFlow.FriendlyTypeName ) );
+            }
+
             if ( SaveCommunicationTemplate( this.RockContext, currentPerson, bag, out var communicationTemplate, out var errorResult ) )
             {
                 // Return the saved communication back to the caller.
@@ -251,8 +256,19 @@ namespace Rock.Blocks.Communication
 
             var currentPerson = GetCurrentPerson();
 
+            if ( !CanEditPageFlow( currentPerson ) )
+            {
+                return ActionForbidden( EditModeMessage.NotAuthorizedToEdit( CommunicationFlow.FriendlyTypeName ) );
+            }
+
             // Build the communication template (without saving).
             var communicationTemplate = GetOrCreateFlowCommunicationTemplate( this.RockContext, bag.CommunicationTemplate );
+
+            if ( !AreTemplateBinaryFilesAllowed( this.RockContext, currentPerson, communicationTemplate, bag.CommunicationTemplate ) )
+            {
+                return ActionBadRequest( "Invalid attachment." );
+            }
+
             ApplyBagToCommunicationTemplate( this.RockContext, communicationTemplate, bag.CommunicationTemplate );
 
             // Build the communication (without saving).
@@ -262,7 +278,13 @@ namespace Rock.Blocks.Communication
             // Generate the preview message.
             var commonMergeFields = this.RequestContext.GetCommonMergeFields( currentPerson );
             var mergeFields = communication.Recipients.First().CommunicationMergeValues( commonMergeFields );
-            var previewHtml = GenerateEmailHtmlPreview( communication, currentPerson, mergeFields );
+            string previewHtml;
+
+            // The preview goes back to its author, so only the author's own token may appear in it.
+            using ( PersonTokenScope.RestrictTo( currentPerson ) )
+            {
+                previewHtml = GenerateEmailHtmlPreview( communication, currentPerson, mergeFields );
+            }
 
             return ActionOk( previewHtml );
         }
@@ -277,8 +299,24 @@ namespace Rock.Blocks.Communication
                 return ActionBadRequest( validationResult.ErrorMessage );
             }
 
-            if ( SendTestCommunication( this.RockContext, GetCurrentPerson(), bag, out var communicationTemplate, out validationResult ) )
-            { 
+            var currentPerson = GetCurrentPerson();
+
+            if ( !CanEditPageFlow( currentPerson ) )
+            {
+                return ActionForbidden( EditModeMessage.NotAuthorizedToEdit( CommunicationFlow.FriendlyTypeName ) );
+            }
+
+            bool isSent;
+            CommunicationTemplate communicationTemplate;
+
+            // The test goes only to the current person, so only their own token may be created while it renders.
+            using ( PersonTokenScope.RestrictTo( currentPerson ) )
+            {
+                isSent = SendTestCommunication( this.RockContext, currentPerson, bag, out communicationTemplate, out validationResult );
+            }
+
+            if ( isSent )
+            {
                 return ActionOk( GetCommunicationTemplateAsBag( communicationTemplate ) );
             }
             else
@@ -438,25 +476,32 @@ namespace Rock.Blocks.Communication
             {
                 try
                 {
-                    // Delete the test communication record we created to send the test.
-                    var communicationService = new CommunicationService( rockContext );
-
+                    // Make sure the test communication record we created to send the test gets cleaned up.
                     var testCommunicationId = testCommunication.Id;
-                    var pushMediumEntityTypeGuid = SystemGuid.EntityType.COMMUNICATION_MEDIUM_PUSH_NOTIFICATION.AsGuid();
 
-                    if ( testCommunication.GetMediums().Any( a => a.EntityType.Guid == pushMediumEntityTypeGuid ) )
-                    {
-                        // We can't actually delete the test communication since if it is an
-                        // action type of "Show Details" then they won't be able to view the
-                        // communication on their device to see how it looks. Instead we switch
-                        // the communication to be transient so the cleanup job will take care
-                        // of it later.
-                        testCommunication.Status = CommunicationStatus.Transient;
-                    }
-                    else
-                    {
-                        communicationService.Delete( testCommunication );
-                    }
+                    /*
+                        12/11/26 - ZK
+
+                        The test communication used to be deleted here for every medium
+                        except push notifications. Deleting a Communication cascades to
+                        CommunicationRecipient, and on databases with a very large
+                        CommunicationRecipient table SQL Server can choose a plan that
+                        scans the whole table. That made Send Test wait 5 to 30 seconds,
+                        and when the delete timed out the test communication was left
+                        behind as Approved. Now we always switch it to Transient, as was
+                        already done for push notifications (so a "Show Details" push can
+                        still be viewed on the device). Transient communications are hidden
+                        from the communication list and the Rock Cleanup job deletes them.
+
+                        The sample communication is saved with pre and post processing
+                        disabled, so CreatedDateTime is not filled in automatically. The
+                        cleanup job only deletes Transient communications created more than
+                        7 days ago, so we set it here or the record would never be removed.
+
+                        Reason: Send Test should not wait on, or depend on, a slow delete.
+                    */
+                    testCommunication.Status = CommunicationStatus.Transient;
+                    testCommunication.CreatedDateTime = testCommunication.CreatedDateTime ?? RockDateTime.Now;
 
                     rockContext.SaveChanges( disablePrePostProcessing: true );
 
@@ -610,6 +655,28 @@ namespace Rock.Blocks.Communication
         private bool SaveCommunicationTemplate( RockContext rockContext, Person currentPerson, CommunicationFlowDetailCommunicationTemplateBag bag, out CommunicationTemplate communicationTemplate, out ValidationResult errorResult )
         {
             communicationTemplate = GetOrCreateFlowCommunicationTemplate( this.RockContext, bag );
+
+            if ( !AreTemplateBinaryFilesAllowed( this.RockContext, currentPerson, communicationTemplate, bag ) )
+            {
+                errorResult = new ValidationResult( "Invalid attachment." );
+                return false;
+            }
+
+            /*
+                10/25/2026 - MSE
+
+                The SMS From list sent to the client only contains numbers the person
+                can view, but the posted number was saved and used for test sends
+                without checking it. This must run before ApplyBagToCommunicationTemplate
+                because that call overwrites the number stored on the template.
+
+                Reason: Prevent sending SMS from system phone numbers the person cannot view.
+            */
+            if ( !IsSmsFromNumberAllowed( communicationTemplate, bag, currentPerson ) )
+            {
+                errorResult = new ValidationResult( "Invalid SMS from number." );
+                return false;
+            }
 
             ApplyBagToCommunicationTemplate( this.RockContext, communicationTemplate, bag );
 
@@ -899,6 +966,55 @@ namespace Rock.Blocks.Communication
             return true;
         }
         
+        /// <summary>
+        /// Determines whether the binary files sent by the client for the template
+        /// (image, email attachments and SMS attachment) may be used. A file is
+        /// allowed if it is already used by the template, or if it is a temporary
+        /// file that was not uploaded by somebody else.
+        /// </summary>
+        /// <param name="rockContext">The rock context.</param>
+        /// <param name="currentPerson">The current person.</param>
+        /// <param name="communicationTemplate">The existing or new communication template.</param>
+        /// <param name="bag">The template bag sent by the client.</param>
+        /// <returns><c>true</c> if all the binary files may be used; otherwise <c>false</c>.</returns>
+        private bool AreTemplateBinaryFilesAllowed( RockContext rockContext, Person currentPerson, CommunicationTemplate communicationTemplate, CommunicationFlowDetailCommunicationTemplateBag bag )
+        {
+            var binaryFileService = new BinaryFileService( rockContext );
+            var currentBinaryFileGuids = new List<Guid>();
+
+            if ( communicationTemplate.Id != 0 )
+            {
+                currentBinaryFileGuids = new CommunicationTemplateAttachmentService( rockContext )
+                    .Queryable()
+                    .Where( a => a.CommunicationTemplateId == communicationTemplate.Id )
+                    .Select( a => a.BinaryFile.Guid )
+                    .ToList();
+
+                if ( communicationTemplate.ImageFile != null )
+                {
+                    currentBinaryFileGuids.Add( communicationTemplate.ImageFile.Guid );
+                }
+
+                if ( communicationTemplate.LogoBinaryFile != null )
+                {
+                    currentBinaryFileGuids.Add( communicationTemplate.LogoBinaryFile.Guid );
+                }
+            }
+
+            var postedBinaryFileGuids = new List<Guid?>
+            {
+                bag.ImageFile?.Value?.AsGuidOrNull(),
+                bag.SmsAttachmentBinaryFile?.Value?.AsGuidOrNull()
+            };
+
+            postedBinaryFileGuids.AddRange( bag.EmailAttachmentBinaryFiles?.Select( a => a.Value?.AsGuidOrNull() ) ?? Enumerable.Empty<Guid?>() );
+
+            return postedBinaryFileGuids
+                .Where( g => g.HasValue && !g.Value.IsEmpty() && !currentBinaryFileGuids.Contains( g.Value ) )
+                .All( g => binaryFileService.IsUploadedBinaryFileAllowedForPerson( g, null, currentPerson ) );
+        }
+
+
         private CommunicationTemplate GetOrCreateFlowCommunicationTemplate( RockContext rockContext, CommunicationFlowDetailCommunicationTemplateBag bag )
         {
             var communicationTemplateService = new CommunicationTemplateService( rockContext );
@@ -932,6 +1048,38 @@ namespace Rock.Blocks.Communication
             }
 
             return communicationTemplate;
+        }
+
+        /// <summary>
+        /// Determines whether the SMS from number in the request is one offered
+        /// in the SMS from number list or the number already stored on the
+        /// communication template.
+        /// </summary>
+        /// <param name="communicationTemplate">The existing or new communication template.</param>
+        /// <param name="bag">The template bag sent by the client.</param>
+        /// <param name="currentPerson">The current person.</param>
+        /// <returns><c>true</c> if the SMS from number is allowed; otherwise <c>false</c>.</returns>
+        private bool IsSmsFromNumberAllowed( CommunicationTemplate communicationTemplate, CommunicationFlowDetailCommunicationTemplateBag bag, Person currentPerson )
+        {
+            var smsFromNumberGuid = bag.SmsFromSystemPhoneNumber?.Value?.AsGuidOrNull();
+
+            if ( !smsFromNumberGuid.HasValue )
+            {
+                return true;
+            }
+
+            // Keep the number already stored on the template so people with
+            // EDIT on it can still edit it.
+            if ( communicationTemplate.SmsFromSystemPhoneNumberId.HasValue
+                 && SystemPhoneNumberCache.GetGuid( communicationTemplate.SmsFromSystemPhoneNumberId.Value ) == smsFromNumberGuid.Value )
+            {
+                return true;
+            }
+
+            // Same filter used to build the SmsFromSystemPhoneNumbers option list.
+            return SystemPhoneNumberCache.All( false )
+                .Any( spn => spn.Guid == smsFromNumberGuid.Value
+                    && spn.IsAuthorized( Authorization.VIEW, currentPerson ) );
         }
 
         private void ApplyBagToCommunicationTemplate( RockContext rockContext, CommunicationTemplate communicationTemplate, CommunicationFlowDetailCommunicationTemplateBag bag )
@@ -1322,6 +1470,10 @@ namespace Rock.Blocks.Communication
                 .AddRule( new AssetAndFileManagerSecurityGrantRule( Authorization.VIEW ) )
                 .AddRule( new AssetAndFileManagerSecurityGrantRule( Authorization.EDIT ) )
                 .AddRule( new AssetAndFileManagerSecurityGrantRule( Authorization.DELETE ) )
+                // Uploads are checked separately from the asset manager, so
+                // allow uploads to the default folder and to providers.
+                .AddRule( new FileUploadSecurityGrantRule( "~/Content" ) )
+                .AddRule( FileUploadSecurityGrantRule.ForAssetStorageProviders() )
                 .AddRule( new EmailEditorSecurityGrantRule() )
                 .ToToken();
         }
@@ -1918,6 +2070,23 @@ namespace Rock.Blocks.Communication
             };
         }
 
+        /// <summary>
+        /// Determines whether the person may edit the communication flow this page is showing.
+        /// </summary>
+        /// <param name="currentPerson">The person making the request.</param>
+        /// <returns><c>true</c> if the page's flow exists and the person has EDIT access to it; otherwise <c>false</c>.</returns>
+        private bool CanEditPageFlow( Person currentPerson )
+        {
+            var flow = GetInitialEntity( this.RockContext );
+
+            if ( flow == null )
+            {
+                return false;
+            }
+
+            return flow.IsAuthorized( Authorization.EDIT, currentPerson );
+        }
+
         /// <inheritdoc/>
         private bool TryGetEntityForEditAction( RockContext rockContext, Person currentPerson, string idKey, out CommunicationFlow entity, out BlockActionResult error )
         {
@@ -1948,7 +2117,7 @@ namespace Rock.Blocks.Communication
 
             if ( !entity.IsAuthorized( Authorization.EDIT, currentPerson ) )
             {
-                error = ActionBadRequest( $"Not authorized to edit ${CommunicationFlow.FriendlyTypeName}." );
+                error = ActionBadRequest( $"Not authorized to edit {CommunicationFlow.FriendlyTypeName}." );
                 return false;
             }
 

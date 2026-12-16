@@ -40,7 +40,7 @@ namespace Rock.Blocks.Core
     [Category( "Core" )]
     [Description( "Displays all details of a binary file type." )]
     [IconCssClass( "ti ti-question-mark" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -361,7 +361,7 @@ namespace Rock.Blocks.Core
 
             if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
             {
-                error = ActionBadRequest( $"Not authorized to edit ${BinaryFileType.FriendlyTypeName}." );
+                error = ActionBadRequest( $"Not authorized to edit {BinaryFileType.FriendlyTypeName}." );
                 return false;
             }
 
@@ -406,7 +406,7 @@ namespace Rock.Blocks.Core
             string qualifierValue = entity.Id.ToString();
             var attributeService = new AttributeService( RockContext );
             var qryBinaryFileAttributes = attributeService.GetByEntityTypeId( new BinaryFile().TypeId, true ).AsQueryable()
-                .Where( a => a.EntityTypeQualifierColumn.Equals( "BinaryFileTypeId", StringComparison.OrdinalIgnoreCase )
+                .Where( a => a.EntityTypeQualifierColumn == "BinaryFileTypeId"
                 && a.EntityTypeQualifierValue.Equals( qualifierValue ) );
 
             return qryBinaryFileAttributes.ToList();
@@ -464,6 +464,13 @@ namespace Rock.Blocks.Core
             if ( !ValidateBinaryFileType( entity, out var validationMessage ) )
             {
                 return ActionBadRequest( validationMessage );
+            }
+
+            // Make sure existing attributes can only be updated if they
+            // already belong to this file type.
+            if ( !PublicAttributeHelper.AreAttributeEditsAllowed( box.Bag.BinaryFileTypeAttributes, new BinaryFile().TypeId, "BinaryFileTypeId", entity.Id == 0 ? null : entity.Id.ToString(), RockContext ) )
+            {
+                return ActionBadRequest( "Invalid attribute." );
             }
 
             RockContext.WrapTransaction( () =>

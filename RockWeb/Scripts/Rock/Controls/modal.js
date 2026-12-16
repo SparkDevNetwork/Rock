@@ -58,9 +58,10 @@
             var $modalPopup = $('#modal-popup');
             var $modalPopupIFrame = $modalPopup.find('iframe');
 
-            // Use the anchor tag's title attribute as the title of the dialog box
+            // Use the anchor tag's title attribute as the title of the dialog box.
+            // The title can hold a record name, so it is set as text, not parsed as HTML.
             if (sender && sender.attr('title') != undefined) {
-                $('#modal-popup_panel h3').html(sender.attr('title') + ' <small></small>');
+                $('#modal-popup_panel h3').text(sender.attr('title') + ' ').append('<small></small>');
             }
 
             $modalPopupIFrame.height('auto');
@@ -190,6 +191,27 @@
                     }
                 }
 
+            },
+            // keeps the parent #modal-popup iframe sized to the dialog page body (called by the Dialog layouts)
+            observeDialogSize: function () {
+                var dialog = document.getElementById('dialog');
+                if (!dialog || dialog.rockDialogSizeObserver) {
+                    return;
+                }
+
+                var syncSize = function () {
+                    $('#modal-popup iframe', window.parent.document).height($(dialog).height());
+                };
+
+                if (typeof ResizeObserver !== 'undefined') {
+                    dialog.rockDialogSizeObserver = new ResizeObserver(syncSize);
+                    dialog.rockDialogSizeObserver.observe(dialog);
+                }
+                else {
+                    dialog.rockDialogSizeObserver = new ResizeSensor(dialog, syncSize);
+                }
+
+                syncSize();
             },
             // closes the #modal-popup modal (IFrame Modal)
             close: function (msg) {

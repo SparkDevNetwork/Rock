@@ -217,7 +217,7 @@ namespace Rock.Web.Cache
                 var attributeCache = Attributes.FirstOrDefault( a => a.Key.Equals( key, StringComparison.OrdinalIgnoreCase ) );
                 if ( attributeCache != null )
                 {
-                    value = attributeCache.FieldType.Field.FormatValue( null, value, attributeCache.QualifierValues, false );
+                    value = attributeCache.FieldType.Field.FormatValue( value, attributeCache.ConfigurationValues, false );
                 }
             }
 
@@ -296,7 +296,7 @@ namespace Rock.Web.Cache
             var attributeCache = Attributes.FirstOrDefault( a => a.Key.Equals( key, StringComparison.OrdinalIgnoreCase ) );
             if ( attributeCache != null )
             {
-                value = attributeCache.FieldType.Field.FormatValue( null, value, attributeCache.QualifierValues, false );
+                value = attributeCache.FieldType.Field.FormatValue( value, attributeCache.ConfigurationValues, false );
             }
             AttributeValuesFormatted.AddOrUpdate( key, value, ( k, v ) => value );
 

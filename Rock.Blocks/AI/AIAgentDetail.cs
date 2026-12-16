@@ -251,6 +251,7 @@ namespace Rock.Blocks.AI
                     : mcpSettings.IsExcludingSystemSkills,
                 IsSystem = entity.IsSystem,
                 Role = chatSettings.Role,
+                ReasoningEffort = chatSettings.ReasoningEffort ?? ReasoningEffort.Low,
                 CurrentPersonTemplate = chatSettings.CurrentPersonTemplate,
                 Slug = mcpSettings.Slug,
             };
@@ -304,10 +305,12 @@ namespace Rock.Blocks.AI
                 Description = agentSkill.AISkill.Description
             };
 
+            var settings = agentSkill.GetAdditionalSettings<AgentSkillSettings>();
+
+            SetToolCounts( bag, agentSkill.AISkill.AISkillTools, settings.EnabledTools );
+
             if ( isEditing )
             {
-                var settings = agentSkill.GetAdditionalSettings<AgentSkillSettings>();
-
                 bag.EnabledTools = settings.EnabledTools;
 
                 if ( agentSkill.AISkill.CodeEntityTypeId.HasValue )
@@ -323,6 +326,37 @@ namespace Rock.Blocks.AI
             }
 
             return bag;
+        }
+
+        /// <summary>
+        /// Sets the available and enabled tool counts on the skill bag so the
+        /// skill grid can show how many of the skill's tools the agent uses.
+        /// </summary>
+        /// <param name="bag">The bag that will have its tool counts set.</param>
+        /// <param name="availableTools">The tools defined on the skill. This is the same list shown when editing the skill.</param>
+        /// <param name="enabledToolGuids">The unique identifiers of the tools enabled for the agent.</param>
+        private static void SetToolCounts( AgentSkillBag bag, IEnumerable<AISkillTool> availableTools, List<Guid> enabledToolGuids )
+        {
+            var availableToolGuids = availableTools?
+                .Where( t => t != null )
+                .Select( t => t.Guid )
+                .ToList() ?? new List<Guid>();
+
+            bag.AvailableToolCount = availableToolGuids.Count;
+
+            /*
+                11/23/26 - CLAUDE
+
+                The enabled tool list can hold the Guid of a tool that was later
+                removed from the skill. Only count enabled tools that still exist
+                on the skill so the badge never shows more enabled tools than the
+                skill provides.
+
+                Reason: Stale tool Guids must not inflate the enabled count.
+            */
+            bag.EnabledToolCount = enabledToolGuids == null
+                ? 0
+                : availableToolGuids.Count( availableGuid => enabledToolGuids.Contains( availableGuid ) );
         }
 
         /// <inheritdoc/>
@@ -376,6 +410,9 @@ namespace Rock.Blocks.AI
 
                 box.IfValidProperty( nameof( box.Bag.Role ),
                     () => chatSettings.Role = box.Bag.Role );
+
+                box.IfValidProperty( nameof( box.Bag.ReasoningEffort ),
+                    () => chatSettings.ReasoningEffort = box.Bag.ReasoningEffort );
 
                 box.IfValidProperty( nameof( box.Bag.CurrentPersonTemplate ),
                     () => chatSettings.CurrentPersonTemplate = box.Bag.CurrentPersonTemplate );
@@ -444,7 +481,58 @@ namespace Rock.Blocks.AI
 
             if ( !entity.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
             {
-                error = ActionBadRequest( $"Not authorized to edit ${AIAgent.FriendlyTypeName}." );
+                error = ActionBadRequest( $"Not authorized to edit {AIAgent.FriendlyTypeName}." );
+                return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Builds the lookup of tool descriptions used by the UI to explain what
+        /// each tool lets the agent do. The keys are the tool Guids, which is what
+        /// ToListItemBagList() puts in each item's Value, so the UI can pair a
+        /// description with its tool without a second lookup.
+        /// Tools with no description are omitted rather than mapped to an empty
+        /// string, which would render an empty help icon.
+        /// </summary>
+        /// <param name="tools">The tools defined on the skill.</param>
+        /// <returns>A dictionary of tool descriptions keyed by the tool's Guid.</returns>
+        private static Dictionary<string, string> GetToolDescriptions( IEnumerable<AISkillTool> tools )
+        {
+            if ( tools == null )
+            {
+                return new Dictionary<string, string>();
+            }
+
+            return tools
+                .Where( t => t != null && t.Description.IsNotNullOrWhiteSpace() )
+                .ToDictionary( t => t.Guid.ToString(), t => t.Description );
+        }
+
+        /// <summary>
+        /// Gets the agent skill for an edit action and makes sure the current
+        /// person is allowed to edit the agent that the skill belongs to.
+        /// </summary>
+        /// <param name="agentSkillGuid">The unique identifier of the agent skill.</param>
+        /// <param name="agentSkill">On return, contains the agent skill.</param>
+        /// <param name="error">On return, contains the error to send to the client if the skill cannot be edited.</param>
+        /// <returns><c>true</c> if the agent skill can be edited; otherwise <c>false</c>.</returns>
+        private bool TryGetAgentSkillForEditAction( Guid agentSkillGuid, out AIAgentSkill agentSkill, out BlockActionResult error )
+        {
+            agentSkill = new AIAgentSkillService( RockContext ).Get( agentSkillGuid );
+            error = null;
+
+            if ( agentSkill == null )
+            {
+                error = ActionNotFound( "That skill was not found." );
+                return false;
+            }
+
+            if ( agentSkill.AIAgent == null || !agentSkill.AIAgent.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+            {
+                error = ActionBadRequest( $"Not authorized to edit {AIAgent.FriendlyTypeName}." );
+                agentSkill = null;
                 return false;
             }
 
@@ -576,8 +664,11 @@ namespace Rock.Blocks.AI
         [BlockAction]
         public BlockActionResult EditSkill( Guid agentSkillGuid )
         {
-            var agentSkillService = new AIAgentSkillService( RockContext );
-            var agentSkill = agentSkillService.Get( agentSkillGuid );
+            if ( !TryGetAgentSkillForEditAction( agentSkillGuid, out var agentSkill, out var actionError ) )
+            {
+                return actionError;
+            }
+
             var response = new EditSkillResponseBag();
 
             if ( agentSkill.AISkill.CodeEntityType != null )
@@ -591,6 +682,7 @@ namespace Rock.Blocks.AI
             response.Skill = GetSkillBag( agentSkill, true );
             response.AvailableTools = agentSkill.AISkill.AISkillTools
                 .ToListItemBagList();
+            response.ToolDescriptions = GetToolDescriptions( agentSkill.AISkill.AISkillTools );
 
             return ActionOk( response );
         }
@@ -605,11 +697,10 @@ namespace Rock.Blocks.AI
         public BlockActionResult RemoveSkill( Guid agentSkillGuid )
         {
             var agentSkillService = new AIAgentSkillService( RockContext );
-            var agentSkill = agentSkillService.Get( agentSkillGuid );
 
-            if ( agentSkill == null )
+            if ( !TryGetAgentSkillForEditAction( agentSkillGuid, out var agentSkill, out var actionError ) )
             {
-                return ActionNotFound( "That skill was not found." );
+                return actionError;
             }
 
             agentSkillService.Delete( agentSkill );
@@ -638,6 +729,12 @@ namespace Rock.Blocks.AI
             }
 
             var agentSkill = agentSkillService.Get( bag.Guid );
+
+            // An existing skill may only be updated on the agent it belongs to.
+            if ( agentSkill != null && agentSkill.AIAgentId != agent.Id )
+            {
+                return ActionBadRequest( "That skill was not found." );
+            }
 
             if ( agentSkill == null )
             {
@@ -679,12 +776,24 @@ namespace Rock.Blocks.AI
         /// Gets the <see cref="DynamicComponentDefinitionBag"/> that describes
         /// the UI component that will handle the configuration of the skill.
         /// </summary>
+        /// <param name="agentKey">The key of the agent the skill is being configured on, or empty for a new agent.</param>
         /// <param name="skillGuid">The unique identifier of the skill.</param>
         /// <returns>A bag that contains the component definition.</returns>
         [BlockAction]
-        public BlockActionResult GetSkillComponentDefinition( Guid skillGuid )
+        public BlockActionResult GetSkillComponentDefinition( string agentKey, Guid skillGuid )
         {
+            if ( !TryGetEntityForEditAction( agentKey, out _, out var actionError ) )
+            {
+                return actionError;
+            }
+
             var skill = new AISkillService( RockContext ).Get( skillGuid );
+
+            if ( skill == null )
+            {
+                return ActionNotFound( "That skill was not found." );
+            }
+
             var response = new GetComponentDefinitionResponseBag();
 
             if ( skill.CodeEntityType != null )
@@ -698,6 +807,7 @@ namespace Rock.Blocks.AI
 
             response.AvailableTools = skill.AISkillTools
                 .ToListItemBagList();
+            response.ToolDescriptions = GetToolDescriptions( skill.AISkillTools );
 
             return ActionOk( response );
         }
@@ -707,14 +817,25 @@ namespace Rock.Blocks.AI
         /// server component. This is used to load additional information after
         /// the component has been initialized.
         /// </summary>
+        /// <param name="agentKey">The key of the agent the skill is being configured on, or empty for a new agent.</param>
         /// <param name="skillGuid">The unique identifier of the skill.</param>
         /// <param name="request">The object that describes the parameters of the request.</param>
         /// <param name="securityGrantToken">The security grant token that was created when the component was initialized.</param>
         /// <returns>The response from the server component.</returns>
         [BlockAction]
-        public BlockActionResult ExecuteSkillComponentRequest( Guid skillGuid, Dictionary<string, string> request, string securityGrantToken )
+        public BlockActionResult ExecuteSkillComponentRequest( string agentKey, Guid skillGuid, Dictionary<string, string> request, string securityGrantToken )
         {
+            if ( !TryGetEntityForEditAction( agentKey, out _, out var actionError ) )
+            {
+                return actionError;
+            }
+
             var skill = new AISkillService( RockContext ).Get( skillGuid );
+
+            if ( skill == null )
+            {
+                return ActionNotFound( "That skill was not found." );
+            }
 
             if ( skill.CodeEntityType == null )
             {

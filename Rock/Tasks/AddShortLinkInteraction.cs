@@ -104,9 +104,9 @@ namespace Rock.Tasks
                         personAliasId = currentUser?.Person?.PrimaryAlias?.Id;
                     }
 
-                    if ( !personAliasId.HasValue && message.VisitorPersonAliasIdKey.IsNotNullOrWhiteSpace() )
+                    if ( !personAliasId.HasValue )
                     {
-                        personAliasId = new PersonAliasService( rockContext ).GetSelect( message.VisitorPersonAliasIdKey, s => s.Id );
+                        personAliasId = new PersonAliasService( rockContext ).GetAnonymousVisitorAliasId( message.VisitorPersonAliasIdKey );
                     }
 
                     var clientOs = browserInfo.GetOSFamilyVersion();

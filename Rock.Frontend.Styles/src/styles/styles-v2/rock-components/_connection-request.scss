@@ -59,7 +59,7 @@ $board-cards-gutter: 16px;
   max-width: $board-column-width;
   // height: 100%;
   padding: 5px 0 0;
-  border-radius: 6px;
+  border-radius: var(--nested-radius);
 }
 
 .board-column-title {
@@ -102,7 +102,7 @@ $board-cards-gutter: 16px;
   margin-bottom: var(--spacing-small);
   background: var(--color-interface-softest);
   border: 1px solid var(--color-interface-soft);
-  border-radius: var(--rounded-xsmall);
+  border-radius: var(--rounded-medium);
 }
 
 .board-card {

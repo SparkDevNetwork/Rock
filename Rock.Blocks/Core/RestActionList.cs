@@ -42,7 +42,7 @@ namespace Rock.Blocks.Core
     [Category( "Core" )]
     [Description( "Displays a list of rest actions." )]
     [IconCssClass( "ti ti-list" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     [Rock.SystemGuid.EntityTypeGuid( "c8ee0e9b-7f66-488c-b3a6-357ebc62b174" )]
     [Rock.SystemGuid.BlockTypeGuid( "2eafa987-79c6-4477-a181-63392aa24d20" )]
@@ -96,7 +96,7 @@ namespace Rock.Blocks.Core
             if ( controller != null )
             {
                 options.ControllerName = controller.Name.SplitCase();
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
                 var controllerType = Reflection.FindTypes( typeof( Rock.Rest.ApiControllerBase ) )
                     .Where( a => a.Key.Equals( controller.ClassName ) ).Select( a => a.Value ).FirstOrDefault();
 
@@ -176,6 +176,12 @@ namespace Rock.Blocks.Core
             var restAction = new RestActionService( RockContext ).Get( model.ControllerActionId );
 
             if ( restAction == null )
+            {
+                return ActionBadRequest( "REST action not found." );
+            }
+
+            // Only allow editing actions that are shown in the list.
+            if ( !GetListQueryable( RockContext ).Any( a => a.Id == restAction.Id ) )
             {
                 return ActionBadRequest( "REST action not found." );
             }

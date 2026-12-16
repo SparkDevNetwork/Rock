@@ -69,9 +69,15 @@ namespace Rock.Data
         /// <returns>DataSet.</returns>
         public DataSet GetDataSetFromSqlCommand( string commandText, CommandType commandType, Dictionary<string, object> parameters )
         {
+#if REVIEW_NET
+            string connectionString = this.Context.Database.GetConnectionString();
+#else
             string connectionString = this.Context.Database.Connection.ConnectionString;
+#endif
             if ( !string.IsNullOrWhiteSpace( connectionString ) )
             {
+                MigrationExecutionScope.ThrowIfMigrationRunning( "used DbService" );
+
                 using ( SqlConnection con = new SqlConnection( connectionString ) )
                 {
                     con.Open();
@@ -133,6 +139,8 @@ namespace Rock.Data
             string connectionString = RockApp.Current.InitializationSettings.ConnectionString;
             if ( !string.IsNullOrWhiteSpace( connectionString ) )
             {
+                MigrationExecutionScope.ThrowIfMigrationRunning( "used DbService" );
+
                 SqlConnection con = new SqlConnection( connectionString );
                 con.Open();
 
@@ -199,6 +207,8 @@ namespace Rock.Data
             }
 
             DataTable resultTable = new DataTable();
+
+            MigrationExecutionScope.ThrowIfMigrationRunning( "used DbService" );
 
             using ( SqlConnection con = new SqlConnection( connectionString ) )
             {
@@ -311,6 +321,8 @@ namespace Rock.Data
             string connectionString = RockApp.Current.InitializationSettings.ConnectionString;
             if ( !string.IsNullOrWhiteSpace( connectionString ) )
             {
+                MigrationExecutionScope.ThrowIfMigrationRunning( "used DbService" );
+
                 using ( SqlConnection con = new SqlConnection( connectionString ) )
                 {
                     con.Open();
@@ -413,6 +425,8 @@ namespace Rock.Data
                 return 0;
             }
 
+            MigrationExecutionScope.ThrowIfMigrationRunning( "used DbService" );
+
             using ( SqlConnection con = new SqlConnection( connectionString ) )
             {
                 con.Open();
@@ -502,6 +516,8 @@ namespace Rock.Data
             {
                 return null;
             }
+
+            MigrationExecutionScope.ThrowIfMigrationRunning( "used DbService" );
 
             using ( SqlConnection con = new SqlConnection( connectionString ) )
             {

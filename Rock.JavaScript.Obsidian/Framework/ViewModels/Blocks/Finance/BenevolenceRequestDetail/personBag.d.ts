@@ -59,6 +59,9 @@ export type PersonBag = {
     /** Gets or sets the location information. */
     location?: LocationBag | null;
 
+    /** Gets or sets the middle name of the Person. */
+    middleName?: string | null;
+
     /** Gets or sets the nick name of the Person.  If a nickname was not entered, the first name is used. */
     nickName?: string | null;
 

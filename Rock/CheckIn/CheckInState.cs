@@ -159,6 +159,7 @@ namespace Rock.CheckIn
         /// </value>
         public List<CheckInMessage> Messages { get; set; }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Initializes a new instance of the <see cref="CheckInState"/> class.
         /// </summary>
@@ -173,5 +174,6 @@ namespace Rock.CheckIn
             CheckIn = new CheckInStatus();
             Messages = new List<CheckInMessage>();
         }
+#endif
     }
 }

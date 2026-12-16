@@ -17,9 +17,12 @@
 
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Linq;
 
 using Rock.Attribute;
 using Rock.Model;
+using Rock.Net;
+using Rock.Security;
 using Rock.ViewModels.Blocks.Connection.ConnectionOpportunityDetailLava;
 using Rock.ViewModels.Utility;
 using Rock.Web;
@@ -122,6 +125,9 @@ namespace Rock.Blocks.Connection
             // Resolve any Lava embedded in the summary and description before exposing the opportunity.
             connectionOpportunity.Summary = connectionOpportunity.Summary.ResolveMergeFields( mergeFields );
             connectionOpportunity.Description = connectionOpportunity.Description.ResolveMergeFields( mergeFields );
+
+            connectionOpportunity.LoadAttributes( RockContext );
+            RemoveUnauthorizedAttributes( connectionOpportunity );
             mergeFields.Add( "Opportunity", connectionOpportunity );
 
             if ( GetAttributeValue( AttributeKey.SetPageTitle ).AsBoolean() )
@@ -130,6 +136,37 @@ namespace Rock.Blocks.Connection
             }
 
             return GetAttributeValue( AttributeKey.LavaTemplate ).ResolveMergeFields( mergeFields );
+        }
+
+        /// <summary>
+        /// Removes the attributes the current person is not authorized to view.
+        /// </summary>
+        /// <param name="entity">The entity, with its attributes already loaded.</param>
+        private void RemoveUnauthorizedAttributes( IHasAttributes entity )
+        {
+            /*
+                12/01/2026 - MSE
+
+                The Lava template can list every attribute value of the opportunity, so
+                any attribute the person may not view is removed first. The attributes
+                are loaded before this runs so a later lazy load cannot bring them back.
+
+                Only rules on the attribute itself are checked, the same as the
+                WebForms version of this block. An attribute with no rules of its
+                own stays visible to everyone.
+
+                Reason: Attribute view security must apply to the Lava output.
+            */
+            var currentPerson = RequestContext.CurrentPerson;
+
+            foreach ( var attribute in entity.Attributes.Values.ToList() )
+            {
+                if ( !( Authorization.AuthorizedForEntity( attribute, Authorization.VIEW, currentPerson ) ?? true ) )
+                {
+                    entity.Attributes.Remove( attribute.Key );
+                    entity.AttributeValues.Remove( attribute.Key );
+                }
+            }
         }
 
         /// <summary>
@@ -153,7 +190,7 @@ namespace Rock.Blocks.Connection
         /// Gets the connection opportunity identified by the supplied key (Id, IdKey, or Guid).
         /// </summary>
         /// <param name="opportunityKey">The opportunity identifier from the page parameter.</param>
-        /// <returns>The matching opportunity, or <c>null</c> when the key is empty or unmatched.</returns>
+        /// <returns>The matching opportunity, or <c>null</c> when the key is empty or unmatched or the current person cannot view it.</returns>
         private ConnectionOpportunity GetConnectionOpportunity( string opportunityKey )
         {
             if ( opportunityKey.IsNullOrWhiteSpace() )
@@ -161,8 +198,27 @@ namespace Rock.Blocks.Connection
                 return null;
             }
 
-            return new ConnectionOpportunityService( RockContext )
+            var connectionOpportunity = new ConnectionOpportunityService( RockContext )
                 .Get( opportunityKey, !PageCache.Layout.Site.DisablePredictableIds );
+
+            /*
+                11/23/2026 - MSE
+
+                The opportunity comes from a page parameter, so the current person must be allowed
+                to view it. Without this check anyone could read an opportunity's details, page title
+                and breadcrumb even when the opportunity or its connection type denies View.
+                GetBreadCrumbs calls this method on a block that was created without a request
+                context, so RequestContext is null there and the ambient request context is used instead.
+
+                Reason: Require View permission on the connection opportunity before it is shown.
+            */
+            var currentPerson = RequestContext?.CurrentPerson ?? RockRequestContextAccessor.Current?.CurrentPerson;
+            if ( connectionOpportunity == null || !connectionOpportunity.IsAuthorized( Authorization.VIEW, currentPerson ) )
+            {
+                return null;
+            }
+
+            return connectionOpportunity;
         }
 
         /// <inheritdoc/>
@@ -174,7 +230,7 @@ namespace Rock.Blocks.Connection
 
             if ( connectionOpportunity != null )
             {
-                breadCrumbs.Add( new BreadCrumbLink( connectionOpportunity.Name, pageReference ) );
+                breadCrumbs.Add( new BreadCrumbLink( connectionOpportunity.PublicName, pageReference ) );
             }
 
             return new BreadCrumbResult

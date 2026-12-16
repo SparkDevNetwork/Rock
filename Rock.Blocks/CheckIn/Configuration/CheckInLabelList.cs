@@ -39,7 +39,7 @@ namespace Rock.Blocks.CheckIn.Configuration
     [Category( "Check-in > Configuration" )]
     [Description( "Displays a list of check in labels." )]
     [IconCssClass( "ti ti-list" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     [LinkedPage( "Detail Page",
         Description = "The page that will show the check in label details.",
@@ -163,6 +163,11 @@ namespace Rock.Blocks.CheckIn.Configuration
             if ( !GetIsAddDeleteEnabled() )
             {
                 return ActionBadRequest( $"Not authorized to delete {CheckInLabel.FriendlyTypeName}." );
+            }
+
+            if ( entity.IsSystem )
+            {
+                return ActionBadRequest( $"Not allowed to delete system {CheckInLabel.FriendlyTypeName}." );
             }
 
             if ( !entityService.CanDelete( entity, out var errorMessage ) )

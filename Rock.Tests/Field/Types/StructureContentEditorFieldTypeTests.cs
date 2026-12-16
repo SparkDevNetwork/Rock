@@ -32,7 +32,7 @@ namespace Rock.Tests.Field.Types
     public class StructureContentEditorFieldTypeTests
     {
         /// <summary>
-        /// Verify that <see cref="StructureContentEditorFieldType.FormatValue(System.Web.UI.Control, string, Dictionary{string, ConfigurationValue}, bool)"/>
+        /// Verify that <see cref="StructureContentEditorFieldType.FormatValue(string, Dictionary{string, string}, bool)"/>
         /// returns the content as HTML instead of returning the raw value.
         /// </summary>
         /// <seealso href="https://github.com/SparkDevNetwork/Rock/issues/4997"/>
@@ -43,7 +43,7 @@ namespace Rock.Tests.Field.Types
             var value = "{\"time\": 1652107072869, \"blocks\": [{\"id\": \"1\", \"type\": \"paragraph\", \"data\": {\"text\": \"hello world.\"}}], \"version\": \"2.24.3\"}";
             var expectedResult = "<p>hello world.</p>\r\n";
 
-            Assert.AreEqual( expectedResult, structureContentEditorField.FormatValue( null, value, new Dictionary<string, ConfigurationValue>(), false ) );
+            Assert.AreEqual( expectedResult, structureContentEditorField.FormatValue( value, new Dictionary<string, string>(), false ) );
         }
     }
 }

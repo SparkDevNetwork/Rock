@@ -26,6 +26,7 @@ using Rock.Configuration;
 using Rock.Crm.RecordSource;
 using Rock.Data;
 using Rock.Model;
+using Rock.Security;
 using Rock.Utility;
 using Rock.ViewModels.Blocks.Group.GroupRegistration;
 using Rock.ViewModels.Controls;
@@ -43,7 +44,7 @@ namespace Rock.Blocks.Group
     [DisplayName( "Group Registration" )]
     [Category( "Group" )]
     [Description( "Allows a person to register for a group." )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -361,6 +362,7 @@ namespace Rock.Blocks.Group
                 {
                     { "Group", group }
                 };
+                mergeFields.AddRockRequestContext( RequestContext );
 
                 var template = GetAttributeValue( AttributeKey.LavaTemplate );
                 box.LavaOverview = template.ResolveMergeFields( mergeFields );
@@ -445,28 +447,7 @@ namespace Rock.Blocks.Group
 
                 if ( GetAttributeValue( AttributeKey.PreventOvercapacityRegistrations ).AsBoolean() )
                 {
-                    int openGroupSpots = 2;
-                    int openRoleSpots = 2;
-                    var defaultGroupRole = group.GroupType.DefaultGroupRole;
-
-                    // If the group has a GroupCapacity, check how far we are from hitting that.
-                    if ( group.GroupCapacity.HasValue )
-                    {
-                        openGroupSpots = group.GroupCapacity.Value - group.ActiveMembers().Count();
-                    }
-
-                    // When someone registers for a group on the front-end website, they automatically get added with the group's default
-                    // GroupTypeRole. If that role exists and has a MaxCount, check how far we are from hitting that.
-                    if ( defaultGroupRole != null && defaultGroupRole.MaxCount.HasValue )
-                    {
-                        openRoleSpots = defaultGroupRole.MaxCount.Value - group.Members
-                            .Where( m => m.GroupRoleId == defaultGroupRole.Id && m.GroupMemberStatus == GroupMemberStatus.Active )
-                            .Count();
-                    }
-
-                    // Between the group's GroupCapacity and DefaultGroupRole.MaxCount, grab the one we're closest to hitting, and how close we are to
-                    // hitting it.
-                    box.OpenSpots = Math.Min( openGroupSpots, openRoleSpots );
+                    box.OpenSpots = GetOpenSpots( group );
 
                     // If no spots are open, display a message that says so.
                     if ( box.OpenSpots <= 0 )
@@ -475,6 +456,39 @@ namespace Rock.Blocks.Group
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// Gets the number of open spots in the group, based on the group's capacity
+        /// and the maximum count of the group type's default role. A value of 2 means
+        /// there are at least two open spots.
+        /// </summary>
+        /// <param name="group">The group.</param>
+        /// <returns>The number of open spots.</returns>
+        private int GetOpenSpots( Rock.Model.Group group )
+        {
+            int openGroupSpots = 2;
+            int openRoleSpots = 2;
+            var defaultGroupRole = group.GroupType.DefaultGroupRole;
+
+            // If the group has a GroupCapacity, check how far we are from hitting that.
+            if ( group.GroupCapacity.HasValue )
+            {
+                openGroupSpots = group.GroupCapacity.Value - group.ActiveMembers().Count();
+            }
+
+            // When someone registers for a group on the front-end website, they automatically get added with the group's default
+            // GroupTypeRole. If that role exists and has a MaxCount, check how far we are from hitting that.
+            if ( defaultGroupRole != null && defaultGroupRole.MaxCount.HasValue )
+            {
+                openRoleSpots = defaultGroupRole.MaxCount.Value - group.Members
+                    .Where( m => m.GroupRoleId == defaultGroupRole.Id && m.GroupMemberStatus == GroupMemberStatus.Active )
+                    .Count();
+            }
+
+            // Between the group's GroupCapacity and DefaultGroupRole.MaxCount, grab the one we're closest to hitting, and how close we are to
+            // hitting it.
+            return Math.Min( openGroupSpots, openRoleSpots );
         }
 
         private void SetSmsOptInSettings( GroupRegistrationBlockBox box )
@@ -712,6 +726,12 @@ namespace Rock.Blocks.Group
                     return ActionBadRequest( "The selected group does not exist or it has been archived." );
                 }
 
+                // Enforce the same capacity check that is performed when the block is loaded.
+                if ( GetAttributeValue( AttributeKey.PreventOvercapacityRegistrations ).AsBoolean() && GetOpenSpots( targetGroup ) <= 0 )
+                {
+                    return ActionBadRequest( "This group is at or exceeds capacity." );
+                }
+
                 var isCurrentPerson = RequestContext.CurrentPerson != null
                     && RequestContext.CurrentPerson.NickName.IsNotNullOrWhiteSpace()
                     && RequestContext.CurrentPerson.LastName.IsNotNullOrWhiteSpace()
@@ -731,7 +751,7 @@ namespace Rock.Blocks.Group
                 if ( person == null )
                 {
                     var personQuery = new PersonService.PersonMatchQuery( groupRegistrationBag.FirstName.Trim(), groupRegistrationBag.LastName.Trim(), groupRegistrationBag.Email.Trim(), groupRegistrationBag.MobilePhone.Trim() );
-                    person = personService.FindPerson( personQuery, true );
+                    person = personService.FindPerson( personQuery, false );
                 }
 
                 // Check to see if this is a new person
@@ -882,21 +902,33 @@ namespace Rock.Blocks.Group
                             person.MaritalStatusValueId = married.Id;
                         }
 
+                        /*
+                            12/16/26 - JMH
+
+                            A spouse who is already on file is still added to the group,
+                            but their contact information is only updated when their
+                            account protection profile allows it.
+
+                            Reason: Respect account protection profiles when updating a spouse.
+                        */
+                        var protectedProfiles = new SecuritySettingsService().SecuritySettings.AccountProtectionProfilesForDuplicateDetectionToIgnore;
+                        var canUpdateSpouse = !isSpouseMatch || !protectedProfiles.Contains( spouse.AccountProtectionProfile );
+
                         // Only overwrite the spouse email when a value was
                         // provided so a blank submission does not wipe out the
                         // email address of an existing matched spouse.
                         var spouseEmail = groupRegistrationBag.SpouseEmail?.Trim();
-                        if ( spouseEmail.IsNotNullOrWhiteSpace() )
+                        if ( canUpdateSpouse && spouseEmail.IsNotNullOrWhiteSpace() )
                         {
                             spouse.Email = spouseEmail;
                         }
 
-                        if ( !isSpouseMatch || !string.IsNullOrWhiteSpace( groupRegistrationBag.HomePhone ) )
+                        if ( canUpdateSpouse && ( !isSpouseMatch || !string.IsNullOrWhiteSpace( groupRegistrationBag.HomePhone ) ) )
                         {
                             SetPhoneNumber( rockContext, spouse, groupRegistrationBag.HomePhone, groupRegistrationBag.HomePhoneCountryCode, false, Rock.SystemGuid.DefinedValue.PERSON_PHONE_TYPE_HOME.AsGuid() );
                         }
 
-                        if ( !isSpouseMatch || !string.IsNullOrWhiteSpace( groupRegistrationBag.SpouseMobilePhone ) )
+                        if ( canUpdateSpouse && ( !isSpouseMatch || !string.IsNullOrWhiteSpace( groupRegistrationBag.SpouseMobilePhone ) ) )
                         {
 
                             SetPhoneNumber( rockContext, spouse, groupRegistrationBag.SpouseMobilePhone, groupRegistrationBag.SpouseMobilePhoneCountryCode, groupRegistrationBag.SpouseIsMessagingEnabled, Rock.SystemGuid.DefinedValue.PERSON_PHONE_TYPE_MOBILE.AsGuid() );
@@ -968,6 +1000,7 @@ namespace Rock.Blocks.Group
                     var mergeFields = new Dictionary<string, object>();
                     mergeFields.Add( "Group", targetGroup );
                     mergeFields.Add( "GroupMembers", newGroupMembers );
+                    mergeFields.AddRockRequestContext( RequestContext );
 
                     string template = GetAttributeValue( "ResultLavaTemplate" );
                     var resultLavaTemplate = template.ResolveMergeFields( mergeFields );

@@ -40,7 +40,7 @@ namespace Rock.Blocks.Event
     [Category( "Event" )]
     [Description( "Lists all the event items in the given calendar." )]
     [IconCssClass( "ti ti-list" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     [LinkedPage( "Detail Page",
         Description = "The page that will show the event calendar item details.",
@@ -268,7 +268,7 @@ namespace Rock.Blocks.Event
                     .Where( a =>
                         a.EntityTypeId == entityTypeId &&
                         a.IsGridColumn &&
-                        a.EntityTypeQualifierColumn.Equals( "EventCalendarId", StringComparison.OrdinalIgnoreCase ) &&
+                        a.EntityTypeQualifierColumn == "EventCalendarId" &&
                         a.EntityTypeQualifierValue.Equals( eventCalendar.Id.ToString() ) )
                     .OrderBy( a => a.Order )
                     .ThenBy( a => a.Name ) )
@@ -356,6 +356,16 @@ namespace Rock.Blocks.Event
                 var entity = entityService.Get( key, !PageCache.Layout.Site.DisablePredictableIds );
 
                 if ( entity == null )
+                {
+                    return ActionBadRequest( $"{EventCalendarItem.FriendlyTypeName} not found." );
+                }
+
+                // The grid only lists items on the page's event calendar, and the permission
+                // check below is evaluated against that calendar. Reject items from any other
+                // calendar so Edit rights on one calendar cannot delete items of another.
+                var eventCalendarId = GetEventCalendar()?.Id;
+
+                if ( !eventCalendarId.HasValue || entity.EventCalendarId != eventCalendarId.Value )
                 {
                     return ActionBadRequest( $"{EventCalendarItem.FriendlyTypeName} not found." );
                 }

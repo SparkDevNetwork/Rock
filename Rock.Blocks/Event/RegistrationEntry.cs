@@ -1,4 +1,4 @@
-// <copyright>
+﻿// <copyright>
 // Copyright by the Spark Development Network
 //
 // Licensed under the Rock Community License (the "License");
@@ -36,6 +36,7 @@ using Rock.Enums.Reporting;
 using Rock.Field;
 using Rock.Financial;
 using Rock.Model;
+using Rock.Model.Event.Registration.Options;
 using Rock.Model.Event.RegistrationInstance.Options;
 using Rock.Model.Event.RegistrationTemplate.Options;
 using Rock.Pdf;
@@ -62,7 +63,7 @@ namespace Rock.Blocks.Event
     [Category( "Event" )]
     [Description( "Block used to register for a registration instance." )]
     [IconCssClass( "ti ti-clipboard-list" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -216,6 +217,21 @@ namespace Rock.Blocks.Event
         /// </summary>
         public const string ReturnUrlSessionPrefix = "sessionGuid";
 
+        /// <summary>
+        /// Encryption purpose that binds a signature security token to this block.
+        /// </summary>
+        private const string SignatureSecurityTokenEncryptionPurpose = "Rock.Blocks.Event.RegistrationEntry.SignatureSecurityToken";
+
+        /// <summary>
+        /// Encryption purpose that binds signed document data to this block.
+        /// </summary>
+        private const string SignedDocumentDataEncryptionPurpose = "Rock.Blocks.Event.RegistrationEntry.SignedDocumentData";
+
+        /// <summary>
+        /// Message shown when a signed document cannot be read or verified.
+        /// </summary>
+        private const string InvalidSignedDocumentMessage = "The signed document could not be verified. Please review and sign the document again.";
+
         #endregion Keys
 
         #region Properties
@@ -296,10 +312,37 @@ namespace Rock.Blocks.Event
             {
                 var registrationContext = GetContext( RockContext, args, out var errorMessage );
 
+                if ( registrationContext == null )
+                {
+                    return ActionBadRequest( errorMessage );
+                }
+
                 if ( !registrationContext.RegistrationSettings.AreDuplicateRegistrantsPrevented )
                 {
                     // Prevent this endpoint from being used if the registration template isn't configured to prevent duplicate registrants.
                     return ActionStatusCode( System.Net.HttpStatusCode.PreconditionFailed );
+                }
+
+                /*
+                    12/01/26 - JMH
+
+                    Anyone who can open the page may call this check. The calls from
+                    one address, the calls from all addresses together, and the
+                    registrants in each call are limited so the early warning still
+                    works for people registering normally. The browser moves on when
+                    the check fails, and submit still refuses a person who is already
+                    registered.
+
+                    Reason: Limit repeated duplicate checks per visitor and per event.
+                */
+                if ( args.Registrants.Count > Math.Max( 1, registrationContext.RegistrationSettings.MaxRegistrants ?? 25 ) )
+                {
+                    return ActionBadRequest( "Too many registrants." );
+                }
+
+                if ( !TryCountDuplicateRegistrantCheck( registrationContext.RegistrationSettings.RegistrationInstanceId ) )
+                {
+                    return ActionBadRequest( DuplicateRegistrantCheckTooManyAttemptsMessage );
                 }
 
                 var registrarPerson = ResolveRegistrarPerson( args, registrationContext, RockContext ).Person;
@@ -311,11 +354,14 @@ namespace Rock.Blocks.Event
 
                 var registrationRegistrantService = new RegistrationRegistrantService( RockContext );
 
+                // The registrant Guid comes from the browser, so registrants are skipped by the current person's own saved registration, not by that Guid.
+                var currentRegistrationId = registrationContext.Registration?.Id;
+
                 var isAlreadyInAnotherRegistration = registrantPerson != null
                     && registrationRegistrantService.Queryable()
                         .Any( r =>
                             r.PersonAlias.PersonId == registrantPerson.Id
-                            && r.Guid != registrant.Guid
+                            && ( !currentRegistrationId.HasValue || r.RegistrationId != currentRegistrationId.Value )
                             && r.Registration.RegistrationInstanceId == registrationContext.RegistrationSettings.RegistrationInstanceId );
 
                 // If the registrant has already been registered, then skip this next step.
@@ -323,8 +369,22 @@ namespace Rock.Blocks.Event
                 var isAlreadyInCurrentRegistration = false;
                 if ( !isAlreadyInCurrentRegistration && registrantPerson != null )
                 {
+                    var currentPerson = GetCurrentPerson();
+                    var personService = new PersonService( RockContext );
+
                     foreach ( var otherRegistrant in args.Registrants.Where( r => r.Guid != registrant.Guid ) )
                     {
+                        // The person Guid comes from the browser, so it is only compared for people the current person can already see.
+                        if ( otherRegistrant.PersonGuid.HasValue )
+                        {
+                            var otherPerson = personService.Get( otherRegistrant.PersonGuid.Value );
+
+                            if ( otherPerson == null || !IsPersonAvailableForDefaultValues( RockContext, otherPerson, currentPerson, registrationContext.Registration ) )
+                            {
+                                otherRegistrant.PersonGuid = null;
+                            }
+                        }
+
                         if ( !otherRegistrant.PersonGuid.HasValue )
                         {
                             otherRegistrant.PersonGuid = ResolveRegistrantPerson( args, otherRegistrant, registrationContext, registrarPerson, RockContext )?.Person?.Guid;
@@ -339,9 +399,13 @@ namespace Rock.Blocks.Event
                     }
                 }
 
+                // The person may have been matched only from the typed details, so their Guid is returned only to someone who could already see them.
+                var isRegistrantPersonAvailable = registrantPerson != null
+                    && IsPersonAvailableForDefaultValues( RockContext, registrantPerson, GetCurrentPerson(), registrationContext.Registration );
+
                 return ActionOk( new ResolveRegistrantPersonResultBag
                 {
-                    PersonGuid = registrantPerson?.Guid,
+                    PersonGuid = isRegistrantPersonAvailable ? registrantPerson.Guid : ( Guid? ) null,
                     IsAlreadyInAnotherRegistration = isAlreadyInAnotherRegistration,
                     IsAlreadyInCurrentRegistration = isAlreadyInCurrentRegistration
                 } );
@@ -362,6 +426,39 @@ namespace Rock.Blocks.Event
                 var registrationTemplateDiscountService = new RegistrationTemplateDiscountService( rockContext );
                 RegistrationTemplateDiscountWithUsage discount = null;
                 var registration = registrationGuid != null ? new RegistrationService( rockContext ).Get( registrationGuid.ToString() ) : null;
+
+                // Ignore a registration that is not for this instance or does
+                // not belong to the current person.
+                if ( registration != null && ( registration.RegistrationInstanceId != registrationInstanceId || !IsRegistrationOwnedByPerson( registration, GetCurrentPerson() ) ) )
+                {
+                    registration = null;
+                }
+
+                /*
+                    11/25/2026 - MSE
+
+                    A code typed by the person (not an auto-apply code and not the
+                    code already saved on their registration) is counted before it
+                    is looked up, and the count is given back when the code is
+                    valid. Only wrong codes stay counted, so after too many wrong
+                    codes from one address further codes are refused for a while.
+                    Codes belong to the template, so the count is per template (see
+                    GetDiscountCodeAttemptKey).
+
+                    Reason: Prevent guessing discount codes.
+                */
+                var isUnsavedCode = code.IsNotNullOrWhiteSpace()
+                    && ( registration == null
+                        || registration.DiscountCode.IsNullOrWhiteSpace()
+                        || !string.Equals( code, registration.DiscountCode, StringComparison.OrdinalIgnoreCase ) );
+                var discountCodeTemplateId = isUnsavedCode ? GetDiscountCodeTemplateId( rockContext, registrationInstanceId ) : null;
+                var isManualLookup = isUnsavedCode && !IsAutoApplyDiscountCode( rockContext, discountCodeTemplateId, code );
+                var discountCodeAttemptKey = GetDiscountCodeAttemptKey( discountCodeTemplateId );
+
+                if ( isManualLookup && !TryCountDiscountCodeAttempt( discountCodeAttemptKey ) )
+                {
+                    return ActionBadRequest( DiscountCodeTooManyAttemptsMessage );
+                }
 
                 if ( isAutoApply && code.IsNullOrWhiteSpace() && ( registration == null || registration.DiscountCode.IsNullOrWhiteSpace() ) )
                 {
@@ -430,6 +527,11 @@ namespace Rock.Blocks.Event
                         DiscountPercentage = registration.DiscountPercentage,
                         DiscountMaxRegistrants = discount?.RegistrationTemplateDiscount.MaxRegistrants
                     } );
+                }
+
+                if ( isManualLookup && discount != null )
+                {
+                    ReleaseDiscountCodeAttempt( discountCodeAttemptKey );
                 }
 
                 if ( discount == null || discount.RegistrationUsagesRemaining < 1 )
@@ -510,21 +612,49 @@ namespace Rock.Blocks.Event
 
                 if ( ResolveIdFromKey( PageParameter( PageParameterKey.GroupId ) ) == null )
                 {
-                    var groupId = GetRegistrationGroupId( rockContext, context?.Registration?.RegistrationInstanceId, allowParameterGroupId: false );
+                    var groupId = GetRegistrationGroupId( rockContext, context?.Registration?.RegistrationInstanceId );
                     if ( groupId.HasValue )
                     {
                         RequestContext.PageParameters.Add( PageParameterKey.GroupId, groupId.ToString() );
                     }
                 }
 
-                var session = UpsertSession( context, args, SessionStatus.PaymentPending, out errorMessage );
+                // Reject an unreadable signed document before the person is sent to the external payment page, so no money moves against a registration that cannot be saved.
+                if ( context.Registration == null
+                    && context.RegistrationSettings.SignatureDocumentTemplateId.HasValue
+                    && context.RegistrationSettings.IsInlineSignatureRequired
+                    && args.Registrants != null
+                    && args.Registrants.Any( r => !r.ExistingSignatureDocumentGuid.HasValue && Encryption.DecryptStringForPurpose( r.SignatureData, SignedDocumentDataEncryptionPurpose )?.FromJsonOrNull<SignedDocumentData>() == null ) )
+                {
+                    return ActionBadRequest( InvalidSignedDocumentMessage );
+                }
+
+                // A reused document is checked again when the registration is saved, so one that is no longer valid must be caught here, before any payment.
+                if ( context.Registration == null
+                    && context.RegistrationSettings.SignatureDocumentTemplateId.HasValue
+                    && context.RegistrationSettings.IsInlineSignatureRequired
+                    && args.Registrants != null
+                    && args.Registrants.Any( r => r.ExistingSignatureDocumentGuid.HasValue ) )
+                {
+                    var documentTemplate = new SignatureDocumentTemplateService( rockContext ).Get( context.RegistrationSettings.SignatureDocumentTemplateId.Value );
+                    var hasInvalidReusedDocument = args.Registrants
+                        .Where( r => r.ExistingSignatureDocumentGuid.HasValue )
+                        .Any( r => !GetValidExistingSignatureDocumentId( rockContext, null, documentTemplate, r.ExistingSignatureDocumentGuid.Value ).HasValue );
+
+                    if ( hasInvalidReusedDocument )
+                    {
+                        return ActionBadRequest( InvalidSignedDocumentMessage );
+                    }
+                }
+
+                var session = UpsertSession( rockContext, context, args, SessionStatus.PaymentPending, out errorMessage );
 
                 if ( !errorMessage.IsNullOrWhiteSpace() )
                 {
                     return ActionBadRequest( errorMessage );
                 }
 
-                if ( !Uri.TryCreate( returnUrl, UriKind.Absolute, out var uri ) )
+                if ( !Uri.TryCreate( returnUrl, UriKind.Absolute, out var uri ) || !PageCache.Layout.Site.IsSafeRedirectUrl( returnUrl, RequestContext.RequestUri ) )
                 {
                     return ActionBadRequest( "Invalid return URL specified." );
                 }
@@ -570,7 +700,7 @@ namespace Rock.Blocks.Event
                 } );
             }
 
-            var session = UpsertSession( context, args, SessionStatus.PaymentPending, out errorMessage );
+            var session = UpsertSession( RockContext, context, args, SessionStatus.PaymentPending, out errorMessage );
 
             if ( !errorMessage.IsNullOrWhiteSpace() )
             {
@@ -716,9 +846,19 @@ namespace Rock.Blocks.Event
                     return ActionBadRequest( errorMessage );
                 }
 
+                if ( args.PaymentPlan != null && !IsPaymentPlanAllowedForRegistration( rockContext, context, args, out var paymentPlanNotAllowedErrorMessage ) )
+                {
+                    return ActionBadRequest( paymentPlanNotAllowedErrorMessage );
+                }
+
                 if ( !ValidateFullPaymentOrPaymentPlanRequired( rockContext, context, args, submittedAmountToPayNow, out var fullPaymentRequiredMessage ) )
                 {
                     return ActionBadRequest( fullPaymentRequiredMessage );
+                }
+
+                if ( !ValidatePaymentMethodProvided( args, out var paymentMethodErrorMessage ) )
+                {
+                    return ActionBadRequest( paymentMethodErrorMessage );
                 }
 
                 var result = SubmitRegistration( rockContext, context, args, out errorMessage );
@@ -747,7 +887,7 @@ namespace Rock.Blocks.Event
                     return ActionBadRequest( errorMessage );
                 }
 
-                var successViewModel = GetSuccessViewModel( context.Registration.Id, context.TransactionCode, context.GatewayPersonIdentifier );
+                var successViewModel = GetSuccessViewModel( context.Registration.Id, context.RegistrationSettings.FinancialGatewayId, context.TransactionCode, context.GatewayPersonIdentifier );
 
                 return new BlockActionResult( System.Net.HttpStatusCode.Created, successViewModel );
             }
@@ -807,6 +947,20 @@ namespace Rock.Blocks.Event
                 // Process the Person so we have data for the Lava merge.
                 var (person, registrant) = GetExistingOrCreatePerson( context, registrantInfo, registrarPerson, registrarFamily?.Guid ?? Guid.Empty, rockContext, args );
 
+                /*
+                    11/20/26 - JMH
+
+                    The person may have been matched only from the details typed into the form.
+                    Their stored values are merged into the document only when the current person
+                    could already see them; anyone else gets a new person built from the typed values.
+
+                    Reason: A name and email match is not proof of identity.
+                */
+                if ( person.Id != 0 && !IsPersonAvailableForDefaultValues( rockContext, person, GetCurrentPerson(), context.Registration ) )
+                {
+                    person = CreatePersonFromRegistrantFields( context, registrantInfo );
+                }
+
                 var response = new RegistrationEntrySignatureDocumentBag();
 
                 // If the person happens to have a valid signature document of the required template, we may skip this step.
@@ -836,7 +990,7 @@ namespace Rock.Blocks.Event
 
                 // Process the GroupMember so we have data for the Lava merge.
                 GroupMember groupMember = null;
-                var groupId = GetRegistrationGroupId( rockContext, context.Registration.RegistrationInstanceId, allowParameterGroupId: false );
+                var groupId = GetRegistrationGroupId( rockContext, context.Registration.RegistrationInstanceId );
 
                 if ( groupId.HasValue )
                 {
@@ -862,7 +1016,7 @@ namespace Rock.Blocks.Event
                 // be used later to validate the document after signing.
                 var fieldHashToken = GetRegistrantSignatureHashToken( registrantInfo );
                 var unencryptedSecurityToken = new[] { RockDateTime.Now.ToString( "o" ), GetSha256Hash( fieldHashToken + html ) }.ToJson();
-                var encryptedSecurityToken = Encryption.EncryptString( unencryptedSecurityToken );
+                var encryptedSecurityToken = Encryption.EncryptStringForPurpose( unencryptedSecurityToken, SignatureSecurityTokenEncryptionPurpose );
 
                 response.DocumentHtml = html;
                 response.SecurityToken = encryptedSecurityToken;
@@ -908,7 +1062,7 @@ namespace Rock.Blocks.Event
                 }
 
                 // Validate they did not modify any of the fields or the signed HTML.
-                var unencryptedSecurityToken = Encryption.DecryptString( securityToken ).FromJsonOrNull<List<string>>();
+                var unencryptedSecurityToken = Encryption.DecryptStringForPurpose( securityToken, SignatureSecurityTokenEncryptionPurpose )?.FromJsonOrNull<List<string>>();
                 var fieldHashToken = GetRegistrantSignatureHashToken( registrantInfo );
                 var hash = GetSha256Hash( fieldHashToken + documentHtml );
 
@@ -929,7 +1083,7 @@ namespace Rock.Blocks.Event
                     SignedByEmail = signature.SignedByEmail
                 };
 
-                return ActionOk( Encryption.EncryptString( signedData.ToJson() ) );
+                return ActionOk( Encryption.EncryptStringForPurpose( signedData.ToJson(), SignedDocumentDataEncryptionPurpose ) );
             }
         }
 
@@ -952,15 +1106,42 @@ namespace Rock.Blocks.Event
 
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
+                var currentPerson = GetCurrentPerson();
+
+                // Only use an existing registration if it belongs to the current person.
+                Registration registration = null;
+                if ( args?.RegistrationGuid.HasValue == true )
+                {
+                    registration = new RegistrationService( rockContext ).Get( args.RegistrationGuid.Value );
+
+                    if ( registration != null && !IsRegistrationOwnedByPerson( registration, currentPerson ) )
+                    {
+                        registration = null;
+                    }
+                }
+
                 // A null person is okay here as default values can still be returned.
                 Person person = null;
                 if ( registrantInfo != null && registrantInfo.PersonGuid.HasValue )
                 {
                     person = new PersonService( rockContext ).Get( registrantInfo.PersonGuid.Value );
+
+                    // Only return values for the current person, their family
+                    // members or registrants of their own registration.
+                    if ( person != null && !IsPersonAvailableForDefaultValues( rockContext, person, currentPerson, registration ) )
+                    {
+                        person = null;
+                    }
                 }
 
                 // If we already have a saved registrant get it, otherwise a null registrant will get any default values.
                 var registrant = new RegistrationRegistrantService( rockContext ).Get( registrantGuid );
+
+                // Only use a saved registrant from the current person's registration.
+                if ( registrant != null && ( registration == null || registrant.RegistrationId != registration.Id ) )
+                {
+                    registrant = null;
+                }
 
                 // Load the group member for the registrant if there are any group member attribute form fields.
                 // If the group member is not found, the default field values will be used.
@@ -974,7 +1155,7 @@ namespace Rock.Blocks.Event
                     // try getting the group member for the registrant person.
                     if ( groupMember == null && person != null )
                     {
-                        var groupId = GetRegistrationGroupId( rockContext, GetRegistrationInstanceId( rockContext ), allowParameterGroupId: false );
+                        var groupId = GetRegistrationGroupId( rockContext, GetRegistrationInstanceId( rockContext ) );
 
                         if ( groupId.HasValue )
                         {
@@ -1201,7 +1382,7 @@ namespace Rock.Blocks.Event
                 LastNameFieldValue = GetPersonFieldValue( registrationContext.RegistrationSettings, RegistrationPersonFieldType.LastName, registrant.FieldValues ).ToStringSafe(),
                 EmailFieldValue = GetPersonFieldValue( registrationContext.RegistrationSettings, RegistrationPersonFieldType.Email, registrant.FieldValues ).ToStringSafe(),
                 BirthdateFieldValue = GetPersonFieldValue( registrationContext.RegistrationSettings, RegistrationPersonFieldType.Birthdate, registrant.FieldValues ).ToStringSafe().FromJsonOrNull<BirthdayPickerBag>().ToDateTime(),
-                MobilePhoneFieldValue = GetPersonFieldValue( registrationContext.RegistrationSettings, RegistrationPersonFieldType.MobilePhone, registrant.FieldValues ).ToStringSafe(),
+                MobilePhoneFieldValue = GetPersonFieldValue( registrationContext.RegistrationSettings, RegistrationPersonFieldType.MobilePhone, registrant.FieldValues ).ToStringSafe().FromJsonOrNull<PhoneNumberBoxWithSmsControlBag>()?.Number,
             };
 
             var resolver = new RegistrantPersonResolver();
@@ -1249,7 +1430,7 @@ namespace Rock.Blocks.Event
                 FirstRegistrantLastNameFieldValue = GetPersonFieldValue( registrationContext.RegistrationSettings, RegistrationPersonFieldType.LastName, firstRegistrant?.FieldValues ).ToStringSafe(),
                 FirstRegistrantEmailFieldValue = GetPersonFieldValue( registrationContext.RegistrationSettings, RegistrationPersonFieldType.Email, firstRegistrant?.FieldValues ).ToStringSafe(),
                 FirstRegistrantBirthdateFieldValue = GetPersonFieldValue( registrationContext.RegistrationSettings, RegistrationPersonFieldType.Birthdate, firstRegistrant?.FieldValues ).ToStringSafe().FromJsonOrNull<BirthdayPickerBag>().ToDateTime(),
-                FirstRegistrantMobilePhoneFieldValue = GetPersonFieldValue( registrationContext.RegistrationSettings, RegistrationPersonFieldType.MobilePhone, firstRegistrant?.FieldValues ).ToStringSafe(),
+                FirstRegistrantMobilePhoneFieldValue = GetPersonFieldValue( registrationContext.RegistrationSettings, RegistrationPersonFieldType.MobilePhone, firstRegistrant?.FieldValues ).ToStringSafe().FromJsonOrNull<PhoneNumberBoxWithSmsControlBag>()?.Number,
             };
 
             var resolver = new RegistrarPersonResolver();
@@ -1459,6 +1640,127 @@ namespace Rock.Blocks.Event
             return true;
         }
 
+        /// <summary>
+        /// Validates that a payment method was provided when the submitted registration
+        /// requires a payment to be processed. A payment method is either a gateway token
+        /// for a newly entered payment method or a saved account owned by the current person.
+        /// </summary>
+        /// <remarks>
+        /// This must run after <see cref="GetContext(RockContext, RegistrationEntryArgsBag, out string)"/>,
+        /// which raises <see cref="RegistrationEntryArgsBag.AmountToPayNow"/> to the minimum initial
+        /// payment for a new registration, and before anything is persisted so that a failure does
+        /// not leave behind an unpaid registration.
+        /// </remarks>
+        /// <param name="args">The submitted registration arguments.</param>
+        /// <param name="errorMessage">When validation fails, contains the message to show the registrant; otherwise <see langword="null"/>.</param>
+        /// <returns><see langword="true"/> if no payment is needed or a payment method was provided; otherwise, <see langword="false"/>.</returns>
+        private bool ValidatePaymentMethodProvided( RegistrationEntryArgsBag args, out string errorMessage )
+        {
+            /*
+                9/18/26 - MSE
+
+                A client that lost its CalculateCost response used to submit a paid
+                registration with an AmountToPayNow of 0 and no gateway token. GetContext
+                then raised the amount back up to the full amount due and the gateway was
+                charged with an empty token, which surfaced as an opaque gateway
+                authentication error and left the registrant stuck until they reloaded.
+                Reject the submission before any gateway or database work instead.
+
+                Reason: Never call a gateway with no payment method.
+                https://github.com/SparkDevNetwork/Rock/issues/7048
+            */
+            errorMessage = null;
+
+            var isPaymentNeededNow = args.AmountToPayNow > 0m;
+            var isPaymentPlanRequested = args.PaymentPlan != null;
+
+            if ( !isPaymentNeededNow && !isPaymentPlanRequested )
+            {
+                return true;
+            }
+
+            // Mirror GetPaymentInfo: a saved account is only usable by the person who owns it.
+            var hasSavedAccount = args.SavedAccountGuid.HasValue && RequestContext.CurrentPerson != null;
+            var hasGatewayToken = args.GatewayToken.IsNotNullOrWhiteSpace();
+
+            if ( hasSavedAccount || hasGatewayToken )
+            {
+                return true;
+            }
+
+            errorMessage = "A payment is required to complete this registration, but no payment method was provided. Please refresh the page and try again.";
+
+            return false;
+        }
+
+        /// <summary>
+        /// Determines whether the posted payment plan is one the registration template offers for the remaining balance.
+        /// </summary>
+        /// <param name="rockContext">The Rock database context used to calculate the amount due.</param>
+        /// <param name="context">The registration context that holds the template's payment plan settings.</param>
+        /// <param name="args">The registration arguments that contain the payment plan and the amount to pay now.</param>
+        /// <param name="errorMessage">The message to show when the payment plan is not allowed.</param>
+        /// <returns><see langword="true"/> if the payment plan is allowed; otherwise, <see langword="false"/>.</returns>
+        private bool IsPaymentPlanAllowedForRegistration( RockContext rockContext, RegistrationContext context, RegistrationEntryArgsBag args, out string errorMessage )
+        {
+            errorMessage = "The payment plan is not valid for this registration.";
+
+            var settings = context.RegistrationSettings;
+            var paymentPlan = args.PaymentPlan;
+
+            if ( !settings.IsPaymentPlanAllowed || !settings.PaymentDeadlineDate.HasValue )
+            {
+                return false;
+            }
+
+            var frequency = DefinedValueCache.Get( paymentPlan.TransactionFrequencyGuid );
+            if ( frequency == null || settings.PaymentPlanFrequencyValueIds?.Contains( frequency.Id ) != true )
+            {
+                return false;
+            }
+
+            if ( paymentPlan.StartDate.Date < RockDateTime.Today )
+            {
+                return false;
+            }
+
+            // Same options the client uses to offer plans. AmountToPayNow was already clamped by GetContext,
+            // and the balance is truncated to the currency's precision the way the client's RockCurrency does,
+            // so this remaining balance matches what the client shows.
+            var currencyPrecision = new RockCurrencyCodeInfo().DecimalPlaces;
+            var precisionFactor = ( decimal ) Math.Pow( 10, currencyPrecision );
+            var remainingBalance = Math.Truncate( ( CalculateTotalAmountDue( rockContext, context, args ) - args.AmountToPayNow ) * precisionFactor ) / precisionFactor;
+
+            var options = new PaymentPlanConfigurationOptions
+            {
+                AmountForPaymentPlan = remainingBalance,
+                CurrencyPrecision = currencyPrecision,
+                DesiredAllowedPaymentFrequencies = settings.PaymentPlanFrequencyValueIds.Select( id => DefinedValueCache.Get( id ) ).Where( v => v != null ).ToList(),
+                DesiredNumberOfPayments = paymentPlan.NumberOfPayments,
+                DesiredPaymentFrequency = frequency,
+                DesiredStartDate = paymentPlan.StartDate.Date,
+                EndDate = settings.PaymentDeadlineDate.Value.Date,
+                IsNumberOfPaymentsLimited = true,
+                MinNumberOfPayments = 2
+            };
+
+            // The posted plan must be exactly the one offered for its number of payments, so a crafted plan
+            // can't schedule less than the balance or fewer payments than the client allows.
+            var configuration = new PaymentPlanConfigurationService().Get( options );
+            var frequencyConfiguration = configuration.PaymentFrequencyConfiguration;
+
+            if ( frequencyConfiguration == null
+                || frequencyConfiguration.PaymentFrequency?.Guid != frequency.Guid
+                || configuration.NumberOfPayments != paymentPlan.NumberOfPayments
+                || configuration.AmountPerPayment != paymentPlan.AmountPerPayment )
+            {
+                return false;
+            }
+
+            errorMessage = null;
+            return true;
+        }
+
         /// <inheritdoc/>
         public BreadCrumbResult GetBreadCrumbs( PageReference pageReference )
         {
@@ -1503,12 +1805,14 @@ namespace Rock.Blocks.Event
         /// <summary>
         /// Updates or Inserts the session.
         /// </summary>
+        /// <param name="rockContext">The rock context.</param>
         /// <param name="context">The context.</param>
         /// <param name="args">The arguments.</param>
         /// <param name="sessionStatus">The status to set the session to.</param>
         /// <param name="errorMessage">On exit will contain any error message.</param>
         /// <returns>The <see cref="RegistrationSession"/> or <c>null</c> if an error occurred.</returns>
         private RegistrationSession UpsertSession(
+            RockContext rockContext,
             RegistrationContext context,
             RegistrationEntryArgsBag args,
             SessionStatus sessionStatus,
@@ -1527,7 +1831,7 @@ namespace Rock.Blocks.Event
                 RegistrationGuid = context.Registration?.Guid,
                 RegistrationSessionGuid = args.RegistrationSessionGuid,
                 Slug = PageParameter( PageParameterKey.Slug ),
-                GroupId = ResolveIdFromKey( PageParameter( PageParameterKey.GroupId ) )
+                GroupId = GetRegistrationGroupId( rockContext, context.RegistrationSettings.RegistrationInstanceId )
             };
 
             var nonWaitlistRegistrantCount = args.Registrants.Count( r => !r.IsOnWaitList );
@@ -1641,7 +1945,16 @@ namespace Rock.Blocks.Event
                     var forceEmailUpdate = GetAttributeValue( AttributeKey.ForceEmailUpdate ).AsBoolean();
                     var firstRegistrantEmail = resolveRegistrarPersonResult.FirstRegistrantEmailFieldValue;
 
-                    if ( registrarPerson != null
+                    // The registrar was matched from the registrant details and the email
+                    // comes from the client, so only update it when the registrar is the
+                    // current person or in their family.
+                    var currentPersonId = currentPerson?.Id;
+                    var isCurrentPersonOrFamilyMember = registrarPerson != null
+                        && currentPersonId.HasValue
+                        && ( registrarPerson.Id == currentPersonId.Value
+                            || registrarPerson.GetFamilies().ToList().Any( f => f.ActiveMembers().Any( m => m.PersonId == currentPersonId ) ) );
+
+                    if ( isCurrentPersonOrFamilyMember
                          && forceEmailUpdate
                          && firstRegistrantEmail.IsNotNullOrWhiteSpace()
                          && !firstRegistrantEmail.Equals( registrarPerson.Email, StringComparison.CurrentCultureIgnoreCase ) )
@@ -1685,8 +1998,22 @@ namespace Rock.Blocks.Event
             History.EvaluateChange( registrationChanges, "Confirmation Email", context.Registration.ConfirmationEmail, args.Registrar.Email );
             context.Registration.ConfirmationEmail = args.Registrar.Email;
 
-            History.EvaluateChange( registrationChanges, "Discount Code", context.Registration.DiscountCode, args.DiscountCode );
-            context.Registration.DiscountCode = args.DiscountCode;
+            var previousDiscountCode = context.Registration.DiscountCode;
+            var previousDiscountPercentage = context.Registration.DiscountPercentage;
+            var previousDiscountAmount = context.Registration.DiscountAmount;
+
+            // A blank or matching posted code keeps the saved code, since the saved discount amounts are kept below
+            // and clearing or padding only the code would free a use of a limited code.
+            var registrationDiscountCode = args.DiscountCode;
+            if ( !isNewRegistration
+                && context.Registration.DiscountCode.IsNotNullOrWhiteSpace()
+                && ( registrationDiscountCode.IsNullOrWhiteSpace() || string.Equals( registrationDiscountCode.Trim(), context.Registration.DiscountCode.Trim(), StringComparison.OrdinalIgnoreCase ) ) )
+            {
+                registrationDiscountCode = context.Registration.DiscountCode;
+            }
+
+            History.EvaluateChange( registrationChanges, "Discount Code", context.Registration.DiscountCode, registrationDiscountCode );
+            context.Registration.DiscountCode = registrationDiscountCode;
 
             /*
                 8/29/2024 - JMH
@@ -1786,7 +2113,16 @@ namespace Rock.Blocks.Event
                     {
                         var person = new PersonAliasService( rockContext ).GetPerson( context.Registration.PersonAliasId.Value );
 
-                        if ( person != null )
+                        // The registrar may have been matched from the registrant details
+                        // and the email comes from the client, so only update it when the
+                        // registrar is the current person or in their family.
+                        var currentPersonId = currentPerson?.Id;
+                        var isCurrentPersonOrFamilyMember = person != null
+                            && currentPersonId.HasValue
+                            && ( person.Id == currentPersonId.Value
+                                || person.GetFamilies().ToList().Any( f => f.ActiveMembers().Any( m => m.PersonId == currentPersonId ) ) );
+
+                        if ( isCurrentPersonOrFamilyMember )
                         {
                             person.Email = context.Registration.ConfirmationEmail;
                             rockContext.SaveChanges();
@@ -1844,12 +2180,89 @@ namespace Rock.Blocks.Event
             foreach ( var attribute in registrationAttributes )
             {
                 var value = args.FieldValues.GetValueOrNull( attribute.Guid );
+                /*
+                    11/09/2026 - MSE
+
+                    A posted binary file attribute value may only reference the file already stored
+                    or a newly uploaded temporary file, so skip values that fail that check.
+
+                    Reason: Restrict which binary files a posted attribute value may reference.
+                */
+
                 var newValue = PublicAttributeHelper.GetPrivateValue( attribute, value.ToStringSafe() );
+
+                if ( !PublicAttributeHelper.IsPostedBinaryFileAllowed( attribute, newValue, context.Registration.GetAttributeValue( attribute.Key ) ) )
+                {
+                    continue;
+                }
+
                 context.Registration.SetAttributeValue( attribute.Key, newValue );
             }
 
             // Save the registration ( so we can get an id )
             rockContext.SaveChanges();
+
+            /*
+                11/09/26 - JMH
+
+                The discount usage check in GetRegistrationContext runs before the registration is saved,
+                so concurrent submits can each pass it and use a limited code past its MaxUsage.
+                Recount now that this registration has an Id, before its attribute values, registrants or payment are saved.
+                For a new registration, the earliest saved registrations keep the uses and a later one is removed.
+                A saved registration that switched to the code counts every use, and gets its previous discount back when over the limit.
+                When both kinds collide, both can lose the code, which fails safe.
+                A new or updated registrar may already be saved by then, and is left in place.
+                Redirect gateways are skipped because their payment has already been taken by this point.
+
+                Reason: Limited discount codes could be used past MaxUsage by concurrent submits.
+            */
+            var maxUsage = context.Discount?.RegistrationTemplateDiscount?.MaxUsage;
+            var isRedirectGateway = new FinancialGatewayService( rockContext ).Get( context.RegistrationSettings.FinancialGatewayId ?? 0 )?.GetGatewayComponent() is IRedirectionGatewayComponent;
+            var code = context.Registration.DiscountCode;
+            var isDiscountCodeNewToRegistration = isNewRegistration
+                || !string.Equals( previousDiscountCode?.Trim(), code?.Trim(), StringComparison.OrdinalIgnoreCase );
+
+            if ( isDiscountCodeNewToRegistration && !isRedirectGateway && maxUsage.HasValue && code.IsNotNullOrWhiteSpace() )
+            {
+                var registrationId = context.Registration.Id;
+                var registrationInstanceId = context.RegistrationSettings.RegistrationInstanceId;
+                var usageCount = new RegistrationService( rockContext )
+                    .Queryable()
+                    .AsNoTracking()
+                    .Count( r =>
+                        r.RegistrationInstanceId == registrationInstanceId
+                        && r.DiscountCode == code
+                        && ( !isNewRegistration || r.Id <= registrationId ) );
+
+                if ( usageCount > maxUsage.Value )
+                {
+                    if ( isNewRegistration )
+                    {
+                        using ( var newRockContext = RockApp.Current.CreateRockContext() )
+                        {
+                            var newRegistrationService = new RegistrationService( newRockContext );
+                            var savedRegistration = newRegistrationService.Get( registrationId );
+
+                            if ( savedRegistration != null )
+                            {
+                                newRegistrationService.Delete( savedRegistration );
+                                newRockContext.SaveChanges();
+                            }
+                        }
+                    }
+                    else
+                    {
+                        context.Registration.DiscountCode = previousDiscountCode;
+                        context.Registration.DiscountPercentage = previousDiscountPercentage;
+                        context.Registration.DiscountAmount = previousDiscountAmount;
+                        rockContext.SaveChanges();
+                    }
+
+                    errorMessage = "The discount code is not valid";
+                    return SubmitRegistrationResult.DiscountCodeFailure;
+                }
+            }
+
             context.Registration.SaveAttributeValues( rockContext );
 
             // Save the history
@@ -2431,7 +2844,7 @@ namespace Rock.Blocks.Event
         /// <param name="rockContext">The rock context.</param>
         /// <param name="registrationInstanceId">The registration instance identifier.</param>
         /// <returns>The <see cref="Group"/> identifier or <c>null</c> if one is not available.</returns>
-        private int? GetRegistrationGroupId( RockContext rockContext, int? registrationInstanceId, bool allowParameterGroupId = true )
+        private int? GetRegistrationGroupId( RockContext rockContext, int? registrationInstanceId )
         {
             var groupId = ResolveIdFromKey( PageParameter( PageParameterKey.GroupId ) );
             var registrationSlug = PageParameter( PageParameterKey.Slug );
@@ -2444,6 +2857,7 @@ namespace Rock.Blocks.Event
                     .Queryable().AsNoTracking()
                     .Where( l =>
                         l.UrlSlug == registrationSlug &&
+                        ( !registrationInstanceId.HasValue || l.RegistrationInstanceId == registrationInstanceId.Value ) &&
                         l.RegistrationInstance != null &&
                         l.RegistrationInstance.IsActive &&
                         l.RegistrationInstance.RegistrationTemplate != null &&
@@ -2467,12 +2881,20 @@ namespace Rock.Blocks.Event
                 return linkageGroupId;
             }
 
-            if ( allowParameterGroupId && groupId.HasValue )
+            // If there is no slug or event occurrence id then only trust the groupId
+            // in the query string if it is linked to this registration instance.
+            if ( groupId.HasValue && registrationInstanceId.HasValue )
             {
-                return groupId.Value;
+                var linkedGroupId = new EventItemOccurrenceGroupMapService( rockContext )
+                    .Queryable()
+                    .Where( l => l.RegistrationInstanceId == registrationInstanceId.Value
+                        && l.GroupId == groupId.Value )
+                    .Select( l => l.GroupId )
+                    .FirstOrDefault();
+
+                return linkedGroupId;
             }
 
-            // If there is no slug or event occurrence id then don't use/trust the groupId in the query string
             return null;
         }
 
@@ -2495,6 +2917,7 @@ namespace Rock.Blocks.Event
                     .Include( m => m.Campus )
                     .Where( l =>
                         l.UrlSlug == registrationSlug &&
+                        ( !registrationInstanceId.HasValue || l.RegistrationInstanceId == registrationInstanceId.Value ) &&
                         l.RegistrationInstance != null &&
                         l.RegistrationInstance.IsActive &&
                         l.RegistrationInstance.RegistrationTemplate != null &&
@@ -3126,7 +3549,7 @@ namespace Rock.Blocks.Event
             var lastName = GetPersonFieldValue( context.RegistrationSettings, RegistrationPersonFieldType.LastName, registrantInfo.FieldValues ).ToStringSafe();
             var email = GetPersonFieldValue( context.RegistrationSettings, RegistrationPersonFieldType.Email, registrantInfo.FieldValues ).ToStringSafe();
             var birthday = GetPersonFieldValue( context.RegistrationSettings, RegistrationPersonFieldType.Birthdate, registrantInfo.FieldValues ).ToStringSafe().FromJsonOrNull<BirthdayPickerBag>().ToDateTime();
-            var mobilePhone = GetPersonFieldValue( context.RegistrationSettings, RegistrationPersonFieldType.MobilePhone, registrantInfo.FieldValues ).ToStringSafe();
+            var mobilePhone = GetPersonFieldValue( context.RegistrationSettings, RegistrationPersonFieldType.MobilePhone, registrantInfo.FieldValues ).ToStringSafe().FromJsonOrNull<PhoneNumberBoxWithSmsControlBag>()?.Number;
             var emailField = GetPersonField( context.RegistrationSettings, RegistrationPersonFieldType.Email );
 
             /*
@@ -3193,7 +3616,15 @@ namespace Rock.Blocks.Event
             {
                 // If the resolved person matches a single family member of the registar or logged in person,
                 // then update the person's email if the new email is not blank and the field is unlocked for editing.
-                var isSingleFamilyMemberMatch = resolveRegistrantPersonResult.IsSingleRegistrarFamilyMemberMatch
+                // The registrar may have been matched from the registrant details and the email comes from
+                // the client, so a registrar family member match only counts when the current person is in
+                // the registrar's family.
+                var loggedInPersonId = GetCurrentPerson()?.Id;
+                var isCurrentPersonInRegistrarFamily = loggedInPersonId.HasValue
+                    && registrar != null
+                    && registrar.GetFamilyMembers( true, rockContext ).Any( m => m.PersonId == loggedInPersonId.Value );
+
+                var isSingleFamilyMemberMatch = ( resolveRegistrantPersonResult.IsSingleRegistrarFamilyMemberMatch && isCurrentPersonInRegistrarFamily )
                     || resolveRegistrantPersonResult.IsSingleCurrentUserFamilyMemberMatch;
 
                 if ( isSingleFamilyMemberMatch
@@ -3233,6 +3664,70 @@ namespace Rock.Blocks.Event
             }
 
             return (registrantPerson, existingRegistrationRegistrant);
+        }
+
+        /// <summary>
+        /// Creates an unsaved person from the name and email typed for the registrant, with the same defaults a newly matched-to-nobody registrant gets.
+        /// </summary>
+        /// <param name="context">The registration context.</param>
+        /// <param name="registrantInfo">The registrant information from the form.</param>
+        /// <returns>A new <see cref="Person"/> that has not been added to the database.</returns>
+        private Person CreatePersonFromRegistrantFields( RegistrationContext context, ViewModels.Blocks.Event.RegistrationEntry.RegistrantBag registrantInfo )
+        {
+            var connectionStatusValueId = context.RegistrationSettings.ConnectionStatusValueId
+                ?? DefinedValueCache.GetId( GetAttributeValue( AttributeKey.ConnectionStatus ).AsGuid() );
+            var recordStatusValue = DefinedValueCache.Get( GetAttributeValue( AttributeKey.RecordStatus ).AsGuid() );
+
+            var person = new Person
+            {
+                FirstName = GetPersonFieldValue( context.RegistrationSettings, RegistrationPersonFieldType.FirstName, registrantInfo.FieldValues ).ToStringSafe(),
+                LastName = GetPersonFieldValue( context.RegistrationSettings, RegistrationPersonFieldType.LastName, registrantInfo.FieldValues ).ToStringSafe(),
+                Email = GetPersonFieldValue( context.RegistrationSettings, RegistrationPersonFieldType.Email, registrantInfo.FieldValues ).ToStringSafe(),
+                IsEmailActive = true,
+                EmailPreference = EmailPreference.EmailAllowed,
+                RecordTypeValueId = DefinedValueCache.Get( Rock.SystemGuid.DefinedValue.PERSON_RECORD_TYPE_PERSON.AsGuid() ).Id
+            };
+
+            if ( connectionStatusValueId.HasValue )
+            {
+                person.ConnectionStatusValueId = connectionStatusValueId.Value;
+            }
+
+            if ( recordStatusValue != null )
+            {
+                person.RecordStatusValueId = recordStatusValue.Id;
+            }
+
+            return person;
+        }
+
+        /// <summary>
+        /// Gets the identifier of a previously signed document the person may reuse for this template.
+        /// </summary>
+        /// <param name="rockContext">The Rock database context.</param>
+        /// <param name="personId">The identifier of the person being registered, or <c>null</c> to accept a document signed for anyone's registration.</param>
+        /// <param name="documentTemplate">The signature document template the registration requires.</param>
+        /// <param name="signatureDocumentGuid">The unique identifier of the document the client asked to reuse.</param>
+        /// <returns>The document identifier when it was signed for one of the person's registrations with this template and is still within its validity period; otherwise <c>null</c>.</returns>
+        private static int? GetValidExistingSignatureDocumentId( RockContext rockContext, int? personId, SignatureDocumentTemplate documentTemplate, Guid signatureDocumentGuid )
+        {
+            if ( documentTemplate == null || !documentTemplate.IsValidInFuture || !documentTemplate.ValidityDurationInDays.HasValue )
+            {
+                return null;
+            }
+
+            // Same validity window that GetSignatureDocumentData uses when it offers the document.
+            var earliestSignatureDate = RockDateTime.Today.AddDays( -documentTemplate.ValidityDurationInDays.ToIntSafe() + 1 );
+
+            return new RegistrationRegistrantService( rockContext )
+                .Queryable()
+                .Where( r =>
+                    ( !personId.HasValue || r.PersonAlias.PersonId == personId.Value ) &&
+                    r.SignatureDocument.Guid == signatureDocumentGuid &&
+                    r.SignatureDocument.SignatureDocumentTemplateId == documentTemplate.Id &&
+                    r.SignatureDocument.SignedDateTime >= earliestSignatureDate )
+                .Select( r => ( int? ) r.SignatureDocument.Id )
+                .FirstOrDefault();
         }
 
         /// <summary>
@@ -3339,7 +3834,9 @@ namespace Rock.Blocks.Event
                         case RegistrationPersonFieldType.Email:
                             // Only update the person's email if they are in the same family as the logged in person (not the registrar)
                             var currentPersonId = GetCurrentPerson()?.Id;
-                            var isFamilyMember = currentPersonId.HasValue && person.GetFamilies().ToList().Select( f => f.ActiveMembers().Where( m => m.PersonId == currentPersonId ) ).Any();
+                            var isFamilyMember = currentPersonId.HasValue
+                                && ( person.Id == currentPersonId.Value
+                                    || person.GetFamilies().ToList().Any( f => f.ActiveMembers().Any( m => m.PersonId == currentPersonId ) ) );
                             if ( isFamilyMember && IsFieldUnlockedForEditing( field, person.Email ) )
                             {
                                 var email = fieldValue.ToString().Trim();
@@ -3568,6 +4065,21 @@ namespace Rock.Blocks.Event
                             // value, even if the new value is blank.
                             var originalValue = person.GetAttributeValue( attribute.Key );
                             var newValue = PublicAttributeHelper.GetPrivateValue( attribute, fieldValue.ToString() );
+
+                            /*
+                                11/09/2026 - MSE
+
+                                A posted binary file attribute value may only reference the file already stored
+                                or a newly uploaded temporary file, so skip values that fail that check.
+
+                                Reason: Restrict which binary files a posted attribute value may reference.
+                            */
+
+                            if ( !PublicAttributeHelper.IsPostedBinaryFileAllowed( attribute, newValue, originalValue ) )
+                            {
+                                newValue = originalValue;
+                            }
+
                             person.SetAttributeValue( attribute.Key, newValue );
 
                             if ( ( originalValue ?? string.Empty ).Trim() != ( newValue ?? string.Empty ).Trim() )
@@ -3641,6 +4153,16 @@ namespace Rock.Blocks.Event
             var personChanges = new History.HistoryChangeList();
 
             var (person, registrant) = GetExistingOrCreatePerson( context, registrantInfo, registrar, registrarFamilyGuid, rockContext, args );
+
+            var isSigningInline = context.RegistrationSettings.SignatureDocumentTemplateId.HasValue
+                && context.RegistrationSettings.IsInlineSignatureRequired
+                && isNewRegistration;
+
+            // Checked before the registrant is linked to the person below, which would
+            // make every matched person look like a registrant of this registration.
+            var isPersonAvailableForSignature = !isSigningInline
+                || person.Id == 0
+                || IsPersonAvailableForDefaultValues( rockContext, person, GetCurrentPerson(), context.Registration );
 
             var familyGroupType = GroupTypeCache.Get( Rock.SystemGuid.GroupType.GROUPTYPE_FAMILY );
             var adultRoleId = familyGroupType.Roles
@@ -3881,15 +4403,16 @@ namespace Rock.Blocks.Event
             // Save the signed document if we have one. We only process a document
             // if this is a new registration since editing registrations with an
             // inline signature is not currently supported.
-            if ( context.RegistrationSettings.SignatureDocumentTemplateId.HasValue && context.RegistrationSettings.IsInlineSignatureRequired && isNewRegistration )
+            if ( isSigningInline )
             {
                 var signatureDocumentService = new SignatureDocumentService( rockContext );
+                var documentTemplate = new SignatureDocumentTemplateService( rockContext ).Get( context.RegistrationSettings.SignatureDocumentTemplateId ?? 0 );
 
-                // If a previously-signed document was specified for reuse, make a query to the database to get its ID.
+                // If a previously-signed document was specified for reuse, make sure it is still a valid document of this person's for this template.
                 int? existingSignatureDocumentId = null;
-                if ( registrantInfo.ExistingSignatureDocumentGuid.HasValue )
+                if ( registrantInfo.ExistingSignatureDocumentGuid.HasValue && isPersonAvailableForSignature )
                 {
-                    existingSignatureDocumentId = signatureDocumentService.GetId( registrantInfo.ExistingSignatureDocumentGuid.Value );
+                    existingSignatureDocumentId = GetValidExistingSignatureDocumentId( rockContext, person.Id, documentTemplate, registrantInfo.ExistingSignatureDocumentGuid.Value );
                 }
 
                 // If the previous document's ID was found, use it to complete the registration. Otherwise, attempt to create a new document.
@@ -3900,10 +4423,14 @@ namespace Rock.Blocks.Event
                 }
                 else
                 {
-                    var documentTemplate = new SignatureDocumentTemplateService( rockContext ).Get( context.RegistrationSettings.SignatureDocumentTemplateId ?? 0 );
-
                     // Get the signed document data and encode any string data that was sent by the front-end.
-                    var signedData = Encryption.DecryptString( registrantInfo.SignatureData ).FromJsonOrThrow<SignedDocumentData>();
+                    var signedData = Encryption.DecryptStringForPurpose( registrantInfo.SignatureData, SignedDocumentDataEncryptionPurpose )?.FromJsonOrNull<SignedDocumentData>();
+
+                    if ( signedData == null )
+                    {
+                        throw new Exception( InvalidSignedDocumentMessage );
+                    }
+
                     signedData.SignatureData = signedData.SignatureData.EncodeHtml();
                     signedData.SignedByName = signedData.SignedByName.EncodeHtml();
                     signedData.SignedByEmail = signedData.SignedByEmail.EncodeHtml();
@@ -3911,7 +4438,19 @@ namespace Rock.Blocks.Event
                     signedData.UserAgent = signedData.UserAgent.EncodeHtml();
 
                     // Don't trust that the DocumentHtml sent to the user hasn't been altered - recreate it for safety.
-                    signedData.DocumentHtml = GetDocumentHtml( rockContext, context, registrantInfo, person, campusId, location, documentTemplate );
+                    // A person the current person can't see is merged only from the typed values, matching the document they were shown.
+                    var documentPerson = person;
+                    var documentCampusId = campusId;
+                    var documentLocation = location;
+                    if ( !isPersonAvailableForSignature )
+                    {
+                        documentPerson = CreatePersonFromRegistrantFields( context, registrantInfo );
+                        ( documentCampusId, documentLocation, _ ) = UpdatePersonFromRegistrant( documentPerson, registrantInfo, new History.HistoryChangeList(), context.RegistrationSettings );
+                        documentPerson.LoadAttributes( rockContext );
+                        UpdatePersonAttributes( documentPerson, new History.HistoryChangeList(), registrantInfo, context.RegistrationSettings );
+                    }
+
+                    signedData.DocumentHtml = GetDocumentHtml( rockContext, context, registrantInfo, documentPerson, documentCampusId, documentLocation, documentTemplate );
 
                     var signedBy = RequestContext.CurrentPerson ?? registrar;
 
@@ -3974,9 +4513,12 @@ namespace Rock.Blocks.Event
             {
                 var group = new GroupService( rockContext ).Get( groupId.Value );
 
-                groupMember = BuildGroupMember( person, group, context.RegistrationSettings );
-                groupMember.LoadAttributes( rockContext );
-                UpdateGroupMemberAttributes( groupMember, registrantInfo, context.RegistrationSettings );
+                if ( group != null )
+                {
+                    groupMember = BuildGroupMember( person, group, context.RegistrationSettings );
+                    groupMember.LoadAttributes( rockContext );
+                    UpdateGroupMemberAttributes( groupMember, registrantInfo, context.RegistrationSettings );
+                }
             }
 
             // Prepare the merge fields.
@@ -4055,7 +4597,7 @@ namespace Rock.Blocks.Event
                 if ( IsFieldUnlockedForEditing( field, registrant, attribute.Key ) )
                 {
                     var newValue = registrantInfo.FieldValues.GetValueOrNull( field.Guid ).ToStringSafe();
-                    newValue = PublicAttributeHelper.GetPrivateValue( attribute, newValue );
+                    newValue = PublicAttributeHelper.GetAllowedPrivateValue( attribute, newValue, originalValue );
 
                     finalValue = newValue;
 
@@ -4152,8 +4694,19 @@ namespace Rock.Blocks.Event
                     RequestContext.PageParameters.AddOrReplace( PageParameterKey.Slug, session.Slug );
                 }
 
-                // Get a new context with the args
-                context = GetContext( rockContext, args, out errorMessage );
+                // Get a new context with the args. The args come from the saved
+                // session, so the discount code is not counted as an attempt.
+                context = GetContext( rockContext, args, out errorMessage, false );
+
+                // The restored session may name a registration the current
+                // person does not own, in which case there is no context.
+                if ( context is null )
+                {
+                    return new RegistrationEntryInitializationBox
+                    {
+                        RegistrationInstanceNotFoundMessage = errorMessage
+                    };
+                }
 
                 var financialGatewayService = new FinancialGatewayService( rockContext );
                 var paymentFinancialGateway = financialGatewayService.Get( context.RegistrationSettings.FinancialGatewayId ?? 0 );
@@ -4197,7 +4750,7 @@ namespace Rock.Blocks.Event
                         }
                     }
 
-                    successViewModel = GetSuccessViewModel( context.Registration.Id, context.TransactionCode, context.GatewayPersonIdentifier );
+                    successViewModel = GetSuccessViewModel( context.Registration.Id, context.RegistrationSettings.FinancialGatewayId, context.TransactionCode, context.GatewayPersonIdentifier );
                 }
             }
 
@@ -4544,104 +5097,12 @@ namespace Rock.Blocks.Event
                 }
             }
 
-            /*
-                JMH - 1/9/2026
-
-                Track whether any required fees are missing so the fee selection step is shown to the registrar
-                when necessary. This is critical when a registrant is moved off the waitlist and the registrar
-                must complete the registration and select applicable fees.
-
-                Previously, if a signature document was involved, the block always advanced directly to the
-                final step. This caused required fees to be skipped. The block now prioritizes fee selection,
-                even if it requires the signature document to be re-signed.
-             */
-            var requiredFees = fees.Where( fee => fee.IsRequired ).ToList();
-            var isAnyRequiredFeeMissing = requiredFees.Any( requiredFee =>
-            {
-                var isAnyRegistrantMissingTheRequiredFee = session.Registrants.Any( registrant =>
-                    !registrant.FeeItemQuantities.ContainsKey( requiredFee.Guid )
-                );
-
-                if ( isAnyRegistrantMissingTheRequiredFee )
-                {
-                    return true;
-                }
-
-                var doesAnyRegistrantNotHaveAnyOfTheRequiredFee = session.Registrants.Any( registrant =>
-                    registrant.FeeItemQuantities[requiredFee.Guid] <= 0
-                );
-
-                if ( doesAnyRegistrantNotHaveAnyOfTheRequiredFee )
-                {
-                    return true;
-                }
-
-                return false;
-            } );
-
-            /*
-                JMH - 1/9/2026
-
-                Handle registration fields that are configured to be visible only for non waitlist registrants.
-                When a registrar indicates that registrants are on the waitlist, or when capacity forces them
-                onto the waitlist, these fields are intentionally hidden, regardless of whether they are required,
-                and will have no values.
-
-                If a registrant is later moved off the waitlist, the registrar must be prompted to complete the
-                registration and provide values for any newly visible fields. Previously, if a signature document
-                was present, the block forced the registrar directly to the final step, causing these fields
-                to be skipped. The block now ensures all applicable fields are shown before finalizing, even if
-                this requires the signature document to be re-signed.
-             */
-            var nonWaitListRegistrants = session.Registrants
-                .Where( r => !r.IsOnWaitList )
-                .ToList();
-            var formFieldsShownOnlyToNonWaitListRegistrants = context.RegistrationSettings.Forms
-                .SelectMany( f => f.Fields.Where( ff => !ff.ShowOnWaitlist ) )
-                .ToDictionary( f => f.Guid, f => f );
-            var isAnyFieldShownOnlyToNonWaitListRegistrantsMissingAValue =
-                formFieldsShownOnlyToNonWaitListRegistrants.Any( formField =>
-                    nonWaitListRegistrants.Any( registrant =>
-                    {
-                        var isNonWaitListRegistrantMissingFormFieldShownOnlyToNonWaitListRegistrants =
-                            !registrant.FieldValues.ContainsKey( formField.Key );
-
-                        // If the registrant is missing the field entirely, then we know it's missing.
-                        if ( isNonWaitListRegistrantMissingFormFieldShownOnlyToNonWaitListRegistrants )
-                        {
-                            return true;
-                        }
-
-                        var fieldValue = registrant.FieldValues[formField.Key].ToStringSafe();
-                        var isNonWaitListRegistrantMissingValueForFieldShownOnlyToNonWaitListRegistrants = fieldValue.IsNullOrWhiteSpace();
-
-                        // If the field value is empty, then we know it's missing.
-                        if ( isNonWaitListRegistrantMissingValueForFieldShownOnlyToNonWaitListRegistrants )
-                        {
-                            return true;
-                        }
-
-                        // Some field values are stored as a ListItemBag in JSON format.
-                        // A field with a ListItemBag value is considered empty if its value property is empty.
-                        var fieldValueAsListItemBag = fieldValue.FromJsonOrNull<ListItemBag>();
-                        if ( fieldValueAsListItemBag != null && fieldValueAsListItemBag.Value.IsNullOrWhiteSpace() )
-                        {
-                            return true;
-                        }
-
-                        // This field has a value.
-                        return false;
-                    } )
-                );
-
-            // Determine the starting point. 
+            // Determine the starting point.
             var allowExternalRegistrationUpdates =
                 // External registration updates are supported if enabled and we are not doing inline signatures...
-                ( context.RegistrationSettings.AllowExternalRegistrationUpdates && !context.RegistrationSettings.IsInlineSignatureRequired )
-                // - OR - if there are any required fees that need to be selected by the registrar (signature doc will need to be signed again, if present)
-                || isAnyRequiredFeeMissing
-                // - OR - if there are any fields that need entry for non-waitlist registrants (signature doc will need to be signed again, if present)
-                || isAnyFieldShownOnlyToNonWaitListRegistrantsMissingAValue;
+                IsExternalRegistrationUpdateAllowed( context.RegistrationSettings )
+                // - OR - if the registrar still needs to choose required fees or fill in fields (signature doc will need to be signed again, if present)
+                || IsRegistrationMissingRequiredEntries( context, session );
             var allowRegistrationUpdates = !isExistingRegistration || allowExternalRegistrationUpdates;
             var startAtBeginning = !isExistingRegistration
                 || ( allowExternalRegistrationUpdates && PageParameter( PageParameterKey.StartAtBeginning ).AsBoolean() );
@@ -4939,6 +5400,42 @@ namespace Rock.Blocks.Event
             return registrationAttributes;
         }
 
+        /// <summary>
+        /// Gets one of the current person's saved accounts, limited to the accounts the page offers for this registration.
+        /// </summary>
+        /// <param name="rockContext">The Rock database context.</param>
+        /// <param name="context">The registration context that names the financial gateway.</param>
+        /// <param name="gateway">The gateway component for the registration's financial gateway.</param>
+        /// <param name="savedAccountGuid">The unique identifier of the saved account that was posted.</param>
+        /// <returns>The saved account, or <see langword="null"/> if it is not one the page would offer.</returns>
+        private FinancialPersonSavedAccount GetOfferedSavedAccount( RockContext rockContext, RegistrationContext context, GatewayComponent gateway, Guid savedAccountGuid )
+        {
+            var currentPersonId = RequestContext.CurrentPerson?.Id;
+            var financialGateway = new FinancialGatewayService( rockContext ).Get( context.RegistrationSettings.FinancialGatewayId ?? 0 );
+
+            if ( !currentPersonId.HasValue
+                || !GetAttributeValue( AttributeKey.EnableSavedAccount ).AsBoolean()
+                || financialGateway == null
+                || gateway == null )
+            {
+                return null;
+            }
+
+            var financialGatewayId = financialGateway.Id;
+            var allowedCurrencyTypeIds = GetAllowedCurrencyTypes( gateway, financialGateway ).Select( c => c.Id ).ToList();
+
+            return new FinancialPersonSavedAccountService( rockContext )
+                .Queryable()
+                .Where( a => a.Guid == savedAccountGuid
+                    && a.PersonAlias.PersonId == currentPersonId.Value
+                    && a.FinancialGatewayId == financialGatewayId
+                    && a.FinancialPaymentDetailId.HasValue
+                    && a.FinancialPaymentDetail.CurrencyTypeValueId.HasValue
+                    && allowedCurrencyTypeIds.Contains( a.FinancialPaymentDetail.CurrencyTypeValueId.Value ) )
+                .AsNoTracking()
+                .FirstOrDefault();
+        }
+
         private ReferencePaymentInfo GetPaymentInfo(
             RockContext rockContext,
             RegistrationContext context,
@@ -4965,12 +5462,7 @@ namespace Rock.Blocks.Event
             // token when using a new payment method.
             if ( args.SavedAccountGuid.HasValue && RequestContext.CurrentPerson != null )
             {
-                var savedAccount = new FinancialPersonSavedAccountService( rockContext )
-                    .Queryable()
-                    .Where( a => a.Guid == args.SavedAccountGuid.Value
-                        && a.PersonAlias.PersonId == RequestContext.CurrentPerson.Id )
-                    .AsNoTracking()
-                    .FirstOrDefault();
+                var savedAccount = GetOfferedSavedAccount( rockContext, context, gateway, args.SavedAccountGuid.Value );
 
                 if ( savedAccount != null )
                 {
@@ -5032,12 +5524,7 @@ namespace Rock.Blocks.Event
             // token when using a new payment method.
             if ( args.SavedAccountGuid.HasValue && RequestContext.CurrentPerson != null )
             {
-                var savedAccount = new FinancialPersonSavedAccountService( rockContext )
-                    .Queryable()
-                    .Where( a => a.Guid == args.SavedAccountGuid.Value
-                        && a.PersonAlias.PersonId == RequestContext.CurrentPerson.Id )
-                    .AsNoTracking()
-                    .FirstOrDefault();
+                var savedAccount = GetOfferedSavedAccount( rockContext, context, gateway, args.SavedAccountGuid.Value );
 
                 if ( savedAccount != null )
                 {
@@ -5241,108 +5728,21 @@ namespace Rock.Blocks.Event
             }
 
             var currentPerson = GetCurrentPerson();
+            var sourceGuid = GetAttributeValue( AttributeKey.Source ).AsGuidOrNull();
+            var batchPrefix = context.RegistrationSettings.BatchNamePrefix.IsNullOrWhiteSpace() ?
+                GetAttributeValue( AttributeKey.BatchNamePrefix ) :
+                context.RegistrationSettings.BatchNamePrefix;
 
-            transaction.AuthorizedPersonAliasId = context.Registration.PersonAliasId;
-            transaction.TransactionDateTime = RockDateTime.Now;
-            transaction.FinancialGatewayId = context.RegistrationSettings.FinancialGatewayId;
-
-            var txnType = DefinedValueCache.Get( new Guid( Rock.SystemGuid.DefinedValue.TRANSACTION_TYPE_EVENT_REGISTRATION ) );
-            transaction.TransactionTypeValueId = txnType.Id;
-
-            if ( transaction.FinancialPaymentDetail == null )
+            new RegistrationService( rockContext ).SaveRegistrationPaymentTransaction( context.Registration, transaction, new RegistrationPaymentTransactionOptions
             {
-                transaction.FinancialPaymentDetail = new FinancialPaymentDetail();
-            }
-
-            /* 02/17/2022 MDP
-            Note that after the transaction, the HostedGateway knows more about the FinancialPaymentDetail than Rock does
-            since it is the gateway that collects the payment info. But just in case paymentInfo has information the the gateway hasn't set,
-            we'll fill in any missing details.
-            But then we'll want to use FinancialPaymentDetail as the most accurate values for the payment info. 
-            */
-
-            if ( paymentInfo != null )
-            {
-                transaction.FinancialPaymentDetail.SetFromPaymentInfo( paymentInfo, gateway, rockContext );
-            }
-
-            var currencyTypeValue = transaction.FinancialPaymentDetail?.CurrencyTypeValueId != null
-                ? DefinedValueCache.Get( transaction.FinancialPaymentDetail.CurrencyTypeValueId.Value )
-                : null;
-
-            var creditCardTypeValue = transaction.FinancialPaymentDetail?.CreditCardTypeValueId != null
-                ? DefinedValueCache.Get( transaction.FinancialPaymentDetail.CreditCardTypeValueId.Value )
-                : null;
-
-            Guid sourceGuid = Guid.Empty;
-            if ( Guid.TryParse( GetAttributeValue( AttributeKey.Source ), out sourceGuid ) )
-            {
-                var source = DefinedValueCache.Get( sourceGuid );
-                if ( source != null )
-                {
-                    transaction.SourceTypeValueId = source.Id;
-                }
-            }
-
-            transaction.Summary = context.Registration.GetSummary();
-
-            var transactionDetail = transaction.TransactionDetails.FirstOrDefault();
-            if ( transactionDetail == null )
-            {
-                transactionDetail = new FinancialTransactionDetail();
-                transaction.TransactionDetails.Add( transactionDetail );
-            }
-
-            transactionDetail.Amount = paymentInfo.Amount;
-            transactionDetail.AccountId = context.RegistrationSettings.FinancialAccountId ?? transactionDetail.AccountId;
-            transactionDetail.EntityTypeId = EntityTypeCache.Get( typeof( Rock.Model.Registration ) ).Id;
-            transactionDetail.EntityId = context.Registration.Id;
-
-            var batchChanges = new History.HistoryChangeList();
-
-            rockContext.WrapTransaction( () =>
-            {
-                var batchService = new FinancialBatchService( rockContext );
-
-                // determine batch prefix
-                var batchPrefix = context.RegistrationSettings.BatchNamePrefix.IsNullOrWhiteSpace() ?
-                    GetAttributeValue( AttributeKey.BatchNamePrefix ) :
-                    context.RegistrationSettings.BatchNamePrefix;
-
-                // Get the batch
-                var batch = batchService.GetForNewTransaction( transaction, batchPrefix );
-                FinancialBatchService.EvaluateNewBatchHistory( batch, batchChanges );
-
-                var financialTransactionService = new FinancialTransactionService( rockContext );
-
-                // If this is a new Batch, SaveChanges so that we can get the Batch.Id
-                if ( batch.Id == 0 )
-                {
-                    rockContext.SaveChanges();
-                }
-
-                transaction.BatchId = batch.Id;
-
-                // use the financialTransactionService to add the transaction instead of batch.Transactions to avoid lazy-loading the transactions already associated with the batch
-                financialTransactionService.Add( transaction );
-                rockContext.SaveChanges();
-
-                batchService.IncrementControlAmount( batch.Id, transaction.TotalAmount, batchChanges );
-                rockContext.SaveChanges();
+                PaymentInfo = paymentInfo,
+                GatewayComponent = gateway,
+                FinancialGatewayId = context.RegistrationSettings.FinancialGatewayId,
+                AccountId = context.RegistrationSettings.FinancialAccountId,
+                SourceTypeValueId = sourceGuid.HasValue ? DefinedValueCache.Get( sourceGuid.Value )?.Id : null,
+                BatchNamePrefix = batchPrefix,
+                ModifiedByPersonAliasId = currentPerson?.PrimaryAliasId
             } );
-
-            if ( transaction.BatchId.HasValue )
-            {
-                Task.Run( () =>
-                    HistoryService.SaveChanges(
-                        RockApp.Current.CreateRockContext(),
-                        typeof( FinancialBatch ),
-                        Rock.SystemGuid.Category.HISTORY_FINANCIAL_BATCH.AsGuid(),
-                        transaction.BatchId.Value,
-                        batchChanges,
-                        true,
-                        currentPerson?.PrimaryAliasId ) );
-            }
 
             var registrationChanges = new History.HistoryChangeList();
             registrationChanges.AddChange( History.HistoryVerb.Add, History.HistoryChangeType.Record, "Payment" ).SetNewValue( string.Format( "{0} payment", transaction.TotalAmount.FormatAsCurrency() ) );
@@ -5433,10 +5833,11 @@ namespace Rock.Blocks.Event
         /// Gets the success view model.
         /// </summary>
         /// <param name="registrationId">The registration identifier.</param>
+        /// <param name="financialGatewayId">The financial gateway identifier that processed the transaction.</param>
         /// <param name="transactionCode">The transaction code.</param>
         /// <param name="gatewayPersonIdentifier">The gateway person identifier.</param>
         /// <returns></returns>
-        private RegistrationEntrySuccessBag GetSuccessViewModel( int registrationId, string transactionCode, string gatewayPersonIdentifier )
+        private RegistrationEntrySuccessBag GetSuccessViewModel( int registrationId, int? financialGatewayId, string transactionCode, string gatewayPersonIdentifier )
         {
             // Create a view model with default values in case anything goes wrong
             var viewModel = new RegistrationEntrySuccessBag
@@ -5449,6 +5850,28 @@ namespace Rock.Blocks.Event
                 RegisteredCount = 0,
                 WaitListedCount = 0,
             };
+
+            // Allow the payment method used for this transaction to be saved
+            // for future use.
+            if ( financialGatewayId.HasValue && transactionCode.IsNotNullOrWhiteSpace() && gatewayPersonIdentifier.IsNotNullOrWhiteSpace() )
+            {
+                Guid? financialGatewayGuid;
+
+                using ( var gatewayRockContext = new RockContext() )
+                {
+                    financialGatewayGuid = new FinancialGatewayService( gatewayRockContext ).GetGuid( financialGatewayId.Value );
+                }
+
+                if ( financialGatewayGuid.HasValue )
+                {
+                    var grant = new SecurityGrant()
+                        .AddRule( new Rock.Security.SecurityGrantRules.SaveFinancialAccountSecurityGrantRule( financialGatewayGuid.Value, transactionCode, gatewayPersonIdentifier ) );
+
+                    grant.SetLifetime( TimeSpan.FromMinutes( 60 ) );
+
+                    viewModel.SaveAccountSecurityGrantToken = grant.ToToken();
+                }
+            }
 
             try
             {
@@ -5748,6 +6171,24 @@ namespace Rock.Blocks.Event
                 return null;
             }
 
+            return GetSessionFromSavedRegistration( rockContext, registrationContext, registrationId.Value, currentPerson );
+        }
+
+        /// <summary>
+        /// Builds a registration session from a saved registration that the person owns or created.
+        /// </summary>
+        /// <param name="rockContext">The Rock database context.</param>
+        /// <param name="registrationContext">The registration context for the registration's instance.</param>
+        /// <param name="registrationId">The identifier of the saved registration.</param>
+        /// <param name="currentPerson">The person who must own or have created the registration.</param>
+        /// <returns>The session built from the saved registration, or <see langword="null"/> if it is not found for this person and instance.</returns>
+        private RegistrationEntrySessionBag GetSessionFromSavedRegistration( RockContext rockContext, RegistrationContext registrationContext, int registrationId, Person currentPerson )
+        {
+            if ( currentPerson is null )
+            {
+                return null;
+            }
+
             var authorizedAliasIds = currentPerson.Aliases?.Select( a => a.Id ).ToList();
 
             if ( authorizedAliasIds?.Any() != true )
@@ -5764,7 +6205,7 @@ namespace Rock.Blocks.Event
                 .Include( r => r.Registrants.Select( registrants => registrants.Fees ) )
                 .AsNoTracking()
                 .Where( r =>
-                    r.Id == registrationId.Value && (
+                    r.Id == registrationId && (
                         ( r.PersonAliasId.HasValue && authorizedAliasIds.Contains( r.PersonAliasId.Value ) ) ||
                         ( r.CreatedByPersonAliasId.HasValue && authorizedAliasIds.Contains( r.CreatedByPersonAliasId.Value ) )
                     ) &&
@@ -5805,7 +6246,7 @@ namespace Rock.Blocks.Event
                 ActivePaymentPlan = activePaymentPlan?.AsRegistrationPaymentPlanBag(),
                 PreviouslyPaid = alreadyPaid,
                 Slug = PageParameter( PageParameterKey.Slug ),
-                GroupId = ResolveIdFromKey( PageParameter( PageParameterKey.GroupId ) )
+                GroupId = GetRegistrationGroupId( rockContext, registrationContext.RegistrationSettings.RegistrationInstanceId )
             };
 
             // Add attributes about the registration itself
@@ -5884,13 +6325,315 @@ namespace Rock.Blocks.Event
         }
 
         /// <summary>
+        /// Determines whether a registrant can change the registrants and answers on a saved registration.
+        /// </summary>
+        /// <param name="settings">The registration settings for the template and instance.</param>
+        /// <returns><see langword="true"/> if external updates to saved registrations are allowed; otherwise, <see langword="false"/>.</returns>
+        private static bool IsExternalRegistrationUpdateAllowed( RegistrationSettings settings )
+        {
+            // External registration updates are only supported when inline signatures are not used.
+            return settings.AllowExternalRegistrationUpdates && !settings.IsInlineSignatureRequired;
+        }
+
+        /// <summary>
+        /// Determines whether the registrar still needs to choose a required fee or fill in a field
+        /// that was hidden while a registrant was on the wait list.
+        /// </summary>
+        /// <param name="context">The registration context that holds the template's fees and forms.</param>
+        /// <param name="session">The registration session whose registrants are checked.</param>
+        /// <returns><see langword="true"/> if any registrant is missing a required fee or a field shown only off the wait list; otherwise, <see langword="false"/>.</returns>
+        private static bool IsRegistrationMissingRequiredEntries( RegistrationContext context, RegistrationEntrySessionBag session )
+        {
+            /*
+                JMH - 1/9/2026
+
+                Track whether any required fees are missing so the fee selection step is shown to the registrar
+                when necessary. This is critical when a registrant is moved off the waitlist and the registrar
+                must complete the registration and select applicable fees.
+
+                Previously, if a signature document was involved, the block always advanced directly to the
+                final step. This caused required fees to be skipped. The block now prioritizes fee selection,
+                even if it requires the signature document to be re-signed.
+             */
+            var nonWaitListRegistrants = session.Registrants
+                .Where( r => !r.IsOnWaitList )
+                .ToList();
+            var requiredFees = context.RegistrationSettings.Fees?
+                .Where( fee => fee.IsActive && fee.IsRequired )
+                .ToList() ?? new List<RegistrationTemplateFee>();
+
+            // Fee quantities are keyed by fee item, and wait list registrants never carry fees.
+            var isAnyRequiredFeeMissing = requiredFees.Any( requiredFee =>
+                nonWaitListRegistrants.Any( registrant =>
+                    !requiredFee.FeeItems
+                        .Where( item => item.IsActive )
+                        .Any( item => registrant.FeeItemQuantities != null
+                            && registrant.FeeItemQuantities.TryGetValue( item.Guid, out var quantity )
+                            && quantity > 0 ) ) );
+
+            if ( isAnyRequiredFeeMissing )
+            {
+                return true;
+            }
+
+            /*
+                JMH - 1/9/2026
+
+                Handle registration fields that are configured to be visible only for non waitlist registrants.
+                When a registrar indicates that registrants are on the waitlist, or when capacity forces them
+                onto the waitlist, these fields are intentionally hidden, regardless of whether they are required,
+                and will have no values.
+
+                If a registrant is later moved off the waitlist, the registrar must be prompted to complete the
+                registration and provide values for any newly visible fields. Previously, if a signature document
+                was present, the block forced the registrar directly to the final step, causing these fields
+                to be skipped. The block now ensures all applicable fields are shown before finalizing, even if
+                this requires the signature document to be re-signed.
+             */
+            var formFieldsShownOnlyToNonWaitListRegistrants = context.RegistrationSettings.Forms
+                .SelectMany( f => f.Fields.Where( ff => !ff.ShowOnWaitlist ) )
+                .ToList();
+
+            return formFieldsShownOnlyToNonWaitListRegistrants.Any( formField =>
+                nonWaitListRegistrants.Any( registrant =>
+                {
+                    // If the registrant is missing the field entirely, then we know it's missing.
+                    if ( registrant.FieldValues == null || !registrant.FieldValues.TryGetValue( formField.Guid, out var value ) )
+                    {
+                        return true;
+                    }
+
+                    var fieldValue = value.ToStringSafe();
+
+                    if ( fieldValue.IsNullOrWhiteSpace() )
+                    {
+                        return true;
+                    }
+
+                    // Some field values are stored as a ListItemBag in JSON format.
+                    // A field with a ListItemBag value is considered empty if its value property is empty.
+                    var fieldValueAsListItemBag = fieldValue.FromJsonOrNull<ListItemBag>();
+
+                    return fieldValueAsListItemBag != null && fieldValueAsListItemBag.Value.IsNullOrWhiteSpace();
+                } ) );
+        }
+
+        /// <summary>
+        /// Determines whether the registration belongs to the person. The person
+        /// must be either the registrar or the person that created the registration.
+        /// </summary>
+        /// <param name="registration">The registration to check.</param>
+        /// <param name="person">The person to check, usually the current person.</param>
+        /// <returns><c>true</c> if the registration belongs to the person; otherwise <c>false</c>.</returns>
+        private static bool IsRegistrationOwnedByPerson( Registration registration, Person person )
+        {
+            if ( registration == null || person == null )
+            {
+                return false;
+            }
+
+            return registration.PersonAlias?.PersonId == person.Id
+                || registration.CreatedByPersonAlias?.PersonId == person.Id;
+        }
+
+        /// <summary>
+        /// Determines whether the person's current values may be returned to
+        /// the current person when getting default field values. The person
+        /// must be the current person, a member of their family or a registrant
+        /// of the current person's registration.
+        /// </summary>
+        /// <param name="rockContext">The Rock database context.</param>
+        /// <param name="person">The person whose values would be returned.</param>
+        /// <param name="currentPerson">The current person.</param>
+        /// <param name="registration">The existing registration that belongs to the current person, may be <c>null</c>.</param>
+        /// <returns><c>true</c> if the person's values may be returned; otherwise <c>false</c>.</returns>
+        private static bool IsPersonAvailableForDefaultValues( RockContext rockContext, Person person, Person currentPerson, Registration registration )
+        {
+            if ( registration != null && registration.Registrants.Any( r => r.PersonAlias?.PersonId == person.Id ) )
+            {
+                return true;
+            }
+
+            if ( currentPerson == null )
+            {
+                return false;
+            }
+
+            if ( currentPerson.Id == person.Id )
+            {
+                return true;
+            }
+
+            return currentPerson.GetFamilyMembers( true, rockContext )
+                .Any( gm => gm.PersonId == person.Id );
+        }
+
+        /// <summary>
+        /// The number of wrong discount codes allowed from one client address
+        /// for one registration template in <see cref="DiscountCodeAttemptWindow"/>.
+        /// </summary>
+        private const int DiscountCodeMaxFailedAttempts = 10;
+
+        /// <summary>
+        /// The period in which wrong discount codes are counted.
+        /// </summary>
+        private static readonly TimeSpan DiscountCodeAttemptWindow = TimeSpan.FromMinutes( 10 );
+
+        /// <summary>
+        /// The message shown when too many wrong discount codes were entered.
+        /// </summary>
+        private static readonly string DiscountCodeTooManyAttemptsMessage = "Too many attempts. Please wait a few minutes and try again.";
+
+        /// <summary>
+        /// Gets the template identifier of the registration instance, or
+        /// <c>null</c> if the instance does not exist.
+        /// </summary>
+        /// <param name="rockContext">The rock context.</param>
+        /// <param name="registrationInstanceId">The registration instance identifier.</param>
+        /// <returns>The registration template identifier or <c>null</c>.</returns>
+        private static int? GetDiscountCodeTemplateId( RockContext rockContext, int registrationInstanceId )
+        {
+            return new RegistrationInstanceService( rockContext ).Queryable()
+                .Where( i => i.Id == registrationInstanceId )
+                .Select( i => ( int? ) i.RegistrationTemplateId )
+                .FirstOrDefault();
+        }
+
+        /// <summary>
+        /// Gets the key the discount code attempts are counted under for the
+        /// template of the registration instance.
+        /// </summary>
+        /// <param name="registrationTemplateId">The template identifier from <see cref="GetDiscountCodeTemplateId(RockContext, int)"/>.</param>
+        /// <returns>The rate limiter key.</returns>
+        private static string GetDiscountCodeAttemptKey( int? registrationTemplateId )
+        {
+            /*
+                11/25/2026 - MSE
+
+                Discount codes belong to the registration template and every
+                instance of the template accepts the same codes. The instance id
+                comes from the request, so a count per instance would give a
+                caller 10 guesses for each instance of the template. Count per
+                template instead. A missing instance finds no code, so it can
+                share one key.
+
+                Reason: Prevent getting more guesses by changing the instance.
+            */
+            return $"registration-discount-code-template-{registrationTemplateId?.ToString() ?? "none"}";
+        }
+
+        /// <summary>
+        /// Checks whether another discount code lookup is allowed from the
+        /// client address and, if it is, counts it as a wrong code. Call this
+        /// before looking up a code the person entered, and call
+        /// <see cref="ReleaseDiscountCodeAttempt(string)"/> when the code is valid.
+        /// </summary>
+        /// <param name="attemptKey">The key from <see cref="GetDiscountCodeAttemptKey(int?)"/>.</param>
+        /// <returns><c>true</c> if the lookup is allowed; <c>false</c> if too many wrong codes have been entered.</returns>
+        private bool TryCountDiscountCodeAttempt( string attemptKey )
+        {
+            return RateLimiterCache.TryRecordAction( attemptKey,
+                RequestContext.ClientInformation?.IpAddress,
+                DiscountCodeAttemptWindow,
+                DiscountCodeMaxFailedAttempts );
+        }
+
+        /// <summary>
+        /// Gives back a discount code attempt counted by
+        /// <see cref="TryCountDiscountCodeAttempt(string)"/> because the code
+        /// was valid.
+        /// </summary>
+        /// <param name="attemptKey">The key from <see cref="GetDiscountCodeAttemptKey(int?)"/>.</param>
+        private void ReleaseDiscountCodeAttempt( string attemptKey )
+        {
+            RateLimiterCache.ReleaseAction( attemptKey, RequestContext.ClientInformation?.IpAddress );
+        }
+
+        /// <summary>
+        /// The number of duplicate registrant checks allowed from one client
+        /// address for one registration instance in <see cref="DuplicateRegistrantCheckWindow"/>.
+        /// </summary>
+        private const int DuplicateRegistrantCheckMaxAttempts = 30;
+
+        /// <summary>
+        /// The number of duplicate registrant checks allowed from all client
+        /// addresses together for one registration instance in <see cref="DuplicateRegistrantCheckWindow"/>.
+        /// </summary>
+        private const int DuplicateRegistrantCheckMaxAttemptsForInstance = 300;
+
+        /// <summary>
+        /// The period in which duplicate registrant checks are counted.
+        /// </summary>
+        private static readonly TimeSpan DuplicateRegistrantCheckWindow = TimeSpan.FromMinutes( 10 );
+
+        /// <summary>
+        /// The message returned when too many duplicate registrant checks were made.
+        /// </summary>
+        private static readonly string DuplicateRegistrantCheckTooManyAttemptsMessage = "Too many attempts. Please wait a few minutes and try again.";
+
+        /// <summary>
+        /// Checks whether another duplicate registrant check is allowed for the
+        /// registration instance, both from the client address and from all
+        /// addresses together, and, if it is, counts it.
+        /// </summary>
+        /// <param name="registrationInstanceId">The registration instance being checked.</param>
+        /// <returns><c>true</c> if the check is allowed; <c>false</c> if too many checks have been made.</returns>
+        private bool TryCountDuplicateRegistrantCheck( int registrationInstanceId )
+        {
+            var addressKey = $"registration-duplicate-registrant-check-instance-{registrationInstanceId}";
+            var clientIpAddress = RequestContext.ClientInformation?.IpAddress;
+
+            if ( !RateLimiterCache.TryRecordAction( addressKey, clientIpAddress, DuplicateRegistrantCheckWindow, DuplicateRegistrantCheckMaxAttempts ) )
+            {
+                return false;
+            }
+
+            // The client address can be set by the caller, so all addresses together also share one limit.
+            var isAllowedForInstance = RateLimiterCache.TryRecordAction( $"registration-duplicate-registrant-check-all-instance-{registrationInstanceId}",
+                string.Empty,
+                DuplicateRegistrantCheckWindow,
+                DuplicateRegistrantCheckMaxAttemptsForInstance );
+
+            if ( !isAllowedForInstance )
+            {
+                RateLimiterCache.ReleaseAction( addressKey, clientIpAddress );
+            }
+
+            return isAllowedForInstance;
+        }
+
+        /// <summary>
+        /// Determines whether the code is an auto-apply discount code of the
+        /// registration instance's template. These codes are given to anyone
+        /// by <see cref="CheckDiscountCode(string, int, Guid?, bool)"/>, so
+        /// they are not counted as guesses.
+        /// </summary>
+        /// <param name="rockContext">The rock context.</param>
+        /// <param name="registrationTemplateId">The template identifier from <see cref="GetDiscountCodeTemplateId(RockContext, int)"/>.</param>
+        /// <param name="code">The discount code.</param>
+        /// <returns><c>true</c> if the code is an auto-apply code of the template.</returns>
+        private static bool IsAutoApplyDiscountCode( RockContext rockContext, int? registrationTemplateId, string code )
+        {
+            if ( !registrationTemplateId.HasValue )
+            {
+                return false;
+            }
+
+            return new RegistrationTemplateDiscountService( rockContext ).Queryable()
+                .Any( d => d.RegistrationTemplateId == registrationTemplateId.Value
+                    && d.AutoApplyDiscount
+                    && d.Code.Equals( code, StringComparison.OrdinalIgnoreCase ) );
+        }
+
+        /// <summary>
         /// Gets the context.
         /// </summary>
         /// <param name="rockContext">The rock context.</param>
         /// <param name="args">The arguments.</param>
         /// <param name="errorMessage">The error message.</param>
+        /// <param name="countDiscountCodeAttempt">If <c>true</c>, a discount code in <paramref name="args"/> that is not the saved code of the current person's own registration for this instance counts toward the discount code attempt limit when it is not valid.</param>
         /// <returns></returns>
-        private RegistrationContext GetContext( RockContext rockContext, RegistrationEntryArgsBag args, out string errorMessage )
+        private RegistrationContext GetContext( RockContext rockContext, RegistrationEntryArgsBag args, out string errorMessage, bool countDiscountCodeAttempt = true )
         {
             var currentPerson = GetCurrentPerson();
             var registrationInstanceId = GetRegistrationInstanceId( rockContext );
@@ -5916,10 +6659,123 @@ namespace Rock.Blocks.Event
                 return null;
             }
 
+            /*
+                11/25/2026 - MSE
+
+                GetRegistrationContext tells the caller whether the posted discount
+                code is valid, so every action that posts args could be used to
+                guess codes. A posted code that is not the registration's saved
+                code (the same rule GetRegistrationContext uses) is counted here
+                before it is looked up, and the count is given back when the code
+                is valid. Validity is decided by the lookup itself because the
+                context can be null for other reasons after a valid code.
+
+                The template's auto-apply codes are not counted: the client posts
+                the auto-applied code with every action, and CheckDiscountCode
+                already gives these codes to anyone, so a person who never typed
+                a code is not refused when their address is over the limit.
+
+                The initialization box passes false: its args come from the
+                server's saved session, and it finishes a registration after a
+                redirect payment gateway has taken the money, so it must never be
+                refused here.
+
+                Reason: Prevent guessing discount codes.
+            */
+            if ( countDiscountCodeAttempt && args.DiscountCode.IsNotNullOrWhiteSpace() )
+            {
+                var savedRegistration = args.RegistrationGuid.HasValue
+                    ? registrationService.Get( args.RegistrationGuid.Value )
+                    : null;
+
+                // Another person's saved code is counted like any other guess.
+                var isOwnRegistration = savedRegistration != null
+                    && savedRegistration.RegistrationInstanceId == registrationInstanceId
+                    && IsRegistrationOwnedByPerson( savedRegistration, currentPerson );
+
+                var savedDiscountCode = isOwnRegistration ? savedRegistration.DiscountCode : null;
+
+                var isSavedDiscountCode = savedDiscountCode.IsNotNullOrWhiteSpace()
+                    && string.Equals( args.DiscountCode.Trim(), savedDiscountCode.Trim(), StringComparison.OrdinalIgnoreCase );
+
+                var discountCodeTemplateId = isSavedDiscountCode ? null : GetDiscountCodeTemplateId( rockContext, registrationInstanceId );
+
+                if ( !isSavedDiscountCode && !IsAutoApplyDiscountCode( rockContext, discountCodeTemplateId, args.DiscountCode ) )
+                {
+                    var discountCodeAttemptKey = GetDiscountCodeAttemptKey( discountCodeTemplateId );
+
+                    if ( !TryCountDiscountCodeAttempt( discountCodeAttemptKey ) )
+                    {
+                        errorMessage = DiscountCodeTooManyAttemptsMessage;
+                        return null;
+                    }
+
+                    if ( new RegistrationTemplateDiscountService( rockContext ).GetDiscountByCodeIfValid( registrationInstanceId, args.DiscountCode ) != null )
+                    {
+                        ReleaseDiscountCodeAttempt( discountCodeAttemptKey );
+                    }
+                }
+            }
+
             var context = registrationService.GetRegistrationContext( registrationInstanceId, args.RegistrationGuid, currentPerson, args.DiscountCode, out errorMessage );
             if ( context == null )
             {
                 return null;
+            }
+
+            if ( context.RegistrationSettings.IsLoginRequired && currentPerson == null )
+            {
+                errorMessage = $"You must be logged in to complete this {context.RegistrationSettings.RegistrationTerm.ToStringSafe().ToLower()}.";
+                return null;
+            }
+
+            // Make sure an existing registration belongs to the current person,
+            // the same way it is verified when the registration is first loaded.
+            if ( context.Registration != null && !IsRegistrationOwnedByPerson( context.Registration, currentPerson ) )
+            {
+                errorMessage = "Your existing registration was not found";
+                return null;
+            }
+
+            // When external updates are off the client only offers payment on a saved registration,
+            // so cost and save the saved registrants and answers instead of whatever was posted.
+            // The exception is a saved registration still missing required fees or fields, which the client lets the registrar complete.
+            if ( context.Registration != null && !IsExternalRegistrationUpdateAllowed( context.RegistrationSettings ) )
+            {
+                var savedSession = GetSessionFromSavedRegistration( rockContext, context, context.Registration.Id, currentPerson );
+
+                if ( savedSession == null )
+                {
+                    errorMessage = "Your existing registration was not found";
+                    return null;
+                }
+
+                if ( !IsRegistrationMissingRequiredEntries( context, savedSession ) )
+                {
+                    args.Registrants = savedSession.Registrants;
+                    args.FieldValues = savedSession.FieldValues;
+                }
+            }
+
+            // The wait list flag comes from the client and registrants on the wait
+            // list are not charged. When the template has no wait list nobody new can
+            // be put on it, so clear the flag before any costs or spots are calculated.
+            // Registrants already saved on the wait list keep it, in case the wait list
+            // was turned off after they were added to it.
+            if ( !context.RegistrationSettings.IsWaitListEnabled )
+            {
+                var waitListedRegistrantGuids = context.Registration?.Registrants
+                    .Where( r => r.OnWaitList )
+                    .Select( r => r.Guid )
+                    .ToList() ?? new List<Guid>();
+
+                foreach ( var registrant in args.Registrants )
+                {
+                    if ( !waitListedRegistrantGuids.Contains( registrant.Guid ) )
+                    {
+                        registrant.IsOnWaitList = false;
+                    }
+                }
             }
 
             // Validate the amount to pay today
@@ -6183,6 +7039,21 @@ namespace Rock.Blocks.Event
                         {
                             var originalValue = groupMember.GetAttributeValue( attribute.Key );
                             var newValue = PublicAttributeHelper.GetPrivateValue( attribute, fieldValue.ToString() );
+
+                            /*
+                                11/09/2026 - MSE
+
+                                A posted binary file attribute value may only reference the file already stored
+                                or a newly uploaded temporary file, so skip values that fail that check.
+
+                                Reason: Restrict which binary files a posted attribute value may reference.
+                            */
+
+                            if ( !PublicAttributeHelper.IsPostedBinaryFileAllowed( attribute, newValue, originalValue ) )
+                            {
+                                newValue = originalValue;
+                            }
+
                             groupMember.SetAttributeValue( attribute.Key, newValue );
 
                             if ( ( originalValue ?? string.Empty ).Trim() != ( newValue ?? string.Empty ).Trim() )
@@ -6220,6 +7091,13 @@ namespace Rock.Blocks.Event
 
             if ( group is null )
             {
+                return;
+            }
+
+            // Never allow a registration to add people to a security role.
+            if ( group.IsSecurityRole || group.GroupTypeId == GroupTypeCache.GetSecurityRoleGroupType()?.Id )
+            {
+                ExceptionLogService.LogException( new Exception( $"Registrants of Registration {registration.Id} (Registration Instance {registration.RegistrationInstanceId}) were not added to Group {group.Id} because it is a security role." ) );
                 return;
             }
 
@@ -6369,7 +7247,8 @@ namespace Rock.Blocks.Event
         {
             Success,
             CapacityFullFailure,
-            FinancialAccountFailure
+            FinancialAccountFailure,
+            DiscountCodeFailure
         }
 
         /// <summary>
@@ -7231,9 +8110,12 @@ namespace Rock.Blocks.Event
                     else if ( context.RegistrantBag.PersonGuid.HasValue )
                     {
                         // Use the PersonGuid on the RegistrantBag to find a person match.
+                        // The PersonGuid comes from the client so it is only honored for
+                        // people the current person is allowed to register. Anyone else
+                        // falls through to the normal person matching.
                         var person = new PersonService( context.RockContext ).Get( context.RegistrantBag.PersonGuid.Value );
 
-                        if ( person != null )
+                        if ( person != null && IsPersonAvailableForDefaultValues( context.RockContext, person, context.CurrentPerson, context.ExistingRegistrationRegistrant.Registration ) )
                         {
                             return ResolveRegistrantPersonResult.Match( person );
                         }
@@ -7393,8 +8275,15 @@ namespace Rock.Blocks.Event
                       */
                     if ( context.RegistrarOption == RegistrarOption.UseFirstRegistrant
                         && context.IsFirstRegistrant
-                        && context.RegistrarPerson != null )
+                        && context.RegistrarPerson != null
+                        && context.IsRegistrantFormNameMatch( context.RegistrarPerson ) )
                     {
+                        // Only reuse the Registrar Person as the first registrant when the registrant form
+                        // still identifies the same person as the Registrar. When the fallback registrar form
+                        // displayed (first registrant had no email) and the user typed a different registrar
+                        // (for example, a parent registering a child), the two are different people and we
+                        // must fall through so a new Person is created for the actual first registrant
+                        // instead of silently swapping in the Registrar and tripping the duplicate check.
                         return ResolveRegistrantPersonResult.Match( context.RegistrarPerson );
                     }
 

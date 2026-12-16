@@ -41,7 +41,7 @@ namespace Rock.Blocks.Cms
     [Category( "CMS" )]
     [Description( "Displays the details of a particular page route." )]
     [IconCssClass( "ti ti-question-mark" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -397,7 +397,7 @@ namespace Rock.Blocks.Cms
 
             if ( !entity.IsAuthorized(Rock.Security.Authorization.EDIT, RequestContext.CurrentPerson ) )
             {
-                error = ActionBadRequest( $"Not authorized to edit ${PageRoute.FriendlyTypeName}." );
+                error = ActionBadRequest( $"Not authorized to edit {PageRoute.FriendlyTypeName}." );
                 return false;
             }
 
@@ -450,6 +450,8 @@ namespace Rock.Blocks.Cms
                     return actionError;
                 }
 
+                var originalPageId = entity.PageId;
+
                 // Update the entity instance from the information in the bag.
                 if ( !UpdateEntityFromBox( entity, box, rockContext ) )
                 {
@@ -460,6 +462,18 @@ namespace Rock.Blocks.Cms
                 if ( !ValidatePageRoute( entity, rockContext, out var validationMessage ) )
                 {
                     return ActionBadRequest( validationMessage );
+                }
+
+                // Make sure the person can edit the page when adding a new
+                // route or moving the route to a different page.
+                if ( entity.Id == 0 || entity.PageId != originalPageId )
+                {
+                    var targetPageCache = PageCache.Get( entity.PageId );
+
+                    if ( targetPageCache == null || !targetPageCache.IsAuthorized( Rock.Security.Authorization.EDIT, RequestContext.CurrentPerson ) )
+                    {
+                        return ActionBadRequest( "Not authorized to edit the selected page." );
+                    }
                 }
 
                 rockContext.WrapTransaction( () =>
@@ -475,7 +489,7 @@ namespace Rock.Blocks.Cms
                     PageCache.FlushPage( pageCache.Id );
                 }
 
-#if REVIEW_WEBFORMS
+#if REVIEW_NETFRAMEWORK
                 Rock.Web.RockRouteHandler.ReregisterRoutes();
 #endif
 

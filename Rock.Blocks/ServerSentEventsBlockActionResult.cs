@@ -16,13 +16,13 @@
 //
 
 using System.Collections.Generic;
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Net.Http;
 using System.Net.Http.Formatting;
 #endif
 using System.Threading;
 using System.Threading.Tasks;
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web.Http;
 #endif
 
@@ -65,7 +65,7 @@ namespace Rock.Blocks
         #region Methods
 
         /// <inheritdoc/>
-#if WEBFORMS
+#if NETFRAMEWORK
         internal override Task<IHttpActionResult> ExecuteAsync( ApiController controller, IContentNegotiator defaultContentNegotiator, List<MediaTypeFormatter> validFormatters, CancellationToken cancellationToken )
         {
             var formatter = defaultContentNegotiator.Negotiate( typeof( T ), controller.Request, validFormatters ).Formatter;

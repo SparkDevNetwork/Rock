@@ -17,7 +17,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq.Expressions;
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web;
 using System.Web.UI;
 using System.Web.UI.WebControls;
@@ -97,7 +97,7 @@ namespace Rock.Reporting
         {
             get
             {
-#if WEBFORMS
+#if NETFRAMEWORK
                 if ( HttpContext.Current != null )
                 {
                     return HttpContext.Current.Items[$"{this.GetType().FullName}:Options"] as Dictionary<string, object>;
@@ -109,7 +109,7 @@ namespace Rock.Reporting
 
             set
             {
-#if WEBFORMS
+#if NETFRAMEWORK
                 if ( HttpContext.Current != null )
                 {
                     HttpContext.Current.Items[$"{this.GetType().FullName}:Options"] = value;
@@ -219,7 +219,22 @@ namespace Rock.Reporting
             return null;
         }
 
-#if WEBFORMS
+        /// <summary>
+        /// Determines whether the person is allowed to edit a filter that
+        /// currently has this selection. Components whose selection references
+        /// secured data, such as an attribute, should override this and check
+        /// that the person can view that data.
+        /// </summary>
+        /// <param name="entityType">The <see cref="Type"/> of the entity this applies to, such as <see cref="Model.Person"/>.</param>
+        /// <param name="selection">The selection string to check.</param>
+        /// <param name="person">The person that would be editing the filter.</param>
+        /// <returns><c>true</c> if the person may edit a filter with this selection; otherwise <c>false</c>.</returns>
+        public virtual bool IsSelectionAuthorizedForEdit( Type entityType, string selection, Person person )
+        {
+            return true;
+        }
+
+#if NETFRAMEWORK
         /// <summary>
         /// Creates the model representation of the child controls used to display and edit the filter settings.
         /// Implement this version of CreateChildControls if your DataFilterComponent supports different FilterModes

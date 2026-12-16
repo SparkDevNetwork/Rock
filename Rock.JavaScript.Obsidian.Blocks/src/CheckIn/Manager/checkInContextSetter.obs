@@ -137,7 +137,24 @@
      * @param campusValue The campus value that was selected.
      */
     async function onCampusSelected(campusValue: ListItemBag): Promise<void> {
+        const isCampusChanged = !areEqual(selectedCampus.value?.value, campusValue.value);
+
         await contextEntities.set("Rock.Model.Campus", campusValue);
+
+        /*
+            12/10/26 - ZK
+
+            The location picker only shows locations under the selected campus,
+            so a location (and its schedule) picked for the previous campus no
+            longer belongs here. Clear both so the Roster asks for a location
+            at the new campus instead of showing the old campus's room.
+
+            Reason: Changing campus kept the previous campus's location.
+        */
+        if (isCampusChanged) {
+            await contextEntities.set("Rock.Model.Location", null);
+            await contextEntities.set("Rock.Model.Schedule", null);
+        }
 
         maybeRedirect();
     }

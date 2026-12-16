@@ -1,0 +1,79 @@
+
+
+// EMPTY STATE (ROCK COMPONENT)
+// Centered icon and message shown when a chart, list or panel has no data to display. Used by the EmptyState control.
+
+
+// =============================================================
+// Table of Content
+//  + Base Style
+//  + Border Modifier
+// =============================================================
+
+
+// ======================== BASE STYLE ========================
+.empty-state {
+  display:                flex;
+  flex-direction:         column;
+  align-items:            center;
+  justify-content:        center;
+  gap:                    var(--spacing-small);
+  // It grows to fill a flex parent, such as a panel stretched to the height of the panel beside it, so the message stays centered there.
+  flex:                   1;
+  padding:                var(--spacing-xlarge) var(--spacing-large);
+  // The softest background matches the panel surface, so the empty state blends into a panel or KPI container and stands apart from the softer block page.
+  background-color:       var(--color-interface-softest);
+  border-radius:          var(--rounded-small);
+
+  &-icon {
+    font-size:            32px;
+    line-height:          1;
+    padding:              8px;
+    color:                var(--color-interface-medium);
+    border:               1px solid var(--color-interface-soft);
+    border-radius:        var(--rounded-small);
+  }
+
+  &-body {
+    display:              flex;
+    flex-direction:       column;
+    align-items:          center;
+    gap:                  var(--spacing-tiny);
+    text-align:           center;
+  }
+
+  &-text {
+    margin:               0;
+  }
+
+  &-help-text {
+    margin:               0;
+    font-size:            var(--font-size-xsmall);
+  }
+
+  // Holds the controls a block places in the default slot, such as a Clear Filters or Add button.
+  &-actions {
+    display:              flex;
+    flex-wrap:            wrap;
+    align-items:          center;
+    justify-content:      center;
+    gap:                  var(--spacing-small);
+    margin-top:           var(--spacing-tiny);
+
+    // Nothing was placed in the slot, so remove the wrapper from the layout and keep its margin and the parent gap from adding space.
+    &:empty {
+      display:            none;
+    }
+  }
+}
+// ====================== END BASE STYLE ======================
+
+
+// ======================= BORDER MODIFIER ====================
+// For an empty state that sits directly on the block surface, giving it a defined edge and panel-matched corners.
+// Leave it off inside a panel, which already has its own border.
+.empty-state-bordered {
+  border:                 1px solid var(--color-interface-soft);
+  border-radius:          var(--panel-radius);
+}
+// ===================== END BORDER MODIFIER ==================

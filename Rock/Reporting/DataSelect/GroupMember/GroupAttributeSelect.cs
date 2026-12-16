@@ -198,9 +198,14 @@ namespace Rock.Reporting.DataSelect.GroupMember
             var entityField = groupAttributeEntityFields.FirstOrDefault( f => f.AttributeGuid == attributeGuid );
             if ( entityField != null )
             {
+                var attribute = AttributeCache.Get( attributeGuid );
+                var isViewable = attribute != null
+                    && ( !ReportingHelper.TryGetReportViewer( out var viewer ) || attribute.IsAuthorized( Rock.Security.Authorization.VIEW, viewer ) );
+                var attributeIds = isViewable ? new List<int> { attribute.Id } : new List<int>();
+
                 var serviceInstance = new AttributeValueService( context );
                 var valuesQuery = serviceInstance.Queryable()
-                    .Where( x => x.Attribute.Guid == attributeGuid )
+                    .Where( x => attributeIds.Contains( x.AttributeId ) )
                     .Select( x => new { x.EntityId, x.Value } );
 
                 var groupMemberService = new GroupMemberService( context );

@@ -15,11 +15,14 @@
 // </copyright>
 //
 
+using System.Linq;
+
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.AI.Agent.Classes;
 using Rock.Configuration;
 using Rock.Enums.AI.Agent;
+using Rock.Security;
 using Rock.Tests.Shared.TestAccess.AI.Agent;
 using Rock.Tests.Shared.TestFramework;
 using Rock.Utility;
@@ -39,6 +42,7 @@ public partial class CmsSkillTests
         var site = SeedSite( rockContext, 610, "Filter Site" );
 
         var requestFilter = SeedRequestFilter( rockContext, 600, "Original Name", "FILTER_KEY" );
+        MockAuthorizationHelper.AllowAllUsersByDefault( rockContext, Authorization.EDIT );
 
         var skill = CreateSkill( scope.App, CreateRequestContext( rockContext ) );
 
@@ -76,6 +80,7 @@ public partial class CmsSkillTests
         var rockContext = scope.App.CreateRockContext();
 
         var requestFilter = SeedRequestFilter( rockContext, 600, "Original Name", "FILTER_KEY" );
+        MockAuthorizationHelper.AllowAllUsersByDefault( rockContext, Authorization.EDIT );
 
         var skill = CreateSkill( scope.App, CreateRequestContext( rockContext ) );
 
@@ -86,6 +91,25 @@ public partial class CmsSkillTests
             siteIdKey: new SetOrClear<string> { Value = IdHasher.Instance.GetHash( 999 ) } );
 
         Assert.AreEqual( ToolStatus.Error, result.GetStatus() );
+    }
+
+    [TestMethod]
+    public void UpdateRequestFilter_WithoutEditAuthorization_ReturnsError()
+    {
+        using var scope = TestHelper.CreateScopedRockApp();
+        var rockContext = scope.App.CreateRockContext();
+
+        var requestFilter = SeedRequestFilter( rockContext, 600, "Original Name", "FILTER_KEY" );
+
+        var skill = CreateSkill( scope.App, CreateRequestContext( rockContext ) );
+
+        var result = skill.UpdateRequestFilter(
+            requestFilterIdKey: IdHasher.Instance.GetHash( requestFilter.Id ),
+            name: "Renamed Filter" );
+
+        Assert.AreEqual( ToolStatus.Error, result.GetStatus() );
+        Assert.IsTrue( result.GetErrorMessages().Any( m => m.Contains( "permission" ) ) );
+        Assert.AreEqual( "Original Name", requestFilter.Name );
     }
 
     #endregion

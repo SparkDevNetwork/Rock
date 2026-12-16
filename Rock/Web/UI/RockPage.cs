@@ -16,6 +16,7 @@
 //
 using System;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.Configuration;
 using System.Data.Entity;
 using System.Diagnostics;
@@ -37,6 +38,7 @@ using Rock.Cms.Utm;
 using Rock.Configuration;
 using Rock.Crm.RecordSource;
 using Rock.Data;
+using Rock.Enums.Security;
 using Rock.Lava;
 using Rock.Model;
 using Rock.Net;
@@ -313,54 +315,7 @@ namespace Rock.Web.UI
         /// <value>
         /// The <see cref="Rock.Model.UserLogin"/> of the currently logged in user.
         /// </value>
-        public Rock.Model.UserLogin CurrentUser
-        {
-            get
-            {
-                if ( _CurrentUser != null )
-                {
-                    return _CurrentUser;
-                }
-
-                if ( Context.Items.Contains( "CurrentUser" ) )
-                {
-                    _CurrentUser = Context.Items["CurrentUser"] as Rock.Model.UserLogin;
-                }
-
-                if ( _CurrentUser == null )
-                {
-                    _CurrentUser = Rock.Model.UserLoginService.GetCurrentUser();
-                    if ( _CurrentUser != null )
-                    {
-                        Context.AddOrReplaceItem( "CurrentUser", _CurrentUser );
-                    }
-                }
-
-                if ( _CurrentUser != null && _CurrentUser.Person != null && _currentPerson == null )
-                {
-                    CurrentPerson = _CurrentUser.Person;
-                }
-
-                return _CurrentUser;
-            }
-
-            private set
-            {
-                Context.Items.Remove( "CurrentUser" );
-                _CurrentUser = value;
-
-                if ( _CurrentUser != null )
-                {
-                    Context.AddOrReplaceItem( "CurrentUser", _CurrentUser );
-                    CurrentPerson = _CurrentUser.Person;
-                }
-                else
-                {
-                    CurrentPerson = null;
-                }
-            }
-        }
-        private Rock.Model.UserLogin _CurrentUser;
+        public Rock.Model.UserLogin CurrentUser => RequestContext?.CurrentUser;
 
         /// <summary>
         /// Publicly gets the current <see cref="Rock.Model.Person"/>.  This is either the currently logged in user, or if the user
@@ -370,38 +325,7 @@ namespace Rock.Web.UI
         /// <value>
         /// A <see cref="Rock.Model.Person"/> representing the currently logged in person or impersonated person.
         /// </value>
-        public Person CurrentPerson
-        {
-            get
-            {
-                if ( _currentPerson != null )
-                {
-                    return _currentPerson;
-                }
-
-                if ( _currentPerson == null && Context.Items.Contains( "CurrentPerson" ) )
-                {
-                    _currentPerson = Context.Items["CurrentPerson"] as Person;
-                    return _currentPerson;
-                }
-
-                return null;
-            }
-
-            private set
-            {
-                Context.Items.Remove( "CurrentPerson" );
-
-                _currentPerson = value;
-                if ( _currentPerson != null )
-                {
-                    Context.AddOrReplaceItem( "CurrentPerson", value );
-                }
-
-                _currentPersonAlias = null;
-            }
-        }
-        private Person _currentPerson;
+        public Person CurrentPerson => RequestContext?.CurrentPerson;
 
         /// <summary>
         /// The Person ID of the currently logged in user.  Returns null if there is not a user logged in
@@ -410,20 +334,7 @@ namespace Rock.Web.UI
         /// A <see cref="System.Int32" /> representing the PersonId of the <see cref="Rock.Model.Person"/>
         /// who is logged in as the current user. If a user is not logged in.
         /// </value>
-        public int? CurrentPersonId
-        {
-            get
-            {
-                if ( CurrentPerson != null )
-                {
-                    return CurrentPerson.Id;
-                }
-                else
-                {
-                    return null;
-                }
-            }
-        }
+        public int? CurrentPersonId => CurrentPerson?.Id;
 
         /// <summary>
         /// Gets the current person alias.
@@ -431,25 +342,7 @@ namespace Rock.Web.UI
         /// <value>
         /// The current person alias.
         /// </value>
-        public PersonAlias CurrentPersonAlias
-        {
-            get
-            {
-                if ( _currentPersonAlias != null )
-                {
-                    return _currentPersonAlias;
-                }
-
-                if ( _currentPerson != null )
-                {
-                    _currentPersonAlias = _currentPerson.PrimaryAlias;
-                    return _currentPersonAlias;
-                }
-
-                return null;
-            }
-        }
-        private PersonAlias _currentPersonAlias = null;
+        public PersonAlias CurrentPersonAlias => CurrentPerson?.PrimaryAlias;
 
         /// <summary>
         /// Gets the current person alias identifier.
@@ -457,20 +350,7 @@ namespace Rock.Web.UI
         /// <value>
         /// The current person alias identifier.
         /// </value>
-        public int? CurrentPersonAliasId
-        {
-            get
-            {
-                if ( CurrentPersonAlias != null )
-                {
-                    return CurrentPersonAlias.Id;
-                }
-                else
-                {
-                    return null;
-                }
-            }
-        }
+        public int? CurrentPersonAliasId => CurrentPerson?.PrimaryAliasId;
 
         /// <summary>
         /// Gets the all the <see cref="Rock.Web.UI.RockBlock">RockBlocks</see> on the Page.
@@ -771,6 +651,17 @@ namespace Rock.Web.UI
             ConvertLegacyContextCookiesToJSON();
 #pragma warning restore 618
 
+            // If the request has an authorized session then update the last
+            // activity.
+            if ( RequestContext.PersonSession != null )
+            {
+                new UpdatePersonSessionLastActivity.Message
+                {
+                    PersonSessionId = RequestContext.PersonSession.Id,
+                    LastActivityDateTime = RockDateTime.Now,
+                }.SendIfNeeded();
+            }
+
             if ( _pageCache != null )
             {
                 try
@@ -780,6 +671,19 @@ namespace Rock.Web.UI
                 catch
                 {
                     /* Ignore any exceptions here and keep loading the page.  Earlier problems should have been logged by now. */
+                }
+
+                /*
+                    11/05/26 - JMH
+
+                    The master page doesn't exist yet when RockRouteHandler calls SetPage, so it gets the page here.
+                    This must run before the logout and impersonation checks, which can return early while the master still resolves its theme links in OnLoad.
+
+                    Reason: Keep early-returning requests from resolving theme assets against the wrong theme.
+                */
+                if ( this.Master is RockMasterPage rockMasterPage )
+                {
+                    rockMasterPage.SetPage( _pageCache );
                 }
             }
 
@@ -838,18 +742,19 @@ namespace Rock.Web.UI
             Page.Trace.Warn( "Checking for logout request" );
             if ( PageParameter( "Logout" ) != string.Empty )
             {
-                if ( CurrentUser != null )
+                using ( var logoutRockContext = RockApp.Current.CreateRockContext() )
                 {
-                    var message = new UpdateUserLastActivity.Message
-                    {
-                        UserId = CurrentUser.Id,
-                        LastActivityDate = RockDateTime.Now,
-                        IsOnline = false
-                    };
-                    message.Send();
+                    new PersonSessionService( logoutRockContext ).SignOut( RequestContext );
                 }
 
-                Authorization.SignOut();
+                // Regenerate the browser-session identifier so the next
+                // interaction-tracking call creates a fresh InteractionSession
+                // row rather than continuing to write activity against the row
+                // tied to the just-logged-out PersonSession. Matches the
+                // "Logout | Create new" row of the spec's InteractionSession
+                // sync table (SignOut deliberately leaves this to the logout
+                // caller).
+                RequestContext.RegenerateBrowserSessionId();
 
                 // After logging out check to see if an anonymous user is allowed to view the current page.  If so
                 // redirect back to the current page, otherwise redirect to the site's default page
@@ -873,13 +778,9 @@ namespace Rock.Web.UI
                     {
                         _pageCache.Layout.Site.RedirectToDefaultPage();
                     }
-                    return;
                 }
-                else
-                {
-                    CurrentPerson = null;
-                    CurrentUser = null;
-                }
+
+                return;
             }
 
             var rockContext = RockApp.Current.CreateRockContext();
@@ -893,36 +794,19 @@ namespace Rock.Web.UI
 
             // Get current user/person info
             Page.Trace.Warn( "Getting CurrentUser" );
-            Rock.Model.UserLogin user = CurrentUser;
+            Rock.Model.UserLogin user = RequestContext.CurrentUser;
 
             // If there is a logged in user, see if it has an associated Person Record.  If so, set the UserName to
             // the person's full name (which is then cached in the Session state for future page requests)
             if ( user != null )
             {
                 Page.Trace.Warn( "Setting CurrentPerson" );
-                UserName = user.UserName;
-                int? personId = user.PersonId;
 
-                if ( personId.HasValue )
-                {
-                    string personNameKey = "PersonName_" + personId.Value.ToString();
-                    if ( Session[personNameKey] != null )
-                    {
-                        UserName = Session[personNameKey].ToString();
-                    }
-                    else
-                    {
-                        Rock.Model.PersonService personService = new Model.PersonService( rockContext );
-                        Rock.Model.Person person = personService.Get( personId.Value );
-                        if ( person != null )
-                        {
-                            UserName = person.FullName;
-                            CurrentPerson = person;
-                        }
-
-                        Session[personNameKey] = UserName;
-                    }
-                }
+                // Keep the UserName display value populated for any (possibly
+                // plugin) consumers of this property. CurrentPerson is already
+                // resolved on the request context, so this needs no extra query
+                // or Session cache as the legacy code did.
+                UserName = CurrentPerson?.FullName ?? user.UserName;
 
                 // check that they aren't required to change their password
                 if ( user.IsPasswordChangeRequired == true && Site.ChangePasswordPageReference != null )
@@ -933,28 +817,37 @@ namespace Rock.Web.UI
                         Site.RedirectToChangePasswordPage( true, true, user );
                     }
                 }
+            }
 
-                // Check that they are two-factor authenticated if two-factor authentication is required for their protection profile.
+            // Check that they are two-factor authenticated if two-factor
+            // authentication is required for their protection profile. This
+            // is keyed on the current person rather than the UserLogin so
+            // that user-token (email link) sessions, which have no UserLogin,
+            // are checked too. See
+            // PersonSession.IsAccountProtectionTwoFactorRequirementSatisfied
+            // for why this is session-wide rather than recency based.
+            var currentPersonForTwoFactor = CurrentPerson;
+
+            if ( currentPersonForTwoFactor != null )
+            {
                 var securitySettings = new SecuritySettingsService().SecuritySettings;
+                var isTwoFactorRequired = securitySettings.RequireTwoFactorAuthenticationForAccountProtectionProfiles?.Contains( currentPersonForTwoFactor.AccountProtectionProfile ) == true;
+                var isTwoFactorSatisfied = RequestContext.PersonSession?.IsAccountProtectionTwoFactorRequirementSatisfied() == true;
 
-                if ( securitySettings.RequireTwoFactorAuthenticationForAccountProtectionProfiles?.Contains( user.Person.AccountProtectionProfile ) == true
-                     && !user.IsTwoFactorAuthenticated )
+                if ( isTwoFactorRequired && !isTwoFactorSatisfied )
                 {
                     // Sign out and redirect to the login page to force two-factor authentication.
-                    Authorization.SignOut();
-
-                    var site = _pageCache.Layout.Site;
-
-                    if ( site.LoginPageId.HasValue )
+                    using ( var signOutRockContext = RockApp.Current.CreateRockContext() )
                     {
-                        site.RedirectToLoginPage( true );
+                        new PersonSessionService( signOutRockContext ).SignOut( RequestContext );
                     }
-                    else
-                    {
-                        FormsAuthentication.RedirectToLoginPage();
-                    }
+
+                    _pageCache.Layout.Site.RedirectToLoginPage( true );
                 }
+            }
 
+            if ( user != null )
+            {
                 // Check if there is a ROCK_PERSONALDEVICE_ADDRESS cookie, link person to device
                 HandleRockWiFiCookie( CurrentPersonAliasId );
             }
@@ -966,12 +859,6 @@ namespace Rock.Web.UI
                 PageTitle = _pageCache.PageTitle;
                 PageIcon = _pageCache.IconCssClass;
                 BodyCssClass = _pageCache.BodyCssClass;
-
-                // If there's a master page, update its reference to Current Page
-                if ( this.Master is RockMasterPage )
-                {
-                    ( ( RockMasterPage ) this.Master ).SetPage( _pageCache );
-                }
 
                 // Add CSS class to body
                 if ( !string.IsNullOrWhiteSpace( this.BodyCssClass ) )
@@ -1108,13 +995,25 @@ namespace Rock.Web.UI
                     // may have edit and/or administrate access to the page.
                     if ( !canAdministratePage || !canEditPage )
                     {
-                        // if the current user is being impersonated by another user (typically an admin), then check their security
-                        var impersonatedByUser = Session["ImpersonatedByUser"] as UserLogin;
-                        var currentUserIsImpersonated = ( HttpContext.Current?.User?.Identity?.Name ?? string.Empty ).StartsWith( "rckipid=" );
-                        if ( impersonatedByUser != null && currentUserIsImpersonated )
+                        // Pattern A read against PersonSession: when the current
+                        // session represents admin-initiated impersonation, fall
+                        // back to the impersonator's permissions for ADMINISTRATE
+                        // and EDIT. UserToken sessions also report IsImpersonated,
+                        // but they have no impersonator to fall back to —
+                        // GetImpersonatorSession returns null for those, so the
+                        // permission grant below is naturally skipped.
+                        var currentSession = RequestContext?.PersonSession;
+                        if ( currentSession?.IsImpersonated() == true )
                         {
-                            canAdministratePage = canAdministratePage || _pageCache.IsAuthorized( Authorization.ADMINISTRATE, impersonatedByUser.Person );
-                            canEditPage = canEditPage || _pageCache.IsAuthorized( Authorization.EDIT, impersonatedByUser.Person );
+                            using var impersonatorRockContext = RockApp.Current.CreateRockContext();
+                            var impersonatorSession = new PersonSessionService( impersonatorRockContext ).GetImpersonatorSession( currentSession );
+                            var impersonatorPerson = impersonatorSession?.PersonAlias?.Person;
+
+                            if ( impersonatorPerson != null )
+                            {
+                                canAdministratePage = canAdministratePage || _pageCache.IsAuthorized( Authorization.ADMINISTRATE, impersonatorPerson );
+                                canEditPage = canEditPage || _pageCache.IsAuthorized( Authorization.EDIT, impersonatorPerson );
+                            }
                         }
                     }
 
@@ -1398,21 +1297,34 @@ namespace Rock.Web.UI
                         lbCacheControl.Text = "<i class='ti ti-run'></i>";
                         adminFooter.Controls.Add( lbCacheControl );
 
-                        // If the current user is Impersonated by another user, show a link on the admin bar to log back in as the original user
-                        var impersonatedByUser = Session["ImpersonatedByUser"] as UserLogin;
-                        var currentUserIsImpersonated = ( HttpContext.Current?.User?.Identity?.Name ?? string.Empty ).StartsWith( "rckipid=" );
-                        if ( canAdministratePage && currentUserIsImpersonated && impersonatedByUser != null )
+                        // Pattern A read against PersonSession: the "Restore"
+                        // affordance only renders for admin-initiated
+                        // impersonation (CreationSource = Impersonation), and
+                        // only when the impersonator's prior session is still
+                        // recoverable. GetImpersonatorSession returns null when
+                        // the source is UserToken, when the prior session row
+                        // has been deleted, or when the restore reference on
+                        // the impersonation session's AdditionalSettings is
+                        // dangling.
+                        var currentSession = RequestContext?.PersonSession;
+                        if ( canAdministratePage && currentSession?.CreationSource == PersonSessionCreationSource.Impersonation )
                         {
-                            HtmlGenericControl impersonatedByUserDiv = new HtmlGenericControl( "span" );
-                            impersonatedByUserDiv.AddCssClass( "label label-default margin-l-md" );
-                            _btnRestoreImpersonatedByUser = new LinkButton();
-                            _btnRestoreImpersonatedByUser.ID = "_btnRestoreImpersonatedByUser";
-                            //_btnRestoreImpersonatedByUser.CssClass = "btn";
-                            _btnRestoreImpersonatedByUser.Visible = impersonatedByUser != null;
-                            _btnRestoreImpersonatedByUser.Click += _btnRestoreImpersonatedByUser_Click;
-                            _btnRestoreImpersonatedByUser.Text = $"<i class='ti-fw ti ti-lock-open'></i> " + $"Restore {impersonatedByUser?.Person?.ToString()}";
-                            impersonatedByUserDiv.Controls.Add( _btnRestoreImpersonatedByUser );
-                            adminFooter.Controls.Add( impersonatedByUserDiv );
+                            using var impersonatorRockContext = RockApp.Current.CreateRockContext();
+                            var impersonatorSession = new PersonSessionService( impersonatorRockContext ).GetImpersonatorSession( currentSession );
+                            var impersonatorPerson = impersonatorSession?.PersonAlias?.Person;
+
+                            if ( impersonatorPerson != null )
+                            {
+                                HtmlGenericControl impersonatedByUserDiv = new HtmlGenericControl( "span" );
+                                impersonatedByUserDiv.AddCssClass( "label label-default margin-l-md" );
+                                _btnRestoreImpersonatedByUser = new LinkButton();
+                                _btnRestoreImpersonatedByUser.ID = "_btnRestoreImpersonatedByUser";
+                                _btnRestoreImpersonatedByUser.Visible = true;
+                                _btnRestoreImpersonatedByUser.Click += _btnRestoreImpersonatedByUser_Click;
+                                _btnRestoreImpersonatedByUser.Text = $"<i class='ti-fw ti ti-lock-open'></i> " + $"Restore {impersonatorPerson}";
+                                impersonatedByUserDiv.Controls.Add( _btnRestoreImpersonatedByUser );
+                                adminFooter.Controls.Add( impersonatedByUserDiv );
+                            }
                         }
 
                         HtmlGenericControl buttonBar = new HtmlGenericControl( "div" );
@@ -1621,10 +1533,10 @@ namespace Rock.Web.UI
                     continue; // Couldn't load EntityType.
                 }
 
-                int? contextId = parts[1].AsIntegerOrNull();
-                if ( contextId == null )
+                var contextKey = parts[1];
+                if ( contextKey.IsNullOrWhiteSpace() )
                 {
-                    continue;  // Invalid Entity Id.
+                    continue;  // Invalid Entity key.
                 }
 
                 var contextModelType = contextModelEntityType.GetEntityType();
@@ -1640,13 +1552,15 @@ namespace Rock.Web.UI
                     continue; // Couldn't load Entity service.
                 }
 
-                MethodInfo getMethod = contextService.GetType().GetMethod( "Get", new Type[] { typeof( int ) } );
+                // Load by Id, Guid or IdKey. Integer Ids are only allowed if the
+                // site has not disabled predictable Ids.
+                MethodInfo getMethod = contextService.GetType().GetMethod( "Get", new Type[] { typeof( string ), typeof( bool ) } );
                 if ( getMethod == null )
                 {
                     continue;  // Couldn't find method to fetch Entity.
                 }
 
-                var getResult = getMethod.Invoke( contextService, new object[] { contextId.Value } );
+                var getResult = getMethod.Invoke( contextService, new object[] { contextKey, !Site.DisablePredictableIds } );
                 var contextEntity = getResult as IEntity;
                 if ( contextEntity == null )
                 {
@@ -1804,12 +1718,22 @@ namespace Rock.Web.UI
                 }
                 else
                 {
-                    currentVisitorCookiePersonAlias = new PersonAliasService( rockContext ).Get( visitorKeyPersonAliasIdKey );
+                    var visitorKeyPersonAliasId = IdHasher.Instance.GetId( visitorKeyPersonAliasIdKey );
+                    currentVisitorCookiePersonAlias = visitorKeyPersonAliasId.HasValue
+                        ? new PersonAliasService( rockContext ).Get( visitorKeyPersonAliasId.Value )
+                        : null;
                     if ( currentVisitorCookiePersonAlias == null )
                     {
                         // There is a ROCK_VISITOR_KEY key with an IdKey, but that PersonAlias record
                         // isn't in the database, so it isn't a valid ROCK_VISITOR_KEY.
                         visitorKeyCookie = null;
+                    }
+                    else if ( currentPersonAlias == null && currentVisitorCookiePersonAlias.PersonId != new PersonService( rockContext ).GetOrCreateAnonymousVisitorPersonId() )
+                    {
+                        // The browser sets this cookie, so with nobody logged in it only counts when it is an
+                        // anonymous visitor alias. Otherwise this browser starts over as a new visitor.
+                        visitorKeyCookie = null;
+                        currentVisitorCookiePersonAlias = null;
                     }
                 }
             }
@@ -1949,7 +1873,7 @@ namespace Rock.Web.UI
             Personalization.SegmentFilterCookieData segmentFilterCookieData = null;
             if ( cookieValueJson != null )
             {
-                segmentFilterCookieData = cookieValueJson.FromJsonOrNull<Personalization.SegmentFilterCookieData>();
+                segmentFilterCookieData = Personalization.SegmentFilterCookieData.FromCookieValue( cookieValueJson, false );
                 bool isCookieDataValid = false;
                 if ( segmentFilterCookieData != null )
                 {
@@ -1979,7 +1903,7 @@ namespace Rock.Web.UI
                 segmentFilterCookieData.SegmentIdKeys = segmentIdKeys;
             }
 
-            AddOrUpdateCookie( new HttpCookie( Rock.Personalization.RequestCookieKey.ROCK_SEGMENT_FILTERS, segmentFilterCookieData.ToJson() ) );
+            AddOrUpdateCookie( new HttpCookie( Rock.Personalization.RequestCookieKey.ROCK_SEGMENT_FILTERS, segmentFilterCookieData.ToCookieValue() ) );
 
             this.PersonalizationSegmentIds = segmentFilterCookieData.GetSegmentIds();
         }
@@ -2076,159 +2000,131 @@ namespace Rock.Web.UI
         }
 
         /// <summary>
-        /// Handles the Click event of the _btnRestoreImpersonatedByUser control.
+        /// Handles the Click event of the _btnRestoreImpersonatedByUser
+        /// control: ends the current admin-impersonation session and
+        /// restores the admin's prior <see cref="PersonSession"/> via
+        /// <see cref="PersonSessionService.EndImpersonationAndRestore"/>.
         /// </summary>
+        /// <remarks>
+        /// Under the PersonSession model the restore reference lives on the
+        /// impersonation session itself (in
+        /// <see cref="PersonSessionAdminImpersonationSettings"/>), not in
+        /// <c>Session["ImpersonatedByUser"]</c>. <c>EndImpersonationAndRestore</c>
+        /// marks the impersonation session inactive, looks up the admin's
+        /// prior <see cref="PersonSession"/> and <see cref="InteractionSession"/>
+        /// from the additional settings, and re-points the browser-session
+        /// identifier at the admin's pre-impersonation row. The new auth
+        /// cookie is written here so the next request resolves to the
+        /// restored session; the MFA-bypass behavior the legacy flow
+        /// hand-rolled is now structural (recency timestamps are copied
+        /// from the impersonator's prior session at start; the restored
+        /// session carries the admin's original recency, so step-up gates
+        /// stay satisfied without a flag).
+        /// </remarks>
         /// <param name="sender">The source of the event.</param>
         /// <param name="e">The <see cref="EventArgs"/> instance containing the event data.</param>
         private void _btnRestoreImpersonatedByUser_Click( object sender, EventArgs e )
         {
-            var impersonatedByUser = Session["ImpersonatedByUser"] as UserLogin;
-            if ( impersonatedByUser != null )
+            var currentSession = RequestContext?.PersonSession;
+            if ( currentSession == null
+                || currentSession.CreationSource != PersonSessionCreationSource.Impersonation )
             {
-                Authorization.SignOut();
-                UserLoginService.UpdateLastLogin(
-                    new UpdateLastLoginArgs
-                    {
-                        UserName = impersonatedByUser.UserName,
-                        ShouldSkipWritingHistoryLog = true
-                    }
-                );
-
-                /*
-                    10/23/2023 - JMH
-
-                    Bypass two-factor authentication when restoring the "impersonated by" user's session;
-                    otherwise, they would have to use two-factor authentication again.
-
-                    Reason: Two-Factor Authentication
-                 */
-                Rock.Security.Authorization.SetAuthCookie(
-                    impersonatedByUser.UserName,
-                    isPersisted: false,
-                    isImpersonated: false,
-                    isTwoFactorAuthenticated: true );
-                Response.Redirect( PageReference.BuildUrl( true ), false );
-                Context.ApplicationInstance.CompleteRequest();
+                // No impersonation session to restore from. Defensive: the
+                // restore button is only rendered when one exists. Fall
+                // through silently rather than crashing.
+                return;
             }
+
+            /*
+                9/15/26 - CLAUDE
+
+                This RockContext is intentionally NOT a `using` declaration. EndImpersonationAndRestore
+                hands the restored session to RequestContext.SetPersonSession, and CurrentPerson /
+                CurrentUser derive from it for the rest of the request. Disposing the context at the end
+                of this handler would sever lazy loading for that session (see the Rock rule "do not
+                dispose RockContext prematurely"), so a later walk of the admin's navigation properties
+                would throw ObjectDisposedException. Mirrors Login.Authenticate and ImpersonatePerson.
+                The redirect below normally ends the request immediately; keeping the context alive makes
+                the hand-off robust for any non-redirecting path too.
+
+                Reason: Keep the restored session's context alive for the rest of the request so lazy loading survives.
+            */
+            var rockContext = RockApp.Current.CreateRockContext();
+            var service = new PersonSessionService( rockContext );
+
+            // Refetch the current impersonation session through this
+            // context so the IsActive flip and PreSave hook run against
+            // a tracked entity. EndImpersonationAndRestore handles the
+            // rest of the orchestration (cookie write on success, cookie
+            // expire on dangling, request-context update) so this caller
+            // does not have to duplicate any of it.
+            var trackedSession = service.Get( currentSession.Guid );
+            if ( trackedSession == null )
+            {
+                return;
+            }
+
+            service.EndImpersonationAndRestore( trackedSession, RequestContext );
+
+            Response.Redirect( PageReference.BuildUrl( true ), false );
+            Context.ApplicationInstance.CompleteRequest();
         }
 
         /// <summary>
-        /// Checks for and processes any impersonation parameters
-        /// Returns False if an invalid token was specified
+        /// Checks for and processes any <c>rckipid</c> impersonation token on
+        /// the current request. Delegates to
+        /// <see cref="PersonSessionService.ProcessImpersonationToken"/> when
+        /// the token arrives as a query parameter, and to
+        /// <see cref="PersonSessionService.RevalidateUserTokenSession"/> on
+        /// every other page load so an active <c>UserToken</c>
+        /// <see cref="PersonSession"/> stays within its source token's
+        /// page-scope, expiration, and revocation rules.
         /// </summary>
+        /// <remarks>
+        /// Under the new PersonSession model the <c>.ROCK</c> cookie no longer
+        /// carries <c>rckipid=</c> in the identity name, so the legacy
+        /// "rckipid is in the auth ticket" branch is gone. The page-scope
+        /// check that used to live there now runs on every request through
+        /// <c>RevalidateUserTokenSession</c>.
+        /// </remarks>
         /// <param name="rockContext">The rock context.</param>
+        /// <returns><c>false</c> when the request has been redirected (the caller must stop further page processing); <c>true</c> when the request may continue.</returns>
         private bool ProcessImpersonation( RockContext rockContext )
         {
-            string impersonatedPersonKeyParam = PageParameter( "rckipid" );
-            string impersonatedPersonKeyIdentity = string.Empty;
-            if ( HttpContext.Current?.User?.Identity?.Name != null )
+            var personSessionService = new PersonSessionService( rockContext );
+            var impersonationToken = PageParameter( "rckipid" );
+
+            if ( !string.IsNullOrEmpty( impersonationToken ) )
             {
-                if ( HttpContext.Current.User.Identity.Name.StartsWith( "rckipid=" ) )
-                {
-                    // get the impersonatedPersonKey from the Auth ticket
-                    impersonatedPersonKeyIdentity = HttpContext.Current.User.Identity.Name.Substring( 8 );
-                }
+                // Pattern B entry point: rckipid arrived in the URL. The
+                // service applies the spec's 5-rule matrix and either creates
+                // a new UserToken session, leaves the current session
+                // unchanged, or marks an invalid token's current session
+                // inactive. In every case the rckipid must come out of the
+                // URL on the next request; browser history, referer leaks,
+                // and double-consumption all depend on the strip.
+                personSessionService.ProcessImpersonationToken( impersonationToken, RequestContext, this.PageId );
+
+                Response.Redirect( PageReference.BuildUrl( true ), false );
+                Context.ApplicationInstance.CompleteRequest();
+                return false;
             }
 
-            // if there is a impersonatedPersonKeyParam specified, and it isn't already associated with the current HttpContext.Current.User.Identity,
-            // then set the currentuser and ticket using the impersonatedPersonKeyParam
-            if ( !string.IsNullOrEmpty( impersonatedPersonKeyParam ) && impersonatedPersonKeyParam != impersonatedPersonKeyIdentity )
+            // No rckipid in the URL. Run the per-request revalidation hook
+            // for active UserToken sessions so a session whose token was
+            // revoked between requests, or that left its token's page, stops
+            // authenticating immediately rather than at next session expiry.
+            var revalidation = personSessionService.RevalidateUserTokenSession( RequestContext, this.PageId );
+            switch ( revalidation )
             {
-                Rock.Model.PersonService personService = new Model.PersonService( rockContext );
-
-                Rock.Model.Person impersonatedPerson = personService.GetByImpersonationToken( impersonatedPersonKeyParam, true, this.PageId );
-                if ( impersonatedPerson != null )
-                {
-                    /*
-                        7/9/2025 - MSE
-
-                        Previously, if the PersonId matched the current individual, we would skip re-authentication even if the token in the URL
-                        differed from the current authentication ticket.
-                        This would cause the token in the authentication ticket and the URL to become out of sync,
-                        leading to runtime errors.
-
-                        Now, if the tokens differ (even for the same PersonId), we always force a sign-out and re-authenticate with the new token.
-
-                        Reason: Prevent session and token mismatches during impersonation
-
-                        Code Removed:
-                        if ( CurrentUser != null && impersonatedPerson.Id == CurrentUser.PersonId )
-                        {
-                            return true;
-                        }
-                    */
-
-                    /*
-                        7/6/2026 - MSE
-
-                        The WebForms Person Bio block set this session value in its click
-                        handler, but the Obsidian version starts impersonation from a
-                        block action where session state is unavailable. Setting it here,
-                        while the request is still authenticated as the original user,
-                        keeps the admin bar "Restore" button and elevated page rights
-                        working. If the request is already impersonated, the existing
-                        value is kept so Restore returns to the original user.
-
-                        Reason: Support the impersonation Restore button for the new Obsidian Bio block.
-                    */
-                    if ( string.IsNullOrEmpty( impersonatedPersonKeyIdentity ) && CurrentUser != null )
-                    {
-                        Session["ImpersonatedByUser"] = CurrentUser;
-                    }
-
-                    Authorization.SignOut();
-
-                    /*
-                        10/19/2023 - JMH
-
-                        Bypass the two-factor authentication requirement when impersonating;
-                        otherwise, an administrator would be forced to provide username and password,
-                        as well as complete a passwordless login.
-
-                        Reason: Two-Factor Authentication
-                     */
-                    Rock.Security.Authorization.SetAuthCookie(
-                        "rckipid=" + impersonatedPersonKeyParam,
-                        isPersisted: false,
-                        isImpersonated: true,
-                        isTwoFactorAuthenticated: true );
-                    CurrentUser = impersonatedPerson.GetImpersonatedUser();
-                    UserLoginService.UpdateLastLogin( new UpdateLastLoginArgs { UserName = "rckipid=" + impersonatedPersonKeyParam } );
-
-
-                    // reload page as the impersonated user (we probably could remove the token from the URL, but some blocks might be looking for rckipid in the PageParameters, so just leave it)
-                    Response.Redirect( Request.RawUrl, false );
-                    Context.ApplicationInstance.CompleteRequest();
-                }
-                else
-                {
-                    // Attempting to use an impersonation token that doesn't exist or is no longer valid, so log them out
-                    Authorization.SignOut();
-                    Session["InvalidPersonToken"] = true;
+                case UserTokenRevalidationResult.PageScopeMiss:
+                case UserTokenRevalidationResult.SessionRevoked:
+                    // The service has already marked the session inactive and
+                    // expired the cookie; reload the page so the rest of
+                    // OnInit sees a coherent anonymous state.
                     Response.Redirect( PageReference.BuildUrl( true ), false );
                     Context.ApplicationInstance.CompleteRequest();
                     return false;
-                }
-            }
-            else if ( !string.IsNullOrEmpty( impersonatedPersonKeyIdentity ) )
-            {
-                if ( !this.IsPostBack )
-                {
-                    var impersonationToken = impersonatedPersonKeyIdentity;
-                    var personToken = new PersonTokenService( rockContext ).GetByImpersonationToken( impersonationToken );
-                    if ( personToken != null )
-                    {
-                        // attempting to use a page specific impersonation token for a different page, so log them out
-                        if ( personToken.PageId.HasValue && personToken.PageId != this.PageId )
-                        {
-                            Authorization.SignOut();
-                            Session["InvalidPersonToken"] = true;
-                            Response.Redirect( Request.RawUrl, false );
-                            Context.ApplicationInstance.CompleteRequest();
-                            return false;
-                        }
-                    }
-                }
             }
 
             return true;
@@ -2308,7 +2204,18 @@ namespace Rock.Web.UI
 
             ProcessPageInteraction();
 
-            if ( phLoadStats != null )
+            /*
+                12/10/26 - CLAUDE
+
+                CurrentPerson reads from RequestContext, so it becomes null as soon as a
+                block signs the person out during this request (for example the OIDC Logout
+                block on /Auth/Logout). The admin footer was already added for the person who
+                started the request, but the debug timings link is keyed to the current person,
+                so skip the load stats once nobody is signed in.
+
+                Reason: Signing out on a page with the admin footer must not throw.
+            */
+            if ( phLoadStats != null && CurrentPerson != null )
             {
                 if ( this.PageStatePersister is RockHiddenFieldPageStatePersister customPersister )
                 {
@@ -2366,16 +2273,10 @@ Sys.Application.add_load(function () {
                 return;
             }
 
-            /*
-                8/24/2026 - CLAUDE
-
-                Reject speculative navigations before anything is recorded.
-                Chrome Speculation Rules and link prefetchers request pages the
-                visitor never actually opens, and every one of those was being
-                written as a page view.
-
-                Reason: Prefetched pages were inflating page view counts.
-            */
+            // Skip speculative prefetch / prerender navigations before anything is
+            // recorded - the visitor never actually opened these, so counting them
+            // inflates page views. See WebRequestHelper.IsPrefetchRequest for the
+            // header details and background.
             if ( WebRequestHelper.IsPrefetchRequest( Request?.Headers ) )
             {
                 return;
@@ -2433,33 +2334,20 @@ Sys.Application.add_load(function () {
                 return;
             }
 
-            /*
-                8/24/2026 - CLAUDE
-
-                Skip the callback entirely for a user agent we already know is a
-                crawler. The API endpoint rejects these too, but there is no
-                reason to hand a bot the script and pay for the round trip when
-                the user agent is identifiable from this request.
-
-                Reason: Avoids a pointless request and an Anonymous Visitor
-                cookie for traffic that will be rejected anyway.
-            */
+            // Skip the client callback for a user agent we already know is a crawler.
+            // The API endpoint would reject it anyway, so there is no reason to hand a
+            // bot the script (and create an Anonymous Visitor cookie) for a round trip
+            // that goes nowhere.
             if ( CrawlerUserAgents.IsCrawler( Request.UserAgent ) )
             {
                 return;
             }
 
-            // Session_Start in Global.asax.cs sets RockSessionId for new sessions, so this should
-            // almost always be set. In the rare case it isn't, fall back to RequestContext.SessionGuid
-            // (which itself falls back to a fresh Guid.NewGuid()) rather than Guid.Empty. Using
-            // Guid.Empty would cause every affected session to share the same InteractionSession row
-            // making unrelated people's interactions appear to belong to the same session.
-            var rockSessionGuid = Session["RockSessionId"]?.ToString().AsGuidOrNull();
-            if ( rockSessionGuid == null )
-            {
-                rockSessionGuid = RequestContext.SessionGuid;
-                Session["RockSessionId"] = rockSessionGuid;
-            }
+            // The browser-session identifier is the cookie-backed
+            // RequestContext.SessionGuid (established in Application_BeginRequest),
+            // not ASP.NET Session, which is not available that early in the
+            // pipeline. It is always set, so no fallback is needed.
+            var rockSessionGuid = RequestContext.SessionGuid;
 
             // Construct the page interaction data object that will be returned to the client.
             // This object is serialized into the page script, so we must be sure to sanitize values
@@ -2468,7 +2356,7 @@ Sys.Application.add_load(function () {
             {
                 Guid = RequestContext.RelatedInteractionGuid,
                 ActionName = "View",
-                BrowserSessionGuid = rockSessionGuid.Value,
+                BrowserSessionGuid = rockSessionGuid,
                 PageId = this.PageId,
                 PageRequestUrl = Request.UrlProxySafe().ToString(),
                 PageRequestDateTime = RockDateTime.Now,
@@ -3137,10 +3025,41 @@ Sys.Application.add_load(function () {
 
                 }
 
+                // Don't provide a context entity the current person isn't
+                // allowed to view.
+                if ( keyModel.Entity is ISecured securedEntity && !securedEntity.IsAuthorized( Authorization.VIEW, CurrentPerson ) )
+                {
+                    if ( keyModel.Entity is Person contextPerson && IsFamilyMemberOrBusinessOfCurrentPerson( contextPerson ) )
+                    {
+                        return keyModel.Entity;
+                    }
+
+                    return null;
+                }
+
                 return keyModel.Entity;
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// Determines whether the specified person is a member of the current
+        /// person's family or a business the current person is a Business Contact for.
+        /// </summary>
+        /// <param name="contextPerson">The person record from the context cookie.</param>
+        /// <returns><c>true</c> if the person is in the current person's family or is one of their businesses; otherwise <c>false</c>.</returns>
+        private bool IsFamilyMemberOrBusinessOfCurrentPerson( Person contextPerson )
+        {
+            if ( CurrentPerson == null || contextPerson == null )
+            {
+                return false;
+            }
+
+            using ( var rockContext = new RockContext() )
+            {
+                return new PersonService( rockContext ).IsFamilyMemberOrBusinessOf( CurrentPerson.Id, contextPerson.Id );
+            }
         }
 
         /// <summary>
@@ -3427,6 +3346,14 @@ Sys.Application.add_load(function () {
 
                     var decodedItem = HttpUtility.UrlDecode( encryptedItem );
                     var decryptedItem = Rock.Security.Encryption.DecryptString( decodedItem );
+                    if ( decryptedItem.IsNullOrWhiteSpace() )
+                    {
+                        // DecryptString returns null when the value can't be decrypted (e.g. a stale
+                        // cookie encrypted with a prior data-encryption key). Skip it rather than
+                        // letting the null Split() throw and abort the remaining valid items.
+                        continue;
+                    }
+
                     var itemParts = decryptedItem.Split( '|' );
                     if ( itemParts.Length != 2 )
                     {
@@ -3565,6 +3492,25 @@ Sys.Application.add_load(function () {
                 if ( personalDevice == null || personAliasId == 0 )
                 {
                     return false;
+                }
+
+                // A device that already belongs to someone may only be relinked to another alias of the same person.
+                if ( personalDevice.PersonAliasId.HasValue && personalDevice.PersonAliasId.Value != personAliasId )
+                {
+                    var personAliasService = new PersonAliasService( rockContext );
+                    var ownerPersonId = personAliasService.Queryable()
+                        .Where( a => a.Id == personalDevice.PersonAliasId.Value )
+                        .Select( a => ( int? ) a.PersonId )
+                        .FirstOrDefault();
+                    var newPersonId = personAliasService.Queryable()
+                        .Where( a => a.Id == personAliasId )
+                        .Select( a => ( int? ) a.PersonId )
+                        .FirstOrDefault();
+
+                    if ( !newPersonId.HasValue || ownerPersonId != newPersonId )
+                    {
+                        return false;
+                    }
                 }
 
                 // Assign the current Person.Alias to the device and save
@@ -4680,11 +4626,19 @@ Sys.Application.add_load(function () {
         /// <inheritdoc/>
         public IAsyncResult BeginProcessRequest( HttpContext context, AsyncCallback cb, object extraData )
         {
-            RequestContext = new RockRequestContext( context.Request, new RockResponseContext( this ), CurrentUser );
+            ValidateRequestInput( context.Request );
 
-            if ( RockApp.Current.GetRequiredService<IRockRequestContextAccessor>() is RockRequestContextAccessor internalAccessor )
+            var accessor = RockApp.Current.GetRequiredService<IRockRequestContextAccessor>();
+            RequestContext = accessor.RockRequestContext
+                ?? throw new InvalidOperationException( "Request information was incomplete: no RockRequestContext was attached during Application_BeginRequest." );
+
+            // Hand the page to the response context so any buffered
+            // page-coupled output (breadcrumbs, html elements, titles)
+            // is flushed to the page and subsequent calls go directly
+            // to the page rather than into the buffer.
+            if ( RequestContext.Response is HttpContextRockResponseContext httpContextResponse )
             {
-                internalAccessor.RockRequestContext = RequestContext;
+                httpContextResponse.SetRockPage( this );
             }
 
             if ( RequestContext.IsClientForbidden( _pageCache ) )
@@ -4693,24 +4647,91 @@ Sys.Application.add_load(function () {
                 context.Response.SuppressContent = true;
                 context.ApplicationInstance.CompleteRequest();
 
-                return null;
+                /*
+                    11/16/2026 - KH
+
+                    ASP.NET requires a non-null IAsyncResult from BeginProcessRequest
+                    and throws a NullReferenceException when it gets null. Returning
+                    a result that has already completed synchronously makes ASP.NET
+                    call EndProcessRequest right away, the same way it does when the
+                    page itself finishes without any async work.
+
+                    Reason: Avoid an exception for every country-restricted request.
+                */
+                var forbiddenResult = new CompletedAsyncResult( extraData );
+                cb?.Invoke( forbiddenResult );
+
+                return forbiddenResult;
             }
 
             return AsyncPageBeginProcessRequest( context, cb, extraData );
         }
 
+        /// <summary>
+        /// Runs ASP.NET request validation on every query string, form and
+        /// cookie value of a page request.
+        /// </summary>
+        /// <param name="request">The request for the page.</param>
+        /// <exception cref="HttpRequestValidationException">A value is not allowed by <see cref="Rock.Web.RequestValidator"/>.</exception>
+        internal static void ValidateRequestInput( HttpRequest request )
+        {
+            /*
+                12/15/26 - CLAUDE
+
+                These reads look unused, but ASP.NET validates a value when it is
+                read. RockRequestContext is built for every type of request and
+                copies the unvalidated values, so without this the page parameters
+                that blocks and Lava read from it would not be validated.
+
+                Reason: Page requests must have all of their input validated.
+            */
+            _ = new NameValueCollection( request.QueryString );
+            _ = new NameValueCollection( request.Form );
+
+            foreach ( var cookieName in request.Cookies.AllKeys )
+            {
+                _ = request.Cookies[cookieName];
+            }
+        }
+
         /// <inheritdoc/>
         public void EndProcessRequest( IAsyncResult result )
         {
-            AsyncPageEndProcessRequest( result );
-
-            if ( RockApp.Current.GetRequiredService<IRockRequestContextAccessor>() is RockRequestContextAccessor internalAccessor )
+            // The page was never processed when the request was forbidden.
+            if ( !( result is CompletedAsyncResult ) )
             {
-                if ( ReferenceEquals( internalAccessor.RockRequestContext, RequestContext ) )
-                {
-                    internalAccessor.RockRequestContext = null;
-                }
+                AsyncPageEndProcessRequest( result );
             }
+        }
+
+        /// <summary>
+        /// An <see cref="IAsyncResult"/> for a request that was fully handled
+        /// before the page started processing.
+        /// </summary>
+        private sealed class CompletedAsyncResult : IAsyncResult
+        {
+            private System.Threading.WaitHandle _asyncWaitHandle;
+
+            /// <summary>
+            /// Initializes a new instance of the <see cref="CompletedAsyncResult"/> class.
+            /// </summary>
+            /// <param name="asyncState">The state object passed to <see cref="BeginProcessRequest"/>.</param>
+            public CompletedAsyncResult( object asyncState )
+            {
+                AsyncState = asyncState;
+            }
+
+            /// <inheritdoc/>
+            public object AsyncState { get; }
+
+            /// <inheritdoc/>
+            public System.Threading.WaitHandle AsyncWaitHandle => _asyncWaitHandle ?? ( _asyncWaitHandle = new System.Threading.ManualResetEvent( true ) );
+
+            /// <inheritdoc/>
+            public bool CompletedSynchronously => true;
+
+            /// <inheritdoc/>
+            public bool IsCompleted => true;
         }
 
         #endregion

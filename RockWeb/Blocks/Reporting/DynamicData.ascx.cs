@@ -62,7 +62,7 @@ namespace RockWeb.Blocks.Reporting
 
     // Custom Settings
     [CodeEditorField( "Query",
-        Description = "The query to execute. Note that if you are providing SQL you can add items from the query string using Lava like {{ QueryParmName }}.",
+        Description = "The SQL query or stored procedure name to execute. To filter by a page parameter, write @Name in the SQL (for example WHERE [Id] = @GroupId) and add Name= to Query Params (for example GroupId=). Rock passes the page's value as a SQL parameter, for plain queries as well as stored procedures. Never print page parameters into the SQL with Lava, because that is not safe; always use @Name parameters. A page parameter value printed into the SQL with Lava is replaced with blank when it contains a single quote ('), a semicolon (;), two hyphens in a row or a slash followed by an asterisk (/*).",
         EditorMode = CodeEditorMode.Sql,
         EditorHeight = 400,
         IsRequired = false,
@@ -174,6 +174,12 @@ namespace RockWeb.Blocks.Reporting
         Category = "CustomSetting",
         Key = AttributeKey.EncryptedFields )]
 
+    [TextField( "Html Columns",
+        Description = "Columns whose values may contain HTML, such as links built in the query. Separate names with commas. All other text columns are HTML encoded.",
+        IsRequired = false,
+        Category = "CustomSetting",
+        Key = AttributeKey.HtmlColumns )]
+
     [CodeEditorField( "Page Title Lava",
         Description = "Optional Lava for setting the page title. If nothing is provided then the page's title will be used.",
         EditorMode = CodeEditorMode.Lava,
@@ -261,6 +267,7 @@ namespace RockWeb.Blocks.Reporting
             public const string MergeFields = "MergeFields";
             public const string CommunicationRecipientPersonIdColumns = "CommunicationRecipientPersonIdColumns";
             public const string EncryptedFields = "EncryptedFields";
+            public const string HtmlColumns = "HtmlColumns";
             public const string PageTitleLava = "PageTitleLava";
             public const string PaneledGrid = "PaneledGrid";
             public const string ShowGridFilter = "ShowGridFilter";
@@ -461,6 +468,7 @@ namespace RockWeb.Blocks.Reporting
             SetAttributeValue( AttributeKey.EnableStickyHeaderOnGrid, cbEnableStickyHeaderOnGrid.Checked.ToString() );
             SetAttributeValue( AttributeKey.MergeFields, tbMergeFields.Text );
             SetAttributeValue( AttributeKey.EncryptedFields, tbEncryptedFields.Text );
+            SetAttributeValue( AttributeKey.HtmlColumns, tbHtmlColumns.Text );
             SetAttributeValue( AttributeKey.WrapInPanel, swWrapInPanel.Checked.ToString() );
             SetAttributeValue( AttributeKey.PanelTitleCssClass, tbPanelIcon.Text );
             SetAttributeValue( AttributeKey.PanelTitle, tbPanelTitle.Text );
@@ -547,11 +555,26 @@ namespace RockWeb.Blocks.Reporting
                 {
                     var mergeFields = GetDynamicDataMergeFields();
 
-                    // NOTE: there is already a PageParameters merge field from GetDynamicDataMergeFields, but for backwards compatibility, also add each of the PageParameters as plain merge fields
-                    foreach ( var pageParam in PageParameters() )
+                    /*
+                        10/21/2026 - MSE
+
+                        Page parameters are request values, and the query is SQL text
+                        rendered with Lava. Both Lava routes to page values (the plain
+                        merge fields kept for backwards compatibility and the PageParameter
+                        merge field) get values that are blank when they contain SQL quoting
+                        or comment characters. @Name Query Params are the supported way to
+                        pass page values to the SQL. The display Lava builds its own merge
+                        fields, so it still sees the raw values.
+
+                        Reason: Keep page parameters from changing the Dynamic Data SQL text.
+                    */
+                    var sqlSafePageParameters = Rock.Reporting.ReportingHelper.GetSqlSafePageParameters( PageParameters().Select( p => new KeyValuePair<string, string>( p.Key, p.Value?.ToString() ) ) );
+                    foreach ( var pageParam in sqlSafePageParameters )
                     {
                         mergeFields.AddOrReplace( pageParam.Key, pageParam.Value );
                     }
+
+                    mergeFields.AddOrReplace( "PageParameter", sqlSafePageParameters );
 
                     query = query.ResolveMergeFields( mergeFields, enabledLavaCommands );
 
@@ -605,7 +628,18 @@ namespace RockWeb.Blocks.Reporting
                 }
                 catch ( System.Exception ex )
                 {
-                    errorMessage = ex.Message;
+                    /*
+                        10/21/2026 - MSE
+
+                        The SQL Server message can echo request values and is written into
+                        the page without encoding. Only people who can edit or administrate
+                        the block see the detail (encoded); everyone else gets a fixed
+                        message and the detail goes to the exception log.
+
+                        Reason: Do not show database errors to viewers who cannot edit the block.
+                    */
+                    LogException( ex );
+                    errorMessage = ( UserCanEdit || UserCanAdministrate ) ? ex.Message.EncodeHtml() : "The data for this block could not be loaded.";
                 }
             }
 
@@ -654,6 +688,7 @@ namespace RockWeb.Blocks.Reporting
             cbEnableStickyHeaderOnGrid.Checked = GetAttributeValue( AttributeKey.EnableStickyHeaderOnGrid ).AsBoolean();
             tbMergeFields.Text = GetAttributeValue( AttributeKey.MergeFields );
             tbEncryptedFields.Text = GetAttributeValue( AttributeKey.EncryptedFields );
+            tbHtmlColumns.Text = GetAttributeValue( AttributeKey.HtmlColumns );
             swWrapInPanel.Checked = GetAttributeValue( AttributeKey.WrapInPanel ).AsBoolean();
             tbPanelIcon.Text = GetAttributeValue( AttributeKey.PanelTitleCssClass );
             tbPanelTitle.Text = GetAttributeValue( AttributeKey.PanelTitle );
@@ -1012,16 +1047,22 @@ namespace RockWeb.Blocks.Reporting
                             queryParamName = queryParamName.Substring( 1 );
                         }
 
-                        // If a page parameter (query or form) value matches, use it's value instead
-                        string pageValue = PageParameter( queryParamName );
-                        if ( !string.IsNullOrWhiteSpace( pageValue ) )
+                        // CurrentPersonId only ever comes from the signed-in person, never from a page parameter.
+                        if ( queryParamName.Equals( "CurrentPersonId", StringComparison.OrdinalIgnoreCase ) )
                         {
-                            queryParamValue = pageValue;
+                            if ( CurrentPerson != null )
+                            {
+                                queryParamValue = CurrentPerson.Id.ToString();
+                            }
                         }
-                        else if ( queryParamName.ToLower() == "currentpersonid" && CurrentPerson != null )
+                        else
                         {
-                            // If current person id, use the value of the current person id
-                            queryParamValue = CurrentPerson.Id.ToString();
+                            // If a page parameter (query or form) value matches, use it's value instead
+                            string pageValue = PageParameter( queryParamName );
+                            if ( !string.IsNullOrWhiteSpace( pageValue ) )
+                            {
+                                queryParamValue = pageValue;
+                            }
                         }
 
                         parameters.Add( queryParamName, queryParamValue );
@@ -1043,6 +1084,7 @@ namespace RockWeb.Blocks.Reporting
             bool showColumns = GetAttributeValue( AttributeKey.ShowColumns ).AsBoolean();
             var columnList = GetAttributeValue( AttributeKey.Columns ).SplitDelimitedValues().ToList();
             var encryptedFields = GetAttributeValue( AttributeKey.EncryptedFields ).SplitDelimitedValues().ToList();
+            var htmlFields = GetAttributeValue( AttributeKey.HtmlColumns ).SplitDelimitedValues().ToList();
 
             int rowsToEval = 10;
             if ( dataTable.Rows.Count < 10 )
@@ -1154,7 +1196,7 @@ namespace RockWeb.Blocks.Reporting
                         bf = new EncryptedField();
                     }
 
-                    bf.HtmlEncode = false;
+                    bf.HtmlEncode = !htmlFields.Contains( dataTableColumn.ColumnName, StringComparer.OrdinalIgnoreCase );
 
                     if ( GridFilter != null )
                     {

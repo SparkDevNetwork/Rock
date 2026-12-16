@@ -18,13 +18,14 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
-#if WEBFORMS
 using System.Web;
+#if NETFRAMEWORK
 using System.Web.UI;
 #endif
 
 using Rock.Attribute;
 using Rock.Model;
+using Rock.Reporting;
 using Rock.ViewModels.Utility;
 using Rock.Web.Cache;
 using Rock.Web.UI.Controls;
@@ -187,6 +188,13 @@ namespace Rock.Field.Types
             var configuredValues = !isDefinedType ? GetCustomValues( configurationValues ) : null;
 
             return GetTextValueFromConfiguredValues( value, isDefinedType, configuredValues );
+        }
+
+        /// <inheritdoc/>
+        public override string FormatValue( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed )
+        {
+            // Never use condensed format for webforms.
+            return GetTextValue( privateValue, privateConfigurationValues );
         }
 
         #endregion
@@ -446,6 +454,7 @@ namespace Rock.Field.Types
             var hints = new FieldTypeHints
             {
                 ValueFormat = "Key and value pairs in one string. Pairs are separated from each other by a pipe, and within a pair the key is separated from the value by a caret, as in key1^value1|key2^value2. A key or value that itself contains a caret, a pipe, or a comma must percent encode that character, writing '^' as %5E, '|' as %7C, and ',' as %2C, otherwise the pair is split in the wrong place and the value is silently stored wrong. Leave every other character as it is. For example the key Sizes with the value Small, Medium is stored as Sizes^Small%2C Medium."
+                    + ValueListFieldType.GetContentRuleNote( privateConfigurationValues )
             };
 
             // When the values come from a defined type the value half is constrained,
@@ -459,7 +468,7 @@ namespace Rock.Field.Types
                 if ( definedType != null )
                 {
                     hints.IsCompleteList = false;
-                    hints.Instructions = $"The value half of each pair must be a guid from the '{definedType.Name}' defined type. To find the correct values look them up using the Defined Type IdKey of {definedType.IdKey}.";
+                    hints.Instructions = $"The value half of each pair must be the id of a DefinedValue from the '{definedType.Name}' defined type, not a guid and not an idKey. To find the correct values look them up using the Defined Type IdKey of {definedType.IdKey} and take the id of each one you want.";
                 }
             }
 
@@ -469,7 +478,7 @@ namespace Rock.Field.Types
         #endregion
 
         #region WebForms
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Returns a list of the configuration keys
@@ -602,20 +611,6 @@ namespace Rock.Field.Types
         }
 
         /// <summary>
-        /// Returns the field's current value(s)
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">Information about the value</param>
-        /// <param name="configurationValues"></param>
-        /// <param name="condensed">Flag indicating if the value should be condensed (i.e. for use in a grid column)</param>
-        /// <returns></returns>
-        public override string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            // Never use condensed format for webforms.
-            return GetTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
-        }
-
-        /// <summary>
         /// Edits the control.
         /// </summary>
         /// <param name="id">The identifier.</param>
@@ -693,7 +688,7 @@ namespace Rock.Field.Types
         /// <param name="required">if set to <c>true</c> [required].</param>
         /// <param name="filterMode">The filter mode.</param>
         /// <returns></returns>
-        public override System.Web.UI.Control FilterControl( System.Collections.Generic.Dictionary<string, ConfigurationValue> configurationValues, string id, bool required, Rock.Reporting.FilterMode filterMode )
+        public override System.Web.UI.Control FilterControl( System.Collections.Generic.Dictionary<string, ConfigurationValue> configurationValues, string id, bool required, FilterMode filterMode )
         {
             // This field type does not support filtering
             return null;

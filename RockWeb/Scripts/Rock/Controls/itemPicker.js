@@ -199,6 +199,21 @@
                     $control.find('.picker-select-none').show();
                 }
 
+                /*
+                    12/11/26 - CH
+
+                    Saves each button's inline postback and removes it, so the click handlers below can post back once, after the hidden fields hold the new value.
+                    The browser ran the inline postback before those fields were updated, and the handler then posted back a second time.
+
+                    Reason: One postback per click, carrying the current value.
+                */
+                $control.find('.picker-btn, .picker-select-none').each(function () {
+                    if (this.onclick) {
+                        $(this).data('postBack', this.onclick);
+                        this.onclick = null;
+                    }
+                });
+
                 $control.find('.picker-btn').on('click', function (el) {
 
                     var rockTree = $control.find('.treeview').data('rockTree'),
@@ -228,7 +243,11 @@
                         self.updateScrollbar();
                     });
 
-                    $(this).trigger('onclick');
+                    var postBack = $(this).data('postBack');
+                    if (postBack) {
+                        postBack.call(this);
+                    }
+
                     if (!(el && el.originalEvent && el.originalEvent.srcElement == this)) {
                         // if this event was called by something other than the button itself, make sure the execute the href (which is probably javascript)
                         var jsPostback = $(this).attr('href');
@@ -254,7 +273,11 @@
 
                     $spanNames.text(self.options.defaultText);
                     $spanNames.attr('title', $spanNames.text());
-                    $(this).trigger('onclick');
+
+                    var postBack = $(this).data('postBack');
+                    if (postBack) {
+                        postBack.call(this);
+                    }
                 });
 
                 // clicking on the 'select all' btn

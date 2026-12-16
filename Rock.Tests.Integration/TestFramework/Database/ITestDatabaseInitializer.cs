@@ -33,7 +33,7 @@ namespace Rock.Tests.Integration.TestFramework.Database
 
         /// <summary>
         /// A descriptive key that identifies the dataset.
-        /// This key is added to the archive file name to identify the data initializer used to create the test database image.
+        /// It is part of the hash in the archive file name, so a database built with different data gets a different archive.
         /// </summary>
         string DatasetIdentifier { get; }
     }

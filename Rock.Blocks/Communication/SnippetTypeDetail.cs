@@ -40,7 +40,7 @@ namespace Rock.Blocks.Communication
     [Category( "Communication" )]
     [Description( "Displays the details of a particular snippet type." )]
     [IconCssClass( "ti ti-question-mark" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -288,7 +288,7 @@ namespace Rock.Blocks.Communication
 
             if ( !entity.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
             {
-                error = ActionBadRequest( $"Not authorized to edit ${SnippetType.FriendlyTypeName}." );
+                error = ActionBadRequest( $"Not authorized to edit {SnippetType.FriendlyTypeName}." );
                 return false;
             }
 

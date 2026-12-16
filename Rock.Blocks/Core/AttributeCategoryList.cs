@@ -39,7 +39,7 @@ namespace Rock.Blocks.Core
     [Category( "Core" )]
     [Description( "Allows attribute categories to be managed." )]
     [IconCssClass( "ti ti-folder" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     [Rock.SystemGuid.EntityTypeGuid( "B23C0C3C-E868-472A-88D6-2E9E94EF1860" )]
     // was [Rock.SystemGuid.BlockTypeGuid( "EB736280-D4CB-4153-A99E-7E49FB15B594" )]
@@ -143,6 +143,18 @@ namespace Rock.Blocks.Core
                     c.EntityTypeId == attributeEntityTypeId &&
                     c.EntityTypeQualifierColumn == "EntityTypeId" &&
                     ( c.EntityTypeQualifierValue == null || validEntityTypeIds.Contains( c.EntityTypeQualifierValue ) ) );
+        }
+
+        /// <summary>
+        /// Determines whether the category is one of the attribute categories
+        /// this block lists. Block actions use this so a tampered key can not
+        /// be used to edit or delete a category of some other type.
+        /// </summary>
+        /// <param name="category">The category to check.</param>
+        /// <returns><c>true</c> if the category is shown by this block; otherwise <c>false</c>.</returns>
+        private bool IsListedAttributeCategory( Category category )
+        {
+            return GetBaseQueryable( RockContext ).Any( c => c.Id == category.Id );
         }
 
         /// <inheritdoc/>
@@ -323,7 +335,7 @@ namespace Rock.Blocks.Core
                 var entityService = new CategoryService( RockContext );
                 category = entityService.Get( key, !PageCache.Layout.Site.DisablePredictableIds );
 
-                if ( category == null )
+                if ( category == null || !IsListedAttributeCategory( category ) )
                 {
                     return ActionBadRequest( "Category not found." );
                 }
@@ -372,7 +384,7 @@ namespace Rock.Blocks.Core
             {
                 category = entityService.Get( bag.IdKey, !PageCache.Layout.Site.DisablePredictableIds );
 
-                if ( category == null )
+                if ( category == null || !IsListedAttributeCategory( category ) )
                 {
                     return ActionBadRequest( "Category not found." );
                 }
@@ -417,7 +429,7 @@ namespace Rock.Blocks.Core
             var entityService = new CategoryService( RockContext );
             var category = entityService.Get( key, !PageCache.Layout.Site.DisablePredictableIds );
 
-            if ( category == null )
+            if ( category == null || !IsListedAttributeCategory( category ) )
             {
                 return ActionBadRequest( "Category not found." );
             }
@@ -467,6 +479,13 @@ namespace Rock.Blocks.Core
         [BlockAction]
         public BlockActionResult ReorderItem( string key, string beforeKey )
         {
+            // Reordering changes the categories just like Edit, Save and Delete do, so
+            // require the same block Administrate permission those actions require.
+            if ( !GetIsAddDeleteEnabled() )
+            {
+                return ActionBadRequest( "Not authorized to reorder items." );
+            }
+
             var qry = GetListQueryable( RockContext );
             qry = GetOrderedListQueryable( qry, RockContext );
             var items = GetListItems( qry, RockContext );

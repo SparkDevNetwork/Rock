@@ -15,7 +15,7 @@
   height: auto;
   width: 100%;
   background-color: var(--color-interface-softer);
-  box-shadow: var(--box-shadow);
+  border: 1px var(--color-interface-soft) solid;
   padding-left: 0;
   padding-right: 0;
 }
@@ -268,6 +268,12 @@
 .contentsection-light > .contentsection-header {
     border-bottom: 0;
     padding-bottom: 0;
+    /* 0.35 to match the transition speed in the collapse component, so the padding eases in sync with the body */
+    transition: padding-bottom 0.35s ease-in-out;
+}
+
+.contentsection-light.contentsection-collapsed .contentsection-header {
+    padding-bottom: var(--spacing-small);
 }
 
 .contentsection-light > .contentsection-footer {
@@ -295,8 +301,8 @@
 // ======================== CONTENT SECTION NAV ========================
 
 .contentsection-nav {
-    border: none;
-    border-radius: var(--rounded-medium);
+    border: 1px var(--color-interface-soft) solid;
+    border-radius: var(--rounded-large);
     padding: var(--spacing-xsmall);
     background-color: var(--color-interface-softer);
     position: sticky;
@@ -380,7 +386,7 @@
     display: flex;
     flex-direction: column;
     flex: 1 1 80%;
-    gap: var(--spacing-xlarge);
+    gap: var(--spacing-large);
     height: auto;
     scroll-behavior: smooth;
     width: 100%;
@@ -429,3 +435,16 @@
 }
 
 // ======================== END PRINT ========================
+
+// ======================== CHARTS ========================
+
+/* When contentsections are layed out in a metrics block instead of in a detail block, where they may be layed out side by side instead of stacked, adjust the spacing accordingly. */
+.contentsection-container.metrics .contentsection-list {
+  gap: 0;
+
+  .contentsection {
+    margin-bottom: var(--spacing-large);
+  }
+}
+
+// ======================== END CHARTS ========================

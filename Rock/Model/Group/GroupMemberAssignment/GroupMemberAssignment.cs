@@ -54,7 +54,9 @@ namespace Rock.Model
         /// The group member identifier.
         /// </value>
         [DataMember]
-        [Index( "IX_GroupMemberIdLocationIdScheduleId", IsUnique = true, Order = 0 )]
+#if NETFRAMEWORK
+        [Index( "IX_GroupMemberId_LocationId_ScheduleId", IsUnique = true, Order = 0 )]
+#endif
         [IgnoreCanDelete]
         public int GroupMemberId { get; set; }
 
@@ -65,7 +67,9 @@ namespace Rock.Model
         /// The location identifier.
         /// </value>
         [DataMember]
-        [Index( "IX_GroupMemberIdLocationIdScheduleId", IsUnique = true, Order = 1 )]
+#if NETFRAMEWORK
+        [Index( "IX_GroupMemberId_LocationId_ScheduleId", IsUnique = true, Order = 1 )]
+#endif
         public int? LocationId { get; set; }
 
         /// <summary>
@@ -75,7 +79,9 @@ namespace Rock.Model
         /// The schedule identifier.
         /// </value>
         [DataMember]
-        [Index( "IX_GroupMemberIdLocationIdScheduleId", IsUnique = true, Order = 2 )]
+#if NETFRAMEWORK
+        [Index( "IX_GroupMemberId_LocationId_ScheduleId", IsUnique = true, Order = 2 )]
+#endif
         public int? ScheduleId { get; set; }
 
         /// <summary>

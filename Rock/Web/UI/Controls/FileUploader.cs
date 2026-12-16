@@ -238,6 +238,20 @@ namespace Rock.Web.UI.Controls
 
         #endregion
 
+        #region Fields
+
+        /// <summary>
+        /// The posted binary file identifier that has already been checked during this request.
+        /// </summary>
+        private int? _checkedBinaryFileId;
+
+        /// <summary>
+        /// Whether the posted binary file identifier in <see cref="_checkedBinaryFileId"/> may be used.
+        /// </summary>
+        private bool _isCheckedBinaryFileAllowed;
+
+        #endregion
+
         #region Constructor
 
         /// <summary>
@@ -288,7 +302,7 @@ namespace Rock.Web.UI.Controls
                 int? result = _hfBinaryFileId.ValueAsInt();
                 if ( result > 0 )
                 {
-                    return result;
+                    return IsPostedBinaryFileAllowed( result.Value ) ? result : null;
                 }
                 else
                 {
@@ -301,6 +315,8 @@ namespace Rock.Web.UI.Controls
             {
                 EnsureChildControls();
 
+                OriginalBinaryFileId = value;
+
                 if ( value.HasValue )
                 {
                     _hfBinaryFileId.Value = value.ToString();
@@ -310,6 +326,59 @@ namespace Rock.Web.UI.Controls
                     _hfBinaryFileId.Value = "0";
                 }
             }
+        }
+
+        /// <summary>
+        /// Gets or sets the binary file identifier last set by server code.
+        /// </summary>
+        /// <value>
+        /// The binary file identifier the control was loaded with, or <c>null</c> if none.
+        /// </value>
+        private int? OriginalBinaryFileId
+        {
+            get
+            {
+                return ViewState["OriginalBinaryFileId"] as int?;
+            }
+
+            set
+            {
+                ViewState["OriginalBinaryFileId"] = value;
+            }
+        }
+
+        /// <summary>
+        /// Determines whether the binary file identifier posted by the browser may be used.
+        /// </summary>
+        /// <param name="postedBinaryFileId">The binary file identifier read from the hidden field.</param>
+        /// <returns><c>true</c> if the file is the one the control was loaded with or an upload the person may attach; otherwise, <c>false</c>.</returns>
+        private bool IsPostedBinaryFileAllowed( int postedBinaryFileId )
+        {
+            if ( postedBinaryFileId == OriginalBinaryFileId )
+            {
+                return true;
+            }
+
+            if ( _checkedBinaryFileId == postedBinaryFileId )
+            {
+                return _isCheckedBinaryFileAllowed;
+            }
+
+            var person = ( this.Page as RockPage )?.CurrentPerson;
+            var binaryFileService = new BinaryFileService( new RockContext() );
+
+            _checkedBinaryFileId = postedBinaryFileId;
+            _isCheckedBinaryFileAllowed = binaryFileService.IsUploadedBinaryFileAllowedForPerson( postedBinaryFileId, OriginalBinaryFileId, person );
+
+            // Signed-in uploads are saved as permanent files when UploadAsTemporary is false,
+            // so a permanent file is also allowed when this person uploaded it.
+            if ( !_isCheckedBinaryFileAllowed && !UploadAsTemporary && person != null )
+            {
+                _isCheckedBinaryFileAllowed = binaryFileService.Queryable()
+                    .Any( f => f.Id == postedBinaryFileId && f.CreatedByPersonAlias.PersonId == person.Id );
+            }
+
+            return _isCheckedBinaryFileAllowed;
         }
 
         /// <summary>
@@ -474,6 +543,32 @@ namespace Rock.Web.UI.Controls
             set
             {
                 ViewState["RootFolder"] = value;
+            }
+        }
+
+        /// <summary>
+        /// Gets or sets a value indicating whether non-binary files are
+        /// uploaded to an asset storage provider instead of the root folder.
+        /// </summary>
+        /// <value>
+        /// <c>true</c> if non-binary files are uploaded to an asset storage provider; otherwise, <c>false</c>.
+        /// </value>
+        [
+        Bindable( true ),
+        Category( "Behavior" ),
+        DefaultValue( "false" ),
+        Description( "Determines if NonBinaryFile files will be uploaded to an asset storage provider instead of the RootFolder" )
+        ]
+        public bool IsAssetStorageProviderUpload
+        {
+            get
+            {
+                return ViewState["IsAssetStorageProviderUpload"] as bool? ?? false;
+            }
+
+            set
+            {
+                ViewState["IsAssetStorageProviderUpload"] = value;
             }
         }
 
@@ -863,6 +958,19 @@ namespace Rock.Web.UI.Controls
             var postBackRemovedScript = this.FileRemoved != null ? this.Page.ClientScript.GetPostBackEventReference( new PostBackOptions( this, "FileRemoved" ), true ) : "";
             postBackRemovedScript = postBackRemovedScript.Replace( '\'', '"' );
 
+            // Content files need a grant that allows uploads to the root folder
+            // or to asset storage providers.
+            var securityGrantToken = string.Empty;
+
+            if ( !this.IsBinaryFile )
+            {
+                var uploadRule = this.IsAssetStorageProviderUpload
+                    ? Rock.Security.SecurityGrantRules.FileUploadSecurityGrantRule.ForAssetStorageProviders()
+                    : new Rock.Security.SecurityGrantRules.FileUploadSecurityGrantRule( this.RootFolder );
+
+                securityGrantToken = new Rock.Security.SecurityGrant().AddRule( uploadRule ).ToToken();
+            }
+
             var script = $@"
                 Rock.controls.fileUploader.initialize({{
                     controlId: '{_fileUpload.ClientID}',
@@ -874,8 +982,9 @@ namespace Rock.Web.UI.Controls
                     postbackScript: '{postBackScript}',
                     fileType: 'file',
                     isBinaryFile: '{(this.IsBinaryFile ? "T" : "F")}',
-                    rootFolder: '{Rock.Security.Encryption.EncryptString( this.RootFolder )}',
+                    rootFolder: '{Rock.Security.Encryption.EncryptRootFolder( this.RootFolder )}',
                     uploadUrl: '{this.UploadUrl}',
+                    securityGrantToken: '{securityGrantToken}',
                     disablePredictableIds: {disablePredictableIds.ToString().ToLower()},
                     submitFunction: function (e, data) {{
                         {this.SubmitFunctionClientScript}

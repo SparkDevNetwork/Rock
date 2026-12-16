@@ -145,7 +145,7 @@ namespace RockWeb.Blocks.CheckIn
                                 .ThenBy( l => l.Order )
                                 .ToList()
                                 .ForEach( l => l.LabelFile = urlRoot + l.LabelFile );
-                            AddLabelScript( printFromClient.ToJson() );
+                            AddLabelScript( ZebraPrint.ToScriptSafeJson( printFromClient ) );
                         }
 
                         if ( printFromServer.Any() )
@@ -235,16 +235,13 @@ namespace RockWeb.Blocks.CheckIn
             }
 
             int? personAliasId = null;
-            if ( Request.Cookies[Rock.Security.Authorization.COOKIE_UNSECURED_PERSON_IDENTIFIER] != null )
+            var personAliasGuid = Rock.Security.Authorization.GetUnsecurePersonIdentifier();
+            if ( personAliasGuid.HasValue )
             {
-                var personAliasGuid = Request.Cookies[Rock.Security.Authorization.COOKIE_UNSECURED_PERSON_IDENTIFIER].Value.AsGuidOrNull();
-                if ( personAliasGuid.HasValue )
+                var personAlias = new PersonAliasService( RockApp.Current.CreateRockContext() ).GetByAliasGuid( personAliasGuid.Value );
+                if ( personAlias != null )
                 {
-                    var personAlias = new PersonAliasService( RockApp.Current.CreateRockContext() ).GetByAliasGuid( personAliasGuid.Value );
-                    if ( personAlias != null )
-                    {
-                        personAliasId = personAlias.Id;
-                    }
+                    personAliasId = personAlias.Id;
                 }
             }
 

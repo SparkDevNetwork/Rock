@@ -40,7 +40,7 @@ namespace Rock.Blocks.Security.Oidc
     [Category( "Security > OIDC" )]
     [Description( "Displays the details of the given OpenID Connect Scope." )]
     [IconCssClass( "fa fa-question" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -285,7 +285,7 @@ namespace Rock.Blocks.Security.Oidc
 
             if ( !entity.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
             {
-                error = ActionBadRequest( $"Not authorized to edit ${AuthScope.FriendlyTypeName}." );
+                error = ActionBadRequest( $"Not authorized to edit {AuthScope.FriendlyTypeName}." );
                 return false;
             }
 

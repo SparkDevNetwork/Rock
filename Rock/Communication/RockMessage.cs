@@ -253,7 +253,11 @@ namespace Rock.Communication
             }
             catch ( Exception ex )
             {
+#if NETFRAMEWORK
                 ExceptionLogService.LogException( ex, HttpContext.Current );
+#else
+                ExceptionLogService.LogException( ex );
+#endif
                 errorMessages.Add( ex.Message );
                 return false;
             }
@@ -299,7 +303,11 @@ namespace Rock.Communication
             }
             catch ( Exception ex )
             {
+#if NETFRAMEWORK
                 ExceptionLogService.LogException( ex, HttpContext.Current );
+#else
+                ExceptionLogService.LogException( ex );
+#endif
                 sendEmailResult.Errors.Add( ex.Message );
                 return sendEmailResult;
             }

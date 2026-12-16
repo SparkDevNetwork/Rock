@@ -98,13 +98,23 @@ export class CampusesFieldType extends FieldTypeBase {
         }
 
         if (selectedValues.length > 0) {
-            let matched = selectedValues.includes(value.toLowerCase());
+            // The value holds every selected campus as a comma separated
+            // list, so check each one against the filter values.
+            const userValues = value?.split(",").filter(v => v !== "").map(v => v.toLowerCase()) ?? [];
+            let matchedCount = 0;
 
-            if (comparisonType === ComparisonType.DoesNotContain) {
-                matched = !matched;
+            for (const userValue of userValues) {
+                if (selectedValues.includes(userValue)) {
+                    matchedCount += 1;
+                }
             }
 
-            return matched;
+            if (comparisonType === ComparisonType.Contains) {
+                return matchedCount > 0;
+            }
+            else {
+                return matchedCount !== selectedValues.length;
+            }
         }
 
         return false;

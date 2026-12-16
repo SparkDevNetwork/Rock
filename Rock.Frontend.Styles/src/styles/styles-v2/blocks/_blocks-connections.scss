@@ -7,6 +7,8 @@
 // Table of Content
 //  + Connection Request Entry
 //  + Connection Hub
+//  + Connection Opportunity Navigation
+//  + Connection Operational Snapshot
 // =============================================================
 
 
@@ -611,19 +613,94 @@
         padding-right: var(--spacing-tiny);
     }
 
-    .flyout-footer-actions {
+    // Board View
+    // Grouped Board Column (from GroupedPanel/groupedBoardColumn.partial.obs)
+    .grouped-board-column {
+        padding: var(--spacing-medium) 0;
+        background-color: var(--color-interface-softer);
+        border-radius: var(--nested-radius);
+        flex: 0 0 348px;
         display: flex;
-        justify-content: space-between;
-        align-items: center;
+        flex-direction: column;
+        gap: var(--spacing-medium);
+        width: 380px;
+        max-width: none;
 
-        &-laststatus {
-            justify-content: flex-end;
+        .board-column-header {
+            padding: var(--spacing-xsmall) 0;
+            margin: 0 var(--spacing-medium);
+            display: flex;
+            align-items: center;
+            gap: var(--spacing-xsmall);
+            border-bottom: 1px solid var(--color-interface-soft);
+        }
+
+        .board-column-body {
+            display: flex;
+            flex-direction: column;
+            gap: var(--spacing-small);
+            // Fill remaining column height and scroll cards independently.
+            flex: 1;
+            min-height: 0;
+
+            // overflow must be set in the base state for scrollbar-gutter to reserve space.
+            overflow-y: auto;
+            scrollbar-gutter: stable;
+            padding: 0 var(--spacing-xsmall) 0 var(--spacing-medium);
+
+            // Set the scrollbar to transparent when there is no hover event.
+            &::-webkit-scrollbar {
+                background-color: transparent;
+            }
+
+            &::-webkit-scrollbar-thumb {
+                background-color: transparent;
+            }
+
+            &:hover::-webkit-scrollbar {
+                background-color: var(--color-interface-softer);
+            }
+
+            &:hover::-webkit-scrollbar-thumb {
+                background-color: var(--color-interface-soft);
+            }
+
+            &:hover::-webkit-scrollbar-thumb:hover {
+                background-color: var(--color-interface-medium);
+            }
+        }
+
+        /* A touch that begins on a card is a drag, never a scroll. Without this the
+           browser treats the touch as a potential pan, which (1) forces Dragula's
+           document-level touchmove listener passive so its preventDefault is rejected
+           ("Unable to preventDefault inside passive event listener") and (2) scrolls the
+           column or board strip underneath the drag. touch-action is locked at touchstart
+           (the same instant the drag starts), so this must stay static rather than being
+           gated on body.is-dragging, which would apply one gesture too late. Edge
+           auto-scroll in groupedBoardView handles scrolling during the drag instead. */
+        .board-card-wrapper {
+            touch-action: none;
+        }
+
+        &.drag-over {
+            outline: solid 2px var(--color-primary);
+            outline-offset: -2px;
+            background-color: color-mix(in srgb, var(--color-primary) 5%, transparent);
+
+            .board-column-empty {
+                display: none;
+            }
+        }
+
+        &.drag-disabled {
+            opacity: 0.5;
+            transition: opacity 0.15s ease;
         }
     }
 
-    // Board View
     .connection-request-card {
         cursor: pointer;
+        border-radius: var(--rounded-medium);
 
         /*
             4/21/26 - KBH
@@ -684,20 +761,15 @@
             }
         }
     }
+}
 
-    // My Connections View
-    .completion-metrics-grid {
-        display: grid;
-        grid-template-columns: repeat(4, 1fr);
-        gap: var(--spacing-medium);
+.flyout-footer-actions {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
 
-        @media (max-width: 1000px) {
-            grid-template-columns: repeat(2, 1fr);
-        }
-
-        @media (max-width: 500px) {
-            grid-template-columns: repeat(1, 1fr);
-        }
+    &-laststatus {
+        justify-content: flex-end;
     }
 }
 
@@ -930,7 +1002,7 @@
     padding: var(--spacing-medium);
     display: flex;
     flex-direction: column;
-    gap: var(--spacing-xlarge);
+    gap: var(--spacing-large);
 
     .additional-request {
       display: flex;
@@ -973,7 +1045,7 @@
       padding: var(--spacing-small);
       background-color: var(--color-interface-softer);
       border: 1px solid var(--color-info-soft);
-      border-radius: var(--rounded-small);
+      border-radius: var(--rounded-large);
 
       i {
         font-size: var(--font-size-h4);
@@ -1005,7 +1077,7 @@
 
     .additional-requests-card {
       border: 1px solid var(--color-interface-soft);
-      border-radius: var(--rounded-small);
+      border-radius: var(--rounded-large);
       padding: var(--spacing-small);
 
       &-header {
@@ -1374,6 +1446,14 @@
     align-items: center;
     width: 100%;
   }
+
+  // Read-only footer: right-align the status button and size it like the editable footer's
+  // status track (minmax(150px, 25%) in .docked-footer-grid) so its label is not truncated.
+  .docked-status-btn {
+    width: 25%;
+    min-width: 150px;
+    margin-left: auto;
+  }
 }
 
 .request-list {
@@ -1459,3 +1539,67 @@
 }
 
 // ================ END CONNECTION HUB =========================
+
+// ================ CONNECTION OPPORTUNITY NAVIGATION =========================
+
+// From connectionOpportunityNavigation.obs
+// The new-vs-completed override of this card's height stays in the block's own style.
+.connection-opportunity-navigation-metric-card {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    background-color: var(--color-interface-softest);
+    border: 1px solid var(--color-interface-soft);
+    border-radius: var(--nested-radius);
+}
+
+.connection-opportunity-navigation-metric-card-header {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-xsmall);
+    padding: var(--spacing-small);
+}
+
+.connection-opportunity-navigation-metric-card-icon {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    padding: var(--spacing-xsmall);
+    border: 1px solid var(--color-interface-soft);
+    border-radius: var(--rounded-small);
+    background-color: var(--color-interface-softest);
+    font-size: var(--font-size-xsmall);
+    color: var(--color-interface-strong);
+}
+
+.connection-opportunity-navigation-metric-card-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    font-size: var(--font-size-small);
+    font-weight: var(--font-weight-semibold);
+    line-height: var(--line-height-normal);
+    color: var(--color-interface-strong);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.connection-opportunity-navigation-metric-card-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 0 var(--spacing-small) var(--spacing-xsmall);
+}
+
+// ================ END CONNECTION OPPORTUNITY NAVIGATION =========================
+
+
+// ================ CONNECTION OPERATIONAL SNAPSHOT =========================
+
+// From connectionOperationalSnapshot.obs; the Date Range sits directly above the Completion Metrics, whose spacing comes from the container gap.
+.completion-date-range .form-group {
+  margin-bottom: 0;
+}
+
+// ================ END CONNECTION OPERATIONAL SNAPSHOT =========================

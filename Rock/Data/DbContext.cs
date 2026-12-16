@@ -17,10 +17,14 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
+#if REVIEW_NET
+using System.ComponentModel.DataAnnotations;
+#else
 using System.Data.Entity;
 using System.Data.Entity.Core;
 using System.Data.Entity.Core.Objects;
 using System.Data.Entity.Infrastructure;
+#endif
 using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
@@ -46,12 +50,20 @@ using Z.EntityFramework.Plus;
 
 using Audit = Rock.Model.Audit;
 
+#if REVIEW_NET
+using EFDbContext = Microsoft.EntityFrameworkCore.DbContext;
+using EFEntityEntry = Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry;
+#else
+using EFDbContext = System.Data.Entity.DbContext;
+using EFEntityEntry = System.Data.Entity.Infrastructure.DbEntityEntry;
+#endif
+
 namespace Rock.Data
 {
     /// <summary>
     /// Entity Framework Context
     /// </summary>
-    public abstract class DbContext : System.Data.Entity.DbContext
+    public abstract class DbContext : EFDbContext
     {
         #region Properties
 
@@ -161,24 +173,71 @@ namespace Rock.Data
         /// </summary>
         private readonly Dictionary<Type, object> _options = new Dictionary<Type, object>();
 
+        /// <summary>
+        /// The entities that system code vouches for. This is created when the
+        /// first entity is marked, because most contexts never need it.
+        /// </summary>
+        private Internal.TrustMarkCollection _trustMarks;
+
         #endregion
 
         /// <summary>
         /// Initializes a new instance of the <see cref="DbContext"/> class.
         /// </summary>
-        public DbContext() : base() { }
+        public DbContext() : base()
+        {
+            MigrationExecutionScope.ThrowIfMigrationRunning( "created a RockContext" );
+        }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Initializes a new instance of the <see cref="DbContext"/> class.
         /// </summary>
         /// <param name="nameOrConnectionString">Either the database name or a connection string.</param>
-        public DbContext( string nameOrConnectionString ) : base( nameOrConnectionString ) { }
+        public DbContext( string nameOrConnectionString ) : base( nameOrConnectionString )
+        {
+            MigrationExecutionScope.ThrowIfMigrationRunning( "created a RockContext" );
+        }
+#else
+        private readonly string _nameOrConnectionString;
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="DbContext"/> class.
+        /// </summary>
+        /// <param name="nameOrConnectionString">The connection string.</param>
+        public DbContext( string nameOrConnectionString ) : base()
+        {
+            MigrationExecutionScope.ThrowIfMigrationRunning( "created a RockContext" );
+            _nameOrConnectionString = nameOrConnectionString;
+        }
+
+        /// <summary>
+        /// Configures the context parameters and initializes any extensions.
+        /// </summary>
+        /// <param name="optionsBuilder">A builder used to create or modify options for this context. Databases (and other extensions)
+        /// typically define extension methods on this object that allow you to configure the context.</param>
+        protected override void OnConfiguring( DbContextOptionsBuilder optionsBuilder )
+        {
+            base.OnConfiguring( optionsBuilder );
+
+            var connectionString = System.Configuration.ConfigurationManager.ConnectionStrings[_nameOrConnectionString]?.ConnectionString ?? _nameOrConnectionString;
+
+#pragma warning disable EF1001 // Internal EF Core API usage.
+            optionsBuilder.UseSqlServer( connectionString, a => a.UseNetTopologySuite() )
+                .UseLazyLoadingProxies()
+                .ReplaceService<Microsoft.EntityFrameworkCore.Proxies.Internal.IProxyFactory, Rock.CoreShims.RockProxyFactory>();
+#pragma warning restore EF1001 // Internal EF Core API usage.
+        }
+#endif
+
+#if REVIEW_NETFRAMEWORK
         /// <inheritdoc />
         internal protected DbContext( ObjectContext objectContext, bool dbContextOwnsObjectContext ) :
             base( objectContext, dbContextOwnsObjectContext )
         {
+            MigrationExecutionScope.ThrowIfMigrationRunning( "created a RockContext" );
         }
+#endif
 
 
         /// <summary>
@@ -319,7 +378,11 @@ namespace Rock.Data
         /// the Pre and Post processing from being run. This should only be disabled
         /// when updating a large number of records at a time (e.g. importing records).</param>
         /// <returns></returns>
+#if REVIEW_NET
+        public new virtual int SaveChanges( bool disablePrePostProcessing )
+#else
         public virtual int SaveChanges( bool disablePrePostProcessing )
+#endif
         {
             var result = SaveChanges( new SaveChangesArgs
             {
@@ -345,6 +408,10 @@ namespace Rock.Data
             // SaveChanges() method and return
             if ( args.DisablePrePostProcessing )
             {
+                // This is a security check, not pre-processing, so it must run
+                // on every save.
+                new Internal.ListSourceGuard( this ).CheckPendingChanges();
+
                 saveChangesResult.RecordsUpdated = SaveChangesInternal();
                 return saveChangesResult;
             }
@@ -364,6 +431,10 @@ namespace Rock.Data
             {
                 try
                 {
+                    // This is a security check, so it must run on every save. It
+                    // runs here so that it sees any changes made by save hooks.
+                    new Internal.ListSourceGuard( this ).CheckPendingChanges();
+
                     // Save the context changes
                     saveChangesResult.RecordsUpdated = SaveChangesInternal();
                 }
@@ -403,10 +474,32 @@ namespace Rock.Data
         /// <returns></returns>
         private int SaveChangesInternal()
         {
+#if NET
+            /*
+                11/17/26 - CLAUDE
+
+                EF6 validates every added and modified entity inside
+                base.SaveChanges() (see the WebForms branch below), on both the
+                normal save and the save with pre and post processing disabled.
+                EF Core has no built-in validation, so it is done here, in the
+                same place, with the same error message format. The old Core
+                check passed the EntityEntry instead of the entity, so nothing
+                was ever validated, and it only ran on the normal save.
+
+                Reason: Validate entities on save the same way EF6 does.
+            */
+            ValidateTrackedEntities();
+
+            return base.SaveChanges();
+#else
             try
             {
                 // Save the context changes
-                return base.SaveChanges();
+                var recordsUpdated = base.SaveChanges();
+
+                RemoveSavedTrustMarks();
+
+                return recordsUpdated;
             }
             catch ( System.Data.Entity.Validation.DbEntityValidationException ex )
             {
@@ -438,7 +531,70 @@ namespace Rock.Data
 
                 throw new SystemException( $"Entity Validation Error: {validationErrors.AsDelimited( "; " )}" );
             }
+#endif
         }
+
+#if NET
+        /// <summary>
+        /// Gets or sets a value indicating whether added and modified entities
+        /// are validated when changes are saved. This is the EF Core version of
+        /// EF6's <c>Configuration.ValidateOnSaveEnabled</c>, which
+        /// <see cref="RockContext.BulkInsert{T}(IEnumerable{T}, bool)"/> turns off.
+        /// </summary>
+        internal bool IsValidateOnSaveEnabled { get; set; } = true;
+
+        /// <summary>
+        /// Validates every added and modified entity with its data annotations
+        /// and <see cref="IValidatableObject"/>, like EF6 does on save, and
+        /// throws with the same message EF6 produces when any entity is invalid.
+        /// </summary>
+        /// <exception cref="SystemException">Thrown when one or more entities are invalid.</exception>
+        private void ValidateTrackedEntities()
+        {
+            if ( !IsValidateOnSaveEnabled )
+            {
+                return;
+            }
+
+            var validationErrors = new List<string>();
+            var entries = ChangeTracker.Entries()
+                .Where( e => e.State == EntityState.Added || e.State == EntityState.Modified )
+                .ToList();
+
+            foreach ( var entry in entries )
+            {
+                var validationResults = new List<ValidationResult>();
+
+                if ( Validator.TryValidateObject( entry.Entity, new ValidationContext( entry.Entity ), validationResults, true ) )
+                {
+                    continue;
+                }
+
+                // The CLR type from the model, not the lazy loading proxy type.
+                var entityDescription = $"{entry.Metadata.ClrType.Name}/{entry.State}";
+
+                if ( entry.Entity is IEntity entity )
+                {
+                    entityDescription += $"/Id={entity.Id}";
+                }
+
+                foreach ( var result in validationResults )
+                {
+                    var memberNames = result.MemberNames.Any() ? result.MemberNames : new[] { string.Empty };
+
+                    foreach ( var memberName in memberNames )
+                    {
+                        validationErrors.Add( $"[{entityDescription}/Property={memberName}] {result.ErrorMessage}" );
+                    }
+                }
+            }
+
+            if ( validationErrors.Any() )
+            {
+                throw new SystemException( $"Entity Validation Error: {validationErrors.AsDelimited( "; " )}" );
+            }
+        }
+#endif
 
         /// <summary>
         /// Gets the current person alias Id.
@@ -472,14 +628,20 @@ namespace Rock.Data
 
             try
             {
-                if ( HttpContext.Current != null && HttpContext.Current.Items.Contains( "CurrentPerson" ) )
-                {
-                    currentPerson = HttpContext.Current.Items["CurrentPerson"] as Person;
-                }
-                else if ( RockRequestContextAccessor.Current != null )
+                // RockRequestContext is the source of truth for the current person.
+                // HttpContext.Items["CurrentPerson"] is a write-only backward-compat
+                // shim retained only as a last-resort fallback (e.g. a plugin that
+                // still writes it directly) for the deprecation window.
+                if ( RockRequestContextAccessor.Current != null )
                 {
                     currentPerson = RockRequestContextAccessor.Current.CurrentPerson;
                 }
+#if NETFRAMEWORK
+                else if ( HttpContext.Current != null && HttpContext.Current.Items.Contains( "CurrentPerson" ) )
+                {
+                    currentPerson = HttpContext.Current.Items["CurrentPerson"] as Person;
+                }
+#endif
                 else
                 {
                     currentPerson = null;
@@ -545,7 +707,9 @@ namespace Rock.Data
 
             // Check for any many-to-many relationships that were added or
             // deleted and flag the related entities as modified.
+#if REVIEW_NETFRAMEWORK
             DetectImpliedRelationshipChanges( dbContext );
+#endif
 
             // First loop through all models calling the PreSaveChanges
             var preSavedEntities = new HashSet<Guid>();
@@ -738,7 +902,11 @@ namespace Rock.Data
                             var stack = new System.Diagnostics.StackTrace( true ).ToString();
 
                             ex.SetStackTrace( stack );
+#if REVIEW_NETFRAMEWORK
                             ExceptionLogService.LogException( ex, HttpContext.Current );
+#else
+                            ExceptionLogService.LogException( ex );
+#endif
                         }
                     }
                 }
@@ -1203,6 +1371,143 @@ namespace Rock.Data
             _options.AddOrReplace( typeof( T ), options );
         }
 
+        #region Trust Marks
+
+        /// <summary>
+        /// Records that system code vouches for the entity, so that save guards
+        /// which accept the reason don't need the current person to have
+        /// permission to write it.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        ///     <strong>This is an internal API</strong> that supports the Rock
+        ///     infrastructure and not subject to the same compatibility standards
+        ///     as public APIs. It may be changed or removed without notice in any
+        ///     release and should therefore not be directly used in any plug-ins.
+        /// </para>
+        /// <para>
+        ///     <strong>This is a security grant.</strong> The calling code is
+        ///     responsible for what it trusts. Guards only make the checks that
+        ///     are described on each <see cref="TrustReason"/>, and those catch
+        ///     mistakes rather than misuse. Never mark content that a person
+        ///     supplied, unless the reason has its own check for that case. Every
+        ///     new place that calls this method needs a security review.
+        /// </para>
+        /// <para>
+        ///     Mark every entity that was written, right before it is saved.
+        ///     There is no need to know what the guards check. The mark only
+        ///     covers this entity instance in this context. It stops counting if a
+        ///     value checked by a guard changes, and it is removed after the
+        ///     entity is saved. Marking an entity again replaces the earlier mark.
+        /// </para>
+        /// </remarks>
+        /// <param name="entity">The entity to trust.</param>
+        /// <param name="reason">The reason the entity is trusted. <see cref="TrustReason.VerbatimCopy"/> also needs the source entity, so use the other overload for it.</param>
+        [RockInternal( "17.14", true )]
+        public void MarkTrusted( IEntity entity, TrustReason reason )
+        {
+            if ( reason == TrustReason.VerbatimCopy )
+            {
+                throw new ArgumentException( "The identifier of the source entity is required for this reason.", nameof( reason ) );
+            }
+
+            AddTrustMark( entity, reason, null );
+        }
+
+        /// <summary>
+        /// Records that the entity is an exact copy of an entity that is already
+        /// saved, so that save guards which accept copies don't need the current
+        /// person to have permission to write it.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        ///     <strong>This is an internal API</strong> that supports the Rock
+        ///     infrastructure and not subject to the same compatibility standards
+        ///     as public APIs. It may be changed or removed without notice in any
+        ///     release and should therefore not be directly used in any plug-ins.
+        /// </para>
+        /// <para>
+        ///     <strong>This is a security grant.</strong> See
+        ///     <see cref="MarkTrusted(IEntity, TrustReason)"/> for the rules that
+        ///     apply to the calling code.
+        /// </para>
+        /// </remarks>
+        /// <param name="entity">The entity to trust.</param>
+        /// <param name="reason">The reason the entity is trusted, which must be <see cref="TrustReason.VerbatimCopy"/>.</param>
+        /// <param name="sourceEntityId">The identifier of the saved entity, of the same type, that was copied.</param>
+        [RockInternal( "17.14", true )]
+        public void MarkTrusted( IEntity entity, TrustReason reason, int sourceEntityId )
+        {
+            if ( reason != TrustReason.VerbatimCopy )
+            {
+                throw new ArgumentException( "A source entity can only be used with a copy.", nameof( reason ) );
+            }
+
+            AddTrustMark( entity, reason, sourceEntityId );
+        }
+
+        /// <summary>
+        /// Moves the trust mark, if there is one, from an entity to the one that
+        /// will be saved in its place. The mark only counts if the other entity
+        /// has the same values.
+        /// </summary>
+        /// <param name="fromEntity">The entity that may have been marked.</param>
+        /// <param name="toEntity">The entity that will be saved.</param>
+        internal void MoveTrustMark( IEntity fromEntity, IEntity toEntity )
+        {
+            _trustMarks?.Move( fromEntity, toEntity );
+        }
+
+        /// <summary>
+        /// Gets the trust mark of an entity.
+        /// </summary>
+        /// <param name="entity">The entity.</param>
+        /// <returns>The trust mark or <c>null</c> if the entity was not marked.</returns>
+        internal Internal.TrustMark GetTrustMark( IEntity entity )
+        {
+            return _trustMarks?.Get( entity );
+        }
+
+        /// <summary>
+        /// Adds a trust mark to an entity.
+        /// </summary>
+        /// <param name="entity">The entity to trust.</param>
+        /// <param name="reason">The reason the entity is trusted.</param>
+        /// <param name="sourceEntityId">The identifier of the saved entity that was copied.</param>
+        private void AddTrustMark( IEntity entity, TrustReason reason, int? sourceEntityId )
+        {
+            if ( entity == null )
+            {
+                throw new ArgumentNullException( nameof( entity ) );
+            }
+
+            if ( _trustMarks == null )
+            {
+                _trustMarks = new Internal.TrustMarkCollection();
+            }
+
+            _trustMarks.Add( entity, reason, sourceEntityId );
+        }
+
+        /// <summary>
+        /// Removes the trust marks of the entities that were just saved. Marks
+        /// on entities that are not part of this context are kept, because they
+        /// may still be handed to an entity in a later save.
+        /// </summary>
+        private void RemoveSavedTrustMarks()
+        {
+            if ( _trustMarks == null )
+            {
+                return;
+            }
+
+            var stateManager = GetObjectContext().ObjectStateManager;
+
+            _trustMarks.RemoveWhere( e => stateManager.TryGetObjectStateEntry( e, out _ ) );
+        }
+
+        #endregion
+
         #region Bulk Operations
 
         /// <summary>
@@ -1214,6 +1519,12 @@ namespace Rock.Data
         /// <param name="canUseCache">if set to <c>true</c> [can use cache]. Set false for migrations.</param>
         public virtual void BulkInsertWithConditionalCacheUse<T>( IEnumerable<T> records, bool canUseCache ) where T : class
         {
+            // This is a security check, so it must run on every insert.
+            if ( records is IEnumerable<AttributeQualifier> qualifiers )
+            {
+                new Internal.ListSourceGuard( this ).CheckInsertedRecords( qualifiers );
+            }
+
             // This logic is normally handled in the SaveChanges method, but since the BulkInsert bypasses those
             // model hooks, achievements need to be updated here. Also, it is not necessary for this logic to complete before this
             // transaction can continue processing and exit.
@@ -1258,7 +1569,15 @@ namespace Rock.Data
 
             // if the CommandTimeout is less than 5 minutes (or null with a default of 30 seconds), set timeout to 5 minutes
             int minTimeout = 300;
+#if REVIEW_NET
             if ( this.Database.GetCommandTimeout().HasValue && this.Database.GetCommandTimeout().Value > minTimeout )
+            {
+                minTimeout = this.Database.GetCommandTimeout().Value;
+            }
+
+            Rock.Data.Internal.SqlBulkInsertHelper.BulkInsert( this, records, minTimeout );
+#else
+            if ( this.Database.CommandTimeout.HasValue && this.Database.CommandTimeout.Value > minTimeout )
             {
                 EntityFramework.Utilities.Configuration.BulkCopyTimeout = this.Database.GetCommandTimeout().Value;
             }
@@ -1269,6 +1588,7 @@ namespace Rock.Data
 
             EntityFramework.Utilities.Configuration.SqlBulkCopyOptions = System.Data.SqlClient.SqlBulkCopyOptions.CheckConstraints;
             EntityFramework.Utilities.EFBatchOperation.For( this, this.Set<T>() ).InsertAll( records );
+#endif
 
             // Send the achievements messages
             foreach ( var entityForAchievement in entitiesForAchievements )
@@ -1671,7 +1991,7 @@ namespace Rock.Data
 
         #region WebForms
 
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// The reflected property that gives access to DbContext.InternalContext.
@@ -1684,21 +2004,10 @@ namespace Rock.Data
         private static PropertyInfo _internalContextObjectContextProperty;
 
         /// <summary>
-        /// <para>
-        /// Detects the implied relationship changes in the context. A many-to-many
-        /// relationship without an associated model is implied. Because there is
-        /// no model, Entity Framework does not report it in the list of changed
-        /// models.
-        /// </para>
-        /// <para>
-        /// This allows us to detect when one of these many-to-many relationships
-        /// is added or removed. When detected it updates the related entity
-        /// entries to mark them as modified. This allows our save hooks and
-        /// related code to properly run when the entity is indirectly modified.
-        /// </para>
+        /// Gets the object context without initializing all the DbSet properties.
         /// </summary>
-        /// <param name="dbContext">The database context.</param>
-        private static void DetectImpliedRelationshipChanges( DbContext dbContext )
+        /// <returns>The object context.</returns>
+        internal ObjectContext GetObjectContext()
         {
             /*
                  1/30/2024 - DSH
@@ -1727,8 +2036,29 @@ namespace Rock.Data
                 _dbContextInternalContextProperty = typeof( DbContext ).GetProperty( "InternalContext", BindingFlags.NonPublic | BindingFlags.Instance );
                 _internalContextObjectContextProperty = _dbContextInternalContextProperty.PropertyType.GetProperty( "ObjectContext" );
             }
-            var internalContext = _dbContextInternalContextProperty.GetValue( dbContext, BindingFlags.Default, null, null, null );
-            var objectContext = ( ObjectContext ) _internalContextObjectContextProperty.GetValue( internalContext, BindingFlags.Default, null, null, null );
+            var internalContext = _dbContextInternalContextProperty.GetValue( this, BindingFlags.Default, null, null, null );
+
+            return ( ObjectContext ) _internalContextObjectContextProperty.GetValue( internalContext, BindingFlags.Default, null, null, null );
+        }
+
+        /// <summary>
+        /// <para>
+        /// Detects the implied relationship changes in the context. A many-to-many
+        /// relationship without an associated model is implied. Because there is
+        /// no model, Entity Framework does not report it in the list of changed
+        /// models.
+        /// </para>
+        /// <para>
+        /// This allows us to detect when one of these many-to-many relationships
+        /// is added or removed. When detected it updates the related entity
+        /// entries to mark them as modified. This allows our save hooks and
+        /// related code to properly run when the entity is indirectly modified.
+        /// </para>
+        /// </summary>
+        /// <param name="dbContext">The database context.</param>
+        private static void DetectImpliedRelationshipChanges( DbContext dbContext )
+        {
+            var objectContext = dbContext.GetObjectContext();
 
             var addedItems = objectContext.ObjectStateManager.GetObjectStateEntries( EntityState.Added )
                 .Where( e => e.IsRelationship );
@@ -1843,7 +2173,7 @@ namespace Rock.Data
             /// <value>
             /// The database entity entry.
             /// </value>
-            public DbEntityEntry DbEntityEntry { get; set; }
+            public EFEntityEntry DbEntityEntry { get; set; }
 
             /// <summary>
             /// Gets or sets the audit.
@@ -1877,7 +2207,7 @@ namespace Rock.Data
             /// <param name="dbContext">The database context that is tracking this entity.</param>
             /// <param name="dbEntityEntry">The database entity entry.</param>
             /// <param name="enableAuditing">if set to <c>true</c> then auditing is enabled for this entity item.</param>
-            public ContextItem( IEntity entity, DbContext dbContext, DbEntityEntry dbEntityEntry, bool enableAuditing )
+            public ContextItem( IEntity entity, DbContext dbContext, EFEntityEntry dbEntityEntry, bool enableAuditing )
             {
                 Entity = entity;
                 DbEntityEntry = dbEntityEntry;
@@ -1915,6 +2245,19 @@ namespace Rock.Data
                 {
                     var originalValues = new Dictionary<string, object>();
 
+#if REVIEW_NET
+                    // Accessing the OriginalValues property creates a new
+                    // instance of the object that tracks the values, which
+                    // is expensive. On a Person object, this can take 0.03ms
+                    // by itself, which adds up quickly if we access the
+                    // property during the following loop.
+                    var entityOriginalValues = DbEntityEntry.OriginalValues;
+
+                    foreach ( var p in entityOriginalValues.Properties )
+                    {
+                        originalValues.Add( p.Name, entityOriginalValues[p] );
+                    }
+#else
                     // Accessing the OriginalValues property creates a new
                     // instance of the object that tracks the values, which
                     // is expensive. On a Person object, this can take 0.03ms
@@ -1926,6 +2269,8 @@ namespace Rock.Data
                     {
                         originalValues.Add( p, entityOriginalValues[p] );
                     }
+#endif
+
 
                     OriginalValues = originalValues;
 

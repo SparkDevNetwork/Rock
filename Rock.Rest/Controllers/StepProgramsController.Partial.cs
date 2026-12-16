@@ -26,6 +26,7 @@ using System.Web.Http;
 using Rock.Data;
 using Rock.Model;
 using Rock.Rest.Filters;
+using Rock.Web.Cache;
 
 namespace Rock.Rest.Controllers
 {
@@ -44,7 +45,19 @@ namespace Rock.Rest.Controllers
         [Rock.SystemGuid.RestActionGuid( "B942DF16-AF7B-4F4F-B6C6-9ED12C84AF1C" )]
         public List<PersonStepType> GetStepsBadgeData( Guid stepProgramGuid, int personId )
         {
-            var stepProgramQuery = Service.Queryable().AsNoTracking().Where( sp => sp.Guid == stepProgramGuid && sp.IsActive );
+            var stepProgram = StepProgramCache.Get( stepProgramGuid );
+
+            if ( stepProgram == null )
+            {
+                return new List<PersonStepType>();
+            }
+
+            if ( !stepProgram.IsAuthorized( Rock.Security.Authorization.VIEW, GetPerson() ) )
+            {
+                throw new HttpResponseException( HttpStatusCode.Unauthorized );
+            }
+
+            var stepProgramQuery = Service.Queryable().AsNoTracking().Where( sp => sp.Id == stepProgram.Id && sp.IsActive );
             var stepTypesQuery = stepProgramQuery.SelectMany( sp => sp.StepTypes.Where( st => st.IsActive ) ).OrderBy( st => st.Order ).ThenBy( st => st.Name );
 
             var personStepTypes = stepTypesQuery.Select( st => new PersonStepType

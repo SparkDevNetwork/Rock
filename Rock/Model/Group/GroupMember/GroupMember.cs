@@ -74,7 +74,7 @@ namespace Rock.Model
         [Required]
         [DataMember( IsRequired = true )]
         [EnableAttributeQualification]
-        [Index( "IX_GroupMemberGroupIdGroupRoleIdGroupMemberStatus", IsUnique = false, Order = 0 )]
+        [Index( "IX_GroupId_GroupRoleId_GroupMemberStatus", IsUnique = false, Order = 0 )]
         public int GroupId { get; set; }
 
         /// <summary>
@@ -107,7 +107,7 @@ namespace Rock.Model
         [Required]
         [DataMember( IsRequired = true )]
         [EnableAttributeQualification]
-        [Index( "IX_GroupMemberGroupIdGroupRoleIdGroupMemberStatus", IsUnique = false, Order = 1 )]
+        [Index( "IX_GroupId_GroupRoleId_GroupMemberStatus", IsUnique = false, Order = 1 )]
         public int GroupRoleId { get; set; }
 
         /// <summary>
@@ -121,15 +121,15 @@ namespace Rock.Model
         public string Note { get; set; }
 
         /// <summary>
-        /// Gets or sets the GroupMember's status (<see cref="Rock.Model.GroupMemberStatus"/>) in the Group. This value is required.
+        /// Gets or sets the GroupMember's status (<see cref="GroupMemberStatus"/>) in the Group. This value is required.
         /// </summary>
         /// <value>
-        /// A <see cref="Rock.Model.GroupMemberStatus"/> enum value that represents the GroupMember's status in the group.  A <c>GroupMemberStatus.Active</c> indicates that the GroupMember is active,
+        /// A <see cref="GroupMemberStatus"/> enum value that represents the GroupMember's status in the group.  A <c>GroupMemberStatus.Active</c> indicates that the GroupMember is active,
         /// A <c>GroupMemberStatus.Inactive</c> value indicates that the GroupMember is not active, otherwise their GroupMemberStatus will be <c>GroupMemberStatus.Pending</c>.
         /// </value>
         [Required]
         [DataMember( IsRequired = true )]
-        [Index( "IX_GroupMemberGroupIdGroupRoleIdGroupMemberStatus", IsUnique = false, Order = 2 )]
+        [Index( "IX_GroupId_GroupRoleId_GroupMemberStatus", IsUnique = false, Order = 2 )]
         public GroupMemberStatus GroupMemberStatus { get; set; } = GroupMemberStatus.Active;
 
         /// <summary>

@@ -79,7 +79,11 @@ namespace Rock.Jobs
                         // Either the refresh interval is valid and elapsed
                         ( a.PersistedScheduleIntervalMinutes.HasValue &&
                             ( a.LastRefreshDateTime == null ||
+#if REVIEW_NETFRAMEWORK
                             DbFunctions.AddMinutes( a.LastRefreshDateTime.Value, a.PersistedScheduleIntervalMinutes.Value ) < currentDateTime ) )
+#else
+                            a.LastRefreshDateTime.Value.AddMinutes( a.PersistedScheduleIntervalMinutes.Value ) < currentDateTime ) )
+#endif
                         ||
                         // Or it has a schedule
                         a.PersistedScheduleId != null
@@ -132,7 +136,7 @@ namespace Rock.Jobs
                         continue;
                     }
 
-                    var name = persistedDatasetToUpdate.Name;
+                    var name = persistedDatasetToUpdate.Name.EncodeHtml();
                     this.UpdateLastStatusMessage( FormatStatusMessage( "Updating...", name, "info" ) );
                     try
                     {
@@ -156,7 +160,7 @@ namespace Rock.Jobs
 
                             // Because the SaveChanges( true ) skipped the UpdateCache hook, the in-memory caches
                             // still holds the previous ResultData. Invalidate it now.
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
                             PersistedDatasetCache.UpdateCachedEntity( persistedDatasetToUpdate.Id, System.Data.Entity.EntityState.Modified );
 #else
                             PersistedDatasetCache.UpdateCachedEntity( persistedDatasetToUpdate.Id, Microsoft.EntityFrameworkCore.EntityState.Modified );
@@ -170,7 +174,7 @@ namespace Rock.Jobs
                     }
                     catch ( Exception ex )
                     {
-                        var warningMessage = $"Ran the job with Warnings: {name} was run but could not update due to the following error: {ex.Message}";
+                        var warningMessage = $"Ran the job with Warnings: {name} was run but could not update due to the following error: {ex.Message.EncodeHtml()}";
                         warnings.Add( warningMessage );
                         ExceptionLogService.LogException( ex, null );
                         this.UpdateLastStatusMessage( FormatStatusMessage( "Warning", name, "warning" ) );

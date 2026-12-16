@@ -53,6 +53,16 @@ namespace Rock
         /// <returns></returns>
         public static string lavaDebugInfo( this object lavaObject, RockContext rockContext = null, string preText = "", string postText = "" )
         {
+            // Internal merge fields (such as the request context) are not
+            // visible to templates, so they are not listed either.
+            if ( lavaObject is IDictionary<string, object> mergeFields
+                && mergeFields.Keys.Any( k => k.StartsWith( LavaRenderContextBase.InternalMergeFieldPrefix, StringComparison.Ordinal ) ) )
+            {
+                lavaObject = mergeFields
+                    .Where( kvp => !kvp.Key.StartsWith( LavaRenderContextBase.InternalMergeFieldPrefix, StringComparison.Ordinal ) )
+                    .ToDictionary( kvp => kvp.Key, kvp => kvp.Value );
+            }
+
             //return liquidObject.LiquidizeChildren( 0, rockContext ).ToJson();
             StringBuilder lavaDebugPanel = new StringBuilder();
             lavaDebugPanel.Append( "<div class='alert alert-info lava-debug'><h4>Lava Debug Info</h4>" );
@@ -337,13 +347,13 @@ namespace Rock
                     foreach ( var objAttr in objWithAttrs.Attributes )
                     {
                         var attributeCache = objAttr.Value;
-                        string value = attributeCache.FieldType.Field.FormatValue( null, attributeCache.EntityTypeId, objWithAttrs.Id, objWithAttrs.GetAttributeValue( attributeCache.Key ), attributeCache.QualifierValues, false );
+                        string value = attributeCache.FieldType.Field.FormatValue( attributeCache.EntityTypeId, objWithAttrs.Id, objWithAttrs.GetAttributeValue( attributeCache.Key ), attributeCache.ConfigurationValues, false );
                         objAttrs.Add( attributeCache.Key, value.Truncate( 50 ).EncodeHtml() );
                     }
 
                     if ( objAttrs.Any() )
                     {
-                        result.Add( string.Format( "Attributes <p class='attributes'>Below is a list of attributes that can be retrieved using <code>{{{{ {0} | Attribute:'[AttributeKey]' }}}}</code>.</p>", parentElement ), objAttrs );
+                        result.Add( string.Format( "Attributes <p class='attributes'>Below is a list of attributes that can be retrieved using <code>{{{{ {0} | Attribute:'[AttributeKey]' }}}}</code>.</p>", parentElement.EncodeHtml() ), objAttrs );
                     }
                 }
 
@@ -395,7 +405,7 @@ namespace Rock
                 var jValue = ( myObject as Newtonsoft.Json.Linq.JValue );
                 if ( jValue != null && jValue.Value != null )
                 {
-                    return jValue.Value.ToString();
+                    return jValue.Value.ToString().Truncate( 50 ).EncodeHtml();
                 }
                 else
                 {
@@ -428,7 +438,32 @@ namespace Rock
                 return result;
             }
 
-            return myObject.ToStringSafe();
+            return myObject.ToStringSafe().EncodeHtml();
+        }
+
+        /// <summary>
+        /// Determines whether the key is the Attributes heading built by LiquidizeChildren,
+        /// which is HTML and is written to the debug panel as is.
+        /// </summary>
+        /// <param name="key">The key.</param>
+        /// <returns><c>true</c> if the key is the Attributes heading; otherwise <c>false</c>.</returns>
+        private static bool IsLavaDebugAttributesKey( string key )
+        {
+            const string prefix = "Attributes <p class='attributes'>Below is a list of attributes that can be retrieved using <code>{{ ";
+            const string suffix = " | Attribute:'[AttributeKey]' }}</code>.</p>";
+
+            if ( key == null
+                || key.Length < prefix.Length + suffix.Length
+                || !key.StartsWith( prefix, StringComparison.Ordinal )
+                || !key.EndsWith( suffix, StringComparison.Ordinal ) )
+            {
+                return false;
+            }
+
+            // The element name between the prefix and suffix is HTML encoded when the heading is built.
+            var element = key.Substring( prefix.Length, key.Length - prefix.Length - suffix.Length );
+
+            return element.IndexOf( '<' ) < 0 && element.IndexOf( '>' ) < 0;
         }
 
         private static string formatLavaDebugInfo( object liquidizedObject, int levelsDeep = 0, string parents = "" )
@@ -456,7 +491,7 @@ namespace Rock
                         if ( keyVal.Value is string )
                         {
                             // item is a root level property
-                            sb.Append( string.Format( "<ul><li><span class='lava-debug-key'>{0}</span> - {1}</li></ul>{2}", keyVal.Key, keyVal.Value.ToString(), Environment.NewLine ) );
+                            sb.Append( string.Format( "<ul><li><span class='lava-debug-key'>{0}</span> - {1}</li></ul>{2}", keyVal.Key.EncodeHtml(), keyVal.Value.ToString(), Environment.NewLine ) );
                         }
                         else
                         {
@@ -466,7 +501,7 @@ namespace Rock
                             sb.Append( "<div class='panel panel-default panel-lavadebug'>" );
 
                             sb.Append( string.Format( "<div class='panel-heading clearfix collapsed' data-toggle='collapse' data-target='#collapse-{0}' onclick='$(\"#collapse-{0}\").collapse(\"toggle\"); event.stopPropagation();'>", panelId ) );
-                            sb.Append( string.Format( "<h5 class='panel-title pull-left'>{0}</h5> <div class='pull-right'><i class='ti ti-chevron-up'></i></div>", keyVal.Key.SplitCase() ) );
+                            sb.Append( string.Format( "<h5 class='panel-title pull-left'>{0}</h5> <div class='pull-right'><i class='ti ti-chevron-up'></i></div>", keyVal.Key.SplitCase().EncodeHtml() ) );
                             sb.Append( "</div>" );
 
                             sb.Append( string.Format( "<div id='collapse-{0}' class='panel-collapse collapse'>", panelId ) );
@@ -501,7 +536,8 @@ namespace Rock
                     {
                         string section = ( keyVal.Value is string ) ? "" : string.Format( " lava-debug-section level-{0}", levelsDeep );
                         string value = formatLavaDebugInfo( keyVal.Value, levelsDeep + 1, parents + "." + keyVal.Key );
-                        sb.AppendFormat( "<li><span class='lava-debug-key{0}'>{1}</span> {2}</li>{3}", section, keyVal.Key, value, Environment.NewLine );
+                        var key = IsLavaDebugAttributesKey( keyVal.Key ) ? keyVal.Key : keyVal.Key.EncodeHtml();
+                        sb.AppendFormat( "<li><span class='lava-debug-key{0}'>{1}</span> {2}</li>{3}", section, key, value, Environment.NewLine );
                     }
                 }
 
@@ -813,9 +849,28 @@ namespace Rock
                 return null;
             }
 
-            var rockRequestContext = renderContext.GetInternalField( "RockRequestContext" ) as RockRequestContext;
+            var rockRequestContext = renderContext.GetInternalField( RockRequestContext.LavaInternalFieldKey ) as RockRequestContext;
 
             return rockRequestContext;
+        }
+
+        /// <summary>
+        /// Adds the <see cref="RockRequestContext"/> to a Lava merge field
+        /// dictionary as an internal field. Templates cannot see it, but Lava
+        /// filters and commands can read it with
+        /// <see cref="GetRockRequestContext(ILavaRenderContext)"/>. Nothing is
+        /// added when <paramref name="requestContext"/> is <c>null</c>.
+        /// </summary>
+        /// <param name="mergeFields">The merge field dictionary.</param>
+        /// <param name="requestContext">The request context to add.</param>
+        internal static void AddRockRequestContext( this IDictionary<string, object> mergeFields, RockRequestContext requestContext )
+        {
+            if ( mergeFields == null || requestContext == null )
+            {
+                return;
+            }
+
+            mergeFields[$"{LavaRenderContextBase.InternalMergeFieldPrefix}{RockRequestContext.LavaInternalFieldKey}"] = requestContext;
         }
 
         #endregion Lava Extensions

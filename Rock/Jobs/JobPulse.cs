@@ -94,13 +94,21 @@ namespace Rock.Jobs
             var rockContext = RockApp.Current.CreateRockContext();
             ServiceJobService jobService = new ServiceJobService( rockContext );
             List<ServiceJob> activeJobList = jobService.GetActiveJobs().ToList();
+#if REVIEW_NETFRAMEWORK
             var scheduledQuartzJobs = scheduler.GetJobKeys( GroupMatcher<JobKey>.GroupStartsWith( string.Empty ) );
+#else
+            var scheduledQuartzJobs = scheduler.GetJobKeys( GroupMatcher<JobKey>.GroupStartsWith( string.Empty ) ).Result;
+#endif
 
             // delete any jobs that are no longer exist (are are not set to active) in the database
             var quartsJobsToDelete = scheduledQuartzJobs.Where( a => !activeJobList.Any( j => j.Guid.Equals( a.Name.AsGuid() ) ) );
             foreach ( JobKey jobKey in quartsJobsToDelete )
             {
+#if REVIEW_NETFRAMEWORK
                 scheduler.DeleteJob( jobKey );
+#else
+                scheduler.DeleteJob( jobKey ).Wait();
+#endif
                 jobsDeleted++;
             }
 
@@ -122,7 +130,11 @@ namespace Rock.Jobs
                     // Schedule the job (unless the cron expression is set to never run for an on-demand job like rebuild streaks)
                     if ( job.CronExpression != ServiceJob.NeverScheduledCronExpression )
                     {
+#if REVIEW_NETFRAMEWORK
                         scheduler.ScheduleJob( jobDetail, jobTrigger );
+#else
+                        scheduler.ScheduleJob( jobDetail, jobTrigger ).Wait();
+#endif
                         jobsScheduleUpdated++;
                     }
 
@@ -146,12 +158,20 @@ namespace Rock.Jobs
             }
 
             // reload the jobs in case any where added/removed
+#if REVIEW_NETFRAMEWORK
             scheduledQuartzJobs = scheduler.GetJobKeys( GroupMatcher<JobKey>.GroupStartsWith( string.Empty ) );
+#else
+            scheduledQuartzJobs = scheduler.GetJobKeys( GroupMatcher<JobKey>.GroupStartsWith( string.Empty ) ).Result;
+#endif
 
             // update schedule if the schedule has changed
             foreach ( var jobKey in scheduledQuartzJobs )
             {
+#if REVIEW_NETFRAMEWORK
                 var triggersOfJob = scheduler.GetTriggersOfJob( jobKey );
+#else
+                var triggersOfJob = scheduler.GetTriggersOfJob( jobKey ).Result;
+#endif
                 var jobCronTrigger = triggersOfJob.OfType<ICronTrigger>().FirstOrDefault();
                 var activeJob = activeJobList.FirstOrDefault( a => a.Guid.Equals( jobKey.Name.AsGuid() ) );
                 if ( jobCronTrigger == null || activeJob == null )
@@ -169,7 +189,11 @@ namespace Rock.Jobs
                 else
                 {
                     // update the job detail if it has changed
+#if REVIEW_NETFRAMEWORK
                     IJobDetail scheduledJobDetail = scheduler.GetJobDetail( jobKey );
+#else
+                    IJobDetail scheduledJobDetail = scheduler.GetJobDetail( jobKey ).Result;
+#endif
                     var activeJobType = activeJob.GetCompiledType();
 
                     if ( scheduledJobDetail != null && activeJobType != null )
@@ -188,8 +212,16 @@ namespace Rock.Jobs
                     {
                         IJobDetail jobDetail = jobService.BuildQuartzJob( activeJob );
                         ITrigger newJobTrigger = jobService.BuildQuartzTrigger( activeJob );
+#if REVIEW_NETFRAMEWORK
                         bool deletedSuccessfully = scheduler.DeleteJob( jobKey );
+#else
+                        bool deletedSuccessfully = scheduler.DeleteJob( jobKey ).Result;
+#endif
+#if REVIEW_NETFRAMEWORK
                         scheduler.ScheduleJob( jobDetail, newJobTrigger );
+#else
+                        scheduler.ScheduleJob( jobDetail, newJobTrigger ).Wait();
+#endif
                         jobsScheduleUpdated++;
 
                         if ( activeJob.LastStatus == errorReschedulingStatus )

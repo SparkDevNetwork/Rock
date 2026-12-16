@@ -52,8 +52,8 @@
                   itemTerm="Alert Type"
                   light
                   liveUpdates
-                  @addItem="onAddAlert">
-                <ReorderColumn @orderChanged="onReorderAlert" />
+                  :onAddItem="options.isEditable ? onAddAlert : undefined">
+                <ReorderColumn v-if="options.isEditable" @orderChanged="onReorderAlert" />
 
                 <Column name="status" title="" width="50">
                     <template #format="{ row }">
@@ -91,9 +91,9 @@
 
                 <BooleanColumn name="isContinueIfMatched" title="Continue" field="isContinueIfMatched" />
 
-                <EditColumn @click="onEditAlert" />
+                <EditColumn v-if="options.isEditable" @click="onEditAlert" />
 
-                <DeleteColumn @click="onDeleteAlert" />
+                <DeleteColumn v-if="options.isEditable" @click="onDeleteAlert" />
             </Grid>
         </div>
     </div>

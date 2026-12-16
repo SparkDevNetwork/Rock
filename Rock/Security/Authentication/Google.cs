@@ -20,7 +20,9 @@ using System.ComponentModel;
 using System.ComponentModel.Composition;
 using System.Net;
 using System.Web;
+#if REVIEW_NETFRAMEWORK
 using System.Web.Security;
+#endif
 
 using Newtonsoft.Json;
 
@@ -75,6 +77,7 @@ namespace Rock.Security.ExternalAuthentication
             get { return true; }
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Tests the Http Request to determine if authentication should be tested by this
         /// authentication provider.
@@ -95,6 +98,7 @@ namespace Rock.Security.ExternalAuthentication
         {
             return GenerateExternalLoginUrl( GetRedirectUrl( request ), request.QueryString["returnurl"] );
         }
+#endif
 
         /// <summary>
         /// JSON Class for Access Token Response
@@ -126,6 +130,7 @@ namespace Rock.Security.ExternalAuthentication
             public string token_type { get; set; }
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <inheritdoc/>
         public override bool Authenticate( HttpRequest request, out string userName, out string returnUrl )
         {
@@ -142,6 +147,7 @@ namespace Rock.Security.ExternalAuthentication
 
             return result.IsAuthenticated;
         }
+#endif
 
         /// <summary>
         /// Gets the URL of an image that should be displayed.
@@ -153,11 +159,13 @@ namespace Rock.Security.ExternalAuthentication
             return string.Empty;
         }
 
+#if REVIEW_NETFRAMEWORK
         private string GetRedirectUrl( HttpRequest request )
         {
             Uri uri = new Uri( request.UrlProxySafe().ToString() );
             return uri.Scheme + "://" + uri.GetComponents( UriComponents.HostAndPort, UriFormat.UriEscaped ) + uri.LocalPath;
         }
+#endif
 
         /// <summary>
         /// Authenticates the user based on user name and password
@@ -354,8 +362,18 @@ namespace Rock.Security.ExternalAuthentication
 
                     Person person = null;
 
+                    /*
+                        12/02/2026 - CH
+
+                        Only look for an existing person when Google reports verified_email as true.
+                        A false or missing value counts as not verified, and a new pending person is
+                        created below.
+
+                        Reason: Link a first sign-in to an existing person only by a verified email.
+                    */
+
                     // If person had an email, get the first person with the same name and email address.
-                    if ( email.IsNotNullOrWhiteSpace() )
+                    if ( email.IsNotNullOrWhiteSpace() && googleUser.verified_email )
                     {
                         var personService = new PersonService( rockContext );
                         person = personService.FindPerson( firstName, lastName, email, true );
@@ -426,12 +444,18 @@ namespace Rock.Security.ExternalAuthentication
         {
             var result = new ExternalRedirectAuthenticationResult
             {
-                UserName = string.Empty,
-                ReturnUrl = options.Parameters.GetValueOrNull( "State" )
+                UserName = string.Empty
             };
 
             try
             {
+                if ( !ExternalRedirectStateCookie.TryValidate( "Google", options.Parameters.GetValueOrNull( "state" ), out var returnUrl, out _ ) )
+                {
+                    return result;
+                }
+
+                result.ReturnUrl = returnUrl;
+
                 // Get a new OAuth Access Token for the 'code' that was returned from the Google user consent redirect
                 var restClient = new RestClient( "https://www.googleapis.com/oauth2/v4/token" );
                 var restRequest = new RestRequest( Method.POST );
@@ -450,7 +474,7 @@ namespace Rock.Security.ExternalAuthentication
                     // Get information about the person who logged in using Google
                     restRequest = new RestRequest( Method.GET );
                     restRequest.AddParameter( "access_token", accessToken );
-                    restRequest.AddParameter( "fields", "id,hd,email,family_name,gender,given_name" );
+                    restRequest.AddParameter( "fields", "id,hd,email,verified_email,family_name,gender,given_name" );
                     restClient = new RestClient( "https://www.googleapis.com/oauth2/v2/userinfo" );
                     restResponse = restClient.Execute( restRequest );
 
@@ -464,7 +488,11 @@ namespace Rock.Security.ExternalAuthentication
             }
             catch ( Exception ex )
             {
+#if REVIEW_NETFRAMEWORK
                 ExceptionLogService.LogException( ex, HttpContext.Current );
+#else
+                ExceptionLogService.LogException( ex );
+#endif
             }
 
             return result;
@@ -477,7 +505,7 @@ namespace Rock.Security.ExternalAuthentication
                 "https://accounts.google.com/o/oauth2/auth?response_type=code&client_id={0}&redirect_uri={1}&state={2}&scope=https://www.googleapis.com/auth/userinfo.email+https://www.googleapis.com/auth/userinfo.profile",
                 GetAttributeValue( "ClientID" ),
                 HttpUtility.UrlEncode( externalProviderReturnUrl ),
-                HttpUtility.UrlEncode( successfulAuthenticationRedirectUrl ?? FormsAuthentication.DefaultUrl ) ) );
+                HttpUtility.UrlEncode( ExternalRedirectStateCookie.Start( "Google", successfulAuthenticationRedirectUrl ?? Rock.Web.RockPageHelper.FallbackLoginReturnUrl ) ) ) );
         }
 
         /// <inheritdoc/>

@@ -174,7 +174,11 @@ namespace Rock.Communication
             }
             catch ( Exception ex )
             {
+#if REVIEW_NET
+                ExceptionLogService.LogException( ex );
+#else
                 ExceptionLogService.LogException( ex, HttpContext.Current );
+#endif
             }
         }
     }

@@ -28,6 +28,7 @@ using Rock.Data;
 using Rock.Model;
 using Rock.Model.Groups.Group.Options;
 using Rock.Security;
+using Rock.Utility.Enums;
 using Rock.ViewModels.Blocks;
 using Rock.ViewModels.Blocks.Group.GroupDetail;
 using Rock.ViewModels.Controls;
@@ -46,7 +47,7 @@ namespace Rock.Blocks.Group
     [Category( "Groups" )]
     [Description( "Displays the details of the given group." )]
     [IconCssClass( "ti ti-users-group" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -299,6 +300,11 @@ namespace Rock.Blocks.Group
         #region Fields
 
         /// <summary>
+        /// The message shown in place of the group when it does not exist or has been archived.
+        /// </summary>
+        private static readonly string GroupNotFoundOrArchivedMessage = "That group does not exist or it has been archived.";
+
+        /// <summary>
         /// Per-request memo for the active <see cref="GroupTypeCache"/>.
         /// </summary>
         private GroupTypeCache _cachedGroupType;
@@ -430,6 +436,22 @@ namespace Rock.Blocks.Group
             if ( entity == null )
             {
                 box.ErrorMessage = $"The {Model.Group.FriendlyTypeName} was not found.";
+                return;
+            }
+
+            if ( entity.IsArchived )
+            {
+                /*
+                    9/18/26 - MSE
+
+                    The base GetInitialEntity() uses an unfiltered lookup, so an archived group
+                    loads and would render with an Archived label and allow edits. The WebForms
+                    block queried with the archived filter applied, which treated an archived
+                    group the same as a missing one and showed a warning instead. Match that.
+
+                    Reason: Group Detail shows a warning rather than an archived group. (Fixes #7047)
+                */
+                box.ErrorMessage = GroupNotFoundOrArchivedMessage;
                 return;
             }
 
@@ -603,8 +625,19 @@ namespace Rock.Blocks.Group
                 return new BreadCrumbResult { BreadCrumbs = new List<IBreadCrumb> { addCrumb } };
             }
 
-            var info = new GroupService( RockContext ).GetSelect( key, g => new { g.Name, g.Id } );
+            var info = new GroupService( RockContext ).Get( key, !PageCache.Layout.Site.DisablePredictableIds );
             if ( info == null )
+            {
+                return new BreadCrumbResult { BreadCrumbs = new List<IBreadCrumb>() };
+            }
+
+            // The crumb shows the group's name, so it follows the same rule the
+            // block uses before it shows the group.
+            var currentPerson = RequestContext?.CurrentPerson;
+            var isGroupViewable = BlockCache.IsAuthorized( Authorization.EDIT, currentPerson )
+                || info.IsAuthorized( Authorization.VIEW, currentPerson );
+
+            if ( !isGroupViewable )
             {
                 return new BreadCrumbResult { BreadCrumbs = new List<IBreadCrumb>() };
             }
@@ -614,7 +647,7 @@ namespace Rock.Blocks.Group
                 [PageParameterKey.GroupId] = Rock.Utility.IdHasher.Instance.GetHash( info.Id )
             };
             var breadCrumbPageRef = new PageReference( pageReference.PageId, 0, pageParameters );
-            var breadCrumb = new BreadCrumbLink( info.Name, breadCrumbPageRef );
+            var breadCrumb = new BreadCrumbLink( info.Name.EncodeHtml(), breadCrumbPageRef );
 
             return new BreadCrumbResult
             {
@@ -675,7 +708,7 @@ namespace Rock.Blocks.Group
                 Administrator = BuildAdministratorRef( entity.GroupAdministratorPersonAlias, groupType ),
                 AdministratorLabel = BuildAdministratorLabel( groupType ),
                 ParentGroup = BuildParentGroupRef( entity.ParentGroup ),
-                ScheduleFriendlyText = entity.Schedule?.FriendlyScheduleText,
+                ScheduleFriendlyText = entity.Schedule?.FriendlyScheduleText.SanitizeHtml( strict: false ),
                 GroupCapacity = entity.GroupCapacity
             };
         }
@@ -810,6 +843,13 @@ namespace Rock.Blocks.Group
             if ( entity == null )
             {
                 error = ActionBadRequest( $"{Model.Group.FriendlyTypeName} not found." );
+                return false;
+            }
+
+            // The block presents an archived group as not found, so do not allow it to be edited either.
+            if ( entity.IsArchived )
+            {
+                error = ActionBadRequest( GroupNotFoundOrArchivedMessage );
                 return false;
             }
 
@@ -954,7 +994,7 @@ namespace Rock.Blocks.Group
                 entity.ElevatedSecurityLevel = box.Bag.ElevatedSecurityLevel;
                 if ( !entity.IsSecurityRole )
                 {
-                    entity.ElevatedSecurityLevel = Rock.Utility.Enums.ElevatedSecurityLevel.None;
+                    entity.ElevatedSecurityLevel = ElevatedSecurityLevel.None;
                 }
             } );
 
@@ -1178,7 +1218,7 @@ namespace Rock.Blocks.Group
                     .ToList();
 
                 errorMessage = !blockAllowedGroupTypeIds.Contains( group.GroupTypeId )
-                    ? $"Groups with a '{groupTypeName}' group type cannot be saved here because of this block's group type settings (e.g. 'Group Types: Include' / 'Group Types: Exclude')."
+                    ? $"Groups with a '{groupTypeName}' group type cannot be saved here because of this block's group type settings ('Group Types: Include', 'Group Types: Exclude', 'Security Role Groups Only' or 'Navigation Group Types Only', which requires the group type's 'Show in Group Navigation' option)."
                     : $"The '{System.Net.WebUtility.HtmlEncode( parentGroup.Name )}' group does not allow child groups with a '{groupTypeName}' group type.";
                 return false;
             }
@@ -1259,6 +1299,42 @@ namespace Rock.Blocks.Group
             {
                 errorMessage = "One or more Group Sync rules are missing a required Role or Data View.";
                 return false;
+            }
+
+            // Group Syncs: a new data view must be a person data view the current
+            // person can view. Data views already stored on this group are kept so
+            // existing rules stay editable.
+            if ( bag.GroupSyncs?.Any() == true )
+            {
+                var storedDataViewGuids = group.Id > 0
+                    ? new GroupSyncService( RockContext ).Queryable()
+                        .Where( s => s.GroupId == group.Id )
+                        .Select( s => s.SyncDataView.Guid )
+                        .ToList()
+                    : new List<Guid>();
+                var personEntityTypeId = EntityTypeCache.GetId<Model.Person>();
+                var currentPerson = GetCurrentPerson();
+
+                foreach ( var sync in bag.GroupSyncs.Where( s => s != null ) )
+                {
+                    var dataViewGuid = sync.SyncDataView.Value.AsGuidOrNull();
+
+                    if ( !dataViewGuid.HasValue || storedDataViewGuids.Contains( dataViewGuid.Value ) )
+                    {
+                        continue;
+                    }
+
+                    var dataView = DataViewCache.Get( dataViewGuid.Value );
+                    var isDataViewAllowed = dataView != null
+                        && dataView.EntityTypeId == personEntityTypeId
+                        && dataView.IsAuthorized( Authorization.VIEW, currentPerson );
+
+                    if ( !isDataViewAllowed )
+                    {
+                        errorMessage = "One or more Group Sync rules use a data view you do not have permission to view.";
+                        return false;
+                    }
+                }
             }
 
             // Group Syncs: the chosen Role must belong to the active group type.
@@ -1390,6 +1466,16 @@ namespace Rock.Blocks.Group
             var oldPhotoId = entity.PhotoId;
             var oldChatChannelAvatarId = entity.ChatChannelAvatarBinaryFileId;
             var oldScheduleId = entity.ScheduleId;
+            var oldParentGroupId = entity.ParentGroupId;
+
+            // The schedule picker only offers named schedules, so a newly
+            // selected named schedule must have a name. Otherwise a tampered
+            // value could bind this group to another group's inline schedule,
+            // which a later Weekly or Custom edit here would then overwrite.
+            if ( !IsNamedScheduleSelectionAllowed( box, oldScheduleId ) )
+            {
+                return ActionBadRequest( "Invalid schedule." );
+            }
 
             // Apply scalar field assignments from the bag.
             if ( !UpdateEntityFromBox( entity, box ) )
@@ -1397,9 +1483,53 @@ namespace Rock.Blocks.Group
                 return ActionBadRequest( "Invalid data." );
             }
 
+            // Make sure the photo and chat channel avatar are either the
+            // current files or files newly uploaded by this person. Otherwise
+            // a tampered value could attach an unrelated file, which would be
+            // marked temporary and cleaned up when it is later replaced.
+            var binaryFileService = new BinaryFileService( RockContext );
+            if ( !binaryFileService.IsUploadedBinaryFileAllowedForPerson( entity.PhotoId, oldPhotoId, RequestContext.CurrentPerson )
+                || !binaryFileService.IsUploadedBinaryFileAllowedForPerson( entity.ChatChannelAvatarBinaryFileId, oldChatChannelAvatarId, RequestContext.CurrentPerson ) )
+            {
+                return ActionBadRequest( "Invalid file." );
+            }
+
+            // Make sure the group member attributes are either new or already
+            // belong to this group, using the same qualifier that
+            // SaveGroupMemberAttributes() will save them with. Otherwise a
+            // tampered Guid could take over an unrelated attribute.
+            var groupMemberAttributeQualifierValue = isNew ? null : entity.Id.ToString();
+            if ( box.IsValidProperty( nameof( box.Bag.GroupMemberAttributes ) )
+                && !PublicAttributeHelper.AreAttributeEditsAllowed( box.Bag.GroupMemberAttributes, new GroupMember().TypeId, "GroupId", groupMemberAttributeQualifierValue, RockContext ) )
+            {
+                return ActionBadRequest( "Invalid attribute." );
+            }
+
             if ( !ValidateGroup( entity, box.Bag, out var validationMessage ) )
             {
                 return ActionBadRequest( validationMessage );
+            }
+
+            /*
+                11/25/2026 - MSE
+
+                Moving an existing group under a different parent requires
+                EDIT on the new parent, not just the VIEW that ValidateGroup
+                checks. EDIT on the group itself does not say anything about
+                the destination. The parent is loaded by id because the
+                ParentGroup navigation can still hold the old parent after
+                the FK changed.
+
+                Reason: Require EDIT on the destination parent when a group
+                is moved.
+            */
+            if ( !isNew && entity.ParentGroupId.HasValue && entity.ParentGroupId != oldParentGroupId )
+            {
+                var newParentGroup = new GroupService( RockContext ).Get( entity.ParentGroupId.Value );
+                if ( newParentGroup == null || !newParentGroup.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+                {
+                    return ActionBadRequest( "Not authorized to move the group under the selected parent group." );
+                }
             }
 
             /*
@@ -1565,7 +1695,7 @@ namespace Rock.Blocks.Group
             }
 
             var saveReturnUrl = PageParameter( PageParameterKey.ReturnUrl );
-            if ( saveReturnUrl.IsNotNullOrWhiteSpace() && IsSafeReturnUrl( saveReturnUrl ) )
+            if ( PageCache.Layout.Site.IsSafeRedirectUrl( saveReturnUrl, RequestContext.RequestUri ) )
             {
                 return ActionContent( System.Net.HttpStatusCode.OK, saveReturnUrl );
             }
@@ -1823,8 +1953,15 @@ namespace Rock.Blocks.Group
             string errorMessage;
             bool canDelete;
 
+            // Each branch needs the right Save uses for that collection, and
+            // only answers for records of the page's group.
             if ( entityKey == EntityKey.GroupRequirement )
             {
+                if ( !TryGetPageGroupForAction( true, out var group, out var error ) )
+                {
+                    return error;
+                }
+
                 var service = new GroupRequirementService( RockContext );
                 var entity = service.Get( request.EntityGuid );
                 if ( entity == null )
@@ -1832,10 +1969,20 @@ namespace Rock.Blocks.Group
                     return ActionOk( new CanDeleteResponseBag { CanDelete = true } );
                 }
 
+                if ( entity.GroupId != group.Id )
+                {
+                    return ActionBadRequest( "Invalid entity." );
+                }
+
                 canDelete = service.CanDelete( entity, out errorMessage );
             }
             else if ( entityKey == EntityKey.GroupMemberWorkflowTrigger )
             {
+                if ( !TryGetPageGroupForAction( false, out var group, out var error ) )
+                {
+                    return error;
+                }
+
                 var service = new GroupMemberWorkflowTriggerService( RockContext );
                 var entity = service.Get( request.EntityGuid );
                 if ( entity == null )
@@ -1843,10 +1990,20 @@ namespace Rock.Blocks.Group
                     return ActionOk( new CanDeleteResponseBag { CanDelete = true } );
                 }
 
+                if ( entity.GroupId != group.Id )
+                {
+                    return ActionBadRequest( "Invalid entity." );
+                }
+
                 canDelete = service.CanDelete( entity, out errorMessage );
             }
             else if ( entityKey == EntityKey.GroupSync )
             {
+                if ( !TryGetPageGroupForAction( true, out var group, out var error ) )
+                {
+                    return error;
+                }
+
                 var service = new GroupSyncService( RockContext );
                 var entity = service.Get( request.EntityGuid );
                 if ( entity == null )
@@ -1854,15 +2011,30 @@ namespace Rock.Blocks.Group
                     return ActionOk( new CanDeleteResponseBag { CanDelete = true } );
                 }
 
+                if ( entity.GroupId != group.Id )
+                {
+                    return ActionBadRequest( "Invalid entity." );
+                }
+
                 canDelete = service.CanDelete( entity, out errorMessage );
             }
             else if ( entityKey == EntityKey.GroupLocation )
             {
+                if ( !TryGetPageGroupForAction( false, out var group, out var error ) )
+                {
+                    return error;
+                }
+
                 var service = new GroupLocationService( RockContext );
                 var entity = service.Get( request.EntityGuid );
                 if ( entity == null )
                 {
                     return ActionOk( new CanDeleteResponseBag { CanDelete = true } );
+                }
+
+                if ( entity.GroupId != group.Id )
+                {
+                    return ActionBadRequest( "Invalid entity." );
                 }
 
                 canDelete = service.CanDelete( entity, out errorMessage );
@@ -1971,6 +2143,11 @@ namespace Rock.Blocks.Group
         [BlockAction]
         public BlockActionResult GetGroupRequirementOptions( int? groupTypeId )
         {
+            if ( !TryGetPageGroupForAction( true, out _, out var error ) )
+            {
+                return error;
+            }
+
             var groupType = groupTypeId.HasValue && groupTypeId.Value > 0
                 ? GroupTypeCache.Get( groupTypeId.Value )
                 : null;
@@ -1989,6 +2166,11 @@ namespace Rock.Blocks.Group
         [BlockAction]
         public BlockActionResult GetGroupSyncOptions()
         {
+            if ( !TryGetPageGroupForAction( true, out _, out var error ) )
+            {
+                return error;
+            }
+
             return ActionOk( BuildSystemCommunicationOptions() );
         }
 
@@ -2069,6 +2251,49 @@ namespace Rock.Blocks.Group
             }
 
             return GetAuthorizedChildGroupTypes( entity ).Any();
+        }
+
+        /// <summary>
+        /// Gets the page's group if the current person may use an edit panel
+        /// helper action on it: Administrate when <paramref name="requireAdministrate"/>
+        /// is set (the right Save needs for requirements and syncs), otherwise
+        /// the right to enter edit mode.
+        /// </summary>
+        /// <param name="requireAdministrate">Whether Administrate is required instead of Edit.</param>
+        /// <param name="group">The page's group, or a new one on the Add path.</param>
+        /// <param name="error">The error to return when the group is not found or not authorized.</param>
+        /// <returns><c>true</c> if the group was found and the person is authorized; otherwise <c>false</c>.</returns>
+        private bool TryGetPageGroupForAction( bool requireAdministrate, out Model.Group group, out BlockActionResult error )
+        {
+            /*
+                11/25/2026 - MSE
+
+                The edit panel helper actions only answer for the page's group,
+                with the same right the edit panel uses to show the feature and
+                Save uses to persist it.
+
+                Reason: Prevent reading group settings and options without the right to change them.
+            */
+            group = GetInitialEntity();
+            error = null;
+
+            if ( group == null )
+            {
+                error = ActionBadRequest( $"{Model.Group.FriendlyTypeName} not found." );
+                return false;
+            }
+
+            var isAuthorized = requireAdministrate
+                ? group.IsAuthorized( Authorization.ADMINISTRATE, RequestContext.CurrentPerson )
+                : IsAuthorizedToEdit( group );
+
+            if ( !isAuthorized )
+            {
+                error = ActionBadRequest( $"Not authorized to edit {Model.Group.FriendlyTypeName}." );
+                return false;
+            }
+
+            return true;
         }
 
         /// <summary>
@@ -2482,36 +2707,6 @@ namespace Rock.Blocks.Group
         }
 
         /// <summary>
-        /// Validates that a candidate <c>returnUrl</c> is same-origin
-        /// before any redirect honors it. Relative paths are accepted;
-        /// absolute URLs are accepted only when their host matches the
-        /// current request host.
-        /// </summary>
-        private bool IsSafeReturnUrl( string url )
-        {
-            if ( url.IsNullOrWhiteSpace() )
-            {
-                return true;
-            }
-
-            if ( !Uri.TryCreate( url, UriKind.RelativeOrAbsolute, out var parsedUri ) )
-            {
-                return false;
-            }
-
-            if ( !parsedUri.IsAbsoluteUri )
-            {
-                // Reject protocol-relative ("//attacker.example/...") URLs
-                // that some parsers treat as relative.
-                return !url.StartsWith( "//", StringComparison.Ordinal );
-            }
-
-            var requestHost = RequestContext?.RequestUri?.Host;
-            return requestHost.IsNotNullOrWhiteSpace()
-                && string.Equals( parsedUri.Host, requestHost, StringComparison.OrdinalIgnoreCase );
-        }
-
-        /// <summary>
         /// Computes the post-Delete / post-Archive redirect URL. Honors a
         /// same-origin <c>returnUrl</c> first; otherwise resolves
         /// <c>GroupListPage</c> with the parent group's IdKey and the
@@ -2520,7 +2715,7 @@ namespace Rock.Blocks.Group
         private string NavigateAfterDeleteOrArchive( int? parentGroupId )
         {
             var returnUrl = PageParameter( PageParameterKey.ReturnUrl );
-            if ( returnUrl.IsNotNullOrWhiteSpace() && IsSafeReturnUrl( returnUrl ) )
+            if ( PageCache.Layout.Site.IsSafeRedirectUrl( returnUrl, RequestContext.RequestUri ) )
             {
                 return returnUrl;
             }
@@ -2559,7 +2754,7 @@ namespace Rock.Blocks.Group
         private string GetAddModeCancelUrl()
         {
             var returnUrl = PageParameter( PageParameterKey.ReturnUrl );
-            if ( returnUrl.IsNotNullOrWhiteSpace() && IsSafeReturnUrl( returnUrl ) )
+            if ( PageCache.Layout.Site.IsSafeRedirectUrl( returnUrl, RequestContext.RequestUri ) )
             {
                 return returnUrl;
             }
@@ -2793,6 +2988,34 @@ namespace Rock.Blocks.Group
         }
 
         /// <summary>
+        /// Determines whether the named schedule selection in the box is one
+        /// the schedule picker could have offered. The picker never lists
+        /// unnamed (inline) schedules, so a newly selected schedule must have
+        /// a name. Keeping the schedule the group already has is always allowed.
+        /// </summary>
+        /// <param name="box">The box that contains the data from the client.</param>
+        /// <param name="currentScheduleId">The identifier of the schedule currently attached to the group.</param>
+        /// <returns><c>true</c> if the selection is allowed; otherwise <c>false</c>.</returns>
+        private bool IsNamedScheduleSelectionAllowed( ValidPropertiesBox<GroupBag> box, int? currentScheduleId )
+        {
+            if ( !box.IsValidProperty( nameof( box.Bag.ScheduleType ) ) || box.Bag.ScheduleType != ScheduleType.Named )
+            {
+                return true;
+            }
+
+            var namedScheduleId = box.Bag.NamedSchedule?.GetEntityId<Schedule>( RockContext );
+            if ( !namedScheduleId.HasValue || namedScheduleId == currentScheduleId )
+            {
+                return true;
+            }
+
+            var scheduleId = namedScheduleId.Value;
+
+            return new ScheduleService( RockContext ).Queryable()
+                .Any( s => s.Id == scheduleId && s.Name != null && s.Name != string.Empty );
+        }
+
+        /// <summary>
         /// Deletes the inline schedule referenced by
         /// <paramref name="oldScheduleId"/> when no other consumer holds
         /// it. Named schedules are excluded by the empty-Name check and
@@ -2904,7 +3127,7 @@ namespace Rock.Blocks.Group
             var isAnyGroupTypeAllowedByBlock = GetAllowedGroupTypes( null, RockContext ).Any();
             if ( !isAnyGroupTypeAllowedByBlock )
             {
-                return "There are no group types available to select because of this block's group type settings (e.g. 'Group Types: Include' / 'Group Types: Exclude').";
+                return "There are no group types available to select because of this block's group type settings ('Group Types: Include', 'Group Types: Exclude', 'Security Role Groups Only' or 'Navigation Group Types Only', which requires the group type's 'Show in Group Navigation' option).";
             }
 
             var parentGroupName = parentGroup?.Name ?? string.Empty;
@@ -2917,7 +3140,7 @@ namespace Rock.Blocks.Group
                 return $"The '{parentGroupName}' group does not allow any child group types.";
             }
 
-            return $"The child group types allowed by the '{parentGroupName}' group are excluded by this block's group type settings (e.g. 'Group Types: Include' / 'Group Types: Exclude').";
+            return $"The child group types allowed by the '{parentGroupName}' group are excluded by this block's group type settings ('Group Types: Include', 'Group Types: Exclude', 'Security Role Groups Only' or 'Navigation Group Types Only', which requires the group type's 'Show in Group Navigation' option).";
         }
 
         /// <summary>
@@ -2978,7 +3201,7 @@ namespace Rock.Blocks.Group
         /// <summary>
         /// Builds the GroupRequirementType dropdown options for the Group
         /// Requirement modal. Each entry carries the type's
-        /// <see cref="Model.DueDateType"/> so the Due Date well can react
+        /// <see cref="DueDateType"/> so the Due Date well can react
         /// to the selection without a server round-trip.
         /// </summary>
         private List<GroupRequirementTypeBag> BuildGroupRequirementTypeOptions()
@@ -3106,7 +3329,7 @@ namespace Rock.Blocks.Group
             var attributes = new AttributeService( RockContext ).GetByEntityTypeId( new GroupMember().TypeId, false )
                 .AsNoTracking()
                 .Where( a =>
-                    a.EntityTypeQualifierColumn.Equals( "GroupTypeId", StringComparison.OrdinalIgnoreCase ) &&
+                    a.EntityTypeQualifierColumn == "GroupTypeId" &&
                     qualifierValues.Contains( a.EntityTypeQualifierValue ) )
                 .OrderBy( a => a.Order )
                 .ThenBy( a => a.Name )
@@ -3241,7 +3464,7 @@ namespace Rock.Blocks.Group
             var qualifierValues = groupTypeChain.Select( gt => gt.Id.ToString() ).ToList();
             var dateAttributes = new AttributeService( RockContext ).GetByEntityTypeId( new Model.Group().TypeId, false )
                 .Where( a =>
-                    a.EntityTypeQualifierColumn.Equals( "GroupTypeId", StringComparison.OrdinalIgnoreCase ) &&
+                    a.EntityTypeQualifierColumn == "GroupTypeId" &&
                     qualifierValues.Contains( a.EntityTypeQualifierValue ) &&
                     dateFieldTypeIds.Contains( a.FieldTypeId ) )
                 .OrderBy( a => a.Order )
@@ -3416,7 +3639,7 @@ namespace Rock.Blocks.Group
             return attributeService.GetByEntityTypeId( new GroupMember().TypeId, true )
                 .AsNoTracking()
                 .Where( a =>
-                    a.EntityTypeQualifierColumn.Equals( "GroupId", StringComparison.OrdinalIgnoreCase ) &&
+                    a.EntityTypeQualifierColumn == "GroupId" &&
                     a.EntityTypeQualifierValue.Equals( qualifierValue ) )
                 .OrderBy( a => a.Order )
                 .ThenBy( a => a.Name )
@@ -3493,7 +3716,7 @@ namespace Rock.Blocks.Group
                     AppliesToDataView = r.AppliesToDataView.ToListItemBag(),
                     AllowLeadersToOverride = r.AllowLeadersToOverride,
                     MustMeetRequirementToAddMember = r.MustMeetRequirementToAddMember,
-                    DueDateType = r.GroupRequirementType?.DueDateType ?? Model.DueDateType.Immediate,
+                    DueDateType = r.GroupRequirementType?.DueDateType ?? DueDateType.Immediate,
                     DueDateStaticDate = r.DueDateStaticDate?.ToRockDateTimeOffset(),
                     DueDateAttribute = r.DueDateAttribute != null
                         ? new ListItemBag { Value = r.DueDateAttribute.Guid.ToString(), Text = r.DueDateAttribute.Name }
@@ -3538,11 +3761,11 @@ namespace Rock.Blocks.Group
                     requirement.DueDateStaticDate = null;
                     requirement.DueDateAttributeId = null;
 
-                    if ( bag.DueDateType == Model.DueDateType.ConfiguredDate )
+                    if ( bag.DueDateType == DueDateType.ConfiguredDate )
                     {
                         requirement.DueDateStaticDate = bag.DueDateStaticDate?.DateTime;
                     }
-                    else if ( bag.DueDateType == Model.DueDateType.GroupAttribute )
+                    else if ( bag.DueDateType == DueDateType.GroupAttribute )
                     {
                         requirement.DueDateAttributeId = bag.DueDateAttribute?.GetEntityId<Rock.Model.Attribute>( RockContext );
                     }
@@ -3905,23 +4128,37 @@ namespace Rock.Blocks.Group
         /// <summary>
         /// Builds a single <see cref="GroupLocationStateBag"/> from an
         /// existing <see cref="GroupLocation"/>. The selected-location
-        /// mode is rebuilt from the underlying Location's geo state and
-        /// the GroupMember alias presence.
+        /// mode is rebuilt from the GroupMember alias presence and the
+        /// underlying Location's Name, address and geo state.
         /// </summary>
         private GroupLocationStateBag BuildGroupLocationStateBag( GroupLocation gl )
         {
             var location = gl.Location;
 
+            /*
+                9/22/26 - MSE
+
+                Named and Address are checked before Point and Polygon because
+                named and address Locations are routinely geocoded. Checking geo
+                first sent them to the LocationPicker as WKT, which the picker
+                discards when the group type does not allow that geo mode, so the
+                Location field opened empty on edit. This order matches the
+                WebForms LocationPicker.GetBestPickerModeForLocation.
+
+                Reason: Keep the saved Location populated when editing a group location.
+            */
+
             // Mode classification, in priority order:
             //   1. GroupMember (the row was added via the Member tab; the
             //      PersonAlias FK is the discriminator).
-            //   2. Polygon / Point (geo data, unambiguous).
-            //   3. Named (the Location has a Name - the user picked a
+            //   2. Named (the Location has a Name - the user picked a
             //      pre-existing Location tree node). Named takes priority
             //      over Address because Named Locations can carry an
             //      attached address (e.g., a Building room with a street),
             //      and the user's original choice was the Name.
-            //   4. Address (no Name; user typed an address).
+            //   3. Address (no Name; user typed an address).
+            //   4. Point / Polygon (no Name or address; user drew a pin or
+            //      a geo-fence).
             //   5. None (defensive fallback for rows with a null Location;
             //      should not happen in practice but keeps the hydration
             //      total).
@@ -3935,16 +4172,6 @@ namespace Rock.Blocks.Group
                     Value = location.Guid.ToString(),
                     Text = location.ToString( false )
                 };
-            }
-            else if ( location?.GeoFence != null )
-            {
-                mode = GroupLocationPickerMode.Polygon;
-                selectedLocation = location.GeoFence.AsText();
-            }
-            else if ( location?.GeoPoint != null )
-            {
-                mode = GroupLocationPickerMode.Point;
-                selectedLocation = location.GeoPoint.AsText();
             }
             else if ( location != null && location.Name.IsNotNullOrWhiteSpace() )
             {
@@ -3968,6 +4195,16 @@ namespace Rock.Blocks.Group
                     PostalCode = location.PostalCode,
                     Country = location.Country
                 };
+            }
+            else if ( location?.GeoPoint != null )
+            {
+                mode = GroupLocationPickerMode.Point;
+                selectedLocation = location.GeoPoint.AsText();
+            }
+            else if ( location?.GeoFence != null )
+            {
+                mode = GroupLocationPickerMode.Polygon;
+                selectedLocation = location.GeoFence.AsText();
             }
             else
             {
@@ -4128,8 +4365,13 @@ namespace Rock.Blocks.Group
         /// <see cref="GroupLocationStateBag"/> to a tracked
         /// <see cref="Location"/>, routing by
         /// <see cref="GroupLocationStateBag.SelectedLocationMode"/>.
+        /// Returns <paramref name="currentLocation"/> when the payload still
+        /// describes it.
         /// </summary>
-        private Location ResolveLocationFromBag( GroupLocationStateBag bag, LocationService locationService )
+        /// <param name="bag">The group location bag.</param>
+        /// <param name="locationService">The location service.</param>
+        /// <param name="currentLocation">The Location currently attached to the row, or <c>null</c> for a new row.</param>
+        private Location ResolveLocationFromBag( GroupLocationStateBag bag, LocationService locationService, Location currentLocation )
         {
             if ( bag?.SelectedLocation == null )
             {
@@ -4163,6 +4405,19 @@ namespace Rock.Blocks.Group
                         return null;
                     }
 
+                    var isCurrentAddress = currentLocation != null
+                        && ( address.Street1 ?? string.Empty ) == ( currentLocation.Street1 ?? string.Empty )
+                        && ( address.Street2 ?? string.Empty ) == ( currentLocation.Street2 ?? string.Empty )
+                        && ( address.City ?? string.Empty ) == ( currentLocation.City ?? string.Empty )
+                        && ( address.State ?? string.Empty ) == ( currentLocation.State ?? string.Empty )
+                        && ( address.PostalCode ?? string.Empty ) == ( currentLocation.PostalCode ?? string.Empty )
+                        && ( address.Country ?? string.Empty ) == ( currentLocation.Country ?? string.Empty );
+
+                    if ( isCurrentAddress )
+                    {
+                        return currentLocation;
+                    }
+
                     return locationService.Get(
                         address.Street1,
                         address.Street2,
@@ -4180,6 +4435,12 @@ namespace Rock.Blocks.Group
                     {
                         return null;
                     }
+
+                    if ( wkt == currentLocation?.GeoPoint?.AsText() )
+                    {
+                        return currentLocation;
+                    }
+
                     System.Data.Entity.Spatial.DbGeography point;
                     try
                     {
@@ -4202,6 +4463,12 @@ namespace Rock.Blocks.Group
                     {
                         return null;
                     }
+
+                    if ( wkt == currentLocation?.GeoFence?.AsText() )
+                    {
+                        return currentLocation;
+                    }
+
                     System.Data.Entity.Spatial.DbGeography fence;
                     try
                     {
@@ -4266,6 +4533,7 @@ namespace Rock.Blocks.Group
             // so we can diff against the incoming bags. The entity's
             // GroupLocations navigation may or may not be hydrated.
             var existingLocations = groupLocationService.Queryable()
+                .Include( gl => gl.Location )
                 .Include( gl => gl.Schedules )
                 .Include( gl => gl.GroupLocationScheduleConfigs )
                 .Where( gl => gl.GroupId == entity.Id )
@@ -4328,10 +4596,22 @@ namespace Rock.Blocks.Group
                     existingLocations.Add( existing );
                 }
 
+                /*
+                    9/22/26 - MSE
+
+                    Every row is sent back on every group save, so an unchanged
+                    row must keep its current Location. Looking it up again by
+                    value could return a different Location (GetByGeoPoint takes
+                    the highest Id sharing the coordinates), which re-pointed the
+                    row and deleted its scheduling assignments below.
+
+                    Reason: Do not re-point unchanged group locations on save.
+                */
+
                 // Resolve the LocationPicker bag. Skip the GroupLocation
                 // entirely when the resolver returns null: the picker has
                 // no valid selection and there is nothing to persist.
-                var resolvedLocation = ResolveLocationFromBag( bag, locationService );
+                var resolvedLocation = ResolveLocationFromBag( bag, locationService, existing.Location );
                 if ( resolvedLocation == null )
                 {
                     if ( isNewLocation )
@@ -4705,11 +4985,12 @@ namespace Rock.Blocks.Group
 
             // The first attached schedule's friendly text. Multi-schedule
             // locations show only the first; the editing surface manages
-            // the full schedule list.
+            // the full schedule list. The text can contain HTML (a list of
+            // specific dates) and is rendered with v-html, so sanitize it.
             var scheduleText = gl.Schedules
                 .OrderBy( s => s.Order )
                 .ThenBy( s => s.Id )
-                .Select( s => s.FriendlyScheduleText )
+                .Select( s => s.FriendlyScheduleText.SanitizeHtml( strict: false ) )
                 .FirstOrDefault( t => t.IsNotNullOrWhiteSpace() );
 
             return new GroupMeetingLocationBag

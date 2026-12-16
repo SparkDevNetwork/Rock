@@ -1,0 +1,211 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <NotificationBox v-if="!config.canView" alertType="warning">
+        <strong>Note</strong> A form could not be resolved for this page. Verify the WorkflowTypeId page parameter.
+    </NotificationBox>
+
+    <Panel v-else :title="config.formName ?? undefined" type="block">
+        <div class="d-flex flex-wrap justify-content-between align-items-end mb-3" style="gap: 0.5rem;">
+            <div class="d-flex align-items-end" style="gap: 0.5rem;">
+                <SlidingDateRangePicker v-model="slidingDateRange"
+                                        formGroupClasses="mb-0"
+                                        :enabledSlidingDateRangeUnits="enabledTimeUnits"
+                                        :enabledSlidingDateRangeTypes="enabledRangeTypes"
+                                        :isRangeClearable="false" />
+
+                <RockButton :btnType="BtnType.Default"
+                            :btnSize="BtnSize.Small"
+                            class="btn-square"
+                            title="Refresh"
+                            @click="onRefreshClick">
+                    <i class="ti ti-refresh"></i>
+                </RockButton>
+            </div>
+        </div>
+
+        <div v-if="isLoading"
+             class="d-flex align-items-center justify-content-center"
+             style="min-height: 300px;">
+            <LoadingIndicator />
+        </div>
+
+        <div v-else-if="chartData?.hasData">
+            <KpiContainer :columns="3" isFlush class="mb-3">
+                <KpiCard title="Total Views"
+                         iconCssClass="ti ti-user"
+                         :help="totalViewsHelp"
+                         :accent="KpiAccent.Info"
+                         :value="chartData.totalViews ?? 0" />
+                <KpiCard title="Completions"
+                         iconCssClass="ti ti-circle-check"
+                         :help="completionsHelp"
+                         :accent="KpiAccent.Success"
+                         :value="chartData.completions ?? 0" />
+                <KpiCard title="Conversion Rate"
+                         iconCssClass="ti ti-percentage"
+                         :help="conversionRateHelp"
+                         :accent="KpiAccent.Category1"
+                         :value="conversionRateDisplay"
+                         emptyHelpText="No views in the selected date range." />
+            </KpiContainer>
+
+            <LineChart :labels="chartLabels"
+                       :series="chartSeries"
+                       :labelDateFormat="LabelDateFormat.Auto"
+                       :valueSuggestedMin="0"
+                       :valueSuggestedMax="5"
+                       :valuePrecision="0"
+                       height="350px" />
+        </div>
+
+        <EmptyState v-else description="No views or completions were recorded for this form in the selected date range. Try widening the range or check back after the form has been used." />
+    </Panel>
+</template>
+
+<script setup lang="ts">
+    import { computed, ref, watch } from "vue";
+    import { useConfigurationValues, useInvokeBlockAction } from "@Obsidian/Utility/block";
+    import { KpiAccent, KpiHelpSection } from "@Obsidian/Core/Controls/kpi";
+    import { LabelDateFormat, LineSeries, XYPoint, XYPointEnumerable } from "@Obsidian/Core/Controls/chart";
+    import { alert } from "@Obsidian/Utility/dialogs";
+    import { parseSlidingDateRangeString, RangeType, SlidingDateRange, slidingDateRangeToString, TimeUnit } from "@Obsidian/Utility/slidingDateRange";
+    import EmptyState from "@Obsidian/Controls/emptyState.obs";
+    import KpiCard from "@Obsidian/Controls/kpiCard.obs";
+    import KpiContainer from "@Obsidian/Controls/kpiContainer.obs";
+    import LineChart from "@Obsidian/Controls/lineChart.obs";
+    import LoadingIndicator from "@Obsidian/Controls/loadingIndicator.obs";
+    import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
+    import Panel from "@Obsidian/Controls/panel.obs";
+    import RockButton from "@Obsidian/Controls/rockButton.obs";
+    import SlidingDateRangePicker from "@Obsidian/Controls/slidingDateRangePicker.obs";
+    import { BtnSize } from "@Obsidian/Enums/Controls/btnSize";
+    import { BtnType } from "@Obsidian/Enums/Controls/btnType";
+    import { FormAnalyticsChartDataBag } from "@Obsidian/ViewModels/Blocks/Workflow/FormBuilder/FormAnalytics/formAnalyticsChartDataBag";
+    import { FormAnalyticsInitializationBox } from "@Obsidian/ViewModels/Blocks/Workflow/FormBuilder/FormAnalytics/formAnalyticsInitializationBox";
+    import { FormAnalyticsSeriesBag } from "@Obsidian/ViewModels/Blocks/Workflow/FormBuilder/FormAnalytics/formAnalyticsSeriesBag";
+
+    const config = useConfigurationValues<FormAnalyticsInitializationBox>();
+    const invokeBlockAction = useInvokeBlockAction();
+
+    // #region Values
+
+    const totalViewsHelp: KpiHelpSection[] = [
+        { text: "The total number of times this form was viewed during the selected date range." }
+    ];
+
+    const completionsHelp: KpiHelpSection[] = [
+        { text: "The total number of times this form was submitted during the selected date range." }
+    ];
+
+    const conversionRateHelp: KpiHelpSection[] = [
+        { text: "The percentage of form views that resulted in a completed submission during the selected date range." }
+    ];
+
+    const initialRange = parseSlidingDateRangeString(config.slidingDateRangeDelimitedValues ?? "")
+        ?? { rangeType: RangeType.Current, timeUnit: TimeUnit.Year };
+
+    const slidingDateRange = ref<SlidingDateRange | null>(initialRange);
+    const chartData = ref<FormAnalyticsChartDataBag | null>(config.chartData ?? null);
+    const isLoading = ref(false);
+
+    /*
+        5/8/26 - JMH
+
+        "Next" ranges and sub-hour units are excluded because they produce empty
+        or oversampled series the chart can't render cleanly.
+    */
+    const enabledRangeTypes = [RangeType.Current, RangeType.Previous, RangeType.Last, RangeType.DateRange];
+    const enabledTimeUnits = [TimeUnit.Hour, TimeUnit.Day, TimeUnit.Month, TimeUnit.Year];
+
+    // #endregion
+
+    // #region Computed Values
+
+    const conversionRateDisplay = computed((): string | null => {
+        // A conversion rate over no views cannot be computed, so return null to show the empty state instead of 0%.
+        if (!chartData.value?.totalViews) {
+            return null;
+        }
+
+        const rate = chartData.value?.conversionRate ?? 0;
+        return `${Math.round(rate * 100)}%`;
+    });
+
+    const densifiedSeries = computed((): { labels: string[]; series: LineSeries[] } => {
+        const data = chartData.value;
+        if (!data?.windowStart || !data?.windowEnd || !data.series?.length) {
+            return { labels: [], series: [] };
+        }
+
+        const unit = (data.windowUnit === "month" ? "month" : "day") as "day" | "month";
+
+        const densified = data.series.map((s: FormAnalyticsSeriesBag) => {
+            const sourcePoints: XYPoint[] = (s.points ?? [])
+                .filter(p => !!p.date)
+                .map(p => ({ x: p.date!, y: p.value }));
+
+            return {
+                label: s.label ?? "",
+                points: XYPointEnumerable
+                    .fromData(sourcePoints)
+                    .selectFilledOverDateRange(data.windowStart!, data.windowEnd!, unit)
+                    .toArray()
+            };
+        });
+
+        // All densified series share the same x-axis, so the first is the canonical label set.
+        const labels = densified[0]?.points.map(p => p.x as string) ?? [];
+
+        return {
+            labels,
+            series: densified.map(s => ({
+                label: s.label,
+                data: s.points.map(p => (p.y ?? 0) as number)
+            }))
+        };
+    });
+
+    const chartLabels = computed((): string[] => densifiedSeries.value.labels);
+    const chartSeries = computed((): LineSeries[] => densifiedSeries.value.series);
+
+    // #endregion
+
+    // #region Functions
+
+    async function refresh(): Promise<void> {
+        // The picker emits null when the user clears the type dropdown; send an empty
+        // string so the server falls back to its default instead of failing.
+        const range = slidingDateRange.value;
+
+        isLoading.value = true;
+        try {
+            const result = await invokeBlockAction<FormAnalyticsChartDataBag>("GetChartData", {
+                slidingDateRangeDelimited: range ? slidingDateRangeToString(range) : ""
+            });
+
+            if (result.isSuccess && result.data) {
+                chartData.value = result.data;
+                return;
+            }
+
+            await alert(result.errorMessage ?? "Unknown error while loading analytics.");
+        }
+        finally {
+            isLoading.value = false;
+        }
+    }
+
+    // #endregion
+
+    // #region Event Handlers
+
+    async function onRefreshClick(): Promise<void> {
+        await refresh();
+    }
+
+    // #endregion
+
+    watch(() => slidingDateRange.value, async () => {
+        await refresh();
+    }, { deep: true });
+</script>

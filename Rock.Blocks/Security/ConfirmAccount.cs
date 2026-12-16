@@ -21,7 +21,6 @@ using Rock.Attribute;
 using Rock.Enums.Blocks.Security.ConfirmAccount;
 using Rock.Model;
 using Rock.Security;
-using Rock.Tasks;
 using Rock.ViewModels.Blocks.Security.ConfirmAccount;
 using Rock.Web.Cache;
 using Rock.Web.UI;
@@ -36,7 +35,7 @@ namespace Rock.Blocks.Security
     [DisplayName( "Confirm Account" )]
     [Category( "Security" )]
     [Description( "Block for user to confirm a newly created login account, usually from an email that was sent to them." )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -387,17 +386,7 @@ namespace Rock.Blocks.Security
 
             if ( this.RequestContext.CurrentUser != null && this.RequestContext.CurrentUser.UserName == user.UserName )
             {
-                // It seems silly to update user activity when deleting and this may be removed in the future, but this is for compatibility with WebForms.
-                var updateUserLastActivityMsg = new UpdateUserLastActivity.Message
-                {
-                    UserId = this.RequestContext.CurrentUser.Id,
-                    LastActivityDate = RockDateTime.Now,
-                    IsOnline = false
-                };
-
-                updateUserLastActivityMsg.Send();
-
-                Authorization.SignOut();
+                new PersonSessionService( RockContext ).SignOut( this.RequestContext );
             }
 
             userLoginService.Delete( user );
@@ -415,9 +404,17 @@ namespace Rock.Blocks.Security
         {
             var caption = this.AccountConfirmedCaptionTemplate;
 
+            /*
+                10/19/2026 - MSE
+
+                The caption template is admin authored HTML and stays HTML. The first name and
+                user name formatted into it are stored data a person can set, so they are encoded.
+
+                Reason: Prevent stored XSS through a person's name in Confirm Account.
+            */
             if ( caption.Contains( "{0}" ) )
             {
-                caption = string.Format( caption, user.Person.FirstName );
+                caption = string.Format( caption, user.Person.FirstName.EncodeHtml() );
             }
 
             return caption;
@@ -492,13 +489,21 @@ namespace Rock.Blocks.Security
         private string GetChangePasswordCaption( UserLogin user )
         {
             var caption = this.ChangePasswordCaptionTemplate;
+            /*
+                10/19/2026 - MSE
+
+                The caption template is admin authored HTML and stays HTML. The first name and
+                user name formatted into it are stored data a person can set, so they are encoded.
+
+                Reason: Prevent stored XSS through a person's name in Confirm Account.
+            */
             if ( caption.Contains( "{1}" ) )
             {
-                caption = string.Format( caption, user.Person.FirstName, user.UserName );
+                caption = string.Format( caption, user.Person.FirstName.EncodeHtml(), user.UserName.EncodeHtml() );
             }
             else if ( caption.Contains( "{0}" ) )
             {
-                caption = string.Format( caption, user.Person.FirstName );
+                caption = string.Format( caption, user.Person.FirstName.EncodeHtml() );
             }
 
             return caption;
@@ -513,6 +518,14 @@ namespace Rock.Blocks.Security
         {
             var caption = this.DeleteConfirmationCaptionTemplate;
 
+            /*
+                10/19/2026 - MSE
+
+                The caption template is admin authored HTML and stays HTML. The first name and
+                user name formatted into it are stored data a person can set, so they are encoded.
+
+                Reason: Prevent stored XSS through a person's name in Confirm Account.
+            */
             if ( caption.Contains( "{0}" ) )
             {
                 var passwordlessEntityTypeId = EntityTypeCache.GetId( SystemGuid.EntityType.AUTHENTICATION_PASSWORDLESS.AsGuid() );
@@ -523,7 +536,7 @@ namespace Rock.Blocks.Security
                 }
                 else
                 {
-                    caption = string.Format( caption, user.UserName );
+                    caption = string.Format( caption, user.UserName.EncodeHtml() );
                 }
             }
 
@@ -561,13 +574,21 @@ namespace Rock.Blocks.Security
         {
             var caption = this.PasswordChangedCaptionTemplate;
 
+            /*
+                10/19/2026 - MSE
+
+                The caption template is admin authored HTML and stays HTML. The first name and
+                user name formatted into it are stored data a person can set, so they are encoded.
+
+                Reason: Prevent stored XSS through a person's name in Confirm Account.
+            */
             if ( caption.Contains( "{1}" ) )
             {
-                caption = string.Format( caption, user.Person.FirstName, user.UserName );
+                caption = string.Format( caption, user.Person.FirstName.EncodeHtml(), user.UserName.EncodeHtml() );
             }
             else if ( caption.Contains( "{0}" ) )
             {
-                caption = string.Format( caption, user.Person.FirstName );
+                caption = string.Format( caption, user.Person.FirstName.EncodeHtml() );
             }
 
             return caption;

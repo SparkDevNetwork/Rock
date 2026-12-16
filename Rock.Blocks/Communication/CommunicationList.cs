@@ -50,7 +50,7 @@ namespace Rock.Blocks.Communication
     [Category( "Communication" )]
     [Description( "Lists the status of all previously created communications." )]
     [IconCssClass( "ti ti-list" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -373,11 +373,18 @@ FROM (
 
             if ( FilterContent.IsNotNullOrWhiteSpace() )
             {
-                sqlSb.AppendLine( $@"        AND (
-            c.[Message] LIKE '%' + @Content + '%'
-            OR c.[SMSMessage] LIKE '%' + @Content + '%'
-            OR c.[PushMessage] LIKE '%' + @Content + '%'
-        )" );
+                /*
+                    12/11/2026 - ZK
+
+                    A LIKE on a single column makes SQL Server auto-create a statistic on that column.
+                    On these nvarchar(max) columns that statistic can hold gigabytes of data, and updating
+                    it made the Database Maintenance job time out. Searching one combined expression
+                    (like the legacy WebForms block did) gives effectively the same results without creating those
+                    statistics. CONCAT treats NULL as an empty string.
+
+                    Reason: Avoid auto-created statistics on the large message columns. (Issue #7149)
+                */
+                sqlSb.AppendLine( $@"        AND CONCAT(c.[Message], N' ', c.[SMSMessage], N' ', c.[PushMessage]) LIKE '%' + @Content + '%'" );
                 sqlParams.Add( new SqlParameter( SqlParamKey.Content, FilterContent ) );
             }
 
@@ -490,6 +497,12 @@ WHERE (@RecipientCountLower IS NULL OR counts.[RecipientCount] >= @RecipientCoun
                 return ActionBadRequest( $"{Rock.Model.Communication.FriendlyTypeName} not found." );
             }
 
+            // Only allow deleting communications that the list would show.
+            if ( !IsCommunicationListed( communication ) )
+            {
+                return ActionBadRequest( $"Not authorized to delete {Rock.Model.Communication.FriendlyTypeName}." );
+            }
+
             if ( !communicationService.CanDelete( communication, out var errorMessage ) )
             {
                 return ActionBadRequest( errorMessage );
@@ -504,6 +517,35 @@ WHERE (@RecipientCountLower IS NULL OR counts.[RecipientCount] >= @RecipientCoun
         #endregion
 
         #region Private Methods
+
+        /// <summary>
+        /// Determines whether the communication would be included in the list
+        /// for the current person, using the same rules as <see cref="GetGridData"/>.
+        /// </summary>
+        /// <param name="communication">The communication.</param>
+        /// <returns><c>true</c> if the communication would be listed; otherwise <c>false</c>.</returns>
+        private bool IsCommunicationListed( Rock.Model.Communication communication )
+        {
+            var currentPerson = GetCurrentPerson();
+
+            // Only approvers can see communications sent by other people.
+            if ( !CanApprove && ( currentPerson == null || communication.SenderPersonAlias?.PersonId != currentPerson.Id ) )
+            {
+                return false;
+            }
+
+            if ( communication.CommunicationTemplate != null && !communication.CommunicationTemplate.IsAuthorized( Authorization.VIEW, currentPerson ) )
+            {
+                return false;
+            }
+
+            if ( communication.SystemCommunication != null && !communication.SystemCommunication.IsAuthorized( Authorization.VIEW, currentPerson ) )
+            {
+                return false;
+            }
+
+            return true;
+        }
 
         /// <summary>
         /// Gets the box options required for the component to render the list.

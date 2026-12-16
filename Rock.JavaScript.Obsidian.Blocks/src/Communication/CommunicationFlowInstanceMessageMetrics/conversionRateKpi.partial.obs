@@ -1,16 +1,17 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <Kpi color="green"
-         :colorShade="700"
-         iconCssClass="ti ti-bolt"
-         isCard
-         label="Conversion Rate*"
-         :value="conversionPercentFormatted" />
+    <KpiCard title="Conversion Rate*"
+             iconCssClass="ti ti-bolt"
+             :help="conversionRateHelp"
+             :accent="KpiAccent.Success"
+             :value="conversionPercentFormatted"
+             emptyHelpText="No recipients for the selected flow." />
 </template>
 
 <script setup lang="ts">
     import { computed, PropType } from "vue";
-    import Kpi from "@Obsidian/Controls/kpi.obs";
+    import KpiCard from "@Obsidian/Controls/kpiCard.obs";
+    import { KpiAccent, KpiHelpSection } from "@Obsidian/Core/Controls/kpi";
     import { Enumerable } from "@Obsidian/Utility/linq";
     import { isNullish } from "@Obsidian/Utility/util";
     import { RecipientMetricsBag } from "@Obsidian/ViewModels/Blocks/Communication/CommunicationFlowInstanceMessageMetrics/recipientMetricsBag";
@@ -32,11 +33,19 @@
         }
     });
 
+    // #region Values
+
+    const conversionRateHelp: KpiHelpSection[] = [
+        { text: "The percentage of unique people in the selected flow who achieved the conversion goal after receiving this message. This indicates correlation, not direct causation." }
+    ];
+
+    // #endregion Values
+
     // #region Computed Values
 
-    const conversionPercentFormatted = computed<string>(() => {
+    const conversionPercentFormatted = computed<string | null>(() => {
         if (isNullish(conversionPercent.value)) {
-            return "N/A";
+            return null;
         }
 
         return `${(conversionPercent.value).toLocaleString(undefined, { style: "percent", maximumFractionDigits: 2 })}`;
@@ -51,7 +60,8 @@
         }
 
         if (props.uniquePersonCount <= 0) {
-            return 0;
+            // A rate over no people cannot be computed, so return null to show the empty state instead of 0%.
+            return null;
         }
 
         const conversionCount = Enumerable

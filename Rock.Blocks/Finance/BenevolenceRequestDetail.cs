@@ -68,23 +68,29 @@ namespace Rock.Blocks.Finance
         DefaultBooleanValue = true,
         Order = 2 )]
 
+    [BooleanField( "Display Middle Name",
+        Key = AttributeKey.DisplayMiddleName,
+        Description = "Display the middle name of the person.",
+        DefaultBooleanValue = false,
+        Order = 3 )]
+
     [LinkedPage( "Benevolence Request Statement Page",
         Description = "The page which summarizes a benevolence request for printing",
         IsRequired = true,
         Key = AttributeKey.BenevolenceRequestStatementPage,
-        Order = 3 )]
+        Order = 4 )]
 
     [LinkedPage(
         "Workflow Detail Page",
         Description = "Page used to display details about a workflow.",
-        Order = 4,
+        Order = 5,
         Key = AttributeKey.WorkflowDetailPage,
         DefaultValue = Rock.SystemGuid.Page.WORKFLOW_DETAIL )]
 
     [LinkedPage(
         "Workflow Entry Page",
         Description = "Page used to launch a new workflow of the selected type.",
-        Order = 5,
+        Order = 6,
         Key = AttributeKey.WorkflowEntryPage,
         DefaultValue = Rock.SystemGuid.Page.WORKFLOW_ENTRY )]
 
@@ -96,7 +102,7 @@ namespace Rock.Blocks.Finance
         IsRequired = false,
         DefaultValue = "Hide",
         Category = "Individual",
-        Order = 6 )]
+        Order = 7 )]
 
     [CustomDropdownListField(
         "Ethnicity",
@@ -106,7 +112,7 @@ namespace Rock.Blocks.Finance
         IsRequired = false,
         DefaultValue = "Hide",
         Category = "Individual",
-        Order = 7 )]
+        Order = 8 )]
 
     [DefinedValueField(
         "Record Source",
@@ -117,7 +123,7 @@ namespace Rock.Blocks.Finance
         AllowMultiple = false,
         DefaultValue = Rock.SystemGuid.DefinedValue.RECORD_SOURCE_TYPE_BENEVOLENCE_REQUEST,
         Category = "Individual",
-        Order = 8 )]
+        Order = 9 )]
 
     #endregion
 
@@ -185,6 +191,7 @@ namespace Rock.Blocks.Finance
         {
             public const string CaseWorkerRole = "CaseWorkerRole";
             public const string DisplayGovernmentId = "DisplayGovernmentId";
+            public const string DisplayMiddleName = "DisplayMiddleName";
             public const string BenevolenceRequestStatementPage = "BenevolenceRequestStatementPage";
             public const string WorkflowDetailPage = "WorkflowDetailPage";
             public const string WorkflowEntryPage = "WorkflowEntryPage";
@@ -273,6 +280,7 @@ namespace Rock.Blocks.Finance
             #region Attribute Options
 
             options.DisplayGovernmentIdAttribute = GetAttributeValue( AttributeKey.DisplayGovernmentId ).AsBoolean();
+            options.DisplayMiddleNameAttribute = GetAttributeValue( AttributeKey.DisplayMiddleName ).AsBoolean();
             options.BenevolenceRequestStatementPageAttribute = GetAttributeValue( AttributeKey.BenevolenceRequestStatementPage ).AsGuid();
             options.WorkflowDetailPageAttribute = GetAttributeValue( AttributeKey.WorkflowDetailPage ).AsGuid();
             options.WorkflowEntryPageAttribute = GetAttributeValue( AttributeKey.WorkflowEntryPage ).AsGuid();
@@ -310,6 +318,8 @@ namespace Rock.Blocks.Finance
             options.BenevolenceRequestTypes = BenevolenceTypeService
                 .Queryable()
                 .OrderBy( type => type.Id )
+                .ToList()
+                .Where( type => type.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
                 .Select( type => new BenevolenceTypeBag
                 {
                     Id = type.Id,
@@ -328,7 +338,15 @@ namespace Rock.Blocks.Finance
             // Handle BenevolenceRequestType configurable options including any staging transforms needed on AdditionalSettingsJson
             var commonMergeFields = new Lava.CommonMergeFieldsOptions();
             var mergeFields = Lava.LavaHelper.GetCommonMergeFields( null, null, commonMergeFields );
-            mergeFields.Add( "BenevolenceRequest", new BenevolenceRequestService( RockContext ).Get( RequestContext.GetPageParameter( PageParameterKey.BenevolenceRequestId ) ) );
+
+            // Only merge the request into the Lava if the person can view it.
+            var requestForLava = new BenevolenceRequestService( RockContext ).Get( RequestContext.GetPageParameter( PageParameterKey.BenevolenceRequestId ) );
+            if ( requestForLava != null && !requestForLava.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
+            {
+                requestForLava = null;
+            }
+
+            mergeFields.Add( "BenevolenceRequest", requestForLava );
             foreach ( var requestType in options.BenevolenceRequestTypes )
             {
                 // Replace the raw LavaDetails above with the merged, ready to display text
@@ -533,6 +551,16 @@ namespace Rock.Blocks.Finance
 
             if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
             {
+                error = ActionBadRequest( $"Not authorized to edit {BenevolenceRequest.FriendlyTypeName}." );
+                return false;
+            }
+
+            // Existing requests inherit security from their benevolence type,
+            // so apply the same VIEW check that the initial page load uses.
+            // Otherwise a tampered key could read or modify a request the
+            // person is not allowed to see.
+            if ( entity.Id != 0 && !entity.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
+            {
                 error = ActionBadRequest( $"Not authorized to edit ${BenevolenceRequest.FriendlyTypeName}." );
                 return false;
             }
@@ -581,7 +609,20 @@ namespace Rock.Blocks.Finance
                             ? $"{box.Bag.Requester.WorkPhoneNumber.CountryCode} {box.Bag.Requester.WorkPhoneNumber.NumberFormatted}"
                             : box.Bag.Requester.WorkPhoneNumber.NumberFormatted )
                         : string.Empty;
-                    entity.GovernmentId = box.Bag.Requester.GovernmentId;
+
+                    /*
+                        12/1/26 - MSE
+
+                        The government id is only sent to the client when the Display Government Id
+                        setting is on. When it is off the client never had the stored value, so keep it.
+
+                        Reason: Respect the Display Government Id block setting on save.
+                    */
+                    if ( GetAttributeValue( AttributeKey.DisplayGovernmentId ).AsBoolean() )
+                    {
+                        entity.GovernmentId = box.Bag.Requester.GovernmentId;
+                    }
+
                     entity.ConnectionStatusValueId = box.Bag.Requester.ConnectionStatus.ConnectionStatusValueId;
 
                     entity.LocationId = null;
@@ -684,7 +725,9 @@ namespace Rock.Blocks.Finance
                         var binaryFile = BinaryFileService.Get( fileGuid );
                         if ( binaryFile != null )
                         {
-                            if ( !existingDocumentIds.Contains( binaryFile.Id ) && !documentBag.IsMarkedForDeletion )
+                            if ( !existingDocumentIds.Contains( binaryFile.Id )
+                                && !documentBag.IsMarkedForDeletion
+                                && BinaryFileService.IsUploadedBinaryFileAllowedForPerson( binaryFile.Id, null, RequestContext.CurrentPerson ) )
                             {
                                 var currentPersonAlias = RequestContext.CurrentPerson.PrimaryAlias;
                                 var benevolenceDocument = new BenevolenceRequestDocument
@@ -992,6 +1035,16 @@ namespace Rock.Blocks.Finance
                 throw new ArgumentNullException( nameof( entity ) );
             }
 
+            /*
+                12/1/26 - MSE
+
+                Only send the government id when the Display Government Id setting is on.
+                Hiding the field on the client is not enough, the value would still be in the response.
+
+                Reason: Respect the Display Government Id block setting.
+            */
+            var isGovernmentIdShown = GetAttributeValue( AttributeKey.DisplayGovernmentId ).AsBoolean();
+
             var homePhoneTypeId = DefinedValueCache.Get( _homePhoneGuid ).Id;
             var cellPhoneTypeId = DefinedValueCache.Get( _cellPhoneGuid ).Id;
             var workPhoneTypeId = DefinedValueCache.Get( _workPhoneGuid ).Id;
@@ -1030,13 +1083,14 @@ namespace Rock.Blocks.Finance
                         PhotoUrl = person.PhotoUrl ?? "",
                         NickName = person.NickName ?? "",
                         FirstName = !string.IsNullOrEmpty( person.FirstName ) ? person.FirstName : ( isRequester ? entity.FirstName ?? "" : "" ),
+                        MiddleName = person.MiddleName ?? "",
                         LastName = !string.IsNullOrEmpty( person.LastName ) ? person.LastName : ( isRequester ? entity.LastName ?? "" : "" ),
                         Location = GetLocationBag( personLocation, entity.LocationId, entity.Location?.Guid, fallbackAddress ),
                         HomePhoneNumber = GetPhoneNumberBag( phoneNumbers, homePhoneTypeId, isRequester ? entity.HomePhoneNumber : "" ),
                         CellPhoneNumber = GetPhoneNumberBag( phoneNumbers, cellPhoneTypeId, isRequester ? entity.CellPhoneNumber : "" ),
                         WorkPhoneNumber = GetPhoneNumberBag( phoneNumbers, workPhoneTypeId, isRequester ? entity.WorkPhoneNumber : "" ),
                         Email = !string.IsNullOrEmpty( person.Email ) ? person.Email : ( isRequester ? entity.Email ?? "" : "" ),
-                        GovernmentId = governmentId ?? "",
+                        GovernmentId = isGovernmentIdShown ? governmentId ?? "" : "",
                         RaceGuid = person.RaceValue?.Guid ?? Guid.Empty,
                         EthnicityGuid = person.EthnicityValue?.Guid ?? Guid.Empty,
                         RecordSource = GetRecordSourceListItemBag( person.RecordSourceValueId ),
@@ -1071,7 +1125,7 @@ namespace Rock.Blocks.Finance
                 CellPhoneNumber = GetPhoneNumberBag( new List<PhoneNumber>(), 0, entity.CellPhoneNumber ),
                 WorkPhoneNumber = GetPhoneNumberBag( new List<PhoneNumber>(), 0, entity.WorkPhoneNumber ),
                 Email = entity.Email ?? "",
-                GovernmentId = entity.GovernmentId ?? "",
+                GovernmentId = isGovernmentIdShown ? entity.GovernmentId ?? "" : "",
                 RaceGuid = Guid.Empty,
                 EthnicityGuid = Guid.Empty,
                 RecordSource = GetRecordSourceListItemBag( GetRecordSourceValueId() ),
@@ -1141,6 +1195,7 @@ namespace Rock.Blocks.Finance
                 PhotoUrl = person.PhotoUrl ?? "",
                 NickName = person.NickName ?? "",
                 FirstName = person.FirstName ?? "",
+                MiddleName = person.MiddleName ?? "",
                 LastName = person.LastName ?? "",
                 Location = GetLocationBag( personLocation ),
                 HomePhoneNumber = GetPhoneNumberBag( phoneNumbers, homePhoneTypeId ),
@@ -1948,6 +2003,20 @@ namespace Rock.Blocks.Finance
         [BlockAction]
         public BlockActionResult GeneratePersonBagFromPersonAliasGuid( Guid personAliasGuid )
         {
+            /*
+                12/03/2026 - MSE
+
+                Only the edit panel calls this action, but it can be called
+                directly with any person alias Guid. Require block edit access
+                so a view-only user cannot read another person's details.
+
+                Reason: Prevent view-only users from reading other people's details.
+            */
+            if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+            {
+                return ActionBadRequest( $"Not authorized to edit {BenevolenceRequest.FriendlyTypeName}." );
+            }
+
             string errorPrefix = "GeneratePersonBagFromPersonAliasGuid failed:";
 
             if ( personAliasGuid == null || personAliasGuid.IsEmpty() )
@@ -2033,10 +2102,28 @@ namespace Rock.Blocks.Finance
                 return actionError;
             }
 
+            var originalBenevolenceTypeId = entity.BenevolenceTypeId;
+
             // Update the entity instance from the information in the bag.
             if ( !UpdateEntityFromBox( entity, box ) )
             {
                 return ActionBadRequest( "Invalid data." );
+            }
+
+            // The edit panel only offers active benevolence types the person
+            // can view, so a changed type must be one of those. An unchanged
+            // type is left alone so existing requests on inactive types can
+            // still be saved.
+            var isBenevolenceTypeChanged = entity.BenevolenceTypeId != originalBenevolenceTypeId;
+            if ( isBenevolenceTypeChanged )
+            {
+                var postedType = new BenevolenceTypeService( RockContext ).Get( entity.BenevolenceTypeId );
+                var isBenevolenceTypeOffered = postedType != null && postedType.IsActive && postedType.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson );
+
+                if ( !isBenevolenceTypeOffered )
+                {
+                    return ActionBadRequest( "Invalid benevolence type." );
+                }
             }
 
             // Ensure everything is valid before saving.

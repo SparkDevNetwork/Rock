@@ -942,6 +942,8 @@ namespace Rock.Model
         /// <returns></returns>
         public List<GroupPlacementGroupMember> GetGroupPlacementGroupMembers( GetGroupPlacementGroupMembersParameters options, Person currentPerson )
         {
+            options.DisplayedGroupMemberAttributeIds = ( options.DisplayedGroupMemberAttributeIds ?? new int[0] ).Where( id => AttributeCache.Get( id )?.IsAuthorized( Rock.Security.Authorization.VIEW, currentPerson ) == true ).ToArray();
+
             var rockContext = this.Context as RockContext;
 
             var groupMemberService = new GroupMemberService( rockContext );
@@ -1045,6 +1047,52 @@ namespace Rock.Model
             }
 
             return groupPlacementGroupMemberList;
+        }
+
+        /// <summary>
+        /// Creates a new, unsaved group member of the correct type for the
+        /// specified group. A group whose type is LMS Class gets a
+        /// <see cref="LearningParticipant"/>; any other group gets a plain
+        /// <see cref="GroupMember"/>. The group is set (and, for an LMS class,
+        /// the class and default learning values); the caller sets the person,
+        /// role and status.
+        /// </summary>
+        /// <param name="group">The group the new member will belong to.</param>
+        /// <returns>The new group member.</returns>
+        internal static GroupMember CreateGroupMember( Group group )
+        {
+            /*
+                12/14/2026 - ZK
+
+                LMS classes use Table-Per-Type inheritance (LearningParticipant : GroupMember).
+                When a plain GroupMember is saved into an LMS class, the GroupMember save hook
+                inserts the LearningParticipant row with raw SQL, but the instance tracked by the
+                RockContext is still a plain GroupMember. Any later query in the same context then
+                materializes that row as a LearningParticipant and EF throws because two instances
+                share the same key. Creating a LearningParticipant up front lets EF insert both
+                rows itself, keeps the tracked type correct and runs the LearningParticipant save
+                hook (which creates the program completion record).
+
+                Reason: Prevent duplicate key errors when adding people to LMS classes. (Fixes #7198)
+            */
+            var groupTypeGuid = GroupTypeCache.GetGuid( group.GroupTypeId );
+            var isLmsClass = groupTypeGuid == SystemGuid.GroupType.GROUPTYPE_LMS_CLASS.AsGuid();
+
+            if ( isLmsClass )
+            {
+                return new LearningParticipant
+                {
+                    GroupId = group.Id,
+                    LearningClassId = group.Id,
+                    LearningCompletionStatus = Enums.Lms.LearningCompletionStatus.Incomplete,
+                    LearningGradePercent = 0
+                };
+            }
+
+            return new GroupMember
+            {
+                GroupId = group.Id
+            };
         }
 
         /// <summary>
@@ -1161,6 +1209,11 @@ namespace Rock.Model
             /// <inheritdoc cref="GroupMember.IsArchived"/>
             public bool IsArchived { get; }
 
+            /// <summary>
+            /// Determines if the group member status is <see cref="GroupMemberStatus.Inactive"/>.
+            /// </summary>
+            public bool IsInactive { get; }
+
             public GroupMemberUpdatedState( GroupMember groupMember, EntityContextState state )
             {
                 if ( groupMember == null )
@@ -1176,6 +1229,7 @@ namespace Rock.Model
                 GroupRoleId = groupMember.GroupRoleId;
                 DateTimeAdded = groupMember.DateTimeAdded?.ToRockDateTimeOffset();
                 IsArchived = groupMember.IsArchived;
+                IsInactive = groupMember.GroupMemberStatus == GroupMemberStatus.Inactive;
             }
         }
 
@@ -1298,7 +1352,6 @@ namespace Rock.Model
         {
             var bags = GetGroupMemberUpdatedMessageBags( rockContext, items );
             var topicClients = RealTimeHelper.GetTopicContext<IGroupPlacement>().Clients;
-            var channel = GroupPlacementTopic.GetGroupMemberDeletedChannel();
 
             foreach ( var item in items )
             {
@@ -1306,7 +1359,21 @@ namespace Rock.Model
                 {
                     var bag = bags.FirstOrDefault( b => b.GroupMemberGuid == item.Guid );
 
-                    await topicClients.Channel( channel ).GroupMemberDeleted( item.Guid, bag );
+                    if ( bag == null )
+                    {
+                        continue;
+                    }
+
+                    // Send only on this group member's group channel, the same
+                    // channel updates use.
+                    var channels = GroupPlacementTopic.GetGroupMemberChannelsForBag( bag );
+
+                    if ( !channels.Any() )
+                    {
+                        continue;
+                    }
+
+                    await topicClients.Channels( channels ).GroupMemberDeleted( item.Guid, bag );
                 }
                 catch ( Exception ex )
                 {
@@ -1349,6 +1416,7 @@ namespace Rock.Model
 						GroupRoleIdKey = Rock.Utility.IdHasher.Instance.GetHash( item.GroupRoleId ),
                         DateTimeAdded = item.DateTimeAdded,
                         IsArchived = item.IsArchived,
+                        IsInactive = item.IsInactive,
                         Person = new ViewModels.Blocks.Group.GroupPlacement.PersonBag
 						{   
 							PersonIdKey = person.IdKey,

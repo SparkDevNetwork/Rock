@@ -42,7 +42,7 @@ namespace Rock.Blocks.Group.Scheduling
     [Category( "Group Scheduling" )]
     [Description( "Allows management of group scheduling for a specific person (worker)." )]
     [IconCssClass( "ti ti-calendar-month" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
     [ContextAware( typeof( Person ) )]
 
     #region Block Attributes
@@ -397,6 +397,9 @@ namespace Rock.Blocks.Group.Scheduling
 
         protected const string ALL_GROUPS_STRING = "All Groups";
         protected const string NO_LOCATION_PREFERENCE = "No Location Preference";
+        private const string NOT_AUTHORIZED_MESSAGE = "You are not authorized to view other people's schedules.";
+
+        private const string LIMITED_AUTHORIZATION_MESSAGE = "You are not authorized to view all of this person's schedule. Only schedules for groups you are authorized to schedule are shown.";
 
         #endregion Keys & Constants
 
@@ -476,7 +479,7 @@ namespace Rock.Blocks.Group.Scheduling
             }
 
             box.IsSchedulePreferencesEnabled = toolboxData.IsSchedulePreferencesEnabled;
-            box.IsScheduleUnavailabilityEnabled = toolboxData.IsScheduleUnavailabilityEnabled;
+            box.IsScheduleUnavailabilityEnabled = toolboxData.IsScheduleUnavailabilityEnabled && IsScheduleUnavailabilityAuthorized( toolboxData );
             box.IsAdditionalTimeSignUpsEnabled = toolboxData.IsAdditionalTimeSignUpEnabled;
 
             SetButtonText( box );
@@ -485,7 +488,70 @@ namespace Rock.Blocks.Group.Scheduling
             box.ToolboxActionType = toolboxData.ToolboxActionType;
             box.SchedulableFamilyMembers = toolboxData.SchedulableFamilyMemberPeople.Select( fmp => fmp.Person ).ToListItemBagList();
 
+            if ( IsScheduleDataLimited( toolboxData ) )
+            {
+                box.LimitedAuthorizationMessage = LIMITED_AUTHORIZATION_MESSAGE;
+            }
+
             box.SecurityGrantToken = GetSecurityGrantToken();
+        }
+
+        /// <summary>
+        /// Determines whether any of the selected person's upcoming schedules are hidden from the current person
+        /// because they are not authorized to schedule all of the person's groups.
+        /// </summary>
+        /// <param name="toolboxData">The toolbox data.</param>
+        /// <returns><c>true</c> if some upcoming schedules are hidden; otherwise, <c>false</c>.</returns>
+        private bool IsScheduleDataLimited( ToolboxData toolboxData )
+        {
+            if ( toolboxData.AuthorizedGroupIds == null || toolboxData.ScheduledGroupIds == null )
+            {
+                return false;
+            }
+
+            return toolboxData.ScheduledGroupIds.Any( groupId => !toolboxData.AuthorizedGroupIds.Contains( groupId ) );
+        }
+
+        /// <summary>
+        /// Gets the identifiers of the groups the selected person has upcoming pending, confirmed or declined
+        /// schedules in. This includes groups the person is not an active member of, since a person can be
+        /// scheduled from an alternate group, parent group or data view, or stay scheduled after becoming inactive.
+        /// Groups whose type is left out by the Include/Exclude Group Types settings are never displayed, so they don't count.
+        /// </summary>
+        /// <param name="rockContext">The rock context.</param>
+        /// <param name="selectedPerson">The selected person.</param>
+        /// <returns>The group identifiers.</returns>
+        private List<int> GetUpcomingScheduledGroupIds( RockContext rockContext, Person selectedPerson )
+        {
+            var attendanceService = new AttendanceService( rockContext );
+            var today = RockDateTime.Now.Date;
+
+            var pendingOccurrences = attendanceService
+                .GetPendingScheduledConfirmations()
+                .Where( a => a.PersonAlias.PersonId == selectedPerson.Id )
+                .Select( a => a.Occurrence );
+
+            var upcomingOccurrences = attendanceService
+                .GetConfirmedScheduled()
+                .Concat( attendanceService.GetDeclinedScheduleConfirmations() )
+                .Where( a => a.PersonAlias.PersonId == selectedPerson.Id
+                    && a.Occurrence.OccurrenceDate >= today )
+                .Select( a => a.Occurrence );
+
+            var occurrences = pendingOccurrences
+                .Concat( upcomingOccurrences )
+                .Where( o => o.GroupId.HasValue );
+
+            var displayedGroupTypeIds = GetDisplayedGroupTypeIds();
+            if ( displayedGroupTypeIds != null )
+            {
+                occurrences = occurrences.Where( o => displayedGroupTypeIds.Contains( o.Group.GroupTypeId ) );
+            }
+
+            return occurrences
+                .Select( o => o.GroupId.Value )
+                .Distinct()
+                .ToList();
         }
 
         /// <summary>
@@ -513,6 +579,11 @@ namespace Rock.Blocks.Group.Scheduling
             }
 
             SetToolboxPeople( rockContext, toolboxData, config.SelectedPersonGuidOverride );
+            if ( toolboxData.ErrorMessage.IsNotNullOrWhiteSpace() )
+            {
+                return toolboxData;
+            }
+
             if ( toolboxData.ToolboxPerson == null
                 || toolboxData.SelectedPerson == null
                 || toolboxData.SelectedPrimaryAlias == null )
@@ -521,9 +592,37 @@ namespace Rock.Blocks.Group.Scheduling
                 return toolboxData;
             }
 
+            if ( toolboxData.IsGroupAuthorizationRequired )
+            {
+                toolboxData.ScheduledGroupIds = GetUpcomingScheduledGroupIds( rockContext, toolboxData.SelectedPerson );
+
+                var selectedPersonGroupIds = GetSelectedPersonGroupIds( rockContext, toolboxData.SelectedPerson )
+                    .Union( toolboxData.ScheduledGroupIds )
+                    .ToList();
+
+                toolboxData.AuthorizedGroupIds = GetAuthorizedGroupIds( rockContext, selectedPersonGroupIds );
+
+                var isAuthorized = selectedPersonGroupIds.Any()
+                    ? toolboxData.AuthorizedGroupIds.Any()
+                    : IsAuthorizedToScheduleAnyGroup();
+
+                if ( !isAuthorized )
+                {
+                    toolboxData.ErrorMessage = NOT_AUTHORIZED_MESSAGE;
+                    return toolboxData;
+                }
+            }
+
             if ( config.SchedulableGroupLoadingMode != SchedulableGroupLoadingMode.DoNotLoad )
             {
                 toolboxData.SchedulableGroups = GetSchedulableGroups( rockContext, toolboxData.SelectedPerson, config.SchedulableGroupLoadingMode );
+
+                if ( toolboxData.AuthorizedGroupIds != null )
+                {
+                    toolboxData.SchedulableGroups = toolboxData.SchedulableGroups
+                        .Where( g => toolboxData.AuthorizedGroupIds.Contains( g.Group.Id ) )
+                        .ToList();
+                }
 
                 var selectedGroupId = GetEntityIdFromPageParameterOrOverride<Rock.Model.Group>( PageParameterKey.ToolboxGroupId, rockContext, config.EntityKeyOverrides );
                 if ( selectedGroupId.HasValue )
@@ -595,6 +694,144 @@ namespace Rock.Blocks.Group.Scheduling
         }
 
         /// <summary>
+        /// Determines whether the specified person is a member of the current person's family.
+        /// </summary>
+        /// <param name="personId">The person identifier to check.</param>
+        /// <param name="rockContext">The rock context.</param>
+        /// <returns><c>true</c> if the person is in the current person's family; otherwise, <c>false</c>.</returns>
+        private bool IsFamilyMemberOfCurrentPerson( int personId, RockContext rockContext )
+        {
+            if ( this.CurrentPerson == null )
+            {
+                return false;
+            }
+
+            return this.CurrentPerson
+                .GetFamilyMembers( false, rockContext )
+                .Any( gm => gm.PersonId == personId );
+        }
+
+        /// <summary>
+        /// Gets the identifiers of the selected person's active groups. Groups whose type is
+        /// left out by the Include/Exclude Group Types settings are never displayed, so they don't count.
+        /// </summary>
+        /// <param name="rockContext">The rock context.</param>
+        /// <param name="selectedPerson">The selected person.</param>
+        /// <returns>The group identifiers.</returns>
+        private List<int> GetSelectedPersonGroupIds( RockContext rockContext, Person selectedPerson )
+        {
+            var groupMembersQry = new GroupMemberService( rockContext )
+                .Queryable()
+                .Where( gm => gm.PersonId == selectedPerson.Id && gm.GroupMemberStatus == GroupMemberStatus.Active );
+
+            var displayedGroupTypeIds = GetDisplayedGroupTypeIds();
+            if ( displayedGroupTypeIds != null )
+            {
+                groupMembersQry = groupMembersQry.Where( gm => displayedGroupTypeIds.Contains( gm.Group.GroupTypeId ) );
+            }
+
+            return groupMembersQry
+                .Select( gm => gm.GroupId )
+                .Distinct()
+                .ToList();
+        }
+
+        /// <summary>
+        /// Gets the identifiers of the group types allowed by the Include/Exclude Group Types settings.
+        /// Include wins when both are set.
+        /// </summary>
+        /// <returns>The allowed group type identifiers, or <c>null</c> when neither setting is set and every group type is allowed.</returns>
+        private List<int> GetDisplayedGroupTypeIds()
+        {
+            var includeGroupTypeGuids = GetAttributeValue( AttributeKey.IncludeGroupTypes ).SplitDelimitedValues().AsGuidList();
+            if ( includeGroupTypeGuids.Any() )
+            {
+                return includeGroupTypeGuids
+                    .Select( guid => GroupTypeCache.GetId( guid ) )
+                    .Where( id => id.HasValue )
+                    .Select( id => id.Value )
+                    .ToList();
+            }
+
+            var excludeGroupTypeGuids = GetAttributeValue( AttributeKey.ExcludeGroupTypes ).SplitDelimitedValues().AsGuidList();
+            if ( excludeGroupTypeGuids.Any() )
+            {
+                return GroupTypeCache.All()
+                    .Where( gt => !excludeGroupTypeGuids.Contains( gt.Guid ) )
+                    .Select( gt => gt.Id )
+                    .ToList();
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Gets the identifiers of the specified groups that the current person is authorized
+        /// to schedule (SCHEDULE, EDIT or MANAGE_MEMBERS).
+        /// </summary>
+        /// <param name="rockContext">The rock context.</param>
+        /// <param name="groupIds">The group identifiers to check.</param>
+        /// <returns>The authorized group identifiers.</returns>
+        private HashSet<int> GetAuthorizedGroupIds( RockContext rockContext, List<int> groupIds )
+        {
+            // GroupCache walks parent groups from cache, so this avoids a query per group.
+            // SCHEDULE is checked first because it never queries. MANAGE_MEMBERS comes before EDIT
+            // because its group member query also matches roles that can edit.
+            var authorizedGroupIds = GroupCache.GetMany( groupIds, rockContext )
+                .Where( g => g.IsAuthorized( Rock.Security.Authorization.SCHEDULE, this.CurrentPerson )
+                    || g.IsAuthorized( Rock.Security.Authorization.MANAGE_MEMBERS, this.CurrentPerson )
+                    || g.IsAuthorized( Rock.Security.Authorization.EDIT, this.CurrentPerson ) )
+                .Select( g => g.Id );
+
+            return new HashSet<int>( authorizedGroupIds );
+        }
+
+        /// <summary>
+        /// Determines whether the current person is authorized to schedule groups in general
+        /// (SCHEDULE, EDIT or MANAGE_MEMBERS), using the Group entity type security.
+        /// </summary>
+        /// <returns><c>true</c> if the current person is authorized; otherwise, <c>false</c>.</returns>
+        private bool IsAuthorizedToScheduleAnyGroup()
+        {
+            // A new group has no parent group or group type, so this checks the Group entity
+            // type rules and then Global Default.
+            var group = new Rock.Model.Group();
+
+            return group.IsAuthorized( Rock.Security.Authorization.SCHEDULE, this.CurrentPerson )
+                || group.IsAuthorized( Rock.Security.Authorization.MANAGE_MEMBERS, this.CurrentPerson )
+                || group.IsAuthorized( Rock.Security.Authorization.EDIT, this.CurrentPerson );
+        }
+
+        /// <summary>
+        /// Determines whether the current person may act on the specified group for the selected person.
+        /// </summary>
+        /// <param name="toolboxData">The toolbox data.</param>
+        /// <param name="groupId">The group identifier, or <c>null</c> for "All Groups".</param>
+        /// <returns><c>true</c> if the group is allowed; otherwise, <c>false</c>.</returns>
+        private bool IsGroupAuthorized( ToolboxData toolboxData, int? groupId )
+        {
+            if ( toolboxData.AuthorizedGroupIds == null )
+            {
+                return true;
+            }
+
+            return groupId.HasValue && toolboxData.AuthorizedGroupIds.Contains( groupId.Value );
+        }
+
+        /// <summary>
+        /// Determines whether the current person may add, view and delete the selected person's unavailability.
+        /// When limited to the groups the current person can schedule, they need SCHEDULE, EDIT or MANAGE_MEMBERS
+        /// on at least one of the person's groups. The Group entity type fallback that opens the toolbox for a
+        /// person with no groups doesn't count, since scheduling is secured per group.
+        /// </summary>
+        /// <param name="toolboxData">The toolbox data.</param>
+        /// <returns><c>true</c> if unavailability is allowed; otherwise, <c>false</c>.</returns>
+        private bool IsScheduleUnavailabilityAuthorized( ToolboxData toolboxData )
+        {
+            return toolboxData.AuthorizedGroupIds == null || toolboxData.AuthorizedGroupIds.Any();
+        }
+
+        /// <summary>
         /// Sets the toolbox person and their family members from the request context or the current person.
         /// The selected person and primary person alias will then be set; these could represent the toolbox
         /// person themself or one of their family members.
@@ -605,6 +842,16 @@ namespace Rock.Blocks.Group.Scheduling
         private void SetToolboxPeople( RockContext rockContext, ToolboxData toolboxData, Guid? selectedPersonGuidOverride )
         {
             toolboxData.ToolboxPerson = this.RequestContext.GetContextEntity<Person>();
+
+            // A context person other than the current person or a member of their
+            // family is limited to the groups the current person can schedule.
+            if ( toolboxData.ToolboxPerson != null
+                && toolboxData.ToolboxPerson.Id != this.CurrentPerson?.Id
+                && !IsFamilyMemberOfCurrentPerson( toolboxData.ToolboxPerson.Id, rockContext ) )
+            {
+                toolboxData.IsGroupAuthorizationRequired = true;
+            }
+
             if ( toolboxData.ToolboxPerson == null )
             {
                 toolboxData.ToolboxPerson = this.CurrentPerson;
@@ -842,12 +1089,12 @@ namespace Rock.Blocks.Group.Scheduling
                 return null;
             }
 
-            var currentScheduleRows = GetCurrentScheduleRows( rockContext, toolboxData.SelectedPerson );
+            var currentScheduleRows = GetCurrentScheduleRows( rockContext, toolboxData.SelectedPerson, toolboxData.AuthorizedGroupIds );
 
             return new CurrentScheduleBag
             {
                 ScheduleRows = currentScheduleRows,
-                PersonGroupScheduleFeedUrl = GetPersonGroupScheduleFeedUrl( currentScheduleRows, toolboxData.SelectedPrimaryAlias.Guid ),
+                PersonGroupScheduleFeedUrl = GetPersonGroupScheduleFeedUrl( currentScheduleRows, toolboxData ),
                 FamilyMembers = toolboxData.AllFamilyMemberPeople.Select( fmp => fmp.Person ).ToListItemBagList(),
                 SchedulableGroups = GetGroupBags( toolboxData.SchedulableGroups )
             };
@@ -858,8 +1105,9 @@ namespace Rock.Blocks.Group.Scheduling
         /// </summary>
         /// <param name="rockContext">The rock context.</param>
         /// <param name="selectedPerson">The selected person.</param>
+        /// <param name="authorizedGroupIds">The groups the current person can schedule, or <c>null</c> to include all groups.</param>
         /// <returns>The current schedule rows for the selected person.</returns>
-        private List<ScheduleRowBag> GetCurrentScheduleRows( RockContext rockContext, Person selectedPerson )
+        private List<ScheduleRowBag> GetCurrentScheduleRows( RockContext rockContext, Person selectedPerson, HashSet<int> authorizedGroupIds )
         {
             var attendanceService = new AttendanceService( rockContext );
 
@@ -951,7 +1199,7 @@ namespace Rock.Blocks.Group.Scheduling
                     Location = ( Location ) null,
                     Schedule = ( Schedule ) null,
                     e.PersonAlias,
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
                     OccurrenceStartDate = DbFunctions.TruncateTime( e.StartDate ).Value,
                     OccurrenceEndDate = DbFunctions.TruncateTime( e.EndDate ).Value,
 #else
@@ -983,6 +1231,17 @@ namespace Rock.Blocks.Group.Scheduling
             else if ( excludeGroupTypeGuids.Any() )
             {
                 rows = rows.Where( gm => gm.Group == null || !excludeGroupTypeGuids.Contains( gm.Group.GroupType.Guid ) ).ToList();
+            }
+
+            // Only show rows for groups the current person can schedule. "All Groups" unavailability (no group)
+            // shows when they can schedule at least one of the person's groups.
+            if ( authorizedGroupIds != null )
+            {
+                rows = rows
+                    .Where( r => r.Group != null
+                        ? authorizedGroupIds.Contains( r.Group.Id )
+                        : r.ConfirmationStatus == ToolboxScheduleRowConfirmationStatus.Unavailable && authorizedGroupIds.Any() )
+                    .ToList();
             }
 
             // Sort and project all of the above into a final collection of rows.
@@ -1039,10 +1298,16 @@ namespace Rock.Blocks.Group.Scheduling
         /// Gets the selected person's group schedule feed if they have any confirmed schedules, or null if not.
         /// </summary>
         /// <param name="currentScheduleRows">The selected person's current schedule rows.</param>
-        /// <param name="selectedPrimaryAliasGuid">The selected person's primary alias unique identifier.</param>
+        /// <param name="toolboxData">The toolbox data.</param>
         /// <returns>The selected person's group schedule feed if they have any confirmed schedules, or null if not.</returns>
-        private string GetPersonGroupScheduleFeedUrl( List<ScheduleRowBag> currentScheduleRows, Guid selectedPrimaryAliasGuid )
+        private string GetPersonGroupScheduleFeedUrl( List<ScheduleRowBag> currentScheduleRows, ToolboxData toolboxData )
         {
+            // The feed includes every group, so don't offer it when limited to the groups the current person can schedule.
+            if ( toolboxData.AuthorizedGroupIds != null )
+            {
+                return null;
+            }
+
             if ( currentScheduleRows?.Any( r => r.ConfirmationStatus == ToolboxScheduleRowConfirmationStatus.Confirmed ) != true )
             {
                 return null;
@@ -1050,7 +1315,7 @@ namespace Rock.Blocks.Group.Scheduling
 
             // Start date for group schedule feed is set to current date because GetCurrentScheduleRows returns attendances occurring after that date,
             // if that changes this will have to change too.
-            return $"{GlobalAttributesCache.Get().GetValue( "PublicApplicationRoot" )}GetPersonGroupScheduleFeed.ashx?paguid={selectedPrimaryAliasGuid}&startdate={RockDateTime.Now.ToString( "yyyyMMdd" )}";
+            return $"{GlobalAttributesCache.Get().GetValue( "PublicApplicationRoot" )}GetPersonGroupScheduleFeed.ashx?paguid={toolboxData.SelectedPrimaryAlias.Guid}&startdate={RockDateTime.Now.ToString( "yyyyMMdd" )}";
         }
 
         /// <summary>
@@ -1128,13 +1393,13 @@ namespace Rock.Blocks.Group.Scheduling
                 return null;
             }
 
-            var currentScheduleRows = GetCurrentScheduleRows( rockContext, toolboxData.SelectedPerson );
+            var currentScheduleRows = GetCurrentScheduleRows( rockContext, toolboxData.SelectedPerson, toolboxData.AuthorizedGroupIds );
 
             // Go ahead and assign the feed URL value based on the current row statuses, just in case we exit this method early.
             // We'll update this value if necessary, below.
             var response = new PerformScheduleRowActionResponseBag
             {
-                PersonGroupScheduleFeedUrl = GetPersonGroupScheduleFeedUrl( currentScheduleRows, toolboxData.SelectedPrimaryAlias.Guid )
+                PersonGroupScheduleFeedUrl = GetPersonGroupScheduleFeedUrl( currentScheduleRows, toolboxData )
             };
 
             var friendlyErrorMessage = $"Unable to {bag.ActionType.ConvertToString().ToLower()} schedule.";
@@ -1248,7 +1513,7 @@ namespace Rock.Blocks.Group.Scheduling
             {
                 // The feed URL might now be enabled/disabled based on the latest row statuses.
                 scheduleRow.ConfirmationStatus = response.NewStatus.Value;
-                response.PersonGroupScheduleFeedUrl = GetPersonGroupScheduleFeedUrl( currentScheduleRows, toolboxData.SelectedPrimaryAlias.Guid );
+                response.PersonGroupScheduleFeedUrl = GetPersonGroupScheduleFeedUrl( currentScheduleRows, toolboxData );
             }
 
             return response;
@@ -1384,6 +1649,11 @@ namespace Rock.Blocks.Group.Scheduling
                 errorMessage = friendlyErrorMessage;
                 return;
             }
+            else if ( !IsGroupAuthorized( toolboxData, attendance.Occurrence?.GroupId ) )
+            {
+                errorMessage = friendlyErrorMessage;
+                return;
+            }
 
             int? declineReasonValueId = null;
             var declineReasonValueGuid = bag.DeclineReason?.Value.AsGuidOrNull();
@@ -1447,6 +1717,13 @@ namespace Rock.Blocks.Group.Scheduling
                 return;
             }
 
+            // Notes are saved to PersonScheduleExclusion.Title, which has a max length of 100.
+            if ( bag.Notes?.Length > 100 )
+            {
+                errorMessage = "Unavailability Notes cannot be more than 100 characters.";
+                return;
+            }
+
             var config = new GetToolboxDataConfig
             {
                 SelectedPersonGuidOverride = bag.SelectedPersonGuid,
@@ -1468,6 +1745,20 @@ namespace Rock.Blocks.Group.Scheduling
                 return;
             }
 
+            var groupId = bag.GroupGuid.HasValue
+                ? toolboxData.SchedulableGroups.FirstOrDefault( g => g.Group.Guid == bag.GroupGuid )?.Group.Id
+                : null;
+
+            var isAuthorized = bag.GroupGuid.HasValue
+                ? IsGroupAuthorized( toolboxData, groupId )
+                : IsScheduleUnavailabilityAuthorized( toolboxData );
+
+            if ( !isAuthorized )
+            {
+                errorMessage = friendlyErrorMessage;
+                return;
+            }
+
             var personScheduleExclusionService = new PersonScheduleExclusionService( rockContext );
             int? parentId = null;
 
@@ -1477,10 +1768,6 @@ namespace Rock.Blocks.Group.Scheduling
                 var personAliasId = toolboxData.AllFamilyMemberPeople
                     .First( fmp => fmp.Person.Guid == personGuid )
                     .PrimaryAlias.Id;
-
-                var groupId = bag.GroupGuid.HasValue
-                    ? toolboxData.SchedulableGroups.FirstOrDefault( g => g.Group.Guid == bag.GroupGuid )?.Group.Id
-                    : null;
 
                 var personScheduleExclusion = new PersonScheduleExclusion
                 {
@@ -2064,6 +2351,14 @@ namespace Rock.Blocks.Group.Scheduling
 
             if ( groupMemberAssignment != null )
             {
+                // Ensure the assignment belongs to the selected person.
+                if ( groupMemberAssignment.GroupMember?.PersonId != toolboxData.SelectedPerson.Id
+                    || !IsGroupAuthorized( toolboxData, groupMemberAssignment.GroupMember?.GroupId ) )
+                {
+                    errorMessage = "Unable to delete assignment";
+                    return;
+                }
+
                 if ( !groupMemberAssignmentService.CanDelete( groupMemberAssignment, out errorMessage ) )
                 {
                     // The error message will describe why this assignment cannot be deleted.
@@ -3073,6 +3368,24 @@ namespace Rock.Blocks.Group.Scheduling
             /// Gets or sets the selected schedulable group.
             /// </summary>
             public SchedulableGroup SelectedGroup { get; set; }
+
+            /// <summary>
+            /// Gets or sets whether the current person is viewing someone other than themself
+            /// or a family member, and is therefore limited to the groups they can schedule.
+            /// </summary>
+            public bool IsGroupAuthorizationRequired { get; set; }
+
+            /// <summary>
+            /// Gets or sets the selected person's groups the current person can schedule.
+            /// When <c>null</c>, all of the selected person's groups are allowed.
+            /// </summary>
+            public HashSet<int> AuthorizedGroupIds { get; set; }
+
+            /// <summary>
+            /// Gets or sets the groups the selected person has upcoming schedules in. Only loaded
+            /// when <see cref="IsGroupAuthorizationRequired"/> is <c>true</c>.
+            /// </summary>
+            public List<int> ScheduledGroupIds { get; set; }
 
             /// <summary>
             /// Gets or sets whether the "schedule preferences" feature is enabled.

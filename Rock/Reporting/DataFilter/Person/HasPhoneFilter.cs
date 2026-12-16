@@ -145,7 +145,7 @@ namespace Rock.Reporting.DataFilter.Person
 
         #region Public Methods
 
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Create the controls for the phone number type list and the Has SMS selection

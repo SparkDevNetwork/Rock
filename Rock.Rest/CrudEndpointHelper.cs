@@ -30,7 +30,7 @@ using Rock.ViewModels.Core;
 using Rock.ViewModels.Rest.Models;
 using Rock.Core.EntitySearch;
 
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web.Http.Results;
 
 using HttpError = System.Web.Http.HttpError;
@@ -51,6 +51,19 @@ namespace Rock.Rest
         where TService : Service<TEntity>
     {
         private readonly ApiControllerBase _controller;
+
+        /// <summary>
+        /// The audit properties that are set by Rock. Only callers that have
+        /// security ignored (EXECUTE_UNRESTRICTED_WRITE) may write them.
+        /// </summary>
+        private static readonly HashSet<string> ProtectedAuditProperties = new HashSet<string>( StringComparer.OrdinalIgnoreCase )
+        {
+            nameof( IModel.CreatedByPersonAliasId ),
+            nameof( IModel.ModifiedByPersonAliasId ),
+            nameof( IModel.CreatedDateTime ),
+            nameof( IModel.ModifiedDateTime ),
+            nameof( IModel.ModifiedAuditValuesAlreadyUpdated )
+        };
 
         /// <summary>
         /// A value indicating whether security is ignored. When security is
@@ -84,32 +97,104 @@ namespace Rock.Rest
                     return BadRequest( "Item to be created cannot be null." );
                 }
 
-                if ( !entity.IsValid )
-                {
-                    var errorMessage = entity.ValidationResults.Select( r => r.ErrorMessage ).JoinStrings( ", " );
+                /*
+                    10/15/2026 - MSE
 
-                    return BadRequest( errorMessage );
+                    Adding the entity also inserts every related record it carries, and only the
+                    entity itself is authorized. The v2 formatter drops IEntity navigation
+                    properties but keeps related records of mapped types that are not IEntity
+                    (such as GroupLocationScheduleConfigs). It is also chosen by the request
+                    path, so a site in a virtual directory reads the body with the v1
+                    formatter, which keeps them all.
+
+                    Reason: Authorize every record a POST inserts.
+                */
+                var relatedPropertyName = ApiControllerBase.GetUntrackedRelatedEntityPropertyName( entity, null, null );
+                if ( relatedPropertyName != null )
+                {
+                    return BadRequest( $"Related records in '{relatedPropertyName}' cannot be saved with this item. Save them separately." );
+                }
+
+                /*
+                    11/16/2026 - MSE
+
+                    Rock sets the created and modified person and date from the signed-in person when
+                    a record is saved, but keeps the values the client posted. A restricted caller
+                    could store another person as the author or last modifier of the new record, or
+                    back date it. Only callers that have security ignored (EXECUTE_UNRESTRICTED_WRITE)
+                    may write audit values, as in Update and Patch. Clearing them before the check also
+                    stops the posted author from counting as the record's author during authorization.
+
+                    Reason: Restricted callers must not write audit columns.
+                */
+                if ( !IsSecurityIgnored && entity is IModel postedAuditModel )
+                {
+                    postedAuditModel.CreatedByPersonAliasId = null;
+                    postedAuditModel.ModifiedByPersonAliasId = null;
+                    postedAuditModel.CreatedDateTime = null;
+                    postedAuditModel.ModifiedDateTime = null;
+                    postedAuditModel.ModifiedAuditValuesAlreadyUpdated = false;
                 }
 
                 using ( var rockContext = RockApp.Current.CreateRockContext() )
                 {
                     var service = ( Service<TEntity> ) Activator.CreateInstance( typeof( TService ), rockContext );
+                    var entitySet = rockContext.Set<TEntity>();
+
+                    /*
+                        10/27/2026 - MSE
+
+                        Attach the record with the DbSet here, not service.Add. SetValues needs the
+                        clone to be tracked, but some services run their own rules in Add (for example
+                        StepService checks the StepTypeId), and those rules must see the final values
+                        and only run for an authorized caller. So Create attaches with the DbSet and
+                        calls service.Add once below, after the authorization check, so the service
+                        rules run on the populated record.
+
+                        Reason: Creating a Step through the REST API failed for a valid step type.
+                    */
 
                     // If the entity is not a dynamic proxy entity, then make it
                     // one so that lazy loading will work during the security
                     // check.
                     if ( !entity.IsDynamicProxyEntity() )
                     {
-                        var clone = rockContext.Set<TEntity>().Create();
+                        var clone = entitySet.Create();
 
-                        service.Add( clone );
+                        entitySet.Add( clone );
                         service.SetValues( entity, clone );
 
                         entity = clone;
                     }
                     else
                     {
-                        service.Add( entity );
+                        entitySet.Add( entity );
+                    }
+
+                    /*
+                        10/15/2026 - MSE
+
+                        Some IsAuthorized overrides grant EDIT to the record's author (for example
+                        Note). The entity here is the row that will be saved and holds the posted
+                        Id and audit values, so a caller could name themselves as author to skip
+                        the parent check. Clear the Id and audit values for the check, then put the
+                        posted audit values back so the saved row is the same as before this change.
+                        The Guid is not changed because this is the saved row and clients may post it.
+
+                        Reason: Do not let posted audit values grant EDIT on a new record.
+                    */
+                    entity.Id = 0;
+
+                    var auditModel = entity as IModel;
+                    var postedCreatedByPersonAliasId = auditModel?.CreatedByPersonAliasId;
+                    var postedModifiedByPersonAliasId = auditModel?.ModifiedByPersonAliasId;
+                    var postedModifiedAuditValuesAlreadyUpdated = auditModel?.ModifiedAuditValuesAlreadyUpdated ?? false;
+
+                    if ( auditModel != null )
+                    {
+                        auditModel.CreatedByPersonAliasId = null;
+                        auditModel.ModifiedByPersonAliasId = null;
+                        auditModel.ModifiedAuditValuesAlreadyUpdated = false;
                     }
 
                     if ( !CheckAuthorized( Security.Authorization.EDIT, entity, out var authorizationResult ) )
@@ -117,9 +202,87 @@ namespace Rock.Rest
                         return authorizationResult;
                     }
 
+                    if ( auditModel != null )
+                    {
+                        auditModel.CreatedByPersonAliasId = postedCreatedByPersonAliasId;
+                        auditModel.ModifiedByPersonAliasId = postedModifiedByPersonAliasId;
+                        auditModel.ModifiedAuditValuesAlreadyUpdated = postedModifiedAuditValuesAlreadyUpdated;
+                    }
+
                     if ( CheckIsSystem( entity, out var isSystemResult ) )
                     {
                         return isSystemResult;
+                    }
+
+                    /*
+                        12/04/2026 - MSE
+
+                        Validation can read related records (such as the person, group and group type of
+                        a group member) and its messages can include their names. It runs only after the
+                        caller is authorized to edit the record, as in Update and Patch, so a caller who
+                        may not edit it cannot learn those names from a rejected create.
+
+                        Reason: Authorize before validating a new record.
+                    */
+                    if ( !entity.IsValid )
+                    {
+                        var errorMessage = entity.ValidationResults.Select( r => r.ErrorMessage ).JoinStrings( ", " );
+
+                        return BadRequest( errorMessage );
+                    }
+
+                    /*
+                        12/09/26 - JMH
+
+                        A new record starts unapproved unless the caller may approve it. This check
+                        runs after authorization so a caller who may not edit the record gets 401
+                        rather than the approval check's answer.
+
+                        Reason: Authorize before checking approval values on a new record.
+                    */
+                    if ( !IsSecurityIgnored )
+                    {
+                        var approvalError = ApprovalFieldGuard.ApplyToNew( entity, _controller.RockRequestContext.CurrentPerson );
+                        if ( approvalError != null )
+                        {
+                            return BadRequest( approvalError );
+                        }
+                    }
+
+                    // Run the service's own add rules (such as the StepService
+                    // AllowMultiple and prerequisite checks) now that the values
+                    // are set and the caller is authorized. The entity is already
+                    // tracked as Added, so the DbSet add inside service.Add does
+                    // not add it a second time.
+                    service.Add( entity );
+
+                    /*
+                        10/19/2026 - MSE
+
+                        A new record never takes the storage columns (such as BinaryFile Path) from
+                        the client. The FileSystem provider trusts a stored Path that starts with ~,
+                        so a posted Path could point the record at any file under the web root.
+                        Clearing them lets Rock set them from the file type when the record is saved.
+                        Nothing may read ContentStream on the posted entity before this clear, because
+                        the cached stream would survive it and be written by the storage provider.
+
+                        Reason: Clients must not choose where a stored file lives.
+                    */
+                    NotClientWritableAttribute.ClearValues( rockContext, entity, typeof( TEntity ) );
+
+                    /*
+                        11/18/2026 - MSE
+
+                        Some file columns (such as the Site logo) may only name a file the caller
+                        uploaded. Otherwise a new record could take over a file that belongs to
+                        another record, and the cleanup job could later delete it. This applies to
+                        every caller, since it is about who owns the file.
+
+                        Reason: Clients may only attach files they uploaded.
+                    */
+                    if ( !UploadedBinaryFileOnlyAttribute.AreValuesAllowed( rockContext, entity, typeof( TEntity ), _controller.RockRequestContext.CurrentPerson ) )
+                    {
+                        return BadRequest( "Invalid file." );
                     }
 
                     rockContext.SaveChanges();
@@ -220,18 +383,76 @@ namespace Rock.Rest
                         return authorizationResult;
                     }
 
-                    if ( CheckIsSystem( entity, out var isSystemResult ) || CheckIsSystem( entity, out isSystemResult ) )
+                    if ( CheckIsSystem( entity, out var isSystemResult ) || CheckIsSystem( targetEntity, out isSystemResult ) )
                     {
                         return isSystemResult;
                     }
 
+                    /*
+                        10/15/2026 - MSE
+
+                        SetValues copies every posted value, including the audit columns and the
+                        ModifiedAuditValuesAlreadyUpdated flag. A restricted caller could name
+                        themselves as author (which some IsAuthorized overrides, such as Note, treat
+                        as EDIT permission), back date the record, or keep a forged modified by
+                        person. Restore the stored created values and clear the flag so Rock stamps
+                        the modified values on save. We restore instead of rejecting so clients that
+                        echo the whole record keep working.
+
+                        Reason: Restricted callers must not write audit columns.
+                    */
+                    var storedModel = !IsSecurityIgnored ? targetEntity as IModel : null;
+                    var storedCreatedByPersonAliasId = storedModel?.CreatedByPersonAliasId;
+                    var storedCreatedDateTime = storedModel?.CreatedDateTime;
+
                     service.SetValues( entity, targetEntity );
+
+                    if ( storedModel != null )
+                    {
+                        storedModel.CreatedByPersonAliasId = storedCreatedByPersonAliasId;
+                        storedModel.CreatedDateTime = storedCreatedDateTime;
+                        storedModel.ModifiedAuditValuesAlreadyUpdated = false;
+                    }
+
+                    /*
+                        10/19/2026 - MSE
+
+                        PUT copies every mapped column, including the storage columns (such as
+                        BinaryFile Path) that only Rock may set. The FileSystem provider trusts a
+                        stored Path that starts with ~, so a posted Path could point the record at
+                        any file under the web root. We put the stored values back instead of
+                        rejecting the request so clients that echo the whole record keep working.
+
+                        Reason: Clients must not choose where a stored file lives.
+                    */
+                    NotClientWritableAttribute.RestoreOriginalValues( rockContext, targetEntity, typeof( TEntity ) );
+
+                    // Keep the stored approval values unless the caller may approve the record. We restore
+                    // instead of rejecting so clients that echo the whole record keep working.
+                    if ( !IsSecurityIgnored )
+                    {
+                        ApprovalFieldGuard.ApplyToUpdate( rockContext, targetEntity, _controller.RockRequestContext.CurrentPerson, true );
+                    }
+
+                    // The check above authorized the record as it is stored. Authorize it again with the
+                    // posted values applied, since they may change who is allowed to edit it.
+                    if ( !CheckAuthorizedAfterUpdate( targetEntity, out authorizationResult ) )
+                    {
+                        return authorizationResult;
+                    }
 
                     if ( !targetEntity.IsValid )
                     {
                         var errorMessage = targetEntity.ValidationResults.Select( r => r.ErrorMessage ).JoinStrings( ", " );
 
                         return BadRequest( errorMessage );
+                    }
+
+                    // Some file columns may only keep their stored file or name a file the
+                    // caller uploaded. See Create.
+                    if ( !UploadedBinaryFileOnlyAttribute.AreValuesAllowed( rockContext, targetEntity, typeof( TEntity ), _controller.RockRequestContext.CurrentPerson ) )
+                    {
+                        return BadRequest( "Invalid file." );
                     }
 
                     rockContext.SaveChanges();
@@ -350,6 +571,40 @@ namespace Rock.Rest
                         {
                             return BadRequest( $"Modifying property '{propKey}' is not permitted." );
                         }
+                        else if ( NotClientWritableAttribute.GetPropertyNames( typeof( TEntity ) ).Contains( property.Name ) )
+                        {
+                            /*
+                                10/19/2026 - MSE
+
+                                The storage columns (such as BinaryFile Path) are set only by Rock. The
+                                FileSystem provider trusts a stored Path that starts with ~, so a patched
+                                Path could point the record at any file under the web root. This applies
+                                to every caller, like the IsSystem rule.
+
+                                Reason: Clients must not choose where a stored file lives.
+                            */
+                            return BadRequest( $"Modifying property '{propKey}' is not permitted." );
+                        }
+                        else if ( !IsSecurityIgnored && ProtectedAuditProperties.Contains( property.Name ) )
+                        {
+                            /*
+                                10/15/2026 - MSE
+
+                                The audit columns are set by Rock. A restricted caller could otherwise
+                                name themselves as author (which some IsAuthorized overrides, such as
+                                Note, treat as EDIT permission), back date the record, or forge the
+                                modified by person.
+
+                                Reason: Restricted callers must not write audit columns.
+                            */
+                            return BadRequest( $"Modifying property '{propKey}' is not permitted." );
+                        }
+                        else if ( ApiControllerBase.IsNavigationProperty( property ) )
+                        {
+                            // Related records are changed by their foreign key properties, so the
+                            // permission check below sees the change. See ApiController.Patch.
+                            return BadRequest( $"Cannot write '{property.Name}'" );
+                        }
 
                         var propertyType = Nullable.GetUnderlyingType( property.PropertyType ) ?? property.PropertyType;
                         var newValue = values[propKey];
@@ -389,12 +644,35 @@ namespace Rock.Rest
                         }
                     }
 
+                    if ( !IsSecurityIgnored )
+                    {
+                        var changedApprovalProperty = ApprovalFieldGuard.ApplyToUpdate( rockContext, entity, _controller.RockRequestContext.CurrentPerson, false );
+                        if ( changedApprovalProperty != null )
+                        {
+                            return BadRequest( $"Modifying property '{changedApprovalProperty}' is not permitted." );
+                        }
+                    }
+
+                    // The check above authorized the record as it is stored. Authorize it again with the
+                    // patched values applied, since they may change who is allowed to edit it.
+                    if ( !CheckAuthorizedAfterUpdate( entity, out authorizationResult ) )
+                    {
+                        return authorizationResult;
+                    }
+
                     // Verify model is valid before saving
                     if ( !entity.IsValid )
                     {
                         var errorMessage = entity.ValidationResults.Select( r => r.ErrorMessage ).JoinStrings( ", " );
 
                         return BadRequest( errorMessage );
+                    }
+
+                    // Some file columns may only keep their stored file or name a file the
+                    // caller uploaded. See Create.
+                    if ( !UploadedBinaryFileOnlyAttribute.AreValuesAllowed( rockContext, entity, typeof( TEntity ), _controller.RockRequestContext.CurrentPerson ) )
+                    {
+                        return BadRequest( "Invalid file." );
                     }
 
                     rockContext.SaveChanges();
@@ -530,6 +808,8 @@ namespace Rock.Rest
 
                     attributedEntity.LoadAttributes( rockContext );
 
+                    var isAnyValueChanged = false;
+
                     // Loop over every key in the values dictionary and look
                     // for  matching attribute.
                     foreach ( var attrKey in values.Keys )
@@ -563,10 +843,22 @@ namespace Rock.Rest
                             }
                         }
 
-                        attributedEntity.SetAttributeValue( attrKey, values[attrKey] ?? string.Empty );
+                        var newValue = values[attrKey] ?? string.Empty;
+
+                        isAnyValueChanged = isAnyValueChanged || ( attributedEntity.GetAttributeValue( attrKey ) ?? string.Empty ) != newValue;
+
+                        attributedEntity.SetAttributeValue( attrKey, newValue );
                     }
 
                     attributedEntity.SaveAttributeValues( rockContext );
+
+                    // A changed value sends the record back for approval unless the caller may approve it.
+                    if ( isAnyValueChanged
+                        && !IsSecurityIgnored
+                        && ApprovalFieldGuard.ApplyToAttributeEdit( entity, _controller.RockRequestContext.CurrentPerson, rockContext ) )
+                    {
+                        rockContext.SaveChanges();
+                    }
 
                     return NoContent();
                 }
@@ -735,6 +1027,143 @@ namespace Rock.Rest
             errorResult = null;
 
             return true;
+        }
+
+        /// <summary>
+        /// Checks that the current person can still EDIT the entity after the caller's values have been applied.
+        /// If the values move the entity under a different parent authority, the person must also be able to
+        /// EDIT it as a new record under that parent, the same rule a create applies.
+        /// </summary>
+        /// <param name="entity">The tracked entity with the caller's values applied.</param>
+        /// <param name="errorResult">The error result if <c>false</c> is returned; otherwise <c>null</c>.</param>
+        /// <returns><c>true</c> if the person is authorized or security is disabled or not supported, <c>false</c> otherwise.</returns>
+        private bool CheckAuthorizedAfterUpdate( TEntity entity, out IActionResult errorResult )
+        {
+            if ( IsSecurityIgnored || !( entity is ISecured ) )
+            {
+                errorResult = null;
+
+                return true;
+            }
+
+            using ( var rockContext = RockApp.Current.CreateRockContext() )
+            {
+                rockContext.Configuration.ProxyCreationEnabled = true;
+
+                // Use a fresh copy so the parent authority and any related records load from the new
+                // foreign keys, not the ones already loaded on the tracked entity. This context is never saved.
+                var service = ( Service<TEntity> ) Activator.CreateInstance( typeof( TService ), rockContext );
+                var updatedEntity = service.Get( entity.Id );
+
+                if ( updatedEntity == null )
+                {
+                    errorResult = Unauthorized( "You are not authorized to edit this item." );
+
+                    return false;
+                }
+
+                service.SetValues( entity, updatedEntity );
+
+                // Must run while this context is open so related records can lazy-load.
+                if ( !CheckAuthorized( Security.Authorization.EDIT, updatedEntity, out errorResult ) )
+                {
+                    return false;
+                }
+
+                /*
+                    10/15/2026 - MSE
+
+                    The copy above keeps the stored Id and author, so IsAuthorized overrides that
+                    grant EDIT to the author (such as Note) still pass after the record is moved
+                    under a parent the person could never add to. A record moved under a different
+                    parent must meet the same bar as creating it there.
+
+                    Reason: Authorize a parent change like a create under the new parent.
+                */
+                if ( GetParentAuthorityKey( updatedEntity as ISecured ) == GetStoredParentAuthorityKey( entity.Id ) )
+                {
+                    return true;
+                }
+
+                return CheckAuthorizedAsNewRecord( entity, out errorResult );
+            }
+        }
+
+        /// <summary>
+        /// Gets a key that identifies the parent authorities of the secured item.
+        /// </summary>
+        /// <param name="secured">The secured item.</param>
+        /// <returns>A string made from the type and identifier of each parent authority.</returns>
+        private static string GetParentAuthorityKey( ISecured secured )
+        {
+            if ( secured == null )
+            {
+                return string.Empty;
+            }
+
+            return $"{secured.ParentAuthority?.TypeId}:{secured.ParentAuthority?.Id}|{secured.ParentAuthorityPre?.TypeId}:{secured.ParentAuthorityPre?.Id}";
+        }
+
+        /// <summary>
+        /// Gets the parent authority key of the entity as it is stored in the database.
+        /// The caller's tracked entity is not saved yet, so this reads the stored parent
+        /// without touching the tracked entity's navigation properties.
+        /// </summary>
+        /// <param name="id">The identifier of the entity.</param>
+        /// <returns>The parent authority key of the stored entity.</returns>
+        private string GetStoredParentAuthorityKey( int id )
+        {
+            using ( var storedContext = RockApp.Current.CreateRockContext() )
+            {
+                storedContext.Configuration.ProxyCreationEnabled = true;
+
+                var storedService = ( Service<TEntity> ) Activator.CreateInstance( typeof( TService ), storedContext );
+
+                return GetParentAuthorityKey( storedService.Get( id ) as ISecured );
+            }
+        }
+
+        /// <summary>
+        /// Checks that the current person could EDIT the entity's values as a new record.
+        /// A proxy copy with no Id, no author and a new Guid is built in a separate context
+        /// that is never saved, so parent authorities lazy-load from the new foreign keys and
+        /// author or Guid based permissions do not apply.
+        /// </summary>
+        /// <param name="entity">The tracked entity with the caller's values applied.</param>
+        /// <param name="errorResult">The error result if <c>false</c> is returned; otherwise <c>null</c>.</param>
+        /// <returns><c>true</c> if the person is authorized, <c>false</c> otherwise.</returns>
+        private bool CheckAuthorizedAsNewRecord( TEntity entity, out IActionResult errorResult )
+        {
+            using ( var newContext = RockApp.Current.CreateRockContext() )
+            {
+                newContext.Configuration.ProxyCreationEnabled = true;
+
+                var newService = ( Service<TEntity> ) Activator.CreateInstance( typeof( TService ), newContext );
+                var asNew = newContext.Set<TEntity>().Create();
+
+                /*
+                    10/27/2026 - MSE
+
+                    Attach the copy with the DbSet instead of newService.Add. SetValues needs the
+                    copy to be tracked, but some services run their own rules in Add (for example
+                    StepService checks the StepTypeId), and the copy is still empty at this point,
+                    so those rules fail for valid values. This copy is never saved.
+
+                    Reason: Changing the step type of a Step through the REST API failed.
+                */
+                newContext.Set<TEntity>().Add( asNew );
+                newService.SetValues( entity, asNew );
+
+                // Clear these before any navigation property is read.
+                asNew.Id = 0;
+                asNew.Guid = Guid.NewGuid();
+                if ( asNew is IModel asNewModel )
+                {
+                    asNewModel.CreatedByPersonAliasId = null;
+                }
+
+                return CheckAuthorized( Security.Authorization.EDIT, asNew, out errorResult );
+            }
         }
 
         /// <summary>

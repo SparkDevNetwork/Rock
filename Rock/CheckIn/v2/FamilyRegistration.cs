@@ -298,19 +298,28 @@ namespace Rock.CheckIn.v2
                 };
             }
 
+            Group existingFamily = null;
+
+            if ( registrationFamily.Bag.Id.IsNotNullOrWhiteSpace() )
+            {
+                existingFamily = new GroupService( _rockContext ).Get( registrationFamily.Bag.Id, false );
+
+                if ( existingFamily == null || existingFamily.GroupTypeId != GroupTypeCache.GetFamilyGroupType( _rockContext ).Id )
+                {
+                    return new FamilyRegistrationSaveResult
+                    {
+                        ErrorMessage = "Family was not found."
+                    };
+                }
+            }
+
             try
             {
                 var saveResult = new FamilyRegistrationSaveResult();
 
                 _rockContext.WrapTransaction( () =>
                 {
-                    var groupService = new GroupService( _rockContext );
-                    Group primaryFamily = null;
-
-                    if ( registrationFamily.Bag.Id.IsNotNullOrWhiteSpace() )
-                    {
-                        primaryFamily = groupService.Get( registrationFamily.Bag.Id, false );
-                    }
+                    Group primaryFamily = existingFamily;
 
                     var registrationPeople = new List<(ValidPropertiesBox<RegistrationPersonBag> RegistrationPerson, Person Person)>();
 
@@ -347,13 +356,20 @@ namespace Rock.CheckIn.v2
 
                 return saveResult;
             }
+            catch ( CheckInMessageException ex )
+            {
+                return new FamilyRegistrationSaveResult
+                {
+                    ErrorMessage = ex.Message
+                };
+            }
             catch ( Exception ex )
             {
                 ExceptionLogService.LogException( ex );
 
                 return new FamilyRegistrationSaveResult
                 {
-                    ErrorMessage = ex.Message
+                    ErrorMessage = "An error occurred while saving the family."
                 };
             }
         }
@@ -377,18 +393,19 @@ namespace Rock.CheckIn.v2
 
             var groupService = new GroupService( _rockContext );
             var primaryFamily = groupService.GetInclude( familyId, g => g.Members.Select( gm => gm.Person ), false );
-            var adults = primaryFamily.Members
-                .Select( gm => gm.Person )
-                .Where( p => p.AgeClassification == AgeClassification.Adult )
-                .ToList();
 
-            if ( primaryFamily == null )
+            if ( primaryFamily == null || primaryFamily.GroupTypeId != GroupTypeCache.GetFamilyGroupType( _rockContext ).Id )
             {
                 return new FamilyRegistrationSaveResult
                 {
                     ErrorMessage = $"Family was not found."
                 };
             }
+
+            var adults = primaryFamily.Members
+                .Select( gm => gm.Person )
+                .Where( p => p.AgeClassification == AgeClassification.Adult )
+                .ToList();
 
             try
             {
@@ -414,13 +431,20 @@ namespace Rock.CheckIn.v2
 
                 return saveResult;
             }
+            catch ( CheckInMessageException ex )
+            {
+                return new FamilyRegistrationSaveResult
+                {
+                    ErrorMessage = ex.Message
+                };
+            }
             catch ( Exception ex )
             {
                 ExceptionLogService.LogException( ex );
 
                 return new FamilyRegistrationSaveResult
                 {
-                    ErrorMessage = ex.Message
+                    ErrorMessage = "An error occurred while adding the individual."
                 };
             }
         }
@@ -749,7 +773,7 @@ namespace Rock.CheckIn.v2
 
             if ( family.Name.IsNullOrWhiteSpace() )
             {
-                throw new Exception( "Unable to determine family name for new family." );
+                throw new CheckInMessageException( "Unable to determine family name for new family." );
             }
 
             new GroupService( _rockContext ).Add( family );
@@ -1115,7 +1139,7 @@ namespace Rock.CheckIn.v2
 
                 if ( person == null )
                 {
-                    throw new Exception( "Person was not found." );
+                    throw new CheckInMessageException( "Person was not found." );
                 }
 
                 isMatched = false;

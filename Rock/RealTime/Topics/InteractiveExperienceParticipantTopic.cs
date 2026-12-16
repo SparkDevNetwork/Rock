@@ -89,6 +89,21 @@ namespace Rock.RealTime.Topics
                 throw new RealTimeException( "Invalid experience token." );
             }
 
+            /*
+                12/04/2026 - CH
+
+                Moderator tokens carry the person they were issued to, the block
+                that issued them and an expiry. Before a moderator joins, check
+                that the token has not expired, belongs to the person on this
+                connection, and that the person can still view the issuing block.
+
+                Reason: Moderator access follows the current person and block security.
+            */
+            if ( token.IsModerator )
+            {
+                EnsureModeratorTokenIsValid( token );
+            }
+
             var occurrenceState = new ExperienceOccurrenceState
             {
                 InteractiveExperienceOccurrenceId = occurrenceId.Value,
@@ -113,6 +128,38 @@ namespace Rock.RealTime.Topics
                 if ( occurrence == null )
                 {
                     throw new RealTimeException( "Requested occurrence was not found." );
+                }
+
+                /*
+                    11/20/2026 - MSE
+
+                    The blocks check the schedule group and data view requirement
+                    before they issue a participant token, but the token is a bearer
+                    token: it is not tied to a person and never expires, so anyone
+                    holding a copy could join with it. Joining is the one step every
+                    client goes through, so the requirement is checked here against
+                    the person on this connection. RealTime identifies the person
+                    from the .ROCK cookie, which the mobile app's WebView also has
+                    (signed in through rckipid). People who can edit the experience
+                    may join anyway, same as the blocks. Moderator tokens are
+                    skipped here because they carry the issuing person, block and
+                    an expiry, and JoinExperience checks those plus VIEW on the
+                    issuing block before joining. Visualizer tokens are skipped
+                    and are not checked.
+
+                    Reason: Enforce the schedule group and data view requirement at join.
+                */
+                if ( !occurrenceState.IsModerator && !occurrenceState.IsVisualizer )
+                {
+                    var person = Context.CurrentPersonId.HasValue
+                        ? new PersonService( rockContext ).Get( Context.CurrentPersonId.Value )
+                        : null;
+
+                    if ( !InteractiveExperienceScheduleService.AreRequirementsMetForPerson( occurrence.InteractiveExperienceScheduleId, person )
+                        && !InteractiveExperienceCache.Get( occurrence.InteractiveExperienceSchedule.InteractiveExperienceId ).IsAuthorized( Security.Authorization.EDIT, person ) )
+                    {
+                        throw new RealTimeException( "You do not meet the requirements to join this experience." );
+                    }
                 }
 
                 occurrenceState.InteractiveExperienceId = occurrence.InteractiveExperienceSchedule.InteractiveExperienceId;
@@ -143,9 +190,25 @@ namespace Rock.RealTime.Topics
                 {
                     occurrenceState.PersonAliasId = new PersonAliasService( rockContext ).GetPrimaryAliasId( Context.CurrentPersonId.Value );
                 }
-                else
+                else if ( Context.VisitorAliasId.HasValue )
                 {
-                    occurrenceState.PersonAliasId = Context.VisitorAliasId;
+                    /*
+                        11/16/2026 - MSE
+
+                        The visitor key cookie is sent by the client, so the alias in
+                        it is not proof of who the participant is. Only use it when
+                        it belongs to the Anonymous Visitor person. Otherwise the
+                        participant has no alias, so an answer or participation
+                        cannot be attributed to a person who is not signed in.
+
+                        Reason: Prevent forged attribution of answers and participation.
+                    */
+                    var visitorPersonId = new PersonAliasService( rockContext ).GetPersonId( Context.VisitorAliasId.Value );
+
+                    if ( visitorPersonId.HasValue && visitorPersonId.Value == new PersonService( rockContext ).GetOrCreateAnonymousVisitorPersonId() )
+                    {
+                        occurrenceState.PersonAliasId = Context.VisitorAliasId;
+                    }
                 }
             }
 
@@ -182,6 +245,36 @@ namespace Rock.RealTime.Topics
             }
 
             return response;
+        }
+
+        /// <summary>
+        /// Ensures the moderator token has not expired, was issued to the
+        /// current person and that the person can still view the block that
+        /// issued it.
+        /// </summary>
+        /// <param name="token">The decrypted moderator token.</param>
+        private void EnsureModeratorTokenIsValid( ExperienceToken token )
+        {
+            if ( !token.ExpiresAt.HasValue
+                || token.ExpiresAt.Value < DateTimeOffset.UtcNow
+                || !token.BlockId.HasValue
+                || token.IssuedToPersonId != Context.CurrentPersonId )
+            {
+                throw new RealTimeException( "Invalid experience token." );
+            }
+
+            using ( var rockContext = new RockContext() )
+            {
+                var person = Context.CurrentPersonId.HasValue
+                    ? new PersonService( rockContext ).Get( Context.CurrentPersonId.Value )
+                    : null;
+                var block = BlockCache.Get( token.BlockId.Value );
+
+                if ( block == null || !block.IsAuthorized( Security.Authorization.VIEW, person ) )
+                {
+                    throw new RealTimeException( "You are not authorized to moderate this experience." );
+                }
+            }
         }
 
         /// <summary>

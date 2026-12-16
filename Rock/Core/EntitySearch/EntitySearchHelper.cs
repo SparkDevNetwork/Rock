@@ -64,7 +64,43 @@ namespace Rock.Core.EntitySearch
         /// <param name="rockContext">The database context that <paramref name="queryable"/> is valid for. This may be <c>null</c> but will disable certain features.</param>
         /// <returns>A list of dynamic objects that represents the results.</returns>
         public static EntitySearchResultsBag GetSearchResults<TEntity>( IQueryable<TEntity> queryable, EntitySearchSystemQuery systemQuery, EntitySearchQueryBag userQuery, RockContext rockContext )
+#if NETFRAMEWORK
             where TEntity : IEntity
+#else
+            where TEntity : class, IEntity
+#endif
+        {
+            /*
+                10/9/2026 - MSE
+
+                Person tokens are only allowed for the current person while the
+                search runs. Expressions that read the token properties directly
+                are rejected by RestrictedMemberExpressionVisitor.
+
+                Reason: Prevent entity searches from creating sign-in tokens for other people.
+            */
+            using ( PersonTokenScope.RestrictTo( systemQuery?.CurrentPerson ) )
+            {
+                return GetSearchResultsInternal( queryable, systemQuery, userQuery, rockContext );
+            }
+        }
+
+        /// <summary>
+        /// Gets the search results from the specified queryable using the
+        /// provided query information.
+        /// </summary>
+        /// <typeparam name="TEntity">The type of objects in the queryable.</typeparam>
+        /// <param name="queryable">The queryable to search.</param>
+        /// <param name="systemQuery">The system query definition.</param>
+        /// <param name="userQuery">The additional user query details.</param>
+        /// <param name="rockContext">The database context that <paramref name="queryable"/> is valid for. This may be <c>null</c> but will disable certain features.</param>
+        /// <returns>A list of dynamic objects that represents the results.</returns>
+        private static EntitySearchResultsBag GetSearchResultsInternal<TEntity>( IQueryable<TEntity> queryable, EntitySearchSystemQuery systemQuery, EntitySearchQueryBag userQuery, RockContext rockContext )
+#if NETFRAMEWORK
+            where TEntity : IEntity
+#else
+            where TEntity : class, IEntity
+#endif
         {
             var config = _parsingConfig;
             var takeCount = systemQuery?.MaximumResultsPerQuery;
@@ -88,7 +124,7 @@ namespace Rock.Core.EntitySearch
 
             // Create the expression visitors that we will be using later.
             var idKeyExpressionVisitor = new IdKeyExpressionVisitor( idKeyPrefix );
-            var customExtensionMethodsExpressionVisitor = new CustomExtensionMethodsExpressionVisitor( rockContext, systemQuery?.CurrentPerson?.Id );
+            var customExtensionMethodsExpressionVisitor = new CustomExtensionMethodsExpressionVisitor( rockContext, systemQuery?.CurrentPerson );
 
             // Perform the system query elements.
             if ( systemQuery != null )
@@ -114,6 +150,8 @@ namespace Rock.Core.EntitySearch
                             queryable = queryable.Include( path.Trim() );
                         }
                     }
+
+                    customExtensionMethodsExpressionVisitor.TrustDataViewsIn( queryable.Expression );
 
                     // Create a new expression that has all our custom conversion logic
                     // translated into SQL friendly expressions.
@@ -148,6 +186,19 @@ namespace Rock.Core.EntitySearch
                 {
                     resultQry = resultQry.OrderBy( config, systemQuery.SortExpression, queryParameters );
                 }
+
+                /*
+                    12/09/26 - JMH
+
+                    Data views named in the system query were chosen by the
+                    administrator who built the search, so they run even when
+                    the person searching cannot view them. Only data views a
+                    user refinement adds after this point need that person to
+                    have VIEW on them.
+
+                    Reason: Block refinements from running data views the person cannot view.
+                */
+                customExtensionMethodsExpressionVisitor.TrustDataViewsIn( resultQry.Expression );
             }
             else
             {
@@ -200,6 +251,10 @@ namespace Rock.Core.EntitySearch
             {
                 resultQry = resultQry.Take( takeCount.Value );
             }
+
+            // Check the full expression before anything is evaluated, including
+            // the count below and any results that are evaluated later.
+            RestrictedMemberExpressionVisitor.Validate( resultQry.Expression );
 
             // If they only want the count then just return that.
             if ( userQuery?.IsCountOnly == true )

@@ -17,8 +17,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-#if WEBFORMS
 using System.Web;
+#if NETFRAMEWORK
 using System.Web.UI;
 using System.Web.UI.WebControls;
 #endif
@@ -26,11 +26,14 @@ using System.Web.UI.WebControls;
 using Rock.Attribute;
 using Rock.Data;
 using Rock.Model;
+using Rock.Reporting;
 using Rock.ViewModels.Utility;
 using Rock.Web.Cache;
 using Rock.Web.UI.Controls;
 
+#if NETFRAMEWORK
 using TreeNode = Rock.Web.UI.Controls.TreeNode;
+#endif
 
 using Rock.Configuration;
 
@@ -96,6 +99,7 @@ namespace Rock.Field.Types
             }
         }
 
+#if NETFRAMEWORK
         private List<ListItem> GetDefinedValueListItems( int? definedTypeId )
         {
             var definedValues = new List<ListItem>();
@@ -114,6 +118,7 @@ namespace Rock.Field.Types
 
             return definedValues;
         }
+#endif
 
         #endregion
 
@@ -274,12 +279,14 @@ namespace Rock.Field.Types
                 foreach ( var definedType in definedTypes )
                 {
                     var definedValueValues = definedType.DefinedValues
-                        .ConvertAll( g => new ListItemBag()
+                        .Where( g => Helper.IsVisibleInList( g, g.Guid, value ) )
+                        .Select( g => new ListItemBag()
                         {
                             Text = g.Value,
                             Value = g.Guid.ToString(),
                             Category = CategoryCache.Get( g.CategoryId ?? 0 )?.Name ?? "All Categories"
-                        } );
+                        } )
+                        .ToList();
                     definedValues.Add( definedType.Guid.ToString(), definedValueValues.ToCamelCaseJson( false, true ) );
                 }
 
@@ -396,10 +403,12 @@ namespace Rock.Field.Types
             }
         }
 
+#if NETFRAMEWORK
         private class DefinedValueTreeNode : CategorizedValuePickerItem
         {
             public string ParentKey { get; set; }
         }
+#endif
 
         #endregion
 
@@ -477,7 +486,7 @@ namespace Rock.Field.Types
         #endregion
 
         #region WebForms
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <inheritdoc/>
         public override List<string> ConfigurationKeys()
@@ -649,14 +658,6 @@ namespace Rock.Field.Types
             }
 
             return values.ToList().AsDelimited( ", " );
-        }
-
-        /// <inheritdoc/>
-        public override string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            return !condensed
-                ? GetTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) )
-                : GetCondensedTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
         }
 
         /// <inheritdoc/>
@@ -901,7 +902,7 @@ namespace Rock.Field.Types
         }
 
         /// <inheritdoc/>
-        public override System.Web.UI.Control FilterControl( System.Collections.Generic.Dictionary<string, ConfigurationValue> configurationValues, string id, bool required, Rock.Reporting.FilterMode filterMode )
+        public override System.Web.UI.Control FilterControl( System.Collections.Generic.Dictionary<string, ConfigurationValue> configurationValues, string id, bool required, FilterMode filterMode )
         {
             // This field type does not support filtering
             return null;
@@ -912,6 +913,7 @@ namespace Rock.Field.Types
 
         #region IEntityFieldType
 
+#if NETFRAMEWORK
         /// <inheritdoc/>
         public int? GetEditValueAsEntityId( Control control, Dictionary<string, ConfigurationValue> configurationValues )
         {
@@ -923,6 +925,7 @@ namespace Rock.Field.Types
         {
             SetEditValue( control, configurationValues, id.ToString() );
         }
+#endif
 
         /// <inheritdoc/>
         public IEntity GetEntity( string value )

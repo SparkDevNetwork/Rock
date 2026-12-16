@@ -3,6 +3,10 @@
                       :exampleCode="exampleCode"
                       description="Displays a Key Performance Indicator or metric with optional label, icon, and tooltip. Can be accented with different colors and color shades.">
 
+        <NotificationBox alertType="warning" heading="Deprecated">
+            <code>Kpi</code> is deprecated as of Rock v21.0 and will be removed in a future version. New code should use <code>KpiCard</code> (<code>@Obsidian/Controls/kpiCard.obs</code>) instead.
+        </NotificationBox>
+
         <Kpi :value="value"
              :label="label"
              :tooltip="tooltip"
@@ -16,6 +20,12 @@
             </template>
 
         </Kpi>
+
+        <template #usageNotes>
+            <NotificationBox alertType="warning" heading="Deprecated">
+                <code>Kpi</code> is deprecated as of Rock v21.0 and will be removed in a future version. New code should use <code>KpiCard</code> (<code>@Obsidian/Controls/kpiCard.obs</code>) instead.
+            </NotificationBox>
+        </template>
 
         <template #settings>
             <div class="row">
@@ -53,6 +63,7 @@
     import { computed, ref } from "vue";
     import GalleryAndResult from "./common/galleryAndResult.partial.obs";
     import Kpi from "@Obsidian/Controls/kpi.obs";
+    import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
     import TextBox from "@Obsidian/Controls/textBox.obs";
     import DropDownList from "@Obsidian/Controls/dropDownList.obs";
     import CheckBox from "@Obsidian/Controls/checkBox.obs";

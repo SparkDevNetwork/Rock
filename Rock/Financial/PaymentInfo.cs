@@ -237,6 +237,7 @@ namespace Rock.Financial
             }
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Updates the address fields from an address control.
         /// </summary>
@@ -250,6 +251,7 @@ namespace Rock.Financial
             PostalCode = addressControl.PostalCode;
             Country = addressControl.Country;
         }
+#endif
 
         /// <summary>
         /// Initializes a new instance of the <see cref="PaymentInfo"/> class.

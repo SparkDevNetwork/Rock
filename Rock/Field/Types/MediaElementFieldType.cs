@@ -17,7 +17,7 @@
 using System.Collections.Generic;
 using System.Data.Entity;
 using System.Linq;
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web.UI;
 #endif
 
@@ -218,13 +218,16 @@ namespace Rock.Field.Types
 
             var (name, thumbnailUrl) = GetNameAndThumbnail( privateValue, condensed );
 
+            // A link that can't be made safe, such as a javascript: scheme, gives an empty src.
+            var safeUrl = SocialMediaAccountFieldType.GetSafeUrl( thumbnailUrl ) ?? string.Empty;
+
             if ( condensed )
             {
-                return $"<img src='{thumbnailUrl}' alt='{name.EncodeXml( true )}' class='img-responsive grid-img' />";
+                return $"<img src='{safeUrl.EncodeXml( true )}' alt='{name.EncodeXml( true )}' class='img-responsive grid-img' />";
             }
             else
             {
-                return $"<img src='{thumbnailUrl}' alt='{name.EncodeXml( true )}' class='img-responsive' />";
+                return $"<img src='{safeUrl.EncodeXml( true )}' alt='{name.EncodeXml( true )}' class='img-responsive' />";
             }
         }
 
@@ -293,6 +296,14 @@ namespace Rock.Field.Types
 
                 return (mediaInfo.Name, thumbnailUrl);
             }
+        }
+
+        /// <inheritdoc/>
+        public override string FormatValue( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed )
+        {
+            return !condensed
+                ? GetHtmlValue( privateValue, privateConfigurationValues )
+                : GetCondensedHtmlValue( privateValue, privateConfigurationValues );
         }
 
         #endregion
@@ -413,6 +424,7 @@ namespace Rock.Field.Types
             return null;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Sets the account and folder values if they were provided in the
         /// configuration.
@@ -442,6 +454,7 @@ namespace Rock.Field.Types
                 mediaElementPicker.ShowAccountPicker = false;
             }
         }
+#endif
 
         #endregion
 
@@ -536,7 +549,7 @@ namespace Rock.Field.Types
         #endregion
 
         #region WebForms
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Returns a list of the configuration keys
@@ -690,34 +703,11 @@ namespace Rock.Field.Types
             }
         }
 
-        /// <summary>
-        /// Returns the field's current value(s)
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">Information about the value</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">Flag indicating if the value should be condensed (i.e. for use in a grid column)</param>
-        /// <returns></returns>
-        public override string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
+        /// <inheritdoc/>
+        public override string FormatFilterValueValue( Dictionary<string, ConfigurationValue> configurationValues, string value )
         {
-            return !condensed
-                ? GetHtmlValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) )
-                : GetCondensedHtmlValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
-        }
-
-        /// <summary>
-        /// Formats the value as HTML.
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">The value.</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">if set to <c>true</c> then the value will be displayed in a condensed area; otherwise <c>false</c>.</param>
-        /// <returns></returns>
-        public override string FormatValueAsHtml( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed = false )
-        {
-            return !condensed
-                ? GetHtmlValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) )
-                : GetCondensedHtmlValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
+            // Filter descriptions are plain text, so use the text value instead of the HTML from FormatValue.
+            return AddQuotes( GetCondensedTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) ) );
         }
 
         /// <summary>

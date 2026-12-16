@@ -32,6 +32,12 @@ export type PurchasedPackagesInitializationBox = {
     errorMessage?: string | null;
 
     /**
+     * Gets or sets a value indicating whether the current person may
+     * revoke the store key.
+     */
+    isRevokeEnabled: boolean;
+
+    /**
      * Gets or sets a value indicating whether the store has been linked to an
      * organization. When false, the component redirects to the Link
      * Organization page using Rock.ViewModels.Blocks.Store.PurchasedPackages.PurchasedPackagesInitializationBox.LinkOrganizationPageUrl.

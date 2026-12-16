@@ -207,6 +207,12 @@ namespace RockWeb.Blocks.Groups
                 groupId = new GroupService( RockApp.Current.CreateRockContext() )
                     .GetSelect( PageParameter( "GroupId" ), g => ( int? ) g.Id, !PageCache.Layout.Site.DisablePredictableIds ) ?? 0;
 
+                // Fall ahead logic to allow working with Obsidian IdKey passing.
+                if ( groupId == 0 && IdHasher.Instance.TryGetId( PageParameter( "GroupId" ), out var groupIdFromIdKey ) )
+                {
+                    groupId = groupIdFromIdKey;
+                }
+
                 /*
                  * 1/15/2020 - JPH
                  * Since we have established a relationship between Campuses and Groups (by way of the Campus.TeamGroup property),
@@ -291,7 +297,7 @@ namespace RockWeb.Blocks.Groups
                     gGroupMembers.ShowConfirmDeleteDialog = false;
 
                     // make sure they have Auth to edit the block OR edit to the Group
-                    bool canEditBlock = IsUserAuthorized( Authorization.EDIT ) || _group.IsAuthorized( Authorization.EDIT, this.CurrentPerson ) || _group.IsAuthorized( Authorization.MANAGE_MEMBERS, this.CurrentPerson );
+                    bool canEditBlock = CanEditBlock();
                     gGroupMembers.Actions.ShowAdd = canEditBlock;
                     gGroupMembers.IsDeleteEnabled = canEditBlock;
 
@@ -351,11 +357,11 @@ namespace RockWeb.Blocks.Groups
 
                 if ( !string.IsNullOrWhiteSpace( dataViewDetailPage ) )
                 {
-                    syncedRolesHtml = string.Join( "<br>", _group.GroupSyncs.Select( s => string.Format( "<small><a href='{0}'>{1}</a> as {2}</small>", LinkedPageUrl( "DataViewDetailPage", new Dictionary<string, string>() { { "DataViewId", s.SyncDataViewId.ToString() } } ), s.SyncDataView.Name, s.GroupTypeRole.Name ) ).ToArray() );
+                    syncedRolesHtml = string.Join( "<br>", _group.GroupSyncs.Select( s => string.Format( "<small><a href='{0}'>{1}</a> as {2}</small>", LinkedPageUrl( "DataViewDetailPage", new Dictionary<string, string>() { { "DataViewId", s.SyncDataViewId.ToString() } } ), s.SyncDataView.Name.EncodeHtml(), s.GroupTypeRole.Name.EncodeHtml() ) ).ToArray() );
                 }
                 else
                 {
-                    syncedRolesHtml = string.Join( "<br>", _group.GroupSyncs.Select( s => string.Format( "<small><i>{0}</i> as {1}</small>", s.SyncDataView.Name, s.GroupTypeRole.Name ) ).ToArray() );
+                    syncedRolesHtml = string.Join( "<br>", _group.GroupSyncs.Select( s => string.Format( "<small><i>{0}</i> as {1}</small>", s.SyncDataView.Name.EncodeHtml(), s.GroupTypeRole.Name.EncodeHtml() ) ).ToArray() );
                 }
 
                 spanSyncLink.Attributes.Add( "data-content", syncedRolesHtml );
@@ -514,8 +520,8 @@ namespace RockWeb.Blocks.Groups
                         regLinks.Add(
                             string.Format(
                                 "<a href='{0}'>{1}</a>",
-                                LinkedPageUrl( "RegistrationPage", new Dictionary<string, string> { { "RegistrationId", reg.RegistrationId.ToString() } } ),
-                                reg.RegistrationName ) );
+                                LinkedPageUrl( "RegistrationPage", new Dictionary<string, string> { { "RegistrationId", IdHasher.Instance.GetHash( reg.RegistrationId ) } } ),
+                                reg.RegistrationName.EncodeHtml() ) );
                     }
 
                     lRegistration.Text = regLinks.AsDelimited( "<br/>" );
@@ -578,7 +584,7 @@ namespace RockWeb.Blocks.Groups
             {
                 StringBuilder sbNameHtml = new StringBuilder();
                 sbNameHtml.AppendFormat( _photoFormat, groupMember.PersonId, groupMember.Person.PhotoUrl, ResolveUrl( "~/Assets/Images/person-no-photo-unknown.svg" ) );
-                sbNameHtml.Append( groupMember.Person.FullName );
+                sbNameHtml.Append( groupMember.Person.FullName.EncodeHtml() );
                 if ( groupMember.Person.TopSignalColor.IsNotNullOrWhiteSpace() )
                 {
                     sbNameHtml.Append( " " + groupMember.Person.GetSignalMarkup() );
@@ -958,7 +964,7 @@ namespace RockWeb.Blocks.Groups
             {
                 StringBuilder sbNameHtml = new StringBuilder();
                 sbNameHtml.AppendFormat( _photoFormat, groupMember.PersonId, groupMember.Person.PhotoUrl, ResolveUrl( "~/Assets/Images/person-no-photo-unknown.svg" ) );
-                sbNameHtml.Append( groupMember.Person.FullName );
+                sbNameHtml.Append( groupMember.Person.FullName.EncodeHtml() );
                 if ( groupMember.Person.TopSignalColor.IsNotNullOrWhiteSpace() )
                 {
                     sbNameHtml.Append( " " + groupMember.Person.GetSignalMarkup() );
@@ -997,7 +1003,7 @@ namespace RockWeb.Blocks.Groups
 
                 foreach ( var requirementStatus in _memberRequirements.Where( k => k.Key == groupMember.Id ).SelectMany( v => v.Value ) )
                 {
-                    sbRequirements.Append( "<span class='label label-" + RequirementStatusClass( requirementStatus.MeetsGroupRequirement ) + "'>" + requirementStatus.GroupRequirement.GroupRequirementType.Name + "</span> " );
+                    sbRequirements.Append( "<span class='label label-" + RequirementStatusClass( requirementStatus.MeetsGroupRequirement ) + "'>" + requirementStatus.GroupRequirement.GroupRequirementType.Name.EncodeHtml() + "</span> " );
                 }
 
                 lRequirementStates.Text = sbRequirements.ToString();
@@ -1150,12 +1156,18 @@ namespace RockWeb.Blocks.Groups
         /// <param name="e">The <see cref="Rock.Web.UI.Controls.RowEventArgs" /> instance containing the event data.</param>
         protected void DeleteOrArchiveGroupMember_Click( object sender, Rock.Web.UI.Controls.RowEventArgs e )
         {
+            // The delete column is only shown to people who can edit the block or the group's members.
+            if ( _group == null || !CanEditBlock() )
+            {
+                return;
+            }
+
             RockContext rockContext = RockApp.Current.CreateRockContext();
             GroupMemberService groupMemberService = new GroupMemberService( rockContext );
 
             GroupMemberHistoricalService groupMemberHistoricalService = new GroupMemberHistoricalService( rockContext );
             GroupMember groupMember = groupMemberService.Get( e.RowKeyId );
-            if ( groupMember != null )
+            if ( groupMember != null && groupMember.GroupId == _group.Id )
             {
                 bool archive = false;
                 if ( _groupTypeCache.EnableGroupHistory == true && groupMemberHistoricalService.Queryable().Any( a => a.GroupMemberId == groupMember.Id ) )
@@ -1308,6 +1320,12 @@ namespace RockWeb.Blocks.Groups
 
         protected void lbGroupSync_Click( object sender, EventArgs e )
         {
+            // Syncing adds, removes and archives members, so it follows the same rule as editing members.
+            if ( !CanSyncGroup )
+            {
+                return;
+            }
+
             var groupSyncService = new GroupSyncService( RockApp.Current.CreateRockContext() );
             var task = Task.Run( () =>
             {
@@ -1580,7 +1598,8 @@ namespace RockWeb.Blocks.Groups
             // Add Place Elsewhere column if the group or group type has any Place Elsewhere member triggers
             if ( _group != null && _group.GroupType != null )
             {
-                if ( _group.GetGroupMemberWorkflowTriggers().Where( a => a.TriggerType == GroupMemberWorkflowTriggerType.MemberPlacedElsewhere ).Any() )
+                // Place Elsewhere deletes the group member, so it follows the same rule as delete.
+                if ( CanEditBlock() && _group.GetGroupMemberWorkflowTriggers().Where( a => a.TriggerType == GroupMemberWorkflowTriggerType.MemberPlacedElsewhere ).Any() )
                 {
                     AddPlaceElsewhereColumn();
                 }
@@ -1595,6 +1614,32 @@ namespace RockWeb.Blocks.Groups
             _deleteField = new DeleteField();
             _deleteField.Click += DeleteOrArchiveGroupMember_Click;
             gGroupMembers.Columns.Add( _deleteField );
+        }
+
+        /// <summary>
+        /// Determines whether the current person can edit the block or the group's members
+        /// (block EDIT, group EDIT or group MANAGE_MEMBERS).
+        /// </summary>
+        /// <returns><c>true</c> if the current person can edit; otherwise, <c>false</c>.</returns>
+        private bool CanEditBlock()
+        {
+            return IsUserAuthorized( Authorization.EDIT )
+                || ( _group != null && ( _group.IsAuthorized( Authorization.EDIT, this.CurrentPerson ) || _group.IsAuthorized( Authorization.MANAGE_MEMBERS, this.CurrentPerson ) ) );
+        }
+
+        /// <summary>
+        /// Gets a value indicating whether the current person can start a sync of the group's members.
+        /// Used by the markup to only render the Sync Now button for these people.
+        /// </summary>
+        /// <value><c>true</c> if the current person can sync the group; otherwise, <c>false</c>.</value>
+        protected bool CanSyncGroup
+        {
+            get
+            {
+                return _group != null
+                    && _group.IsAuthorized( Authorization.VIEW, this.CurrentPerson )
+                    && CanEditBlock();
+            }
         }
 
         /// <summary>
@@ -1621,13 +1666,19 @@ namespace RockWeb.Blocks.Groups
         /// <param name="e">The <see cref="RowEventArgs" /> instance containing the event data.</param>
         protected void btnPlaceElsewhere_Click( object sender, RowEventArgs e )
         {
+            // Place Elsewhere deletes the group member, so it follows the same rule as delete.
+            if ( !CanEditBlock() )
+            {
+                return;
+            }
+
             var rockContext = RockApp.Current.CreateRockContext();
 
             var groupMemberPerson = new GroupMemberService( rockContext ).GetPerson( e.RowKeyId );
             if ( groupMemberPerson != null )
             {
                 hfPlaceElsewhereGroupMemberId.Value = e.RowKeyId.ToString();
-                lPlaceElsewhereGroupMemberName.Text = groupMemberPerson.ToString();
+                lPlaceElsewhereGroupMemberName.Text = groupMemberPerson.ToString().EncodeHtml();
                 BindPlaceElsewhereTriggerButtons( true );
 
                 mdPlaceElsewhere.Visible = true;
@@ -1719,12 +1770,22 @@ namespace RockWeb.Blocks.Groups
         /// <param name="e">The <see cref="EventArgs"/> instance containing the event data.</param>
         protected void mdPlaceElsewhere_SaveClick( object sender, EventArgs e )
         {
+            // Place Elsewhere deletes the group member, so it follows the same rule as delete.
+            if ( !CanEditBlock() )
+            {
+                mdPlaceElsewhere.Hide();
+                mdPlaceElsewhere.Visible = false;
+                return;
+            }
+
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
                 var groupService = new GroupService( rockContext );
                 var groupMemberService = new GroupMemberService( rockContext );
                 var groupMember = groupMemberService.Get( hfPlaceElsewhereGroupMemberId.Value.AsInteger() );
-                if ( groupMember != null )
+
+                // The group member id comes from a hidden field, so make sure it is in this block's group.
+                if ( groupMember != null && _group != null && groupMember.GroupId == _group.Id )
                 {
                     string errorMessage;
                     if ( !groupMemberService.CanDelete( groupMember, out errorMessage ) )
@@ -2113,6 +2174,7 @@ namespace RockWeb.Blocks.Groups
                 foreach ( var attendance in new AttendanceService( rockContext )
                     .Queryable().AsNoTracking()
                     .Where( a =>
+                        a.PersonAliasId.HasValue &&
                         a.Occurrence.GroupId.HasValue && a.Occurrence.GroupId.Value == _group.Id &&
                         a.DidAttend.HasValue && a.DidAttend.Value )
                     .GroupBy( a => a.PersonAlias.PersonId )

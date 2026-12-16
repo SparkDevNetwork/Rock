@@ -71,7 +71,7 @@
                                     <ItemTemplate>
                                         <div class="form-inline rollover-container margin-b-sm">
                                             <asp:HiddenField ID="hfRowId" runat="server" Value='<%# Eval("Guid") %>' />
-                                            <b><%# Eval("FullName") %></b> <span><%#Eval("RelationshipType") %></span>
+                                            <b><%#: Eval("FullName") %></b> <span><%#: Eval("RelationshipType") %></span>
                                             <div class="rollover-item control-actions pull-right">
                                                 <asp:LinkButton ID="lbDelete" runat="server" CommandName="delete" CommandArgument='<%# Eval("Guid") %>'><i class="ti ti-x"></i></asp:LinkButton>
                                             </div>
@@ -92,13 +92,16 @@
                         <asp:Literal ID="lPanel3Text" runat="server" />
                     </div>
                     <Rock:NotificationBox ID="nbAccountWarning" runat="server" NotificationBoxType="Warning" Title="Warning" Visible="false" />
-                    <Rock:RockTextBox ID="txtUserName" runat="server" Label="Username" CssClass="input-medium" />
-                    <Rock:RockTextBox ID="txtPassword" runat="server" Label="Password" CssClass="input-medium" TextMode="Password" FormGroupCssClass="margin-b-none" />
-                    <div class="row margin-b-md">
-                        <div class="col-md-12">
-                            <a class="btn btn-link btn-xs pull-right js-show-password" href="#">Show Password</a>
+                    <Rock:NotificationBox ID="nbExistingPersonAccount" runat="server" NotificationBoxType="Info" Visible="false" Text="We found your existing record. To create or use an account, please log in or use Forgot Password." />
+                    <asp:Panel ID="pnlAccountInfo" runat="server">
+                        <Rock:RockTextBox ID="txtUserName" runat="server" Label="Username" CssClass="input-medium" />
+                        <Rock:RockTextBox ID="txtPassword" runat="server" Label="Password" CssClass="input-medium" TextMode="Password" FormGroupCssClass="margin-b-none" />
+                        <div class="row margin-b-md">
+                            <div class="col-md-12">
+                                <a class="btn btn-link btn-xs pull-right js-show-password" href="#">Show Password</a>
+                            </div>
                         </div>
-                    </div>
+                    </asp:Panel>
                     <div class="actions">
                         <asp:LinkButton ID="btnAccountNext" runat="server" AccessKey="s" ToolTip="Alt+n" Text="Next" CssClass="btn btn-primary pull-right" OnClick="btnAccountNext_Click" />
                     </div>
@@ -117,7 +120,7 @@
                                     <ItemTemplate>
                                         <button type="button" person-id='<%# Eval("Id") %>' class='<%# "btn btn-default btn-lg btn-checkbox" + ((bool)Eval("Selected") ? " active" : "") %>'>
                                             <i class="ti <%# ((bool)Eval("Selected") ? "ti-circle-check" : "ti-circle") %>"></i>
-                                            <span class="name"><%# Eval("FullName") %></span>
+                                            <span class="name"><%#: Eval("FullName") %></span>
                                         </button>
                                     </ItemTemplate>
                                 </asp:Repeater>
@@ -129,8 +132,8 @@
                                     <ItemTemplate>
                                         <button type="button" person-id='<%# Eval("Id") %>' class='<%# "btn btn-default btn-lg btn-checkbox" + ((bool)Eval("Selected") ? " active" : "") %>'>
                                             <i class="ti <%# ((bool)Eval("Selected") ? "ti-circle-check" : "ti-circle") %>"></i>
-                                            <span class="name"><%# Eval("FullName") %></span>
-                                            <span class="small"><%# Eval("RelationshipType") %></span>
+                                            <span class="name"><%#: Eval("FullName") %></span>
+                                            <span class="small"><%#: Eval("RelationshipType") %></span>
                                         </button>
                                     </ItemTemplate>
                                 </asp:Repeater>

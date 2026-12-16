@@ -640,10 +640,10 @@ mission. We are so grateful for your commitment.</p>
     <dd></dd>
 
     <dt>Name</dt>
-    <dd>{{ Person.FullName }}</dd>
+    <dd>{{ Person.FullName | Escape }}</dd>
     <dd></dd>
-    <dd>{{ Person.Email }}</dd>
-    <dd>{{ BillingLocation.Street }} {{ BillingLocation.City }}, {{ BillingLocation.State }} {{ BillingLocation.PostalCode }}</dd>
+    <dd>{{ Person.Email | Escape }}</dd>
+    <dd>{{ BillingLocation.Street | Escape }} {{ BillingLocation.City | Escape }}, {{ BillingLocation.State | Escape }} {{ BillingLocation.PostalCode | Escape }}</dd>
 </dl>
 
 <dl class='dl-horizontal'>
@@ -729,6 +729,7 @@ mission. We are so grateful for your commitment.</p>
             public const string AvailableAccountsJSON = "AvailableAccountsJSON";
             public const string SelectedAccountsJSON = "SelectedAccountsJSON";
             public const string CaptchaFailCount = "CaptchaFailCount";
+            public const string TransactionGuid = "TransactionGuid";
         }
 
         #endregion Block Keys
@@ -786,6 +787,16 @@ mission. We are so grateful for your commitment.</p>
         {
             get { return ViewState[ViewStateKey.ScheduleId] as int?; }
             set { ViewState[ViewStateKey.ScheduleId] = value; }
+        }
+
+        /// <summary>
+        /// Gets or sets the unique guid used for the transaction being processed.
+        /// This is kept in ViewState so it cannot be changed by the client.
+        /// </summary>
+        protected Guid TransactionGuid
+        {
+            get { return ViewState[ViewStateKey.TransactionGuid] as Guid? ?? Guid.Empty; }
+            set { ViewState[ViewStateKey.TransactionGuid] = value; }
         }
 
         protected bool DisplayPhone
@@ -1052,7 +1063,7 @@ mission. We are so grateful for your commitment.</p>
 
             if ( !Page.IsPostBack )
             {
-                hfTransactionGuid.Value = Guid.NewGuid().ToString();
+                TransactionGuid = Guid.NewGuid();
                 if ( this.Request.UrlReferrer != null )
                 {
                     lHistoryBackButton.HRef = this.Request.UrlReferrer.ToString();
@@ -1557,7 +1568,8 @@ mission. We are so grateful for your commitment.</p>
 
             DatabindAddAccountsButton( GetAttributeValue( AttributeKey.EnableAccountHierarchy ).AsBoolean() );
 
-            if ( accountId.HasValue )
+            // Only add the account if it was one of the available accounts offered to the individual.
+            if ( accountId.HasValue && selected.Any() )
             {
                 var selectableAccountIds = caapPromptForAccountAmounts.SelectableAccountIds.ToList();
                 selectableAccountIds.Add( accountId.Value );
@@ -1923,7 +1935,7 @@ $('#{btnHostedPaymentInfoNext.ClientID}, #{btnSavedAccountPaymentInfoNext.Client
         {
             // They are hitting Confirm on the "Possible Duplicate" warning, so reset the TransactionCode and Transaction.Guid which would have preventing them from doing a duplicate
             TransactionCode = string.Empty;
-            hfTransactionGuid.Value = Guid.NewGuid().ToString();
+            TransactionGuid = Guid.NewGuid();
 
             string errorMessage = string.Empty;
             if ( ProcessTransaction( out errorMessage ) )
@@ -2215,7 +2227,7 @@ $('#{btnHostedPaymentInfoNext.ClientID}, #{btnSavedAccountPaymentInfoNext.Client
                     displayName = $"{personSavedAccount.Name} ({personSavedAccount.FinancialPaymentDetail.AccountNumberMasked})";
                 }
 
-                rblSavedAccount.Items.Add( new ListItem( displayName, personSavedAccount.Id.ToString() ) );
+                rblSavedAccount.Items.Add( new ListItem( displayName.EncodeHtml(), personSavedAccount.Id.ToString() ) );
             }
 
             rblSavedAccount.Items.Add( new ListItem( "Use a different payment method", 0.ToString() ) );
@@ -2322,9 +2334,9 @@ $('#{btnHostedPaymentInfoNext.ClientID}, #{btnSavedAccountPaymentInfoNext.Client
 
                 mergeFields.Add( "AmountLimit", this.PageParameter( PageParameterKey.AmountLimit ).AsDecimalOrNull() );
 
-                if ( hfTransactionGuid.Value.AsGuidOrNull().HasValue )
+                if ( TransactionGuid != Guid.Empty )
                 {
-                    var financialTransaction = new FinancialTransactionService( rockContext ).Get( hfTransactionGuid.Value.AsGuid() );
+                    var financialTransaction = new FinancialTransactionService( rockContext ).Get( TransactionGuid );
                     mergeFields.Add( "FinancialTransaction", financialTransaction );
                 }
 
@@ -2463,7 +2475,7 @@ $('#{btnHostedPaymentInfoNext.ClientID}, #{btnSavedAccountPaymentInfoNext.Client
                         {
                             foreach ( var business in businesses )
                             {
-                                cblBusiness.Items.Add( new ListItem( business.LastName, business.Id.ToString() ) );
+                                cblBusiness.Items.Add( new ListItem( business.LastName.EncodeHtml(), business.Id.ToString() ) );
                             }
 
                             cblBusiness.Items.Add( new ListItem( "New Business", "" ) );
@@ -2504,7 +2516,7 @@ $('#{btnHostedPaymentInfoNext.ClientID}, #{btnSavedAccountPaymentInfoNext.Client
         {
             if ( person != null )
             {
-                txtCurrentName.Text = person.FullName;
+                txtCurrentName.Text = person.FullName.EncodeHtml();
                 txtEmail.Text = person.Email;
 
                 var rockContext = RockApp.Current.CreateRockContext();
@@ -3330,16 +3342,16 @@ $('#{btnHostedPaymentInfoNext.ClientID}, #{btnSavedAccountPaymentInfoNext.Client
 
             if ( givingAsBusiness )
             {
-                tdNameConfirm.Description = paymentInfo.BusinessName.Trim();
+                tdNameConfirm.Description = paymentInfo.BusinessName.Trim().EncodeHtml();
             }
             else
             {
-                tdNameConfirm.Description = paymentInfo.FullName.Trim();
+                tdNameConfirm.Description = paymentInfo.FullName.Trim().EncodeHtml();
             }
 
-            tdPhoneConfirm.Description = paymentInfo.Phone;
-            tdEmailConfirm.Description = paymentInfo.Email;
-            tdAddressConfirm.Description = string.Format( "{0} {1}, {2} {3}", paymentInfo.Street1, paymentInfo.City, paymentInfo.State, paymentInfo.PostalCode );
+            tdPhoneConfirm.Description = paymentInfo.Phone.EncodeHtml();
+            tdEmailConfirm.Description = paymentInfo.Email.EncodeHtml();
+            tdAddressConfirm.Description = string.Format( "{0} {1}, {2} {3}", paymentInfo.Street1, paymentInfo.City, paymentInfo.State, paymentInfo.PostalCode ).EncodeHtml();
 
             List<AccountItem> accountList = caapPromptForAccountAmounts.AccountAmounts
                 .Where( a => a.Amount.HasValue )
@@ -3472,7 +3484,7 @@ $('#{btnHostedPaymentInfoNext.ClientID}, #{btnSavedAccountPaymentInfoNext.Client
             var rockContext = RockApp.Current.CreateRockContext();
             if ( string.IsNullOrWhiteSpace( TransactionCode ) )
             {
-                var transactionGuid = hfTransactionGuid.Value.AsGuid();
+                var transactionGuid = TransactionGuid;
 
                 var gateway = this.FinancialGatewayComponent;
                 var financialGateway = this.FinancialGateway;
@@ -3826,7 +3838,7 @@ $('#{btnHostedPaymentInfoNext.ClientID}, #{btnSavedAccountPaymentInfoNext.Client
             IEntity transactionEntity = GetTransactionEntity();
             mergeFields.Add( "TransactionEntity", transactionEntity );
 
-            var transactionGuid = hfTransactionGuid.Value.AsGuid();
+            var transactionGuid = TransactionGuid;
 
             var rockContext = RockApp.Current.CreateRockContext();
 

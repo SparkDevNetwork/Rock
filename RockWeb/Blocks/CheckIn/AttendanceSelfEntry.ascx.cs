@@ -240,6 +240,7 @@ ORDER BY [Text]",
         Category = AttributeCategory.Messages,
         Order = 22,
         DefaultValue = "Great to see you {{ CurrentPerson.NickName }}!",
+        AllowLava = true,
         Key = AttributeKey.KnownIndividualPanel1Title )]
     [CodeEditorField(
         "Known Individual Panel 1 Intro Text",
@@ -258,6 +259,7 @@ ORDER BY [Text]",
         Category = AttributeCategory.Messages,
         Order = 24,
         DefaultValue = "Thanks for Connecting!",
+        AllowLava = true,
         Key = AttributeKey.KnownIndividualPanel2Title )]
     [CodeEditorField(
         "Known Individual Panel 2 Intro Text",
@@ -487,15 +489,7 @@ ORDER BY [Text]",
         /// <param name="e">The <see cref="EventArgs"/> instance containing the event data.</param>
         protected void btnLogin_Click( object sender, EventArgs e )
         {
-            var site = RockPage.Layout.Site;
-            if ( site.LoginPageId.HasValue )
-            {
-                site.RedirectToLoginPage( true );
-            }
-            else
-            {
-                System.Web.Security.FormsAuthentication.RedirectToLoginPage();
-            }
+            RockPage.Layout.Site.RedirectToLoginPage( true );
         }
 
         /// <summary>
@@ -508,7 +502,17 @@ ORDER BY [Text]",
             var rockContext = RockApp.Current.CreateRockContext();
             var personService = new PersonService( rockContext );
             var personQuery = new PersonService.PersonMatchQuery( tbFirstName.Text.Trim(), tbLastName.Text.Trim(), tbEmail.Text.Trim(), pnbPhone.Text.Trim(), birthDate: bpBirthDay.SelectedDate );
-            var person = personService.FindPerson( personQuery, true );
+
+            /*
+                10/8/2026 - MSE
+
+                A match only updates the person's email when someone is signed
+                in. Existing records are not changed by a visitor who is not
+                signed in.
+
+                Reason: A name and email or phone match is not proof of ownership.
+            */
+            var person = personService.FindPerson( personQuery, CurrentPerson != null );
 
             if ( person != null )
             {
@@ -690,31 +694,45 @@ ORDER BY [Text]",
                 primaryPerson = GetLoggedInPerson( rockContext );
                 var family = primaryPerson.GetFamily( rockContext );
 
-                primaryPerson.NickName = PrimaryWatcher.NickName.FixCase();
-                primaryPerson.LastName = PrimaryWatcher.LastName.FixCase();
+                /*
+                    10/8/2026 - MSE
 
-                if ( PrimaryWatcher.BirthDate.HasValue )
+                    A visitor recognized only by the person cookie can still
+                    check in and add new people, but existing records are only
+                    updated when someone is signed in.
+
+                    Reason: A name and email or phone match is not proof of ownership.
+                */
+                var canUpdateExistingPeople = CurrentPerson != null;
+
+                if ( canUpdateExistingPeople )
                 {
-                    primaryPerson.SetBirthDate( PrimaryWatcher.BirthDate );
+                    primaryPerson.NickName = PrimaryWatcher.NickName.FixCase();
+                    primaryPerson.LastName = PrimaryWatcher.LastName.FixCase();
+
+                    if ( PrimaryWatcher.BirthDate.HasValue )
+                    {
+                        primaryPerson.SetBirthDate( PrimaryWatcher.BirthDate );
+                    }
+
+                    // Save the email address
+                    if ( PrimaryWatcher.EmailAddress.IsNotNullOrWhiteSpace() )
+                    {
+                        primaryPerson.Email = PrimaryWatcher.EmailAddress;
+                    }
+
+                    rockContext.SaveChanges();
+
+                    // Save the mobile phone number
+                    if ( PrimaryWatcher.MobilePhoneNumber.IsNotNullOrWhiteSpace() )
+                    {
+                        SavePhoneNumber( primaryPerson.Id, PrimaryWatcher, rockContext );
+                    }
+
+                    SaveHomeAddress( rockContext, family );
                 }
 
-                // Save the email address
-                if ( PrimaryWatcher.EmailAddress.IsNotNullOrWhiteSpace() )
-                {
-                    primaryPerson.Email = PrimaryWatcher.EmailAddress;
-                }
-
-                rockContext.SaveChanges();
-
-                // Save the mobile phone number
-                if ( PrimaryWatcher.MobilePhoneNumber.IsNotNullOrWhiteSpace() )
-                {
-                    SavePhoneNumber( primaryPerson.Id, PrimaryWatcher, rockContext );
-                }
-
-                SaveHomeAddress( rockContext, family );
-
-                AddOrUpdateOtherWatchers( rockContext, primaryPerson, family );
+                AddOrUpdateOtherWatchers( rockContext, primaryPerson, family, canUpdateExistingPeople, canUpdateExistingPeople );
             }
 
             pnlOtherWatcher.Visible = false;
@@ -737,7 +755,16 @@ ORDER BY [Text]",
         /// <param name="e">The <see cref="EventArgs" /> instance containing the event data.</param>
         protected void btnAccountNext_Click( object sender, EventArgs e )
         {
-            var isAccountRequired = txtUserName.Text.IsNotNullOrWhiteSpace() || txtPassword.Text.IsNotNullOrWhiteSpace();
+            /*
+                10/7/2026 - MSE
+
+                An account can only be created for a person that this block
+                creates. Existing people must log in or use forgot password.
+
+                Reason: Only the owner of a record may add a login to it.
+            */
+            var isExistingPerson = PrimaryWatcher.Id != default( int );
+            var isAccountRequired = !isExistingPerson && ( txtUserName.Text.IsNotNullOrWhiteSpace() || txtPassword.Text.IsNotNullOrWhiteSpace() );
             var rockContext = RockApp.Current.CreateRockContext();
 
             if ( isAccountRequired )
@@ -786,6 +813,18 @@ ORDER BY [Text]",
                 person = personService.Get( PrimaryWatcher.Id );
             }
 
+            /*
+                10/8/2026 - MSE
+
+                An existing person matched by a visitor who is not signed in
+                can still check in and add new people, but their record is
+                not updated.
+
+                Reason: A name and email or phone match is not proof of ownership.
+            */
+            var canUpdateExistingPeople = CurrentPerson != null;
+            var canUpdatePerson = person == null || canUpdateExistingPeople;
+
             // Otherwise create a new person
             if ( person == null )
             {
@@ -804,17 +843,21 @@ ORDER BY [Text]",
             else
             {
                 family = person.GetFamily( rockContext );
-                person.NickName = PrimaryWatcher.NickName.FixCase();
-                person.LastName = PrimaryWatcher.LastName.FixCase();
+
+                if ( canUpdatePerson )
+                {
+                    person.NickName = PrimaryWatcher.NickName.FixCase();
+                    person.LastName = PrimaryWatcher.LastName.FixCase();
+                }
             }
 
-            if ( PrimaryWatcher.BirthDate.HasValue )
+            if ( canUpdatePerson && PrimaryWatcher.BirthDate.HasValue )
             {
                 person.SetBirthDate( PrimaryWatcher.BirthDate );
             }
 
             // Save the email address
-            if ( PrimaryWatcher.EmailAddress.IsNotNullOrWhiteSpace() )
+            if ( canUpdatePerson && PrimaryWatcher.EmailAddress.IsNotNullOrWhiteSpace() )
             {
                 person.Email = PrimaryWatcher.EmailAddress;
             }
@@ -827,17 +870,21 @@ ORDER BY [Text]",
             rockContext.SaveChanges();
             PrimaryWatcher.Id = person.Id;
 
-            // Save the mobile phone number
-            if ( PrimaryWatcher.MobilePhoneNumber.IsNotNullOrWhiteSpace() )
+            if ( canUpdatePerson )
             {
-                SavePhoneNumber( person.Id, PrimaryWatcher, rockContext );
+                // Save the mobile phone number
+                if ( PrimaryWatcher.MobilePhoneNumber.IsNotNullOrWhiteSpace() )
+                {
+                    SavePhoneNumber( person.Id, PrimaryWatcher, rockContext );
+                }
+
+                SaveHomeAddress( rockContext, family );
             }
 
-            SaveHomeAddress( rockContext, family );
-
+            UserLogin userLogin = null;
             if ( isAccountRequired )
             {
-                var userLogin = UserLoginService.Create(
+                userLogin = UserLoginService.Create(
                     rockContext,
                     person,
                     Rock.Model.AuthenticationServiceType.Internal,
@@ -847,36 +894,27 @@ ORDER BY [Text]",
                     true );
             }
 
-            AddOrUpdateOtherWatchers( rockContext, person, family );
+            AddOrUpdateOtherWatchers( rockContext, person, family, canUpdatePerson, canUpdateExistingPeople );
 
             Rock.Security.Authorization.SetUnsecurePersonIdentifier( person.PrimaryAlias.Guid );
 
             if ( isAccountRequired )
             {
-                /*
-                    10/20/2023 - JMH
+                // NOTE: PersonSessionService.StartComponentSession and
+                // SignInWithSession are public only so this RockWeb WebForms
+                // block can reach them (RockWeb's runtime-generated assembly
+                // name cannot be granted InternalsVisibleTo). They should be switched back to
+                // internal once this block is converted to Obsidian.
+                var personSessionService = new PersonSessionService( rockContext );
+                var session = personSessionService.StartComponentSession(
+                    RockPage.RequestContext,
+                    person.PrimaryAliasId.Value,
+                    userLogin.Id,
+                    userLogin.EntityTypeId.Value,
+                    isPersistent: false,
+                    null );
 
-                    If 2FA is required for the person's protection profile,
-                    then 2FA will need to be bypassed here by hard-coding a true value in their auth cookie.
-
-                    If 2FA is not required, then the auth cookie will be created without bypassing 2FA
-                    since there is no need to bypass it.
-
-                    Reason: Two-Factor Authentication
-                 */
-                var isTwoFactorAuthenticated = false;
-                var securitySettings = new SecuritySettingsService().SecuritySettings;
-
-                if ( securitySettings.RequireTwoFactorAuthenticationForAccountProtectionProfiles?.Contains( person.AccountProtectionProfile ) == true )
-                {
-                    isTwoFactorAuthenticated = true;
-                }
-
-                Authorization.SetAuthCookie(
-                    txtUserName.Text,
-                    isPersisted: false,
-                    isImpersonated: false,
-                    isTwoFactorAuthenticated );
+                personSessionService.SignInWithSession( session, RockPage.RequestContext );
             }
 
             pnlAccount.Visible = false;
@@ -1356,13 +1394,18 @@ ORDER BY [Text]",
         /// <summary>
         /// Update the other watchers
         /// </summary>
-        private void AddOrUpdateOtherWatchers( RockContext rockContext, Person primaryPerson, Group family )
+        /// <param name="rockContext">The rock context.</param>
+        /// <param name="primaryPerson">The primary person.</param>
+        /// <param name="family">The primary person's family.</param>
+        /// <param name="canUpdatePrimaryPerson">If <c>true</c>, the primary person's marital status and known relationships may be changed.</param>
+        /// <param name="canUpdateExistingPeople">If <c>true</c>, existing people that are matched may be updated. New people are always saved.</param>
+        private void AddOrUpdateOtherWatchers( RockContext rockContext, Person primaryPerson, Group family, bool canUpdatePrimaryPerson, bool canUpdateExistingPeople )
         {
             var personService = new PersonService( rockContext );
             var groupMemberService = new GroupMemberService( rockContext );
 
             var configuredKnownRelationships = GetConfiguredKnownRelationship();
-            if ( configuredKnownRelationships.Any() )
+            if ( canUpdatePrimaryPerson && configuredKnownRelationships.Any() )
             {
                 var existingKnownRelationshipWatchers = GetKnownRelationshipWatchers( primaryPerson, configuredKnownRelationships, rockContext );
                 if ( existingKnownRelationshipWatchers.Any() )
@@ -1419,19 +1462,29 @@ ORDER BY [Text]",
                     person.RecordStatusValueId = recordStatusValue != null ? recordStatusValue.Id : ( int? ) null;
                     person.ConnectionStatusValueId = connectionStatusValue != null ? connectionStatusValue.Id : ( int? ) null;
                 }
-                else
+                else if ( canUpdateExistingPeople )
                 {
                     person.NickName = watcher.NickName;
                     person.LastName = watcher.LastName;
                 }
 
-                if ( watcher.BirthDate.HasValue )
+                /*
+                    10/8/2026 - MSE
+
+                    An existing person matched here is only updated when
+                    allowed. They are still linked and can still be checked in.
+
+                    Reason: A name and email or phone match is not proof of ownership.
+                */
+                var canUpdatePerson = isNew || canUpdateExistingPeople;
+
+                if ( canUpdatePerson && watcher.BirthDate.HasValue )
                 {
                     person.SetBirthDate( watcher.BirthDate );
                 }
 
                 // Save the email address
-                if ( watcher.EmailAddress.IsNotNullOrWhiteSpace() )
+                if ( canUpdatePerson && watcher.EmailAddress.IsNotNullOrWhiteSpace() )
                 {
                     person.Email = watcher.EmailAddress;
                 }
@@ -1442,9 +1495,12 @@ ORDER BY [Text]",
                     var roleId = familyGroupType.Roles.FirstOrDefault( r => r.Guid == watcher.RelationshipTypeGuid ).Id;
                     if ( watcher.RelationshipTypeGuid == Rock.SystemGuid.GroupRole.GROUPROLE_FAMILY_MEMBER_ADULT.AsGuid() )
                     {
+                        if ( canUpdatePerson )
+                        {
+                            person.MaritalStatusValueId = marriedMaritalStatusValueId;
+                        }
 
-                        person.MaritalStatusValueId = marriedMaritalStatusValueId;
-                        if ( primaryPerson.MaritalStatusValueId != marriedMaritalStatusValueId )
+                        if ( canUpdatePrimaryPerson && primaryPerson.MaritalStatusValueId != marriedMaritalStatusValueId )
                         {
                             primaryPerson.MaritalStatusValueId = marriedMaritalStatusValueId;
                         }
@@ -1462,7 +1518,7 @@ ORDER BY [Text]",
                 else
                 {
                     // Get any other family memberships.
-                    if ( !groupMemberService.Queryable()
+                    if ( canUpdatePerson && !groupMemberService.Queryable()
                         .Any( m =>
                             m.Group.GroupTypeId == familyGroupType.Id &&
                             m.PersonId == person.Id &&
@@ -1494,7 +1550,7 @@ ORDER BY [Text]",
                 watcher.Id = person.Id;
 
                 // Save the mobile phone number
-                if ( watcher.MobilePhoneNumber.IsNotNullOrWhiteSpace() )
+                if ( canUpdatePerson && watcher.MobilePhoneNumber.IsNotNullOrWhiteSpace() )
                 {
                     SavePhoneNumber( person.Id, watcher, rockContext );
                 }
@@ -1544,6 +1600,12 @@ ORDER BY [Text]",
         {
             lPanel3Title.Text = GetAttributeValue( AttributeKey.UnknownIndividualPanel3Title );
             lPanel3Text.Text = GetAttributeValue( AttributeKey.UnknownIndividualPanel3IntroText );
+
+            // Accounts can only be created for new people.
+            var isExistingPerson = PrimaryWatcher.Id != default( int );
+            pnlAccountInfo.Visible = !isExistingPerson;
+            nbExistingPersonAccount.Visible = isExistingPerson;
+
             pnlAccount.Visible = true;
         }
 
@@ -1554,12 +1616,7 @@ ORDER BY [Text]",
         /// </summary>
         private Guid? GetUnsecuredPersonIdentifier()
         {
-            if ( Request.Cookies[Rock.Security.Authorization.COOKIE_UNSECURED_PERSON_IDENTIFIER] != null )
-            {
-                return Request.Cookies[Rock.Security.Authorization.COOKIE_UNSECURED_PERSON_IDENTIFIER].Value.AsGuidOrNull();
-            }
-
-            return null;
+            return Rock.Security.Authorization.GetUnsecurePersonIdentifier();
         }
 
         /// <summary>
@@ -1720,6 +1777,20 @@ ORDER BY [Text]",
             {
                 members.AddRange( otherMembers );
             }
+
+            // Only allow the individuals that were offered for selection (from ViewState).
+            var allowedPersonIds = new List<int>();
+            if ( PrimaryWatcher != null )
+            {
+                allowedPersonIds.Add( PrimaryWatcher.Id );
+            }
+
+            if ( OtherWatchers != null )
+            {
+                allowedPersonIds.AddRange( OtherWatchers.Select( a => a.Id ) );
+            }
+
+            members = members.Where( a => a != default( int ) && allowedPersonIds.Contains( a ) ).Distinct().ToList();
 
             return members;
         }

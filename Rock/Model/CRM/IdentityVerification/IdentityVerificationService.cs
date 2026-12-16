@@ -16,6 +16,7 @@
 
 using System;
 using System.Data.Entity;
+using System.Data.SqlClient;
 using System.Linq;
 
 using Rock.Data;
@@ -59,30 +60,105 @@ namespace Rock.Model
         {
             var minDateTime = RockDateTime.Now.AddMinutes( -timeLimit );
             var identityVerification = Queryable()
+                                        .AsNoTracking()
                                         .Include( c => c.IdentityVerificationCode )
                                         .Where( ivs => ivs.Id == identityVerificationId )
                                         .Where( ivs => ivs.IssueDateTime > minDateTime )
                                         .OrderByDescending( ivs => ivs.IssueDateTime )
                                         .FirstOrDefault();
 
-            var isVerificationCodeValid = identityVerification != null
-                    && identityVerification.IdentityVerificationCode.Code == verificationCode
-                    && ( identityVerification.FailedMatchAttemptCount == null || identityVerification.FailedMatchAttemptCount < validationAttempts );
-
-            if ( isVerificationCodeValid )
-            {
-                return true;
-            }
-
-            if ( identityVerification == null || identityVerification.FailedMatchAttemptCount >= validationAttempts )
+            if ( identityVerification == null )
             {
                 return false;
             }
 
-            identityVerification.FailedMatchAttemptCount = identityVerification.FailedMatchAttemptCount == null ? 1 : identityVerification.FailedMatchAttemptCount + 1;
-            Context.SaveChanges();
+            if ( validationAttempts <= 0 )
+            {
+                validationAttempts = IdentityVerification.DefaultMaxFailedMatchAttemptCount;
+            }
 
-            return false;
+            // Reserve an attempt in a single statement so simultaneous guesses can never exceed the limit.
+            var attemptsReserved = Context.Database.ExecuteSqlCommand( @"
+UPDATE [IdentityVerification]
+SET [FailedMatchAttemptCount] = ISNULL([FailedMatchAttemptCount], 0) + 1
+WHERE [Id] = @id
+    AND ISNULL([FailedMatchAttemptCount], 0) < @max;",
+                new SqlParameter( "@id", identityVerificationId ),
+                new SqlParameter( "@max", validationAttempts ) );
+
+            if ( attemptsReserved == 0 )
+            {
+                return false;
+            }
+
+            var isMatch = string.Equals( identityVerification.IdentityVerificationCode.Code, verificationCode, StringComparison.Ordinal );
+
+            if ( isMatch )
+            {
+                // A correct code does not count against the limit, so give the reserved attempt back,
+                // unless the code was retired in the meantime.
+                Context.Database.ExecuteSqlCommand( @"
+UPDATE [IdentityVerification]
+SET [FailedMatchAttemptCount] = [FailedMatchAttemptCount] - 1
+WHERE [Id] = @id
+    AND [FailedMatchAttemptCount] > 0
+    AND [FailedMatchAttemptCount] < 2147483647;",
+                    new SqlParameter( "@id", identityVerificationId ) );
+            }
+
+            ReloadTrackedIdentityVerification( identityVerificationId );
+
+            return isMatch;
+        }
+
+        /// <summary>
+        /// Retires the identity verification so its code can't be used again. The failed attempt
+        /// count is set to <see cref="int.MaxValue"/>, which marks the record as used and fails
+        /// every later call to <see cref="VerifyIdentityVerificationCode(int, int, string, int)"/>.
+        /// </summary>
+        /// <param name="identityVerificationId">The identity verification identifier.</param>
+        public void ConsumeIdentityVerification( int identityVerificationId )
+        {
+            TryConsumeIdentityVerification( identityVerificationId );
+        }
+
+        /// <summary>
+        /// Retires the identity verification so its code can't be used again, the same way as
+        /// <see cref="ConsumeIdentityVerification(int)"/>, and reports whether this call is the one
+        /// that retired it. Only one of several simultaneous calls for the same record returns
+        /// <c>true</c>, so callers should sign the person in only when it does.
+        /// </summary>
+        /// <param name="identityVerificationId">The identity verification identifier.</param>
+        /// <returns><c>true</c> if this call retired the code; <c>false</c> if it was already used.</returns>
+        public bool TryConsumeIdentityVerification( int identityVerificationId )
+        {
+            var rowsUpdated = Context.Database.ExecuteSqlCommand( @"
+UPDATE [IdentityVerification]
+SET [FailedMatchAttemptCount] = 2147483647
+WHERE [Id] = @id
+    AND ISNULL([FailedMatchAttemptCount], 0) < 2147483647;",
+                new SqlParameter( "@id", identityVerificationId ) );
+
+            ReloadTrackedIdentityVerification( identityVerificationId );
+
+            return rowsUpdated == 1;
+        }
+
+        /// <summary>
+        /// Reloads the identity verification from the database when this context is already
+        /// tracking it, so the tracked entity reflects the attempt count changed by SQL.
+        /// </summary>
+        /// <param name="identityVerificationId">The identity verification identifier.</param>
+        private void ReloadTrackedIdentityVerification( int identityVerificationId )
+        {
+            var trackedIdentityVerification = Context.Set<IdentityVerification>()
+                .Local
+                .FirstOrDefault( iv => iv.Id == identityVerificationId );
+
+            if ( trackedIdentityVerification != null )
+            {
+                Context.Entry( trackedIdentityVerification ).Reload();
+            }
         }
 
         /// <summary>

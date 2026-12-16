@@ -185,17 +185,41 @@ namespace Rock.Crm.ConnectionStatusChangeReport
 
                 Reason: New-person change events were missing PhotoId.
             */
+            /*
+                12/3/26 - CLAUDE
+
+                The CreatedDateTime default is applied after the query runs.
+                Both EF6 and EF Core translate the ?? into SQL. EF6 writes
+                DateTime.MinValue as a datetime2 value, which can hold year 1.
+                EF Core types it to match the CreatedDateTime column, which is
+                datetime, and year 1 is outside the datetime range (1753 and
+                later), so the query failed.
+
+                Reason: EF Core sends DateTime.MinValue as an out of range datetime.
+            */
             var eventsData = personQuery
-                .Select( x => new ConnectionStatusChangeEventData
+                .Select( x => new
                 {
                     PersonId = x.Id,
+                    x.FirstName,
+                    x.LastName,
+                    CampusId = x.PrimaryCampusId,
+                    x.ConnectionStatusValueId,
+                    x.CreatedDateTime,
+                    CreatedBy = x.CreatedByPersonAlias.Name,
+                    x.PhotoId
+                } )
+                .ToList()
+                .Select( x => new ConnectionStatusChangeEventData
+                {
+                    PersonId = x.PersonId,
                     FirstName = x.FirstName,
                     LastName = x.LastName,
-                    CampusId = x.PrimaryCampusId,
+                    CampusId = x.CampusId,
                     OldRawData = string.Empty,
                     NewRawData = ( x.ConnectionStatusValueId == null ? string.Empty : x.ConnectionStatusValueId.ToString() ),
                     EventDate = x.CreatedDateTime ?? DateTime.MinValue,
-                    CreatedBy = x.CreatedByPersonAlias.Name,
+                    CreatedBy = x.CreatedBy,
                     PhotoId = x.PhotoId
                 } ).ToList();
 

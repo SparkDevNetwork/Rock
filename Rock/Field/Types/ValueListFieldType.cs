@@ -18,7 +18,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Web;
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web.UI;
 using System.Web.UI.WebControls;
 
@@ -28,6 +28,8 @@ using Rock.Configuration;
 using Rock.Data;
 using Rock.Enums.Security;
 using Rock.Model;
+using Rock.Net;
+using Rock.Reporting;
 using Rock.Security;
 using Rock.ViewModels.Utility;
 using Rock.Web.Cache;
@@ -76,7 +78,15 @@ namespace Rock.Field.Types
         {
             var publicConfigurationValues = base.GetPublicConfigurationValues( privateConfigurationValues, usage, privateValue );
 
+            var definedType = DefinedTypeCache.Get( privateConfigurationValues.GetValueOrNull( "definedtype" ).AsInteger() );
+            var selectedValues = privateValue?.Split( new char[] { '|' }, StringSplitOptions.RemoveEmptyEntries ) ?? new string[0];
+
+            // Defined value options are keyed by Id, so a saved value is kept by
+            // matching its Id rather than its Guid.
             var options = GetCustomValues( privateConfigurationValues.ToDictionary( k => k.Key, k => new ConfigurationValue( k.Value ) ) )
+                .Where( kvp => definedType == null
+                    || selectedValues.Contains( kvp.Key )
+                    || DefinedValueCache.Get( kvp.Key.AsInteger() )?.IsAuthorized( Authorization.VIEW, RockRequestContextAccessor.Current?.CurrentPerson ) == true )
                 .Select( kvp => new ListItemBag
                 {
                     Value = kvp.Key,
@@ -189,6 +199,12 @@ namespace Rock.Field.Types
             }
 
             return values.ToList().AsDelimited( ", " );
+        }
+
+        /// <inheritdoc/>
+        public override string FormatValue( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed )
+        {
+            return GetTextValue( privateValue, privateConfigurationValues );
         }
 
         #endregion
@@ -328,13 +344,14 @@ namespace Rock.Field.Types
         internal override FieldTypeHints GetFieldHints( Dictionary<string, string> privateConfigurationValues )
         {
             var definedType = DefinedTypeCache.Get( privateConfigurationValues.GetValueOrNull( "definedtype" ).AsInteger() );
+            var contentRuleNote = GetContentRuleNote( privateConfigurationValues );
 
             if ( definedType != null )
             {
                 return new FieldTypeHints
                 {
                     IsCompleteList = false,
-                    ValueFormat = $"One or more ids of DefinedValues from the '{definedType.Name}' defined type, separated by pipes rather than commas, as in 12|15|19. These are ids, not guids and not idKeys. Each entry is url encoded when read back, so a value containing a pipe or a percent sign must be percent encoded.",
+                    ValueFormat = $"One or more ids of DefinedValues from the '{definedType.Name}' defined type, separated by pipes rather than commas, as in 12|15|19. These are ids, not guids and not idKeys. Each entry is url encoded when read back, so a value containing a pipe or a percent sign must be percent encoded.{contentRuleNote}",
                     Instructions = $"To find the correct values look them up using the Defined Type IdKey of {definedType.IdKey} and take the id of each one you want."
                 };
             }
@@ -342,14 +359,45 @@ namespace Rock.Field.Types
             return new FieldTypeHints
             {
                 IsCompleteList = false,
-                ValueFormat = "One or more text entries separated by pipes rather than commas, as in first|second|third. Each entry is url encoded, so an entry that itself contains a pipe or a percent sign must be percent encoded."
+                ValueFormat = "One or more text entries separated by pipes rather than commas, as in first|second|third. Each entry is url encoded, so an entry that itself contains a pipe or a percent sign must be percent encoded." + contentRuleNote
             };
+        }
+
+        /// <summary>
+        /// Describes what the allowhtml and allowlava options let a value contain,
+        /// matching <see cref="GetValidationRules(Dictionary{string, string})"/>.
+        /// </summary>
+        /// <param name="privateConfigurationValues">The private configuration values of the field.</param>
+        /// <returns>A sentence with a leading space, or <c>null</c> when neither option is set.</returns>
+        internal static string GetContentRuleNote( Dictionary<string, string> privateConfigurationValues )
+        {
+            var allowsHtml = privateConfigurationValues.GetValueOrDefault( ALLOW_HTML, string.Empty ).AsBoolean();
+            var allowsLava = privateConfigurationValues.GetValueOrDefault( ALLOW_LAVA, string.Empty ).AsBoolean();
+
+            if ( !allowsHtml && !allowsLava )
+            {
+                return null;
+            }
+
+            var notes = new List<string>();
+
+            if ( allowsLava )
+            {
+                notes.Add( "Lava in this value is resolved when the value is used, so it is stored as written rather than as its result" );
+            }
+
+            if ( allowsHtml )
+            {
+                notes.Add( "basic HTML is accepted, though script tags, javascript: URLs and event handler attributes are rejected on save" );
+            }
+
+            return $" On this field {notes.JoinStrings( ", " )}.";
         }
 
         #endregion
 
         #region WebForms
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Returns a list of the configuration keys
@@ -499,19 +547,6 @@ namespace Rock.Field.Types
         }
 
         /// <summary>
-        /// Returns the field's current value(s)
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">Information about the value</param>
-        /// <param name="configurationValues"></param>
-        /// <param name="condensed">Flag indicating if the value should be condensed (i.e. for use in a grid column)</param>
-        /// <returns></returns>
-        public override string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            return GetTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
-        }
-
-        /// <summary>
         /// Edits the control.
         /// </summary>
         /// <param name="id">The identifier.</param>
@@ -602,7 +637,7 @@ namespace Rock.Field.Types
         /// <param name="required">if set to <c>true</c> [required].</param>
         /// <param name="filterMode">The filter mode.</param>
         /// <returns></returns>
-        public override System.Web.UI.Control FilterControl( System.Collections.Generic.Dictionary<string, ConfigurationValue> configurationValues, string id, bool required, Rock.Reporting.FilterMode filterMode )
+        public override System.Web.UI.Control FilterControl( System.Collections.Generic.Dictionary<string, ConfigurationValue> configurationValues, string id, bool required, FilterMode filterMode )
         {
             // This field type does not support filtering
             return null;

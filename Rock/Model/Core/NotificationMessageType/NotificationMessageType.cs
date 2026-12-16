@@ -59,7 +59,9 @@ namespace Rock.Model
         /// </value>
         [Required]
         [MaxLength( 200 )]
+#if NETFRAMEWORK
         [Index]
+#endif
         [DataMember( IsRequired = true )]
         [StringValidation( StringValidationProfile.PlainText )]
         public string Key { get; set; }

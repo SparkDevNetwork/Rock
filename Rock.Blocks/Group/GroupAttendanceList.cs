@@ -44,7 +44,7 @@ namespace Rock.Blocks.Group
     [Category( "Groups" )]
     [Description( "Lists all the scheduled occurrences for a given group." )]
     [IconCssClass( "ti ti-square-check" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     [LinkedPage( "Detail Page",
         Description = "The page that will show the attendance detail.",
@@ -356,7 +356,16 @@ namespace Rock.Blocks.Group
         /// <returns><c>true</c> if the person can edit; otherwise <c>false</c>.</returns>
         private bool GetCanEdit( Model.Group group )
         {
-            if ( group == null )
+            /*
+                11/25/2026 - MSE
+
+                Block EDIT alone is not enough: the person must also be able
+                to view the group, the same as the initial load and the grid
+                require. Delete calls this directly, so the check lives here.
+
+                Reason: Require group VIEW before attendance can be changed.
+            */
+            if ( group == null || !group.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
             {
                 return false;
             }
@@ -527,7 +536,6 @@ namespace Rock.Blocks.Group
                 .AddField( "didAttendCount", a => a.DidAttendCount )
                 .AddField( "attendanceRate", a => a.AttendanceRate )
                 .AddTextField( "notes", a => a.Notes )
-                .AddTextField( "notesPlain", a => a.Notes.StripHtml() )
                 .AddTextField( "attendanceType", a => a.AttendanceType )
                 .AddField( "locationId", a => a.LocationId )
                 .AddField( "scheduleId", a => a.ScheduleId )
@@ -657,7 +665,11 @@ namespace Rock.Blocks.Group
             var occurrenceService = new AttendanceOccurrenceService( RockContext );
             var occurrence = occurrenceService.Get( key, !PageCache.Layout.Site.DisablePredictableIds );
 
-            if ( occurrence == null )
+            // The grid only lists occurrences of the page's group, and the
+            // edit check above was made against that group. Reject any other
+            // occurrence so a tampered key cannot delete another group's
+            // attendance.
+            if ( occurrence == null || occurrence.GroupId != group.Id )
             {
                 return ActionBadRequest( "Attendance occurrence not found." );
             }

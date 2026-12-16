@@ -46,7 +46,7 @@ export const EditComponent = defineComponent({
     },
 
     template: `
-    <EventItemPicker v-model="internalValue" :multiple="false" />
+    <EventItemPicker v-model="internalValue" :multiple="false" showBlankItem />
 `
 });
 

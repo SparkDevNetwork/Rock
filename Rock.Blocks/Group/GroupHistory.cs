@@ -24,6 +24,7 @@ using System.Linq;
 using Rock;
 using Rock.Attribute;
 using Rock.Model;
+using Rock.Security;
 using Rock.Utility;
 using Rock.ViewModels.Blocks;
 using Rock.ViewModels.Blocks.Group.GroupHistory;
@@ -38,7 +39,7 @@ namespace Rock.Blocks.Group
     [Category( "Groups" )]
     [Description( "Displays a timeline of history for a group." )]
     [IconCssClass( "ti ti-history" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -108,9 +109,9 @@ namespace Rock.Blocks.Group
 
             var group = GetGroup();
 
-            if ( group == null )
+            if ( !CanViewGroup( group ) )
             {
-                // Without a group to show history for, the block renders nothing.
+                // Without a group the current person may view, the block renders nothing.
                 return box;
             }
 
@@ -146,6 +147,25 @@ namespace Rock.Blocks.Group
             }
 
             return new GroupService( RockContext ).Get( groupKey, !PageCache.Layout.Site.DisablePredictableIds );
+        }
+
+        /// <summary>
+        /// Determines whether the current person may view the group's history.
+        /// </summary>
+        /// <param name="group">The group to check.</param>
+        /// <returns><c>true</c> if the group exists and the current person may view it; otherwise, <c>false</c>.</returns>
+        private bool CanViewGroup( Rock.Model.Group group )
+        {
+            /*
+                12/03/2026 - MSE
+
+                The GroupId page parameter (block initialization and the
+                GetTimeline action) can name any group, so require VIEW on it
+                before showing its history.
+
+                Reason: Group history shows the group's members and changes.
+            */
+            return group != null && group.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson );
         }
 
         /// <summary>
@@ -724,6 +744,11 @@ namespace Rock.Blocks.Group
             if ( group == null )
             {
                 return ActionBadRequest( "Group not found." );
+            }
+
+            if ( !CanViewGroup( group ) )
+            {
+                return ActionForbidden( "You are not authorized to view this group." );
             }
 
             return ActionOk( GetTimelineDays( group, includeGroupMemberHistory ) );

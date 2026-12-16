@@ -60,12 +60,26 @@
     // #region Functions
 
     /**
+     * Gets the values of the currently selected grades. These are sent to
+     * the server so that a selected grade stays in the list even if it has
+     * since been made inactive.
+     */
+    function getSelectedValues(): string[] {
+        const selectedItems: (ListItemBag | null | undefined)[] = Array.isArray(props.modelValue) ? props.modelValue : [props.modelValue];
+
+        return selectedItems
+            .map(item => item?.value)
+            .filter((value): value is string => !!value);
+    }
+
+    /**
      * Loads the items from the server.
      */
     const loadOptions = async (): Promise<ListItemBag[]> => {
         const options: GradePickerGetGradesOptionsBag = {
             useAbbreviation: props.useAbbreviation,
-            useGuidAsValue: props.useGuidAsValue
+            useGuidAsValue: props.useGuidAsValue,
+            selectedValues: getSelectedValues()
         };
         const result = await http.post<ListItemBag[]>("/api/v2/Controls/GradePickerGetGrades", undefined, options);
 

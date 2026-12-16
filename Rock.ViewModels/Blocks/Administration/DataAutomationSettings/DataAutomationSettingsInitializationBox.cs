@@ -68,5 +68,11 @@ namespace Rock.ViewModels.Blocks.Administration.DataAutomationSettings
         /// section is visible. It is hidden when only a single campus exists.
         /// </summary>
         public bool IsUpdateFamilyCampusVisible { get; set; }
+
+        /// <summary>
+        /// Gets or sets a value indicating whether the current person may
+        /// save the settings.
+        /// </summary>
+        public bool IsEditable { get; set; }
     }
 }

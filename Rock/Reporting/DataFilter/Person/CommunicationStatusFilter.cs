@@ -271,6 +271,38 @@ namespace Rock.Reporting.DataFilter.Person
             }
         }
 
+        /// <inheritdoc/>
+        public override bool IsSelectionAuthorizedForEdit( Type entityType, string selection, Rock.Model.Person person )
+        {
+            var communicationId = ( selection ?? string.Empty ).Split( '|' )[0].AsInteger();
+
+            if ( communicationId <= 0 )
+            {
+                return true;
+            }
+
+            using ( var rockContext = new RockContext() )
+            {
+                var communication = new CommunicationService( rockContext ).Get( communicationId );
+
+                if ( communication == null )
+                {
+                    return true;
+                }
+
+                // Matches Communication Detail: the sender and creator may always view it.
+                var isSenderOrCreator = person != null
+                    && ( communication.SenderPersonAlias?.PersonId == person.Id || communication.CreatedByPersonAlias?.PersonId == person.Id );
+
+                if ( isSenderOrCreator )
+                {
+                    return true;
+                }
+
+                return communication.IsAuthorized( Rock.Security.Authorization.VIEW, person );
+            }
+        }
+
         /// <summary>
         /// Gets the expression.
         /// </summary>

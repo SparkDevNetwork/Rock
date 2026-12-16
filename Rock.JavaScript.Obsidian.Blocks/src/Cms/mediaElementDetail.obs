@@ -55,9 +55,23 @@
                         <div :class="{ 'col-md-6': defaultFileUrl || defaultThumbnailUrl }">
                             <div v-if="!showNoStatsMessage">
                                 <h5 class="mb-2">Rock Media Analytics</h5>
-                                <Kpi :value="engagementValue" label="Engagement" :tooltip="`The total minutes played divided by the length of the video times the total number of plays.`" iconCssClass="ti ti-building-broadcast-tower" color="blue" isCard />
-                                <Kpi :value="playCount" label="Plays" :tooltip="`This video was played ${playCount} times.`" iconCssClass="ti ti-player-play" color="green" isCard />
-                                <Kpi :value="minutesWatched" label="Minutes Watched" :tooltip="`A total of ${minutesWatched} minutes were watched.`" iconCssClass="ti ti-clock" color="orange" isCard />
+                                <KpiContainer :columns="1" isFlush>
+                                    <KpiCard title="Engagement"
+                                             iconCssClass="ti ti-building-broadcast-tower"
+                                             :accent="KpiAccent.Info"
+                                             :help="engagementHelp"
+                                             :value="engagementValue" />
+                                    <KpiCard title="Plays"
+                                             iconCssClass="ti ti-player-play"
+                                             :accent="KpiAccent.Success"
+                                             :help="playCountHelp"
+                                             :value="playCount" />
+                                    <KpiCard title="Minutes Watched"
+                                             iconCssClass="ti ti-clock"
+                                             :accent="KpiAccent.Category5"
+                                             :help="minutesWatchedHelp"
+                                             :value="minutesWatched" />
+                                </KpiContainer>
                             </div>
                         </div>
                     </div>
@@ -259,7 +273,9 @@
     import { NavigationUrlKey } from "./MediaElementDetail/types.partial";
     import MediaPlayer from "@Obsidian/Controls/mediaPlayer.obs";
     import { EntityType } from "@Obsidian/SystemGuids/entityType";
-    import Kpi from "@Obsidian/Controls/kpi.obs";
+    import KpiCard from "@Obsidian/Controls/kpiCard.obs";
+    import KpiContainer from "@Obsidian/Controls/kpiContainer.obs";
+    import { KpiAccent, KpiHelpSection } from "@Obsidian/Core/Controls/kpi";
     import TextBox from "@Obsidian/Controls/textBox.obs";
     import { onConfigurationValuesChanged, useConfigurationValues, useInvokeBlockAction, useReloadBlock } from "@Obsidian/Utility/block";
     import { makeUrlRedirectSafe } from "@Obsidian/Utility/url";
@@ -901,6 +917,21 @@
         catch (error) {
             return "0";
         }
+    });
+
+    /** The help sections for the Engagement KPI card. */
+    const engagementHelp: KpiHelpSection[] = [
+        { text: "The total minutes played divided by the length of the video times the total number of plays." }
+    ];
+
+    /** The help sections for the Plays KPI card. */
+    const playCountHelp = computed((): KpiHelpSection[] => {
+        return [{ text: `This video was played ${playCount.value} times.` }];
+    });
+
+    /** The help sections for the Minutes Watched KPI card. */
+    const minutesWatchedHelp = computed((): KpiHelpSection[] => {
+        return [{ text: `A total of ${minutesWatched.value} minutes were watched.` }];
     });
 
     /**

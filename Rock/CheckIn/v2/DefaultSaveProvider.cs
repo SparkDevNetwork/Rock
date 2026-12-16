@@ -107,7 +107,8 @@ namespace Rock.CheckIn.v2
                     || r.Area == null
                     || r.Group == null
                     || r.Location == null
-                    || r.Schedule == null )
+                    || r.Schedule == null
+                    || r.Group.GroupTypeId != r.Area.Id )
                 .Any();
 
             // At this point, we don't even have enough data to display who
@@ -305,7 +306,11 @@ namespace Rock.CheckIn.v2
                 Attendances = new List<AttendanceBag>()
             };
 
+#if REVIEW_NET
+            IQueryable<Attendance> attendancesQry = attendanceService.Queryable()
+#else
             var attendancesQry = attendanceService.Queryable()
+#endif
                 .Include( a => a.Occurrence )
                 .Include( a => a.PersonAlias.Person );
             var attendanceIdNumbers = attendanceIds
@@ -413,9 +418,11 @@ namespace Rock.CheckIn.v2
                         recatt.AttendanceId = att.IdKey;
                     }
 
+#if REVIEW_NETFRAMEWORK
                     // This is a temporary call until the legacy v1 check-in is
                     // removed. This keeps the room counts in sync.
                     KioskLocationAttendance.AddAttendance( att );
+#endif
                 }
             }
 
@@ -523,7 +530,11 @@ namespace Rock.CheckIn.v2
 
                 Activity.Current?.AddEvent( new ActivityEvent( "Add Attendance" ) );
                 // Create it as a proxy so that navigation properties will work.
+#if REVIEW_NET
+                attendance = Session.RockContext.Set<Attendance>().CreateProxy();
+#else
                 attendance = Session.RockContext.Set<Attendance>().Create();
+#endif
                 attendance.Occurrence = occurrence;
                 attendance.OccurrenceId = occurrence.Id;
                 attendance.PersonAliasId = request.Person.PrimaryAliasId;

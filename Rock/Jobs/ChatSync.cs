@@ -990,6 +990,7 @@ namespace Rock.Jobs
                     {
                         AttemptLimit = 1,
                         GroupId = groupId,
+                        ChatChannelTypeKey = chatChannelTypeKey,
                         ChatChannelKey = chatChannelKey,
                         ChatPersonKey = channelMember.ChatUserKey,
                         ChatRole = chatRole,
@@ -1473,7 +1474,7 @@ namespace Rock.Jobs
             if ( exceptions.Any() )
             {
                 jobSummaryBuilder.AppendLine( string.Empty );
-                jobSummaryBuilder.AppendLine( $"<i class='ti ti-circle-filled text-danger'></i> Some tasks have errors. View Rock's Exception List for more details. {enableErrorLogsMessage}" );
+                jobSummaryBuilder.AppendLine( $"<i class='ti ti-circle-filled text-danger'></i> Some tasks have errors. {enableErrorLogsMessage}" );
             }
             else if ( anyWarnings )
             {
@@ -1535,6 +1536,17 @@ namespace Rock.Jobs
             {
                 formattedResultSb.AppendLine( string.Empty );
                 formattedResultSb.Append( $"{iconSpacer} {detail}" );
+            }
+
+            // Show why the task failed. The job reports failures as a warning, which
+            // is not written to the Exception Log, so the status is where to find them.
+            if ( result.HasException )
+            {
+                foreach ( var errorDetail in RockJobStatusHelper.GetLimitedExceptionDetails( new[] { result.Exception } ) )
+                {
+                    formattedResultSb.AppendLine( string.Empty );
+                    formattedResultSb.Append( $"{iconSpacer} {errorDetail.EncodeHtml()}" );
+                }
             }
 
             return formattedResultSb.ToString();

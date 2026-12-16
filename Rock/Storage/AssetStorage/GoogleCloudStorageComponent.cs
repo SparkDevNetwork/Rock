@@ -24,6 +24,7 @@ using System.Linq;
 using Google.Cloud.Storage.V1;
 
 using Rock.Attribute;
+using Rock.Configuration;
 using Rock.Model;
 using Rock.Security;
 using Rock.Storage.Common;
@@ -122,6 +123,7 @@ namespace Rock.Storage.AssetStorage
         {
             var rootFolder = GetRootFolder( assetStorageProvider );
             FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
 
             return GetAssetsFromGoogle( assetStorageProvider, asset.Key, null, false );
         }
@@ -150,6 +152,7 @@ namespace Rock.Storage.AssetStorage
         {
             var rootFolder = GetRootFolder( assetStorageProvider );
             FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
 
             return GetAssetsFromGoogle( assetStorageProvider, asset.Key, AssetType.File, false );
         }
@@ -178,6 +181,7 @@ namespace Rock.Storage.AssetStorage
         {
             var rootFolder = GetRootFolder( assetStorageProvider );
             FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
 
             return GetAssetsFromGoogle( assetStorageProvider, asset.Key, AssetType.Folder, false );
         }
@@ -204,6 +208,7 @@ namespace Rock.Storage.AssetStorage
         {
             var rootFolder = GetRootFolder( assetStorageProvider );
             FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
 
             using ( var client = GetStorageClient( assetStorageProvider ) )
             {
@@ -252,6 +257,7 @@ namespace Rock.Storage.AssetStorage
         {
             var rootFolder = GetRootFolder( assetStorageProvider );
             FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
 
             // https://stackoverflow.com/a/38417397
             // Google storage doesn't actually have folders, so we just upload an empty object ending with
@@ -272,6 +278,7 @@ namespace Rock.Storage.AssetStorage
         {
             var rootFolder = GetRootFolder( assetStorageProvider );
             FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
 
             var bucketName = GetBucketName( assetStorageProvider );
             var accountKeyJson = GetServiceAccountKeyJson( assetStorageProvider );
@@ -300,6 +307,7 @@ namespace Rock.Storage.AssetStorage
 
             var path = GetPathFromKey( originalAsset.Key );
             newAsset.Key = $"{path}{newName}";
+            VerifyKeyIsWithinRoot( assetStorageProvider, newAsset.Key );
 
             UploadObject( assetStorageProvider, newAsset );
             DeleteAsset( assetStorageProvider, originalAsset );
@@ -340,6 +348,7 @@ namespace Rock.Storage.AssetStorage
         {
             var rootFolder = GetRootFolder( assetStorageProvider );
             FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
 
             return GetAssetsFromGoogle( assetStorageProvider, asset.Key, null, false );
         }
@@ -354,6 +363,7 @@ namespace Rock.Storage.AssetStorage
         /// <returns></returns>
         public override string GetThumbnail( AssetStorageProvider assetStorageProvider, string assetKey, DateTime? lastModifiedDateTime )
         {
+#if REVIEW_NETFRAMEWORK
             var name = GetNameFromKey( assetKey );
             var path = GetPathFromKey( assetKey );
             var mimeType = System.Web.MimeMapping.GetMimeMapping( name );
@@ -365,10 +375,10 @@ namespace Rock.Storage.AssetStorage
 
             // check if thumbnail exists
             var thumbDir = $"{ThumbnailRootPath}/{assetStorageProvider.Id}/{path}";
-            Directory.CreateDirectory( FileSystemComponentHttpContext.Server.MapPath( thumbDir ) );
+            Directory.CreateDirectory( RockApp.Current.MapPath( thumbDir ) );
 
             var virtualThumbPath = Path.Combine( thumbDir, name );
-            var physicalThumbPath = FileSystemComponentHttpContext.Server.MapPath( virtualThumbPath );
+            var physicalThumbPath = RockApp.Current.MapPath( virtualThumbPath );
 
             // Encode the name thumb path since it can contain special characters
             virtualThumbPath = virtualThumbPath.EncodeHtml();
@@ -385,8 +395,12 @@ namespace Rock.Storage.AssetStorage
 
             CreateImageThumbnail( assetStorageProvider, new Asset { Name = name, Key = assetKey, Type = AssetType.File }, physicalThumbPath, false );
             return virtualThumbPath;
+#else
+            throw new NotImplementedException();
+#endif
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Deletes the image thumbnail for the provided Asset. If the asset is a file then the single thumbnail
         /// is deleted. If the asset is a directory then a recursive delete is done.
@@ -397,6 +411,7 @@ namespace Rock.Storage.AssetStorage
         {
             base.DeleteImageThumbnail( assetStorageProvider, asset );
         }
+#endif
 
         #endregion Override Methods
 
@@ -410,6 +425,7 @@ namespace Rock.Storage.AssetStorage
         /// <returns></returns>
         private Google.Apis.Storage.v1.Data.Object TranslateRockAssetToGoogleObject( Asset asset, string bucketName )
         {
+#if REVIEW_NETFRAMEWORK
             var name = asset.Key;
 
             if ( asset.Type == AssetType.Folder )
@@ -430,6 +446,9 @@ namespace Rock.Storage.AssetStorage
                 UpdatedDateTimeOffset = asset.LastModifiedDateTime?.ToRockDateTimeOffset(),
                 ContentType = System.Web.MimeMapping.GetMimeMapping( name )
             };
+#else
+            throw new NotImplementedException();
+#endif
         }
 
         /// <summary>

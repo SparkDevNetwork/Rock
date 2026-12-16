@@ -17,7 +17,7 @@
 using System.Collections.Generic;
 using System.Data.Entity;
 using System.Linq;
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web.UI;
 #endif
 
@@ -93,7 +93,7 @@ namespace Rock.Field.Types
 
                     if ( !string.IsNullOrWhiteSpace( fileName ) )
                     {
-                        configurationValues[FILE_PATH] = System.Web.VirtualPathUtility.ToAbsolute( "~/GetFile.ashx" );
+                        configurationValues[FILE_PATH] = RockApp.Current.ResolveRockUrl( "~/GetFile.ashx" );
                         configurationValues[ENCODED_FILENAME] = System.Web.HttpUtility.HtmlEncode( fileName );
                     }
                 }
@@ -153,7 +153,7 @@ namespace Rock.Field.Types
         #endregion
 
         #region WebForms
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Creates the HTML controls required to configure this type of field

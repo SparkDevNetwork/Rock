@@ -155,6 +155,15 @@ namespace Rock.Blocks.Finance
             return filteredPeople.AsQueryable();
         }
 
+        /// <inheritdoc/>
+        protected override GridEntityKeyOptions GetGridEntityKeyOptions()
+        {
+            return new GridEntityKeyOptions
+            {
+                EntityTypeId = EntityTypeCache.GetId<Person>()
+            };
+        }
+
         protected override GridBuilder<VolunteerGenerosityDataBag> GetGridBuilder()
         {
             return new GridBuilder<VolunteerGenerosityDataBag>()
@@ -212,7 +221,7 @@ namespace Rock.Blocks.Finance
                 */
                 rockContext.SaveChanges( true );
 
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
                 PersistedDatasetCache.UpdateCachedEntity( dataset.Id, System.Data.Entity.EntityState.Modified );
 #else
                 PersistedDatasetCache.UpdateCachedEntity( dataset.Id, Microsoft.EntityFrameworkCore.EntityState.Modified );

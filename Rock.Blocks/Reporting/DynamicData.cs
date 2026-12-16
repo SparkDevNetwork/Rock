@@ -43,7 +43,7 @@ namespace Rock.Blocks.Reporting
     [DisplayName( "Dynamic Data" )]
     [Category( "Reporting" )]
     [Description( "Block to display dynamic report, html, xml, or transformed xml based on a SQL query or stored procedure." )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -77,7 +77,7 @@ namespace Rock.Blocks.Reporting
 
     [CodeEditorField( "SQL Query",
         Key = AttributeKey.Query,
-        Description = "The SQL query or stored procedure name to execute. If you are providing SQL you can add items from the query string using Lava like this: '{{ QueryParmName }}'. If SQL parameters are included they will also need to be in the Parameters field below.<br><span class='tip tip-lava'></span>",
+        Description = "The SQL query or stored procedure name to execute. To filter by a page parameter, write @Name in the SQL (for example WHERE [Id] = @GroupId) and add Name= to the Query Parameters setting (for example GroupId=; it is called Stored Procedure Parameters when the query is a stored procedure). Rock passes the page's value as a SQL parameter, for plain queries as well as stored procedures. Never print page parameters into the SQL with Lava, because that is not safe; always use @Name parameters. A page parameter value printed into the SQL with Lava is replaced with blank when it contains a single quote ('), a semicolon (;), two hyphens in a row or a slash followed by an asterisk (/*).<br><span class='tip tip-lava'></span>",
         Category = "CustomSetting",
         IsRequired = false )]
 
@@ -409,7 +409,16 @@ namespace Rock.Blocks.Reporting
         {
             var box = new DynamicDataInitializationBox();
 
-            var dataResults = GetDataResultsForDisplay();
+            /*
+                12/10/26 - ZK
+
+                The initialization box only needs the columns and settings. The GetDynamicData
+                action loads the rows (once) when the header, footer, page title or Lava
+                template needs them.
+
+                Reason: Keep the query from running an extra time while the page renders (#7185).
+            */
+            var dataResults = GetDataResultsForDisplay( DataRowLoading.Skip );
             if ( dataResults.ErrorMessage.IsNotNullOrWhiteSpace() )
             {
                 box.ErrorMessage = dataResults.ErrorMessage;
@@ -426,9 +435,9 @@ namespace Rock.Blocks.Reporting
         /// <summary>
         /// Gets the data results for display.
         /// </summary>
-        /// <param name="forceLoadDataRows">Whether to force the data rows to load, regardless of other settings.</param>
+        /// <param name="dataRowLoading">When to load the data rows. <see cref="DataRowLoading.Auto"/> loads them only when the settings need them.</param>
         /// <returns>The data results for display.</returns>
-        private DynamicDataResults GetDataResultsForDisplay( bool forceLoadDataRows = false )
+        private DynamicDataResults GetDataResultsForDisplay( DataRowLoading dataRowLoading = DataRowLoading.Auto )
         {
             // Load the schema first, to ensure we don't encounter an error processing the query.
             var config = new DynamicDataConfig
@@ -482,10 +491,14 @@ namespace Rock.Blocks.Reporting
             }
 
             // Do we need to ensure the data rows are loaded?
-            if ( forceLoadDataRows
-                || config.PageTitleLava.IsNotNullOrWhiteSpace()
+            var areDataRowsNeededBySettings = config.PageTitleLava.IsNotNullOrWhiteSpace()
                 || ( config.IsLavaTemplateDisplayMode && config.LavaTemplate.IsNotNullOrWhiteSpace() )
-                || ( !config.IsLavaTemplateDisplayMode && ( config.GridHeaderContent.IsNotNullOrWhiteSpace() || config.GridFooterContent.IsNotNullOrWhiteSpace() ) ) )
+                || ( !config.IsLavaTemplateDisplayMode && ( config.GridHeaderContent.IsNotNullOrWhiteSpace() || config.GridFooterContent.IsNotNullOrWhiteSpace() ) );
+
+            var areDataRowsNeeded = dataRowLoading == DataRowLoading.Force
+                || ( dataRowLoading == DataRowLoading.Auto && areDataRowsNeededBySettings );
+
+            if ( areDataRowsNeeded )
             {
                 // Even though we specified to load only the schema above, it's possible the full data
                 // set was already loaded as a fallback. If so, there is no need to load the data again.
@@ -570,7 +583,29 @@ namespace Rock.Blocks.Reporting
                     mergeFields.AddOrReplace( pageParam.Key, pageParam.Value );
                 }
 
-                var query = config.Query.ResolveMergeFields( mergeFields, config.EnabledLavaCommands );
+                /*
+                    10/21/2026 - MSE
+
+                    Page parameters (including the overrides a client posts to the block
+                    actions) are request values, and the query is SQL text rendered with
+                    Lava. The query gets its own copy of the merge fields where both Lava
+                    routes to page values (the plain merge fields and the PageParameter
+                    merge field) are blank when they contain SQL quoting or comment
+                    characters. @Name Query Params are the supported way to pass page
+                    values to the SQL. The display Lava keeps the raw values above.
+
+                    Reason: Keep page parameters from changing the Dynamic Data SQL text.
+                */
+                var queryMergeFields = new Dictionary<string, object>( mergeFields );
+                var sqlSafePageParameters = Rock.Reporting.ReportingHelper.GetSqlSafePageParameters( this.RequestContext.GetPageParameters() );
+                foreach ( var pageParam in sqlSafePageParameters )
+                {
+                    queryMergeFields.AddOrReplace( pageParam.Key, pageParam.Value );
+                }
+
+                queryMergeFields.AddOrReplace( "PageParameter", sqlSafePageParameters );
+
+                var query = config.Query.ResolveMergeFields( queryMergeFields, config.EnabledLavaCommands );
                 var schemaOnly = config.DataSetLoadingMode == DataSetLoadingMode.LoadSchemaOnly;
 
                 if ( schemaOnly && new Regex( @"#\w+" ).IsMatch( query ) )
@@ -628,7 +663,24 @@ namespace Rock.Blocks.Reporting
             }
             catch ( Exception ex )
             {
-                results.ErrorMessage = ex.Message;
+                /*
+                    10/21/2026 - MSE
+
+                    The error message reaches every viewer through the initialization box
+                    and the GetDynamicData and GetGridRowData actions, and the SQL Server
+                    message can echo request values. Only people who can edit or
+                    administrate the block see the detail; everyone else gets a fixed
+                    message and the detail goes to the exception log. The component
+                    renders this as text, so it is not HTML encoded here.
+
+                    Reason: Do not show database errors to viewers who cannot edit the block.
+                */
+                ExceptionLogService.LogException( ex );
+
+                var canSeeErrorDetail = BlockCache.IsAuthorized( Rock.Security.Authorization.EDIT, this.RequestContext.CurrentPerson )
+                    || BlockCache.IsAuthorized( Rock.Security.Authorization.ADMINISTRATE, this.RequestContext.CurrentPerson );
+
+                results.ErrorMessage = canSeeErrorDetail ? ex.Message : "The data for this block could not be loaded.";
             }
 
             return results;
@@ -658,16 +710,22 @@ namespace Rock.Blocks.Reporting
                             queryParamName = queryParamName.Substring( 1 );
                         }
 
-                        // If a page parameter (query or form) value matches, use it's value instead.
-                        var pageValue = PageParameter( queryParamName );
-                        if ( !pageValue.IsNullOrWhiteSpace() )
+                        // CurrentPersonId only ever comes from the signed-in person, never from a page parameter.
+                        if ( queryParamName.Equals( "CurrentPersonId", StringComparison.OrdinalIgnoreCase ) )
                         {
-                            queryParamValue = pageValue;
+                            if ( this.RequestContext.CurrentPerson != null )
+                            {
+                                queryParamValue = this.RequestContext.CurrentPerson.Id.ToString();
+                            }
                         }
-                        else if ( queryParamName.ToLower() == "currentpersonid" && this.RequestContext.CurrentPerson != null )
+                        else
                         {
-                            // If current person ID, use the value of the current person ID.
-                            queryParamValue = this.RequestContext.CurrentPerson.Id.ToString();
+                            // If a page parameter (query or form) value matches, use it's value instead.
+                            var pageValue = PageParameter( queryParamName );
+                            if ( !pageValue.IsNullOrWhiteSpace() )
+                            {
+                                queryParamValue = pageValue;
+                            }
                         }
 
                         sqlParameters.Add( queryParamName, queryParamValue );
@@ -1481,6 +1539,20 @@ namespace Rock.Blocks.Reporting
                 LavaTemplateResults = dataResults.LavaTemplateResults
             };
 
+            /*
+                12/10/26 - ZK
+
+                When the rows were already loaded (for the grid header or footer, the page
+                title, or a query that can't load its schema alone), send them with this
+                response so the client doesn't call GetGridRowData and run the query again.
+
+                Reason: Run the query once per load when grid header or footer content is set (#7185).
+            */
+            if ( dataResults.WasFullDataSetLoaded && dataResults.GridResults != null )
+            {
+                response.GridData = GetGridDataBag( dataResults );
+            }
+
             if ( GetAttributeValue( AttributeKey.EnableQuickReturn ).AsBoolean() )
             {
                 SetDynamicPageTitle( dataResults );
@@ -1508,10 +1580,53 @@ namespace Rock.Blocks.Reporting
                 ApplyPageParameterOverrides( bag.PageParameterOverrides );
             }
 
-            var dataResults = GetDataResultsForDisplay( forceLoadDataRows: true );
+            var dataResults = GetDataResultsForDisplay( DataRowLoading.Force );
             if ( dataResults.ErrorMessage.IsNotNullOrWhiteSpace() )
             {
                 return ActionInternalServerError( dataResults.ErrorMessage );
+            }
+
+            return ActionOk( GetGridDataBag( dataResults ) );
+        }
+
+        /// <summary>
+        /// Builds the grid row data from the rows in the first table of the provided dynamic data results.
+        /// </summary>
+        /// <param name="dataResults">The dynamic data results whose rows should be built into grid row data.</param>
+        /// <returns>The grid row data.</returns>
+        private GridDataBag GetGridDataBag( DynamicDataResults dataResults )
+        {
+            var dataRows = new List<DataRow>();
+            if ( dataResults.DataSet != null && dataResults.DataSet.Tables.Count > 0 )
+            {
+                dataRows = dataResults.DataSet.Tables[0].Rows.OfType<DataRow>().ToList();
+            }
+
+            var gridBuilder = GetGridBuilder( dataResults );
+
+            return gridBuilder.Build( dataRows );
+        }
+
+        /// <summary>
+        /// Gets the person keys in the person key and communication recipient
+        /// columns of the grid rows the current person may see.
+        /// </summary>
+        /// <param name="pageParameterOverrides">The page parameter values the grid was last loaded with.</param>
+        /// <param name="allowedEntityKeys">On success, the entity keys found in the grid rows.</param>
+        /// <param name="errorResult">On failure, the action result to return to the client.</param>
+        /// <returns><c>true</c> if the grid rows were loaded; otherwise <c>false</c>.</returns>
+        private bool TryGetAuthorizedGridEntityKeys( Dictionary<string, string> pageParameterOverrides, out GridEntityKeys allowedEntityKeys, out BlockActionResult errorResult )
+        {
+            allowedEntityKeys = null;
+            errorResult = null;
+
+            ApplyPageParameterOverrides( pageParameterOverrides );
+
+            var dataResults = GetDataResultsForDisplay( DataRowLoading.Force );
+            if ( dataResults.ErrorMessage.IsNotNullOrWhiteSpace() )
+            {
+                errorResult = ActionInternalServerError( dataResults.ErrorMessage );
+                return false;
             }
 
             var dataRows = new List<DataRow>();
@@ -1520,25 +1635,53 @@ namespace Rock.Blocks.Reporting
                 dataRows = dataResults.DataSet.Tables[0].Rows.OfType<DataRow>().ToList();
             }
 
-            var gridBuilder = GetGridBuilder( dataResults );
-            var gridDataBag = gridBuilder.Build( dataRows );
+            var gridDataBag = GetGridBuilder( dataResults ).Build( dataRows );
+            var gridResults = dataResults.GridResults;
+            var personKeyFieldPaths = new List<string> { gridResults?.PersonKeyField };
 
-            return ActionOk( gridDataBag );
+            if ( gridResults?.CommunicationRecipientFields != null )
+            {
+                personKeyFieldPaths.AddRange( gridResults.CommunicationRecipientFields );
+            }
+
+            // Only person reports send typed entity sets, and their key field is
+            // the person key field, so the key column of other reports is never
+            // trusted as a key of any entity type.
+            var options = new GridEntityKeyOptions
+            {
+                EntityTypeId = EntityTypeCache.Get<Person>().Id,
+                RowKeyFieldPaths = new string[0],
+                PersonKeyFieldPaths = personKeyFieldPaths
+            };
+
+            allowedEntityKeys = new GridEntityKeys();
+            GridHelper.AddGridEntityKeys( allowedEntityKeys, gridDataBag, options );
+
+            return true;
         }
 
         /// <summary>
         /// Creates an entity set for the subset of selected rows in the grid.
         /// </summary>
+        /// <param name="entitySet">The bag that describes the entity set.</param>
+        /// <param name="pageParameterOverrides">The page parameter values the grid was last loaded with.</param>
         /// <returns>An action result that contains identifier of the entity set.</returns>
         [BlockAction]
-        public BlockActionResult CreateGridEntitySet( GridEntitySetBag entitySet )
+        public BlockActionResult CreateGridEntitySet( GridEntitySetBag entitySet, Dictionary<string, string> pageParameterOverrides = null )
         {
             if ( entitySet == null )
             {
                 return ActionBadRequest( "No entity set data was provided." );
             }
 
-            var rockEntitySet = GridHelper.CreateEntitySet( entitySet );
+            GridEntityKeys allowedEntityKeys = null;
+            if ( entitySet.EntityTypeKey.IsNotNullOrWhiteSpace()
+                && !TryGetAuthorizedGridEntityKeys( pageParameterOverrides, out allowedEntityKeys, out var errorResult ) )
+            {
+                return errorResult;
+            }
+
+            var rockEntitySet = GridHelper.CreateEntitySet( entitySet, allowedEntityKeys );
 
             if ( rockEntitySet == null )
             {
@@ -1551,16 +1694,23 @@ namespace Rock.Blocks.Reporting
         /// <summary>
         /// Creates a communication for the subset of selected rows in the grid.
         /// </summary>
+        /// <param name="communication">The bag that describes the communication.</param>
+        /// <param name="pageParameterOverrides">The page parameter values the grid was last loaded with.</param>
         /// <returns>An action result that contains identifier of the communication.</returns>
         [BlockAction]
-        public BlockActionResult CreateGridCommunication( GridCommunicationBag communication )
+        public BlockActionResult CreateGridCommunication( GridCommunicationBag communication, Dictionary<string, string> pageParameterOverrides = null )
         {
             if ( communication == null )
             {
                 return ActionBadRequest( "No communication data was provided." );
             }
 
-            var rockCommunication = GridHelper.CreateCommunication( communication, RequestContext );
+            if ( !TryGetAuthorizedGridEntityKeys( pageParameterOverrides, out var allowedEntityKeys, out var errorResult ) )
+            {
+                return errorResult;
+            }
+
+            var rockCommunication = GridHelper.CreateCommunication( communication, RequestContext, allowedEntityKeys );
 
             if ( rockCommunication == null )
             {
@@ -1843,6 +1993,27 @@ namespace Rock.Blocks.Reporting
             /// Load the schema and data.
             /// </summary>
             LoadSchemaAndData = 1
+        }
+
+        /// <summary>
+        /// When <see cref="GetDataResultsForDisplay(DataRowLoading)"/> should load the data rows.
+        /// </summary>
+        private enum DataRowLoading
+        {
+            /// <summary>
+            /// Load the rows only when the settings need them (page title, grid header or footer, or Lava template).
+            /// </summary>
+            Auto = 0,
+
+            /// <summary>
+            /// Always load the rows.
+            /// </summary>
+            Force = 1,
+
+            /// <summary>
+            /// Never load the rows, even if the settings would need them. Lava that uses the rows renders without them.
+            /// </summary>
+            Skip = 2
         }
 
         /// <summary>

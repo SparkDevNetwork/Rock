@@ -2,12 +2,10 @@
 <template>
     <div class="confirmation-step">
         <Panel panelBodyCssClass="panel-body-wizard"
+               :title="title"
                type="block">
-            <template #title>
-                <div class="confirmation-panel-title">
-                    <span>{{ title }}</span>
-                    <HighlightLabel labelType="info">{{ recipientsLabel }}</HighlightLabel>
-                </div>
+            <template #panelLabels>
+                <HighlightLabel labelType="info">{{ recipientsLabel }}</HighlightLabel>
             </template>
 
             <template #subheaderLeft>
@@ -172,12 +170,6 @@
 :deep(.panel-sub-header) {
     background-color: var(--color-interface-softer);
     border-color: var(--color-interface-soft);
-}
-
-.confirmation-panel-title {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
 }
 
 dl dt {

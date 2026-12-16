@@ -1,0 +1,1264 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <div ref="bodyElement" class="form-builder-grow">
+
+        <GeneralAside v-if="showGeneralAside"
+                      v-model="generalAsideSettings"
+                      ref="generalAsideComponentInstance"
+                      :isPersonEntryForced="isPersonEntryForced"
+                      :fieldTypes="availableFieldTypes"
+                      :sectionDragOptions="sectionDragSourceOptions"
+                      :fieldDragOptions="fieldDragSourceOptions" />
+
+        <FieldEditAside v-else-if="showFieldAside"
+                        :modelValue="editField!"
+                        ref="fieldEditAsideComponentInstance"
+                        :fieldTypes="availableFieldTypes"
+                        :formFields="existingFields"
+                        @update:modelValue="onFieldEditUpdate"
+                        @close="onAsideClose"
+                        @validationChanged="onFieldEditValidationChanged" />
+
+        <SectionEditAside v-else-if="showSectionAside"
+                          :modelValue="sectionAsideSettings!"
+                          ref="sectionEditAsideComponentInstance"
+                          :formFields="existingFields"
+                          @update:modelValue="onSectionEditUpdate"
+                          @close="onAsideClose"
+                          @validationChanged="onSectionValidationChanged" />
+
+        <PersonEntryEditAside v-else-if="showPersonEntryAside"
+                              :modelValue="personEntryAsideSettings"
+                              ref="personEntryEditAsideComponentInstance"
+                              @update:modelValue="onEditPersonEntryUpdate"
+                              @close="onAsideClose"
+                              @validationChanged="onPersonEntryValidationChanged" />
+
+        <HeaderFooterEditAside v-else-if="isFormHeaderActive"
+                               v-model="formHeaderContent"
+                               ref="headerFooterEditAsideComponentInstance"
+                               contentHelpText="Displayed at the top of this form. Supports HTML."
+                               title="Form Header"
+                               iconCssClass="ti ti-layout-navbar"
+                               @close="onAsideClose"
+                               @validationChanged="onHeaderFooterValidationChanged" />
+
+        <HeaderFooterEditAside v-else-if="isFormFooterActive"
+                               v-model="formFooterContent"
+                               ref="headerFooterEditAsideComponentInstance"
+                               contentHelpText="Displayed at the bottom of this form. Supports HTML."
+                               title="Form Footer"
+                               iconCssClass="ti ti-layout-bottombar"
+                               @close="onAsideClose"
+                               @validationChanged="onHeaderFooterValidationChanged" />
+
+
+        <div class="form-layout">
+            <FormContentZone v-if="templateFormHeaderContent" :modelValue="templateFormHeaderContent" placeholder="" iconCssClass="" />
+
+            <FormContentZone class="zone-form-header" :modelValue="formHeaderContent" :isActive="isFormHeaderActive" @configure="onConfigureFormHeader" placeholder="Header" iconCssClass="ti ti-settings" />
+
+            <ConfigurableZone v-if="hasPersonEntry"
+                              class="zone-person-entry"
+                              :modelValue="isPersonEntryActive"
+                              :iconCssClass="personEntryZoneIconClass"
+                              @configure="onConfigurePersonEntry">
+                <div class="zone-body">
+                    <div class="person-entry-card">
+                        <div class="person-entry-card-header text-muted">
+                            <i class="ti ti-user person-entry-card-icon"></i>
+                            <span class="person-entry-card-title">Person Entry Form</span>
+                        </div>
+                        <div class="person-entry-card-skeleton">
+                            <div class="person-entry-card-skeleton-bar" style="width: 105px;"></div>
+                            <div class="person-entry-card-skeleton-bar" style="width: 167px;"></div>
+                            <div class="person-entry-card-skeleton-bar" style="width: 130px;"></div>
+                            <div class="person-entry-card-skeleton-bar" style="width: 70px;"></div>
+                            <div class="person-entry-card-skeleton-bar" style="width: 130px;"></div>
+                            <div class="person-entry-card-skeleton-bar" style="width: 43px;"></div>
+                        </div>
+                    </div>
+                </div>
+            </ConfigurableZone>
+
+            <div class="form-layout-body" v-drag-target="sectionDragSourceOptions.id" v-drag-source="sectionReorderDragSourceOptions" v-drag-target:2="sectionReorderDragSourceOptions.id">
+                <SectionZone v-for="section in sections"
+                             :key="section.guid"
+                             :modelValue="section"
+                             :activeZone="activeZone"
+                             :dragTargetId="fieldDragSourceOptions.id"
+                             :reorderDragOptions="fieldReorderDragSourceOptions"
+                             :sectionTypeOptions="sectionTypeOptions"
+                             @configure="onConfigureSection(section)"
+                             @configureField="onConfigureField"
+                             @delete="onSectionDelete"
+                             @deleteField="onFieldDelete">
+                </SectionZone>
+            </div>
+
+            <FormContentZone class="zone-form-footer" :modelValue="formFooterContent" :isActive="isFormFooterActive" @configure="onConfigureFormFooter" placeholder="Footer" iconCssClass="ti ti-settings" />
+
+            <FormContentZone v-if="templateFormFooterContent" :modelValue="templateFormFooterContent" placeholder="" iconCssClass="" />
+        </div>
+    </div>
+</template>
+
+<style>
+.form-template-item:active {
+    cursor: grabbing;
+}
+
+.gu-mirror.form-template-item-field {
+    font-size: var(--font-size-xsmall);
+    font-weight: var(--font-weight-regular);
+    padding: var(--spacing-tiny);
+    border-radius: var(--rounded-medium);
+}
+
+.gu-mirror.form-template-item-field > .form-template-icon {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    margin: 0 0 var(--spacing-xsmall);
+}
+
+.gu-mirror.form-template-item-field > .form-template-icon:has(.form-template-range-indicator) {
+    margin-bottom: var(--spacing-tiny);
+}
+
+.gu-mirror.form-template-item-field .icon {
+    width: 24px;
+    height: 24px;
+    margin: 0;
+    font-size: 24px;
+    line-height: 1;
+}
+
+.gu-mirror.form-template-item-field .form-template-range-indicator {
+    margin-top: -4px;
+    font-size: 14px;
+    line-height: 1;
+}
+
+.gu-mirror.form-template-item-field .icon.ti-decimal + .form-template-range-indicator {
+    margin-top: -9px;
+}
+
+.gu-mirror.form-template-item-field .icon.ti-hash + .form-template-range-indicator {
+    margin-top: -6px;
+}
+
+.gu-mirror.form-template-item-field > .text {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    margin: 0;
+    line-height: 1.15;
+}
+
+.gu-mirror.form-template-item-section {
+    gap: var(--spacing-xsmall);
+    padding: var(--spacing-medium);
+    font-size: var(--font-size-xsmall);
+    font-weight: var(--font-weight-regular);
+    color: var(--color-interface-strong);
+    border-radius: var(--rounded-medium);
+}
+</style>
+
+<style scoped>
+.form-builder-grow :deep(.form-sidebar) {
+    order: 2;
+    border-right: 0;
+    border-left: 1px solid var(--color-interface-soft);
+}
+
+.form-builder-grow :deep(.configurable-zone) > .zone-content-container {
+    background: var(--color-interface-softer);
+    border: 1px solid var(--color-interface-soft);
+    border-right: 0;
+}
+
+.form-builder-grow :deep(.configurable-zone) > .zone-actions {
+    background-color: var(--color-interface-softer);
+    border: 1px solid var(--color-interface-soft);
+}
+
+.form-builder-grow :deep(.configurable-zone.zone-form-header > .zone-content-container),
+.form-builder-grow :deep(.configurable-zone.zone-person-entry > .zone-content-container),
+.form-builder-grow :deep(.configurable-zone.zone-form-footer > .zone-content-container),
+.form-builder-grow :deep(.configurable-zone.zone-section.zone-section-empty > .zone-content-container) {
+    border-style: dashed;
+}
+
+.form-builder-grow :deep(.configurable-zone.active > .zone-content-container) {
+    border-style: solid;
+}
+
+.form-builder-grow :deep(.form-section .configurable-zone) > .zone-content-container {
+    background: var(--color-interface-softest);
+    border: 1px dashed var(--color-interface-soft);
+    border-radius: var(--rounded-small);
+}
+
+.form-builder-grow :deep(.form-section .configurable-zone) > .zone-actions {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-left: 0;
+}
+
+.form-builder-grow :deep(.form-section .configurable-zone) > .zone-actions .zone-action {
+    color: var(--color-info-strong);
+}
+
+.form-builder-grow :deep(.form-section .configurable-zone) > .zone-actions .zone-action.zone-action-delete:hover {
+    color: var(--color-danger);
+}
+
+.form-builder-grow :deep(.form-section .configurable-zone:hover) > .zone-content-container {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+    border-right: 1px solid transparent;
+}
+
+.form-builder-grow :deep(.zone-person-entry) > .zone-content-container > .zone-content > .zone-body {
+    min-height: 140px;
+    padding: var(--spacing-large);
+}
+
+.person-entry-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--spacing-small);
+    padding: var(--spacing-medium) 0;
+}
+
+.person-entry-card-header {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-tiny);
+}
+
+.person-entry-card-icon {
+    font-size: 1rem;
+}
+
+.person-entry-card-title {
+    font-size: var(--font-size-regular);
+}
+
+.person-entry-card-skeleton {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--spacing-tiny);
+}
+
+.person-entry-card-skeleton-bar {
+    height: 8px;
+    background-color: var(--color-interface-soft);
+}
+
+.form-builder-grow :deep(.configurable-zone.zone-section.zone-section-empty) {
+    display: flex;
+    min-height: 140px;
+}
+
+.form-builder-grow :deep(.zone-section-empty > .zone-content-container),
+.form-builder-grow :deep(.zone-section-empty > .zone-content-container > .zone-content),
+.form-builder-grow :deep(.zone-section-empty .zone-body) {
+    display: flex;
+    flex: 1 1 auto;
+}
+
+.form-builder-grow :deep(.zone-section-empty .form-section) {
+    align-content: center;
+    align-items: center;
+}
+
+.form-builder-grow.gu-unselectable :deep(.form-section .configurable-zone) {
+    pointer-events: none;
+}
+
+.form-builder-grow :deep(.zone-section-empty.highlight .form-section-empty-placeholder) {
+    display: none;
+}
+
+.form-builder-grow :deep(.zone-section-empty.highlight .form-section) {
+    align-content: flex-start;
+    align-items: flex-start;
+}
+
+.form-builder-grow :deep(.configurable-zone.zone-section.highlight) > .zone-content-container {
+    border-color: var(--color-info-strong);
+    border-style: dashed;
+}
+
+.form-builder-grow :deep(.form-section .form-template-item) {
+    flex-direction: column;
+    justify-content: center;
+    min-height: 88px;
+    color: var(--color-info-strong);
+    background-color: var(--color-info-soft);
+    border: 0;
+    box-shadow: none;
+    cursor: grabbing;
+    font-size: var(--font-size-xsmall);
+}
+
+.form-builder-grow :deep(.form-section .form-template-item.form-template-item-field) {
+    margin-bottom: var(--spacing-medium);
+}
+
+.form-builder-grow :deep(.form-layout-body > .form-template-item.form-template-item-section) {
+    margin-bottom: var(--spacing-large);
+}
+
+.form-builder-grow :deep(.form-section .form-template-item) > .form-template-icon {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    margin: 0 0 var(--spacing-xsmall);
+}
+
+.form-builder-grow :deep(.form-section .form-template-item) > .form-template-icon:has(.form-template-range-indicator) {
+    margin-bottom: var(--spacing-tiny);
+}
+
+.form-builder-grow :deep(.form-section .form-template-item) .icon {
+    width: 24px;
+    height: 24px;
+    margin: 0;
+    font-size: 24px;
+    line-height: 1;
+}
+
+.form-builder-grow :deep(.form-section .form-template-item) .form-template-range-indicator {
+    margin-top: -4px;
+    font-size: 14px;
+    line-height: 1;
+}
+
+.form-builder-grow :deep(.form-section .form-template-item) .icon.ti-decimal + .form-template-range-indicator {
+    margin-top: -9px;
+}
+
+.form-builder-grow :deep(.form-section .form-template-item) .icon.ti-hash + .form-template-range-indicator {
+    margin-top: -6px;
+}
+
+.form-builder-grow :deep(.form-section .form-template-item) > .text {
+    margin: 0;
+    line-height: 1.15;
+}
+
+.form-builder-grow :deep(.form-section .form-template-item:hover),
+.form-builder-grow :deep(.form-layout-body > .form-template-item-section:hover) {
+    transform: none;
+}
+
+.form-builder-grow :deep(.form-layout-body > .form-template-item.form-template-item-section) {
+    flex-direction: column;
+    justify-content: center;
+    align-items: stretch;
+    gap: var(--spacing-tiny);
+    min-height: 88px;
+    padding: var(--spacing-medium);
+    color: var(--color-info-strong);
+    background-color: var(--color-info-soft);
+    border: 0;
+    box-shadow: none;
+    text-align: center;
+    font-size: var(--font-size-xsmall);
+}
+
+.form-builder-grow :deep(.form-layout-body > .form-template-item-section) > .form-template-section-preview {
+    background-color: var(--color-info-strong);
+}
+
+.form-builder-grow :deep(.configurable-zone.zone-section:not(.active):hover) > .zone-actions .zone-action:not(:hover),
+.form-builder-grow :deep(.configurable-zone.zone-form-header:not(.active):hover) > .zone-actions .zone-action:not(:hover),
+.form-builder-grow :deep(.configurable-zone.zone-person-entry:not(.active):hover) > .zone-actions .zone-action:not(:hover),
+.form-builder-grow :deep(.configurable-zone.zone-form-footer:not(.active):hover) > .zone-actions .zone-action:not(:hover) {
+    color: var(--color-interface-strong);
+}
+
+.form-builder-grow :deep(.zone-action) {
+    --color-danger: var(--color-danger-strong);
+}
+
+.form-builder-grow :deep(.configurable-zone.zone-section.active) > .zone-content-container {
+    border-color: var(--color-info-strong);
+    border-style: solid;
+}
+
+.form-builder-grow :deep(.configurable-zone.zone-section.active) > .zone-actions {
+    background-color: var(--color-info-soft);
+    border-color: var(--color-info-strong);
+}
+
+.form-builder-grow :deep(.configurable-zone.zone-section.active) > .zone-actions .zone-action {
+    color: var(--color-info-strong);
+}
+
+.form-builder-grow :deep(.form-section .configurable-zone:hover) > .zone-actions {
+    background-color: var(--color-info-soft);
+    border: 1px solid transparent;
+    border-left: 0;
+}
+
+.form-builder-grow :deep(.form-section .configurable-zone:not(.active):hover) > .zone-actions .zone-action:not(.zone-action-delete) {
+    color: var(--color-info-strong);
+}
+
+.form-builder-grow :deep(.form-section .configurable-zone:not(.active)) > .zone-actions:hover .zone-action:not(.zone-action-delete) {
+    color: var(--color-info-shade);
+}
+
+.form-builder-grow :deep(.form-section .configurable-zone.active) > .zone-content-container {
+    border: 1px solid var(--color-info-strong);
+    border-radius: var(--rounded-small) 0 0 var(--rounded-small);
+}
+
+.form-builder-grow :deep(.form-section .configurable-zone.active) > .zone-actions {
+    background-color: var(--color-info-soft);
+    border: 1px solid var(--color-info-strong);
+    border-left: 0;
+    opacity: 1;
+    transform: scaleX(1);
+}
+
+.form-builder-grow :deep(.form-section .configurable-zone.active) > .zone-actions .zone-action:not(.zone-action-delete) {
+    color: var(--color-info-strong);
+}
+</style>
+
+<script setup lang="ts">
+    import { Guid } from "@Obsidian/Types";
+    import { computed, reactive, Ref, ref, shallowRef, watch } from "vue";
+    import ConfigurableZone from "./configurableZone.partial.obs";
+    import FieldEditAside from "./fieldEditAside.partial.obs";
+    import FormContentZone from "./formContentZone.partial.obs";
+    import GeneralAside from "./generalAside.partial.obs";
+    import HeaderFooterEditAside from "./headerFooterEditAside.partial.obs";
+    import PersonEntryEditAside from "./personEntryEditAside.partial.obs";
+    import SectionEditAside from "./sectionEditAside.partial.obs";
+    import SectionZone from "./sectionZone.partial.obs";
+    import { DragSource as vDragSource, DragTarget as vDragTarget, IDragSourceOptions } from "@Obsidian/Directives/dragDrop";
+    import { areEqual, newGuid, toGuidOrNull } from "@Obsidian/Utility/guid";
+    import { List } from "@Obsidian/Utility/linq";
+    import { FormBuilderSettings, FormTemplateListItem, GeneralAsideSettings, IAsideProvider, SectionAsideSettings } from "./types.partial";
+    import { FormField, FormFieldType, FormPersonEntry, FormSection } from "../Shared/types.partial";
+    import { PropType } from "vue";
+    import { useFormSources } from "./utils.partial";
+    import { confirmDelete } from "@Obsidian/Utility/dialogs";
+    import { FormError } from "@Obsidian/Utility/form";
+
+    /**
+     * Get the drag source options for the section zones. This allows the user to
+     * drag a zone placeholder into the form to add a new zone.
+     *
+     * @param sections The (reactive) array of sections to update.
+     * @param defaultSectionType The default value to use for the new section type.
+     *
+     * @returns The IDragSourceOptions object to use for drag operations.
+     */
+    function getSectionDragSourceOptions(sections: FormSection[], defaultSectionType: string | null): IDragSourceOptions {
+        return {
+            id: newGuid(),
+            copyElement: true,
+            dragDrop(operation) {
+                operation.element.remove();
+
+                if (operation.targetIndex !== undefined) {
+                    sections.splice(operation.targetIndex, 0, {
+                        guid: newGuid(),
+                        title: "",
+                        description: "",
+                        showHeadingSeparator: false,
+                        type: defaultSectionType,
+                        fields: [],
+                        visibilityRule: {
+                            guid: newGuid(),
+                            expressionType: 1,
+                            rules: []
+                        }
+                    });
+                }
+            }
+        };
+    }
+
+    /**
+     * Get the drag source options for the field types. This allows the user to
+     * drag a new field type placeholder into the form to add a new field.
+     *
+     * @param sections The (reactive) array of sections to update.
+     * @param availableFieldTypes The list of field types that are available to be used.
+     *
+     * @returns The IDragSourceOptions object to use for drag operations.
+     */
+    function getFieldDragSourceOptions(sections: FormSection[], availableFieldTypes: Ref<FormFieldType[]>): IDragSourceOptions {
+        return {
+            id: newGuid(),
+            copyElement: true,
+            dragOver(operation) {
+                if (operation.targetContainer && operation.targetContainer instanceof HTMLElement) {
+                    operation.targetContainer.closest(".zone-section")?.classList.add("highlight");
+                }
+            },
+            dragOut(operation) {
+                if (operation.targetContainer && operation.targetContainer instanceof HTMLElement) {
+                    operation.targetContainer.closest(".zone-section")?.classList.remove("highlight");
+                }
+            },
+            dragShadow(operation) {
+                if (operation.shadow) {
+                    operation.shadow.classList.remove("col-xs-6");
+                    operation.shadow.classList.add("flex-col", "flex-col-12");
+                }
+            },
+            dragDrop(operation) {
+                operation.element.remove();
+
+                const fieldTypeGuid = toGuidOrNull((operation.element as HTMLElement).dataset.fieldType);
+                const sectionGuid = toGuidOrNull((operation.targetContainer as HTMLElement).dataset.sectionId);
+                const section = new List(sections).firstOrUndefined(s => areEqual(s.guid, sectionGuid));
+                const fieldType = new List(availableFieldTypes.value).firstOrUndefined(f => areEqual(f.guid, fieldTypeGuid));
+
+                if (section && fieldType && operation.targetIndex !== undefined) {
+                    const existingKeys: string[] = [];
+
+                    // Find all existing attribute keys.
+                    for (const sect of sections) {
+                        if (sect.fields) {
+                            for (const field of sect.fields) {
+                                existingKeys.push(field.key);
+                            }
+                        }
+                    }
+
+                    // Find a key that isn't used.
+                    const baseKey = fieldType.text.replace(/[^a-zA-Z0-9_\-.]/g, "");
+                    let key = baseKey;
+                    let keyCount = 0;
+                    while (existingKeys.includes(key)) {
+                        keyCount++;
+                        key = `${baseKey}${keyCount}`;
+                    }
+
+                    if (!section.fields) {
+                        section.fields = [];
+                    }
+
+                    section.fields.splice(operation.targetIndex, 0, {
+                        guid: newGuid(),
+                        fieldTypeGuid: fieldType.guid,
+                        name: fieldType.text,
+                        key: key,
+                        size: 12,
+                        configurationValues: {},
+                        defaultValue: "",
+                        visibilityRule: {
+                            guid: newGuid(),
+                            expressionType: 1,
+                            rules: []
+                        }
+                    });
+                }
+            }
+        };
+    }
+
+    /**
+     * Get the drag source options for re-ordering the fields. This allows the user
+     * to drag and drop existing fields to move them around the form.
+     *
+     * @param sections The (reactive) array of sections to update.
+     *
+     * @returns The IDragSourceOptions object to use for drag operations.
+     */
+    function getFieldReorderDragSourceOptions(sections: FormSection[]): IDragSourceOptions {
+        return {
+            id: newGuid(),
+            copyElement: false,
+            handleSelector: ".zone-actions > .zone-action-move",
+            dragOver(operation) {
+                if (operation.targetContainer && operation.targetContainer instanceof HTMLElement) {
+                    operation.targetContainer.closest(".zone-section")?.classList.add("highlight");
+                }
+            },
+            dragOut(operation) {
+                if (operation.targetContainer && operation.targetContainer instanceof HTMLElement) {
+                    operation.targetContainer.closest(".zone-section")?.classList.remove("highlight");
+                }
+            },
+            dragDrop(operation) {
+                const sourceSectionGuid = toGuidOrNull((operation.sourceContainer as HTMLElement).dataset.sectionId);
+                const targetSectionGuid = toGuidOrNull((operation.targetContainer as HTMLElement).dataset.sectionId);
+                const sourceSection = new List(sections).firstOrUndefined(s => areEqual(s.guid, sourceSectionGuid));
+                const targetSection = new List(sections).firstOrUndefined(s => areEqual(s.guid, targetSectionGuid));
+
+                if (sourceSection?.fields && targetSection?.fields && operation.targetIndex !== undefined) {
+                    const field = sourceSection.fields[operation.sourceIndex];
+
+                    sourceSection.fields.splice(operation.sourceIndex, 1);
+                    targetSection.fields.splice(operation.targetIndex, 0, field);
+                }
+            }
+        };
+    }
+
+    /**
+     * Get the drag source options for re-ordering the sections. This allows the user
+     * to drag and drop existing sections to move them around the form.
+     *
+     * @param sections The (reactive) array of sections to update.
+     *
+     * @returns The IDragSourceOptions object to use for drag operations.
+     */
+    function getSectionReorderDragSourceOptions(sections: FormSection[]): IDragSourceOptions {
+        return {
+            id: newGuid(),
+            copyElement: false,
+            handleSelector: ".zone-section > .zone-actions > .zone-action-move",
+            dragDrop(operation) {
+                if (operation.targetIndex !== undefined) {
+                    const section = sections[operation.sourceIndex];
+
+                    sections.splice(operation.sourceIndex, 1);
+                    sections.splice(operation.targetIndex, 0, section);
+                }
+            }
+        };
+    }
+
+    // Unique identifiers for the standard zones.
+    const formHeaderZoneGuid = "C7D522D0-A18C-4CB0-B604-B2E9727E9E33";
+    const formFooterZoneGuid = "317E5892-C156-4614-806F-BE4CAB67AC10";
+    const personEntryZoneGuid = "5257312E-102C-4026-B558-10184AFEAC4D";
+
+    const props = defineProps({
+        modelValue: {
+            type: Object as PropType<FormBuilderSettings>,
+            required: true
+        },
+
+        templateOverrides: {
+            type: Object as PropType<FormTemplateListItem | null>,
+            required: false
+        },
+
+        submit: {
+            type: Boolean as PropType<boolean>,
+            default: false
+        }
+    });
+
+    const emit = defineEmits<{
+        (e: "update:modelValue", value: FormBuilderSettings): void;
+        (e: "validationChanged", value: FormError[]): void;
+    }>();
+
+    // #region Values
+
+    const sources = useFormSources();
+
+    const sectionTypeOptions = sources.sectionTypeOptions ?? [];
+
+    /**
+     * The section that are currently displayed on the form. This is reactive
+     * since we make live updates to it in various places.
+     */
+    const sections = reactive<FormSection[]>(props.modelValue.sections ?? []);
+
+    /** The header HTML content that will appear above the form. */
+    const formHeaderContent = ref(props.modelValue.headerContent ?? "");
+
+    /** The footer HTML content that will appear below the form. */
+    const formFooterContent = ref(props.modelValue.footerContent ?? "");
+
+    /** All the field types that are available for use when designing a form. */
+    const availableFieldTypes = ref(sources.fieldTypes ?? []);
+
+    /** The settings object used by the general aside form settings. */
+    const generalAsideSettings = ref<GeneralAsideSettings>({
+        campusSetFrom: props.modelValue.campusSetFrom,
+        hasPersonEntry: props.modelValue.allowPersonEntry
+    });
+
+    /** The settings object used by the section aside. */
+    const sectionAsideSettings = ref<SectionAsideSettings | null>(null);
+
+    /** The settings object used by the person entry aside. */
+    const personEntryAsideSettings = ref<FormPersonEntry>(props.modelValue.personEntry ?? {});
+
+    // Generate all the drag options.
+    const sectionDragSourceOptions = getSectionDragSourceOptions(sections, sources.defaultSectionType ?? null);
+    const sectionReorderDragSourceOptions = getSectionReorderDragSourceOptions(sections);
+    const fieldDragSourceOptions = getFieldDragSourceOptions(sections, availableFieldTypes);
+    const fieldReorderDragSourceOptions = getFieldReorderDragSourceOptions(sections);
+
+    /** The body element that will be used for drag and drop operations. */
+    const bodyElement = shallowRef<HTMLElement | null>(null);
+
+    /** The component instance that is displaying the general form settings. */
+    const generalAsideComponentInstance = ref<IAsideProvider | null>(null);
+
+    /** The component instance that is displaying the person entry editor. */
+    const personEntryAsideComponentInstance = ref<IAsideProvider | null>(null);
+
+    /** The component instance that is displaying the section editor. */
+    const sectionEditAsideComponentInstance = ref<IAsideProvider | null>(null);
+
+    /** The component instance that is displaying the field editor. */
+    const fieldEditAsideComponentInstance = ref<IAsideProvider | null>(null);
+
+    /** The component instance that is displaying the person entry editor. */
+    const personEntryEditAsideComponentInstance = ref<IAsideProvider | null>(null);
+
+    /** The component instance that is displaying the form header / footer editor. */
+    const headerFooterEditAsideComponentInstance = ref<IAsideProvider | null>(null);
+
+    /** The identifier of the zone currently being edited. */
+    const activeZone = ref("");
+
+    /** The form field that is currently being edited in the aside. */
+    const editField = ref<FormField | null>(null);
+
+    // #endregion
+
+    // #region Computed Values
+
+    /** The current aside being displayed. */
+    const activeAside = computed((): IAsideProvider | null => {
+        if (isFormHeaderActive.value || isFormFooterActive.value) {
+            return headerFooterEditAsideComponentInstance.value;
+        }
+        else if (showGeneralAside.value) {
+            return generalAsideComponentInstance.value;
+        }
+        else if (personEntryAsideComponentInstance.value) {
+            return personEntryAsideComponentInstance.value;
+        }
+        else if (sectionEditAsideComponentInstance.value) {
+            return sectionEditAsideComponentInstance.value;
+        }
+        else if (fieldEditAsideComponentInstance.value) {
+            return fieldEditAsideComponentInstance.value;
+        }
+        else if (personEntryEditAsideComponentInstance.value) {
+            return personEntryEditAsideComponentInstance.value;
+        }
+        else {
+            return null;
+        }
+    });
+
+    /** True if the general aside should be currently displayed. */
+    const showGeneralAside = computed((): boolean => {
+        return !showFieldAside.value && !showSectionAside.value && !showPersonEntryAside.value
+            && !isFormHeaderActive.value && !isFormFooterActive.value;
+    });
+
+    /** True if the field editor aside should be currently displayed. */
+    const showFieldAside = computed((): boolean => {
+        return editField.value !== null;
+    });
+
+    /** True if the section editor aside should be currently displayed. */
+    const showSectionAside = computed((): boolean => {
+        return sectionAsideSettings.value !== null;
+    });
+
+    /** True if the person entry editor aside should be currently displayed. */
+    const showPersonEntryAside = computed((): boolean => activeZone.value === personEntryZoneGuid);
+
+    /** True if the form has a person entry section. */
+    const hasPersonEntry = computed((): boolean => {
+        if (props.templateOverrides?.isPersonEntryConfigured ?? false) {
+            return true;
+        }
+
+        return generalAsideSettings.value.hasPersonEntry ?? false;
+    });
+
+    /** True if the form header content editor sidebar is open. */
+    const isFormHeaderActive = computed((): boolean => activeZone.value === formHeaderZoneGuid);
+
+    /** True if the form footer content editor sidebar is open. */
+    const isFormFooterActive = computed((): boolean => activeZone.value === formFooterZoneGuid);
+
+    /** True if the person entry zone is currently active. */
+    const isPersonEntryActive = computed((): boolean => activeZone.value === personEntryZoneGuid);
+
+    /** True if the person entry setting has been force enabled by the template. */
+    const isPersonEntryForced = computed((): boolean => props.templateOverrides?.isPersonEntryConfigured ?? false);
+
+    /** The configure icon to use for the person entry zone. */
+    const personEntryZoneIconClass = computed((): string => {
+        // If we are forced then don't allow the user to configure the person entry.
+        if (isPersonEntryForced.value) {
+            return "";
+        }
+
+        return "ti ti-settings";
+    });
+
+    /** The form header content specified in the template. */
+    const templateFormHeaderContent = computed((): string => props.templateOverrides?.formHeader ?? "");
+
+    /** The form footer content specified in the template. */
+    const templateFormFooterContent = computed((): string => props.templateOverrides?.formFooter ?? "");
+
+    /**
+     * Contains all the existing form fields in the entire form.
+     * Each item has a value that is the attribute guid and text that is
+     * the key string.
+     */
+    const existingFields = computed((): FormField[] => {
+        const fields: FormField[] = [];
+
+        // Find all existing attribute keys.
+        for (const sect of sections) {
+            if (sect.fields) {
+                for (const field of sect.fields) {
+                    fields.push(field);
+                }
+            }
+        }
+
+        return fields;
+    });
+
+    // #endregion
+
+    // #region Functions
+
+    /**
+     * Checks if we can safely close the current aside panel.
+     *
+     * @returns true if the aside can be closed, otherwise false.
+     */
+    function canCloseAside(): boolean {
+        if (activeAside.value) {
+            return activeAside.value.isSafeToClose();
+        }
+        else {
+            return true;
+        }
+    }
+
+    /**
+     * Closes any currently open aside and returns control to the general
+     * form settings aside.
+     */
+    function closeAside(): void {
+        editField.value = null;
+        activeZone.value = "";
+        sectionAsideSettings.value = null;
+        emit("validationChanged", []);
+    }
+
+    // #endregion
+
+    // #region Event Handlers
+
+    /**
+     * Event handler for when the form header section wants to configure itself.
+     * Opens the Header/Footer editor in the sidebar (modal pathway retired).
+     */
+    function onConfigureFormHeader(): void {
+        if (!canCloseAside()) {
+            return;
+        }
+
+        closeAside();
+
+        activeZone.value = formHeaderZoneGuid;
+    }
+
+    /**
+     * Event handler for when the form footer section wants to configure itself.
+     * Opens the Header/Footer editor in the sidebar (modal pathway retired).
+     */
+    function onConfigureFormFooter(): void {
+        if (!canCloseAside()) {
+            return;
+        }
+
+        closeAside();
+
+        activeZone.value = formFooterZoneGuid;
+    }
+
+    /**
+     * Event handler for when the person entry section wants to configure itself.
+     */
+    function onConfigurePersonEntry(): void {
+        if (!canCloseAside()) {
+            return;
+        }
+
+        closeAside();
+
+        activeZone.value = personEntryZoneGuid;
+    }
+
+    /**
+     * Event handler for when any field section wants to configure itself.
+     *
+     * @param section The section that is requesting to start configuration.
+     */
+    function onConfigureSection(section: FormSection): void {
+        if (!canCloseAside()) {
+            return;
+        }
+
+        closeAside();
+
+        activeZone.value = section.guid;
+        sectionAsideSettings.value = {
+            guid: section.guid,
+            title: section.title ?? "",
+            description: section.description ?? "",
+            showHeadingSeparator: section.showHeadingSeparator ?? false,
+            type: section.type ?? null,
+            visibilityRule: section.visibilityRule
+        };
+    }
+
+    /**
+     * Event handler for when any field wants to configure itself.
+     *
+     * @param field The field that is requesting to start configuration.
+     */
+    function onConfigureField(field: FormField): void {
+        if (!canCloseAside()) {
+            return;
+        }
+
+        closeAside();
+
+        for (const section of sections) {
+            for (const existingField of (section.fields ?? [])) {
+                if (areEqual(existingField.guid, field.guid)) {
+                    activeZone.value = existingField.guid;
+                    editField.value = existingField;
+
+                    return;
+                }
+            }
+        }
+    }
+
+    /**
+     * Event handler for when any aside wants to close itself.
+     */
+    function onAsideClose(): void {
+        if (!canCloseAside()) {
+            return;
+        }
+
+        activeZone.value = "";
+        editField.value = null;
+        sectionAsideSettings.value = null;
+    }
+
+    /**
+     * Event handler for when the field edit aside has updated the field values or configuration.
+     *
+     * @param value The new form field details.
+     */
+    function onFieldEditUpdate(value: FormField): void {
+        editField.value = value;
+
+        // Find the original field that was just updated and replace it with
+        // the new value.
+        for (const section of sections) {
+            if (section.fields) {
+                const existingFieldIndex = section.fields.findIndex(f => areEqual(f.guid, value.guid));
+
+                if (existingFieldIndex !== -1) {
+                    section.fields.splice(existingFieldIndex, 1, value);
+                    return;
+                }
+            }
+        }
+    }
+
+    /**
+     * Event handler for when the edit field aside wants to delete the field
+     * from the section.
+     */
+    async function onFieldDelete(guid: Guid): Promise<void> {
+        if (!(await confirmDelete("field"))) {
+            return;
+        }
+
+        deleteField(guid);
+    }
+
+    /**
+     * Delete the field with the given GUID and remove any visibility rules referencing it.
+     *
+     * @param guid GUID of the field being deleted
+     */
+    function deleteField(guid: Guid): void {
+        // Find the field and visibility rules associated with it to
+        for (const section of sections) {
+            if (section.fields) {
+                const existingFieldIndex = section.fields.findIndex(f => areEqual(f.guid, guid));
+
+                // If the field is in this section, delete it
+                if (existingFieldIndex !== -1) {
+                    section.fields.splice(existingFieldIndex, 1);
+                }
+
+                // Search the rest of the fields for visibility rules that use the field we're deleting
+                for (const field of section.fields) {
+                    if (field.visibilityRule?.rules?.length) {
+                        field.visibilityRule.rules = field.visibilityRule.rules.filter(rule => rule.attributeGuid !== guid);
+                    }
+                }
+            }
+
+            // Find visibility rules on the section that may correspond with this field
+            if (section.visibilityRule?.rules?.length) {
+                section.visibilityRule.rules = section.visibilityRule.rules.filter(rule => rule.attributeGuid !== guid);
+            }
+        }
+
+        if (areEqual(guid, editField.value?.guid ?? null)) {
+            closeAside();
+        }
+    }
+
+    /**
+     * Event handler for when a section's settings have been updated in the aside.
+     *
+     * @param value The new section settings.
+     */
+    function onSectionEditUpdate(value: SectionAsideSettings): void {
+        sectionAsideSettings.value = value;
+
+        // Find the original section that was just updated and update its
+        // values.
+        for (const section of sections) {
+            if (areEqual(section.guid, value.guid)) {
+                section.title = value.title;
+                section.description = value.description;
+                section.showHeadingSeparator = value.showHeadingSeparator;
+                section.type = value.type;
+                section.visibilityRule = value.visibilityRule;
+
+                return;
+            }
+        }
+    }
+
+    /**
+     * Event handler for when the edit section aside wants to delete the section.
+     */
+    async function onSectionDelete(guid: Guid): Promise<void> {
+        if (!(await confirmDelete("section"))) {
+            return;
+        }
+
+        // Find the original section and delete it.
+        const existingSectionIndex = sections.findIndex(s => areEqual(s.guid, guid));
+
+        if (existingSectionIndex !== -1) {
+            const section = sections[existingSectionIndex];
+
+            // Delete all the fields from the section first so anything referencing the fields can be updated
+            if (section.fields) {
+                const guids = section.fields.map(field => field.guid);
+                for (const guid of guids) {
+                    deleteField(guid);
+                }
+            }
+            sections.splice(existingSectionIndex, 1);
+        }
+
+        if (areEqual(guid, sectionAsideSettings.value?.guid ?? null)) {
+            closeAside();
+        }
+    }
+
+    /**
+     * Event handler for when the person entry settings have been updated in the aside.
+     *
+     * @param value The new person entry settings.
+     */
+    function onEditPersonEntryUpdate(value: FormPersonEntry): void {
+        personEntryAsideSettings.value = value;
+    }
+
+    /**
+     * Event handler for when the validation state of the header/footer aside has changed.
+     *
+     * @param errors Any errors that were detected on the form.
+     */
+    function onHeaderFooterValidationChanged(errors: FormError[]): void {
+        if (isFormHeaderActive.value || isFormFooterActive.value) {
+            emit("validationChanged", errors);
+        }
+    }
+
+    /**
+     * Event handler for when the validation state of the field edit aside has changed.
+     *
+     * @param errors Any errors that were detected on the form.
+     */
+    function onFieldEditValidationChanged(errors: FormError[]): void {
+        if (showFieldAside.value) {
+            emit("validationChanged", errors);
+        }
+    }
+
+    /**
+     * Event handler for when the validation state of the section aside has changed.
+     *
+     * @param errors Any errors that were detected on the form.
+     */
+    function onSectionValidationChanged(errors: FormError[]): void {
+        if (showSectionAside.value) {
+            emit("validationChanged", errors);
+        }
+    }
+
+    /**
+     * Event handler for when the validation state of the person entry aside has changed.
+     *
+     * @param errors Any errors that were detected on the form.
+     */
+    function onPersonEntryValidationChanged(errors: FormError[]): void {
+        if (showPersonEntryAside.value) {
+            emit("validationChanged", errors);
+        }
+    }
+
+    // #endregion
+
+    // Wait for the body element to load and then update the drag options.
+    let mirrorObserver: MutationObserver | undefined;
+    watch(bodyElement, () => {
+        sectionDragSourceOptions.mirrorContainer = bodyElement.value ?? undefined;
+        sectionReorderDragSourceOptions.mirrorContainer = bodyElement.value ?? undefined;
+        fieldDragSourceOptions.mirrorContainer = bodyElement.value ?? undefined;
+        fieldReorderDragSourceOptions.mirrorContainer = bodyElement.value ?? undefined;
+
+        // Observe the mirror container so we can apply the in-flight tile
+        // styling (tilt, shadow, grab cursor) directly as inline styles
+        // when the drag library appends its clone. Inline styles beat the
+        // base `.form-template-item:hover { transform: scale(1.02); }`
+        // rule which would otherwise cancel the rotation while the cursor
+        // hovers the mirror during drag. The two-step transform assignment
+        // (translate first, rotate on the next tick) triggers the CSS
+        // transition so the pickup feels smooth instead of snapping. The
+        // grabbing cursor is set on the document body for the duration of
+        // the drag (the mirror itself uses `pointer-events: none`, so
+        // setting cursor on it has no effect — the browser uses the
+        // element underneath the pointer instead).
+        mirrorObserver?.disconnect();
+        if (bodyElement.value) {
+            let previousBodyCursor: string | undefined;
+            mirrorObserver = new MutationObserver((mutations) => {
+                for (const mutation of mutations) {
+                    for (const node of Array.from(mutation.addedNodes)) {
+                        if (!(node instanceof HTMLElement)) {
+                            continue;
+                        }
+                        if (!node.classList.contains("gu-mirror")) {
+                            continue;
+                        }
+                        if (!node.classList.contains("form-template-item")) {
+                            continue;
+                        }
+
+                        node.style.setProperty("opacity", "1", "important");
+                        node.style.setProperty("border", "0", "important");
+                        node.style.setProperty("box-shadow", "0 8px 16px rgba(0, 0, 0, 0.18)", "important");
+                        node.style.setProperty("pointer-events", "none");
+                        node.style.setProperty("transition", "transform 120ms ease-out", "important");
+                        node.style.setProperty("transform", "rotate(0deg)", "important");
+
+                        // Match the sidebar tile's vertical layout (icon
+                        // above label, centered) — the mirror's default
+                        // `.form-template-item` rule lays the content out
+                        // horizontally because the column-direction grid
+                        // styling lives in the sidebar's scoped CSS, which
+                        // doesn't reach the mirror once it's reparented.
+                        node.style.setProperty("flex-direction", "column", "important");
+                        node.style.setProperty("justify-content", "center", "important");
+                        node.style.setProperty("text-align", "center", "important");
+
+                        // Defer the rotated transform so the transition has
+                        // a "from" value to interpolate from.
+                        setTimeout(() => {
+                            node.style.setProperty("transform", "rotate(-8.8deg)", "important");
+                        }, 0);
+
+                        // Switch the body cursor to grabbing for the
+                        // duration of the drag.
+                        previousBodyCursor = document.body.style.cursor;
+                        document.body.style.cursor = "grabbing";
+                    }
+
+                    for (const node of Array.from(mutation.removedNodes)) {
+                        if (!(node instanceof HTMLElement)) {
+                            continue;
+                        }
+                        if (!node.classList.contains("gu-mirror")) {
+                            continue;
+                        }
+
+                        // Restore the original body cursor when the mirror
+                        // is torn down at the end of the drag.
+                        if (previousBodyCursor !== undefined) {
+                            document.body.style.cursor = previousBodyCursor;
+                            previousBodyCursor = undefined;
+                        }
+                    }
+                }
+            });
+            mirrorObserver.observe(bodyElement.value, { childList: true });
+        }
+    });
+
+    // Watch for changes in the template override person entry setting. If
+    // it changes then we close the aside if the person entry aside is up.
+    watch(() => props.templateOverrides, (newValue, oldValue) => {
+        if ((newValue?.isPersonEntryConfigured ?? false) !== (oldValue?.isPersonEntryConfigured ?? false)) {
+            if (isPersonEntryActive.value) {
+                closeAside();
+            }
+        }
+    });
+
+    // Watch for changes to our settings and emite the new modelValue.
+    watch([sections, formHeaderContent, formFooterContent, generalAsideSettings, personEntryAsideSettings], () => {
+        const newValue: FormBuilderSettings = {
+            allowPersonEntry: generalAsideSettings.value.hasPersonEntry,
+            campusSetFrom: generalAsideSettings.value.campusSetFrom,
+            footerContent: formFooterContent.value,
+            headerContent: formHeaderContent.value,
+            personEntry: personEntryAsideSettings.value,
+            sections: sections
+        };
+
+        emit("update:modelValue", newValue);
+    });
+
+    // Any time the parent component tells us it has attempted to submit
+    // then we trigger the submit on our form so it updates the validation.
+    watch(() => props.submit, () => {
+        if (props.submit) {
+            // Trigger validation to be shown in the aside.
+            canCloseAside();
+        }
+    });
+</script>

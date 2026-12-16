@@ -127,7 +127,7 @@ namespace Rock.Rest
                 }
             }
 
-#if WEBFORMS
+#if NETFRAMEWORK
             // HttpRequestMessage.Headers.GetCookies() will barf on perfectly
             // valid cookie names if they contain a ':' character. So we try to
             // access cookies via the HttpContext first, which does not have

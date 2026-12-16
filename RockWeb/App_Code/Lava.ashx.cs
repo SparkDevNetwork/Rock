@@ -24,7 +24,11 @@ using System.Text.RegularExpressions;
 using System.Web;
 using System.Xml;
 
+using Microsoft.Extensions.DependencyInjection;
+
 using Rock;
+using Rock.Configuration;
+using Rock.Net;
 using Rock.Web.Cache;
 using Newtonsoft.Json;
 using Rock.Utility;
@@ -56,14 +60,14 @@ public class LavaHandler : IHttpHandler
                 string lava = api.GetAttributeValue( "Template" );
                 string enabledLavaCommands = api.GetAttributeValue( "EnabledLavaCommands" );
                 string contentType = api.GetAttributeValue( "ResponseContentType" );
-                var currentUser = Rock.Model.UserLoginService.GetCurrentUser();
+                var currentPerson = RockApp.Current.GetRequiredService<IRockRequestContextAccessor>().RockRequestContext?.CurrentPerson;
 
-                if ( currentUser != null )
+                if ( currentPerson != null )
                 {
-                    mergeFields.AddOrReplace( "CurrentPerson", currentUser.Person );
+                    mergeFields.AddOrReplace( "CurrentPerson", currentPerson );
                 }
 
-                string response = lava.ResolveMergeFields( mergeFields, currentUser != null ? currentUser.Person : null, enabledLavaCommands ).Trim();
+                string response = lava.ResolveMergeFields( mergeFields, currentPerson, enabledLavaCommands ).Trim();
 
                 context.Response.Write( response );
                 context.Response.ContentType = contentType.IsNotNullOrWhiteSpace() ? contentType : "text/plain";
@@ -226,10 +230,7 @@ public class LavaHandler : IHttpHandler
         {
             try
             {
-                XmlDocument doc = new XmlDocument();
-                doc.LoadXml( ( string ) dictionary["RawBody"] );
-                string jsonText = JsonConvert.SerializeXmlNode( doc );
-                dictionary.Add( "Body", JsonConvert.DeserializeObject( ( jsonText ) ) );
+                dictionary.Add( "Body", WebhookXmlBodyHelper.ParseToJsonObject( ( string ) dictionary["RawBody"] ) );
             }
             catch { }
         }
@@ -265,8 +266,7 @@ public class LavaHandler : IHttpHandler
                     }
                     else
                     {
-                        WriteToLog( $"Cookie with path {cookieFromDictionary.Path} and value {cookieFromDictionary.Value} was used " );
-                        WriteToLog( $"Cookie with path {cookie.Path} and value {cookie.Value} was not used." );
+                        WriteToLog( $"Cookie with path {cookieFromDictionary.Path} was used and the duplicate cookie with path {cookie.Path} was not used. The values differ." );
                     }
 
                     continue;
@@ -319,7 +319,7 @@ public class LavaHandler : IHttpHandler
     /// <param name="message">The message to be logged.</param>
     protected void WriteToLog( string message )
     {
-        string logFile = HttpContext.Current.Server.MapPath( "~/App_Data/Logs/Lava.txt" );
+        string logFile = RockApp.Current.MapPath( "~/App_Data/Logs/Lava.txt" );
 
         // Write to the log, but if an ioexception occurs wait a couple seconds and then try again (up to 3 times).
         var maxRetry = 3;

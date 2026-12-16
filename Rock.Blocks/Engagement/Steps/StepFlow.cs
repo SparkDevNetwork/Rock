@@ -42,7 +42,7 @@ namespace Rock.Blocks.Engagement.Steps
     [Category( "Steps" )]
     [Description( "Show the flow of individuals as they move through different steps in a given step program." )]
     [IconCssClass( "ti ti-users" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -81,8 +81,8 @@ namespace Rock.Blocks.Engagement.Steps
         DefaultValue = "<div class=\"flow-legend\">\n" +
             "{% for stepItem in Steps %}\n" +
             "    <div class=\"flow-key\">\n" +
-            "        <span class=\"color\" style=\"background-color:{{stepItem.Color}};\"></span>\n" +
-            "        <span>{{forloop.index}}. {{stepItem.StepName}}</span>\n" +
+            "        <span class=\"color\" style=\"background-color:{{stepItem.Color | Escape}};\"></span>\n" +
+            "        <span>{{forloop.index}}. {{stepItem.StepName | Escape}}</span>\n" +
             "    </div>\n" +
             "{% endfor %}\n" +
             "</div>",
@@ -138,11 +138,11 @@ namespace Rock.Blocks.Engagement.Steps
             var campusClientService = new Rock.ClientService.Core.Campus.CampusClientService( rockContext, RequestContext.CurrentPerson );
             Campuses = campusClientService.GetCampusesAsListItems();
 
-            var Program = StepProgramCache.Get( PageParameter( PageParameterKey.StepProgramId ).AsInteger() );
+            var Program = GetViewableStepProgram();
             var ProgramName = Program?.Name ?? "";
             var StepTypeCount = Program?.StepTypes?.Count;
 
-            List<StepTypeCache> stepTypes = StepProgramCache.Get( PageParameter( PageParameterKey.StepProgramId ).AsInteger() ).StepTypes;
+            List<StepTypeCache> stepTypes = Program?.StepTypes ?? new List<StepTypeCache>();
             var lavaNodes = new List<Object>();
             int order = 0;
 
@@ -188,7 +188,14 @@ namespace Rock.Blocks.Engagement.Steps
         [BlockAction]
         public BlockActionResult GetData( SlidingDateRangeBag dateRange, int maxLevels, Guid campus )
         {
-            List<StepTypeCache> stepTypes = StepProgramCache.Get( PageParameter( PageParameterKey.StepProgramId ).AsInteger() ).StepTypes;
+            var program = GetViewableStepProgram();
+
+            if ( program == null )
+            {
+                return ActionForbidden( "Not authorized to view this Step Program." );
+            }
+
+            List<StepTypeCache> stepTypes = program.StepTypes;
             var nodeResults = new List<SankeyDiagramNodeBag>();
             int order = 0;
 
@@ -203,7 +210,7 @@ namespace Rock.Blocks.Engagement.Steps
                 } );
             }
 
-            var parameters = GetParameters( maxLevels, dateRange, campus );
+            var parameters = GetParameters( program.Id, maxLevels, dateRange, campus );
             var flowEdgeData = new DbService( RockApp.Current.CreateRockContext() ).GetDataTableFromSqlCommand( "spSteps_StepFlow", System.Data.CommandType.StoredProcedure, parameters );
             var flowEdgeResults = new List<SankeyDiagramEdgeBag>();
 
@@ -237,19 +244,33 @@ namespace Rock.Blocks.Engagement.Steps
         #endregion Block Actions
 
         /// <summary>
+        /// Gets the step program named by the page parameter when the current person may view it.
+        /// </summary>
+        /// <returns>The step program, or <c>null</c> if it does not exist or the current person is not authorized to view it.</returns>
+        private StepProgramCache GetViewableStepProgram()
+        {
+            var program = StepProgramCache.Get( PageParameter( PageParameterKey.StepProgramId ), !PageCache.Layout.Site.DisablePredictableIds );
+
+            return program != null && program.IsAuthorized( Rock.Security.Authorization.VIEW, RequestContext.CurrentPerson )
+                ? program
+                : null;
+        }
+
+        /// <summary>
         /// Get the parameters dictionary for sending in to the DB query
         /// </summary>
+        /// <param name="stepProgramId">The identifier of the step program to show.</param>
         /// <param name="maxLevels">The maximum number of levels for any one person to complete</param>
         /// <param name="dateRangeStartDate">Filter dataset to only include steps that took place after this date.</param>
         /// <param name="dateRangeEndDate">Filter dataset to only include steps that took place before this date.</param>
         /// <param name="campusGuid">The campus where the steps take place</param>
         /// <returns></returns>
-        private Dictionary<string, object> GetParameters( int maxLevels, SlidingDateRangeBag date, Guid campusGuid )
+        private Dictionary<string, object> GetParameters( int stepProgramId, int maxLevels, SlidingDateRangeBag date, Guid campusGuid )
         {
             var parameters = new Dictionary<string, object>();
 
             // Generate a date range from the SlidingDateRangePicker's value
-#if REVIEW_WEBFORMS
+#if REVIEW_NETFRAMEWORK
             var testRange = new SlidingDateRangePicker
             {
                 SlidingDateRangeMode = ( SlidingDateRangePicker.SlidingDateRangeType ) ( int ) date.RangeType,
@@ -302,7 +323,7 @@ namespace Rock.Blocks.Engagement.Steps
                 parameters.Add( "CampusId", DBNull.Value );
             }
 
-            parameters.Add( "StepProgramId", PageParameter( PageParameterKey.StepProgramId ).AsInteger() );
+            parameters.Add( "StepProgramId", stepProgramId );
             parameters.Add( "DataViewId", DBNull.Value );
 
             return parameters;
@@ -320,8 +341,8 @@ namespace Rock.Blocks.Engagement.Steps
 
         private string BuildTooltip( StepTypeCache source, StepTypeCache target, int units, int? days )
         {
-            string sourceName = source?.Name ?? "Unknown Source";
-            string targetName = target?.Name ?? "Unknown Target";
+            string sourceName = ( source?.Name ?? "Unknown Source" ).EncodeHtml();
+            string targetName = ( target?.Name ?? "Unknown Target" ).EncodeHtml();
             string dayString = days.HasValue ? days.Value.ToString() : "Unknown";
 
             return $"<p><strong>{sourceName} > {targetName}</strong></p>" +

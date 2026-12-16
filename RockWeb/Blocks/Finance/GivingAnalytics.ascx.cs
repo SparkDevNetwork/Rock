@@ -25,6 +25,8 @@ using System.Threading.Tasks;
 using System.Web.UI;
 using System.Web.UI.WebControls;
 
+using Microsoft.EntityFrameworkCore;
+
 using Newtonsoft.Json;
 
 using Rock;
@@ -565,6 +567,16 @@ btnCopyToClipboard.ClientID );
         /// </summary>
         public void LoadChartAndGrids()
         {
+            if ( !IsSelectedDataViewAllowed() )
+            {
+                pnlUpdateMessage.Visible = true;
+                pnlResults.Visible = false;
+                nbUpdateMessage.NotificationBoxType = NotificationBoxType.Warning;
+                nbUpdateMessage.Heading = string.Empty;
+                nbUpdateMessage.Text = "The selected data view could not be found or you are not authorized to view it.";
+                return;
+            }
+
             pnlUpdateMessage.Visible = false;
             pnlResults.Visible = true;
 
@@ -914,8 +926,36 @@ var headerText = dp.label;
             rblDataViewAction.Visible = dvpDataView.SelectedValueAsInt().HasValue;
         }
 
+        /// <summary>
+        /// Determines whether the selected data view exists, is a Person data view
+        /// and the current person is authorized to view it.
+        /// </summary>
+        /// <returns><c>true</c> if no data view is selected or the selected data view can be used; otherwise <c>false</c>.</returns>
+        private bool IsSelectedDataViewAllowed()
+        {
+            var id = dvpDataView.SelectedValueAsInt();
+            if ( !id.HasValue )
+            {
+                return true;
+            }
+
+            // Load the entity so VIEW is also checked against the data view's category.
+            using ( var rockContext = new RockContext() )
+            {
+                var dataView = new DataViewService( rockContext ).Get( id.Value );
+                return dataView != null
+                    && dataView.EntityTypeId == EntityTypeCache.GetId<Rock.Model.Person>()
+                    && dataView.IsAuthorized( Rock.Security.Authorization.VIEW, CurrentPerson );
+            }
+        }
+
         private IEnumerable<Rock.Chart.IChartData> GetGivingChartData()
         {
+            if ( !IsSelectedDataViewAllowed() )
+            {
+                return new List<Rock.Chart.IChartData>();
+            }
+
             var dateRange = SlidingDateRangePicker.CalculateDateRangeFromDelimitedValues( drpSlidingDateRange.DelimitedValues );
 
             var currencyTypeIds = new List<int>();
@@ -952,7 +992,7 @@ var headerText = dp.label;
 
                 transactionInfoList = new List<TransactionInfo>();
                 var threadRockContextAnalytics = new RockContextAnalytics();
-                threadRockContextAnalytics.Database.CommandTimeout = databaseTimeoutSeconds;
+                threadRockContextAnalytics.Database.SetCommandTimeout( databaseTimeoutSeconds );
 
                 var ds = new FinancialTransactionDetailService( threadRockContextAnalytics ).GetGivingAnalyticsTransactionDataSet(
                     dateRange.Start,
@@ -1059,7 +1099,7 @@ var headerText = dp.label;
                     idsWithValidTotals = new List<string>();
 
                     var threadRockContextAnalytics = new RockContextAnalytics();
-                    threadRockContextAnalytics.Database.CommandTimeout = databaseTimeoutSeconds;
+                    threadRockContextAnalytics.Database.SetCommandTimeout( databaseTimeoutSeconds );
 
                     var dtPersonSummary = new FinancialTransactionDetailService( threadRockContextAnalytics ).GetGivingAnalyticsPersonSummaryDataSet(
                         dateRange.Start,
@@ -1093,7 +1133,7 @@ var headerText = dp.label;
                 qryTasks.Add( Task.Run( () =>
                 {
                     var threadRockContextAnalytics = new RockContextAnalytics();
-                    threadRockContextAnalytics.Database.CommandTimeout = databaseTimeoutSeconds;
+                    threadRockContextAnalytics.Database.SetCommandTimeout( databaseTimeoutSeconds );
 
                     var ti = new TaskInfo { name = "Get Data View People", start = RockDateTime.Now };
                     taskInfos.Add( ti );
@@ -1237,6 +1277,13 @@ var headerText = dp.label;
         /// </summary>
         private void BindGiversGrid( bool isExporting = false )
         {
+            if ( !IsSelectedDataViewAllowed() )
+            {
+                gGiversGifts.DataSource = new List<PersonInfo>();
+                gGiversGifts.DataBind();
+                return;
+            }
+
             // Get all the selected criteria values
             var dateRange = SlidingDateRangePicker.CalculateDateRangeFromDelimitedValues( drpSlidingDateRange.DelimitedValues );
             var start = dateRange.Start;
@@ -1283,7 +1330,7 @@ var headerText = dp.label;
                 taskInfos.Add( ti );
 
                 var threadRockContextAnalytics = new RockContextAnalytics();
-                threadRockContextAnalytics.Database.CommandTimeout = databaseTimeoutSeconds;
+                threadRockContextAnalytics.Database.SetCommandTimeout( databaseTimeoutSeconds );
                 var dt = new FinancialTransactionDetailService( threadRockContextAnalytics ).GetGivingAnalyticsPersonSummaryDataSet(
                     start, end, minAmount, maxAmount, accountIds, currencyTypeIds, sourceIds, transactionTypeIds, allowOnlyActive, allowOnlyTaxDeductible )
                     .Tables[0];
@@ -1371,7 +1418,7 @@ var headerText = dp.label;
                 taskInfos.Add( ti );
 
                 var threadRockContextAnalytics = new RockContextAnalytics();
-                threadRockContextAnalytics.Database.CommandTimeout = databaseTimeoutSeconds;
+                threadRockContextAnalytics.Database.SetCommandTimeout( databaseTimeoutSeconds );
 
                 var dt = new FinancialTransactionDetailService( threadRockContextAnalytics ).GetGivingAnalyticsAccountTotalsDataSet(
                     start, end, accountIds, currencyTypeIds, sourceIds, transactionTypeIds, allowOnlyActive, allowOnlyTaxDeductible )
@@ -1403,7 +1450,7 @@ var headerText = dp.label;
                 taskInfos.Add( ti );
 
                 var threadRockContextAnalytics = new RockContextAnalytics();
-                threadRockContextAnalytics.Database.CommandTimeout = databaseTimeoutSeconds;
+                threadRockContextAnalytics.Database.SetCommandTimeout( databaseTimeoutSeconds );
 
                 var dt = new FinancialTransactionDetailService( threadRockContextAnalytics ).GetGivingAnalyticsFirstLastEverDatesDataSet()
                     .Tables[0];
@@ -1438,7 +1485,7 @@ var headerText = dp.label;
                     var dataViewGetQueryArgs = new DataViewGetQueryArgs();
                     using ( var threadRockContextAnalytics = new RockContextAnalytics() )
                     {
-                        threadRockContextAnalytics.Database.CommandTimeout = databaseTimeoutSeconds;
+                        threadRockContextAnalytics.Database.SetCommandTimeout( databaseTimeoutSeconds );
                         var dataView = new DataViewService( threadRockContextAnalytics ).Get( dataViewId.Value );
                         if ( dataView != null )
                         {
@@ -1644,7 +1691,7 @@ var headerText = dp.label;
             }
 
             var rockContextAnalytics = new RockContextAnalytics();
-            rockContextAnalytics.Database.CommandTimeout = databaseTimeoutSeconds;
+            rockContextAnalytics.Database.SetCommandTimeout( databaseTimeoutSeconds );
 
             // If Data View was selected and Data View Results option is includes all people in the Data View.
             if ( dataViewId.HasValue && rblDataViewAction.SelectedValue == "All" && dataviewPersonIds.Any() )

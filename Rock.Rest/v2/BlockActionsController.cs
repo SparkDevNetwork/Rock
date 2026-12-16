@@ -40,10 +40,9 @@ using Rock.Web.Cache;
 using Rock.Security;
 using Rock.Configuration;
 
-#if WEBFORMS
+#if NETFRAMEWORK
 using BadRequestErrorMessageResult = System.Web.Http.Results.BadRequestErrorMessageResult;
 using FromBodyAttribute = System.Web.Http.FromBodyAttribute;
-using HttpGetAttribute = System.Web.Http.HttpGetAttribute;
 using HttpPostAttribute = System.Web.Http.HttpPostAttribute;
 using IActionResult = System.Web.Http.IHttpActionResult;
 using NakedBodyAttribute = System.Web.Http.NakedBodyAttribute;
@@ -91,23 +90,6 @@ namespace Rock.Rest.v2
         #endregion
 
         #region API Methods
-
-        /// <summary>
-        /// Executes an action handler on a specific block.
-        /// </summary>
-        /// <param name="pageGuid">The page unique identifier.</param>
-        /// <param name="blockGuid">The block unique identifier.</param>
-        /// <param name="actionName">Name of the action.</param>
-        /// <returns></returns>
-        [HttpGet]
-        [Route( "{pageGuid:guid}/{blockGuid:guid}/{actionName}" )]
-        [Authenticate]
-        [ExcludeSecurityActions( Security.Authorization.EXECUTE_READ, Security.Authorization.EXECUTE_WRITE, Security.Authorization.EXECUTE_UNRESTRICTED_READ, Security.Authorization.EXECUTE_UNRESTRICTED_WRITE )]
-        [Rock.SystemGuid.RestActionGuid( "CC3DE0C2-8703-4925-A16C-F47A31FE9C69" )]
-        public async Task<IActionResult> BlockAction( Guid pageGuid, Guid blockGuid, string actionName )
-        {
-            return await ProcessAction( this, pageGuid, blockGuid, actionName, null, _serviceProvider );
-        }
 
         /// <summary>
         /// Executes an action handler on a specific block.
@@ -163,6 +145,22 @@ namespace Rock.Rest.v2
         /// <returns>The result of the block action method.</returns>
         internal static async Task<IActionResult> ProcessAction( ApiControllerBase controller, Guid? pageGuid, Guid? blockGuid, string actionName, JToken parameters, IServiceProvider serviceProvider )
         {
+            /*
+                10/13/2026 - MSE
+
+                Block actions only run from a POST. A GET can be started by a
+                link or redirect from another site, and the browser still sends
+                the SameSite=Lax authentication cookie with it, so a GET would
+                run the action with the signed in person's rights. The GET
+                routes were removed; this check also covers any route added later.
+
+                Reason: Block actions could be run from a cross-site GET link (CSRF).
+            */
+            if ( controller.Request.Method != HttpMethod.Post )
+            {
+                return new StatusCodeResult( HttpStatusCode.MethodNotAllowed, controller );
+            }
+
             try
             {
                 BlockCache blockCache = null;
@@ -198,6 +196,39 @@ namespace Rock.Rest.v2
                 {
                     return new NotFoundResult( controller );
                 }
+                
+                // Matches how PageCache.Blocks gathers page, layout and site blocks.
+                var isBlockOnPage = blockCache.PageId == pageCache.Id
+                    || ( blockCache.LayoutId.HasValue && blockCache.LayoutId.Value == pageCache.LayoutId )
+                    || ( blockCache.SiteId.HasValue && blockCache.SiteId.Value == pageCache.SiteId );
+
+                if ( !isBlockOnPage )
+                {
+                    return new NotFoundResult( controller );
+                }
+
+                /*
+                    10/28/26 - CLAUDE
+
+                    A page-scoped UserToken (rckipid) session is checked against
+                    its token's page on page loads only, so it could run the
+                    block actions of any page its person can view. A block action
+                    carries its page, so check it here. A miss ends the session
+                    and clears the identity, and the permission checks below then
+                    run the action as an anonymous visitor, the same as loading
+                    that page would.
+
+                    Reason: A page-scoped token must not reach another page's block actions.
+                */
+                var requestSession = controller.RockRequestContext?.PersonSession;
+
+                if ( requestSession?.CreationSource == Enums.Security.PersonSessionCreationSource.UserToken )
+                {
+                    using ( var rockContext = RockApp.Current.CreateRockContext() )
+                    {
+                        new PersonSessionService( rockContext ).RevalidateUserTokenSession( controller.RockRequestContext, pageCache.Id );
+                    }
+                }
 
                 if ( controller.RockRequestContext?.IsClientForbidden( pageCache ) == true )
                 {
@@ -208,7 +239,7 @@ namespace Rock.Rest.v2
                 // Get the authenticated person and make sure it's cached.
                 //
                 var person = GetPerson( controller, null );
-#if WEBFORMS
+#if NETFRAMEWORK
                 System.Web.HttpContext.Current.AddOrReplaceItem( "CurrentPerson", person );
 #else
 #error Not implemented yet.
@@ -357,7 +388,7 @@ namespace Rock.Rest.v2
                 {
                     try
                     {
-#if WEBFORMS
+#if NETFRAMEWORK
                         var applicationPath = System.Web.HttpContext.Current?.Request?.ApplicationPath;
 #else
 #error Not implemented yet.
@@ -387,7 +418,7 @@ namespace Rock.Rest.v2
             {
                 ExceptionLogService.LogApiException( ex, controller.Request, GetPerson( controller, null )?.PrimaryAlias );
 
-#if WEBFORMS
+#if NETFRAMEWORK
                 return new System.Web.Http.Results.NegotiatedContentResult<System.Web.Http.HttpError>( HttpStatusCode.InternalServerError, new System.Web.Http.HttpError( ex.Message ), controller );
 #else
 #error Not implemented yet.
@@ -574,7 +605,7 @@ namespace Rock.Rest.v2
             }
             else
             {
-#if WEBFORMS
+#if NETFRAMEWORK
                 return new System.Web.Http.Results.OkNegotiatedContentResult<object>( result, defaultContentNegotiator, controller.Request, validFormatters );
 #else
 #error Not implemented yet.

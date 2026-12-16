@@ -46,6 +46,8 @@ using Rock.Observability;
 using Rock.Pdf;
 using Rock.Web.Cache;
 
+using CommunicationType = Rock.Model.CommunicationType;
+
 namespace Rock.Jobs
 {
     /// <summary>
@@ -338,6 +340,8 @@ namespace Rock.Jobs
 
             RunCleanupTask( "expired saved account", () => RemoveExpiredSavedAccounts() );
 
+            RunCleanupTask( "expired person session", () => CleanupExpiredPersonSessions() );
+
             RunCleanupTask( "upcoming event date", () => UpdateEventNextOccurrenceDates() );
 
             RunCleanupTask( "non-default chrome engines", () => RemoveNonDefaultChromeEngines() );
@@ -392,7 +396,7 @@ namespace Rock.Jobs
 
             if ( rockCleanupJobResultList.Any( a => a.HasException ) )
             {
-                jobSummaryBuilder.AppendLine( "\n<i class='ti ti-circle-filled text-warning'></i> Some jobs have errors. See exception log for details." );
+                jobSummaryBuilder.AppendLine( "\n<i class='ti ti-circle-filled text-warning'></i> Some jobs have errors." );
             }
 
             this.Result = jobSummaryBuilder.ToString();
@@ -455,6 +459,19 @@ namespace Rock.Jobs
         }
 
         /// <summary>
+        /// Marks expired <see cref="PersonSession"/> rows inactive once their
+        /// <see cref="PersonSession.ExpiresDateTime"/> has passed. Thin wrapper
+        /// over <see cref="PersonSessionService.MarkExpiredSessionsInactive(int, int)"/>,
+        /// which owns the batching and save-hook behavior; the rows are never
+        /// deleted, so the session history is preserved.
+        /// </summary>
+        /// <returns>The number of <see cref="PersonSession"/> rows marked inactive.</returns>
+        private int CleanupExpiredPersonSessions()
+        {
+            return PersonSessionService.MarkExpiredSessionsInactive( batchAmount, commandTimeout );
+        }
+
+        /// <summary>
         /// Removes the expired SMS actions.
         /// </summary>
         /// <returns></returns>
@@ -489,7 +506,13 @@ namespace Rock.Jobs
         {
             if ( result.HasException )
             {
-                return $"<i class='ti ti-circle-filled text-danger'></i> {result.Title} ({result.Elapsed.TotalMilliseconds:N0}ms)";
+                // A RockCleanupException's message starts with the task title, which this line
+                // already shows, so describe the exception the task threw instead.
+                var taskException = ( result.Exception as RockCleanupException )?.OriginalException ?? result.Exception;
+                var errorDetails = RockJobStatusHelper.GetLimitedExceptionDetails( new[] { taskException } )
+                    .Select( d => d.EncodeHtml() );
+
+                return $"<i class='ti ti-circle-filled text-danger'></i> {result.Title} ({result.Elapsed.TotalMilliseconds:N0}ms): {errorDetails.JoinStrings( " " )}";
             }
             else
             {
@@ -538,6 +561,16 @@ namespace Rock.Jobs
                 catch ( Exception ex )
                 {
                     stopwatch.Stop();
+
+                    // A task that throws is an unplanned crash. Job warnings are no longer written
+                    // to the Exception Log, so log it here, where the stack trace is still intact.
+                    // A RockJobWarningException is not a crash. The task ran to the end, and its
+                    // details show in the job status.
+                    if ( !( ex is RockJobWarningException ) )
+                    {
+                        ExceptionLogService.LogException( new Exception( $"RockCleanup task '{cleanupTitle}' failed.", ex ), null );
+                    }
+
                     rockCleanupJobResultList.Add( new RockCleanupJobResult
                     {
                         Title = cleanupTitle,
@@ -575,6 +608,11 @@ namespace Rock.Jobs
                 _title = title;
                 _exception = ex;
             }
+
+            /// <summary>
+            /// Gets the exception the cleanup task threw, without the task title.
+            /// </summary>
+            public Exception OriginalException => _exception;
 
             /// <summary>
             /// Gets a message that describes the current exception.
@@ -1230,7 +1268,11 @@ namespace Rock.Jobs
             var workflowService = new WorkflowService( workflowContext );
 
             var toBeMarkedCompletedWorkflows = workflowService.Queryable()
+#if REVIEW_NETFRAMEWORK
                 .Where( w => w.WorkflowType.MaxWorkflowAgeDays.HasValue && w.ActivatedDateTime.HasValue && !w.CompletedDateTime.HasValue && RockDateTime.Now > DbFunctions.AddDays( w.ActivatedDateTime, w.WorkflowType.MaxWorkflowAgeDays ) )
+#else
+                .Where( w => w.WorkflowType.MaxWorkflowAgeDays.HasValue && w.ActivatedDateTime.HasValue && !w.CompletedDateTime.HasValue && RockDateTime.Now > w.ActivatedDateTime.Value.AddDays( w.WorkflowType.MaxWorkflowAgeDays.Value ) )
+#endif
                 .Take( batchAmount )
                 .ToList();
 
@@ -1257,9 +1299,22 @@ namespace Rock.Jobs
 
             var completedWorkflows = workflowService.Queryable().AsNoTracking()
                 .Where( w => w.WorkflowType.CompletedWorkflowRetentionPeriod.HasValue && w.CompletedDateTime.HasValue
+#if REVIEW_NETFRAMEWORK
                 && RockDateTime.Now > DbFunctions.AddDays( w.ModifiedDateTime, w.WorkflowType.CompletedWorkflowRetentionPeriod ) )
+#else
+                && RockDateTime.Now > w.ModifiedDateTime.Value.AddDays( w.WorkflowType.CompletedWorkflowRetentionPeriod.Value ) )
+#endif
                 .ToList();
 
+            /*
+                10/21/2026 - MSE
+
+                Bound the in-memory ID list independently of the configured delete batch size.
+                Large Contains lists cause EF to project the key with an alias that bulk delete cannot join.
+
+                Reason: Keep workflow cleanup queries within the supported SQL translation complexity.
+            */
+            var workflowIdBatchSize = Math.Min( batchAmount, 1000 );
             List<int> workflowIdsSafeToDelete = new List<int>();
 
             // Now, verify and build a list of workflow Ids that are OK to be deleted.
@@ -1274,7 +1329,7 @@ namespace Rock.Jobs
                 }
 
                 // to prevent a SQL complexity exception, do a bulk delete anytime the workflowIdsSafeToDelete gets too big
-                if ( workflowIdsSafeToDelete.Count >= batchAmount )
+                if ( workflowIdsSafeToDelete.Count >= workflowIdBatchSize )
                 {
                     BulkDeleteInChunks( connectionRequestWorkflowService.Queryable().Where( c => workflowIdsSafeToDelete.Contains( c.WorkflowId ) ), batchAmount, commandTimeout );
                     totalRowsDeleted += BulkDeleteInChunks( workflowService.Queryable().Where( a => workflowIdsSafeToDelete.Contains( a.Id ) ), batchAmount, commandTimeout );
@@ -1309,7 +1364,11 @@ namespace Rock.Jobs
             var workflowIdsOlderThanLogRetentionPeriodQuery = workflowService.Queryable()
                 .Where( w =>
                     w.WorkflowType.LogRetentionPeriod.HasValue
+#if REVIEW_NETFRAMEWORK
                     && RockDateTime.Now > DbFunctions.AddDays( w.ModifiedDateTime, w.WorkflowType.LogRetentionPeriod )
+#else
+                    && RockDateTime.Now > w.ModifiedDateTime.Value.AddDays( w.WorkflowType.LogRetentionPeriod.Value )
+#endif
                     && workflowLogs.Any( wl => wl.WorkflowId == w.Id ) )
                 .Select( w => w.Id );
 
@@ -1394,18 +1453,42 @@ namespace Rock.Jobs
             var avatarCachePath = args.AvatarCachePath;
             var validationMessages = new List<string>();
 
+#if REVIEW_NETFRAMEWORK
             if ( ( System.Web.Hosting.HostingEnvironment.IsHosted || args.HostName == "RockSchedulerIIS" ) && !args.IsUnitTest )
             {
                 if ( !string.IsNullOrEmpty( cacheDirectoryPath ) )
                 {
-                    cacheDirectoryPath = System.Web.Hosting.HostingEnvironment.MapPath( cacheDirectoryPath );
+                    cacheDirectoryPath = RockApp.Current.MapPath( cacheDirectoryPath );
                 }
 
                 if ( !string.IsNullOrEmpty( avatarCachePath ) )
                 {
-                    avatarCachePath = System.Web.Hosting.HostingEnvironment.MapPath( avatarCachePath );
+                    avatarCachePath = RockApp.Current.MapPath( avatarCachePath );
                 }
             }
+#else
+            /*
+                12/8/26 - CLAUDE
+
+                Only the IIS hosting check needs System.Web. Without mapping,
+                the "~/App_Data/..." cache paths are used as literal relative
+                paths, which do not exist, so the cache was never cleaned.
+
+                Reason: Clean the image and avatar caches on .NET.
+            */
+            if ( !args.IsUnitTest )
+            {
+                if ( !string.IsNullOrEmpty( cacheDirectoryPath ) )
+                {
+                    cacheDirectoryPath = RockApp.Current.MapPath( cacheDirectoryPath );
+                }
+
+                if ( !string.IsNullOrEmpty( avatarCachePath ) )
+                {
+                    avatarCachePath = RockApp.Current.MapPath( avatarCachePath );
+                }
+            }
+#endif
 
             // Clean up cached image files.
             pathIsValid = ValidateCacheDirectory( cacheDirectoryPath, validationMessages );
@@ -1789,6 +1872,7 @@ namespace Rock.Jobs
                     try
                     {
                         bool ignore = false;
+#if REVIEW_NETFRAMEWORK
                         if ( entityType.Assembly != rockContextType.Assembly )
                         {
                             // If the model is from a custom project, verify that it is using RockContext, if not, ignore it since an
@@ -1796,6 +1880,7 @@ namespace Rock.Jobs
                             var entityContextType = Reflection.SearchAssembly( entityType.Assembly, typeof( System.Data.Entity.DbContext ) );
                             ignore = entityContextType.Any() && !entityContextType.First().Value.Equals( rockContextType );
                         }
+#endif
 
                         if ( !ignore )
                         {
@@ -2911,7 +2996,8 @@ WHERE NOT EXISTS (
         /// <summary>
         /// Removes any expired saved accounts (if <see cref="AttributeKey.RemovedExpiredSavedAccountDays" /> is set)
         /// </summary>
-        /// <returns></returns>
+        /// <returns>The number of saved accounts that were removed.</returns>
+        /// <exception cref="RockJobWarningException">If any saved account could not be removed.</exception>
         private int RemoveExpiredSavedAccounts()
         {
             int? removedExpiredSavedAccountDays = GetAttributeValue( AttributeKey.RemovedExpiredSavedAccountDays ).AsIntegerOrNull();
@@ -2928,18 +3014,11 @@ WHERE NOT EXISTS (
 
             if ( result?.AccountRemovalExceptions.Any() == true )
             {
-                Exception exceptionToLog;
+                // The message includes the removed count, because a task with an exception does
+                // not show its row count in the job status.
+                var warningMessage = $"{result.AccountsDeletedCount:N0} removed, {result.AccountRemovalExceptions.Count:N0} could not be removed.";
 
-                if ( result.AccountRemovalExceptions.Count == 1 )
-                {
-                    exceptionToLog = new RockJobWarningException( "Remove Expired Saved Accounts completed with warnings.", result.AccountRemovalExceptions[0] );
-                }
-                else
-                {
-                    exceptionToLog = new RockJobWarningException( "Remove Expired Saved Accounts completed with warnings.", new AggregateException( result.AccountRemovalExceptions ) );
-                }
-
-                ExceptionLogService.LogException( exceptionToLog );
+                throw new RockJobWarningException( warningMessage, new AggregateException( result.AccountRemovalExceptions ) );
             }
 
             return result.AccountsDeletedCount;
@@ -3064,6 +3143,7 @@ WHERE NOT EXISTS (
                 stalePersonAliasIds = personAliasService
                     .Queryable()
                     .Where( a => a.PersonId == anonymousVisitorId
+                        && ( !a.AliasPersonId.HasValue || a.AliasPersonId.Value != a.PersonId )
                         && a.LastVisitDateTime < staleAnonymousVisitorDate
                         && string.IsNullOrEmpty( a.InternalMessage ) )
                     .Select( a => a.Id )
@@ -3123,6 +3203,7 @@ WHERE [ModifiedByPersonAliasId] IS NOT NULL
                     var aliasesToUpdate = personAliasService
                         .Queryable()
                         .Where( a => a.PersonId == anonymousVisitorId
+                            && ( !a.AliasPersonId.HasValue || a.AliasPersonId.Value != a.PersonId )
                             && !a.LastVisitDateTime.HasValue )
                         .Take( 500 )
                         .ToList();
@@ -3237,7 +3318,7 @@ INNER JOIN [AverageAttendance] aa ON c.[Id] = aa.[CampusId]";
             var options = new PuppeteerSharp.BrowserFetcherOptions()
             {
                 Browser = PuppeteerSharp.SupportedBrowser.Chrome,
-                Path = System.Web.Hosting.HostingEnvironment.MapPath( "~/App_Data/ChromeEngine" )
+                Path = RockApp.Current.MapPath( "~/App_Data/ChromeEngine" )
             };
 
             var browserFetcher = new PuppeteerSharp.BrowserFetcher( options );
@@ -3527,29 +3608,59 @@ END
         {
             CalculateAgeAndAgeBracketOnAnalyticsSourceDate();
 
-            const string updateAgeAndAgeRangeSql = @"
+            /*
+                11/16/2026 - KH
+
+                For deceased people, the age must stop at the deceased date, matching
+                Person.GetAge( BirthDate, DeceasedDate ) in the Person save hook. The
+                birthday check previously added the years to the deceased date instead
+                of the birth date, so it always subtracted a year. The age bracket was
+                also taken from AnalyticsSourceDate, which is calculated from today's
+                date, so it kept advancing after death. Both values are now calculated
+                from the age at death.
+
+                The birthday check subtracts the years from the deceased date and compares
+                that to the birth date, the same way Person.GetAge() does, so a Feb 29
+                birthday gets the same answer in both places. A deceased date before the
+                birth date gives a negative age, and the bracket CASE then falls through to
+                SixtyFiveOrOlder, which is also what Person.GetAgeBracket() returns.
+
+                Reason: Deceased people had the wrong Age and AgeBracket after this job ran.
+            */
+            var updateAgeAndAgeRangeSql = $@"
 BEGIN
 	UPDATE Person
 	SET [BirthDateKey] = FORMAT([BirthDate],'yyyyMMdd')
 
 	UPDATE P
 	SET P.[Age] = CASE
-		WHEN P.[DeceasedDate] IS NOT NULL THEN
-		DATEDIFF(YEAR, A.[Date], P.[DeceasedDate]) - 
-			CASE 
-				WHEN DATEADD(YY, DATEDIFF(yy, A.[Date], P.[DeceasedDate]), P.[DeceasedDate]) > p.[DeceasedDate] THEN 1
-				ELSE 0
-				END
+		WHEN P.[DeceasedDate] IS NOT NULL THEN [D].[AgeAtDeath]
 		WHEN p.[BirthDate] IS NULL THEN NULL
-		ELSE A.[Age] 
+		ELSE A.[Age]
 		END,
 	P.[AgeBracket] = CASE
         WHEN A.[AgeBracket] IS NULL THEN 0
-        ELSE A.[AgeBracket]
-        END        
+        WHEN P.[DeceasedDate] IS NULL THEN A.[AgeBracket]
+        WHEN [D].[AgeAtDeath] BETWEEN 0 AND 5 THEN {Rock.Enums.Crm.AgeBracket.ZeroToFive.ConvertToInt()}
+        WHEN [D].[AgeAtDeath] BETWEEN 6 AND 12 THEN {Rock.Enums.Crm.AgeBracket.SixToTwelve.ConvertToInt()}
+        WHEN [D].[AgeAtDeath] BETWEEN 13 AND 17 THEN {Rock.Enums.Crm.AgeBracket.ThirteenToSeventeen.ConvertToInt()}
+        WHEN [D].[AgeAtDeath] BETWEEN 18 AND 24 THEN {Rock.Enums.Crm.AgeBracket.EighteenToTwentyFour.ConvertToInt()}
+        WHEN [D].[AgeAtDeath] BETWEEN 25 AND 34 THEN {Rock.Enums.Crm.AgeBracket.TwentyFiveToThirtyFour.ConvertToInt()}
+        WHEN [D].[AgeAtDeath] BETWEEN 35 AND 44 THEN {Rock.Enums.Crm.AgeBracket.ThirtyFiveToFortyFour.ConvertToInt()}
+        WHEN [D].[AgeAtDeath] BETWEEN 45 AND 54 THEN {Rock.Enums.Crm.AgeBracket.FortyFiveToFiftyFour.ConvertToInt()}
+        WHEN [D].[AgeAtDeath] BETWEEN 55 AND 64 THEN {Rock.Enums.Crm.AgeBracket.FiftyFiveToSixtyFour.ConvertToInt()}
+        ELSE {Rock.Enums.Crm.AgeBracket.SixtyFiveOrOlder.ConvertToInt()}
+        END
 	FROM Person P
 	LEFT JOIN AnalyticsSourceDate A
 	ON A.[DateKey] = P.[BirthDateKey]
+	OUTER APPLY (
+		SELECT DATEDIFF(YEAR, A.[Date], P.[DeceasedDate]) -
+			CASE
+				WHEN A.[Date] > DATEADD(YEAR, -DATEDIFF(YEAR, A.[Date], P.[DeceasedDate]), P.[DeceasedDate]) THEN 1
+				ELSE 0
+				END AS [AgeAtDeath]
+	) AS [D]
 END
 ";
             using ( var rockContext = CreateRockContext() )

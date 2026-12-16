@@ -25,6 +25,7 @@ using Rock.Configuration;
 using Rock.Data;
 using Rock.Financial;
 using Rock.Model;
+using Rock.Security;
 using Rock.Web.Cache;
 
 namespace Rock.Web.UI.Controls
@@ -407,6 +408,7 @@ namespace Rock.Web.UI.Controls
             {
                 EnsureChildControls();
                 _apAccount.SetValue( value );
+                ServerAccountId = value;
             }
         }
 
@@ -648,6 +650,15 @@ namespace Rock.Web.UI.Controls
         private int? GatewayEntityTypeId { get; set; }
 
         /// <summary>
+        /// Gets or sets the account identifier that the server put in the account picker,
+        /// such as a default or copied account. See <see cref="IsAccountAllowed(int, int?, int?, Person)"/>.
+        /// </summary>
+        /// <value>
+        /// The account identifier that the server put in the account picker.
+        /// </value>
+        private int? ServerAccountId { get; set; }
+
+        /// <summary>
         /// Gets or sets the validation group.
         /// </summary>
         /// <value>
@@ -741,6 +752,7 @@ namespace Rock.Web.UI.Controls
                 _cbDefaultPaymentAmount.Value = instance.DefaultPayment;
                 _cbDefaultPaymentAmount.Visible = instance.RegistrationTemplate != null && ( instance.RegistrationTemplate.SetCostOnInstance ?? false );
                 _apAccount.SetValue( instance.AccountId );
+                ServerAccountId = instance.AccountId;
                 _apAccount.Visible = instance.RegistrationTemplate != null && instance.RegistrationTemplate.FinancialGatewayId.HasValue;
                 _dtpSendReminder.SelectedDateTime = instance.SendReminderDateTime;
                 _dpPaymentDeadline.SelectedDate = instance.PaymentDeadlineDate;
@@ -829,6 +841,7 @@ namespace Rock.Web.UI.Controls
                 _cbMinimumInitialPayment.Value = null;
                 _cbDefaultPaymentAmount.Value = null;
                 _apAccount.SetValue( null );
+                ServerAccountId = null;
                 _dtpSendReminder.SelectedDateTime = null;
                 _dpPaymentDeadline.SelectedDate = null;
                 _dpPaymentDeadline.Required = false;
@@ -854,6 +867,8 @@ namespace Rock.Web.UI.Controls
 
             if ( instance != null )
             {
+                var person = ( Page as RockPage )?.CurrentPerson;
+
                 instance.Name = _tbName.Text;
                 if ( ShowActive && ShowRegistrationTypeSection )
                 {
@@ -863,7 +878,12 @@ namespace Rock.Web.UI.Controls
                 instance.StartDateTime = _dtpStart.SelectedDateTime;
                 instance.EndDateTime = _dtpEnd.SelectedDateTime;
                 instance.MaxAttendees = _nbMaxAttendees.IntegerValue;
-                instance.RegistrationWorkflowTypeId = _wtpRegistrationWorkflow.SelectedValueAsInt();
+                var postedWorkflowTypeId = _wtpRegistrationWorkflow.SelectedValueAsInt();
+                if ( IsWorkflowTypeAllowed( postedWorkflowTypeId, instance.RegistrationWorkflowTypeId, person ) )
+                {
+                    instance.RegistrationWorkflowTypeId = postedWorkflowTypeId;
+                }
+
                 instance.RegistrantRecordSourceValueId = _dvpRecordSource.SelectedValueAsInt();
                 instance.ContactPersonAliasId = _ppContact.PersonAliasId;
                 instance.ContactPhone = _pnContactPhone.Text;
@@ -872,7 +892,11 @@ namespace Rock.Web.UI.Controls
                 instance.MinimumInitialPayment = _cbMinimumInitialPayment.Value;
                 instance.DefaultPayment = _cbDefaultPaymentAmount.Value;
                 int accountId = _apAccount.SelectedValue.AsInteger();
-                instance.AccountId = accountId > 0 ? accountId : ( int? ) null;
+                if ( IsAccountAllowed( accountId, instance.AccountId, ServerAccountId, person ) )
+                {
+                    instance.AccountId = accountId > 0 ? accountId : ( int? ) null;
+                }
+
                 instance.SendReminderDateTime = _dtpSendReminder.SelectedDateTime;
                 instance.PaymentDeadlineDate = _dpPaymentDeadline.SelectedDate;
                 instance.ReminderSent = _cbReminderSent.Checked;
@@ -902,6 +926,58 @@ namespace Rock.Web.UI.Controls
         }
 
         /// <summary>
+        /// Determines whether the posted workflow type may be assigned to the registration instance.
+        /// </summary>
+        /// <param name="postedWorkflowTypeId">The workflow type identifier posted by the client.</param>
+        /// <param name="currentWorkflowTypeId">The workflow type identifier currently on the registration instance.</param>
+        /// <param name="person">The person saving the registration instance.</param>
+        /// <returns><c>true</c> if the posted value is empty, unchanged or a workflow type the person can view; otherwise <c>false</c>.</returns>
+        private static bool IsWorkflowTypeAllowed( int? postedWorkflowTypeId, int? currentWorkflowTypeId, Person person )
+        {
+            if ( !postedWorkflowTypeId.HasValue || postedWorkflowTypeId == currentWorkflowTypeId )
+            {
+                return true;
+            }
+
+            // The picker offers inactive workflow types, so only VIEW is checked.
+            return WorkflowTypeCache.Get( postedWorkflowTypeId.Value )?.IsAuthorized( Authorization.VIEW, person ) == true;
+        }
+
+        /// <summary>
+        /// Determines whether the posted financial account may be assigned to the registration instance.
+        /// </summary>
+        /// <param name="postedAccountId">The account identifier posted by the client, zero or less when cleared.</param>
+        /// <param name="currentAccountId">The account identifier currently on the registration instance.</param>
+        /// <param name="serverAccountId">The account identifier the server put in the account picker, such as a default or copied account.</param>
+        /// <param name="person">The person saving the registration instance.</param>
+        /// <returns><c>true</c> if the posted value is empty, unchanged, the account the server put in the picker, or an active account that is public or the person can view; otherwise <c>false</c>.</returns>
+        private static bool IsAccountAllowed( int postedAccountId, int? currentAccountId, int? serverAccountId, Person person )
+        {
+            if ( postedAccountId <= 0 || postedAccountId == currentAccountId || postedAccountId == serverAccountId )
+            {
+                return true;
+            }
+
+            /*
+                11/20/2026 - MSE
+
+                The account picker lists the accounts the person can view, plus active public
+                accounts in their public form, so only those may be chosen here. An account the
+                server put in the picker (the block's default account on Add, the copied account
+                on Copy, or the default account of a new event linkage) is accepted unchanged,
+                because it is often not public and the person may not be able to view it. That
+                account is kept in view state, which the client cannot change.
+
+                Reason: Only accept an account the person could choose in the account picker.
+            */
+            var account = FinancialAccountCache.Get( postedAccountId );
+
+            return account != null
+                && account.IsActive
+                && ( account.IsPublic == true || account.IsAuthorized( Authorization.VIEW, person ) );
+        }
+
+        /// <summary>
         /// Restores view-state information from a previous request that was saved with the <see cref="M:System.Web.UI.WebControls.WebControl.SaveViewState" /> method.
         /// </summary>
         /// <param name="savedState">An object that represents the control state to restore.</param>
@@ -910,6 +986,7 @@ namespace Rock.Web.UI.Controls
             base.LoadViewState( savedState );
 
             GatewayEntityTypeId = ViewState["GatewayEntityTypeId"] as int?;
+            ServerAccountId = ViewState["ServerAccountId"] as int?;
         }
 
         /// <summary>
@@ -921,6 +998,7 @@ namespace Rock.Web.UI.Controls
         protected override object SaveViewState()
         {
             ViewState["GatewayEntityTypeId"] = GatewayEntityTypeId;
+            ViewState["ServerAccountId"] = ServerAccountId;
 
             return base.SaveViewState();
         }

@@ -48,7 +48,7 @@ namespace Rock.Field.Types
         public sealed override Type AttributeValueFieldType => base.AttributeValueFieldType;
 
         /// <inheritdoc/>
-        public sealed override Model.ComparisonType FilterComparisonType
+        public sealed override ComparisonType FilterComparisonType
         {
             get => IsMultipleSelection
                 ? ComparisonHelper.ContainsFilterComparisonTypes
@@ -180,7 +180,7 @@ namespace Rock.Field.Types
                 else if ( selectedValues.Count == 1 )
                 {
                     // only one value, so do an Equal instead of Contains which might compile a little bit faster
-                    return ComparisonHelper.ComparisonExpression( Rock.Model.ComparisonType.EqualTo, propertyExpression, AttributeConstantExpression( selectedValues[0] ) );
+                    return ComparisonHelper.ComparisonExpression( ComparisonType.EqualTo, propertyExpression, AttributeConstantExpression( selectedValues[0] ) );
                 }
                 else
                 {
@@ -557,7 +557,49 @@ namespace Rock.Field.Types
 
         #endregion
 
-#if WEBFORMS
+#if NETFRAMEWORK
+
+        #region Formatting
+
+        /// <inheritdoc/>
+        public sealed override object SortValue( string privateValue, Dictionary<string, string> privateConfigurationValues )
+        {
+            return privateValue;
+        }
+
+        /// <inheritdoc/>
+        public sealed override string FormatValue( int? entityTypeId, int? entityId, string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed )
+        {
+            return condensed
+                ? GetCondensedTextValue( privateValue, privateConfigurationValues )
+                : GetTextValue( privateValue, privateConfigurationValues );
+        }
+
+        /// <inheritdoc/>
+        public sealed override string FormatValue( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed )
+        {
+            return condensed
+                ? GetCondensedTextValue( privateValue, privateConfigurationValues )
+                : GetTextValue( privateValue, privateConfigurationValues );
+        }
+
+        /// <inheritdoc/>
+        public sealed override string FormatValueAsHtml( int? entityTypeId, int? entityId, string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed = false )
+        {
+            return condensed
+                ? GetCondensedHtmlValue( privateValue, privateConfigurationValues )
+                : GetHtmlValue( privateValue, privateConfigurationValues );
+        }
+
+        /// <inheritdoc/>
+        public sealed override string FormatValueAsHtml( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed = false )
+        {
+            return condensed
+                ? GetCondensedHtmlValue( privateValue, privateConfigurationValues )
+                : GetHtmlValue( privateValue, privateConfigurationValues );
+        }
+
+        #endregion Formatting
 
         #region WebForms - General Sealed
 
@@ -666,50 +708,6 @@ namespace Rock.Field.Types
         #endregion
 
         #region WebForms - Formatting Controls
-
-        /// <inheritdoc/>
-        public sealed override object SortValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues )
-        {
-            return value;
-        }
-
-        /// <inheritdoc/>
-        public sealed override object ValueAsFieldType( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues )
-        {
-            return value;
-        }
-
-        /// <inheritdoc/>
-        public sealed override string FormatValue( Control parentControl, int? entityTypeId, int? entityId, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            return condensed
-                ? GetCondensedTextValue( value, configurationValues.ToDictionary( k => k.Key, v => v.Value.Value ) )
-                : GetTextValue( value, configurationValues.ToDictionary( k => k.Key, v => v.Value.Value ) );
-        }
-
-        /// <inheritdoc/>
-        public sealed override string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            return condensed
-                ? GetCondensedTextValue( value, configurationValues.ToDictionary( k => k.Key, v => v.Value.Value ) )
-                : GetTextValue( value, configurationValues.ToDictionary( k => k.Key, v => v.Value.Value ) );
-        }
-
-        /// <inheritdoc/>
-        public sealed override string FormatValueAsHtml( Control parentControl, int? entityTypeId, int? entityId, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed = false )
-        {
-            return condensed
-                ? GetCondensedHtmlValue( value, configurationValues.ToDictionary( k => k.Key, v => v.Value.Value ) )
-                : GetHtmlValue( value, configurationValues.ToDictionary( k => k.Key, v => v.Value.Value ) );
-        }
-
-        /// <inheritdoc/>
-        public sealed override string FormatValueAsHtml( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed = false )
-        {
-            return condensed
-                ? GetCondensedHtmlValue( value, configurationValues.ToDictionary( k => k.Key, v => v.Value.Value ) )
-                : GetHtmlValue( value, configurationValues.ToDictionary( k => k.Key, v => v.Value.Value ) );
-        }
 
         #endregion
 

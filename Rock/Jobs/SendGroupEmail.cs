@@ -29,6 +29,8 @@ using Rock.Data;
 using Rock.Logging;
 using Rock.Model;
 
+using CommunicationType = Rock.Model.CommunicationType;
+
 namespace Rock.Jobs
 {
     /// <summary>
@@ -133,8 +135,12 @@ namespace Rock.Jobs
                     string errorMessage = sb.ToString();
                     this.Result += errorMessage;
                     var exception = new Exception( errorMessage );
+#if REVIEW_NETFRAMEWORK
                     HttpContext context2 = HttpContext.Current;
                     ExceptionLogService.LogException( exception, context2 );
+#else
+                    ExceptionLogService.LogException( exception );
+#endif
                     throw exception;
                 }
             }

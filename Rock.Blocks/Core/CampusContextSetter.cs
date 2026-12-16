@@ -37,7 +37,7 @@ namespace Rock.Blocks.Core
     [Category( "Core" )]
     [Description( "Block that can be used to set the default campus context for the site or page." )]
     [IconCssClass( "ti ti-building" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -54,6 +54,7 @@ namespace Rock.Blocks.Core
         IsRequired = true,
         DefaultValue = "{{ CampusName }}",
         Order = 1,
+        AllowLava = true,
         Key = AttributeKey.CurrentItemTemplate )]
 
     [TextField( "Dropdown Item Template",
@@ -61,6 +62,7 @@ namespace Rock.Blocks.Core
         IsRequired = true,
         DefaultValue = "{{ CampusName }}",
         Order = 2,
+        AllowLava = true,
         Key = AttributeKey.DropdownItemTemplate )]
 
     [TextField( "No Campus Text",
@@ -274,6 +276,7 @@ namespace Rock.Blocks.Core
                 {
                     { "CampusName", currentCampus.Name }
                 };
+                mergeObjects.AddRockRequestContext( RequestContext );
 
                 options.CurrentSelectionText = GetAttributeValue( AttributeKey.CurrentItemTemplate ).ResolveMergeFields( mergeObjects );
             }
@@ -282,6 +285,45 @@ namespace Rock.Blocks.Core
                 options.CurrentSelectionText = GetAttributeValue( AttributeKey.NoCampusText );
             }
 
+            var campusList = GetAvailableCampuses().ToListItemBagList();
+
+            // Run lava on each campus.
+            var dropdownItemTemplate = GetAttributeValue( AttributeKey.DropdownItemTemplate );
+            if ( dropdownItemTemplate.IsNotNullOrWhiteSpace() )
+            {
+                var mergeObjects = new Dictionary<string, object>();
+                mergeObjects.AddRockRequestContext( RequestContext );
+
+                foreach ( var campus in campusList )
+                {
+                    mergeObjects["CampusName"] = campus.Text;
+                    campus.Text = dropdownItemTemplate.ResolveMergeFields( mergeObjects );
+                }
+            }
+
+            // Check if the campus can be unselected.
+            if ( !string.IsNullOrEmpty( GetAttributeValue( AttributeKey.ClearSelectionText ) ) )
+            {
+                var blankCampus = new ListItemBag
+                {
+                    Text = GetAttributeValue( AttributeKey.ClearSelectionText ),
+                    Value = Guid.Empty.ToString()
+                };
+
+                campusList.Insert( 0, blankCampus );
+            }
+
+            options.Campuses = campusList;
+        }
+
+        /// <summary>
+        /// Gets the campuses that are offered to the individual in the
+        /// drop-down, filtered by the block settings. This is also used by
+        /// the block action to ensure only an offered campus can be selected.
+        /// </summary>
+        /// <returns>The list of campuses that may be selected.</returns>
+        private List<CampusCache> GetAvailableCampuses()
+        {
             var includeInactive = GetAttributeValue( AttributeKey.IncludeInactiveCampuses ).AsBoolean();
 
             var campusTypeIds = GetAttributeValues( AttributeKey.CampusTypes )
@@ -300,38 +342,10 @@ namespace Rock.Blocks.Core
                 .Select( id => id.Value )
                 .ToList();
 
-            var campusList = CampusCache.All( includeInactive )
+            return CampusCache.All( includeInactive )
                 .Where( c => !campusTypeIds.Any() || ( c.CampusTypeValueId.HasValue && campusTypeIds.Contains( c.CampusTypeValueId.Value ) ) )
                 .Where( c => !campusStatusIds.Any() || ( c.CampusStatusValueId.HasValue && campusStatusIds.Contains( c.CampusStatusValueId.Value ) ) )
-                .ToListItemBagList();
-
-            // Run lava on each campus.
-            var dropdownItemTemplate = GetAttributeValue( AttributeKey.DropdownItemTemplate );
-            if ( dropdownItemTemplate.IsNotNullOrWhiteSpace() )
-            {
-                foreach ( var campus in campusList )
-                {
-                    var mergeObjects = new Dictionary<string, object>
-                    {
-                        { "CampusName", campus.Text }
-                    };
-                    campus.Text = dropdownItemTemplate.ResolveMergeFields( mergeObjects );
-                }
-            }
-
-            // Check if the campus can be unselected.
-            if ( !string.IsNullOrEmpty( GetAttributeValue( AttributeKey.ClearSelectionText ) ) )
-            {
-                var blankCampus = new ListItemBag
-                {
-                    Text = GetAttributeValue( AttributeKey.ClearSelectionText ),
-                    Value = Guid.Empty.ToString()
-                };
-
-                campusList.Insert( 0, blankCampus );
-            }
-
-            options.Campuses = campusList;
+                .ToList();
         }
 
         /// <summary>
@@ -433,8 +447,20 @@ namespace Rock.Blocks.Core
         [BlockAction]
         public BlockActionResult SetCampus( Guid campusGuid, string url )
         {
+            // Clearing the selection is only offered in the UI when the
+            // Clear Selection Text setting has a value.
+            var isClearSelectionOffered = GetAttributeValue( AttributeKey.ClearSelectionText ).IsNotNullOrWhiteSpace();
+
+            if ( campusGuid == Guid.Empty && !isClearSelectionOffered )
+            {
+                return ActionBadRequest( "Campus not found." );
+            }
+
+            // Only accept a campus from the same list that is offered in the
+            // drop-down, so hidden campuses (inactive, excluded types or
+            // statuses) cannot be selected by crafting a request.
             var campusId = campusGuid != Guid.Empty
-                ? CampusCache.Get( campusGuid, RockContext )?.Id
+                ? GetAvailableCampuses().FirstOrDefault( c => c.Guid == campusGuid )?.Id
                 : -1;
 
             if ( !campusId.HasValue )

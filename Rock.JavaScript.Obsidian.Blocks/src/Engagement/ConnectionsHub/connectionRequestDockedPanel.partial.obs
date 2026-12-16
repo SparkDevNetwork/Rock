@@ -75,6 +75,7 @@
                                 <BadgeList :entityTypeGuid="EntityType.Person"
                                            :entityKey="requestDetails.requesterPerson.idKey ?? ''"
                                            :badgeTypeGuids="options.badgeGuids"
+                                           :securityGrantToken="requestDetails.requesterPerson.badgeSecurityGrantToken"
                                            class="docked-panel-header-connection-request-badge-list" />
                             </div>
                             <div class="docked-panel-header-connection-request-person-actions">
@@ -102,6 +103,7 @@
                             <BadgeList :entityTypeGuid="EntityType.Person"
                                        :entityKey="requestDetails.requesterPerson.idKey ?? ''"
                                        :badgeTypeGuids="options.badgeGuids"
+                                       :securityGrantToken="requestDetails.requesterPerson.badgeSecurityGrantToken"
                                        class="docked-panel-header-connection-request-badge-list" />
                         </div>
                     </template>
@@ -173,6 +175,8 @@
                                         :form="editConnectionRequestFormId"
                                         :disabled="isSaving"
                                         :isSquare="isDockedBtnIconVisible"
+                                        :title="isDockedBtnIconVisible ? 'Save' : undefined"
+                                        :aria-label="isDockedBtnIconVisible ? 'Save' : undefined"
                                         type="submit">
                                 <i v-if="isDockedBtnIconVisible" class="ti ti-device-floppy"></i>
                                 <template v-else>Save</template>
@@ -186,7 +190,8 @@
                             <RockButton v-if="isRequestActiveOrFutureFollowUp"
                                         :btnType="BtnType.Default"
                                         :disabled="isCompleteButtonDisabled"
-                                        :title="completeButtonTooltip"
+                                        :title="completeButtonTooltip || (isDockedBtnIconVisible ? 'Complete Request' : undefined)"
+                                        :aria-label="isDockedBtnIconVisible ? 'Complete Request' : undefined"
                                         :isSquare="isDockedBtnIconVisible"
                                         @click="changeRequestState(ConnectionState.Connected)">
                                 <i class="ti ti-circle-check"></i>
@@ -194,6 +199,8 @@
                             </RockButton>
                             <RockButton :btnType="BtnType.Link"
                                         :isSquare="isDockedBtnIconVisible"
+                                        :title="isDockedBtnIconVisible ? 'Delete' : undefined"
+                                        :aria-label="isDockedBtnIconVisible ? 'Delete' : undefined"
                                         @click="emit('deleteRequest')">
                                 <i v-if="isDockedBtnIconVisible" class="ti ti-trash"></i>
                                 <template v-else>Delete</template>
@@ -205,14 +212,17 @@
                             <div class="docked-panel-footer-button-group">
                                 <RockButton :btnType="BtnType.Primary"
                                             @click="onEditClick"
-                                            :isSquare="isDockedBtnIconVisible">
+                                            :isSquare="isDockedBtnIconVisible"
+                                            :title="isDockedBtnIconVisible ? 'Edit' : undefined"
+                                            :aria-label="isDockedBtnIconVisible ? 'Edit' : undefined">
                                     <i v-if="isDockedBtnIconVisible" class="ti ti-edit"></i>
                                     <template v-else>Edit</template>
                                 </RockButton>
                                 <template v-if="isRequestActiveOrFutureFollowUp">
                                     <RockButton :btnType="BtnType.Default"
                                                 :disabled="isCompleteButtonDisabled"
-                                                :title="completeButtonTooltip"
+                                                :title="completeButtonTooltip || (isDockedBtnIconVisible ? 'Complete' : undefined)"
+                                                :aria-label="isDockedBtnIconVisible ? 'Complete' : undefined"
                                                 :isSquare="isDockedBtnIconVisible"
                                                 @click="changeRequestState(ConnectionState.Connected)">
                                         <i v-if="isDockedBtnIconVisible" class="ti ti-circle-check"></i>
@@ -220,6 +230,8 @@
                                     </RockButton>
                                     <RockButton :btnType="BtnType.Link"
                                                 :isSquare="isDockedBtnIconVisible"
+                                                :title="isDockedBtnIconVisible ? 'Transfer' : undefined"
+                                                :aria-label="isDockedBtnIconVisible ? 'Transfer' : undefined"
                                                 @click="() => emit('transferRequest')">
                                         <i v-if="isDockedBtnIconVisible" class="ti ti-switch-3"></i>
                                         <template v-else>Transfer</template>
@@ -229,6 +241,8 @@
                             <div class="docked-panel-footer-button-group docked-panel-footer-button-group--end">
                                 <RockButton :btnType="BtnType.Default"
                                             :isSquare="isDockedBtnIconVisible"
+                                            :title="isDockedBtnIconVisible ? 'Add Activity' : undefined"
+                                            :aria-label="isDockedBtnIconVisible ? 'Add Activity' : undefined"
                                             @click="() => emit('addActivity')">
                                     <i class="ti ti-activity"></i>
                                     <span v-if="!isDockedBtnIconVisible" class="docked-panel-footer-button-label">Add Activity</span>
@@ -283,7 +297,7 @@
     import { UpdateConnectionRequestStatesBag } from "@Obsidian/ViewModels/Blocks/Engagement/ConnectionsHub/updateConnectionRequestStatesBag";
     import { ConnectionState } from "@Obsidian/Enums/Connection/connectionState";
     import TransitionVerticalCollapse from "@Obsidian/Controls/transitionVerticalCollapse.obs";
-    import { GetAISummaryResponseBag } from "@Obsidian/ViewModels/Blocks/Engagement/ConnectionsHub/getAISummaryResponseBag";
+    import { GetAISummaryResponseBag } from "@Obsidian/ViewModels/Blocks/Engagement/ConnectionsHub/getAiSummaryResponseBag";
     import NoteItem from "./noteItem.partial.obs";
     import ConnectionStatusButton from "./connectionStatusButton.partial.obs";
     import { LaunchWorkflowBag } from "@Obsidian/ViewModels/Blocks/Engagement/ConnectionsHub/launchWorkflowBag";

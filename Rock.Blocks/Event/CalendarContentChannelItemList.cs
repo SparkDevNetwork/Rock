@@ -41,7 +41,7 @@ namespace Rock.Blocks.Event
     [Category( "Event" )]
     [Description( "Lists the content channel items associated to a particular calendar item occurrence." )]
     [IconCssClass( "ti ti-speakerphone" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -324,6 +324,37 @@ namespace Rock.Blocks.Event
                 .Select( c => c.ContentChannelItem )
                 .Where( i => i != null )
                 .ToList();
+        }
+
+        /// <summary>
+        /// Gets the keys of the content channel items linked to the page's occurrence
+        /// in the channels the current person may view.
+        /// </summary>
+        /// <param name="allowedEntityKeys">On success, the keys of the items listed in the channel grids.</param>
+        /// <param name="errorResult">On failure, the action result to return to the client.</param>
+        /// <returns><c>true</c> if the linked items were loaded; otherwise <c>false</c>.</returns>
+        private bool TryGetLinkedItemEntityKeys( out GridEntityKeys allowedEntityKeys, out BlockActionResult errorResult )
+        {
+            allowedEntityKeys = null;
+            errorResult = null;
+
+            var occurrence = GetEventItemOccurrence();
+            if ( occurrence == null )
+            {
+                errorResult = ActionBadRequest( "Event item occurrence not found." );
+                return false;
+            }
+
+            var channelIds = GetAuthorizedContentChannels( occurrence ).Select( c => c.Id ).ToList();
+            var itemKeys = GetLinkedContentChannelItems( occurrence.Id )
+                .Where( i => channelIds.Contains( i.ContentChannelId ) )
+                .Select( i => i.IdKey )
+                .ToList();
+
+            allowedEntityKeys = new GridEntityKeys();
+            allowedEntityKeys.AddKeys( EntityTypeCache.Get<ContentChannelItem>().Id, itemKeys );
+
+            return true;
         }
 
         /// <summary>
@@ -816,7 +847,14 @@ namespace Rock.Blocks.Event
                 return ActionBadRequest( "No entity set data was provided." );
             }
 
-            var rockEntitySet = GridHelper.CreateEntitySet( entitySet );
+            GridEntityKeys allowedEntityKeys = null;
+            if ( entitySet.EntityTypeKey.IsNotNullOrWhiteSpace()
+                && !TryGetLinkedItemEntityKeys( out allowedEntityKeys, out var errorResult ) )
+            {
+                return errorResult;
+            }
+
+            var rockEntitySet = GridHelper.CreateEntitySet( entitySet, allowedEntityKeys );
 
             if ( rockEntitySet == null )
             {

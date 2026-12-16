@@ -39,7 +39,7 @@ namespace Rock.Blocks.Engagement
     [Category( "Steps" )]
     [Description( "Displays a form to add steps for multiple people at once." )]
     [IconCssClass( "ti ti-truck" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -516,7 +516,9 @@ namespace Rock.Blocks.Engagement
                 .AsNoTracking()
                 .FirstOrDefault( ss => ss.Guid == request.StepStatusGuid );
 
-            if ( stepStatus == null )
+            // The status picker only offers statuses of the step type's program,
+            // so a status from another program is treated as not found.
+            if ( stepStatus == null || stepStatus.StepProgramId != stepType.StepProgramId )
             {
                 return ActionBadRequest( "The step status could not be found." );
             }

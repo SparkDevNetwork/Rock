@@ -163,6 +163,9 @@ namespace Rock.Lava.Blocks
         /// <returns></returns>
         private bool ShowContentForCurrentRequest( ILavaRenderContext context )
         {
+#if REVIEW_NET
+            throw new NotImplementedException();
+#else
             var matchType = _settings.GetString( ParameterMatchType, "any" ).ToLower();
 
             // Apply the request filters if we are processing a HTTP request.
@@ -288,6 +291,7 @@ namespace Rock.Lava.Blocks
             }
 
             return showContent;
+#endif
         }
     }
 }

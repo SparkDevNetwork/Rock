@@ -41,7 +41,7 @@ namespace Rock.Blocks.Core
     [Category( "Core" )]
     [Description( "Displays the details of a particular following event type." )]
     [IconCssClass( "ti ti-question-mark" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -126,6 +126,15 @@ namespace Rock.Blocks.Core
             if ( entity == null )
             {
                 box.ErrorMessage = $"The {FollowingEventType.FriendlyTypeName} was not found.";
+                return;
+            }
+
+            // A new record skips this check; the EDIT check below governs creating one.
+            var isExistingRecordHidden = entity.Id != 0 && !entity.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson );
+
+            if ( isExistingRecordHidden )
+            {
+                box.ErrorMessage = EditModeMessage.NotAuthorizedToView( FollowingEventType.FriendlyTypeName );
                 return;
             }
 
@@ -363,7 +372,7 @@ namespace Rock.Blocks.Core
             if ( !(BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson )
                 && entity.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson )) )
             {
-                error = ActionBadRequest( $"Not authorized to edit ${FollowingEventType.FriendlyTypeName}." );
+                error = ActionBadRequest( $"Not authorized to edit {FollowingEventType.FriendlyTypeName}." );
                 return false;
             }
 

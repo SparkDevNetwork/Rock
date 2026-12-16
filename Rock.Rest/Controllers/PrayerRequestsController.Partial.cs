@@ -236,7 +236,7 @@ namespace Rock.Rest.Controllers
 
                 rockContext.SaveChanges();
 
-                if ( launchWorkflowGuid.HasValue )
+                if ( launchWorkflowGuid.HasValue && IsAllowedPrayedWorkflow( launchWorkflowGuid.Value ) )
                 {
                     PrayerRequestService.LaunchPrayedForWorkflow( prayerRequest, launchWorkflowGuid.Value, currentPerson );
                 }
@@ -248,6 +248,26 @@ namespace Rock.Rest.Controllers
 
                 return true;
             }
+        }
+
+        /// <summary>
+        /// Determines whether the workflow type is the Prayed Workflow setting
+        /// of a mobile Prayer Card View block.
+        /// </summary>
+        /// <param name="workflowTypeGuid">The workflow type unique identifier.</param>
+        /// <returns><c>true</c> if a mobile Prayer Card View block is configured to launch this workflow type.</returns>
+        private static bool IsAllowedPrayedWorkflow( Guid workflowTypeGuid )
+        {
+            var blockTypeId = BlockTypeCache.GetId( Rock.SystemGuid.BlockType.MOBILE_PRAYER_PRAYER_CARD_VIEW.AsGuid() );
+
+            if ( !blockTypeId.HasValue )
+            {
+                return false;
+            }
+
+            return BlockCache.All()
+                .Where( b => b.BlockTypeId == blockTypeId.Value )
+                .Any( b => b.GetAttributeValue( "PrayedWorkflow" ).AsGuidOrNull() == workflowTypeGuid );
         }
 
         #endregion

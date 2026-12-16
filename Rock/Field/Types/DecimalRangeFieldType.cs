@@ -17,12 +17,13 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web.UI;
 using System.Web.UI.WebControls;
 #endif
 
 using Rock.Attribute;
+using Rock.Reporting;
 using Rock.Web.UI.Controls;
 
 namespace Rock.Field.Types
@@ -43,7 +44,11 @@ namespace Rock.Field.Types
         /// <inheritdoc/>
         public override string GetTextValue( string value, Dictionary<string, string> configurationValues )
         {
+#if REVIEW_NETFRAMEWORK
             return NumberRangeEditor.FormatDelimitedValues( value, "G" ) ?? value;
+#else
+            return FormatDelimitedValues( value, "G" ) ?? value;
+#endif
         }
 
         #endregion
@@ -121,22 +126,7 @@ namespace Rock.Field.Types
         #endregion
 
         #region WebForms
-#if WEBFORMS
-
-        /// <summary>
-        /// Returns the field's current value(s)
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">Information about the value</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">Flag indicating if the value should be condensed (i.e. for use in a grid column)</param>
-        /// <returns></returns>
-        public override string FormatValue( Control parentControl, string value, System.Collections.Generic.Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            return !condensed
-                ? GetTextValue( value, configurationValues.ToDictionary( k => k.Key, k => k.Value.Value ) )
-                : GetCondensedTextValue( value, configurationValues.ToDictionary( k => k.Key, k => k.Value.Value ) );
-        }
+#if NETFRAMEWORK
 
         /// <summary>
         /// Creates the control(s) necessary for prompting user for a new value
@@ -193,7 +183,7 @@ namespace Rock.Field.Types
         /// <param name="required">if set to <c>true</c> [required].</param>
         /// <param name="filterMode">The filter mode.</param>
         /// <returns></returns>
-        public override Control FilterControl( System.Collections.Generic.Dictionary<string, ConfigurationValue> configurationValues, string id, bool required, Rock.Reporting.FilterMode filterMode )
+        public override Control FilterControl( System.Collections.Generic.Dictionary<string, ConfigurationValue> configurationValues, string id, bool required, FilterMode filterMode )
         {
             // This field type does not support filtering
             return null;
@@ -202,5 +192,54 @@ namespace Rock.Field.Types
 #endif
         #endregion
 
+#if REVIEW_NET
+        /// <summary>
+        /// Formats the delimited values.
+        /// </summary>
+        /// <param name="value">The value.</param>
+        /// <param name="format">The format.</param>
+        /// <returns></returns>
+        private static string FormatDelimitedValues( string value, string format )
+        {
+            try
+            {
+                if ( value != null )
+                {
+                    if ( value == "," )
+                    {
+                        return string.Empty;
+                    }
+                    else if ( value.StartsWith( "," ) )
+                    {
+                        string upperValue = decimal.Parse( value.Substring( 1 ) ).ToString( format );
+                        return string.Format( "through {0}", upperValue );
+                    }
+                    else if ( value.EndsWith( "," ) )
+                    {
+                        string lowerValue = decimal.Parse( value.Substring( 0, value.Length - 1 ) ).ToString( format );
+                        return string.Format( "from {0}", lowerValue );
+                    }
+                    else
+                    {
+                        string[] valuePair = value.Split( new char[] { ',' }, StringSplitOptions.None );
+                        if ( valuePair.Length == 2 )
+                        {
+                            string lowerValue = decimal.Parse( valuePair[0] ).ToString( format );
+                            string upperValue = decimal.Parse( valuePair[1] ).ToString( format );
+                            return string.Format( "{0} to {1}", lowerValue, upperValue );
+                        }
+                    }
+                }
+
+                return null;
+            }
+            catch
+            {
+                // Intentionally ignored: a value that is not a number range is shown as
+                // it is by the caller, the same as NumberRangeEditor on WebForms.
+                return null;
+            }
+        }
+#endif
     }
 }

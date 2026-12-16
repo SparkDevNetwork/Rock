@@ -42,7 +42,7 @@ namespace Rock.Blocks.Cms
     [Category( "CMS" )]
     [Description( "Displays the details of a particular site." )]
     [IconCssClass( "ti ti-question-mark" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -536,7 +536,7 @@ namespace Rock.Blocks.Cms
 
             if ( !entity.IsAuthorized( Rock.Security.Authorization.EDIT, RequestContext.CurrentPerson ) )
             {
-                error = ActionBadRequest( $"Not authorized to edit ${Site.FriendlyTypeName}." );
+                error = ActionBadRequest( $"Not authorized to edit {Site.FriendlyTypeName}." );
                 return false;
             }
 
@@ -638,7 +638,7 @@ namespace Rock.Blocks.Cms
         {
             return new AttributeService( rockContext ).GetByEntityTypeId( new Page().TypeId, true ).AsQueryable()
                 .Where( a =>
-                    a.EntityTypeQualifierColumn.Equals( "SiteId", StringComparison.OrdinalIgnoreCase ) &&
+                    a.EntityTypeQualifierColumn == "SiteId" &&
                     a.EntityTypeQualifierValue.Equals( siteIdQualifierValue ) )
                 .OrderBy( a => a.Order )
                 .ThenBy( a => a.Name )
@@ -738,6 +738,23 @@ namespace Rock.Blocks.Cms
 
             var isNew = entity.Id == 0;
 
+            // Make sure the image files are either the current ones or newly
+            // uploaded files.
+            var uploadedFileService = new BinaryFileService( RockContext );
+
+            if ( !uploadedFileService.IsUploadedBinaryFileAllowedForPerson( entity.FavIconBinaryFileId, existingIconId, RequestContext.CurrentPerson )
+                || !uploadedFileService.IsUploadedBinaryFileAllowedForPerson( entity.SiteLogoBinaryFileId, existingLogoId, RequestContext.CurrentPerson ) )
+            {
+                return ActionBadRequest( "Invalid file." );
+            }
+
+            // Make sure the page attributes are either new or already belong
+            // to this site.
+            if ( !PublicAttributeHelper.AreAttributeEditsAllowed( box.Bag.SiteAttributes, new Page().TypeId, "SiteId", isNew ? null : entity.Id.ToString(), RockContext ) )
+            {
+                return ActionBadRequest( "Invalid attribute." );
+            }
+
             RockContext.WrapTransaction( () =>
             {
                 RockContext.SaveChanges();
@@ -811,7 +828,7 @@ namespace Rock.Blocks.Cms
 
                 var layoutService = new LayoutService( RockContext );
                 var layouts = layoutService.GetBySiteId( siteCache.Id );
-                var layout = layouts.FirstOrDefault( l => l.FileName.Equals( "FullWidth", StringComparison.OrdinalIgnoreCase ) );
+                var layout = layouts.FirstOrDefault( l => l.FileName == "FullWidth" );
                 if ( layout == null )
                 {
                     layout = layouts.FirstOrDefault();
@@ -933,6 +950,17 @@ namespace Rock.Blocks.Cms
             string modalTitle;
 
             var entity = GetInitialEntity();
+
+            if ( entity == null )
+            {
+                return ActionBadRequest( "Site not found." );
+            }
+
+            if ( !entity.IsAuthorized( Rock.Security.Authorization.EDIT, RequestContext.CurrentPerson ) )
+            {
+                return ActionBadRequest( "Not authorized to edit this site." );
+            }
+
             var siteIdQualifierValue = entity.Id.ToString();
             var attributes = GetSiteAttributes( RockContext, siteIdQualifierValue );
 
@@ -963,12 +991,15 @@ namespace Rock.Blocks.Cms
         [BlockAction]
         public BlockActionResult CompileTheme( string idKey )
         {
-            var siteService = new SiteService( RockContext );
-            var site = siteService.Get( idKey );
-
-            if ( site == null )
+            // An empty key would make TryGetEntityForEditAction create a new site.
+            if ( idKey.IsNullOrWhiteSpace() )
             {
                 return ActionBadRequest( "Unable to find the requested site." );
+            }
+
+            if ( !TryGetEntityForEditAction( idKey, out var site, out var actionError ) )
+            {
+                return actionError;
             }
 
             var theme = new Rock.Web.UI.RockTheme( site.Theme );
@@ -980,7 +1011,9 @@ namespace Rock.Blocks.Cms
             }
             else
             {
-                return ActionBadRequest( $"An error occurred compiling the theme {site.Theme}. Message: {messages}." );
+                ExceptionLogService.LogException( new Exception( $"An error occurred compiling the theme {site.Theme}. Message: {messages}." ) );
+
+                return ActionBadRequest( "An error occurred compiling the theme." );
             }
         }
 

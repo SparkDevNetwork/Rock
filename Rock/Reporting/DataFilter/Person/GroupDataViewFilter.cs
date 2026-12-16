@@ -288,7 +288,7 @@ function ()
         private const string _CtlGroupStatus = "ddlGroupStatus";
         private const string _CtlRoleType = "ddlRoleType";
 
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Creates the model representation of the child controls used to display and edit the filter settings.
@@ -416,6 +416,12 @@ function ()
         }
 
 #endif
+
+        /// <inheritdoc/>
+        public override int? GetRelatedDataViewId( Type entityType, string selection, RockContext rockContext )
+        {
+            return DataComponentSettingsHelper.GetDataViewId( new SelectSettings( selection ?? string.Empty ).DataViewGuid );
+        }
 
         #endregion
 

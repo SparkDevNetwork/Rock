@@ -318,7 +318,7 @@ function() {
         /// </summary>
         protected const string _CtlDataView = "ddlDataView";
 
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Creates the child controls.

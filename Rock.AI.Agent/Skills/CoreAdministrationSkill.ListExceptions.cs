@@ -52,14 +52,14 @@ internal sealed partial class CoreAdministrationSkill
     /// </summary>
     /// <remarks>
     /// This mirrors Rock's own Exception List: only outermost exceptions are
-    /// counted, and those sharing an exception type and the first 95 characters of
+    /// counted, and those sharing an exception type and the first 255 characters of
     /// their description are grouped into one row with a count. The grouping is
     /// done in memory, following the core block, because a description-prefix
     /// grouping does not translate cleanly to SQL.
     /// </remarks>
     [Description( "Lists logged exceptions grouped by the error they represent, with a count of how many times each occurred, over a date range." )]
     [AgentPurpose( "Finds what has been failing recently and how often." )]
-    [AgentUsage( "The date range defaults to the last 7 days and cannot exceed 30 days. Use ListExceptionInstances to see the individual occurrences of one group." )]
+    [AgentUsage( "The date range defaults to the last 7 days and cannot exceed 30 days. Each description is the first 255 characters the group shares. Use ListExceptionInstances to see the individual occurrences of one group, and GetException for one occurrence's full description." )]
     [AgentToolGuid( "B7783D9B-E062-46A9-A47F-14D741F7B868" )]
     public AgentToolResult ListExceptions(
         DateTime? startDateTime = null,
@@ -67,6 +67,8 @@ internal sealed partial class CoreAdministrationSkill
         string partialExceptionType = null,
         string siteIdKey = null,
         string pageIdKey = null,
+        [Description( "Narrows to errors logged while this person was signed in. Errors logged while nobody was signed in have no person, so this filter leaves them out." )]
+        string personIdKey = null,
         int pageNumber = 1 )
     {
         var helper = new AgentToolHelper( AgentRequestContext, _logger );
@@ -101,6 +103,13 @@ internal sealed partial class CoreAdministrationSkill
             query = query.Where( e => e.PageId == pageId.Value );
         }
 
+        query = helper.WhereOptionalIdKey( query, e => e.CreatedByPersonAlias.PersonId, personIdKey );
+
+        if ( helper.HasErrors )
+        {
+            return helper.ErrorResult;
+        }
+
         if ( partialExceptionType.IsNotNullOrWhiteSpace() )
         {
             query = query.Where( e => e.ExceptionType.Contains( partialExceptionType ) );
@@ -108,14 +117,18 @@ internal sealed partial class CoreAdministrationSkill
 
         // Materialize the minimal columns and group in memory. The description
         // prefix grouping does not translate cleanly to SQL, which is why the core
-        // Exception List block pulls the rows down before summarizing them.
+        // Exception List block pulls the rows down before summarizing them. Only the
+        // grouping prefix of each description is read, cut in SQL, because one
+        // description can be hundreds of thousands of characters.
         var occurrences = query
             .Select( e => new
             {
                 e.Id,
                 e.Guid,
                 e.ExceptionType,
-                e.Description,
+                DescriptionPrefix = e.Description != null && e.Description.Length > ExceptionLogService.DescriptionGroupingPrefixLength
+                    ? e.Description.Substring( 0, ExceptionLogService.DescriptionGroupingPrefixLength )
+                    : e.Description,
                 e.CreatedDateTime
             } )
             .ToList();
@@ -124,7 +137,7 @@ internal sealed partial class CoreAdministrationSkill
             .GroupBy( e => new
             {
                 e.ExceptionType,
-                DescriptionPrefix = ( e.Description ?? string.Empty ).Truncate( ExceptionLogService.DescriptionGroupingPrefixLength, false )
+                DescriptionPrefix = e.DescriptionPrefix ?? string.Empty
             } )
             .Select( g =>
             {

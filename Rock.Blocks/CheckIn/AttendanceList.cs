@@ -42,7 +42,7 @@ namespace Rock.Blocks.CheckIn
     [Category( "Check-in" )]
     [Description( "Block for displaying the attendance history of a person or a group." )]
     [IconCssClass( "ti ti-list" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     [SystemGuid.EntityTypeGuid( "73fd78df-5322-4716-a478-3cd0ea07a942" )]
     [SystemGuid.BlockTypeGuid( "e07607c6-5428-4ccf-a826-060f48cacd32" )]
@@ -70,7 +70,8 @@ namespace Rock.Blocks.CheckIn
             var builder = GetGridBuilder();
 
             box.IsAddEnabled = false;
-            box.IsDeleteEnabled = BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson );
+            var group = GroupCache.Get( PageParameter( PageParameterKey.GroupId ), !PageCache.Layout.Site.DisablePredictableIds );
+            box.IsDeleteEnabled = group != null && CanManageAttendance( group );
             box.ExpectedRowCount = null;
             box.Options = GetBoxOptions();
             box.GridDefinition = builder.BuildDefinition();
@@ -99,9 +100,26 @@ namespace Rock.Blocks.CheckIn
             var groupLocationId = new GroupLocationService( rockContext ).GetSelect( PageParameter( PageParameterKey.LocationId ), l => (int?)l.Id, !PageCache.Layout.Site.DisablePredictableIds );
             var attendanceDate = PageParameter( PageParameterKey.AttendanceDate ).AsDateTime();
 
+            // Only list attendance for a group the current person may view or take attendance for.
+            var group = groupId.HasValue ? GroupCache.Get( groupId.Value, rockContext ) : null;
+            var currentPerson = RequestContext.CurrentPerson;
+
+            if ( group == null
+                || !( group.IsAuthorized( Authorization.VIEW, currentPerson )
+                    || group.IsAuthorized( Authorization.EDIT, currentPerson )
+                    || group.IsAuthorized( Authorization.TAKE_ATTENDANCE, currentPerson ) ) )
+            {
+                return attendance.AsQueryable();
+            }
+
             if ( groupId.HasValue && scheduleId.HasValue && groupLocationId.HasValue && attendanceDate.HasValue )
             {
                 var groupLocation = new GroupLocationService( rockContext ).Get( groupLocationId.Value );
+
+                if ( groupLocation == null || groupLocation.GroupId != groupId.Value )
+                {
+                    return attendance.AsQueryable();
+                }
 
                 //
                 // Check for existing attendance records.
@@ -126,6 +144,23 @@ namespace Rock.Blocks.CheckIn
         {
             return queryable.OrderBy( a => a.PersonAlias.Person.LastName )
                     .ThenBy( a => a.PersonAlias.Person.FirstName );
+        }
+
+        /// <summary>
+        /// Determines whether the current person can change attendance for the specified group.
+        /// Requires block EDIT and either EDIT, TAKE_ATTENDANCE or MANAGE_MEMBERS on the group.
+        /// </summary>
+        /// <param name="group">The group.</param>
+        /// <returns><c>true</c> if the current person can change attendance for the group; otherwise, <c>false</c>.</returns>
+        private bool CanManageAttendance( GroupCache group )
+        {
+            var currentPerson = RequestContext.CurrentPerson;
+
+            return group != null
+                && BlockCache.IsAuthorized( Authorization.EDIT, currentPerson )
+                && ( group.IsAuthorized( Authorization.EDIT, currentPerson )
+                    || group.IsAuthorized( Authorization.TAKE_ATTENDANCE, currentPerson )
+                    || group.IsAuthorized( Authorization.MANAGE_MEMBERS, currentPerson ) );
         }
 
         /// <inheritdoc/>
@@ -155,15 +190,23 @@ namespace Rock.Blocks.CheckIn
         {
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
+                if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+                {
+                    return ActionBadRequest( $"Not authorized to delete {Attendance.FriendlyTypeName}." );
+                }
+
                 var entityService = new AttendanceService( rockContext );
                 var entity = entityService.Get( key, !PageCache.Layout.Site.DisablePredictableIds );
 
-                if ( entity == null )
+                // Only allow changes to a record in the listed occurrence.
+                if ( entity == null || !GetListQueryable( rockContext ).Any( a => a.Id == entity.Id ) )
                 {
                     return ActionBadRequest( $"{Attendance.FriendlyTypeName} not found." );
                 }
 
-                if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+                var groupId = entity.Occurrence?.GroupId;
+
+                if ( !groupId.HasValue || !CanManageAttendance( GroupCache.Get( groupId.Value, rockContext ) ) )
                 {
                     return ActionBadRequest( $"Not authorized to delete {Attendance.FriendlyTypeName}." );
                 }
@@ -171,7 +214,7 @@ namespace Rock.Blocks.CheckIn
                 entity.DidAttend = false;
                 rockContext.SaveChanges();
 
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
                 if ( entity.Occurrence.LocationId != null )
                 {
                     Rock.CheckIn.KioskLocationAttendance.Remove( entity.Occurrence.LocationId.Value );

@@ -83,7 +83,7 @@
     import { AlertType } from "@Obsidian/Enums/Controls/alertType";
     import { onConfigurationValuesChanged, useConfigurationValues, useInvokeBlockAction, usePersonPreferences, useReloadBlock } from "@Obsidian/Utility/block";
     import { parseSlidingDateRangeString, RangeType, SlidingDateRange, slidingDateRangeToString, TimeUnit } from "@Obsidian/Utility/slidingDateRange";
-    import { CommunicationUnsubscribeReportOptionsBag } from "@Obsidian/ViewModels/Blocks/Communication/CommunicationUnsubscribeReport/CommunicationUnsubscribeReportOptionsBag";
+    import { CommunicationUnsubscribeReportOptionsBag } from "@Obsidian/ViewModels/Blocks/Communication/CommunicationUnsubscribeReport/communicationUnsubscribeReportOptionsBag";
     import { ListBlockBox } from "@Obsidian/ViewModels/Blocks/listBlockBox";
     import { GridDataBag } from "@Obsidian/ViewModels/Core/Grid/gridDataBag";
     import { ListItemBag } from "@Obsidian/ViewModels/Utility/listItemBag";

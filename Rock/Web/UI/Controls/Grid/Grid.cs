@@ -29,6 +29,8 @@ using System.Web.UI;
 using System.Web.UI.HtmlControls;
 using System.Web.UI.WebControls;
 
+using Microsoft.Extensions.DependencyInjection;
+
 using OfficeOpenXml;
 
 using Rock;
@@ -37,6 +39,7 @@ using Rock.Configuration;
 using Rock.Data;
 using Rock.Enums.Core.Grid;
 using Rock.Lava;
+using Rock.Net;
 using Rock.Utility;
 using Rock.Web.Cache;
 
@@ -283,7 +286,8 @@ namespace Rock.Web.UI.Controls
         /// <summary>
         /// Gets or sets the filename to use when exporting the grid contents.
         /// The .xlsx extension will be appended if not given. Special characters are removed
-        /// automatically to prevent problems saving the file. Default filename is RockExport.xlsx.
+        /// automatically to prevent problems saving the file. Default filename is RockExport.xlsx, which
+        /// is also used when no characters remain after the special characters are removed.
         /// </summary>
         /// <value>
         /// The value of a the export's filename.
@@ -292,21 +296,34 @@ namespace Rock.Web.UI.Controls
         {
             get
             {
-                string exportFilename = ViewState["ExportFilename"] as string;
+                /*
+                    10/29/2026 - MSE
+
+                    The special characters must be removed before checking whether a name is left. A name
+                    made up only of non-ASCII characters (for example a Korean or Chinese report name) is
+                    stripped down to nothing, which used to produce a file named ".xlsx". The page title
+                    fallback also always produced at least ".xlsx", so the default was never reached.
+
+                    Reason: Use the default filename when no usable characters remain after stripping.
+                */
+                var exportFilename = ViewState["ExportFilename"] as string;
                 if ( string.IsNullOrWhiteSpace( exportFilename ) )
                 {
-                    exportFilename = $"{( Page as RockPage )?.PageTitle}.xlsx";
-                }
-                if ( string.IsNullOrWhiteSpace( exportFilename ) )
-                {
-                    exportFilename = "RockExport.xlsx";
-                }
-                else if ( !exportFilename.EndsWith( ".xlsx" ) )
-                {
-                    exportFilename += ".xlsx";
+                    exportFilename = ( Page as RockPage )?.PageTitle;
                 }
 
-                return exportFilename.RemoveSpecialCharacters();
+                var baseFilename = ( exportFilename ?? string.Empty ).RemoveSpecialCharacters();
+                if ( baseFilename.EndsWith( ".xlsx" ) )
+                {
+                    baseFilename = baseFilename.Substring( 0, baseFilename.Length - ".xlsx".Length );
+                }
+
+                if ( baseFilename.Trim( '.' ).Length == 0 )
+                {
+                    return "RockExport.xlsx";
+                }
+
+                return baseFilename + ".xlsx";
             }
 
             set
@@ -2226,16 +2243,9 @@ $('#{this.ClientID} .{GRID_SELECT_CELL_CSS_CLASS}').on( 'click', function (event
                 excel.Workbook.Properties.Title = title;
 
                 // Add author info.
-                var userLogin = Rock.Model.UserLoginService.GetCurrentUser();
+                var currentPerson = RockApp.Current.GetRequiredService<IRockRequestContextAccessor>().RockRequestContext?.CurrentPerson;
 
-                if ( userLogin != null )
-                {
-                    excel.Workbook.Properties.Author = userLogin.Person.FullName;
-                }
-                else
-                {
-                    excel.Workbook.Properties.Author = "Rock";
-                }
+                excel.Workbook.Properties.Author = currentPerson?.FullName ?? "Rock";
 
                 // Add the page that created this.
                 excel.Workbook.Properties.SetCustomPropertyValue( "Source", this.Page.Request.UrlProxySafe().OriginalString );
@@ -2762,7 +2772,7 @@ $('#{this.ClientID} .{GRID_SELECT_CELL_CSS_CLASS}').on( 'click', function (event
                                     {
                                         var attrib = dataItemWithAttributes.Attributes[attributeField.DataField];
                                         var rawValue = dataItemWithAttributes.GetAttributeValue( attributeField.DataField );
-                                        var resultHtml = attrib.FieldType.Field.FormatValue( null, attrib.EntityTypeId, dataItemWithAttributes.Id, rawValue, attrib.QualifierValues, false )?.ReverseCurrencyFormatting()?.ToString();
+                                        var resultHtml = attrib.FieldType.Field.FormatValue( attrib.EntityTypeId, dataItemWithAttributes.Id, rawValue, attrib.ConfigurationValues, false )?.ReverseCurrencyFormatting()?.ToString();
                                         if ( !string.IsNullOrEmpty( resultHtml ) )
                                         {
                                             worksheet.Cells[rowCounter, columnCounter].Value = resultHtml;
@@ -2786,7 +2796,7 @@ $('#{this.ClientID} .{GRID_SELECT_CELL_CSS_CLASS}').on( 'click', function (event
 
                                         if ( dataField is CallbackField )
                                         {
-                                            propValue = ( dataField as CallbackField ).GetFormattedDataValue( propValue );
+                                            propValue = ( dataField as CallbackField ).GetFormattedDataValue( propValue, false );
                                         }
 
                                         if ( dataField is LavaBoundField )
@@ -3133,9 +3143,19 @@ $('#{this.ClientID} .{GRID_SELECT_CELL_CSS_CLASS}').on( 'click', function (event
                             // Select the hyperlink tag
                             if ( aNode.Attributes["href"] != null )
                             {
+                                /*
+                                    10/14/2026 - MSE
+
+                                    Link text (for example a PersonLinkSelect name) is HTML encoded so it
+                                    renders safely in the grid. This version of HtmlAgilityPack does not
+                                    decode entities in InnerText, so decode it here to export the plain text.
+
+                                    Reason: Keep Excel export text readable after names were HTML encoded.
+                                */
                                 string url = string.Format( "{0}{1}", this.RockBlock().RootPath, aNode.Attributes["href"].Value );
-                                cell.Hyperlink = new ExcelHyperLink( url ) { Display = aNode.InnerText, ToolTip = url };
-                                return aNode.InnerText;
+                                string linkText = HtmlAgilityPack.HtmlEntity.DeEntitize( aNode.InnerText );
+                                cell.Hyperlink = new ExcelHyperLink( url ) { Display = linkText, ToolTip = url };
+                                return linkText;
                             }
                         }
                         catch

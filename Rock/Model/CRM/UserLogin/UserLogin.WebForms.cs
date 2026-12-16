@@ -14,13 +14,13 @@
 // limitations under the License.
 // </copyright>
 //
+using System;
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Security.Principal;
 using System.Threading;
 using System.Web;
 using System.Web.Hosting;
 
-using Rock.Configuration;
 using Rock.Lava;
 
 namespace Rock.Model
@@ -33,46 +33,52 @@ namespace Rock.Model
         /// <value>
         ///   A <see cref="System.Boolean"/> value that is <c>true</c> if the user actually authenticated; otherwise <c>false</c>.
         /// </value>
+        /// <remarks>
+        /// Under the PersonSession model authentication strength lives on the
+        /// current <see cref="PersonSession"/>.
+        /// </remarks>
         [NotMapped]
         [LavaVisible]
+        [RockObsolete( "21.0" )]
+        [System.Obsolete( "Authentication state now lives on PersonSession. Read RockRequestContext.PersonSession or call RockRequestContext.MeetsRequirement(...) instead." )]
         public virtual bool IsAuthenticated
         {
             get
             {
-                System.Web.Security.FormsIdentity identity = HttpContext.Current.User?.Identity as System.Web.Security.FormsIdentity;
-
-                if ( identity == null )
+                var personSession = Rock.Net.RockRequestContextAccessor.Current?.PersonSession;
+                if ( personSession == null || !personSession.IsActive )
                 {
                     return false;
                 }
 
-                if ( Rock.Security.Authorization.GetUserData( identity.Ticket )?.IsImpersonated == true )
-                {
-                    return false;
-                }
-
-                return true;
+                return !personSession.IsImpersonated();
             }
         }
+
         /// <summary>
         /// Gets a flag indicating if the User is two-factor authenticated.
         /// </summary>
         /// <value>
         ///   A <see cref="System.Boolean"/> value that is <c>true</c> if the user is two-factor authenticated; otherwise <c>false</c>.
         /// </value>
+        /// <remarks>
+        /// Under the PersonSession model two-factor recency lives on the
+        /// current <see cref="PersonSession"/>.
+        /// </remarks>
         [NotMapped]
+        [RockObsolete( "21.0" )]
+        [System.Obsolete( "Two-factor state now lives on PersonSession. Call RockRequestContext.MeetsRequirement(AuthenticationRequirement.MultiFactor) instead." )]
         public virtual bool IsTwoFactorAuthenticated
         {
             get
             {
-                System.Web.Security.FormsIdentity identity = HttpContext.Current.User?.Identity as System.Web.Security.FormsIdentity;
-
-                if ( identity == null )
+                var requestContext = Rock.Net.RockRequestContextAccessor.Current;
+                if ( requestContext == null )
                 {
                     return false;
                 }
 
-                return Rock.Security.Authorization.GetUserData( identity.Ticket )?.IsTwoFactorAuthenticated == true;
+                return requestContext.MeetsRequirement( Rock.Enums.Security.AuthenticationRequirement.MultiFactor );
             }
         }
 
@@ -82,6 +88,8 @@ namespace Rock.Model
         /// Returns the UserName of the user that is currently logged in.
         /// </summary>
         /// <returns>A <see cref="System.String"/> representing the UserName of the user that is currently logged in.</returns>
+        [Obsolete( "Use RockRequestContext.CurrentUser instead." )]
+        [RockObsolete( "21.0" )]
         public static string GetCurrentUserName()
         {
             if ( HostingEnvironment.IsHosted )
@@ -99,20 +107,18 @@ namespace Rock.Model
                 return string.Empty;
             }
 
-            if ( currentPrincipal.Identity.Name.StartsWith( "rckipid=" ) )
-            {
-                var personToken = new PersonTokenService( RockApp.Current.CreateRockContext() ).GetByImpersonationToken( currentPrincipal.Identity.Name.Substring( 8 ) );
-                if ( personToken?.PersonAlias?.Person != null )
-                {
-                    return personToken.PersonAlias.Person.GetImpersonatedUser()?.UserName ?? currentPrincipal.Identity.Name;
-                }
-
-                return currentPrincipal.Identity.Name;
-            }
-            else
-            {
-                return currentPrincipal.Identity.Name;
-            }
+            /*
+                The legacy `rckipid=` identity-name parsing branch is gone:
+                under the PersonSession model the `.ROCK` cookie no longer
+                carries `rckipid=` in the identity name. User-token email
+                flows are now established by
+                `PersonSessionService.ProcessImpersonationToken`, which
+                creates a UserToken `PersonSession` and emits a standard
+                new-format cookie; by the time this method runs, the
+                identity name is already the impersonated user's UserName
+                directly.
+            */
+            return currentPrincipal.Identity.Name;
         }
 
         #endregion

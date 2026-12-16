@@ -42,7 +42,7 @@ namespace Rock.Blocks.Core
     [Category( "Core" )]
     [Description( "Displays the details of a particular service job." )]
     [IconCssClass( "ti ti-question-mark" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -203,7 +203,7 @@ namespace Rock.Blocks.Core
                 HistoryCount = entity.HistoryCount,
                 IsActive = isNew ? true : entity.IsActive,
                 IsSystem = entity.IsSystem,
-                LastStatusMessage = entity.LastStatusMessage.ConvertCrLfToHtmlBr(),
+                LastStatusMessage = entity.LastStatusMessageAsHtml,
                 Name = entity.Name,
                 NotificationEmails = entity.NotificationEmails,
                 NotificationStatus = isNew ? JobNotificationStatus.All.ToString() : entity.NotificationStatus.ToString(),
@@ -396,7 +396,7 @@ namespace Rock.Blocks.Core
 
             if ( !BlockCache.IsAuthorized( Rock.Security.Authorization.EDIT, RequestContext.CurrentPerson ) )
             {
-                error = ActionBadRequest( $"Not authorized to edit ${ServiceJob.FriendlyTypeName}." );
+                error = ActionBadRequest( $"Not authorized to edit {ServiceJob.FriendlyTypeName}." );
                 return false;
             }
 

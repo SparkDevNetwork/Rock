@@ -107,7 +107,9 @@ namespace Rock.Lava.Blocks
 
             // Enable change-tracking for this data context as entity commands would have disabled this. There is
             // consideration of changing the entity commands to not do this in the future.
+#if REVIEW_NETFRAMEWORK
             rockContext.Configuration.AutoDetectChangesEnabled = true;
+#endif
 
             // First ensure that entity commands are allowed in the context
             if ( !this.IsAuthorized( context, RequiredPermissionKey ) )
@@ -165,8 +167,12 @@ namespace Rock.Lava.Blocks
                 {
                     var validationResult = $@"{{""showValidationSummary"":""{Base64Encode( _result.ValidationErrors.ToJson() )}""}}";
 
+#if REVIEW_NETFRAMEWORK
                     HttpContext.Current?.Response.Headers.Add( "HX-Trigger", validationResult );
                     HttpContext.Current?.Response.Headers.Add( "HX-Reswap", "none" );
+#else
+                    throw new NotImplementedException();
+#endif
                     throw new LavaInterruptException();
                 }
             }
@@ -318,10 +324,11 @@ namespace Rock.Lava.Blocks
 
                     rockContext.SaveChanges();
 
-                    // Save attributes if any were updated.
+                    // Save attributes if any were updated. Pass the Lava context's RockContext
+                    // so the values are part of any surrounding dbtransaction and roll back with it.
                     if ( attributesWereUpdated )
                     {
-                        entityAsIHasAttributes.SaveAttributeValues();
+                        entityAsIHasAttributes.SaveAttributeValues( rockContext );
                         rockContext.SaveChanges();
                     }
 
@@ -492,6 +499,13 @@ namespace Rock.Lava.Blocks
                 return Enum.Parse( type, value.ToString() );
             }
 
+            // Special logic for Guids, Guid does not implement IConvertible so
+            // Convert.ChangeType(...) can't convert a string into one.
+            if ( type == typeof( Guid ) && !( value is Guid ) )
+            {
+                return Guid.Parse( value.ToString().Trim() );
+            }
+
             return Convert.ChangeType( value, type );
         }
 
@@ -541,11 +555,7 @@ namespace Rock.Lava.Blocks
 
             if ( currentPerson == null )
             {
-                var httpContext = HttpContext.Current;
-                if ( httpContext != null && httpContext.Items.Contains( "CurrentPerson" ) )
-                {
-                    currentPerson = httpContext.Items["CurrentPerson"] as Person;
-                }
+                currentPerson = Rock.Net.RockRequestContextAccessor.Current?.CurrentPerson;
             }
 
             return currentPerson;
@@ -754,6 +764,7 @@ namespace Rock.Lava.Blocks
 
                 foreach ( var dynamicParm in dynamicParmList )
                 {
+#if REVIEW_NETFRAMEWORK
                     if ( HttpContext.Current?.Request[dynamicParm] != null )
                     {
                         var dynamicParmValue = HttpContext.Current.Request[dynamicParm].ToString();
@@ -773,6 +784,9 @@ namespace Rock.Lava.Blocks
                                 }
                         }
                     }
+#else
+                    throw new NotImplementedException();
+#endif
                 }
             }
 

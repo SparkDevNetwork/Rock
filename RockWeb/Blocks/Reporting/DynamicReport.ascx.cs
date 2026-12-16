@@ -93,6 +93,8 @@ namespace RockWeb.Blocks.Reporting
     [TextField( "DataFiltersPrePostHtmlConfig",
         Description = "JSON for the Dictionary<Guid,DataFilterPrePostHtmlConfig>",
         IsRequired = false,
+        AllowHtml = true,
+        AllowLava = true,
         Category = "CustomSetting" )]
 
     [BooleanField(
@@ -373,6 +375,12 @@ namespace RockWeb.Blocks.Reporting
                                 {
                                     selection = selectionUserPreference;
                                 }
+
+                                // The viewer can write their own preference, so it must not name data they cannot view.
+                                if ( !component.IsSelectionAuthorizedForEdit( reportEntityTypeModel, selection, CurrentPerson ) )
+                                {
+                                    selection = filter.Selection;
+                                }
                             }
 
                             if ( component is Rock.Reporting.DataFilter.IUpdateSelectionFromRockRequestContext )
@@ -388,25 +396,51 @@ namespace RockWeb.Blocks.Reporting
 
                             try
                             {
-                                filterControl.SetSelection( selection );
+                                /*
+                                    9/21/2026 - NA
 
-                                // if the selection is the same as what is stored in the database for that DataViewFilter,
-                                // Do a GetSelection to get the selection in the current format for that filter
-                                // This will prevent this dynamic report from thinking the selection has changed from the orig filter
-                                if ( selection == filter.Selection )
+                                    Removed the logic that re-normalized the filter's Selection (via a SetSelection
+                                    followed by GetSelection) and then saved that "normalized" value back to the
+                                    DataViewFilter. It was originally added to keep the persisted-data-view fast path
+                                    working across selection format drift, but it assumed GetSelection() is a lossless
+                                    reformat. For a WebForms SimpleFilter (which is how visible/configurable filters
+                                    render here), GetSelection() intentionally collapses the comparison to "Contains"
+                                    (see TextFieldType.GetFilterCompareValue). Persisting that round-trip rewrote the
+                                    shared DataView's stored comparison (e.g. "Starts With" became "Contains"),
+                                    corrupting the DataView simply by viewing the report.
+
+                                    A Dynamic Report must never mutate the DataView it is reporting on, so the write-back
+                                    is gone. The report still applies the filter as before at run time; only the
+                                    destructive persistence is removed.
+
+                                    Reason: Dynamic Report was silently changing a DataView filter's comparison type.
+                                */
+
+                                /*
+                                    10/19/2026 - DSH
+
+                                    Keep the saved filter's selection, in the format GetSelection
+                                    produces, on the filter control so later postbacks can tell
+                                    whether the person changed it. Both sides of that comparison
+                                    go through the same round trip, so a selection stored in an
+                                    older format (or one the round trip simplifies, such as a
+                                    simple filter turning Starts With into Contains) still matches
+                                    and the persisted data view values are still used.
+
+                                    Reason: Without the write-back, comparing against the raw stored
+                                    selection made unchanged filters look changed.
+                                */
+                                filterControl.SetSelection( filter.Selection );
+                                filterControl.OriginalSelection = filterControl.GetSelection();
+
+                                // The person writes their own preferences, and SetSelection makes the value a trusted
+                                // server selection, so a preference they may not use falls back to the saved filter.
+                                var isSelectionChangeAllowed = selection != filter.Selection
+                                    && component.IsSelectionAuthorizedForEdit( reportEntityTypeModel, selection, CurrentPerson );
+
+                                if ( isSelectionChangeAllowed )
                                 {
-                                    var normalizedSelection = filterControl.GetSelection();
-                                    if ( normalizedSelection != filter.Selection )
-                                    {
-                                        // if the format of the filter.Selection has changed, update the dataViewFilter's Selection to match the current format
-                                        filter.Selection = normalizedSelection;
-                                        using ( var updateSelectionContext = RockApp.Current.CreateRockContext() )
-                                        {
-                                            var dataViewFilter = new DataViewFilterService( updateSelectionContext ).Get( filter.Id );
-                                            dataViewFilter.Selection = normalizedSelection;
-                                            updateSelectionContext.SaveChanges();
-                                        }
-                                    }
+                                    filterControl.SetSelection( selection );
                                 }
                             }
                             catch ( Exception ex )
@@ -419,7 +453,8 @@ namespace RockWeb.Blocks.Reporting
                         if ( !filterIsConfigurable )
                         {
                             // not configurable so just label it with the selection summary
-                            defaultFilterLabel = component.FormatSelection( reportEntityTypeModel, filter.Selection );
+                            // (plain text that can include saved filter values and entity names, so encode it for the Label HTML).
+                            defaultFilterLabel = component.FormatSelection( reportEntityTypeModel, filter.Selection ).EncodeHtml();
 
                             // configuration not visible, so set the selection to what it was in the dataview when it was saved, even if setSelection=False
                             filterControl.SetSelection( filter.Selection );
@@ -516,7 +551,7 @@ namespace RockWeb.Blocks.Reporting
                         // only save the preference if it is different from the original
                         var origFilter = dataViewFilterService.Get( filterControl.DataViewFilterGuid );
                         var selection = filterControl.GetSelection();
-                        if ( origFilter != null && origFilter.Selection != selection )
+                        if ( origFilter != null && ( filterControl.OriginalSelection ?? origFilter.Selection ) != selection )
                         {
                             preferences.SetValue( selectionKey, selection );
                         }
@@ -888,9 +923,9 @@ namespace RockWeb.Blocks.Reporting
                 }
 
                 lFilterDetails.Text = new DescriptionList()
-                    .Add( "Filter", filterInfo.TitlePath )
-                    .Add( "Summary", filterInfo.Summary )
-                    .Add( "Parent Data View", filterInfo.FromDataViewName )
+                    .Add( "Filter", filterInfo.TitlePath.EncodeHtml() )
+                    .Add( "Summary", filterInfo.Summary.EncodeHtml() )
+                    .Add( "Parent Data View", filterInfo.FromDataViewName.EncodeHtml() )
                     .Html;
             }
         }

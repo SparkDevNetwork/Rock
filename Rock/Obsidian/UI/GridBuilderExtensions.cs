@@ -26,6 +26,7 @@ using Rock.Blocks;
 using Rock.Enums.Cms;
 using Rock.Model;
 using Rock.Net;
+using Rock.Utility.HtmlSanitization;
 using Rock.ViewModels.Core.Grid;
 using Rock.Web.Cache;
 using Rock.Web.UI;
@@ -39,6 +40,15 @@ namespace Rock.Obsidian.UI
     /// </summary>
     public static class GridBuilderExtensions
     {
+        /// <summary>
+        /// The sanitize options for an HTML attribute value shown in a grid cell:
+        /// the Rich preset without data attributes, with every other element unwrapped so its text is kept.
+        /// </summary>
+        private static readonly HtmlSanitizeOptions HtmlCellSanitizeOptions = new HtmlSanitizeOptions( HtmlSanitizeOptions.Rich )
+            .DisallowDataAttributes()
+            .SetDefaultRemovalMode( HtmlTagRemovalMode.Unwrap )
+            .MakeReadOnly();
+
         /// <summary>
         /// Adds a new person field to the grid definition.
         /// </summary>
@@ -151,17 +161,40 @@ namespace Rock.Obsidian.UI
         /// <returns>A reference to the original <see cref="GridBuilder{T}"/> object that can be used to chain calls.</returns>
         public static GridBuilder<T> AddAttributeFieldsFrom<T>( this GridBuilder<T> builder, Func<T, IHasAttributes> selector, IEnumerable<AttributeCache> attributes, string fieldKeyPrefix )
         {
-            foreach ( var attribute in attributes )
+            /*
+                11/16/2026 - MSE
+
+                Attribute columns and values are sent only for attributes the
+                person making the request can view. Every Obsidian list grid adds
+                its attribute columns here, so this one check covers the cell
+                values, the column titles and the column filter definitions.
+                With no request context the person is null and the check runs as
+                an anonymous visitor, which fails closed for secured attributes.
+
+                Reason: Grid attribute values must honor attribute VIEW security.
+            */
+            var currentPerson = RockRequestContextAccessor.Current?.CurrentPerson;
+
+            foreach ( var attribute in attributes.Where( a => a.IsAuthorized( Rock.Security.Authorization.VIEW, currentPerson ) ) )
             {
                 var key = attribute.Key;
                 var fieldKey = $"{fieldKeyPrefix}{key}";
+
+                // The HTML field type and a Memo that allows HTML return the stored markup as-is, and the cell displays it as raw HTML.
+                // Every Memo is included, since its persisted value isn't rebuilt when Allow HTML is turned off.
+                var isStoredMarkup = attribute.FieldType?.Field is Rock.Field.Types.HtmlFieldType
+                    || attribute.FieldType?.Field is Rock.Field.Types.MemoFieldType;
 
                 builder.AddField( fieldKey, item =>
                 {
                     var attributesItem = selector( item );
                     var htmlValue = attributesItem.GetAttributeCondensedHtmlValue( key );
 
-                    if ( attribute.FieldType?.Guid == SystemGuid.FieldType.BOOLEAN.AsGuid() )
+                    if ( isStoredMarkup )
+                    {
+                        htmlValue = htmlValue.SanitizeHtml( HtmlCellSanitizeOptions );
+                    }
+                    else if ( attribute.FieldType?.Guid == SystemGuid.FieldType.BOOLEAN.AsGuid() )
                     {
                         if ( htmlValue == "Y" )
                         {

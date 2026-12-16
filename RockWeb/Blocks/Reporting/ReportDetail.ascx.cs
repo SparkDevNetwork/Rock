@@ -172,7 +172,7 @@ namespace RockWeb.Blocks.Reporting
                 // Run the Report and show the results.
                 var reportServiceReadOnly = new ReportService( new RockContextReadOnly() );
 
-                var reportReadOnly = reportServiceReadOnly.Get( hfReportId.Value.AsInteger() );
+                var reportReadOnly = GetAuthorizedReport( reportServiceReadOnly, hfReportId.Value.AsInteger(), Authorization.VIEW );
 
                 if ( reportReadOnly == null )
                 {
@@ -396,7 +396,12 @@ namespace RockWeb.Blocks.Reporting
         /// <param name="e">The <see cref="EventArgs" /> instance containing the event data.</param>
         protected void gReport_GridRebind( object sender, GridRebindEventArgs e )
         {
-            var reportReadOnly = new ReportService( new RockContextReadOnly() ).Get( hfReportId.ValueAsInt() );
+            var reportReadOnly = GetAuthorizedReport( new ReportService( new RockContextReadOnly() ), hfReportId.ValueAsInt(), Authorization.VIEW );
+            if ( reportReadOnly == null )
+            {
+                return;
+            }
+
             BindGrid( reportReadOnly, e.IsCommunication );
         }
 
@@ -542,7 +547,12 @@ namespace RockWeb.Blocks.Reporting
         /// <param name="e">The <see cref="EventArgs" /> instance containing the event data.</param>
         protected void btnEdit_Click( object sender, EventArgs e )
         {
-            var item = new ReportService( RockApp.Current.CreateRockContext() ).Get( int.Parse( hfReportId.Value ) );
+            var item = GetAuthorizedReport( new ReportService( RockApp.Current.CreateRockContext() ), hfReportId.Value.AsInteger(), Authorization.EDIT );
+            if ( item == null )
+            {
+                return;
+            }
+
             ShowEditDetails( item );
         }
 
@@ -554,9 +564,14 @@ namespace RockWeb.Blocks.Reporting
         protected void btnCopy_Click( object sender, EventArgs e )
         {
             // Create a new Report using the current item as a template.
-            var id = int.Parse( hfReportId.Value );
+            var id = hfReportId.Value.AsInteger();
 
             var reportService = new ReportService( RockApp.Current.CreateRockContext() );
+
+            if ( GetAuthorizedReport( reportService, id, Authorization.VIEW ) == null )
+            {
+                return;
+            }
 
             var newItem = reportService.GetNewFromTemplate( id );
 
@@ -583,7 +598,7 @@ namespace RockWeb.Blocks.Reporting
             string categoryId = null;
             var rockContext = RockApp.Current.CreateRockContext();
             var reportService = new ReportService( rockContext );
-            var report = reportService.Get( hfReportId.Value.AsInteger() );
+            var report = GetAuthorizedReport( reportService, hfReportId.Value.AsInteger(), Authorization.EDIT );
 
             if ( report != null )
             {
@@ -645,7 +660,7 @@ namespace RockWeb.Blocks.Reporting
             ReportService service = new ReportService( rockContext );
             ReportFieldService reportFieldService = new ReportFieldService( rockContext );
 
-            int reportId = int.Parse( hfReportId.Value );
+            int reportId = hfReportId.Value.AsInteger();
 
             if ( reportId == 0 )
             {
@@ -654,14 +669,41 @@ namespace RockWeb.Blocks.Reporting
             }
             else
             {
-                report = service.Get( reportId );
+                report = GetAuthorizedReport( service, reportId, Authorization.EDIT );
+                if ( report == null )
+                {
+                    cvSecurityError.IsValid = false;
+                    cvSecurityError.ErrorMessage = "You are not authorized to edit this Report.";
+                    return;
+                }
             }
+
+            var storedReportDataViewId = report.DataViewId;
 
             report.Name = tbName.Text;
             report.Description = tbDescription.Text;
             report.CategoryId = cpCategory.SelectedValueAsInt();
             report.EntityTypeId = etpEntityType.SelectedEntityTypeId;
             report.DataViewId = dvpDataView.SelectedValueAsInt();
+
+            /*
+                11/09/2026 - MSE
+
+                The data view of the report comes from a posted value. When it differs from the stored
+                one, the person must be able to VIEW it. An unchanged data view is kept.
+
+                Reason: Stops a report from being saved with a data view the person cannot VIEW.
+            */
+            if ( report.DataViewId.HasValue && report.DataViewId != storedReportDataViewId )
+            {
+                var reportDataView = new DataViewService( rockContext ).Get( report.DataViewId.Value );
+                if ( reportDataView == null || !reportDataView.IsAuthorized( Authorization.VIEW, CurrentPerson ) )
+                {
+                    cvSecurityError.IsValid = false;
+                    cvSecurityError.ErrorMessage = "You are not authorized to use one or more of the selected Data Views.";
+                    return;
+                }
+            }
             report.FetchTop = nbFetchTop.Text.AsIntegerOrNull();
             report.QueryHint = tbQueryHint.Text;
 
@@ -672,8 +714,22 @@ namespace RockWeb.Blocks.Reporting
 
             if ( !report.IsValid )
             {
+                var queryHintError = report.ValidationResults.FirstOrDefault( r => r.MemberNames.Contains( nameof( Report.QueryHint ) ) );
+                if ( queryHintError != null )
+                {
+                    cvQueryHint.IsValid = false;
+                    cvQueryHint.ErrorMessage = queryHintError.ErrorMessage;
+                }
+
                 // Controls will render the error messages
                 return;
+            }
+
+            // Keep what each report field stored before the fields are deleted and re-added, so unchanged data view references can be told apart from new ones.
+            var storedFields = new Dictionary<Guid, (int? DataSelectComponentEntityTypeId, string Selection)>();
+            foreach ( var storedField in report.ReportFields )
+            {
+                storedFields[storedField.Guid] = (storedField.DataSelectComponentEntityTypeId, storedField.Selection);
             }
 
             // delete all the reportFields so we can cleanly add them
@@ -764,6 +820,42 @@ namespace RockWeb.Blocks.Reporting
                 reportField.IsCommunicationMergeField = mergeFields.Contains( reportField.Guid );
                 reportField.IsCommunicationRecipientField = recipientFields.Contains( reportField.Guid );
 
+                /*
+                    11/09/2026 - MSE
+
+                    The data view that a report column references is part of the posted selection. A new or
+                    changed reference must be a data view the person can VIEW. A reference that the stored column
+                    with the same Guid and column type already holds is kept so reports built by someone else can
+                    still be saved. Nothing is saved when this fails.
+
+                    Reason: Stops a report column from being saved with a data view the person cannot VIEW.
+                */
+                if ( reportFieldType == ReportFieldType.DataSelectComponent && reportField.DataSelectComponentEntityTypeId.HasValue )
+                {
+                    var selectComponent = this.GetDataSelectComponent( rockContext, reportField.DataSelectComponentEntityTypeId.Value );
+                    var newDataViewGuid = GetReportFieldDataViewGuid( selectComponent, reportField.Selection );
+
+                    if ( newDataViewGuid.HasValue )
+                    {
+                        Guid? storedDataViewGuid = null;
+                        if ( storedFields.TryGetValue( reportField.Guid, out var storedField ) && storedField.DataSelectComponentEntityTypeId == reportField.DataSelectComponentEntityTypeId )
+                        {
+                            storedDataViewGuid = GetReportFieldDataViewGuid( selectComponent, storedField.Selection );
+                        }
+
+                        if ( newDataViewGuid != storedDataViewGuid )
+                        {
+                            var fieldDataView = new DataViewService( rockContext ).Get( newDataViewGuid.Value );
+                            if ( fieldDataView == null || !fieldDataView.IsAuthorized( Authorization.VIEW, CurrentPerson ) )
+                            {
+                                cvSecurityError.IsValid = false;
+                                cvSecurityError.ErrorMessage = "You are not authorized to use one or more of the selected Data Views.";
+                                return;
+                            }
+                        }
+                    }
+                }
+
                 report.ReportFields.Add( reportField );
             }
 
@@ -803,6 +895,18 @@ namespace RockWeb.Blocks.Reporting
             }
 
             NavigateToPage( RockPage.Guid, qryParams );
+        }
+
+        /// <summary>
+        /// Gets the Guid of the data view that a report column selection references.
+        /// </summary>
+        /// <param name="component">The data select component of the column.</param>
+        /// <param name="selection">The selection of the column.</param>
+        /// <returns>The data view Guid, or <c>null</c> when the column does not reference one.</returns>
+        private Guid? GetReportFieldDataViewGuid( DataSelectComponent component, string selection )
+        {
+            return ( component as Rock.Reporting.DataSelect.Group.ParticipationRateSelect )?.GetRelatedDataViewGuid( selection )
+                ?? ( component as Rock.Reporting.DataSelect.Person.GroupParticipationSelect )?.GetRelatedDataViewGuid( selection );
         }
 
         /// <summary>
@@ -893,7 +997,12 @@ namespace RockWeb.Blocks.Reporting
             {
                 // Canceling on Edit.  Return to Details
                 ReportService serviceReadOnly = new ReportService( new RockContextReadOnly() );
-                Report itemReadOnly = serviceReadOnly.Get( reportId );
+                Report itemReadOnly = GetAuthorizedReport( serviceReadOnly, reportId, Authorization.VIEW );
+                if ( itemReadOnly == null )
+                {
+                    return;
+                }
+
                 ShowReadonlyDetails( itemReadOnly );
             }
         }
@@ -922,6 +1031,27 @@ namespace RockWeb.Blocks.Reporting
             }
 
             return reportId;
+        }
+
+        /// <summary>
+        /// Gets the report with the specified identifier if the current person
+        /// is authorized to perform the action on it. The identifier comes from a
+        /// posted hidden field so it must be re-checked on every postback.
+        /// </summary>
+        /// <param name="reportService">The report service.</param>
+        /// <param name="reportId">The report identifier.</param>
+        /// <param name="action">The security action that is required.</param>
+        /// <returns>The <see cref="Report"/> or <c>null</c> if not found or not authorized.</returns>
+        private Report GetAuthorizedReport( ReportService reportService, int reportId, string action )
+        {
+            var report = reportService.Get( reportId );
+
+            if ( report == null || !report.IsAuthorized( action, CurrentPerson ) )
+            {
+                return null;
+            }
+
+            return report;
         }
 
         private int? GetIdFromPageParameter( string pageParameterKey )
@@ -1399,7 +1529,7 @@ namespace RockWeb.Blocks.Reporting
             SetEditMode( false );
             hfReportId.SetValue( report.Id );
             lReadOnlyTitle.Text = report.Name.FormatAsHtmlTitle();
-            lReportDescription.Text = report.Description.ConvertMarkdownToHtml();
+            lReportDescription.Text = report.Description.ConvertMarkdownToSanitizedHtml();
 
             SetupTimeToRunLabel( report );
             SetupNumberOfRuns( report );
@@ -1408,7 +1538,7 @@ namespace RockWeb.Blocks.Reporting
             if ( report.Category != null )
             {
                 lCategory.Text = new DescriptionList()
-                    .Add( "Category", report.Category.Name )
+                    .Add( "Category", report.Category.Name.EncodeHtml() )
                     .Html;
             }
 
@@ -1420,7 +1550,7 @@ namespace RockWeb.Blocks.Reporting
                 queryParams.Add( "DataViewId", report.DataViewId.ToString() );
 
                 lDataView.Text = new DescriptionList()
-                    .Add( "Data View", $"<a href='{LinkedPageUrl( AttributeKey.DataViewPage, queryParams )}'>{report.DataView.Name}</a>" )
+                    .Add( "Data View", $"<a href='{LinkedPageUrl( AttributeKey.DataViewPage, queryParams )}'>{report.DataView.Name.EncodeHtml()}</a>" )
                     .Html;
             }
 
@@ -1952,7 +2082,8 @@ namespace RockWeb.Blocks.Reporting
 
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
-                var result = component?.ExecuteComponentRequest( request, securityGrant, rockContext, RequestContext );
+                // Block actions set the request context through IRockBlockType, not the WebForms property.
+                var result = component?.ExecuteComponentRequest( request, securityGrant, rockContext, ( ( IRockBlockType ) this ).RequestContext );
 
                 return new BlockActionResult( System.Net.HttpStatusCode.OK, result );
             }

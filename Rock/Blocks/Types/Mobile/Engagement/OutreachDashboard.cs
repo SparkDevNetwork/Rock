@@ -244,7 +244,11 @@ namespace Rock.Blocks.Types.Mobile.Engagement
                 .Select( g => new
                 {
                     Total = g.Count(),
+#if REVIEW_NET
+                    OnTime = g.Count( tp => tp.CompletedDateTime <= tp.ScheduledDateTime.AddDays( 1 ) )
+#else
                     OnTime = g.Count( tp => tp.CompletedDateTime <= DbFunctions.AddDays( tp.ScheduledDateTime, 1 ) )
+#endif
                 } )
                 .FirstOrDefault();
 
@@ -341,8 +345,7 @@ namespace Rock.Blocks.Types.Mobile.Engagement
         [BlockAction]
         public BlockActionResult GetContactTouchpointHistory( int contactId )
         {
-            ContactService contactService = new ContactService( RockContext );
-            var contact = contactService.Get( contactId );
+            var contact = OutreachContactHelper.GetOwnedContact( RockContext, contactId, RequestContext.CurrentPerson );
             if ( contact == null )
             {
                 return ActionBadRequest( "Contact not found." );

@@ -136,7 +136,7 @@ namespace Rock.Workflow.Action
             }
 
             // get request description
-            var requestDescription = GetAttributeValue( action, "RequestDescription", true ).ResolveMergeFields( mergeFields );
+            var requestDescription = GetTextOrAttributeValue( action, "RequestDescription", mergeFields );
             if ( string.IsNullOrWhiteSpace( requestDescription ) )
             {
                 var errorMessage = "Request description is required.";
@@ -146,7 +146,7 @@ namespace Rock.Workflow.Action
             }
 
             // get government id
-            var governmentId = GetAttributeValue( action, "GovernmentId", true ).ResolveMergeFields( mergeFields );
+            var governmentId = GetTextOrAttributeValue( action, "GovernmentId", mergeFields );
 
             // get campus
             int? campusId = CampusCache.Get( GetAttributeValue( action, "Campus" ).AsGuid() )?.Id;

@@ -237,7 +237,7 @@ function() {
             return result;
         }
 
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Creates the model representation of the child controls used to display and edit the filter settings.
@@ -421,6 +421,43 @@ function() {
                 .ToList();
 
             return channels.OrderBy( m => m.Text ).ToList();
+        }
+
+        /// <inheritdoc/>
+        public override bool IsSelectionAuthorizedForEdit( Type entityType, string selection, Rock.Model.Person person )
+        {
+            if ( selection.IsNullOrWhiteSpace() )
+            {
+                return true;
+            }
+
+            var websiteIds = SelectionConfig.Parse( selection ).WebsiteIds ?? new List<int>();
+            var websiteMediumValueId = DefinedValueCache.Get( SystemGuid.DefinedValue.INTERACTIONCHANNELTYPE_WEBSITE.AsGuid() )?.Id;
+
+            // The picker only offers website channels, but the expression accepts any channel id.
+            foreach ( var websiteId in websiteIds )
+            {
+                var channel = InteractionChannelCache.Get( websiteId );
+
+                if ( channel == null )
+                {
+                    continue;
+                }
+
+                if ( channel.ChannelTypeMediumValueId != websiteMediumValueId )
+                {
+                    return false;
+                }
+
+                var site = channel.ChannelEntityId.HasValue ? SiteCache.Get( channel.ChannelEntityId.Value ) : null;
+
+                if ( site != null && !site.IsAuthorized( Rock.Security.Authorization.VIEW, person ) )
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         /// <summary>

@@ -23,7 +23,28 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Update="app.TestSettings.config">
+    <None Include="app.TestSettings.config">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+  <!--
+    The SQL Server spatial native libraries, copied into the output under
+    SqlServerTypes\{x64,x86}\ so DbGeography operations (e.g. Distance) can run
+    client-side in these mocked-database tests. SqlServerTypes.Utilities.LoadNativeAssemblies
+    (called from the assembly initializer) loads them from these paths.
+  -->
+  <ItemGroup>
+    <None Include="..\RockWeb\SqlServerTypes\x64\SqlServerSpatial110.dll" Link="SqlServerTypes\x64\SqlServerSpatial110.dll">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="..\RockWeb\SqlServerTypes\x64\msvcr100.dll" Link="SqlServerTypes\x64\msvcr100.dll">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="..\RockWeb\SqlServerTypes\x86\SqlServerSpatial110.dll" Link="SqlServerTypes\x86\SqlServerSpatial110.dll">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="..\RockWeb\SqlServerTypes\x86\msvcr100.dll" Link="SqlServerTypes\x86\msvcr100.dll">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
   </ItemGroup>

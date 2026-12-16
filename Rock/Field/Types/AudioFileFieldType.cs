@@ -18,7 +18,8 @@ using System;
 using System.Collections.Generic;
 using System.Data.Entity;
 using System.Linq;
-#if WEBFORMS
+using System.Text.RegularExpressions;
+#if NETFRAMEWORK
 using System.Web.UI;
 #endif
 
@@ -43,6 +44,12 @@ namespace Rock.Field.Types
     {
         private const string FILE_PATH = "filePath";
         private const string MIME_TYPE = "mimeType";
+
+        /// <summary>
+        /// Matches a plain audio MIME type, such as audio/mpeg, with no
+        /// parameters or other characters.
+        /// </summary>
+        private static readonly Regex AudioMimeTypePattern = new Regex( @"^audio/[a-z0-9][a-z0-9.+-]{0,126}\z", RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant );
 
         #region Formatting
 
@@ -87,7 +94,17 @@ namespace Rock.Field.Types
 </script>
 ";
 
-                        var html = string.Format( htmlFormat, filePath, binaryFileInfo.MimeType );
+                        /*
+                            10/16/2026 - MSE
+
+                            The stored MimeType comes from the Content-Type
+                            the client sent with the upload. Only a plain
+                            audio type is placed in the type attribute, and
+                            it is encoded, so the value can't end the attribute.
+
+                            Reason: The stored MimeType was rendered as raw HTML.
+                        */
+                        var html = string.Format( htmlFormat, filePath.EncodeHtml(), GetSafeAudioMimeType( binaryFileInfo.MimeType ).EncodeHtml() );
                         return html;
                     }
                 }
@@ -108,6 +125,16 @@ namespace Rock.Field.Types
             }
 
             return $"<a href=\"{FileUrlHelper.GetFileUrl( binaryFileGuid.Value )}\">{GetFileName( privateValue ).EncodeHtml()}</a>";
+        }
+
+        /// <summary>
+        /// Gets the MIME type if it is a plain audio type, such as audio/mpeg.
+        /// </summary>
+        /// <param name="mimeType">The stored MIME type of the file.</param>
+        /// <returns>The MIME type, or an empty string if it is not a plain audio type.</returns>
+        internal static string GetSafeAudioMimeType( string mimeType )
+        {
+            return mimeType != null && AudioMimeTypePattern.IsMatch( mimeType ) ? mimeType : string.Empty;
         }
 
         /// <summary>
@@ -138,6 +165,15 @@ namespace Rock.Field.Types
 
             // value or binaryfile was null
             return string.Empty;
+        }
+
+        /// <inheritdoc/>
+        public override string FormatValue( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed )
+        {
+            // For compatibility reasons, the condensed version is just the filename.
+            return !condensed
+                ? GetHtmlValue( privateValue, privateConfigurationValues )
+                : GetTextValue( privateValue, privateConfigurationValues )?.EncodeHtml();
         }
 
         #endregion
@@ -191,7 +227,7 @@ namespace Rock.Field.Types
 
                     if ( !string.IsNullOrWhiteSpace( mimeType ) )
                     {
-                        configurationValues[FILE_PATH] = System.Web.VirtualPathUtility.ToAbsolute( "~/GetFile.ashx" );
+                        configurationValues[FILE_PATH] = RockApp.Current.ResolveRockUrl( "~/GetFile.ashx" );
                         configurationValues[MIME_TYPE] = mimeType;
                     }
                 }
@@ -269,28 +305,6 @@ namespace Rock.Field.Types
             return hints;
         }
 
-        #endregion
-
-        #region WebForms
-#if WEBFORMS
-
-        /// <summary>
-        /// Returns the field's current value(s)
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">Information about the value</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">Flag indicating if the value should be condensed (i.e. for use in a grid column)</param>
-        /// <returns></returns>
-        public override string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            // For compatibility reasons, the condensed version is just the filename.
-            return !condensed
-                ? GetHtmlValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) )
-                : GetTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) )?.EncodeHtml();
-        }
-
-#endif
         #endregion
 
     }

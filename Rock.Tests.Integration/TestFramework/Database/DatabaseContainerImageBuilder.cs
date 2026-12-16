@@ -1,26 +1,21 @@
 using System;
 using System.Collections.Generic;
-using System.Configuration;
-using System.Data.Entity.Infrastructure;
 using System.Data.SqlClient;
-using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading.Tasks;
 
-using Docker.DotNet;
 using Docker.DotNet.Models;
 
 using DotNet.Testcontainers.Containers;
 
-using Rock;
+using Rock.Data;
 using Rock.Jobs;
-using Rock.Migrations.RockStartup;
-using Rock.Model;
-using Rock.Tests.Integration.TestFramework.Lava;
 using Rock.Tests.Shared.TestFramework;
 using Rock.Tests.Shared.Utility;
 using Rock.Utility;
-using Rock.Web;
+using Rock.WebStartup;
 
 using Testcontainers.MsSql;
 
@@ -34,82 +29,117 @@ namespace Rock.Tests.Integration.TestFramework.Database
     {
         public const string RepositoryName = "rockrms/tests-integration";
 
+        /*
+            12/2/26 - CLAUDE
+
+            The Rock install guide requires READ_COMMITTED_SNAPSHOT, and the
+            test database was built without it. A read on another connection
+            then waited for any uncommitted write it touched: a Lava
+            dbtransaction that inserted an AttributeValue blocked Rock's own
+            AttributeValue read until the 30 second command timeout, in every
+            DbTransactionTests test. The database settings are part of the
+            image identity, so changing them builds a new image instead of
+            reusing one built with the old settings.
+
+            Reason: Build the test database with the settings a Rock install requires.
+        */
         /// <summary>
-        /// Builds a new image for the current migration target.
+        /// Names the database settings the image is built with. Change it
+        /// whenever <see cref="CreateDatabaseAsync"/> changes a database
+        /// setting, so the next run builds a new image.
+        /// </summary>
+        private const string DatabaseSettingsIdentity = "settings:read-committed-snapshot";
+
+        /// <summary>
+        /// Builds a new image for the current migrations and sample data.
         /// </summary>
         /// <returns>A task that indicates when the operation has completed.</returns>
         public async Task BuildAsync()
         {
-            using ( var dockerClient = new DockerClientConfiguration().CreateClient() )
+            /*
+                12/1/26 - CLAUDE
+
+                Every image is built from an empty database. Images used to be
+                upgraded from an older image within 10 migrations, because a
+                full build took 20+ minutes. With the SQL migration runner and
+                the sample data loader a full build takes about 2 minutes, and
+                the upgrade's newest-migration-and-count tags could reuse an
+                image that was missing a migration merged in from another branch.
+
+                Reason: Always build the image from empty.
+            */
+            var container = new MsSqlBuilder().Build();
+
+            await container.StartAsync();
+
+            try
             {
-                var upgrade = false;
+                await BuildContainerAsync( container );
+            }
+            catch ( Exception ex )
+            {
+                /*
+                    9/26/26 - CLAUDE
 
-                var images = await dockerClient.Images.ListImagesAsync( new ImagesListParameters
-                {
-                    All = true
-                } );
+                    The reason the build failed has to be logged here. What
+                    reaches the caller is the message MigrateDatabase wraps
+                    around the real error, and the test runner reports only
+                    that outer message, so the SQL error that actually stopped
+                    the migration is never shown. LogError writes the whole
+                    exception chain.
 
-                var currentMigrationNumber = long.Parse( GetTargetMigration().Truncate( 15, false ) );
+                    Disposal gets its own catch because a failure here usually
+                    means something is wrong with Docker as well. Removing the
+                    container then throws too, and because that happened while
+                    an exception was already in flight, it replaced the build
+                    failure and the original was lost.
 
-                var latestImage = images.SelectMany( img => img.RepoTags )
-                    .Where( t => t.StartsWith( $"{RepositoryName}:" ) )
-                    .Where( t => long.TryParse( t.Substring( 26 ), out var migrationNumber ) && migrationNumber <= currentMigrationNumber )
-                    .OrderByDescending( t => t )
-                    .FirstOrDefault();
-
-                var containerBuilder = new MsSqlBuilder();
-
-                // Check if we are within 10 migrations of the last image. If
-                // so we will re-use that image as a starting point to save
-                // time.
-                if ( latestImage != null && long.Parse( latestImage.Substring( 26 ) ) >= long.Parse( GetRecentMigration( 10 ).Truncate( 15, false ) ) )
-                {
-                    containerBuilder = containerBuilder.WithImage( latestImage );
-                    upgrade = true;
-                }
-
-                var container = containerBuilder.Build();
-
-                await container.StartAsync();
+                    Reason: A failed image build has to report why it failed.
+                */
+                LogHelper.LogError( ex, "Test Database image build failed." );
 
                 try
                 {
-                    await BuildContainerAsync( container, upgrade );
-                }
-                catch ( Exception ex )
-                {
-                    System.Diagnostics.Debug.WriteLine( ex.Message );
                     await container.DisposeAsync();
-                    throw;
+                }
+                catch ( Exception disposeEx )
+                {
+                    LogHelper.LogError( disposeEx, "Test Database image build failed, and the container could not be removed afterwards." );
                 }
 
-                await container.StopAsync();
+                throw;
+            }
 
+            await container.StopAsync();
+
+            // The configuration owns the credentials it was built with, so it is
+            // disposed alongside the client rather than being left to the finalizer.
+            using ( var dockerConfiguration = TestDockerClientFactory.CreateConfiguration() )
+            using ( var dockerClient = dockerConfiguration.CreateClient() )
+            {
                 await dockerClient.Images.CommitContainerChangesAsync( new CommitContainerChangesParameters
                 {
                     ContainerID = container.Id,
                     RepositoryName = RepositoryName,
-                    Tag = GetTargetMigration().Truncate( 15, false ),
+                    Tag = GetImageTag(),
                     Changes = new List<string>
                     {
                         $"LABEL {ResourceReaper.ResourceReaperSessionLabel}="
                     }
                 } );
-
-                await container.DisposeAsync();
             }
+
+            await container.DisposeAsync();
         }
 
         /// <summary>
         /// Builds the container so it contains the required information.
         /// </summary>
         /// <param name="container">The container to be built.</param>
-        /// <param name="upgrade"><c>true</c> if this container is being upgraded from a previous install.</param>
         /// <returns>A task that indicates when the operation has completed.</returns>
-        private static async Task BuildContainerAsync( MsSqlContainer container, bool upgrade )
+        private static async Task BuildContainerAsync( MsSqlContainer container )
         {
             var connectionString = container.GetConnectionString();
-            var sampleDataUrl = ConfigurationManager.AppSettings["SampleDataUrl"];
 
             using ( var connection = new SqlConnection( connectionString ) )
             {
@@ -117,10 +147,7 @@ namespace Rock.Tests.Integration.TestFramework.Database
 
                 await connection.OpenAsync();
 
-                if ( !upgrade )
-                {
-                    await CreateDatabaseAsync( connection, dbName );
-                }
+                await CreateDatabaseAsync( connection, dbName );
 
                 var csb = new SqlConnectionStringBuilder( connectionString )
                 {
@@ -132,15 +159,9 @@ namespace Rock.Tests.Integration.TestFramework.Database
 
                 MigrateDatabase( csb.ConnectionString );
 
-                RockDateTimeHelper.SynchronizeTimeZoneConfiguration( RockDateTime.OrgTimeZoneInfo.Id );
+                PrepareMigratedDatabase();
 
-                RunDataMigrationJobs();
-
-                // Install the sample data if it is configured.
-                if ( !upgrade && sampleDataUrl.IsNotNullOrWhiteSpace() )
-                {
-                    AddSampleData( sampleDataUrl );
-                }
+                TestSampleDataLoader.Load();
 
                 await CleanupDatabaseAsync( connection, dbName );
 
@@ -162,7 +183,8 @@ namespace Rock.Tests.Integration.TestFramework.Database
             {
                 cmd.CommandText = $@"
 CREATE DATABASE [{dbName}];
-ALTER DATABASE [{dbName}] SET RECOVERY SIMPLE";
+ALTER DATABASE [{dbName}] SET RECOVERY SIMPLE;
+ALTER DATABASE [{dbName}] SET READ_COMMITTED_SNAPSHOT ON";
 
                 await cmd.ExecuteNonQueryAsync();
             }
@@ -201,67 +223,103 @@ ALTER DATABASE [{dbName}] SET RECOVERY SIMPLE";
         }
 
         /// <summary>
-        /// Migrates the database.
+        /// Builds the database by running the baseline and every migration in
+        /// <c>Rock.Data.Migrations</c> through the SQL migration runner, the
+        /// same way Rock does on startup.
         /// </summary>
-        private static void MigrateDatabase( string connectionString )
+        /// <param name="connectionString">The connection string of the empty database.</param>
+        internal static void MigrateDatabase( string connectionString )
         {
-            var connection = new DbConnectionInfo( connectionString, "System.Data.SqlClient" );
-
-            var config = new Migrations.Configuration
-            {
-                TargetDatabase = connection
-            };
-
-            var targetMigrationName = GetTargetMigration();
-
-            LogHelper.Log( $"Migrate Database: running... [Target={targetMigrationName}]" );
-
-            var migrator = new System.Data.Entity.Migrations.DbMigrator( config );
+            LogHelper.Log( $"Migrate Database: running... [Migrations={GetNewestMigrationId()}, Count={TestMigrationRunner.GetMigrations().Count}]" );
 
             try
             {
-                var decorator = new System.Data.Entity.Migrations.Infrastructure.MigratorLoggingDecorator( migrator, new BuilderMigrationLogger() );
-
-                decorator.Update( targetMigrationName );
+                TestMigrationRunner.Run( new SqlMigrationRunnerOptions
+                {
+                    ConnectionString = connectionString,
+                    RockVersion = new System.Version( Rock.VersionInfo.VersionInfo.GetRockProductVersionNumber() ),
+                    Migrations = TestMigrationRunner.GetMigrations(),
+                    Log = LogHelper.Log
+                } );
 
                 LogHelper.Log( $"Migrate Database: complete." );
             }
             catch ( Exception ex )
             {
-                throw new Exception( "Test Database migration failed. Verify that the database connection string specified in the test project is valid. You may need to manually synchronize the database or configure the test environment to force-create a new database.", ex );
+                throw new Exception( "Test database migration failed. The inner exception has the cause. If it is a connection error, verify the database connection string specified in the test project. If a migration failed, fix the migration and rebuild the test database.", ex );
             }
         }
 
         /// <summary>
-        /// Gets the target migration.
+        /// Gets the Id of the newest migration.
         /// </summary>
-        private static string GetTargetMigration()
+        /// <returns>The newest migration Id, such as 20261110221328.</returns>
+        private static long GetNewestMigrationId()
         {
-            return typeof( Migrations.RockMigration )
-                .Assembly
-                .GetExportedTypes()
-                .Where( a => typeof( System.Data.Entity.Migrations.Infrastructure.IMigrationMetadata ).IsAssignableFrom( a ) )
-                .Select( a => ( System.Data.Entity.Migrations.Infrastructure.IMigrationMetadata ) Activator.CreateInstance( a ) )
-                .Select( a => a.Id )
-                .OrderByDescending( a => a )
-                .First();
+            return TestMigrationRunner.GetMigrations().Max( migration => migration.Id );
         }
 
         /// <summary>
-        /// Gets a recent migration specified by the number migrations back.
+        /// Gets the text that names a test database built from the current
+        /// migrations and the given sample data, such as
+        /// "20261110221328-3fa9c01e". The first part is the newest migration
+        /// Id, so people can recognize the database. The second part is a
+        /// hash of every migration Id and the sample data identity.
         /// </summary>
-        /// <param name="numberBack">The number of migrations back to look.</param>
-        private static string GetRecentMigration( int numberBack )
+        /// <param name="sampleDataIdentity">The text that identifies the sample data loaded into the database.</param>
+        /// <returns>The database identity.</returns>
+        internal static string GetDatabaseIdentity( string sampleDataIdentity )
         {
-            return typeof( Migrations.RockMigration )
-                .Assembly
-                .GetExportedTypes()
-                .Where( a => typeof( System.Data.Entity.Migrations.Infrastructure.IMigrationMetadata ).IsAssignableFrom( a ) )
-                .Select( a => ( System.Data.Entity.Migrations.Infrastructure.IMigrationMetadata ) Activator.CreateInstance( a ) )
-                .Select( a => a.Id )
-                .OrderByDescending( a => a )
-                .Skip( numberBack )
-                .First();
+            /*
+                12/1/26 - CLAUDE
+
+                The name used to be the newest migration Id and the number of
+                migrations. That did not identify the set: a merge can bring
+                in a migration older than the newest one, and two different
+                sets could get names the image reuse treated as the same. It
+                also said nothing about the sample data.
+
+                The hash covers every migration Id, sorted so it does not
+                depend on reflection order or run order, and the sample data
+                identity. The anchor date is left out on purpose, because it is
+                the build day and would rebuild the image every day.
+
+                Reason: Name test databases by exactly what they were built from.
+            */
+            var lines = TestMigrationRunner.GetMigrations()
+                .Select( migration => migration.Id )
+                .OrderBy( id => id )
+                .Select( id => id.ToString() )
+                .ToList();
+
+            lines.Add( sampleDataIdentity );
+            lines.Add( DatabaseSettingsIdentity );
+
+            string hash;
+
+            using ( var sha256 = SHA256.Create() )
+            {
+                var bytes = sha256.ComputeHash( Encoding.UTF8.GetBytes( string.Join( "\n", lines ) ) );
+
+                hash = BitConverter.ToString( bytes, 0, 4 ).Replace( "-", string.Empty ).ToLowerInvariant();
+            }
+
+            return $"{GetNewestMigrationId()}-{hash}";
+        }
+
+        /// <summary>
+        /// Finishes a newly migrated database the way Rock does on startup:
+        /// syncs the database time zone function with Rock's time zone and runs
+        /// the data migration run-once jobs, such as the post-install job that
+        /// fills the analytics date table. Both the Docker image and the LocalDB
+        /// archive run this before loading sample data, so the sample data
+        /// loads into the same kind of database either way.
+        /// </summary>
+        internal static void PrepareMigratedDatabase()
+        {
+            RockDateTimeHelper.SynchronizeTimeZoneConfiguration( RockDateTime.OrgTimeZoneInfo.Id );
+
+            RunDataMigrationJobs();
         }
 
         /// <summary>
@@ -281,103 +339,22 @@ ALTER DATABASE [{dbName}] SET RECOVERY SIMPLE";
         }
 
         /// <summary>
-        /// Adds the sample data to the currently configured database container.
-        /// </summary>
-        /// <param name="sampleDataUrl">The URL to get the sample data from.</param>
-        private static void AddSampleData( string sampleDataUrl )
-        {
-            TestHelper.Log( $"Load Sample Data: running... [Source={sampleDataUrl}]" );
-
-            // Initialize the Lava Engine first, because it is needed by
-            // the sample data loader.
-            LavaIntegrationTestHelper.Initialize( testFluidEngine: true, loadShortcodes: false );
-            LavaIntegrationTestHelper.GetEngineInstance( typeof( Rock.Lava.Fluid.FluidEngine ) );
-
-            // Make sure all Entity Types are registered.
-            // This is necessary because some components are only registered at runtime,
-            // including the Rock.Bus.Transport.InMemory Type that is required to start the Rock Message Bus.
-            EntityTypeService.RegisterEntityTypes();
-
-            var factory = new SampleDataManager();
-            var args = new SampleDataManager.SampleDataImportActionArgs
-            {
-                FabricateAttendance = true,
-                EnableGiving = true,
-                Password = "password",
-                RandomizerSeed = 42283823,
-                AttendanceCodeIssuedDateTime = RockDateTime.Now.AddDays( -1 )
-            };
-
-            if ( sampleDataUrl.Equals( "embedded", StringComparison.OrdinalIgnoreCase ) )
-            {
-                using ( var stream = typeof( DatabaseContainerImageBuilder ).Assembly.GetManifestResourceStream( "Rock.Tests.Integration.TestFramework.sampledata_1_14_1.xml" ) )
-                {
-                    var xmlText = new StreamReader( stream ).ReadToEnd();
-                    factory.CreateFromXmlDocumentText( xmlText, args );
-                }
-            }
-            else
-            {
-                factory.CreateFromXmlDocumentFile( sampleDataUrl, args );
-            }
-
-            // Set the sample data identifiers.
-            SystemSettings.SetValue( SystemKey.SystemSetting.SAMPLEDATA_DATE, RockDateTime.Now.ToString() );
-
-            TestHelper.Log( $"Load Sample Data: complete." );
-        }
-
-        /// <summary>
-        /// Executes the job with the given attribute value settings.
-        /// </summary>
-        /// <typeparam name="TJob">The job class to be executed.</typeparam>
-        /// <param name="settings">The settings to pass to the job.</param>
-        private static void ExecuteRockJob<TJob>( Dictionary<string, string> settings = null, Action<TJob> configure = null )
-            where TJob : RockJob, new()
-        {
-            var job = new TJob();
-
-            configure?.Invoke( job );
-
-            TestHelper.Log( $"Job Started: {typeof( TJob ).Name}..." );
-            job.ExecuteInternal( settings ?? new Dictionary<string, string>() );
-            TestHelper.Log( $"Job Completed: {typeof( TJob ).Name}..." );
-        }
-
-        /// <summary>
         /// Gets the repository name and tag for the image that represents
-        /// the current migration.
+        /// the current migrations and sample data.
         /// </summary>
-        /// <returns></returns>
+        /// <returns>The image reference, such as "rockrms/tests-integration:20261110221328-3fa9c01e".</returns>
         public static string GetRepositoryAndTag()
         {
-            return $"{RepositoryName}:{GetTargetMigration().Truncate( 15, false )}";
+            return $"{RepositoryName}:{GetImageTag()}";
         }
 
         /// <summary>
-        /// Helper class to log migrations to the debug output. This can help
-        /// with debugging migrations that are failing during image build.
+        /// Gets the image tag for the current migrations and sample data.
         /// </summary>
-        private class BuilderMigrationLogger : System.Data.Entity.Migrations.Infrastructure.MigrationsLogger
+        /// <returns>The image tag.</returns>
+        private static string GetImageTag()
         {
-            /// <inheritdoc/>
-            public override void Info( string message )
-            {
-                if ( message.StartsWith( "Applying explicit migration:" ) )
-                {
-                    LogHelper.Log( message );
-                }
-            }
-
-            /// <inheritdoc/>
-            public override void Warning( string message )
-            {
-            }
-
-            /// <inheritdoc/>
-            public override void Verbose( string message )
-            {
-            }
+            return GetDatabaseIdentity( TestSampleDataPackage.GetIdentity() );
         }
     }
 }

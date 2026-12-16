@@ -1,9 +1,11 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <NotificationBox v-if="!config.isCollectingData" :alertType="AlertType.Warning">
-        <strong>No view data is being collected for this content.</strong>
-        <p class="mb-0 mt-1">Metrics appear here once interaction tracking is turned on. Enable Log Interactions on the Content Channel Item View block that displays this item, then check back after it receives traffic.</p>
-    </NotificationBox>
+    <NotificationBox v-if="config.errorMessage" :alertType="AlertType.Warning" v-html="config.errorMessage"></NotificationBox>
+
+    <EmptyState v-else-if="!config.isCollectingData"
+                isBordered
+                title="No View Data Collected"
+                description="Metrics appear here once interaction tracking is turned on. Enable Log Interactions on the Content Channel Item View block that displays this item, then check back after it receives traffic." />
 
     <ContextSlicer v-else :title="itemName">
         <ButtonGroup v-model="selectedView" :items="viewOptions" />
@@ -18,121 +20,106 @@
         <SlidingDateRangePicker v-model="selectedDateRange"
                                 label="Date Range" />
 
-        <div class="row kpi-row">
-            <template v-if="isLoading">
-                <div v-for="n in 3" :key="n" class="col-md-4">
-                    <div class="skeleton kpi-skeleton"></div>
-                </div>
-            </template>
-            <template v-else>
-                <div class="col-md-4">
-                    <KpiTile variant="light" label="Total Views" :value="kpis.totalViews.value" isValueAnimated>
-                        <template #footer>
-                            <template v-if="kpis.totalViews.hasPrevious">
-                                <span :style="{ color: kpis.totalViews.deltaColor }">{{ kpis.totalViews.deltaText }}</span> vs. Previous Period
-                            </template>
-                            <template v-else>No Previous Period</template>
-                        </template>
-                    </KpiTile>
-                </div>
+        <KpiContainer :columns="3" isFlush class="kpi-row">
+            <KpiCard title="Total Views"
+                     :help="totalViewsHelp"
+                     :value="kpis.totalViews.value"
+                     :valueTrend="kpis.totalViews.valueTrend"
+                     :valueDescription="kpis.totalViews.valueDescription"
+                     :isLoading="isLoading" />
 
-                <div class="col-md-4">
-                    <KpiTile variant="light" label="Unique Views" :help="uniqueViewsHelp" :value="kpis.uniqueViews.value" isValueAnimated>
-                        <template #footer>
-                            <template v-if="kpis.uniqueViews.hasPrevious">
-                                <span :style="{ color: kpis.uniqueViews.deltaColor }">{{ kpis.uniqueViews.deltaText }}</span> vs. Previous Period
-                            </template>
-                            <template v-else>No Previous Period</template>
-                        </template>
-                    </KpiTile>
+            <KpiCard title="Unique Views"
+                     :help="uniqueViewsHelp"
+                     :value="kpis.uniqueViews.value"
+                     :valueTrend="kpis.uniqueViews.valueTrend"
+                     :valueDescription="kpis.uniqueViews.valueDescription"
+                     :isLoading="isLoading" />
+
+            <KpiCard title="Known People"
+                     :help="knownPeopleHelp"
+                     :value="kpis.knownPeople.value"
+                     :valueTrend="kpis.knownPeople.valueTrend"
+                     :valueDescription="kpis.knownPeople.valueDescription"
+                     :isLoading="isLoading" />
+        </KpiContainer>
+
+        <ContentSectionContainer :sidebar="false" class="metrics">
+
+            <div class="row">
+                <div class="col-md-12">
+                    <ContentSection title="Views Over Time" class="metric-section" light disableCollapse>
+                        <div v-if="isLoading" class="skeleton metric-skeleton"></div>
+                        <EmptyState v-else-if="!hasViewsOverTimeData" />
+                        <LineChart v-else
+                                   :labels="viewsOverTimeLabels"
+                                   :series="viewsOverTimeSeries"
+                                   :tooltip="formatViewsTooltip"
+                                   hideLegend
+                                   labelDateFormat="auto"
+                                   :linear="true"
+                                   :showPoints="isViewsOverTimePointsShown"
+                                   :valueHideGridLines="true"
+                                   :valueHideAxisLine="true"
+                                   :categoryHideAxisLine="true"
+                                   :valuePrecision="0"
+                                   height="300px" />
+                    </ContentSection>
                 </div>
-
-                <div class="col-md-4">
-                    <KpiTile variant="light" label="Known People" :help="knownPeopleHelp" :value="kpis.knownPeople.value" isValueAnimated>
-                        <template #footer>
-                            <template v-if="kpis.knownPeople.hasPrevious">
-                                <span :style="{ color: kpis.knownPeople.deltaColor }">{{ kpis.knownPeople.deltaText }}</span> vs. Previous Period
-                            </template>
-                            <template v-else>No Previous Period</template>
-                        </template>
-                    </KpiTile>
-                </div>
-            </template>
-        </div>
-
-        <div class="row">
-            <div class="col-md-12">
-                <Panel title="Views Over Time" panelHeaderCssClass="border-bottom-0">
-                    <div v-if="isLoading" class="skeleton metric-skeleton"></div>
-                    <NothingToShow v-else-if="!hasViewsOverTimeData" />
-                    <LineChart v-else
-                               :labels="viewsOverTimeLabels"
-                               :series="viewsOverTimeSeries"
-                               :tooltip="formatViewsTooltip"
-                               hideLegend
-                               labelDateFormat="auto"
-                               :linear="true"
-                               :showPoints="isViewsOverTimePointsShown"
-                               :valueHideGridLines="true"
-                               :valueHideAxisLine="true"
-                               :categoryHideAxisLine="true"
-                               :valuePrecision="0"
-                               height="300px" />
-                </Panel>
-            </div>
-        </div>
-
-        <div class="row">
-            <div class="col-md-6">
-                <Panel title="Device Breakdown" panelHeaderCssClass="border-bottom-0">
-                    <div v-if="isLoading" class="skeleton metric-skeleton"></div>
-                    <NothingToShow v-else-if="deviceBreakdownLabels.length === 0" />
-                    <BarChart v-else
-                              :labels="deviceBreakdownLabels"
-                              :series="deviceBreakdownSeries"
-                              :tooltip="formatViewsTooltip"
-                              hideLegend
-                              :valueHideGridLines="true"
-                              :valueHideAxisLine="true"
-                              :categoryHideAxisLine="true"
-                              :valuePrecision="0"
-                              height="300px" />
-                </Panel>
             </div>
 
-            <div class="col-md-6">
-                <Panel title="Connection Status Breakdown" panelHeaderCssClass="border-bottom-0">
-                    <template #title>
-                        Connection Status Breakdown
-                    </template>
-                    <template #headerActions>
-                        <small class="text-muted">(Of Known People)</small>
-                    </template>
-                    <div v-if="isLoading" class="skeleton metric-skeleton"></div>
-                    <NothingToShow v-else-if="connectionStatusLabels.length === 0" />
-                    <BarChart v-else
-                              :labels="connectionStatusLabels"
-                              :series="connectionStatusSeries"
-                              :tooltip="formatPeopleTooltip"
-                              hideLegend
-                              :valueHideGridLines="true"
-                              :valueHideAxisLine="true"
-                              :categoryHideAxisLine="true"
-                              :valuePrecision="0"
-                              height="300px" />
-                </Panel>
+            <div class="row">
+                <div class="col-md-6">
+                    <ContentSection title="Device Breakdown" class="metric-section" light disableCollapse>
+                        <div v-if="isLoading" class="skeleton metric-skeleton"></div>
+                        <EmptyState v-else-if="deviceBreakdownLabels.length === 0" />
+                        <BarChart v-else
+                                  :labels="deviceBreakdownLabels"
+                                  :series="deviceBreakdownSeries"
+                                  :tooltip="formatViewsTooltip"
+                                  hideLegend
+                                  :valueHideGridLines="true"
+                                  :valueHideAxisLine="true"
+                                  :categoryHideAxisLine="true"
+                                  :valuePrecision="0"
+                                  height="300px" />
+                    </ContentSection>
+                </div>
+
+                <div class="col-md-6">
+                    <ContentSection title="Connection Status Breakdown" class="metric-section" light disableCollapse>
+                        <template #headerActions>
+                            <small class="text-muted">(Of Known People)</small>
+                        </template>
+                        <div v-if="isLoading" class="skeleton metric-skeleton"></div>
+                        <EmptyState v-else-if="connectionStatusLabels.length === 0" />
+                        <BarChart v-else
+                                  :labels="connectionStatusLabels"
+                                  :series="connectionStatusSeries"
+                                  :tooltip="formatPeopleTooltip"
+                                  hideLegend
+                                  :valueHideGridLines="true"
+                                  :valueHideAxisLine="true"
+                                  :categoryHideAxisLine="true"
+                                  :valuePrecision="0"
+                                  height="300px" />
+                    </ContentSection>
+                </div>
+
+                <div class="col-md-12">
+                    <RankedListBarChart title="Top Known Referrers" :items="topReferrers">
+                        <template v-if="isLoading" #empty>
+                            <div class="skeleton metric-skeleton"></div>
+                        </template>
+                    </RankedListBarChart>
+                </div>
+
+                <div class="col-md-12">
+                    <UtmMetricsCard :breakdowns="utmBreakdowns" :isLoading="isLoading" />
+                </div>
             </div>
-        </div>
+        </ContentSectionContainer>
 
-        <div style="margin-bottom: var(--spacing-large);">
-            <RankedListBarChart title="Top Known Referrers" :items="topReferrers">
-                <template v-if="isLoading" #empty>
-                    <div class="skeleton metric-skeleton"></div>
-                </template>
-            </RankedListBarChart>
-        </div>
 
-        <UtmMetricsCard :breakdowns="utmBreakdowns" :isLoading="isLoading" />
     </Panel>
 
     <Grid v-else-if="config.isCollectingData"
@@ -198,33 +185,31 @@
 </template>
 
 <style scoped>
-/* Match the KPI row's bottom gap to the panels below, whose margin-bottom is --spacing-large.
+/* Match the KPI container's bottom gap to the panels below, whose margin-bottom is --spacing-large.
    The mb-* utilities are rem-based (root font-size is 14px), so none of them equal 24px. */
 .kpi-row {
     margin-bottom: var(--spacing-large);
 }
 
 /* Loading placeholders sized to match the content they stand in for, so nothing shifts when the
-   real charts and tiles arrive. The base .skeleton class supplies the shimmer animation. */
+   real charts arrive. The base .skeleton class supplies the shimmer animation. */
 .metric-skeleton {
     height: 300px;
-    border-radius: var(--rounded-small);
-}
-
-.kpi-skeleton {
-    height: 116px;
     border-radius: var(--rounded-small);
 }
 </style>
 
 <script setup lang="ts">
     import { computed, ref, watch } from "vue";
-    import KpiTile from "@Obsidian/Controls/kpiTile.obs";
-    import NothingToShow from "./ContentChannelItemMetrics/nothingToShow.partial.obs";
+    import KpiCard from "@Obsidian/Controls/kpiCard.obs";
+    import KpiContainer from "@Obsidian/Controls/kpiContainer.obs";
+    import EmptyState from "@Obsidian/Controls/emptyState.obs";
     import RankedListBarChart from "@Obsidian/Controls/rankedListBarChart.obs";
     import UtmMetricsCard from "./ContentChannelItemMetrics/utmMetricsCard.partial.obs";
     import GridSettingsModal from "./ContentChannelItemMetrics/gridSettingsModal.partial.obs";
     import BarChart from "@Obsidian/Controls/barChart.obs";
+    import ContentSectionContainer from "@Obsidian/Controls/contentSectionContainer.obs";
+    import ContentSection from "@Obsidian/Controls/contentSection.obs";
     import ButtonGroup from "@Obsidian/Controls/buttonGroup.obs";
     import ContextSlicer from "@Obsidian/Controls/contextSlicer.obs";
     import Grid, { PersonColumn, TextColumn, NumberColumn, DateTimeColumn, textValueFilter, pickExistingValueFilter, numberValueFilter, dateValueFilter, SelectColumn } from "@Obsidian/Controls/grid";
@@ -236,6 +221,7 @@
     import { AlertType } from "@Obsidian/Enums/Controls/alertType";
     import { EntityType } from "@Obsidian/SystemGuids/entityType";
     import { BarSeries, LineSeries, TooltipContext } from "@Obsidian/Core/Controls/chart";
+    import { KpiHelpSection } from "@Obsidian/Core/Controls/kpi";
     import { ContentChannelItemStatus, ContentChannelItemStatusDescription } from "@Obsidian/Enums/Cms/contentChannelItemStatus";
     import { getCssVariableValue } from "@Obsidian/Utility/cssUtils";
     import { debounce } from "@Obsidian/Utility/util";
@@ -258,16 +244,22 @@
 
     type KpiDisplay = {
         value: number;
-        hasPrevious: boolean;
-        deltaText: string;
-        deltaColor: string;
+        valueTrend: number | null;
+        valueDescription: string;
     };
 
     // The catch-all breakdown buckets that render in a neutral color instead of a categorical one.
     const neutralSliceLabels = ["Unknown", "No Status"];
 
-    const uniqueViewsHelp = "The number of distinct browsing sessions that viewed this content, not the number of views. The same person returning on a different day or device counts as a new view.";
-    const knownPeopleHelp = "The number of distinct, identified individuals who viewed this content, not the number of views. Anonymous visits aren't included, even from congregation members who weren't logged in.";
+    const totalViewsHelp: KpiHelpSection[] = [
+        { text: "The total number of times this content was viewed, including repeat views from the same person or session and anonymous visits." }
+    ];
+    const uniqueViewsHelp: KpiHelpSection[] = [
+        { text: "The number of distinct browsing sessions that viewed this content, not the number of views. The same person returning on a different day or device counts as a new view." }
+    ];
+    const knownPeopleHelp: KpiHelpSection[] = [
+        { text: "The number of distinct, identified individuals who viewed this content, not the number of views. Anonymous visits aren't included, even from congregation members who weren't logged in." }
+    ];
 
     // #endregion Types
 
@@ -444,22 +436,20 @@
     // #region Functions
 
     /**
-     * Builds the display model for a single KPI tile from its value and delta.
+     * Builds the display model for a single KPI card from its value and delta.
      *
      * @param value The current period value.
      * @param delta The percent change versus the previous period, or null when unavailable.
      */
     function makeKpi(value: number | undefined, delta: number | null | undefined): KpiDisplay {
         const hasPrevious = delta !== null && delta !== undefined;
-        const rounded = hasPrevious ? Math.round(delta as number) : 0;
 
         return {
             value: value ?? 0,
-            hasPrevious,
-            deltaText: hasPrevious ? `${rounded > 0 ? "+" : ""}${rounded}%` : "",
-            deltaColor: !hasPrevious || rounded === 0
-                ? "var(--color-interface-medium)"
-                : rounded > 0 ? "var(--color-success-strong)" : "var(--color-danger-strong)"
+
+            // The card draws the arrow, the color and the percent from the rounded change.
+            valueTrend: hasPrevious ? Math.round(delta as number) : null,
+            valueDescription: hasPrevious ? "vs. Previous Period" : "No Previous Period"
         };
     }
 

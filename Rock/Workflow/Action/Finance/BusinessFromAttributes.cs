@@ -137,7 +137,7 @@ namespace Rock.Workflow.Action
             errorMessages = new List<string>();
 
             var mergeFields = GetMergeFields( action );
-            string businessName = GetAttributeValue( action, AttributeKey.BusinessName, true ).ResolveMergeFields( mergeFields );
+            string businessName = GetTextOrAttributeValue( action, AttributeKey.BusinessName, mergeFields );
             if ( businessName.IsNullOrWhiteSpace() )
             {
                 errorMessages.Add( "Business Name is required and could not be found." );
@@ -145,8 +145,8 @@ namespace Rock.Workflow.Action
                 return false;
             }
 
-            var email = GetAttributeValue( action, AttributeKey.Email, true ).ResolveMergeFields( mergeFields );
-            var phoneNumber = GetAttributeValue( action, AttributeKey.PhoneNumber, true ).ResolveMergeFields( mergeFields ) ?? string.Empty;
+            var email = GetTextOrAttributeValue( action, AttributeKey.Email, mergeFields );
+            var phoneNumber = GetTextOrAttributeValue( action, AttributeKey.PhoneNumber, mergeFields ) ?? string.Empty;
             var address = GetLocationFromSelectedAttribute( AttributeKey.Address, rockContext, action );
 
             if ( email.IsNullOrWhiteSpace() && phoneNumber.IsNullOrWhiteSpace() && address == null )
@@ -158,6 +158,7 @@ namespace Rock.Workflow.Action
 
             var personService = new PersonService( rockContext );
             var business = personService.FindBusiness( businessName, email, phoneNumber, address?.Street1 );
+            var isNewBusiness = business == null;
             if ( business == null )
             {
                 business = new Person();
@@ -166,15 +167,69 @@ namespace Rock.Workflow.Action
                 personService.Add( business );
             }
 
-            // Business Name
-            business.LastName = businessName;
-            business.Email = email;
+            /*
+                12/08/2026 - MSE
 
-            if ( !string.IsNullOrWhiteSpace( PhoneNumber.CleanNumber( phoneNumber ) ) )
+                The submitter of a workflow form may not be a contact of the business it matched. A
+                matched business keeps its stored values, and its blank values are filled in only when
+                the Contact is already one of its business contacts (filling a blank email, phone or
+                address would otherwise redirect its statements and become a future match key). Each
+                skipped change is logged by field name and ids only, never the submitted value,
+                because the log is shown to anyone who can view the workflow.
+
+                Reason: A form submission must not rewrite or take over a business it does not belong to.
+            */
+            var contactPerson = GetPersonFromSelectedAttribute( AttributeKey.Contact, rockContext, action );
+            var matchedBusinessId = business.Id;
+            var isExistingContact = !isNewBusiness && contactPerson != null && personService.GetBusinesses( contactPerson.Id ).Any( b => b.Id == matchedBusinessId );
+            var canFillBlankValues = isNewBusiness || isExistingContact;
+
+            Action<string> logValueNotApplied = fieldName => action.AddLogEntry( $"Matched existing business (Id {business.Id}); submitted {fieldName} was not applied. A matched business keeps its stored values, and blank values are filled only when the Contact is already a business contact. Review this workflow's values and update the business by hand if correct.", true );
+
+            // Business Name
+            if ( isNewBusiness )
             {
-                // Phone Number
-                var businessPhoneTypeId = new DefinedValueService( rockContext ).GetByGuid( new Guid( Rock.SystemGuid.DefinedValue.PERSON_PHONE_TYPE_WORK ) ).Id;
-                var businessPhoneNumber = business.PhoneNumbers.FirstOrDefault( n => n.NumberTypeValueId == businessPhoneTypeId );
+                business.LastName = businessName;
+            }
+            else if ( !businessName.Equals( business.LastName, StringComparison.OrdinalIgnoreCase ) )
+            {
+                logValueNotApplied( "Business Name" );
+            }
+
+            if ( isNewBusiness || ( canFillBlankValues && business.Email.IsNullOrWhiteSpace() && email.IsNotNullOrWhiteSpace() ) )
+            {
+                business.Email = email;
+            }
+            else if ( email.IsNotNullOrWhiteSpace() && !email.Equals( business.Email, StringComparison.OrdinalIgnoreCase ) )
+            {
+                logValueNotApplied( "Email" );
+            }
+
+            // Phone Number
+            var businessPhoneTypeId = new DefinedValueService( rockContext ).GetByGuid( new Guid( Rock.SystemGuid.DefinedValue.PERSON_PHONE_TYPE_WORK ) ).Id;
+            var businessPhoneNumber = business.PhoneNumbers.FirstOrDefault( n => n.NumberTypeValueId == businessPhoneTypeId );
+            var submittedPhoneDigits = PhoneNumber.CleanNumber( phoneNumber );
+            var isStoredPhoneBlank = businessPhoneNumber == null || businessPhoneNumber.Number.IsNullOrWhiteSpace();
+            var fillPhone = canFillBlankValues && isStoredPhoneBlank;
+
+            if ( !isNewBusiness && !string.IsNullOrWhiteSpace( submittedPhoneDigits ) && !fillPhone )
+            {
+                // The stored number may be kept without its country code, so a submitted "+1" form of it is the same number.
+                if ( isStoredPhoneBlank || ( submittedPhoneDigits != businessPhoneNumber.Number && submittedPhoneDigits != businessPhoneNumber.CountryCode + businessPhoneNumber.Number ) )
+                {
+                    logValueNotApplied( "Phone Number" );
+                }
+
+                var submittedSmsEnabled = GetBooleanFromSelectedAttribute( AttributeKey.SMSEnabled, action );
+                if ( submittedSmsEnabled.HasValue && ( isStoredPhoneBlank || submittedSmsEnabled.Value != businessPhoneNumber.IsMessagingEnabled ) )
+                {
+                    logValueNotApplied( "SMS Enabled" );
+                }
+            }
+
+            // A matched business keeps its stored work phone; a missing one is filled only for an existing contact.
+            if ( !string.IsNullOrWhiteSpace( PhoneNumber.CleanNumber( phoneNumber ) ) && fillPhone )
+            {
                 if ( businessPhoneNumber == null )
                 {
                     businessPhoneNumber = new PhoneNumber { NumberTypeValueId = businessPhoneTypeId };
@@ -205,7 +260,16 @@ namespace Rock.Workflow.Action
             }
 
             // Record Status
-            business.RecordStatusValueId = DefinedValueCache.Get( Rock.SystemGuid.DefinedValue.PERSON_RECORD_STATUS_ACTIVE.AsGuid() ).Id;
+            var activeRecordStatusValueId = DefinedValueCache.Get( Rock.SystemGuid.DefinedValue.PERSON_RECORD_STATUS_ACTIVE.AsGuid() ).Id;
+            if ( isNewBusiness || ( canFillBlankValues && !business.RecordStatusValueId.HasValue ) )
+            {
+                business.RecordStatusValueId = activeRecordStatusValueId;
+            }
+            else if ( business.RecordStatusValueId != activeRecordStatusValueId )
+            {
+                action.AddLogEntry( $"Matched existing business (Id {business.Id}); its Record Status was not changed to Active. Review this workflow's values and update the business by hand if correct.", true );
+            }
+
             if ( !business.IsValid )
             {
                 errorMessages.Add( string.Format( "Error creating the business {0}", businessName ) );
@@ -227,8 +291,16 @@ namespace Rock.Workflow.Action
                     .Where( r => r.Guid.Equals( Rock.SystemGuid.GroupRole.GROUPROLE_FAMILY_MEMBER_ADULT.AsGuid() ) )
                     .Select( r => r.Id )
                     .FirstOrDefault();
-                var adultFamilyMember = UpdateGroupMember( business.Id, familyGroupType, business.LastName + " Business", defaultCampusId, adultRoleId, rockContext );
-                business.GivingGroup = adultFamilyMember.Group;
+                var adultFamilyMember = UpdateGroupMember( business.Id, familyGroupType, business.LastName + " Business", defaultCampusId, adultRoleId, canFillBlankValues, rockContext );
+                if ( defaultCampusId.HasValue && adultFamilyMember.Group.CampusId != defaultCampusId )
+                {
+                    logValueNotApplied( "Campus" );
+                }
+
+                if ( canFillBlankValues && business.GivingGroupId == null )
+                {
+                    business.GivingGroup = adultFamilyMember.Group;
+                }
 
                 // Add/Update Known Relationship Group Type
                 var knownRelationshipGroupType = GroupTypeCache.Get( Rock.SystemGuid.GroupType.GROUPTYPE_KNOWN_RELATIONSHIPS.AsGuid() );
@@ -236,7 +308,7 @@ namespace Rock.Workflow.Action
                     .Where( r => r.Guid.Equals( Rock.SystemGuid.GroupRole.GROUPROLE_KNOWN_RELATIONSHIPS_OWNER.AsGuid() ) )
                     .Select( r => r.Id )
                     .FirstOrDefault();
-                var knownRelationshipOwner = UpdateGroupMember( business.Id, knownRelationshipGroupType, "Known Relationship", null, knownRelationshipOwnerRoleId, rockContext );
+                var knownRelationshipOwner = UpdateGroupMember( business.Id, knownRelationshipGroupType, "Known Relationship", null, knownRelationshipOwnerRoleId, canFillBlankValues, rockContext );
 
                 rockContext.SaveChanges();
 
@@ -254,7 +326,14 @@ namespace Rock.Workflow.Action
                         gl.GroupLocationTypeValueId == workLocationTypeId )
                     .FirstOrDefault();
 
-                if ( address != null && address.Street1.IsNotNullOrWhiteSpace() )
+                var hasStoredWorkAddress = workLocation != null && workLocation.Location != null && workLocation.Location.Street1.IsNotNullOrWhiteSpace();
+                var fillAddress = canFillBlankValues && !hasStoredWorkAddress;
+                if ( !isNewBusiness && !fillAddress && address != null && address.Street1.IsNotNullOrWhiteSpace() && ( !hasStoredWorkAddress || address.Id != workLocation.Location.Id ) )
+                {
+                    logValueNotApplied( "Address" );
+                }
+
+                if ( address != null && address.Street1.IsNotNullOrWhiteSpace() && fillAddress )
                 {
                     GroupLocation currentGroupLocation;
                     var saveAsPrevious = workLocation != null
@@ -286,10 +365,17 @@ namespace Rock.Workflow.Action
                     currentGroupLocation.IsMailingLocation = true;
                 }
 
-                var contactPerson = GetPersonFromSelectedAttribute( AttributeKey.Contact, rockContext, action );
                 if ( contactPerson != null )
                 {
-                    personService.AddContactToBusiness( business.Id, contactPerson.Id );
+                    // Only a business just created, or one the contact already belongs to, gets the contact.
+                    if ( isNewBusiness || isExistingContact )
+                    {
+                        personService.AddContactToBusiness( business.Id, contactPerson.Id );
+                    }
+                    else
+                    {
+                        action.AddLogEntry( $"Matched existing business (Id {business.Id}); Contact {contactPerson.Id} was not added as a business contact because they are not already one. Add the contact on the business record if correct.", true );
+                    }
                 }
 
                 rockContext.SaveChanges();
@@ -318,9 +404,10 @@ namespace Rock.Workflow.Action
         /// <param name="groupName">Name of the group.</param>
         /// <param name="campusId">The campus identifier.</param>
         /// <param name="groupRoleId">The group role identifier.</param>
+        /// <param name="fillBlankValues">If <c>true</c>, the blank name and campus of an existing group are filled in.</param>
         /// <param name="rockContext">The rock context.</param>
         /// <returns></returns>
-        private GroupMember UpdateGroupMember( int businessId, GroupTypeCache groupType, string groupName, int? campusId, int groupRoleId, RockContext rockContext )
+        private GroupMember UpdateGroupMember( int businessId, GroupTypeCache groupType, string groupName, int? campusId, int groupRoleId, bool fillBlankValues, RockContext rockContext )
         {
             var groupMemberService = new GroupMemberService( rockContext );
 
@@ -334,6 +421,22 @@ namespace Rock.Workflow.Action
             {
                 groupMember = new GroupMember();
                 groupMember.Group = new Group();
+            }
+
+            // An existing group of a matched business keeps its values; a blank name or campus is filled only when asked.
+            if ( groupMember.Id != 0 )
+            {
+                if ( fillBlankValues && groupMember.Group.Name.IsNullOrWhiteSpace() )
+                {
+                    groupMember.Group.Name = groupName;
+                }
+
+                if ( fillBlankValues && !groupMember.Group.CampusId.HasValue )
+                {
+                    groupMember.Group.CampusId = campusId;
+                }
+
+                return groupMember;
             }
 
             groupMember.PersonId = businessId;

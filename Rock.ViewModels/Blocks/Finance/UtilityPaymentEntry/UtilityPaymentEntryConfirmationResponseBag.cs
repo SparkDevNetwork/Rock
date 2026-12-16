@@ -40,5 +40,11 @@ namespace Rock.ViewModels.Blocks.Finance.UtilityPaymentEntry
         /// Gets or sets the messages shown to the giver when the entry could not be confirmed.
         /// </summary>
         public List<string> ErrorMessages { get; set; }
+
+        /// <summary>
+        /// Gets or sets the single-use proof that the confirmation step passed its CAPTCHA check, which
+        /// the client sends back with the charge. Empty when no CAPTCHA applies.
+        /// </summary>
+        public string ConfirmationToken { get; set; }
     }
 }

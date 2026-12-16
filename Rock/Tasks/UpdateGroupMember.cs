@@ -91,6 +91,10 @@ namespace Rock.Tasks
                     {
                         using ( var rockContext = RockApp.Current.CreateRockContext() )
                         {
+                            // Allow an extended timeout for database access, to cater for situations where there is a large queue
+                            // of these tasks to process and we may have to wait. The workflow actions run on this context too.
+                            rockContext.Database.SetCommandTimeout( 180 );
+
                             // If there were any group type triggers, will now need to read the group's group type id
                             // and then further filter these triggers by the current transaction's group type
                             if ( groupTypeTriggers.Any() )
@@ -269,7 +273,7 @@ namespace Rock.Tasks
                         var person = new PersonService( rockContext ).Get( message.PersonId.Value );
                         if ( person != null )
                         {
-                            workflow.AttributeValues["Person"].Value = person.PrimaryAlias.Guid.ToString();
+                            workflow.AttributeValues["Person"].Value = person.PrimaryAlias?.Guid.ToString();
                         }
                     }
                 }

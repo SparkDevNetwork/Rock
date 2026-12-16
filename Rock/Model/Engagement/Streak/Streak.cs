@@ -44,8 +44,10 @@ namespace Rock.Model
         /// </summary>
         [Required]
         [DataMember( IsRequired = true )]
+#if NETFRAMEWORK
         [Index( "IX_StreakTypeId", IsUnique = false )]
         [Index( "IX_StreakTypeId_PersonAliasId", 0, IsUnique = true )]
+#endif
         [EnableAttributeQualification]
         public int StreakTypeId { get; set; }
 
@@ -54,8 +56,10 @@ namespace Rock.Model
         /// </summary>
         [Required]
         [DataMember( IsRequired = true )]
+#if NETFRAMEWORK
         [Index( "IX_PersonAliasId", IsUnique = false )]
         [Index( "IX_StreakTypeId_PersonAliasId", 1, IsUnique = true )]
+#endif
         public int PersonAliasId { get; set; }
 
         /// <summary>

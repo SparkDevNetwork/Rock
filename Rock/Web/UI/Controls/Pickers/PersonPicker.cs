@@ -648,6 +648,7 @@ namespace Rock.Web.UI.Controls
 
             _btnSelect = new HtmlButton();
             Controls.Add( _btnSelect );
+            _btnSelect.Attributes["type"] = "button";
             _btnSelect.Attributes["class"] = "btn btn-xs btn-primary js-personpicker-select";
             _btnSelect.ID = "btnSelect";
             _btnSelect.InnerText = "Select";
@@ -694,7 +695,7 @@ namespace Rock.Web.UI.Controls
             var selectedText = this.Placeholder;
             if (this.PersonName.IsNotNullOrWhiteSpace())
             {
-                selectedText = this.PersonName;
+                selectedText = this.PersonName.EncodeHtml();
             }
 
             if ( this.Enabled )

@@ -134,6 +134,10 @@
                 }
             });
 
+            var encodeHtml = function (value) {
+                return $('<div/>').text(value).html();
+            };
+
             var autoCompleteCustomRenderItem = function ($ul, item) {
                 if (this.options.html) {
                     // override jQueryUI autocomplete's _renderItem so that we can do HTML for the ListItems
@@ -142,7 +146,7 @@
                     var inactiveWarning = "";
 
                     if (!item.IsActive && item.RecordStatus) {
-                        inactiveWarning = " <small>(" + item.RecordStatus + ")</small>";
+                        inactiveWarning = " <small>(" + encodeHtml(item.RecordStatus) + ")</small>";
                     }
                     if (item.IsDeceased) {
                         inactiveWarning = " <small class=\"text-danger\">(Deceased)</small>";
@@ -160,7 +164,7 @@
                                 quickSummaryInfo += "; ";
                             }
 
-                            quickSummaryInfo += "Spouse: " + item.SpouseNickName;
+                            quickSummaryInfo += "Spouse: " + encodeHtml(item.SpouseNickName);
                         }
 
                         quickSummaryInfo += "</small>";
@@ -169,7 +173,7 @@
                     var $div = $('<div/>').attr('class', 'radio'),
 
                         $label = $('<label/>')
-                            .html('<span class="label-text">' + item.Name + inactiveWarning + quickSummaryInfo + '</span><i class="ti ti-refresh ti-spin margin-l-md loading-notification" style="display: none; opacity: .4;"></i>')
+                            .html('<span class="label-text">' + encodeHtml(item.Name) + inactiveWarning + quickSummaryInfo + '</span><i class="ti ti-refresh ti-spin margin-l-md loading-notification" style="display: none; opacity: .4;"></i>')
                             .prependTo($div),
 
                         $radio = $('<input type="radio" name="person-id" />')
@@ -366,14 +370,30 @@
                 $searchFieldEmail.val('');
             }
 
-            $pickerSelect.on('click', function () {
+            /*
+                12/3/26 - ZK
+
+                The Select button's server-rendered inline onclick (__doPostBack) runs before
+                any handler bound directly to the button, and it builds the postback body right
+                away. Listening in the capture phase on the picker control lets us write the
+                selected person to the hidden fields before that postback is built. Previously
+                the button had no type, so a second (form submit) postback carried the correct
+                value and hid this ordering problem.
+
+                Reason: The single Select postback must carry the newly selected person.
+            */
+            $pickerControl[0].addEventListener('click', function (e) {
+                if (!$(e.target).closest('.js-personpicker-select').length) {
+                    return;
+                }
+
                 var $radInput = $pickerControl.find('input:checked'),
                     selectedValue = $radInput.val(),
                     selectedText = $radInput.closest('.js-picker-select-item').attr('data-person-name');
 
                 setSelectedPerson(selectedValue, selectedText);
                 clearSearchFields();
-            });
+            }, true);
 
             var toggleSearchFields = function () {
                 var expanded = $pickerExpandSearchFields.val();

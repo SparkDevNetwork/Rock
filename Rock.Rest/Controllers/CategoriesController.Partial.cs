@@ -165,6 +165,13 @@ namespace Rock.Rest.Controllers
             bool hasActiveFlag = false;
             bool excludeInactiveItems = !includeInactiveItems;
 
+            // Not every categorized item inherits security from its category, so a
+            // denied parent hides its whole listing.
+            if ( IsRequestedParentCategoryDenied( id, rootCategoryId, currentPerson ) )
+            {
+                return new List<CategoryItem>().AsQueryable();
+            }
+
             IQueryable<Category> qry = Get();
 
             if ( id == 0 )
@@ -422,6 +429,13 @@ namespace Rock.Rest.Controllers
             bool hasActiveFlag = false;
             bool excludeInactiveItems = !includeInactiveItems;
 
+            // Not every categorized item inherits security from its category, so a
+            // denied parent hides its whole listing.
+            if ( IsRequestedParentCategoryDenied( id, rootCategoryId, currentPerson ) )
+            {
+                return new List<CategoryItem>().AsQueryable();
+            }
+
             IQueryable<Category> qry = Get();
 
             if ( id == 0 )
@@ -629,6 +643,27 @@ namespace Rock.Rest.Controllers
             }
 
             return categoryItemList.AsQueryable();
+        }
+
+        /// <summary>
+        /// Determines whether the person is denied view access to the category whose children are being requested.
+        /// </summary>
+        /// <param name="id">The category identifier passed to the tree action.</param>
+        /// <param name="rootCategoryId">The root category identifier used when <paramref name="id"/> is zero.</param>
+        /// <param name="currentPerson">The person requesting the children.</param>
+        /// <returns><c>true</c> if the requested parent category exists and the person can't view it; otherwise <c>false</c>.</returns>
+        private bool IsRequestedParentCategoryDenied( int id, int rootCategoryId, Person currentPerson )
+        {
+            var requestedParentId = id == 0 ? rootCategoryId : id;
+
+            if ( requestedParentId == 0 )
+            {
+                return false;
+            }
+
+            var parentCategory = CategoryCache.Get( requestedParentId );
+
+            return parentCategory != null && !parentCategory.IsAuthorized( Authorization.VIEW, currentPerson );
         }
 
         /// <summary>

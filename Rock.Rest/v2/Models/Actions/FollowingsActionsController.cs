@@ -28,7 +28,7 @@ using Rock.Web.Cache;
 using Rock.ViewModels.Rest.Models;
 using Rock.Security;
 
-#if WEBFORMS
+#if NETFRAMEWORK
 using IActionResult = System.Web.Http.IHttpActionResult;
 using RoutePrefixAttribute = System.Web.Http.RoutePrefixAttribute;
 using RouteAttribute = System.Web.Http.RouteAttribute;

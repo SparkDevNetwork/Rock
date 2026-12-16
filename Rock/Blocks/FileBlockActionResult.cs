@@ -18,12 +18,20 @@ using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Net.Http;
+#if REVIEW_NETFRAMEWORK
 using System.Net.Http.Formatting;
+#endif
 using System.Net.Http.Headers;
 using System.Threading;
 using System.Threading.Tasks;
+#if REVIEW_NETFRAMEWORK
 using System.Web.Http;
 using System.Web.Http.Results;
+#endif
+
+#if REVIEW_NET
+using Microsoft.AspNetCore.Mvc;
+#endif
 
 namespace Rock.Blocks
 {
@@ -84,6 +92,7 @@ namespace Rock.Blocks
 
         #region Methods
 
+#if REVIEW_NETFRAMEWORK
         /// <inheritdoc/>
         internal override Task<IHttpActionResult> ExecuteAsync( ApiController controller, IContentNegotiator defaultContentNegotiator, List<MediaTypeFormatter> validFormatters, CancellationToken cancellationToken )
         {
@@ -109,6 +118,24 @@ namespace Rock.Blocks
 
             return Task.FromResult<IHttpActionResult>( new ResponseMessageResult( response ) );
         }
+#else
+        /// <inheritdoc/>
+        internal override Task<IActionResult> ExecuteAsync( CancellationToken cancellationToken )
+        {
+            // FileStreamResult disposes the stream after the response is sent
+            // and sets Content-Length when the stream can seek.
+            var result = new FileStreamResult( _stream, _contentType );
+
+            // Setting the download name makes the response an attachment, so
+            // only set it when a filename was given.
+            if ( _filename.IsNotNullOrWhiteSpace() )
+            {
+                result.FileDownloadName = _filename;
+            }
+
+            return Task.FromResult<IActionResult>( result );
+        }
+#endif
 
         #endregion
     }

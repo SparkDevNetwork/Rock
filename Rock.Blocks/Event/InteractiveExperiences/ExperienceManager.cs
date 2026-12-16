@@ -47,7 +47,7 @@ namespace Rock.Blocks.Event.InteractiveExperiences
     [Category( "Event > Interactive Experiences" )]
     [Description( "Manages an active interactive experience." )]
     [IconCssClass( "ti ti-question-mark" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -139,7 +139,10 @@ namespace Rock.Blocks.Event.InteractiveExperiences
                 var token = new ExperienceToken
                 {
                     OccurrenceId = occurrence.IdKey,
-                    IsModerator = true
+                    IsModerator = true,
+                    IssuedToPersonId = RequestContext.CurrentPerson?.Id,
+                    BlockId = BlockId,
+                    ExpiresAt = DateTimeOffset.UtcNow.AddHours( 24 )
                 };
 
                 box.ExperienceToken = Encryption.EncryptString( token.ToJson() );

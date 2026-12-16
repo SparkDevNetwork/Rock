@@ -47,7 +47,9 @@ namespace Rock.Model
         /// </value>
         [Required]
         [DataMember( IsRequired = true )]
+#if NETFRAMEWORK
         [Index( "IX_PersonAliasId_DuplicatePersonAliasId", 0, IsUnique = true )]
+#endif
         public int PersonAliasId { get; set; }
 
         /// <summary>
@@ -58,7 +60,9 @@ namespace Rock.Model
         /// </value>
         [Required]
         [DataMember( IsRequired = true )]
+#if NETFRAMEWORK
         [Index( "IX_PersonAliasId_DuplicatePersonAliasId", 1, IsUnique = true )]
+#endif
         public int DuplicatePersonAliasId { get; set; }
 
         /// <summary>
@@ -127,7 +131,9 @@ namespace Rock.Model
         /// The match score.
         /// </value>
         [DataMember]
+#if NETFRAMEWORK
         [Index]
+#endif
         public double? ConfidenceScore { get; private set; }
 
         #endregion

@@ -18,7 +18,7 @@ using System;
 using System.Collections.Specialized;
 using System.Data.Entity;
 using System.Linq;
-using System.Text;
+using System.Security.Cryptography;
 
 using Rock.Cms;
 using Rock.Web.Cache;
@@ -27,7 +27,6 @@ namespace Rock.Model
 {
     public partial class PageShortLink : ICacheable
     {
-        private static readonly Random _random = new Random( Guid.NewGuid().GetHashCode() );
         private static readonly char[] alphaCharacters = new char[] { 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z' };
 
         /// <summary>
@@ -37,14 +36,49 @@ namespace Rock.Model
         /// <returns></returns>
         public static string GetRandomToken( int length )
         {
-            StringBuilder sb = new StringBuilder();
-            int poolSize = alphaCharacters.Length;
-            for ( int i = 0; i < length; i++ )
+            /*
+                11/30/2026 - MSE
+
+                Tokens are generated using RandomNumberGenerator.
+
+                Reason: Improved token generation.
+            */
+            // A length below 1 returns an empty token, as before.
+            var chars = new char[Math.Max( length, 0 )];
+
+            using ( var rng = RandomNumberGenerator.Create() )
             {
-                sb.Append( alphaCharacters[_random.Next( poolSize )] );
+                for ( var i = 0; i < chars.Length; i++ )
+                {
+                    chars[i] = alphaCharacters[GetRandomIndex( rng, alphaCharacters.Length )];
+                }
             }
 
-            return sb.ToString();
+            return new string( chars );
+        }
+
+        /// <summary>
+        /// Gets a random index that is greater than or equal to 0 and less than
+        /// <paramref name="exclusiveUpperBound"/>.
+        /// </summary>
+        /// <param name="rng">The random number generator.</param>
+        /// <param name="exclusiveUpperBound">The exclusive upper bound.</param>
+        /// <returns>The random index.</returns>
+        private static int GetRandomIndex( RandomNumberGenerator rng, int exclusiveUpperBound )
+        {
+            // Discard values above the largest multiple of the bound so
+            // every index is equally likely.
+            var limit = uint.MaxValue - ( uint.MaxValue % ( uint ) exclusiveUpperBound );
+            var bytes = new byte[4];
+            uint value;
+
+            do
+            {
+                rng.GetBytes( bytes );
+                value = BitConverter.ToUInt32( bytes, 0 );
+            } while ( value >= limit );
+
+            return ( int ) ( value % ( uint ) exclusiveUpperBound );
         }
 
         #region Virtual Properties

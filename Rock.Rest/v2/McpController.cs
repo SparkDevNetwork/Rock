@@ -35,7 +35,7 @@ using System.Threading.Tasks;
 using System.Net.Http;
 using System.Linq;
 
-#if WEBFORMS
+#if NETFRAMEWORK
 using IActionResult = System.Web.Http.IHttpActionResult;
 using RoutePrefixAttribute = System.Web.Http.RoutePrefixAttribute;
 using RouteAttribute = System.Web.Http.RouteAttribute;

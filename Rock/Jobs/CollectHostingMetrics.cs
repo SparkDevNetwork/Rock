@@ -78,6 +78,7 @@ namespace Rock.Jobs
 
         #region Fields
 
+#if REVIEW_NETFRAMEWORK
         private int _commandTimeout;
         private int? _maximumMetricsToRetain;
 
@@ -128,11 +129,13 @@ namespace Rock.Jobs
 
         // For each Job run, the value of each PerformanceCounter will be stored here, before being saved as a new MetricValue.
         private IDictionary<Guid, PerformanceCounterMetricValue> _performanceCounterMetricValues;
+#endif
 
         #endregion
 
         #region Properties
 
+#if NETFRAMEWORK
         /// <summary>
         /// Gets the <see cref="PerformanceCounter"/>s of interest.
         /// </summary>
@@ -151,12 +154,14 @@ namespace Rock.Jobs
                 return _performanceCounters;
             }
         }
+#endif
 
         #endregion
 
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {
+#if NETFRAMEWORK
             try
             {
                 /*
@@ -185,8 +190,12 @@ namespace Rock.Jobs
                 ExceptionLogService.LogException( ex );
                 throw;
             }
+#else
+            throw new NotSupportedException( "This job is only supported in WebForms applications." );
+#endif
         }
 
+#if NETFRAMEWORK
         /// <summary>
         /// Determines if the ADO.NET <see cref="PerformanceCounter"/>s are enabled.
         /// </summary>
@@ -365,5 +374,6 @@ namespace Rock.Jobs
                 } );
             }
         }
+#endif
     }
 }

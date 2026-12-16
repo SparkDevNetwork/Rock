@@ -21,12 +21,15 @@ using System.Linq;
 using System.Runtime.Serialization;
 using System.Text;
 using System.Web;
+#if REVIEW_NETFRAMEWORK
 using System.Web.Security;
+#endif
 
 using Rock.Bus.Message;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
+using Rock.Net;
 using Rock.Utility;
 using Rock.Utility.Settings;
 using Rock.Web.Cache;
@@ -92,6 +95,11 @@ namespace Rock.Security
         /// Cache Key
         /// </summary>
         private const string CACHE_KEY = "Rock.Security.Authorization";
+
+        /// <summary>
+        /// The purpose used when encrypting the unsecure person identifier cookie.
+        /// </summary>
+        private const string UNSECURE_PERSON_IDENTIFIER_ENCRYPTION_PURPOSE = "Rock.Security.UnsecurePersonIdentifier";
 
         /// <summary>
         /// Authorization to view object
@@ -817,77 +825,78 @@ namespace Rock.Security
         }
 
         /// <summary>
-        /// Gets the auth cookie.
-        /// </summary>
-        /// <param name="userName">Name of the user.</param>
-        /// <param name="isPersisted">if set to <c>true</c> [is persisted].</param>
-        /// <param name="isImpersonated">if set to <c>true</c> [is impersonated].</param>
-        /// <param name="isTwoFactorAuthenticated">if set to <c>true</c> [is two-factor authenticated].</param>
-        private static HttpCookie GetAuthCookie( string userName, bool isPersisted, bool isImpersonated, bool isTwoFactorAuthenticated )
-        {
-            return GetAuthCookie( userName, isPersisted, isImpersonated, isTwoFactorAuthenticated, FormsAuthentication.Timeout );
-        }
-
-        /// <summary>
-        /// Gets the auth cookie.
-        /// </summary>
-        /// <param name="userName">Name of the user.</param>
-        /// <param name="isPersisted">if set to <c>true</c> [is persisted].</param>
-        /// <param name="isImpersonated">if set to <c>true</c> [is impersonated].</param>
-        /// <param name="expiresIn">The cookie expiration.</param>
-        /// <param name="isTwoFactorAuthenticated">if set to <c>true</c> [is two-factor authenticated].</param>
-        private static HttpCookie GetAuthCookie( string userName, bool isPersisted, bool isImpersonated, bool isTwoFactorAuthenticated, TimeSpan expiresIn )
-        {
-            var userData = new AuthenticationTicketUserData( isImpersonated, isTwoFactorAuthenticated );
-
-            var ticket = new FormsAuthenticationTicket(
-                1,
-                userName,
-                RockDateTime.SystemDateTime,
-                RockDateTime.SystemDateTime.Add( expiresIn ),
-                isPersisted,
-                userData.ToJson(),
-                FormsAuthentication.FormsCookiePath );
-            
-            var authCookie = GetAuthCookie( GetCookieDomain(), FormsAuthentication.Encrypt( ticket ) );
-
-            if ( ticket.IsPersistent )
-            {
-                authCookie.Expires = ticket.Expiration;
-            }
-
-            return authCookie;
-        }
-
-        /// <summary>
         /// Gets the simple authentication cookie.
         /// </summary>
         /// <param name="userName">Name of the user.</param>
         /// <param name="isPersisted">if set to <c>true</c> [is persisted].</param>
         /// <param name="isImpersonated">if set to <c>true</c> [is impersonated].</param>
         /// <returns></returns>
+        /// <remarks>
+        /// <para>
+        /// Deprecated as part of the <c>PersonSession</c> rollout. Under the
+        /// new model the canonical cookie producer is
+        /// <c>PersonSessionService.GetCookieValue(PersonSession)</c>, called
+        /// against a session built via <c>StartComponentSession(...)</c> and
+        /// saved through the standard <c>RockContext.SaveChanges()</c> flow.
+        /// </para>
+        /// <para>
+        /// This helper is a thin
+        /// wrapper that resolves (or creates) a <c>Component</c>-source
+        /// <see cref="PersonSession"/> for the named <see cref="UserLogin"/>
+        /// via
+        /// <see cref="PersonSessionService.FindOrCreateDeviceComponentSession(Net.RockRequestContext, UserLogin)"/>
+        /// and returns the resulting new-format cookie wrapped as a
+        /// <see cref="SimpleCookie"/>. The <paramref name="isPersisted"/>
+        /// argument is ignored — every Mobile / TV device session is
+        /// inherently persistent. <paramref name="isImpersonated"/> set to
+        /// <c>true</c> throws <see cref="NotSupportedException"/> because
+        /// admin impersonation now flows through
+        /// <c>PersonSessionService.ImpersonatePerson</c> and
+        /// must NOT be initiated through this seam.
+        /// </para>
+        /// <para>
+        /// Full removal of this helper targets Rock v23 alongside the rest
+        /// of the legacy auth surface.
+        /// </para>
+        /// </remarks>
+        [Obsolete( "Use PersonSessionService.StartComponentSession + RockContext.SaveChanges + PersonSessionService.GetCookieValue(session) instead." )]
+        [RockObsolete( "21.0" )]
         public static SimpleCookie GetSimpleAuthCookie( string userName, bool isPersisted, bool isImpersonated )
         {
-            var authCookie = GetAuthCookie( userName, isPersisted, isImpersonated, isTwoFactorAuthenticated: false );
+            if ( isImpersonated )
+            {
+                throw new NotSupportedException( "GetSimpleAuthCookie no longer supports admin impersonation. Use PersonSessionService.ImpersonatePerson for that flow." );
+            }
 
-            if ( authCookie == null )
+            var rockContext = RockApp.Current.CreateRockContext();
+            var userLogin = new UserLoginService( rockContext ).GetByUserName( userName );
+            if ( userLogin == null )
             {
                 return null;
             }
 
+            var requestContext = Rock.Net.RockRequestContextAccessor.Current;
+            var personSessionService = new Rock.Model.PersonSessionService( rockContext );
+            var session = personSessionService.FindOrCreateDeviceComponentSession( requestContext, userLogin );
+
             return new SimpleCookie
             {
-                Expires = authCookie.Expires,
-                Name = authCookie.Name,
-                Value = authCookie.Value
+                Name = Rock.Model.PersonSessionService.AuthCookieName,
+                Value = personSessionService.GetCookieValue( session ),
+                Expires = session.IsPersistent
+                    ? RockDateTime.Now.Add( Rock.Model.PersonSessionService.AuthCookieTimeout )
+                    : default
             };
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the user data in an authentication ticket.
         /// </summary>
         /// <param name="formsAuthenticationTicket">The forms authentication ticket.</param>
         /// <returns>The user data.</returns>
+        [RockObsolete( "21.0" )]
+        [Obsolete( "Parses legacy FormsAuthenticationTicket UserData; used only by the obsolete legacy-ticket upgrade path. Authentication state now lives on PersonSession." )]
         internal static IAuthenticationTicketUserData GetUserData( FormsAuthenticationTicket formsAuthenticationTicket )
         {
             if ( formsAuthenticationTicket == null )
@@ -919,6 +928,7 @@ namespace Rock.Security
                 isImpersonated: formsAuthenticationTicket.UserData?.ToString().ToLower() == "true",
                 isTwoFactorAuthenticated: false );
         }
+#endif
 
         /// <summary>
         /// Sets the auth cookie.
@@ -926,6 +936,8 @@ namespace Rock.Security
         /// <param name="userName">Name of the user.</param>
         /// <param name="isPersisted">if set to <c>true</c> [is persisted].</param>
         /// <param name="isImpersonated">if set to <c>true</c> [is impersonated].</param>
+        [RockObsolete( "21.0" )]
+        [Obsolete( "Use PersonSessionService.StartComponentSession + RockContext.SaveChanges + PersonSessionService.SetAuthCookie( session, requestContext ) instead." )]
         public static void SetAuthCookie( string userName, bool isPersisted, bool isImpersonated )
         {
             SetAuthCookie( userName, isPersisted, isImpersonated, isTwoFactorAuthenticated: false );
@@ -938,44 +950,40 @@ namespace Rock.Security
         /// <param name="isPersisted">if set to <c>true</c> [is persisted].</param>
         /// <param name="isImpersonated">if set to <c>true</c> [is impersonated].</param>
         /// <param name="isTwoFactorAuthenticated">if set to <c>true</c> [is two-factor authenticated].</param>
+        [RockObsolete( "21.0" )]
+        [Obsolete( "Use PersonSessionService.StartComponentSession + RockContext.SaveChanges + PersonSessionService.SetAuthCookie( session, requestContext ) instead." )]
         public static void SetAuthCookie( string userName, bool isPersisted, bool isImpersonated, bool isTwoFactorAuthenticated )
         {
-            SetAuthCookie( userName, isPersisted, isImpersonated, isTwoFactorAuthenticated, FormsAuthentication.Timeout );
-        }
+            /*
+                12/10/26 - CLAUDE
 
-        /// <summary>
-        /// Sets the auth cookie.
-        /// </summary>
-        /// <param name="userName">Name of the user.</param>
-        /// <param name="isPersisted">if set to <c>true</c> [is persisted].</param>
-        /// <param name="isImpersonated">if set to <c>true</c> [is impersonated].</param>
-        /// <param name="isTwoFactorAuthenticated">if set to <c>true</c> [is two-factor authenticated].</param>
-        /// <param name="expiresIn">The cookie expiration.</param>
-        internal static void SetAuthCookie( string userName, bool isPersisted, bool isImpersonated, bool isTwoFactorAuthenticated, TimeSpan expiresIn )
-        {
-            var authCookie = GetAuthCookie( userName, isPersisted, isImpersonated, isTwoFactorAuthenticated, expiresIn );
-            RockPage.AddOrUpdateCookie( authCookie );
+                This used to write a legacy FormsAuthenticationTicket cookie.
+                The legacy upgrade drops non-persistent and impersonated
+                tickets, so a plugin calling this with isPersisted: false
+                (Subsplash does) signed nobody in, and the request that called
+                it stayed anonymous because Rock reads identity from
+                RockRequestContext. It now starts a real PersonSession, writes
+                the new-format cookie and attaches the session to the current
+                request.
 
-            // If cookie is for a more generic domain, we need to store that domain so that we can expire it correctly
-            // when the user signs out.
-            if ( authCookie.Domain.IsNullOrWhiteSpace() )
+                Reason: Keep plugins that sign people in through this method working.
+            */
+            if ( isImpersonated )
             {
-                return;
+                throw new NotSupportedException( "SetAuthCookie no longer supports admin impersonation. Use PersonSessionService.ImpersonatePerson for that flow." );
             }
 
-            var domainCookie =
-                new HttpCookie( $"{FormsAuthentication.FormsCookieName}_DOMAIN", authCookie.Domain )
-                {
-                    HttpOnly = true,
-                    Domain = authCookie.Domain,
-                    Path = FormsAuthentication.FormsCookiePath,
-                    Secure = FormsAuthentication.RequireSSL,
-                    Expires = authCookie.Expires
-                };
+            var requestContext = Rock.Net.RockRequestContextAccessor.Current
+                ?? throw new InvalidOperationException( "SetAuthCookie requires a current request context." );
 
-            RockPage.AddOrUpdateCookie( domainCookie );
+            // The context is intentionally not disposed: the session attached
+            // to the request lazy-loads its person through it.
+            var rockContext = RockApp.Current.CreateRockContext();
+
+            new Rock.Model.PersonSessionService( rockContext ).StartSessionForUserName( requestContext, userName, isPersisted, isTwoFactorAuthenticated );
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Checks to see if the user's browser is recognized and sets the recognition cookie for future checks.
         /// </summary>
@@ -1003,158 +1011,44 @@ namespace Rock.Security
         {
             RockPage.AddOrUpdateCookie( ROCK_BROWSER_RECOGNITION_COOKIE, personRecognitionValue, RockDateTime.SystemDateTime.AddYears( 1 ) );
         }
+#endif
 
         /// <summary>
-        /// Signs a user out of rock by deleting the appropriate forms authentication cookies
+        /// Signs the current user out of Rock.
         /// </summary>
+        /// <remarks>
+        /// <para>
+        /// 6/25/26 - DH
+        ///
+        /// This obsolete method now proxies to
+        /// <see cref="Rock.Model.PersonSessionService.SignOut(Rock.Net.RockRequestContext)"/>,
+        /// the single sign-out seam under the PersonSession model. That seam
+        /// performs a superset of the original behavior: it clears the unsecured
+        /// person identifier cookie and the <c>.ROCK</c> cookie (at its issued
+        /// scope) AND invalidates the <c>PersonSession</c> server-side — the last
+        /// of which the original forms-authentication body never did.
+        ///
+        /// It requires an ambient <see cref="Rock.Net.RockRequestContext"/>. When
+        /// none is available (e.g. called off a non-web thread) it throws rather
+        /// than silently performing a partial, cookie-only sign-out that would
+        /// leave the server-side session active. There are no in-core callers,
+        /// and any call without a request context is a caller bug, so a clear
+        /// exception is preferable to a misleading success.
+        ///
+        /// Reason: Bridge the obsolete static sign-out to the PersonSession seam.
+        /// </para>
+        /// </remarks>
+        /// <exception cref="InvalidOperationException">Thrown when there is no active request context to sign out of.</exception>
+        [RockObsolete( "21.0" )]
+        [Obsolete( "Use PersonSessionService.SignOut( requestContext ) instead." )]
         public static void SignOut()
         {
-            UnregisterChatPushDevice();
-            ExpireChatSignedInCookie();
-            ExpireUnsecuredPersonIdentifierCookie();
+            var requestContext = Rock.Net.RockRequestContextAccessor.Current
+                ?? throw new InvalidOperationException( "Authorization.SignOut() requires an active request context. Use PersonSessionService.SignOut( requestContext ) instead." );
 
-            var domainCookieName = $"{FormsAuthentication.FormsCookieName}_DOMAIN";
-            var domainCookie = HttpContext.Current.Request.Cookies[domainCookieName];
+            using var rockContext = RockApp.Current.CreateRockContext();
 
-            if ( domainCookie != null )
-            {
-                var authCookie = GetAuthCookie( domainCookie.Value, null );
-                authCookie.Expires = RockDateTime.SystemDateTime.AddDays( -1d );
-                RockPage.AddOrUpdateCookie( authCookie );
-
-                domainCookie = new HttpCookie( domainCookieName )
-                {
-                    HttpOnly = true,
-                    Domain = authCookie.Domain,
-                    Path = FormsAuthentication.FormsCookiePath,
-                    Secure = FormsAuthentication.RequireSSL,
-                    Expires = RockDateTime.SystemDateTime.AddDays( -1d )
-                };
-
-                RockPage.AddOrUpdateCookie( domainCookie );
-            }
-            else
-            {
-                FormsAuthentication.SignOut();
-            }
-        }
-
-        /// <summary>
-        /// Takes this browser out of chat push for the person signing out. The Chat block keeps
-        /// the browser's push token in a cookie because it is not on the page that signs out; the
-        /// platform calls run in the background, so sign-out never waits on them or fails by them.
-        /// </summary>
-        private static void UnregisterChatPushDevice()
-        {
-            try
-            {
-                var cookie = HttpContext.Current?.Request.Cookies[Rock.Communication.Chat.Platform.Session.ChatSessionHelper.PushCookieName];
-                if ( cookie == null )
-                {
-                    return;
-                }
-
-                var personId = UserLoginService.GetCurrentUser( false )?.PersonId;
-                if ( !Rock.Communication.Chat.Platform.Session.ChatSessionHelper.UnregisterPushDeviceAtSignOut( personId, cookie.Value ) )
-                {
-                    return;
-                }
-
-                RockPage.AddOrUpdateCookie( new HttpCookie( Rock.Communication.Chat.Platform.Session.ChatSessionHelper.PushCookieName )
-                {
-                    Path = "/",
-                    Expires = RockDateTime.SystemDateTime.AddDays( -1d )
-                } );
-            }
-            catch ( Exception exception )
-            {
-                // Push is extra; a failure here must never stop a person signing out.
-                ExceptionLogService.LogException( exception );
-            }
-        }
-
-        /// <summary>
-        /// Expires the cookie the Chat block keeps while nobody has signed out here, so the next
-        /// Chat block on this browser forgets the drafts the last person left unsent.
-        /// </summary>
-        private static void ExpireChatSignedInCookie()
-        {
-            if ( HttpContext.Current?.Request.Cookies.AllKeys.Contains( Rock.Communication.Chat.Platform.Session.ChatSessionHelper.SignedInCookieName ) != true )
-            {
-                return;
-            }
-
-            RockPage.AddOrUpdateCookie( new HttpCookie( Rock.Communication.Chat.Platform.Session.ChatSessionHelper.SignedInCookieName )
-            {
-                Path = "/",
-                Expires = RockDateTime.SystemDateTime.AddDays( -1d )
-            } );
-        }
-
-        /// <summary>
-        /// Expires the Unsecured Person Identifier Cookie
-        /// </summary>
-        /// <returns></returns>
-        private static void ExpireUnsecuredPersonIdentifierCookie()
-        {
-            if ( HttpContext.Current.Request.Cookies.AllKeys.Contains( Rock.Security.Authorization.COOKIE_UNSECURED_PERSON_IDENTIFIER ) )
-            {
-                RockPage.AddOrUpdateCookie( Rock.Security.Authorization.COOKIE_UNSECURED_PERSON_IDENTIFIER, null, RockDateTime.SystemDateTime.AddDays( -1d ) );
-            }
-        }
-
-        /// <summary>
-        /// Create a forms authentication cookie.
-        /// </summary>
-        /// <param name="domain">The domain.</param>
-        /// <param name="value">The value.</param>
-        /// <returns></returns>
-        private static HttpCookie GetAuthCookie( string domain, string value )
-        {
-            // Get the SameSite setting from the Global Attributes. If not set then default to Lax. Official IETF values are "Lax", "Strict", and "None".
-            SameSiteCookieSetting sameSiteCookieSetting = GlobalAttributesCache.Get().GetValue( "core_SameSiteCookieSetting" ).ConvertToEnumOrNull<SameSiteCookieSetting>() ?? SameSiteCookieSetting.Lax;
-
-            // If IsSecureConnection is false then check the scheme in case the web server is behind a load balancer.
-            // The server could use unencrypted traffic to the balancer, which would encrypt it before sending to the browser.
-            var secureSetting = HttpContext.Current.Request.IsSecureConnection || HttpContext.Current.Request.UrlProxySafe().Scheme == "https" ? ";Secure" : string.Empty;
-
-            // For browsers to recognize SameSite=none the Secure tag is required, but it doesn't hurt to add it for all samesite settings.
-            string sameSiteCookieValue = $";SameSite={sameSiteCookieSetting}{secureSetting}";
-
-            var httpCookie = new HttpCookie( FormsAuthentication.FormsCookieName, value )
-            {
-                Domain = domain.IsNotNullOrWhiteSpace() ? domain : FormsAuthentication.CookieDomain,
-                HttpOnly = true,
-                Path = FormsAuthentication.FormsCookiePath + sameSiteCookieValue,
-                Secure = FormsAuthentication.RequireSSL
-            };
-
-            return httpCookie;
-        }
-
-        /// <summary>
-        /// Gets the domain for the forms authentication cookie. This is based on whether the current host name has an entry in the 'Domains Sharing Logins' defined type.
-        /// </summary>
-        /// <returns></returns>
-        private static string GetCookieDomain()
-        {
-            // Get the domains that should be saving cookies as domain level cookies instead of the default of subdomain level.
-            var dt = DefinedTypeCache.Get( SystemGuid.DefinedType.DOMAINS_SHARING_LOGINS.AsGuid() );
-            var domains = dt?.DefinedValues.Select( v => v.Value ).ToList() ?? new List<string>();
-
-            // Get the first domain in the list that the current request's host name ends with
-            var host = WebRequestHelper.GetHostNameFromRequest( HttpContext.Current );
-            var domain = domains.FirstOrDefault( d => host.ToLower().EndsWith( d.ToLower() ) );
-            if ( !domain.IsNotNullOrWhiteSpace() )
-            {
-                return null;
-            }
-
-            // Make sure domain name is prefixed with a '.'
-            domain = domain != null && domain.StartsWith( "." ) ? domain : $".{domain}";
-
-            // Make sure there now at least two '.' characters (this is required for browser to store cookie).
-            return domain.Count( c => c == '.' ) >= 2 ? domain : string.Empty;
+            new PersonSessionService( rockContext ).SignOut( requestContext );
         }
 
         /// <summary>
@@ -1183,16 +1077,61 @@ namespace Rock.Security
             return ItemAuthorized( entity, action, person, true, checkParentAuthority, ref recursiveCallCount );
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Sets the unsecure person identifier (COOKIE_UNSECURED_PERSON_IDENTIFIER) cookie.
         /// </summary>
         /// <param name="personAliasGuid">The person alias unique identifier.</param>
         public static void SetUnsecurePersonIdentifier( Guid personAliasGuid )
         {
+            /*
+                10/7/2026 - MSE
+
+                The cookie value is encrypted with a key that is only used for
+                this cookie. Read it with GetUnsecurePersonIdentifier().
+
+                Reason: Make sure the cookie value was set by Rock.
+            */
             HttpCookie httpcookie = new HttpCookie( Rock.Security.Authorization.COOKIE_UNSECURED_PERSON_IDENTIFIER );
-            httpcookie.Value = personAliasGuid.ToString();
+            httpcookie.Value = Encryption.EncryptStringForPurpose( personAliasGuid.ToString(), UNSECURE_PERSON_IDENTIFIER_ENCRYPTION_PURPOSE );
             httpcookie.Expires = RockDateTime.SystemDateTime.AddYears( 1 );
             RockPage.AddOrUpdateCookie( httpcookie );
+        }
+#endif
+
+        /// <summary>
+        /// Gets the person alias unique identifier from the unsecure person
+        /// identifier (COOKIE_UNSECURED_PERSON_IDENTIFIER) cookie that was set
+        /// by <see cref="SetUnsecurePersonIdentifier(Guid)"/>.
+        /// </summary>
+        /// <returns>The person alias unique identifier, or <c>null</c> if the cookie is missing or not valid.</returns>
+        [Rock.Attribute.RockInternal( "17.11", true )]
+        public static Guid? GetUnsecurePersonIdentifier()
+        {
+#if REVIEW_NETFRAMEWORK
+            var httpCookie = HttpContext.Current?.Request.Cookies[Rock.Security.Authorization.COOKIE_UNSECURED_PERSON_IDENTIFIER]?.Value;
+#else
+            var httpCookie = RockRequestContextAccessor.Current?.GetCookieValue( Rock.Security.Authorization.COOKIE_UNSECURED_PERSON_IDENTIFIER );
+#endif
+
+            return GetUnsecurePersonIdentifier( httpCookie );
+        }
+
+        /// <summary>
+        /// Gets the person alias unique identifier from a value of the unsecure
+        /// person identifier (COOKIE_UNSECURED_PERSON_IDENTIFIER) cookie that
+        /// was set by <see cref="SetUnsecurePersonIdentifier(Guid)"/>.
+        /// </summary>
+        /// <param name="cookieValue">The value of the cookie.</param>
+        /// <returns>The person alias unique identifier, or <c>null</c> if the value is missing or not valid.</returns>
+        internal static Guid? GetUnsecurePersonIdentifier( string cookieValue )
+        {
+            if ( cookieValue.IsNullOrWhiteSpace() )
+            {
+                return null;
+            }
+
+            return Encryption.DecryptStringForPurpose( cookieValue, UNSECURE_PERSON_IDENTIFIER_ENCRYPTION_PURPOSE ).AsGuidOrNull();
         }
 
         #endregion
@@ -1648,6 +1587,8 @@ namespace Rock.Security
         /// <summary>
         /// User data in an authentication ticket.
         /// </summary>
+        [RockObsolete( "21.0" )]
+        [Obsolete( "Legacy FormsAuthenticationTicket UserData payload. Superseded by PersonSession-based authentication state." )]
         private class AuthenticationTicketUserData : IAuthenticationTicketUserData
         {
             /// <inheritdoc />
@@ -1818,6 +1759,15 @@ namespace Rock.Security
         {
             get
             {
+                /*
+                    10/19/2026 - MSE
+
+                    The display name is an HTML fragment (the small labels and the span are markup)
+                    that the Security block shows as HTML. Person, role and group names are stored
+                    data that a person or group leader can set, so they are HTML encoded here.
+
+                    Reason: Prevent stored XSS through names shown in the Security dialog.
+                */
                 // All Users
                 switch ( SpecialRole )
                 {
@@ -1840,7 +1790,7 @@ namespace Rock.Security
                                 var person = personService.Get( PersonId.Value );
                                 if ( person != null )
                                 {
-                                    return person.FullName + " <small>(User)</small>";
+                                    return person.FullName.EncodeHtml() + " <small>(User)</small>";
                                 }
                             }
                             catch
@@ -1860,14 +1810,14 @@ namespace Rock.Security
                             if ( role != null )
                             {
                                 return ( role.IsSecurityTypeGroup ? "" : "GROUP - " ) +
-                                       role.Name + " <small>(Role)</small>";
+                                       role.Name.EncodeHtml() + " <small>(Role)</small>";
                             }
 
                             var groupService = new GroupService( RockApp.Current.CreateRockContext() );
                             var group = groupService.Get( GroupId.Value );
                             if ( group != null )
                             {
-                                return $"<span class='text-muted'>GROUP - {group.Name} <small>(No longer a valid active role)</small></span>";
+                                return $"<span class='text-muted'>GROUP - {group.Name.EncodeHtml()} <small>(No longer a valid active role)</small></span>";
                             }
                         }
                         catch
@@ -1923,6 +1873,8 @@ namespace Rock.Security
     /// <summary>
     /// User data in an authentication ticket.
     /// </summary>
+    [RockObsolete( "21.0" )]
+    [Obsolete( "Legacy FormsAuthenticationTicket UserData contract. Superseded by PersonSession-based authentication state." )]
     internal interface IAuthenticationTicketUserData
     {
         /// <summary>

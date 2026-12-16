@@ -28,7 +28,6 @@ using Rock.Enums.Communication;
 using Rock.Model;
 using Rock.Obsidian.UI;
 using Rock.Security;
-using Rock.Security.SecurityGrantRules;
 using Rock.Tasks;
 using Rock.Utility;
 using Rock.ViewModels.Blocks.Communication.CommunicationDetail;
@@ -51,7 +50,7 @@ namespace Rock.Blocks.Communication
     [DisplayName( "Communication Detail" )]
     [Category( "Communication" )]
     [Description( "Used for displaying details of an existing communication that has already been created." )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -282,11 +281,6 @@ namespace Rock.Blocks.Communication
         private int PersonEntityTypeId => EntityTypeCache.Get<Person>()?.Id ?? 0;
 
         /// <summary>
-        /// Gets the <see cref="Rock.Model.Communication"/> <see cref="EntityType"/> identifier.
-        /// </summary>
-        private int CommunicationEntityTypeId => EntityTypeCache.Get<Rock.Model.Communication>()?.Id ?? 0;
-
-        /// <summary>
         /// A lazy-loaded dictionary of <see cref="CommunicationType"/>s by medium <see cref="EntityType"/> identifiers.
         /// </summary>
         private static Dictionary<int, CommunicationType> CommunicationTypeByMediumEntityTypeId = _communicationTypeByMediumEntityTypeId.Value;
@@ -340,10 +334,14 @@ namespace Rock.Blocks.Communication
                     }
                     else
                     {
-                        // Get the selected attributes from cache.
+                        // Get the selected attributes the current person is authorized to view.
+                        var currentPerson = GetCurrentPerson();
                         _recipientGridAttributeColumns = AttributeCache
                             .GetByEntityType( PersonEntityTypeId )
-                            .Where( a => RecipientGridSettings.SelectedAttributes.Contains( a.Guid ) )
+                            .Where( a =>
+                                RecipientGridSettings.SelectedAttributes.Contains( a.Guid )
+                                && a.IsAuthorized( Authorization.VIEW, currentPerson )
+                            )
                             .OrderBy( a => a.Order )
                             .ThenBy( a => a.Name )
                             .ThenBy( a => a.Id )
@@ -410,7 +408,9 @@ namespace Rock.Blocks.Communication
                 ? $"Communication #{communication.Id}"
                 : communication.Name;
 
-            ResponseContext.SetPageTitle( communicationName );
+            ResponseContext.SetPageTitle( communicationName.EncodeHtml() );
+
+            // The page encodes the browser title when it writes it.
             ResponseContext.SetBrowserTitle( communicationName );
 
             box.CommunicationDetail = GetCommunicationDetailBag( communicationInfo );
@@ -422,21 +422,7 @@ namespace Rock.Blocks.Communication
 
             box.Permissions = GetPermissions( communication );
 
-            box.SecurityGrantToken = GetSecurityGrantToken( communication.Id );
-
             return box;
-        }
-
-        /// <inheritdoc/>
-        protected override string RenewSecurityGrantToken()
-        {
-            var communication = GetCommunicationQueryFromPageParameter()?.AsNoTracking().FirstOrDefault();
-            if ( !GetIsAuthorizedToView( communication ) )
-            {
-                return string.Empty;
-            }
-
-            return GetSecurityGrantToken( communication.Id );
         }
 
         #endregion RockBlockType Implementation
@@ -651,6 +637,263 @@ namespace Rock.Blocks.Communication
         }
 
         /// <summary>
+        /// Gets the activity for a recipient of the current communication.
+        /// </summary>
+        /// <param name="communicationRecipientKey">The hashed identifier of the communication recipient.</param>
+        /// <returns>A bag containing the recipient's details and activity.</returns>
+        [BlockAction]
+        public BlockActionResult GetRecipientActivity( string communicationRecipientKey )
+        {
+            var communication = GetCommunicationQueryFromPageParameter()?.FirstOrDefault();
+            if ( communication == null )
+            {
+                return ActionBadRequest( $"Unable to find {CommunicationFriendlyName}." );
+            }
+
+            if ( !GetIsAuthorizedToView( communication ) )
+            {
+                return ActionUnauthorized( EditModeMessage.NotAuthorizedToView( CommunicationFriendlyName ) );
+            }
+
+            var recipientData = new CommunicationRecipientService( RockContext )
+                .GetQueryableByKey( communicationRecipientKey, false )
+                .AsNoTracking()
+                .Where( cr =>
+                    cr.CommunicationId == communication.Id
+                    && cr.PersonAlias != null
+                )
+                .Select( cr => new
+                {
+                    CommunicationRecipient = cr,
+                    cr.PersonAlias.Person,
+                    cr.PersonAlias.Person.PhoneNumbers,
+                    CampusName = cr.PersonAlias.Person.PrimaryCampus != null
+                        ? cr.PersonAlias.Person.PrimaryCampus.Name
+                        : string.Empty
+                } )
+                .FirstOrDefault();
+
+            if ( recipientData == null )
+            {
+                return ActionBadRequest();
+            }
+
+            var recipient = recipientData.CommunicationRecipient;
+            var person = recipientData.Person;
+
+            var personConnectionStatus = person.ConnectionStatusValueId.HasValue
+                ? DefinedValueCache.Get( person.ConnectionStatusValueId.Value )?.Value
+                : string.Empty;
+
+            var personMaritalStatus = person.MaritalStatusValueId.HasValue
+                ? DefinedValueCache.Get( person.MaritalStatusValueId.Value )?.Value
+                : string.Empty;
+
+            string personPhoneNumber = string.Empty;
+            if ( recipientData.PhoneNumbers?.Any() == true )
+            {
+                // Prefer SMS phone number; fall back to first phone number.
+                var phoneNumber = recipientData.PhoneNumbers
+                    .FirstOrDefault( p => p.IsMessagingEnabled )
+                    ?? recipientData.PhoneNumbers.First();
+
+                personPhoneNumber = phoneNumber.NumberFormatted;
+            }
+
+            var results = new CommunicationRecipientActivityResultsBag
+            {
+                PersonIdKey = person.IdKey,
+                PersonNickName = person.NickName,
+                PersonLastName = person.LastName,
+                PersonPhotoUrl = person.PhotoUrl,
+                PersonEmail = person.Email,
+                PersonCampusName = recipientData.CampusName,
+                PersonAge = person.Age,
+                PersonConnectionStatus = personConnectionStatus,
+                PersonMaritalStatus = personMaritalStatus,
+                PersonPhoneNumber = personPhoneNumber
+            };
+
+            var activities = new List<CommunicationRecipientActivityBag>();
+
+            // A local function to aid with consistent adding and sorting of activities when we've determined there
+            // are no more activities to add below.
+            BlockActionResult ResponseWithSortedActivities()
+            {
+                results.Activities = activities
+                    .OrderBy( a => a.ActivityDateTime )
+                    .ThenBy( a => a.Activity ) // Order "Opened" before "Click" (Etc.) when the timestamps match.
+                    .ToList();
+
+                return ActionOk( results );
+            }
+
+            var recipientModifiedDateTime = recipient.ModifiedDateTime ?? recipient.CreatedDateTime ?? RockDateTime.Now;
+
+            if ( recipient.Status == CommunicationRecipientStatus.Pending )
+            {
+                activities.Add( new CommunicationRecipientActivityBag
+                {
+                    Activity = CommunicationRecipientActivity.Pending,
+                    ActivityDateTime = recipientModifiedDateTime,
+                    Description = $"Message created {communication.CreatedDateTime?.ToString( "g" ) ?? string.Empty}."
+                } );
+
+                return ResponseWithSortedActivities();
+            }
+
+            if ( recipient.Status == CommunicationRecipientStatus.Cancelled )
+            {
+                activities.Add( new CommunicationRecipientActivityBag
+                {
+                    Activity = CommunicationRecipientActivity.Cancelled,
+                    ActivityDateTime = recipientModifiedDateTime,
+                    Description = "Message cancelled before delivering."
+                } );
+
+                return ResponseWithSortedActivities();
+            }
+
+            if ( recipient.SendDateTime.HasValue )
+            {
+                activities.Add( new CommunicationRecipientActivityBag
+                {
+                    Activity = CommunicationRecipientActivity.Sent,
+                    ActivityDateTime = recipient.SendDateTime.Value,
+                    Description = "Message successfully sent."
+                } );
+            }
+
+            if ( recipient.Status == CommunicationRecipientStatus.Failed )
+            {
+                activities.Add( new CommunicationRecipientActivityBag
+                {
+                    Activity = CommunicationRecipientActivity.DeliveryFailed,
+                    ActivityDateTime = recipientModifiedDateTime,
+                    Description = recipient.StatusNote ?? "Message delivery failed."
+                } );
+
+                return ResponseWithSortedActivities();
+            }
+
+            if ( recipient.DeliveredDateTime.HasValue )
+            {
+                activities.Add( new CommunicationRecipientActivityBag
+                {
+                    Activity = CommunicationRecipientActivity.Delivered,
+                    ActivityDateTime = recipient.DeliveredDateTime.Value,
+                    Description = "Message successfully delivered to recipient."
+                } );
+            }
+
+            if ( recipient.SpamComplaintDateTime.HasValue )
+            {
+                activities.Add( new CommunicationRecipientActivityBag
+                {
+                    Activity = CommunicationRecipientActivity.MarkedAsSpam,
+                    ActivityDateTime = recipient.SpamComplaintDateTime.Value,
+                    Description = "Recipient marked email as spam."
+                } );
+            }
+
+            if ( recipient.UnsubscribeDateTime.HasValue )
+            {
+                activities.Add( new CommunicationRecipientActivityBag
+                {
+                    Activity = CommunicationRecipientActivity.Unsubscribed,
+                    ActivityDateTime = recipient.UnsubscribeDateTime.Value,
+                    Description = "Recipient unsubscribed from email."
+                } );
+            }
+
+            var interactionChannelId = InteractionChannelCache.Get( Rock.SystemGuid.InteractionChannel.COMMUNICATION.AsGuid() )?.Id;
+
+            var interactionsByOperation = new InteractionService( RockContext )
+                .Queryable()
+                .AsNoTracking()
+                .Where( i =>
+                    i.InteractionComponent.InteractionChannelId == interactionChannelId
+                    && i.InteractionComponent.EntityId == communication.Id
+                    && i.EntityId == recipient.Id
+                )
+                .Select( i => new
+                {
+                    i.InteractionDateTime,
+                    i.Operation,
+                    i.InteractionData,
+
+                    IpAddress = i.InteractionSession != null
+                        ? i.InteractionSession.IpAddress
+                        : string.Empty,
+
+                    DeviceTypeName = i.InteractionSession != null
+                        && i.InteractionSession.DeviceType != null
+                            ? i.InteractionSession.DeviceType.Name
+                            : string.Empty
+                } )
+                .GroupBy( i => i.Operation )
+                .ToDictionary(
+                    g => g.Key,
+                    g => g.Select( i =>
+                        {
+                            var ipAddressSuffix = i.IpAddress.IsNotNullOrWhiteSpace()
+                                ? $" from {i.IpAddress}"
+                                : string.Empty;
+
+                            var deviceTypeSuffix = i.DeviceTypeName.IsNotNullOrWhiteSpace()
+                                ? $" using {i.DeviceTypeName}"
+                                : string.Empty;
+
+                            return new
+                            {
+                                i.InteractionDateTime,
+                                i.Operation,
+                                i.InteractionData,
+                                DescriptionSuffix = $"{ipAddressSuffix}{deviceTypeSuffix}"
+                            };
+                        } )
+                        .OrderBy( i => i.InteractionDateTime )
+                        .ToList()
+                );
+
+            interactionsByOperation.TryGetValue( "Opened", out var openedInteractions );
+            interactionsByOperation.TryGetValue( "Click", out var clickInteractions );
+
+            if ( openedInteractions?.Any() != true && clickInteractions?.Any() == true )
+            {
+                // Treat the first click as an open. This is to capture the scenario where an email is viewed
+                // without loading the image links that are required to trigger the open event.
+                var firstClick = clickInteractions.First();
+                activities.Add( new CommunicationRecipientActivityBag
+                {
+                    Activity = CommunicationRecipientActivity.Opened,
+                    ActivityDateTime = firstClick.InteractionDateTime,
+                    Description = $"Recipient opened message{firstClick.DescriptionSuffix}."
+                } );
+            }
+
+            openedInteractions?.ForEach( i =>
+                activities.Add( new CommunicationRecipientActivityBag
+                {
+                    Activity = CommunicationRecipientActivity.Opened,
+                    ActivityDateTime = i.InteractionDateTime,
+                    Description = $"Recipient opened message{i.DescriptionSuffix}."
+                } )
+            );
+
+            clickInteractions?.ForEach( i =>
+                activities.Add( new CommunicationRecipientActivityBag
+                {
+                    Activity = CommunicationRecipientActivity.Clicked,
+                    ActivityDateTime = i.InteractionDateTime,
+                    Description = $"Recipient clicked link{( i.InteractionData.IsNotNullOrWhiteSpace() ? $": {i.InteractionData}" : string.Empty )}{i.DescriptionSuffix}."
+                } )
+            );
+
+            return ResponseWithSortedActivities();
+        }
+
+        /// <summary>
         /// Approves the current communication.
         /// </summary>
         /// <returns>A bag containing information about the outcome of the request.</returns>
@@ -661,6 +904,12 @@ namespace Rock.Blocks.Communication
             if ( communication == null )
             {
                 return ActionBadRequest( $"Unable to find {CommunicationFriendlyName}." );
+            }
+
+            // Make the same access check that is used when the block loads.
+            if ( !GetIsAuthorizedToView( communication ) )
+            {
+                return ActionUnauthorized( EditModeMessage.NotAuthorizedToView( CommunicationFriendlyName ) );
             }
 
             string outcomeMessage;
@@ -729,6 +978,12 @@ namespace Rock.Blocks.Communication
                 return ActionBadRequest( $"Unable to find {CommunicationFriendlyName}." );
             }
 
+            // Make the same access check that is used when the block loads.
+            if ( !GetIsAuthorizedToView( communication ) )
+            {
+                return ActionUnauthorized( EditModeMessage.NotAuthorizedToView( CommunicationFriendlyName ) );
+            }
+
             string outcomeMessage;
 
             if ( communication.Status == CommunicationStatus.PendingApproval )
@@ -779,6 +1034,12 @@ namespace Rock.Blocks.Communication
             if ( communication == null )
             {
                 return ActionBadRequest( $"Unable to find {CommunicationFriendlyName}." );
+            }
+
+            // Make the same access check that is used when the block loads.
+            if ( !GetIsAuthorizedToView( communication ) )
+            {
+                return ActionUnauthorized( EditModeMessage.NotAuthorizedToView( CommunicationFriendlyName ) );
             }
 
             if ( !CanApprove )
@@ -862,15 +1123,21 @@ namespace Rock.Blocks.Communication
                 return ActionBadRequest( $"Unable to find {CommunicationFriendlyName}." );
             }
 
+            // Make the same access check that is used when the block loads.
+            if ( !GetIsAuthorizedToView( communication ) )
+            {
+                return ActionUnauthorized( EditModeMessage.NotAuthorizedToView( CommunicationFriendlyName ) );
+            }
+
             string outcomeMessage;
             var shouldRemoveTabParam = false;
 
-            if ( communication.Status == CommunicationStatus.PendingApproval
-                && !communication.IsAuthorized( Authorization.EDIT, GetCurrentPerson() ) )
+            if ( !GetIsAuthorizedToCancel( communication ) )
             {
                 return ActionUnauthorized( $"Sorry, you are not authorized to cancel this {CommunicationFriendlyName}." );
             }
-            else if ( communication.Status == CommunicationStatus.Approved
+
+            if ( communication.Status == CommunicationStatus.Approved
                 && !communication.Recipients.Any( r => r.Status == CommunicationRecipientStatus.Pending ) )
             {
                 outcomeMessage = $"Sorry, unable to cancel this {CommunicationFriendlyName} as it has already been delivered to all recipients.";
@@ -1103,6 +1370,48 @@ namespace Rock.Blocks.Communication
         }
 
         /// <summary>
+        /// Gets the person keys of the rows in the recipient grid for the communication in the page parameters.
+        /// </summary>
+        /// <param name="allowedEntityKeys">When this method returns <c>true</c>, the person keys of the recipient grid rows.</param>
+        /// <param name="errorResult">When this method returns <c>false</c>, the result to return to the client.</param>
+        /// <returns><c>true</c> if the communication was found and the current person may view it; otherwise, <c>false</c>.</returns>
+        private bool TryGetRecipientEntityKeys( out GridEntityKeys allowedEntityKeys, out BlockActionResult errorResult )
+        {
+            allowedEntityKeys = null;
+            errorResult = null;
+
+            var communication = GetCommunicationQueryFromPageParameter()?.FirstOrDefault();
+            if ( communication == null )
+            {
+                errorResult = ActionBadRequest( $"Unable to find {CommunicationFriendlyName}." );
+                return false;
+            }
+
+            if ( !GetIsAuthorizedToView( communication ) )
+            {
+                errorResult = ActionUnauthorized( EditModeMessage.NotAuthorizedToView( CommunicationFriendlyName ) );
+                return false;
+            }
+
+            // Same recipients as GetRecipientGridData, whose rows are keyed by the person IdKey.
+            var personIds = new CommunicationRecipientService( RockContext )
+                .Queryable()
+                .AsNoTracking()
+                .Where( cr =>
+                    cr.CommunicationId == communication.Id
+                    && cr.PersonAliasId.HasValue
+                )
+                .Select( cr => cr.PersonAlias.PersonId )
+                .Distinct()
+                .ToList();
+
+            allowedEntityKeys = new GridEntityKeys();
+            allowedEntityKeys.AddKeys( EntityTypeCache.Get<Person>().Id, personIds.Select( id => IdHasher.Instance.GetHash( id ) ) );
+
+            return true;
+        }
+
+        /// <summary>
         /// Creates an entity set for the subset of selected rows in the grid.
         /// </summary>
         /// <returns>An action result that contains identifier of the entity set.</returns>
@@ -1114,7 +1423,14 @@ namespace Rock.Blocks.Communication
                 return ActionBadRequest( "No entity set data was provided." );
             }
 
-            var rockEntitySet = GridHelper.CreateEntitySet( entitySet );
+            GridEntityKeys allowedEntityKeys = null;
+
+            if ( entitySet.EntityTypeKey.IsNotNullOrWhiteSpace() && !TryGetRecipientEntityKeys( out allowedEntityKeys, out var errorResult ) )
+            {
+                return errorResult;
+            }
+
+            var rockEntitySet = GridHelper.CreateEntitySet( entitySet, allowedEntityKeys );
 
             if ( rockEntitySet == null )
             {
@@ -1552,6 +1868,21 @@ namespace Rock.Blocks.Communication
 
             // In lax mode, all individuals may view all communications.
             return true;
+        }
+
+        /// <summary>
+        /// Gets whether the current person is authorized to cancel the sending of the communication.
+        /// </summary>
+        /// <param name="communication">The <see cref="Rock.Model.Communication"/> for which to check authorization.</param>
+        /// <returns>Whether the current person can edit the communication or created it.</returns>
+        private bool GetIsAuthorizedToCancel( Rock.Model.Communication communication )
+        {
+            var currentPerson = GetCurrentPerson();
+
+            // People rarely hold EDIT on their own communications, so the creator is allowed to stop their own send.
+            var isCreator = currentPerson != null && communication.CreatedByPersonAlias?.PersonId == currentPerson.Id;
+
+            return isCreator || communication.IsAuthorized( Authorization.EDIT, currentPerson );
         }
 
         /// <summary>
@@ -2292,7 +2623,7 @@ namespace Rock.Blocks.Communication
                 .Where( i =>
                     i.InteractionSession == null
                     || i.InteractionSession.DeviceType == null
-                    || !i.InteractionSession.DeviceType.ClientType.Equals( "robot", StringComparison.OrdinalIgnoreCase )
+                    || i.InteractionSession.DeviceType.ClientType != "robot"
                 )
                 .GroupBy( i =>
                     i.InteractionSession == null
@@ -2708,7 +3039,7 @@ namespace Rock.Blocks.Communication
                 permissions.CanDeny = canApprove;
                 permissions.CanEdit = canApprove;
 
-                permissions.CanCancel = communication.IsAuthorized( Authorization.EDIT, currentPerson );
+                permissions.CanCancel = GetIsAuthorizedToCancel( communication );
             }
             else if ( communication.Status == CommunicationStatus.Approved )
             {
@@ -2721,7 +3052,7 @@ namespace Rock.Blocks.Communication
                     )
                     .Any();
 
-                permissions.CanCancel = hasPendingRecipients;
+                permissions.CanCancel = hasPendingRecipients && GetIsAuthorizedToCancel( communication );
 
                 // Allow them to create a copy if they have VIEW (don't require full EDIT auth).
                 permissions.CanDuplicate = communication.IsAuthorized( Authorization.VIEW, currentPerson );
@@ -2743,20 +3074,6 @@ namespace Rock.Blocks.Communication
             pageParams.Remove( "PageId" );
 
             return pageParams;
-        }
-
-        /// <summary>
-        /// Gets the security grant token that will be used by UI controls on
-        /// this block to ensure they have the proper permissions.
-        /// </summary>
-        /// <returns>A string that represents the security grant token.</returns>
-        private string GetSecurityGrantToken( int communicationId )
-        {
-            var securityGrant = new SecurityGrant();
-
-            securityGrant.AddRule( new EntitySecurityGrantRule( CommunicationEntityTypeId, communicationId ) );
-
-            return securityGrant.ToToken();
         }
 
         #endregion Private Methods

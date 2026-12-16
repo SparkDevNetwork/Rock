@@ -10,6 +10,7 @@ using Rock.Data;
 using Rock.Financial;
 using Rock.Model;
 using Rock.Utility;
+using Rock.Security;
 using Rock.ViewModels.Blocks.Crm.PersonDetail.GivingConfiguration;
 
 namespace Rock.Blocks.Crm.PersonDetail
@@ -22,7 +23,7 @@ namespace Rock.Blocks.Crm.PersonDetail
     [DisplayName( "Giving Configuration" )]
     [Category( "CRM > Person Detail" )]
     [Description( "Block used to view the scheduled transactions, saved accounts and pledges of a person." )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 

@@ -1,6 +1,5 @@
 <?xml version="1.0"?>
 <appSettings>
-    <add key="SampleDataUrl" value="embedded" />
     <add key="PasswordKey" value="D42E08ECDE448643C528C899F90BADC9411AE07F74F9BA00A81BA06FD17E3D6BA22C4AE6947DD9686A35E8538D72B471F14CDB31BD50B9F5B2A1C26E290E5FC2" />
     <add key="DataEncryptionKey" value="v8Hw27G0dXAhjo9HCzi5MFMwJZznhunhivaillaPjpzc3czzTBkkCz+PzaRyCq61Rsvn7oq2G5zMHoixGT0lvc2uuuoHRIduOZJ0uxTGLa48ZWfJ2iBY8lSgwFmRgYEEOSZZQyA0nGSwJlgNicJRCfArC8IikRMKRWQCzenaLjA=" />
 
@@ -20,16 +19,16 @@
        The class must support the ITestDatabaseInitializer interface. -->
   <add key="DatabaseInitializer" value="Initializer.SampleDataset" />
 
+  <!-- The SampleDataPackagePath specifies an optional local Rock Sample Data package (.zip) to load instead of the pinned one.
+       This is for people working on the sample data itself. -->
+  <!--<add key="SampleDataPackagePath" value="" />-->
+
   <!-- The LocalDbResetDatabaseName specifies the name of the database that can be reset to a default image during test executions.
        If a different target name is specified in the database connection string, database resets will be disabled.
        This may be useful where testing requires data that is manually added during the development process.
        In this case, changes made to the test database will persist for subsequent test runs, which may cause unexpected results and test failures. -->
   <!--<add key="LocalDbResetDatabaseName" value="" />-->
   
-  <!-- The LocalDbResetMigrationName specifies the migration to which the test database should be reset.
-       If not specified, the most recent migration is restored. -->
-  <!--<add key="LocalDbResetMigrationName" value="" />-->
-
   <!-- The LocalDbArchiveRetentionDays specifies the number of days after which a database image will be deleted from the local file system.
        If not specified, database images will be retained indefinitely. -->
   <add key="LocalDbArchiveRetentionDays" value="180" />

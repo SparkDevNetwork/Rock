@@ -42,10 +42,11 @@ namespace Rock.Storage.Provider
         IsRequired = true,
         Order = 1 )]
 
-    [TextField("Account Key",
+    [EncryptedTextField( "Account Key",
         Description = "The Azure account key.",
         Key = AttributeKey.AccountKey,
         IsRequired = true,
+        IsPassword = true,
         Order = 2 )]
 
     [UrlLinkField( "Custom Domain",
@@ -111,7 +112,30 @@ namespace Rock.Storage.Provider
                 Reason: Wide SMS image attachments stored in Azure cause exceptions in Communication Wizard.
                 https://github.com/SparkDevNetwork/Rock/issues/5719
              */
-            blobClient.Upload( binaryFile.ContentStream, overwrite: true );
+
+            /*
+                10/29/2026 - MSE
+
+                Azure stores a blob uploaded without a content type as application/octet-stream, which makes
+                browsers download images and PDFs instead of displaying them when the blob is served directly.
+                The BlobUploadOptions overload sets the type and, with no Conditions, still overwrites existing
+                blobs, so the #5719 behavior above is preserved.
+
+                Reason: Files uploaded to Azure Blob Storage must be served with the correct Content-Type.
+                https://github.com/SparkDevNetwork/Rock/issues/7112
+             */
+            var contentType = binaryFile.MimeType.IsNotNullOrWhiteSpace()
+                ? binaryFile.MimeType
+#if REVIEW_NETFRAMEWORK
+                : System.Web.MimeMapping.GetMimeMapping( binaryFile.FileName );
+#else
+                : System.Net.Mime.MediaTypeNames.Application.Octet;
+#endif
+
+            blobClient.Upload( binaryFile.ContentStream, new Azure.Storage.Blobs.Models.BlobUploadOptions
+            {
+                HttpHeaders = new Azure.Storage.Blobs.Models.BlobHttpHeaders { ContentType = contentType }
+            } );
 
             fileSize = binaryFile.ContentStream.Length;
         }
@@ -205,7 +229,10 @@ namespace Rock.Storage.Provider
             string blobName = string.IsNullOrWhiteSpace( settings.Folder ) ? fileName : $"{settings.Folder}/{fileName}";
 
             var accountName = GetAttributeValue( AttributeKey.AccountName );
-            var accountKey = GetAttributeValue( AttributeKey.AccountKey );
+
+            // A plain text value is still stored until start-up encrypts it.
+            var storedAccountKey = GetAttributeValue( AttributeKey.AccountKey );
+            var accountKey = Rock.Security.Encryption.DecryptString( storedAccountKey ) ?? storedAccountKey;
             var customDomain = GetAttributeValue( AttributeKey.CustomDomain );
             var containerName = settings.ContainerName.IsNotNullOrWhiteSpace() ? settings.ContainerName : GetAttributeValue( AttributeKey.DefaultContainerName );
 

@@ -478,6 +478,7 @@ namespace Rock.Lava
             // to theme assets may appear identical, but will render differently if the asset content is different for each theme.
             // For example, the template "{% include '~~/Assets/Lava/template.lava' %} will produce different output if the content
             // of the "template.lava" file is different for each theme.
+#if REVIEW_NETFRAMEWORK
             var page = HttpContext.Current?.Handler as RockPage;
 
             if ( page != null )
@@ -497,6 +498,7 @@ namespace Rock.Lava
 
                 parameters.CacheKey = GetWebTemplateCacheKey( cacheKey, page.Site?.Theme );
             }
+#endif
 
             return _engine.RenderTemplate( inputTemplate, parameters );
         }
@@ -621,6 +623,9 @@ namespace Rock.Lava
             // on pages with different themes if the content of the "template.lava" file is not the identical for those themes.
             if ( string.IsNullOrEmpty( themeName ) )
             {
+#if REVIEW_NET
+                return baseCacheKey;
+#else
                 var page = HttpContext.Current?.Handler as RockPage;
 
                 if ( page == null )
@@ -629,6 +634,7 @@ namespace Rock.Lava
                 }
 
                 themeName = page?.Site?.Theme;
+#endif
             }
 
             string internalCacheKey;

@@ -94,11 +94,12 @@ namespace RockWeb.Blocks.Cms
             }
             else
             {
-                // Get the settings from the current page state.
-                pageId = hfPageId.Value;
+                // Get the settings from the current page state. The page id hidden field is
+                // client controlled, so use the page from the query string, as on the first load.
+                pageId = PageParameter( PageParameterKey.Page );
                 if ( pageId == null )
                 {
-                    pageId = Rock.Utility.IdHasher.Instance.GetId( hfPageId.Value ).ToString();
+                    pageId = Rock.Utility.IdHasher.Instance.GetId( PageParameter( PageParameterKey.Page ) ).ToString();
                 }
                 zoneName = ddlZones.SelectedValue;
             }
@@ -106,7 +107,7 @@ namespace RockWeb.Blocks.Cms
             ShowDetail( pageId, zoneName );
 
             // handle sort events
-            string postbackArgs = Request.Params["__EVENTARGUMENT"];
+            string postbackArgs = Request.Form["__EVENTARGUMENT"];
             if ( !string.IsNullOrWhiteSpace( postbackArgs ) )
             {
                 string[] nameValue = postbackArgs.Split( new char[] { ':' } );
@@ -130,6 +131,29 @@ namespace RockWeb.Blocks.Cms
         #endregion
 
         #region Events
+
+        /// <summary>
+        /// Determines whether the block belongs to the page, its layout or its site, which is
+        /// the set of blocks <see cref="ShowDetailForZone(string)"/> lists.
+        /// </summary>
+        /// <param name="blockId">The block identifier.</param>
+        /// <param name="page">The page.</param>
+        /// <returns><c>true</c> if the block is on the page; otherwise, <c>false</c>.</returns>
+        private bool IsBlockOnPage( int blockId, PageCache page )
+        {
+            return page.Blocks.Any( b => b.Id == blockId );
+        }
+
+        /// <summary>
+        /// Determines whether the current person can manage blocks on the page, which requires
+        /// Edit on the page or Edit on this block.
+        /// </summary>
+        /// <param name="page">The page.</param>
+        /// <returns><c>true</c> if the current person can edit the page's blocks; otherwise, <c>false</c>.</returns>
+        private bool CanEditPage( PageCache page )
+        {
+            return page != null && ( page.IsAuthorized( Authorization.EDIT, CurrentPerson ) || IsUserAuthorized( Authorization.EDIT ) );
+        }
 
         private void SortPanelWidgets( string eventParam, string[] values )
         {
@@ -159,8 +183,8 @@ namespace RockWeb.Blocks.Cms
                 var rockContext = RockApp.Current.CreateRockContext();
                 var blockService = new BlockService( rockContext );
                 var block = blockService.Get( blockId.Value );
-                var page = PageCache.Get(hfPageId.Value, true);
-                if ( block != null && page != null )
+                var page = PageCache.Get( hfPageId.Value, true );
+                if ( block != null && page != null && IsBlockOnPage( block.Id, page ) && CanEditPage( page ) )
                 {
                     List<Block> zoneBlocks = null;
                     switch ( block.BlockLocation )
@@ -222,7 +246,11 @@ namespace RockWeb.Blocks.Cms
             hfPageId.Value = pageId;
             var page = PageCache.Get( pageId, true );
 
-            this.Visible = page != null;
+            this.Visible = CanEditPage( page );
+            if ( !this.Visible )
+            {
+                return;
+            }
 
             // Try to set the zone for the selected page.
             LoadDropDowns();
@@ -381,7 +409,7 @@ namespace RockWeb.Blocks.Cms
 
             HtmlAgilityPack.HtmlDocument layoutAspx = new HtmlAgilityPack.HtmlDocument();
             layoutAspx.OptionFixNestedTags = true;
-            string layoutFullPath = HttpContext.Current.Server.MapPath( layoutPath );
+            string layoutFullPath = RockApp.Current.MapPath( layoutPath );
             layoutAspx.Load( layoutFullPath );
 
             List<HtmlNode> masterControlNodes = new List<HtmlNode>();
@@ -621,8 +649,9 @@ namespace RockWeb.Blocks.Cms
                 var rockContext = RockApp.Current.CreateRockContext();
                 var blockService = new BlockService( rockContext );
                 var block = blockService.Get( blockId.Value );
+                var page = PageCache.Get( hfPageId.Value, true );
 
-                if ( block != null )
+                if ( block != null && CanEditPage( page ) && IsBlockOnPage( block.Id, page ) )
                 {
                     string pageId = block.PageId.ToString();
                     int? layoutId = block.LayoutId;
@@ -743,6 +772,11 @@ namespace RockWeb.Blocks.Cms
         /// <param name="e">The <see cref="EventArgs"/> instance containing the event data.</param>
         protected void btnAddBlock_Click( object sender, EventArgs e )
         {
+            if ( !CanEditPage( PageCache.Get( hfPageId.Value, true ) ) )
+            {
+                return;
+            }
+
             tbNewBlockName.Text = string.Empty;
             var siteType = PageCache.Get( hfPageId.Value, true ).Layout.Site.SiteType;
 
@@ -834,7 +868,8 @@ namespace RockWeb.Blocks.Cms
 
             var page = PageCache.Get( hfPageId.Value, true );
 
-            if ( block != null )
+            // The block id comes from a hidden field, so the block must be one this editor lists for the page.
+            if ( block != null && page != null && IsBlockOnPage( block.Id, page ) && CanEditPage( page ) )
             {
                 block.Zone = ddlMoveToZoneList.SelectedValue;
                 if ( cblBlockMovePageLayoutOrSite.SelectedValue == "Page" )
@@ -873,6 +908,10 @@ namespace RockWeb.Blocks.Cms
                 BlockService blockService = new BlockService( rockContext );
 
                 var page = PageCache.Get(hfPageId.Value, true);
+                if ( !CanEditPage( page ) )
+                {
+                    return;
+                }
 
                 Block block = new Rock.Model.Block();
                 block.Zone = ddlZones.SelectedValue;

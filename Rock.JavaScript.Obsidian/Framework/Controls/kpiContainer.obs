@@ -1,0 +1,137 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <div class="kpi-v2-container" :class="{ 'kpi-v2-container-dense': isDense, 'kpi-v2-container-flush': isFlush }">
+        <div v-show="!isContainerEmpty" class="kpi-v2-container-grid" :class="columnsCssClass">
+            <slot />
+        </div>
+
+        <slot v-if="isContainerEmpty" name="empty">
+            <EmptyState type="noData"
+                        :title="emptyTitle"
+                        :description="emptyDescription"
+                        :iconCssClass="emptyIconCssClass"
+                        :isBordered="isFlush" />
+        </slot>
+
+        <div v-if="!isContainerEmpty && (note || updatedText)" class="kpi-v2-container-footer">
+            <div v-if="note" class="kpi-v2-container-note">
+                <i class="ti ti-info-circle"></i>
+                <span>{{ note }}</span>
+            </div>
+
+            <span v-if="updatedText" class="kpi-v2-container-updated">{{ updatedText }}</span>
+        </div>
+    </div>
+</template>
+
+<script setup lang="ts">
+    import { computed, PropType, provide, shallowReactive } from "vue";
+    import EmptyState from "./emptyState.obs";
+    import { KpiContainerCardState, KpiContainerValueSizeKey } from "./Internal/KpiCard/utils.partial";
+    import { RockDateTime } from "@Obsidian/Utility/rockDateTime";
+
+    const props = defineProps({
+        /**
+         * The maximum number of cards per row. Rows drop to fewer cards as the container narrows
+         * so no card is narrower than 240px, or 180px when isDense is true.
+         */
+        columns: {
+            type: Number as PropType<1 | 2 | 3 | 4>,
+            default: 4
+        },
+
+        /**
+         * When true cards can shrink to 180px wide instead of 240px, so a narrow parent such as
+         * a sidebar panel still fits two or more cards per row. Best suited to compact cards.
+         */
+        isDense: {
+            type: Boolean,
+            default: false
+        },
+
+        /**
+         * When true the container has no padding or background, so the cards line up flush
+         * with the headings and panel edges around it.
+         */
+        isFlush: {
+            type: Boolean,
+            default: false
+        },
+
+        /** Forces the container empty state, even when no cards are rendered. */
+        isEmpty: {
+            type: Boolean,
+            default: false
+        },
+
+        /** Overrides the shared empty state's default title. */
+        emptyTitle: {
+            type: String
+        },
+
+        /** Overrides the shared empty state's default description. Use an empty string to hide it. */
+        emptyDescription: {
+            type: String
+        },
+
+        /** Overrides the shared empty state's default icon CSS class. */
+        emptyIconCssClass: {
+            type: String
+        },
+
+        /** An optional caveat that applies to every card, shown in the bottom left. */
+        note: {
+            type: String as PropType<string | null | undefined>
+        },
+
+        /** The ISO date and time the data was last updated, shown in the bottom right as "Last Updated: 3 Days Ago". */
+        updatedDateTime: {
+            type: String as PropType<string | null | undefined>
+        }
+    });
+
+    // #region Values
+
+    const cardStates = shallowReactive(new Map<string, KpiContainerCardState>());
+
+    // #endregion Values
+
+    // #region Computed Values
+
+    // The Figma rule: if one card uses the small value size, every card in the container does.
+    const isValueSmall = computed((): boolean => {
+        return [...cardStates.values()].some(card => card.needsSmallValue.value);
+    });
+
+    const isContainerEmpty = computed((): boolean => {
+        return props.isEmpty || (cardStates.size > 0 && [...cardStates.values()].every(card => card.isEmpty.value));
+    });
+
+    const columnsCssClass = computed((): string => {
+        const columns = Math.min(Math.max(Math.round(props.columns), 1), 4);
+
+        return `kpi-v2-container-columns-${columns}`;
+    });
+
+    const updatedText = computed((): string => {
+        if (!props.updatedDateTime) {
+            return "";
+        }
+
+        const updated = RockDateTime.parseISO(props.updatedDateTime);
+
+        return updated ? `Last Updated: ${updated.toElapsedString()}` : "";
+    });
+
+    // #endregion Computed Values
+
+    provide(KpiContainerValueSizeKey, {
+        isSmall: isValueSmall,
+        register: (key, state) => {
+            cardStates.set(key, state);
+        },
+        unregister: key => {
+            cardStates.delete(key);
+        }
+    });
+</script>

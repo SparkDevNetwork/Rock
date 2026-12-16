@@ -15,9 +15,15 @@
                  v-html="headerHtml">
             </div>
 
+            <NotificationBox v-if="isPrefilledRequest"
+                             alertType="info"
+                             class="my-3">
+                Sign in to {{ requestingApplicationName }}? This code was requested at {{ requestedTime }}. Only continue if this code is showing on a TV in front of you.
+            </NotificationBox>
+
             <TextBox v-model="securityCode"
                      inputClasses="code-entry"
-                     :isReadOnly="isSubmitting"
+                     :isReadOnly="isSubmitting || isPrefilledRequest"
                      @update:modelValue="onCodeChanged"
                      @keydown.enter.prevent="onSubmit" />
 
@@ -27,7 +33,7 @@
                             :disabled="isSubmitting || !hasCode"
                             :isLoading="isSubmitting"
                             @click="onSubmit">
-                    Submit
+                    {{ isPrefilledRequest ? "Confirm" : "Submit" }}
                 </RockButton>
             </div>
 
@@ -68,6 +74,7 @@
     import TextBox from "@Obsidian/Controls/textBox.obs";
     import { BtnType } from "@Obsidian/Enums/Controls/btnType";
     import { onConfigurationValuesChanged, useConfigurationValues, useInvokeBlockAction, useReloadBlock } from "@Obsidian/Utility/block";
+    import { RockDateTime } from "@Obsidian/Utility/rockDateTime";
     import { RemoteAuthenticationAuthenticateResultBag } from "@Obsidian/ViewModels/Blocks/Tv/RemoteAuthentication/remoteAuthenticationAuthenticateResultBag";
     import { RemoteAuthenticationOptionsBag } from "@Obsidian/ViewModels/Blocks/Tv/RemoteAuthentication/remoteAuthenticationOptionsBag";
 
@@ -83,14 +90,24 @@
     const isSuccess = ref(config.isSuccess ?? false);
     const successHtml = ref(config.successHtml ?? "");
     const errorMessage = ref(config.errorMessage ?? "");
-    const securityCode = ref("");
+    const securityCode = ref(config.prefilledCode ?? "");
     const isSubmitting = ref(false);
+    const requestingApplicationName = config.requestingApplicationName ?? "";
 
     // #endregion Values
 
     // #region Computed Values
 
     const hasCode = computed((): boolean => securityCode.value.trim().length > 0);
+
+    /** True when the page was opened with a code that matches a pending TV sign-in request. */
+    const isPrefilledRequest = computed((): boolean => !!requestingApplicationName);
+
+    const requestedTime = computed((): string => {
+        return config.requestedDateTime
+            ? RockDateTime.parseISO(config.requestedDateTime)?.toASPString("t") ?? ""
+            : "";
+    });
 
     // #endregion Computed Values
 
@@ -122,7 +139,8 @@
 
         try {
             const result = await invokeBlockAction<RemoteAuthenticationAuthenticateResultBag>("Authenticate", {
-                authCode: securityCode.value
+                authCode: securityCode.value,
+                confirmationToken: config.confirmationToken
             });
 
             if (!result.isSuccess) {

@@ -3,8 +3,8 @@
     <div :class="{ 'row': !showInOneColumn }">
         <div :class="{ 'col-sm-4': !showInOneColumn }">
             <DefinedValuePicker v-if="!hideTitle" v-model="personTitle" :definedTypeGuid="DefinedType.PersonTitle" :label="fullPrefix + 'Title'" class="input-width-md" formGroupClasses="field-title" showBlankItem />
-            <TextBox v-model="firstName" :label="fullPrefix + 'First Name'" rules="required" formGroupClasses="field-firstname" />
-            <TextBox v-model="lastName" :label="fullPrefix + 'Last Name'" rules="required" formGroupClasses="field-firstname" />
+            <FirstNameTextBox v-model="firstName" :label="fullPrefix + 'First Name'" :rules="['required', 'nospecialcharacters', 'noemojisorspecialfonts']" formGroupClasses="field-firstname" />
+            <TextBox v-model="lastName" :label="fullPrefix + 'Last Name'" :rules="['required', 'nospecialcharacters', 'noemojisorspecialfonts']" formGroupClasses="field-firstname" />
             <DefinedValuePicker v-if="!hideSuffix" v-model="personSuffix" :definedTypeGuid="DefinedType.PersonSuffix" :label="fullPrefix + 'Suffix'" class="input-width-md" formGroupClasses="field-suffix" showBlankItem />
             <EmailBox v-if="showEmail" v-model="email" :label="fullPrefix + 'Email'" formGroupClasses="field-email" :rules="requireEmail ? 'required' : ''" />
             <PhoneNumberBoxWithSms v-if="showMobilePhone"
@@ -36,6 +36,7 @@
     import { PersonBasicEditorBag } from "@Obsidian/ViewModels/Rest/Controls/personBasicEditorBag.d";
     import DefinedValuePicker from "@Obsidian/Controls/definedValuePicker.obs";
     import TextBox from "@Obsidian/Controls/textBox.obs";
+    import FirstNameTextBox from "@Obsidian/Controls/firstNameTextBox.obs";
     import EmailBox from "@Obsidian/Controls/emailBox.obs";
     import PhoneNumberBoxWithSms from "@Obsidian/Controls/phoneNumberBoxWithSms.obs";
     import GroupRolePicker from "@Obsidian/Controls/groupRolePicker.obs";

@@ -1,16 +1,17 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <Kpi color="yellow"
-         :colorShade="700"
-         iconCssClass="ti ti-hand-finger"
-         isCard
-         label="Click-Through Rate"
-         :value="rate" />
+    <KpiCard title="Click-Through Rate"
+             iconCssClass="ti ti-hand-finger"
+             :help="clickThroughRateHelp"
+             :accent="KpiAccent.Warning"
+             :value="rate"
+             emptyHelpText="No recipients for the selected message." />
 </template>
 
 <script setup lang="ts">
     import { computed, PropType } from "vue";
-    import Kpi from "@Obsidian/Controls/kpi.obs";
+    import KpiCard from "@Obsidian/Controls/kpiCard.obs";
+    import { KpiAccent, KpiHelpSection } from "@Obsidian/Core/Controls/kpi";
     import { Enumerable } from "@Obsidian/Utility/linq";
     import { isNullish } from "@Obsidian/Utility/util";
     import { RecipientMetricsBag } from "@Obsidian/ViewModels/Blocks/Communication/CommunicationFlowInstanceMessageMetrics/recipientMetricsBag";
@@ -22,11 +23,19 @@
         }
     });
 
+    // #region Values
+
+    const clickThroughRateHelp: KpiHelpSection[] = [
+        { text: "The percentage of recipients for this message who clicked at least one link." }
+    ];
+
+    // #endregion Values
+
     // #region Computed Values
 
-    const rate = computed<string>(() => {
+    const rate = computed<string | null>(() => {
         if (isNullish(clickThroughRatePercent.value)) {
-            return "N/A";
+            return null;
         }
 
         return `${(clickThroughRatePercent.value / 100).toLocaleString(undefined, { style: "percent", maximumFractionDigits: 2 })}`;
@@ -46,7 +55,8 @@
         const clickCount = recipientMetricsEnumerable.count(rm => !isNullish(rm.clickedDate));
 
         if (messageCount <= 0) {
-            return 0;
+            // A rate over no recipients cannot be computed, so return null to show the empty state instead of 0%.
+            return null;
         }
         else {
             return clickCount / messageCount * 100;

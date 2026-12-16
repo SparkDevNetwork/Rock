@@ -50,7 +50,9 @@ namespace Rock.Model
         /// </value>
         [Required]
         [DataMember( IsRequired = true )]
+#if NETFRAMEWORK
         [Index( "IDX_SourceEntityTypeIdSourceEntityIdTargetEntityTypeIdTargetEntityIdPurposeKey", IsUnique = true, Order = 1 )]
+#endif
         public int SourceEntityTypeId { get; set; }
 
         /// <summary>
@@ -63,7 +65,9 @@ namespace Rock.Model
         [Required]
         [DataMember( IsRequired = true )]
         [Range( 1, int.MaxValue, ErrorMessage = "SourceEntityId must be greater than zero" )]
+#if NETFRAMEWORK
         [Index( "IDX_SourceEntityTypeIdSourceEntityIdTargetEntityTypeIdTargetEntityIdPurposeKey", IsUnique = true, Order = 2 )]
+#endif
         public int SourceEntityId { get; set; }
 
         /// <summary>
@@ -75,7 +79,9 @@ namespace Rock.Model
         /// </value>
         [Required]
         [DataMember( IsRequired = true )]
+#if NETFRAMEWORK
         [Index( "IDX_SourceEntityTypeIdSourceEntityIdTargetEntityTypeIdTargetEntityIdPurposeKey", IsUnique = true, Order = 3 )]
+#endif
         public int TargetEntityTypeId { get; set; }
 
         /// <summary>
@@ -88,7 +94,9 @@ namespace Rock.Model
         [Required]
         [Range( 1, int.MaxValue, ErrorMessage = "TargetEntityId must be greater than zero" )]
         [DataMember( IsRequired = true )]
+#if NETFRAMEWORK
         [Index( "IDX_SourceEntityTypeIdSourceEntityIdTargetEntityTypeIdTargetEntityIdPurposeKey", IsUnique = true, Order = 4 )]
+#endif
         public int TargetEntityId { get; set; }
 
         /// <summary>
@@ -100,7 +108,9 @@ namespace Rock.Model
         /// </value>
         [DataMember]
         [MaxLength( 100 )]
+#if NETFRAMEWORK
         [Index( "IDX_SourceEntityTypeIdSourceEntityIdTargetEntityTypeIdTargetEntityIdPurposeKey", IsUnique = true, Order = 5 )]
+#endif
         [StringValidation( StringValidationProfile.PlainText )]
         public string PurposeKey { get; set; }
 

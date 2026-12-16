@@ -53,7 +53,9 @@ namespace Rock.Model
         }
 
         /// <summary>
-        /// Gets the parent security authority for this GroupRequirement.
+        /// Gets the parent security authority for this GroupRequirement. This is the
+        /// owning <see cref="Group"/>, or the <see cref="GroupType"/> for group type level
+        /// requirements. The <see cref="GroupRequirementType"/> is used as the fallback.
         /// </summary>
         /// <value>
         /// The parent security authority for this GroupRequirement.
@@ -62,7 +64,7 @@ namespace Rock.Model
         {
             get
             {
-                return this.GroupRequirementType != null ? this.GroupRequirementType : base.ParentAuthority;
+                return ( Security.ISecured ) this.Group ?? this.GroupType ?? this.GroupRequirementType ?? base.ParentAuthority;
             }
         }
 
@@ -275,9 +277,10 @@ namespace Rock.Model
 
                 string formattedSql = this.GroupRequirementType.SqlExpression.ResolveMergeFields( this.GroupRequirementType.GetMergeObjects( targetGroup, personMergeField ) );
                 string warningFormattedSql = this.GroupRequirementType.WarningSqlExpression.ResolveMergeFields( this.GroupRequirementType.GetMergeObjects( targetGroup, personMergeField ) );
+                var sqlParameters = this.GroupRequirementType.GetSqlParameters( targetGroup, personMergeField );
                 try
                 {
-                    var tableResult = DbService.GetDataTable( formattedSql, System.Data.CommandType.Text, null );
+                    var tableResult = DbService.GetDataTable( formattedSql, System.Data.CommandType.Text, sqlParameters );
                     if ( tableResult.Columns.Count > 0 )
                     {
                         IEnumerable<int> personIds = tableResult.Rows.OfType<System.Data.DataRow>().Select( r => Convert.ToInt32( r[0] ) );
@@ -286,7 +289,7 @@ namespace Rock.Model
                         // if a Warning SQL was specified, get a list of PersonIds that should have a warning with their status
                         if ( !string.IsNullOrWhiteSpace( warningFormattedSql ) )
                         {
-                            var warningTableResult = DbService.GetDataTable( warningFormattedSql, System.Data.CommandType.Text, null );
+                            var warningTableResult = DbService.GetDataTable( warningFormattedSql, System.Data.CommandType.Text, sqlParameters );
                             if ( warningTableResult.Columns.Count > 0 )
                             {
                                 warningPersonIds = warningTableResult.Rows.OfType<System.Data.DataRow>().Select( r => Convert.ToInt32( r[0] ) );

@@ -41,7 +41,7 @@ namespace Rock.Blocks.Core
     [Category( "Core" )]
     [Description( "Displays the details of a particular schedule." )]
     [IconCssClass( "ti ti-question-mark" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -192,8 +192,8 @@ namespace Rock.Blocks.Core
                 return;
             }
 
-            var isViewable = BlockCache.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson );
-            box.IsEditable = BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson );
+            var isViewable = BlockCache.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) && ( entity.Id == 0 || entity.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) );
+            box.IsEditable = BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) && ( entity.Id == 0 || entity.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) );
 
             entity.LoadAttributes( rockContext );
 
@@ -450,14 +450,20 @@ namespace Rock.Blocks.Core
             else
             {
                 // Create a new entity.
+                /*
+                    9/30/26 - MSE
+
+                    New schedules intentionally keep the default Order of 0. Schedules are sorted
+                    by Order, then by next start time (see OrderByOrderAndNextScheduledDateTime),
+                    so leaving Order at 0 lets new schedules sort chronologically. Previously this
+                    assigned MAX(Order) + 1, which made schedules sort by creation order instead
+                    (e.g., in the Group Scheduler). The legacy WebForms block never set Order, and
+                    admins can still set a manual order via the Schedule List reorder column.
+
+                    Reason: New schedules were sorting by creation order instead of start time. (Fixes #7071)
+                */
                 entity = new Schedule();
                 entityService.Add( entity );
-
-                var maxOrder = entityService.Queryable()
-                    .Select( t => ( int? ) t.Order )
-                    .Max();
-
-                entity.Order = maxOrder.HasValue ? maxOrder.Value + 1 : 0;
             }
 
             if ( entity == null )
@@ -467,6 +473,12 @@ namespace Rock.Blocks.Core
             }
 
             if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+            {
+                error = ActionBadRequest( $"Not authorized to edit {Schedule.FriendlyTypeName}." );
+                return false;
+            }
+
+            if ( entity.Id != 0 && !entity.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
             {
                 error = ActionBadRequest( $"Not authorized to edit {Schedule.FriendlyTypeName}." );
                 return false;
@@ -495,7 +507,22 @@ namespace Rock.Blocks.Core
                 return ActionNotFound();
             }
 
-            var copiedEntity = new ScheduleService( RockApp.Current.CreateRockContext() ).Copy( key );
+            var rockContext = RockApp.Current.CreateRockContext();
+            var source = new ScheduleService( rockContext ).Get( key, !PageCache.Layout.Site.DisablePredictableIds );
+
+            if ( source == null || !source.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
+            {
+                return ActionNotFound();
+            }
+
+            var sourceCategory = source.CategoryId.HasValue ? CategoryCache.Get( source.CategoryId.Value ) : null;
+
+            if ( sourceCategory != null && !sourceCategory.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+            {
+                return ActionForbidden( $"Not authorized to copy {Schedule.FriendlyTypeName}." );
+            }
+
+            var copiedEntity = new ScheduleService( rockContext ).Copy( source.IdKey );
 
             return ActionContent( System.Net.HttpStatusCode.Created, this.GetCurrentPageUrl( new Dictionary<string, string>
             {
@@ -548,10 +575,22 @@ namespace Rock.Blocks.Core
                     return actionError;
                 }
 
+                var originalCategoryId = entity.CategoryId;
+
                 // Update the entity instance from the information in the bag.
                 if ( !UpdateEntityFromBox( entity, box, rockContext ) )
                 {
                     return ActionBadRequest( "Invalid data." );
+                }
+
+                if ( entity.CategoryId.HasValue && entity.CategoryId != 0 && ( entity.Id == 0 || entity.CategoryId != originalCategoryId ) )
+                {
+                    var category = CategoryCache.Get( entity.CategoryId.Value );
+
+                    if ( category == null || !category.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+                    {
+                        return ActionBadRequest( "You are not authorized to add a schedule to the selected category." );
+                    }
                 }
 
                 // Ensure everything is valid before saving.
@@ -568,7 +607,7 @@ namespace Rock.Blocks.Core
                     entity.SaveAttributeValues( rockContext );
                 } );
 
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
                 Rock.CheckIn.KioskDevice.Clear();
 #endif
 

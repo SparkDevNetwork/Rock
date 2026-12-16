@@ -42,7 +42,7 @@ namespace Rock.Blocks.Event
     [Category( "Event" )]
     [Description( "Displays the details of the given Event Calendar." )]
     [IconCssClass( "ti ti-question-mark" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -443,7 +443,7 @@ namespace Rock.Blocks.Event
         {
             return new AttributeService( RockContext ).GetByEntityTypeId( new EventCalendarItem().TypeId, true ).AsQueryable()
                 .Where( a =>
-                    a.EntityTypeQualifierColumn.Equals( "EventCalendarId", StringComparison.OrdinalIgnoreCase ) &&
+                    a.EntityTypeQualifierColumn == "EventCalendarId" &&
                     a.EntityTypeQualifierValue.Equals( eventIdQualifierValue ) )
                 .OrderBy( a => a.Order )
                 .ThenBy( a => a.Name )
@@ -510,6 +510,13 @@ namespace Rock.Blocks.Event
             }
 
             var isNew = entity.Id == 0;
+
+            // Make sure the event attributes are either new or already belong
+            // to this calendar.
+            if ( !PublicAttributeHelper.AreAttributeEditsAllowed( box.Bag.EventAttributes?.ConvertAll( e => e.Attribute ), new EventCalendarItem().TypeId, "EventCalendarId", isNew ? null : entity.Id.ToString(), RockContext ) )
+            {
+                return ActionBadRequest( "Invalid attribute." );
+            }
 
             RockContext.WrapTransaction( () =>
             {

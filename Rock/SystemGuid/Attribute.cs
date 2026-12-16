@@ -61,6 +61,11 @@ namespace Rock.SystemGuid
         public const string GLOBAL_GOOGLE_RECAPTCHA_SECRET_KEY = "D36E5760-05FF-479F-AD1D-C048AE2E99E9";
 
         /// <summary>
+        /// The Google API key used for server-side requests
+        /// </summary>
+        public const string GLOBAL_GOOGLE_API_KEY_SERVER = "B2CAB2A1-BFFD-ADB4-4DEC-7D762BC2793F";
+
+        /// <summary>
         /// The Google reCaptcha secret key
         /// </summary>
         public const string GLOBAL_PUBLIC_APPLICATION_ROOT = "49AD7AD6-9BAC-4743-B1E8-B917F6271924";
@@ -109,6 +114,11 @@ namespace Rock.SystemGuid
         /// The same site cookie setting
         /// </summary>
         public const string SAME_SITE_COOKIE_SETTING = "03F55022-C1E0-45F3-84E1-C2BE8C38E22B";
+
+        /// <summary>
+        /// The Site attribute listing the external domains the browser may be redirected to (e.g. after login).
+        /// </summary>
+        public const string SITE_ALLOWED_REDIRECT_DOMAINS = "F2EAB603-7412-46BF-A13D-5A451C4D8E1C";
 
         /// <summary>
         /// The Active attribute for the observability HTTP filter.
@@ -502,14 +512,29 @@ namespace Rock.SystemGuid
         public const string DEFINED_TYPE_TEMPLATE_ICON = "831403EB-262E-4BC5-8B5E-F16153493BF5";
 
         /// <summary>
-        /// The Currency type DefinedType > IconCssClass DefinedValue Attribute Guid
+        /// The Currency Type DefinedType > IconCssClass DefinedValue Attribute Guid.
         /// </summary>
-        public const string DEFINED_TYPE_CURRENCY_TYPE_ICONCSSCLASS = "CB1E9401-E1FD-4DBB-B15F-4E6994602723";
+        public const string DEFINED_TYPE_CURRENCY_TYPE_ICONCSSCLASS = "9617D1DC-6561-4314-83EB-7F0ACBA2E259";
 
         /// <summary>
-        /// The Transaction Source DefinedType > IconCssClass DefinedValue Attribute Guid
+        /// The Transaction Source DefinedType > IconCssClass DefinedValue Attribute Guid.
         /// </summary>
-        public const string DEFINED_TYPE_TRANSACTION_SOURCE_ICONCSSCLASS = "9617D1DC-6561-4314-83EB-7F0ACBA2E259";
+        public const string DEFINED_TYPE_TRANSACTION_SOURCE_ICONCSSCLASS = "CB1E9401-E1FD-4DBB-B15F-4E6994602723";
+
+        /// <summary>
+        /// The Power BI Accounts DefinedType > Client Secret DefinedValue Attribute Guid
+        /// </summary>
+        public const string DEFINED_TYPE_POWERBI_ACCOUNTS_CLIENT_SECRET = "7DEF24AA-C538-88BB-4781-10E161FE448C";
+
+        /// <summary>
+        /// The Power BI Accounts DefinedType > Access Token DefinedValue Attribute Guid
+        /// </summary>
+        public const string DEFINED_TYPE_POWERBI_ACCOUNTS_ACCESS_TOKEN = "61D179A4-122A-99AF-4FA3-F21618E48CEE";
+
+        /// <summary>
+        /// The Power BI Accounts DefinedType > Refresh Token DefinedValue Attribute Guid
+        /// </summary>
+        public const string DEFINED_TYPE_POWERBI_ACCOUNTS_REFRESH_TOKEN = "6693F13D-54A3-408C-4CFE-3F57AF8BBD52";
 
         /// <summary>
         /// The Financial Frequency DefinedType > Interval Days DefinedValue Attribute Guid

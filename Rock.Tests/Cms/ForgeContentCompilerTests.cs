@@ -16,12 +16,20 @@
 //
 
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+using PuppeteerSharp;
 
 using Rock.Cms;
 
@@ -38,6 +46,16 @@ namespace Rock.Tests.Cms
     [TestClass]
     public class ForgeContentCompilerTests
     {
+        #region Fields
+
+        /// <summary>
+        /// The browser shared by the tests that check compiler output, launched
+        /// on first use by <see cref="GetSharedBrowserEndpointOrInconclusive"/>.
+        /// </summary>
+        private static IBrowser _sharedBrowser;
+
+        #endregion Fields
+
         #region Fixtures
 
         private const string ValidSource = @"<template>
@@ -165,6 +183,23 @@ const count = 1;
 </script>
 ";
 
+        private const string PlaceholderSource = @"<placeholder>
+    <div class=""panel panel-block"">
+        <div class=""skeleton skeleton-block"" style=""height: 200px""></div>
+    </div>
+</placeholder>
+
+<template>
+    <div class=""panel panel-block"">{{ label }}</div>
+</template>
+
+<script setup>
+import { ref } from ""vue"";
+
+const label = ref(""hello"");
+</script>
+";
+
         #endregion Fixtures
 
         #region CompileSource
@@ -186,7 +221,7 @@ const count = 1;
         [TestMethod]
         public void CompileSource_WithBrokenTemplate_ReturnsCompilerErrors()
         {
-            var compiler = new ForgeContentCompiler( GetBundlePathOrInconclusive(), GetBrowserPathOrInconclusive() );
+            var compiler = new ForgeContentCompiler( GetBundlePathOrInconclusive(), browserWSEndpoint: GetSharedBrowserEndpointOrInconclusive() );
 
             var result = compiler.CompileSource( BrokenSource );
 
@@ -203,7 +238,7 @@ const count = 1;
             // 900 KB of stack against a 1 MB default and terminated the worker process
             // with an uncatchable StackOverflowException. Byte count is not the risk
             // factor here, structural depth is, so this fixture is deliberately small.
-            var compiler = new ForgeContentCompiler( GetBundlePathOrInconclusive(), GetBrowserPathOrInconclusive() );
+            var compiler = new ForgeContentCompiler( GetBundlePathOrInconclusive(), browserWSEndpoint: GetSharedBrowserEndpointOrInconclusive() );
 
             var result = compiler.CompileSource( ComplexSource );
 
@@ -218,7 +253,7 @@ const count = 1;
             // template this deep terminates the process rather than returning. The
             // assertion is deliberately weak: either outcome is acceptable as long
             // as control returns here at all.
-            var compiler = new ForgeContentCompiler( GetBundlePathOrInconclusive(), GetBrowserPathOrInconclusive() );
+            var compiler = new ForgeContentCompiler( GetBundlePathOrInconclusive(), browserWSEndpoint: GetSharedBrowserEndpointOrInconclusive() );
             var deep = new StringBuilder();
 
             deep.AppendLine( "<template>" );
@@ -268,7 +303,7 @@ const count = 1;
         public void CompileSource_AtRealisticTemplateDepth_Compiles()
         {
             // Real dashboards nest roughly 10 to 30 levels. 200 is far above anything real.
-            var compiler = new ForgeContentCompiler( GetBundlePathOrInconclusive(), GetBrowserPathOrInconclusive() );
+            var compiler = new ForgeContentCompiler( GetBundlePathOrInconclusive(), browserWSEndpoint: GetSharedBrowserEndpointOrInconclusive() );
 
             var result = compiler.CompileSource( BuildNestedTemplateSource( 200 ) );
 
@@ -279,7 +314,7 @@ const count = 1;
         public void CompileSource_AtRealisticScriptNestingDepth_Compiles()
         {
             // Object literals in class and style bindings rarely nest past 5 to 10 levels.
-            var compiler = new ForgeContentCompiler( GetBundlePathOrInconclusive(), GetBrowserPathOrInconclusive() );
+            var compiler = new ForgeContentCompiler( GetBundlePathOrInconclusive(), browserWSEndpoint: GetSharedBrowserEndpointOrInconclusive() );
 
             var result = compiler.CompileSource( BuildNestedObjectSource( 100 ) );
 
@@ -298,7 +333,7 @@ const count = 1;
             // between the two and starts with an identifier. Only an UNSCOPED style
             // puts the two statements directly against each other, which is why
             // every earlier fixture passed.
-            var compiler = new ForgeContentCompiler( GetBundlePathOrInconclusive(), GetBrowserPathOrInconclusive() );
+            var compiler = new ForgeContentCompiler( GetBundlePathOrInconclusive(), browserWSEndpoint: GetSharedBrowserEndpointOrInconclusive() );
 
             var result = compiler.CompileSource( UnscopedStyleSource );
 
@@ -331,10 +366,44 @@ const count = 1;
             // not a compile error the caller should fix source for, and above all
             // not IsBrowserMissing, whose "still provisioning, retry shortly" advice
             // is a lie when the endpoint is simply down.
-            var unreachableEndpoint = "ws://localhost:1/does-not-exist";
+            //
+            // The endpoint accepts each connection and closes it at once rather
+            // than refusing it, because Windows retries a refused connection for
+            // about two seconds before reporting it, even on loopback.
+            var listener = new TcpListener( IPAddress.Loopback, 0 );
+            listener.Start();
+
+            var acceptTask = Task.Run( async () =>
+            {
+                try
+                {
+                    while ( true )
+                    {
+                        using ( await listener.AcceptTcpClientAsync() )
+                        {
+                        }
+                    }
+                }
+                catch ( Exception )
+                {
+                    // Intentionally ignored: Stop() ends the pending accept by throwing.
+                }
+            } );
+
+            var port = ( ( IPEndPoint ) listener.LocalEndpoint ).Port;
+            var unreachableEndpoint = $"ws://127.0.0.1:{port}/does-not-exist";
             var compiler = new ForgeContentCompiler( GetBundlePathOrInconclusive(), browserWSEndpoint: unreachableEndpoint );
 
-            var result = compiler.CompileSource( ValidSource );
+            ForgeContentCompileResult result;
+            try
+            {
+                result = compiler.CompileSource( ValidSource );
+            }
+            finally
+            {
+                listener.Stop();
+                acceptTask.Wait( TimeSpan.FromSeconds( 5 ) );
+            }
 
             Assert.IsFalse( result.IsSuccess );
             Assert.IsTrue( result.IsRenderEndpointUnreachable );
@@ -342,9 +411,160 @@ const count = 1;
             Assert.IsTrue( result.Errors.Any( e => e.Contains( unreachableEndpoint ) ), "The error must name the endpoint that could not be reached." );
         }
 
+        [TestMethod]
+        public void CompileSource_WithPlaceholderBlock_IgnoresThePlaceholder()
+        {
+            // The Vue SFC parser must treat <placeholder> as a custom block and
+            // leave it out of the compiled component entirely.
+            var compiler = new ForgeContentCompiler( GetBundlePathOrInconclusive(), browserWSEndpoint: GetSharedBrowserEndpointOrInconclusive() );
+
+            var result = compiler.CompileSource( PlaceholderSource );
+
+            Assert.IsTrue( result.IsSuccess, "Compile failed: " + string.Join( "; ", result.Errors ) );
+            Assert.IsFalse( result.CompiledContent.Contains( "skeleton-block" ), "The placeholder HTML must not be compiled into the component." );
+        }
+
+        [TestMethod]
+        public void CompileSource_AfterCompile_LeavesNoBrowserProcessRunning()
+        {
+            // Regression: the compile browser used to be a long-lived static that
+            // nothing closed, so every app domain left a Chrome running that held
+            // App_Data\ChromeEngine open and broke deploys. Each compile must now
+            // release its own browser. Processes already running from the engine
+            // before the compile are ignored so an unrelated Chrome cannot fail this.
+            var browserPath = GetBrowserPathOrInconclusive();
+            var compiler = new ForgeContentCompiler( GetBundlePathOrInconclusive(), browserPath );
+            var engineDirectory = Path.GetDirectoryName( browserPath );
+            var existingProcessIds = GetEngineProcessIds( engineDirectory );
+
+            var result = compiler.CompileSource( ValidSource );
+
+            Assert.IsTrue( result.IsSuccess, "Compile failed: " + string.Join( "; ", result.Errors ) );
+
+            // Child processes (GPU, renderers) can take a moment to exit after the
+            // browser process does, so allow a short grace period.
+            var leftoverProcessIds = GetEngineProcessIds( engineDirectory ).Except( existingProcessIds ).ToList();
+            var deadline = DateTime.UtcNow.AddSeconds( 10 );
+
+            while ( leftoverProcessIds.Any() && DateTime.UtcNow < deadline )
+            {
+                Thread.Sleep( 250 );
+                leftoverProcessIds = GetEngineProcessIds( engineDirectory ).Except( existingProcessIds ).ToList();
+            }
+
+            Assert.AreEqual( 0, leftoverProcessIds.Count, "Chrome processes were left running from the engine path: " + string.Join( ", ", leftoverProcessIds ) );
+        }
+
         #endregion CompileSource
 
+        #region GetPlaceholderHtml
+
+        [TestMethod]
+        public void GetPlaceholderHtml_WithPlaceholderBlock_ReturnsItsContent()
+        {
+            var html = ForgeContentCompiler.GetPlaceholderHtml( PlaceholderSource );
+
+            Assert.IsTrue( html.StartsWith( "<div class=\"panel panel-block\">", StringComparison.Ordinal ), "Unexpected placeholder: " + html );
+            Assert.IsTrue( html.EndsWith( "</div>", StringComparison.Ordinal ), "Unexpected placeholder: " + html );
+            Assert.IsTrue( html.Contains( "skeleton-block" ) );
+            Assert.IsFalse( html.Contains( "placeholder>" ), "The placeholder tags themselves must not be returned." );
+        }
+
+        [TestMethod]
+        public void GetPlaceholderHtml_WithWindowsLineEndings_ReturnsItsContent()
+        {
+            var html = ForgeContentCompiler.GetPlaceholderHtml( PlaceholderSource.Replace( "\r\n", "\n" ).Replace( "\n", "\r\n" ) );
+
+            Assert.IsTrue( html.Contains( "skeleton-block" ) );
+            Assert.IsFalse( html.Contains( "placeholder>" ) );
+        }
+
+        [TestMethod]
+        public void GetPlaceholderHtml_WithoutPlaceholderBlock_ReturnsEmpty()
+        {
+            Assert.AreEqual( string.Empty, ForgeContentCompiler.GetPlaceholderHtml( ValidSource ) );
+        }
+
+        [TestMethod]
+        public void GetPlaceholderHtml_WithEmptySource_ReturnsEmpty()
+        {
+            Assert.AreEqual( string.Empty, ForgeContentCompiler.GetPlaceholderHtml( null ) );
+            Assert.AreEqual( string.Empty, ForgeContentCompiler.GetPlaceholderHtml( string.Empty ) );
+        }
+
+        [TestMethod]
+        public void GetPlaceholderHtml_WithIndentedTagInsideTemplate_ReturnsEmpty()
+        {
+            // Only a top-level block counts. A <placeholder> element used inside
+            // the template is component markup, not the block's initial HTML.
+            var source = @"<template>
+    <placeholder>
+        <span>inside the template</span>
+    </placeholder>
+</template>
+
+<script setup>
+</script>
+";
+
+            Assert.AreEqual( string.Empty, ForgeContentCompiler.GetPlaceholderHtml( source ) );
+        }
+
+        #endregion GetPlaceholderHtml
+
         #region Support
+
+        /// <summary>
+        /// Closes the shared browser, if a test launched it, so no Chromium
+        /// process outlives the class.
+        /// </summary>
+        [ClassCleanup]
+        public static void ClassCleanup()
+        {
+            if ( _sharedBrowser == null )
+            {
+                return;
+            }
+
+            try
+            {
+                _sharedBrowser.CloseAsync().GetAwaiter().GetResult();
+            }
+            finally
+            {
+                _sharedBrowser.Dispose();
+                _sharedBrowser = null;
+            }
+        }
+
+        /// <summary>
+        /// Gets the endpoint of a browser shared by the tests that check compiler
+        /// output, launching it on first use.
+        /// </summary>
+        /// <remarks>
+        /// Launching Chromium costs about a second, and these tests check what the
+        /// compiler produces rather than how it gets a browser. The compiler only
+        /// disconnects from a browser it connected to, so one browser serves them
+        /// all. The launch path keeps its own coverage in
+        /// <see cref="CompileSource_WithValidSource_ProducesSystemJsModule"/> and
+        /// <see cref="CompileSource_AfterCompile_LeavesNoBrowserProcessRunning"/>.
+        /// </remarks>
+        /// <returns>The browser's WebSocket endpoint.</returns>
+        private static string GetSharedBrowserEndpointOrInconclusive()
+        {
+            if ( _sharedBrowser == null || _sharedBrowser.IsClosed )
+            {
+                var launchOptions = new LaunchOptions
+                {
+                    Headless = true,
+                    ExecutablePath = GetBrowserPathOrInconclusive()
+                };
+
+                _sharedBrowser = Puppeteer.LaunchAsync( launchOptions ).GetAwaiter().GetResult();
+            }
+
+            return _sharedBrowser.WebSocketEndpoint;
+        }
 
         /// <summary>
         /// Builds a component whose template nests elements to the given depth.
@@ -392,6 +612,42 @@ const count = 1;
             builder.AppendLine( "</script>" );
 
             return builder.ToString();
+        }
+
+        /// <summary>
+        /// Gets the ids of the running chrome.exe processes launched from the
+        /// given engine directory.
+        /// </summary>
+        /// <param name="engineDirectory">The directory holding the Chromium executable.</param>
+        /// <returns>The ids of the matching processes.</returns>
+        private static List<int> GetEngineProcessIds( string engineDirectory )
+        {
+            var processIds = new List<int>();
+
+            foreach ( var process in Process.GetProcessesByName( "chrome" ) )
+            {
+                try
+                {
+                    var fileName = process.MainModule?.FileName;
+
+                    if ( fileName != null && fileName.StartsWith( engineDirectory, StringComparison.OrdinalIgnoreCase ) )
+                    {
+                        processIds.Add( process.Id );
+                    }
+                }
+                catch
+                {
+                    // Intentionally ignored: the process exited while being read, or
+                    // belongs to another user and cannot be inspected, so it is not
+                    // one this test launched.
+                }
+                finally
+                {
+                    process.Dispose();
+                }
+            }
+
+            return processIds;
         }
 
         /// <summary>

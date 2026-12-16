@@ -32,6 +32,8 @@ using Rock.Logging;
 using Rock.Model;
 using Rock.Web.Cache;
 
+using CommunicationType = Rock.Model.CommunicationType;
+
 namespace Rock.Jobs
 {
 
@@ -494,8 +496,12 @@ namespace Rock.Jobs
                 this.Result = resultMessage;
                 var exception = new Exception( resultMessage );
 
+#if REVIEW_NETFRAMEWORK
                 HttpContext context2 = HttpContext.Current;
                 ExceptionLogService.LogException( exception, context2 );
+#else
+                ExceptionLogService.LogException( exception );
+#endif
                 throw exception;
             }
         }

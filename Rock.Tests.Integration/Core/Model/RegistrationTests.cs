@@ -16,6 +16,39 @@ namespace Rock.Tests.Integration.Core.Model
     {
         private string registrationForiegnKey;
 
+        /// <summary>
+        /// Makes sure there is a registration instance for the tests to add
+        /// registrations to.
+        /// </summary>
+        /// <remarks>
+        /// The test sample data leaves out event registrations, so there may be
+        /// no registration instances. Rock's own install has registration
+        /// templates, so one is created from the first template.
+        /// </remarks>
+        /// <param name="context">The test context.</param>
+        [ClassInitialize]
+        public static void ClassInitialize( TestContext context )
+        {
+            var rockContext = RockApp.Current.CreateRockContext();
+            var registrationInstanceService = new RegistrationInstanceService( rockContext );
+
+            if ( registrationInstanceService.Queryable().Any() )
+            {
+                return;
+            }
+
+            var registrationTemplate = new RegistrationTemplateService( rockContext ).Queryable().First();
+
+            registrationInstanceService.Add( new RegistrationInstance
+            {
+                Name = "Registration Tests Instance",
+                RegistrationTemplateId = registrationTemplate.Id,
+                IsActive = true
+            } );
+
+            rockContext.SaveChanges();
+        }
+
         [TestInitialize]
         public void TestInitialize()
         {

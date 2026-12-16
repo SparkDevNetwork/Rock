@@ -21,11 +21,10 @@ using Microsoft.Extensions.DependencyInjection;
 
 using Rock.Communication.Chat;
 using Rock.Data;
+using Rock.Utility.HtmlSanitization;
 
 namespace Rock.Configuration
 {
-    // Use System.Web.VirtualPathUtility.ToAbsolute("~/") to get virtual root path.
-
     /// <summary>
     /// The RockApp class provides access to all the configuration information
     /// about a running Rock instance.
@@ -79,7 +78,7 @@ namespace Rock.Configuration
         /// </summary>
         static RockApp()
         {
-#if WEBFORMS
+#if NETFRAMEWORK
             if ( System.Diagnostics.Process.GetCurrentProcess().ProcessName == "ef6" )
             {
                 // Special case for a process named "ef6". This means we are running
@@ -101,7 +100,7 @@ namespace Rock.Configuration
 #endif
         }
 
-#if WEBFORMS
+#if NETFRAMEWORK
         /// <summary>
         /// Builds the minimal <see cref="RockApp"/> used during EF6 design-time
         /// operations (migrations run from the CLI). Intentionally not inlined
@@ -119,6 +118,7 @@ namespace Rock.Configuration
             sc.AddSingleton<IDatabaseConfiguration, DatabaseConfiguration>();
             sc.AddSingleton<IHostingSettings, HostingSettings>();
             sc.AddSingleton<IChatProvider, StreamChatProvider>();
+            sc.AddSingleton<IHtmlAllowListSanitizer, HtmlAllowListSanitizer>();
             sc.AddSingleton<IRockContextFactory, RockContextFactory>();
 
             Current = new RockApp( sc.BuildServiceProvider() );

@@ -10,6 +10,7 @@
 // ======================== BASE STYLE ========================
 
 .contentstack {
+    --nested-radius: var(--rounded-medium); // A stack sits in a section or modal, so its containers are one level deeper.
     display: flex;
     flex-direction: row;
     gap: var(--spacing-large);

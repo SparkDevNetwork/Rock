@@ -346,7 +346,7 @@ namespace Rock.Utility
                     .ToList()
                     .ForEach( l => l.LabelFile = urlRoot + l.LabelFile );
 
-                AddLabelScript( printFromClient.ToJson(), control );
+                AddLabelScript( ToScriptSafeJson( printFromClient ), control );
             }
 
             return messages;
@@ -418,8 +418,8 @@ namespace Rock.Utility
                 else
                 {
                     // Print to label's printer
-                    printFromClient.AddRange( checkinLabels.Where( l => l.PrintFrom == Rock.Model.PrintFrom.Client ) );
-                    printFromServer.AddRange( checkinLabels.Where( l => l.PrintFrom == Rock.Model.PrintFrom.Server ) );
+                    printFromClient.AddRange( checkinLabels.Where( l => l.PrintFrom == PrintFrom.Client ) );
+                    printFromServer.AddRange( checkinLabels.Where( l => l.PrintFrom == PrintFrom.Server ) );
                 }
             }
 
@@ -438,6 +438,20 @@ namespace Rock.Utility
             }
 
             return (messages, printFromClient);
+        }
+
+        /// <summary>
+        /// Serializes the value to JSON that is safe to write into an inline script block. Characters such as
+        /// &lt; and &gt; inside strings are written as unicode escapes, so the JSON can never end the block early.
+        /// </summary>
+        /// <param name="value">The value to serialize.</param>
+        /// <returns>The JSON text.</returns>
+        public static string ToScriptSafeJson( object value )
+        {
+            return JsonConvert.SerializeObject( value, Newtonsoft.Json.Formatting.None, new JsonSerializerSettings
+            {
+                StringEscapeHandling = StringEscapeHandling.EscapeHtml
+            } );
         }
 
         /// <summary>

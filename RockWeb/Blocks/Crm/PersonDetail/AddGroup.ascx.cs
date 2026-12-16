@@ -873,12 +873,22 @@ namespace RockWeb.Blocks.Crm.PersonDetail
                                 bool isNewGroup = true;
                                 List<Guid> newGroupMemberPersonGuids = GroupMembers.Select( a => a.Person.Guid ).ToList();
 
+                                // The selected group comes from a hidden field, so it must be one of the groups
+                                // ShowGroupsAtAddress detects at the entered address (only offered when that setting is enabled).
+                                int? addToExistingGroupId = hfSelectedGroupAtAddressGroupId.Value.AsIntegerOrNull();
+                                if ( addToExistingGroupId.HasValue
+                                    && ( !this.GetAttributeValue( AttributeKey.DetectGroupsAlreadyAtTheAddress ).AsBoolean()
+                                        || !GetGroupIdsAtAddress( rockContext ).Contains( addToExistingGroupId.Value ) ) )
+                                {
+                                    cvGroupMember.IsValid = false;
+                                    cvGroupMember.ErrorMessage = string.Format( "The selected {0} is not at this address.", _groupType.GroupTerm.ToLower() );
+                                    return;
+                                }
+
                                 try
                                 {
                                     rockContext.WrapTransaction( () =>
                                     {
-                                        int? addToExistingGroupId = hfSelectedGroupAtAddressGroupId.Value.AsIntegerOrNull();
-
                                         // put them in the selected group if an existing group was selected in the "Detect Groups at Address" prompt
                                         if ( addToExistingGroupId.HasValue )
                                         {
@@ -942,10 +952,10 @@ namespace RockWeb.Blocks.Crm.PersonDetail
 
                                     var personDetailUrl = LinkedPageUrl( AttributeKey.PersonDetailPage, queryParams );
 
-                                    if ( PageParameter( "ReturnUrl" ).IsNotNullOrWhiteSpace() )
-                                    {
-                                        string redirectUrl = Server.UrlDecode( PageParameter( "ReturnUrl" ) );
+                                    string redirectUrl = Server.UrlDecode( PageParameter( "ReturnUrl" ) );
 
+                                    if ( RockPage.Site.IsSafeRedirectUrl( redirectUrl, Request.UrlProxySafe() ) )
+                                    {
                                         string queryString = string.Empty;
                                         if ( redirectUrl.Contains( "?" ) )
                                         {
@@ -991,10 +1001,10 @@ namespace RockWeb.Blocks.Crm.PersonDetail
                 var groupMembers = groupAtLocationInfo.GroupMembers;
 
                 var lGroupTitle = e.Item.FindControl( "lGroupTitle" ) as Literal;
-                lGroupTitle.Text = groupAtLocationInfo.GroupTitle;
+                lGroupTitle.Text = groupAtLocationInfo.GroupTitle.EncodeHtml();
 
                 var lGroupLocationHtml = e.Item.FindControl( "lGroupLocationHtml" ) as Literal;
-                lGroupLocationHtml.Text = groupAtLocationInfo.GroupLocation.GroupLocationTypeValue.Value + ": " + groupAtLocationInfo.GroupLocation.Location.ToString();
+                lGroupLocationHtml.Text = groupAtLocationInfo.GroupLocation.GroupLocationTypeValue.Value.EncodeHtml() + ": " + groupAtLocationInfo.GroupLocation.Location.ToString().EncodeHtml();
 
                 var rbGroupToUse = e.Item.FindControl( "rbGroupToUse" ) as RockRadioButton;
                 if ( rbGroupToUse != null )
@@ -1012,7 +1022,7 @@ namespace RockWeb.Blocks.Crm.PersonDetail
                         maritalStatusValue = groupMember.Person.MaritalStatusValue.Value;
                     }
 
-                    groupMembersHtml += string.Format( "<li>{0}: {1}, {2}, {3}", groupMember.Person.FullName, groupMember.GroupRole, maritalStatusValue, groupMember.Person.Gender.ConvertToString() );
+                    groupMembersHtml += string.Format( "<li>{0}: {1}, {2}, {3}", groupMember.Person.FullName.EncodeHtml(), groupMember.GroupRole.ToString().EncodeHtml(), maritalStatusValue.EncodeHtml(), groupMember.Person.Gender.ConvertToString() );
                     if ( groupMember.Person.Age.HasValue )
                     {
                         groupMembersHtml += ", Age " + groupMember.Person.Age.ToString();
@@ -1299,6 +1309,35 @@ namespace RockWeb.Blocks.Crm.PersonDetail
         }
 
         /// <summary>
+        /// Gets the ids of the groups at the entered address, using the same query as
+        /// <see cref="ShowGroupsAtAddress"/> (without its limit on how many are shown).
+        /// </summary>
+        /// <param name="rockContext">The rock context.</param>
+        /// <returns>The ids of the groups at the entered address.</returns>
+        private List<int> GetGroupIdsAtAddress( RockContext rockContext )
+        {
+            string locationKey = GetLocationKey();
+            if ( string.IsNullOrWhiteSpace( locationKey ) || !_verifiedLocations.ContainsKey( locationKey ) )
+            {
+                return new List<int>();
+            }
+
+            int? locationId = _verifiedLocations[locationKey];
+            if ( !locationId.HasValue )
+            {
+                return new List<int>();
+            }
+
+            return new GroupLocationService( rockContext ).Queryable().Where( a =>
+                    a.GroupLocationTypeValueId == _locationType.Id
+                    && a.Group.GroupTypeId == _groupType.Id
+                    && a.Group.IsActive
+                    && a.LocationId == locationId )
+                .Select( a => a.GroupId )
+                .ToList();
+        }
+
+        /// <summary>
         /// Shows any groups have that have the same address.
         /// </summary>
         private void ShowGroupsAtAddress()
@@ -1400,11 +1439,11 @@ namespace RockWeb.Blocks.Crm.PersonDetail
                 recordTypeValueGuid = DefinedValueCache.Get( person.RecordTypeValueId.Value, rockContext ).Guid;
             }
 
-            string personName = string.Format( "{0} <small>(New Record)</small>", person.FullName );
+            string personName = string.Format( "{0} <small>(New Record)</small>", person.FullName.EncodeHtml() );
             if ( person.Id > 0 )
             {
                 string personUrl = ResolveRockUrl( string.Format( "~/person/{0}", person.Id ) );
-                personName = string.Format( "<a href='{0}' target='_blank' rel='noopener noreferrer'>{1}</a>", personUrl, person.FullName );
+                personName = string.Format( "<a href='{0}' target='_blank' rel='noopener noreferrer'>{1}</a>", personUrl, person.FullName.EncodeHtml() );
             }
 
             personInfoHtml.Append( "<div class='row margin-b-lg'>" );
@@ -1428,7 +1467,7 @@ namespace RockWeb.Blocks.Crm.PersonDetail
 
             if ( groupTypeRole != null )
             {
-                personInfoHtml.Append( groupTypeRole.Name );
+                personInfoHtml.Append( groupTypeRole.Name.EncodeHtml() );
             }
 
             int? personAge = person.Age;
@@ -1442,28 +1481,28 @@ namespace RockWeb.Blocks.Crm.PersonDetail
             {
                 personInfoHtml.AppendFormat(
                     "<p><strong>{0} Members:</strong> {1}",
-                    _groupType.Name,
-                    groupMembers.Select( m => m.Person.NickName ).ToList().AsDelimited( ", " ) );
+                    _groupType.Name.EncodeHtml(),
+                    groupMembers.Select( m => m.Person.NickName ).ToList().Select( n => n.EncodeHtml() ).ToList().AsDelimited( ", " ) );
             }
 
             if ( location != null && location.GetFullStreetAddress().IsNotNullOrWhiteSpace() )
             {
-                personInfoHtml.AppendFormat( "<p><strong>Address</strong><br/>{0}</p>", location.GetFullStreetAddress().ConvertCrLfToHtmlBr() );
+                personInfoHtml.AppendFormat( "<p><strong>Address</strong><br/>{0}</p>", location.GetFullStreetAddress().EncodeHtml().ConvertCrLfToHtmlBr() );
             }
 
             // Generate the HTML for Email and PhoneNumbers
             if ( !string.IsNullOrWhiteSpace( person.Email ) || person.PhoneNumbers.Any() )
             {
                 string emailAndPhoneHtml = "<p class='margin-t-sm'>";
-                emailAndPhoneHtml += person.Email;
+                emailAndPhoneHtml += person.Email.EncodeHtml();
                 string phoneNumberList = string.Empty;
                 foreach ( var phoneNumber in person.PhoneNumbers )
                 {
                     var phoneType = DefinedValueCache.Get( phoneNumber.NumberTypeValueId ?? 0, rockContext );
                     phoneNumberList += string.Format(
                         "<br>{0} <small>{1}</small>",
-                        phoneNumber.IsUnlisted ? "Unlisted" : phoneNumber.NumberFormatted,
-                        phoneType != null ? phoneType.Value : string.Empty );
+                        phoneNumber.IsUnlisted ? "Unlisted" : phoneNumber.NumberFormatted.EncodeHtml(),
+                        phoneType != null ? phoneType.Value.EncodeHtml() : string.Empty );
                 }
 
                 emailAndPhoneHtml += phoneNumberList + "<p>";

@@ -41,7 +41,9 @@ using Ical.Net;
 using Ical.Net.CalendarComponents;
 using Ical.Net.DataTypes;
 
+#if REVIEW_NETFRAMEWORK
 using ImageResizer;
+#endif
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -2099,6 +2101,7 @@ namespace Rock.Lava
                             return "## Lava Error: Recursive reference ##";
                         }
 
+                        mergeFields.AddInternalFieldsFrom( context );
                         rawValue = theValue.ResolveMergeFields( mergeFields );
                     }
                     else
@@ -2130,6 +2133,7 @@ namespace Rock.Lava
                         return "## Lava Error: Recursive reference ##";
                     }
 
+                    mergeFields.AddInternalFieldsFrom( context );
                     rawValue = theValue.ResolveMergeFields( mergeFields );
                 }
                 else
@@ -2264,7 +2268,7 @@ namespace Rock.Lava
                     }
 
                     // Otherwise return the formatted value
-                    return field.FormatValue( null, attribute.EntityTypeId, entityId, rawValue, attribute.QualifierValues, false );
+                    return field.FormatValue( attribute.EntityTypeId, entityId, rawValue, attribute.ConfigurationValues, false );
                 }
             }
 
@@ -2464,7 +2468,7 @@ namespace Rock.Lava
 
                 // Because the SaveChanges( true ) skipped the UpdateCache hook, the in-memory caches
                 // still holds the previous ResultData. Invalidate it now.
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
                 PersistedDatasetCache.UpdateCachedEntity( dataset.Id, System.Data.Entity.EntityState.Modified );
 #else
                 PersistedDatasetCache.UpdateCachedEntity( dataset.Id, Microsoft.EntityFrameworkCore.EntityState.Modified );
@@ -2574,7 +2578,8 @@ namespace Rock.Lava
                 return input;
             }
 
-            return string.Format( "<![CDATA[{0}]]>", input );
+            // Split any CDATA end sequence across two sections so the text always stays inside CDATA.
+            return string.Format( "<![CDATA[{0}]]>", input.Replace( "]]>", "]]]]><![CDATA[>" ) );
         }
 
         /// <summary>
@@ -2584,6 +2589,9 @@ namespace Rock.Lava
         /// <returns></returns>
         public static string PageRedirect( string input )
         {
+#if REVIEW_NET
+            throw new NotImplementedException();
+#else
             /*
                 6/4/2026 - MSE
 
@@ -2637,6 +2645,7 @@ namespace Rock.Lava
             }
 
             return string.Empty;
+#endif
         }
 
         /// <summary>
@@ -3365,6 +3374,9 @@ namespace Rock.Lava
         /// <returns></returns>
         public static string AddMetaTagToHead( string input, string attributeName, string attributeValue )
         {
+#if REVIEW_NET
+            throw new NotImplementedException();
+#else
             var page = HttpContext.Current?.Handler as RockPage;
 
             if ( page != null )
@@ -3376,6 +3388,7 @@ namespace Rock.Lava
             }
 
             return null;
+#endif
         }
 
         /// <summary>
@@ -3387,6 +3400,9 @@ namespace Rock.Lava
         /// <returns></returns>
         public static string AddLinkTagToHead( string input, string attributeName, string attributeValue )
         {
+#if REVIEW_NET
+            throw new NotImplementedException();
+#else
             var page = HttpContext.Current?.Handler as RockPage;
 
             if ( page != null )
@@ -3412,6 +3428,7 @@ namespace Rock.Lava
             }
 
             return null;
+#endif
         }
 
         /// <summary>
@@ -3422,6 +3439,9 @@ namespace Rock.Lava
         /// <returns></returns>
         public static string SetPageTitle( string input, string titleLocation = "All" )
         {
+#if REVIEW_NET
+            throw new NotImplementedException();
+#else
             var page = HttpContext.Current?.Handler as RockPage;
 
             if ( page != null )
@@ -3456,6 +3476,7 @@ namespace Rock.Lava
             }
 
             return null;
+#endif
         }
 
         /// <summary>
@@ -3467,12 +3488,14 @@ namespace Rock.Lava
         /// <returns></returns>
         public static string AddScriptLink( ILavaRenderContext context, string input, bool fingerprintLink = false )
         {
+#if REVIEW_NETFRAMEWORK
             if ( HttpContext.Current?.Handler is RockPage page )
             {
                 RockPage.AddScriptLink( page, ResolveRockUrl( context, input ), fingerprintLink );
 
                 return string.Empty;
             }
+#endif
 
             var requestContext = context.GetRockRequestContext();
 
@@ -3490,12 +3513,14 @@ namespace Rock.Lava
         /// <returns></returns>
         public static string AddCssLink( ILavaRenderContext context, string input, bool fingerprintLink = false )
         {
+#if REVIEW_NETFRAMEWORK
             if ( HttpContext.Current?.Handler is RockPage page )
             {
                 RockPage.AddCSSLink( page, ResolveRockUrl( context, input ), fingerprintLink );
 
                 return string.Empty;
             }
+#endif
 
             var requestContext = context.GetRockRequestContext();
 
@@ -3513,6 +3538,9 @@ namespace Rock.Lava
         /// <returns>An empty string if the action succeeds, or an error message.</returns>
         public static string WriteCookie( object input, object value, string expiry = null )
         {
+#if REVIEW_NET
+            throw new NotImplementedException();
+#else
             var key = input.ToStringSafe().Trim();
 
             // There is some inconsistency in the way various browsers store a cookie with an empty key.
@@ -3542,6 +3570,7 @@ namespace Rock.Lava
 
             // Return an empty string to indicate success, because this "filter" has a side-effect with no output.
             return string.Empty;
+#endif
         }
 
         /// <summary>
@@ -3551,6 +3580,9 @@ namespace Rock.Lava
         /// <returns>The cookie value, or null if the cookie does not exist.</returns>
         public static string ReadCookie( object input )
         {
+#if REVIEW_NET
+            throw new NotImplementedException();
+#else
             var key = input.ToStringSafe().Trim();
 
             if ( string.IsNullOrEmpty( key ) )
@@ -3569,6 +3601,7 @@ namespace Rock.Lava
             }
 
             return null;
+#endif
         }
 
         /// <summary>
@@ -3579,6 +3612,9 @@ namespace Rock.Lava
         /// <returns></returns>
         public static object Client( string input, string parm )
         {
+#if REVIEW_NET
+            throw new NotImplementedException();
+#else
             parm = parm.ToUpper();
 
             switch ( parm )
@@ -3629,6 +3665,7 @@ namespace Rock.Lava
                     }
             }
 
+#endif
         }
 
         /// <summary>
@@ -3671,6 +3708,9 @@ namespace Rock.Lava
         /// <returns>Information about the current page or null if not found.</returns>
         public static object Page( ILavaRenderContext context, string input, string parm )
         {
+#if REVIEW_NET
+            throw new NotImplementedException();
+#else
             PageCache pageCache = null;
             var page = HttpContext.Current?.Handler as RockPage;
 
@@ -3794,6 +3834,7 @@ namespace Rock.Lava
                 default:
                     return null;
             }
+#endif
         }
 
         /// <summary>
@@ -3803,6 +3844,9 @@ namespace Rock.Lava
         /// <param name="headerName">Name of the header.</param>
         public static void AddResponseHeader( string input, string headerName )
         {
+#if REVIEW_NET
+            throw new NotImplementedException();
+#else
             // Check if header already exists, if so remove current value.
             if ( HttpContext.Current.Response.Headers.AllKeys.Contains( headerName ) )
             {
@@ -3810,6 +3854,7 @@ namespace Rock.Lava
             }
 
             HttpContext.Current.Response.AddHeader( headerName, input );
+#endif
         }
 
         /// <summary>
@@ -3830,8 +3875,12 @@ namespace Rock.Lava
             }
             else
             {
+#if REVIEW_NETFRAMEWORK
                 var page = HttpContext.Current?.Handler as RockPage;
                 parmReturn = page?.PageParameter( parm );
+#else
+                parmReturn = null;
+#endif
             }
 
             if ( parmReturn == null )
@@ -3857,6 +3906,9 @@ namespace Rock.Lava
         /// <returns>The updated URL, or the unmodified input string if it cannot be parsed as a URL.</returns>
         public static string SetUrlParameter( object inputUrl, object parameterName, object parameterValue, object outputUrlFormat )
         {
+#if REVIEW_NET
+            throw new NotImplementedException();
+#else
             // Determine the input URL.
             var inputUrlString = inputUrl.ToStringSafe();
             if ( string.IsNullOrWhiteSpace( inputUrlString ) )
@@ -3993,6 +4045,7 @@ namespace Rock.Lava
             }
 
             return url;
+#endif
         }
 
         /// <summary>
@@ -4478,6 +4531,9 @@ namespace Rock.Lava
         /// <param name="typeOrder">The type order.</param>
         public static void AddQuickReturn( string input, string typeName, int typeOrder = 0 )
         {
+#if REVIEW_NET
+            throw new NotImplementedException();
+#else
             var rockPage = HttpContext.Current?.Handler as RockPage;
             if ( rockPage == null )
             {
@@ -4495,7 +4551,20 @@ namespace Rock.Lava
                  * without doing anything.
                  */
 
-                input = input.EscapeQuotes();
+                /*
+                    10/19/2026 - MSE
+
+                    The input and type name are placed inside single quoted JavaScript strings
+                    in an inline script. Escaping only quotes let a backslash before a quote, a
+                    line break or a closing script tag in a stored name (workflow, report, data
+                    view, group, person) end the string or the script and run code for the staff
+                    member viewing the page. Both values are now JavaScript string encoded, so
+                    callers must pass the raw value and must not encode it first.
+
+                    Reason: Prevent script injection through quick return names.
+                */
+                input = HttpUtility.JavaScriptStringEncode( input );
+                typeName = HttpUtility.JavaScriptStringEncode( typeName ?? string.Empty );
 
                 if ( ScriptManager.GetCurrent( rockPage ).IsInAsyncPostBack )
                 {
@@ -4518,6 +4587,7 @@ namespace Rock.Lava
                     RockPage.AddScriptToHead( rockPage, quickReturnScript, true );
                 }
             }
+#endif
         }
 
         /// <summary>
@@ -4549,7 +4619,7 @@ namespace Rock.Lava
         /// <param name="input">The input object, this should either be a string or an array of bytes.</param>
         /// <param name="binaryFileTypeId">The identifier of the binary file type to use when storing the file data. This may be an integer id, encrypted id, or unique identifier.</param>
         /// <param name="filename">The name of the file.</param>
-        /// <param name="mimeType">The known mime type of the file. This will default to 'application/octet-stream' if not provided.</param>
+        /// <param name="mimeType">The known mime type of the file. If not provided, the image type of the contents is used, then the file extension, then 'application/octet-stream'.</param>
         /// <param name="format">The format of the input data, may be one of 'base64' or 'raw'. This will default to 'raw' if not provided.</param>
         /// <param name="isTemporary">Determines if the binary file will be created as temporary. This will default ot 'false' if not provided.</param>
         /// <param name="binaryFileId">The identifier of an existing binary file to update. This may be an integer id, encrypted id, or unique identifier.</param>
@@ -4586,7 +4656,9 @@ namespace Rock.Lava
                     binaryFileService.Add( binaryFile );
                 }
 
-                if ( mimeType.IsNullOrWhiteSpace() )
+                var isMimeTypeProvided = mimeType.IsNotNullOrWhiteSpace();
+
+                if ( !isMimeTypeProvided )
                 {
                     // Try to determine the mime type based on the file extension.
                     if ( filename != null && filename.Contains( '.' ) )
@@ -4641,6 +4713,14 @@ namespace Rock.Lava
                     var fileBytes = Encoding.UTF8.GetBytes( inputString );
                     binaryFile.FileSize = fileBytes.Length;
                     binaryFile.ContentStream = new MemoryStream( fileBytes );
+                }
+
+                // The file extension only covers a few types and may not match
+                // the contents. GetImage.ashx won't serve a file unless its mime
+                // type is an image type, so prefer the type from the contents.
+                if ( !isMimeTypeProvided )
+                {
+                    binaryFile.MimeType = FileUtilities.GetImageMimeType( binaryFile.ContentStream ) ?? binaryFile.MimeType;
                 }
 
                 rockContext.SaveChanges();
@@ -5235,6 +5315,7 @@ namespace Rock.Lava
             var notes = new NoteService( LavaHelper.GetRockContextFromLavaContext( context ) )
                 .Queryable().AsNoTracking()
                 .Include( n => n.CreatedByPersonAlias )
+                .AreViewableBy( GetCurrentPerson( context )?.Id )
                 .Where( n => n.EntityId == entityId );
 
             if ( noteTypeIds.Count > 0 )
@@ -5564,19 +5645,14 @@ namespace Rock.Lava
             }
 
             // Next check the RockRequestContext in the lava context.
-            if ( context.GetInternalField( "RockRequestContext" ) is RockRequestContext currentRequest )
+            var currentRequest = context.GetRockRequestContext();
+            if ( currentRequest != null )
             {
                 return currentRequest.CurrentPerson;
             }
 
-            // Finally check the HttpContext.
-            var httpContext = System.Web.HttpContext.Current;
-            if ( httpContext != null && httpContext.Items.Contains( "CurrentPerson" ) )
-            {
-                return httpContext.Items["CurrentPerson"] as Person;
-            }
-
-            return null;
+            // Finally, fall back to the ambient RockRequestContext.
+            return Rock.Net.RockRequestContextAccessor.Current?.CurrentPerson;
         }
 
         /// <summary>
@@ -5640,11 +5716,16 @@ namespace Rock.Lava
                     return fileContent;
                 }
 
+#if REVIEW_NET
+                // Resizing is not implemented on .NET yet (LAVA-9).
+                return fileContent;
+#else
                 ResizeSettings settings = new ResizeSettings( HttpUtility.ParseQueryString( resizeSettings ) );
                 MemoryStream resizedStream = new MemoryStream();
 
                 ImageBuilder.Current.Build( fileContent, resizedStream, settings );
                 return resizedStream;
+#endif
             }
             catch
             {
@@ -5689,10 +5770,12 @@ namespace Rock.Lava
             }
 
             // If a color scheme was not provided check the request object to use the clients preference
+#if REVIEW_NETFRAMEWORK
             if ( colorScheme.IsNotNullOrWhiteSpace() && HttpContext.Current.Request.Headers["Sec-CH-Prefers-Color-Scheme"] != null && HttpContext.Current.Request.Headers["Sec-CH-Prefers-Color-Scheme"] == "dark" )
             {
                 colorSchemeValue = ColorScheme.Dark;
             }
+#endif
 
             return RockColor.CalculateColorPair( color, colorSchemeValue );
         }
@@ -5997,6 +6080,9 @@ namespace Rock.Lava
         /// ]]></example>
         public static string PageRoute( object input, object parameters = null )
         {
+#if REVIEW_NET
+            throw new NotImplementedException();
+#else
             int pageId = 0;
             int routeId = 0;
             var parms = new Dictionary<string, string>();
@@ -6098,6 +6184,7 @@ namespace Rock.Lava
             var pageReference = new Rock.Web.PageReference( pageId, routeId, parms );
 
             return pageReference.BuildUrl();
+#endif
         }
 
         #region POCOs
@@ -6106,6 +6193,7 @@ namespace Rock.Lava
         /// </summary>
         public class HttpCookieDrop : RockDynamic
         {
+#if REVIEW_NETFRAMEWORK
             private readonly HttpCookie _cookie;
 
             /// <summary>
@@ -6228,6 +6316,7 @@ namespace Rock.Lava
             {
                 _cookie = cookie;
             }
+#endif
         }
 
         #endregion POCOs

@@ -43,7 +43,7 @@ namespace Rock.Blocks.Cms
     [Category( "CMS" )]
     [Description( "Displays a list of block types." )]
     [IconCssClass( "ti ti-list" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     [LinkedPage( "Detail Page",
         Description = "The page that will show the block type details.",
@@ -218,6 +218,15 @@ namespace Rock.Blocks.Cms
         }
 
         /// <inheritdoc/>
+        protected override GridEntityKeyOptions GetGridEntityKeyOptions()
+        {
+            return new GridEntityKeyOptions
+            {
+                EntityTypeId = EntityTypeCache.GetId<Rock.Model.BlockType>()
+            };
+        }
+
+        /// <inheritdoc/>
         protected override GridBuilder<BlockTypeListBag> GetGridBuilder()
         {
             return new GridBuilder<BlockTypeListBag>()
@@ -314,6 +323,11 @@ namespace Rock.Blocks.Cms
         [BlockAction( "ReloadAllBlockTypeAttributes" )]
         public BlockActionResult ReloadAllBlockTypeAttributes()
         {
+            if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+            {
+                return ActionBadRequest( "Not authorized to reload block type attributes." );
+            }
+
             try
             {
                 // Get the application root path.

@@ -55,7 +55,7 @@ namespace Rock.Blocks.Finance
     [Category( "Finance" )]
     [Description( "Creates a new financial transaction or scheduled transaction." )]
     [IconCssClass( "ti ti-cash" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
     [ContextAware( typeof( Campus ) )]
 
     #region Block Attributes
@@ -1051,6 +1051,16 @@ namespace Rock.Blocks.Finance
         private const string CaptchaValidationMessage = "Please complete the verification again to continue.";
 
         /// <summary>
+        /// The cache key prefix for the server-side proof that the confirmation step passed its CAPTCHA check.
+        /// </summary>
+        private const string ConfirmationTokenCachePrefix = "UtilityPaymentEntry:confirmation:";
+
+        /// <summary>
+        /// Makes checking and removing a confirmation proof a single step, so one proof allows one charge attempt.
+        /// </summary>
+        private static readonly object _confirmationTokenLock = new object();
+
+        /// <summary>
         /// The strings a first name may not contain, blocking combined names such as "Ted &amp; Cindy". Must stay in
         /// sync with the list the First Name field enforces client-side (firstNameTextBox.obs).
         /// </summary>
@@ -1145,7 +1155,8 @@ namespace Rock.Blocks.Finance
             return ActionOk( new UtilityPaymentEntryConfirmationResponseBag
             {
                 IsSuccess = true,
-                BodyHtml = GetAttributeValue( AttributeKey.ConfirmationBody ).ResolveMergeFields( mergeFields )
+                BodyHtml = GetAttributeValue( AttributeKey.ConfirmationBody ).ResolveMergeFields( mergeFields ),
+                ConfirmationToken = IssueConfirmationToken()
             } );
         }
 
@@ -1161,9 +1172,16 @@ namespace Rock.Blocks.Finance
         public BlockActionResult ProcessTransaction( UtilityPaymentEntryProcessRequestBag request )
         {
             // When there is no confirmation step, this action is the entry submit, so validate the CAPTCHA
-            // here. With a confirmation step, GetConfirmation already validated it at the Next transition,
-            // and the one-shot token would no longer be valid.
-            if ( !GetAttributeValue( AttributeKey.ShowConfirmationStep ).AsBoolean() && !IsCaptchaSatisfied() )
+            // here. With a confirmation step, GetConfirmation validated it at the Next transition, so require
+            // the single-use proof it issued, which ties this charge to that check.
+            if ( !GetAttributeValue( AttributeKey.ShowConfirmationStep ).AsBoolean() )
+            {
+                if ( !IsCaptchaSatisfied() )
+                {
+                    return ActionOk( ProcessError( CaptchaValidationMessage ) );
+                }
+            }
+            else if ( !IsCaptchaDisabled() && !TryConsumeConfirmationToken( request.ConfirmationToken ) )
             {
                 return ActionOk( ProcessError( CaptchaValidationMessage ) );
             }
@@ -1256,7 +1274,15 @@ namespace Rock.Blocks.Finance
 
             if ( existingTransaction != null )
             {
-                return ActionOk( BuildSuccessResponse( request, financialGateway, paymentInfo, existingTransaction.TransactionCode ) );
+                // Only a retry by the same giver may show the existing
+                // transaction as the receipt. Otherwise a tampered Guid would
+                // render someone else's gift details.
+                if ( existingTransaction.AuthorizedPersonAlias?.Person?.GivingId != person.GivingId )
+                {
+                    return ActionOk( ProcessError( "There was a problem processing the transaction." ) );
+                }
+
+                return ActionOk( BuildSuccessResponse( request, financialGateway, paymentInfo, existingTransaction.TransactionCode, false ) );
             }
 
             var chargedTransaction = ChargePayment( financialGateway, financialGatewayComponent, request.GatewayToken, paymentInfo, out var chargeError );
@@ -1282,7 +1308,7 @@ namespace Rock.Blocks.Finance
                 ConfigureTextToGiveAccount( chargedTransaction, person, request );
             }
 
-            return ActionOk( BuildSuccessResponse( request, financialGateway, paymentInfo, chargedTransaction.TransactionCode ) );
+            return ActionOk( BuildSuccessResponse( request, financialGateway, paymentInfo, chargedTransaction.TransactionCode, true ) );
         }
 
         #endregion Block Actions
@@ -2790,9 +2816,59 @@ namespace Rock.Blocks.Finance
         /// <returns>True when the submit may proceed with respect to the CAPTCHA.</returns>
         private bool IsCaptchaSatisfied()
         {
-            var isCaptchaDisabled = Captcha.CaptchaService.ShouldDisableCaptcha( GetAttributeValue( AttributeKey.DisableCAPTCHA ).AsBoolean() );
+            return IsCaptchaDisabled() || RequestContext.IsCaptchaValid;
+        }
 
-            return isCaptchaDisabled || RequestContext.IsCaptchaValid;
+        /// <summary>
+        /// Whether the CAPTCHA is off for this block, by the block setting or because none is configured server-wide.
+        /// </summary>
+        /// <returns><c>true</c> when no CAPTCHA applies to this block.</returns>
+        private bool IsCaptchaDisabled()
+        {
+            return Captcha.CaptchaService.ShouldDisableCaptcha( GetAttributeValue( AttributeKey.DisableCAPTCHA ).AsBoolean() );
+        }
+
+        /// <summary>
+        /// Records that the confirmation step passed its CAPTCHA check, for one charge attempt on this block.
+        /// </summary>
+        /// <returns>The proof's identifier to send with the charge, or <c>null</c> when no CAPTCHA applies.</returns>
+        private string IssueConfirmationToken()
+        {
+            if ( IsCaptchaDisabled() )
+            {
+                return null;
+            }
+
+            var token = Guid.NewGuid().ToString( "N" );
+            RockCache.AddOrUpdate( ConfirmationTokenCachePrefix + BlockCache.Guid + ":" + token, null, true, RockDateTime.Now.AddMinutes( 15 ) );
+
+            return token;
+        }
+
+        /// <summary>
+        /// Uses up a proof issued by <see cref="GetConfirmation(UtilityPaymentEntryConfirmationRequestBag)"/>, so it allows exactly one charge attempt.
+        /// </summary>
+        /// <param name="token">The proof's identifier the client sent with the charge.</param>
+        /// <returns><c>true</c> if the proof existed on this block and was unused; otherwise <c>false</c>.</returns>
+        private bool TryConsumeConfirmationToken( string token )
+        {
+            if ( token.IsNullOrWhiteSpace() )
+            {
+                return false;
+            }
+
+            var key = ConfirmationTokenCachePrefix + BlockCache.Guid + ":" + token;
+
+            lock ( _confirmationTokenLock )
+            {
+                if ( RockCache.Get( key ) == null )
+                {
+                    return false;
+                }
+
+                RockCache.Remove( key );
+                return true;
+            }
         }
 
         /// <summary>
@@ -2960,8 +3036,9 @@ namespace Rock.Blocks.Finance
         /// <param name="financialGateway">The gateway that processed the gift.</param>
         /// <param name="paymentInfo">The payment info that was charged, carrying the reusable customer reference.</param>
         /// <param name="transactionCode">The gateway's confirmation code for the completed transaction.</param>
+        /// <param name="isNewlyProcessed"><c>true</c> if the transaction was processed by this request.</param>
         /// <returns>The success result.</returns>
-        private UtilityPaymentEntryProcessResponseBag BuildSuccessResponse( UtilityPaymentEntryProcessRequestBag request, FinancialGateway financialGateway, ReferencePaymentInfo paymentInfo, string transactionCode )
+        private UtilityPaymentEntryProcessResponseBag BuildSuccessResponse( UtilityPaymentEntryProcessRequestBag request, FinancialGateway financialGateway, ReferencePaymentInfo paymentInfo, string transactionCode, bool isNewlyProcessed )
         {
             // Reload the saved transaction from a fresh context with the Account and CurrencyTypeValue
             // navigations eager-loaded. The just-charged transaction is a new in-memory entity whose
@@ -2976,7 +3053,9 @@ namespace Rock.Blocks.Finance
 
                 // Offer to save the payment method only for a personal gift entered with a new payment method
                 // on a gateway that can store it, and never in Text-to-Give mode (which saves automatically).
-                var isSaveAccountOffered = !GetAttributeValue( AttributeKey.TextToGiveMode ).AsBoolean()
+                // The save is only offered for a gift processed by this request.
+                var isSaveAccountOffered = isNewlyProcessed
+                    && !GetAttributeValue( AttributeKey.TextToGiveMode ).AsBoolean()
                     && !IsGivingAsBusiness( request.IsGivingAsBusiness )
                     && !request.SavedAccountGuid.HasValue
                     && transactionCode.IsNotNullOrWhiteSpace()
@@ -2991,7 +3070,10 @@ namespace Rock.Blocks.Finance
                     TransactionCode = transactionCode,
                     IsSaveAccountOffered = isSaveAccountOffered,
                     GatewayGuid = financialGateway.Guid,
-                    GatewayPersonIdentifier = paymentInfo?.GatewayPersonIdentifier
+                    GatewayPersonIdentifier = paymentInfo?.GatewayPersonIdentifier,
+                    SaveAccountSecurityGrantToken = isSaveAccountOffered
+                        ? GetSaveAccountSecurityGrantToken( financialGateway.Guid, transactionCode, paymentInfo?.GatewayPersonIdentifier, null )
+                        : null
                 };
             }
         }
@@ -3004,8 +3086,9 @@ namespace Rock.Blocks.Finance
         /// <param name="request">The processed gift, used to detect a business or saved-account gift.</param>
         /// <param name="financialGateway">The gateway the schedule was created on.</param>
         /// <param name="paymentInfo">The payment info that was scheduled, carrying the reusable customer reference.</param>
+        /// <param name="isNewlyProcessed"><c>true</c> if the schedule was created by this request.</param>
         /// <returns>The success result.</returns>
-        private UtilityPaymentEntryProcessResponseBag BuildScheduledSuccessResponse( UtilityPaymentEntryProcessRequestBag request, FinancialGateway financialGateway, ReferencePaymentInfo paymentInfo )
+        private UtilityPaymentEntryProcessResponseBag BuildScheduledSuccessResponse( UtilityPaymentEntryProcessRequestBag request, FinancialGateway financialGateway, ReferencePaymentInfo paymentInfo, bool isNewlyProcessed )
         {
             // Reload with the Account and CurrencyTypeValue navigations eager-loaded, for the same reason
             // as BuildSuccessResponse (a new in-memory entity's reference navigations are blank and cannot
@@ -3018,7 +3101,9 @@ namespace Rock.Blocks.Finance
                 var paymentDetail = scheduledTransaction?.FinancialPaymentDetail;
                 var mergeFields = GetSuccessMergeFields( scheduledTransaction, scheduledTransaction?.AuthorizedPersonAliasId, paymentDetail );
 
-                var isSaveAccountOffered = !GetAttributeValue( AttributeKey.TextToGiveMode ).AsBoolean()
+                // The save is only offered for a gift processed by this request.
+                var isSaveAccountOffered = isNewlyProcessed
+                    && !GetAttributeValue( AttributeKey.TextToGiveMode ).AsBoolean()
                     && !IsGivingAsBusiness( request.IsGivingAsBusiness )
                     && !request.SavedAccountGuid.HasValue
                     && scheduledTransaction?.TransactionCode.IsNotNullOrWhiteSpace() == true
@@ -3034,9 +3119,31 @@ namespace Rock.Blocks.Finance
                     IsSaveAccountOffered = isSaveAccountOffered,
                     GatewayGuid = financialGateway.Guid,
                     GatewayPersonIdentifier = paymentInfo?.GatewayPersonIdentifier,
-                    ScheduledTransactionGuid = request.TransactionGuid
+                    ScheduledTransactionGuid = request.TransactionGuid,
+                    SaveAccountSecurityGrantToken = isSaveAccountOffered
+                        ? GetSaveAccountSecurityGrantToken( financialGateway.Guid, scheduledTransaction?.TransactionCode, paymentInfo?.GatewayPersonIdentifier, request.TransactionGuid )
+                        : null
                 };
             }
+        }
+
+        /// <summary>
+        /// Gets the security grant token that allows the payment method used
+        /// for the transaction to be saved for future use.
+        /// </summary>
+        /// <param name="financialGatewayGuid">The unique identifier of the gateway that processed the transaction.</param>
+        /// <param name="transactionCode">The transaction code.</param>
+        /// <param name="gatewayPersonIdentifier">The gateway person identifier of the payment method.</param>
+        /// <param name="scheduledTransactionGuid">The unique identifier of the scheduled transaction, if any.</param>
+        /// <returns>The security grant token.</returns>
+        private static string GetSaveAccountSecurityGrantToken( Guid financialGatewayGuid, string transactionCode, string gatewayPersonIdentifier, Guid? scheduledTransactionGuid )
+        {
+            var grant = new SecurityGrant()
+                .AddRule( new Rock.Security.SecurityGrantRules.SaveFinancialAccountSecurityGrantRule( financialGatewayGuid, transactionCode, gatewayPersonIdentifier, scheduledTransactionGuid ) );
+
+            grant.SetLifetime( TimeSpan.FromMinutes( 60 ) );
+
+            return grant.ToToken();
         }
 
         /// <summary>
@@ -3544,7 +3651,15 @@ namespace Rock.Blocks.Finance
 
             if ( existingSchedule != null )
             {
-                return BuildScheduledSuccessResponse( request, financialGateway, paymentInfo );
+                // Only a retry by the same giver may show the existing
+                // schedule as the receipt. Otherwise a tampered Guid would
+                // render someone else's scheduled gift details.
+                if ( existingSchedule.AuthorizedPersonAlias?.Person?.GivingId != person.GivingId )
+                {
+                    return ProcessError( "There was a problem scheduling the payment." );
+                }
+
+                return BuildScheduledSuccessResponse( request, financialGateway, paymentInfo, false );
             }
 
             var scheduledTransaction = financialGatewayComponent.AddScheduledPayment( financialGateway, schedule, paymentInfo, out var scheduleError );
@@ -3565,7 +3680,7 @@ namespace Rock.Blocks.Finance
                 CancelTransferredScheduledTransaction( scheduledTransactionToTransfer.Id );
             }
 
-            return BuildScheduledSuccessResponse( request, financialGateway, paymentInfo );
+            return BuildScheduledSuccessResponse( request, financialGateway, paymentInfo, true );
         }
 
         /// <summary>
@@ -4153,7 +4268,13 @@ namespace Rock.Blocks.Finance
                 return null;
             }
 
-            var business = request.BusinessGuid.HasValue ? personService.Get( request.BusinessGuid.Value ) : null;
+            // The business picker only lists the contact's own businesses, so
+            // only honor a selected business from that same list. Otherwise a
+            // tampered Guid would overwrite the name, email, phone and address
+            // of any person record.
+            var business = request.BusinessGuid.HasValue
+                ? personService.GetBusinesses( contactPerson.Id ).FirstOrDefault( candidate => candidate.Guid == request.BusinessGuid.Value )
+                : null;
 
             // Fall back to the contact's single business whose name matches what was entered.
             if ( business == null )

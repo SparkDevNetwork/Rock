@@ -44,7 +44,7 @@ namespace Rock.Blocks.Finance
     [Category( "Finance" )]
     [Description( "Allows a website visitor to create pledge for the configured accounts, start and end date. This block also creates a new person record if a matching person could not be found." )]
     [IconCssClass( "ti ti-question-mark" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -122,7 +122,7 @@ namespace Rock.Blocks.Finance
         @"
 <h1>Thank You!</h1>
 <p>
-{{Person.NickName}}, thank you for your commitment of ${{FinancialPledge.TotalAmount}} to {{Account.Name}}.  To make your commitment even easier, you might consider making a scheduled giving profile.
+{{Person.NickName}}, thank you for your commitment of {{ FinancialPledge.TotalAmount | FormatAsCurrency }} to {{Account.Name}}.  To make your commitment even easier, you might consider making a scheduled giving profile.
 </p>
 <p>
     <a href='~/page/186?PledgeId={{ FinancialPledge.Id }}' class='btn btn-default' >Setup a Giving Profile</a>
@@ -618,7 +618,7 @@ namespace Rock.Blocks.Finance
                     FirstName = entityBag.FirstName,
                     LastName = entityBag.LastName,
                     Email = entityBag.Email,
-                    EmailPreference = Rock.Model.EmailPreference.EmailAllowed,
+                    EmailPreference = EmailPreference.EmailAllowed,
                     ConnectionStatusValueId = definedValue.Id,
                     IsSystem = false,
                     RecordTypeValueId = DefinedValueCache.Get( Rock.SystemGuid.DefinedValue.PERSON_RECORD_TYPE_PERSON.AsGuid() ).Id,
@@ -678,6 +678,48 @@ namespace Rock.Blocks.Finance
             return financialAccount;
         }
 
+        /// <summary>
+        /// Determines whether the group is one of the groups that would be
+        /// offered to the current person for selection.
+        /// </summary>
+        /// <param name="groupId">The group identifier.</param>
+        /// <returns><c>true</c> if the group can be associated with the pledge; otherwise, <c>false</c>.</returns>
+        private bool IsGroupAllowed( int groupId )
+        {
+            var groupTypeGuid = GetAttributeValue( AttributeKey.SelectGroupType ).AsGuidOrNull();
+            var currentPerson = GetCurrentPerson();
+
+            if ( !groupTypeGuid.HasValue || currentPerson == null )
+            {
+                return false;
+            }
+
+            return new GroupMemberService( RockContext )
+                .Queryable()
+                .Any( m => m.GroupId == groupId
+                    && m.Group.GroupType.Guid == groupTypeGuid.Value
+                    && m.PersonId == currentPerson.Id
+                    && m.GroupMemberStatus == GroupMemberStatus.Active
+                    && m.Group.IsActive && !m.Group.IsArchived );
+        }
+
+        /// <summary>
+        /// Determines whether the defined value is one of the pledge
+        /// frequencies that would be offered for selection.
+        /// </summary>
+        /// <param name="definedValueId">The defined value identifier.</param>
+        /// <returns><c>true</c> if the frequency is valid; otherwise, <c>false</c>.</returns>
+        private bool IsPledgeFrequencyAllowed( int definedValueId )
+        {
+            var frequencyType = DefinedTypeCache.Get( Rock.SystemGuid.DefinedType.FINANCIAL_FREQUENCY.AsGuid() );
+            var definedValue = DefinedValueCache.Get( definedValueId );
+
+            return frequencyType != null
+                && definedValue != null
+                && definedValue.DefinedTypeId == frequencyType.Id
+                && definedValue.IsActive;
+        }
+
         #endregion
 
         #region Block Actions
@@ -730,6 +772,17 @@ namespace Rock.Blocks.Finance
                 return ActionBadRequest( "Invalid data." );
             }
 
+            // Only allow the groups and frequencies that were offered.
+            if ( entity.GroupId.HasValue && !IsGroupAllowed( entity.GroupId.Value ) )
+            {
+                return ActionBadRequest( "Invalid group." );
+            }
+
+            if ( entity.PledgeFrequencyValueId.HasValue && !IsPledgeFrequencyAllowed( entity.PledgeFrequencyValueId.Value ) )
+            {
+                return ActionBadRequest( "Invalid pledge frequency." );
+            }
+
             entity.PersonAliasId = person.PrimaryAliasId;
 
             var financialAccount = GetFinancialAccount();
@@ -738,7 +791,8 @@ namespace Rock.Blocks.Finance
                 entity.AccountId = financialAccount.Id;
             }
 
-            if ( box.Entity.SaveButtonText == GetAttributeValue( AttributeKey.SaveButtonText ) )
+            if ( GetCurrentPerson() != null
+                && box.Entity.SaveButtonText == GetAttributeValue( AttributeKey.SaveButtonText ) )
             {
                 var duplicatePledges = entityService.Queryable()
                     .Where( a => a.PersonAlias.PersonId == person.Id )

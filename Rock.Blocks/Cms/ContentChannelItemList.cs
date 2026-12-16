@@ -51,7 +51,7 @@ namespace Rock.Blocks.Cms
     [Category( "CMS" )]
     [Description( "Displays a list of content channel items." )]
     [IconCssClass( "ti ti-list" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
     [ContextAware]
 
     #region Block Attributes
@@ -170,6 +170,13 @@ namespace Rock.Blocks.Cms
     {
 
         private ContentChannel SelectedContentChannel { get; set; }
+
+        /// <summary>
+        /// The identifiers of items in the current channel that have at least one event occurrence.
+        /// Populated in <see cref="GetListItems"/> so the grid can check existence
+        /// without lazy-loading <see cref="ContentChannelItem.EventItemOccurrences"/> per row.
+        /// </summary>
+        private HashSet<int> _itemIdsWithEventOccurrences = new HashSet<int>();
 
         #region Keys
 
@@ -370,7 +377,29 @@ namespace Rock.Blocks.Cms
                 return Enumerable.Empty<ContentChannelItem>().AsQueryable();
             }
 
-            var query = base.GetListQueryable( rockContext ).Where( i => i.ContentChannelId == contentChannel.Id );
+            /*
+                9/16/26 - CLAUDE
+
+                GetGridDataBag materializes this query with AsNoTracking().
+                ContentChannelItem.IsAuthorized walks ParentAuthority through
+                ContentChannel then ContentChannelType, and itemUrl reads
+                ContentChannelItemSlugs via PrimarySlug. Without eager loading,
+                EF lazy-loads those navigations once per row. All items share
+                the same channel, so Include the 1-to-1 parents (and slugs when
+                ItemUrl will be resolved). Event occurrence existence is batched
+                in GetListItems instead of Included, to avoid loading unused
+                occurrence rows and a cartesian product with slugs.
+
+                Reason: Eliminate N+1 queries in Content Channel Item List. (Fixes #7044)
+            */
+            var query = base.GetListQueryable( rockContext )
+                .Include( i => i.ContentChannel.ContentChannelType )
+                .Where( i => i.ContentChannelId == contentChannel.Id );
+
+            if ( contentChannel.ItemUrl.IsNotNullOrWhiteSpace() )
+            {
+                query = query.Include( i => i.ContentChannelItemSlugs );
+            }
 
             // Filter by person who created content if context entity is a person
             var contextEntity = GetContextEntity();
@@ -429,7 +458,35 @@ namespace Rock.Blocks.Cms
         protected override List<ContentChannelItem> GetListItems( IQueryable<ContentChannelItem> queryable, RockContext rockContext )
         {
             var items = queryable.ToList();
-            return items.Where( cci => cci.IsAuthorized( Authorization.VIEW, GetCurrentPerson() ) ).ToList();
+            var authorizedItems = items.Where( cci => cci.IsAuthorized( Authorization.VIEW, GetCurrentPerson() ) ).ToList();
+
+            LoadItemIdsWithEventOccurrences( rockContext );
+
+            return authorizedItems;
+        }
+
+        /// <summary>
+        /// Loads the identifiers of items in the current channel that have at least
+        /// one event item occurrence. One query for the whole channel, used by the
+        /// occurrences grid column instead of per-row lazy loads.
+        /// </summary>
+        /// <param name="rockContext">The context used to query event item occurrences.</param>
+        private void LoadItemIdsWithEventOccurrences( RockContext rockContext )
+        {
+            var contentChannel = GetContentChannel();
+            if ( contentChannel == null )
+            {
+                _itemIdsWithEventOccurrences = new HashSet<int>();
+                return;
+            }
+
+            _itemIdsWithEventOccurrences = new HashSet<int>(
+                new EventItemOccurrenceChannelItemService( rockContext )
+                    .Queryable()
+                    .AsNoTracking()
+                    .Where( o => o.ContentChannelItem.ContentChannelId == contentChannel.Id )
+                    .Select( o => o.ContentChannelItemId )
+                    .Distinct() );
         }
 
         /// <inheritdoc/>
@@ -451,7 +508,7 @@ namespace Rock.Blocks.Cms
                 .AddDateTimeField( "startDateTime", a => a.StartDateTime )
                 .AddDateTimeField( "expireDateTime", a => a.ExpireDateTime )
                 .AddField( "isScheduled", a => a.StartDateTime > RockDateTime.Now )
-                .AddField( "occurrences", a => a.EventItemOccurrences.Any() )
+                .AddField( "occurrences", a => _itemIdsWithEventOccurrences.Contains( a.Id ) )
                 .AddField( "status", a => a.Status )
                 .AddField( "priority", a => a.Priority )
                 .AddField( "isContentLibraryOwner", a => a.IsContentLibraryOwner )
@@ -459,6 +516,7 @@ namespace Rock.Blocks.Cms
                 .AddField( "isDownloadedFromContentLibrary", a => a.IsDownloadedFromContentLibrary )
                 .AddField( "isUploadedToContentLibrary", a => a.IsUploadedToContentLibrary )
                 .AddField( "contentLibraryLicenseTypeGuid", a => a.ContentLibraryLicenseTypeValueId.HasValue ? DefinedValueCache.Get( a.ContentLibraryLicenseTypeValueId.Value )?.Guid : null )
+                .AddField( "isEditable", a => a.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
                 .AddField( "isSecurityDisabled", a => !a.IsAuthorized( Authorization.ADMINISTRATE, RequestContext.CurrentPerson ) )
                 .AddField( "last28DaysViewsCount", a => 0 )
                 .AddTextField( "itemUrl", a =>
@@ -557,6 +615,53 @@ namespace Rock.Blocks.Cms
             }
 
             return SelectedContentChannel;
+        }
+
+        /// <summary>
+        /// Determines whether the content channel item can be used by the
+        /// content library actions. The content library must be enabled for
+        /// the channel, the item must be one of the items shown in the list and
+        /// the person must be able to edit the item.
+        /// </summary>
+        /// <param name="contentChannelItemId">The content channel item identifier.</param>
+        /// <param name="rockContext">The rock context.</param>
+        /// <param name="errorMessage">The error message if the item cannot be used.</param>
+        /// <returns><c>true</c> if the item can be used; otherwise <c>false</c>.</returns>
+        private bool IsContentLibraryItemAllowed( int contentChannelItemId, RockContext rockContext, out string errorMessage )
+        {
+            if ( GetContentChannel()?.ContentLibraryConfiguration?.IsEnabled != true )
+            {
+                errorMessage = "The content library is not enabled for this content channel.";
+                return false;
+            }
+
+            var qry = GetListQueryable( rockContext ).Where( i => i.Id == contentChannelItemId );
+            var item = GetListItems( qry, rockContext ).FirstOrDefault();
+
+            if ( item == null )
+            {
+                errorMessage = $"{ContentChannelItem.FriendlyTypeName} not found.";
+                return false;
+            }
+
+            /*
+                11/16/2026 - MSE
+
+                Uploading, updating and re-downloading write to the item and to this
+                church's entry in the Content Library, so they need EDIT on the item
+                (which inherits EDIT from the channel), the same as Delete. The list
+                query only proves the person can VIEW the item.
+
+                Reason: Prevent people with only VIEW access from changing items or publishing them to the Content Library.
+            */
+            if ( !item.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+            {
+                errorMessage = $"Not authorized to edit {ContentChannelItem.FriendlyTypeName}.";
+                return false;
+            }
+
+            errorMessage = null;
+            return true;
         }
 
         #endregion Methods
@@ -804,6 +909,11 @@ WHERE em.[Key] = {SqlParamKey.EntityMetadataKey}
         [BlockAction]
         public BlockActionResult ReorderItem( string key, string beforeKey )
         {
+            if ( !GetIsAddDeleteEnabled() )
+            {
+                return ActionBadRequest( "Not authorized to reorder items." );
+            }
+
             // Get the queryable and make sure it is ordered correctly.
             var qry = GetListQueryable( RockContext );
             qry = GetOrderedListQueryable( qry, RockContext );
@@ -832,6 +942,12 @@ WHERE em.[Key] = {SqlParamKey.EntityMetadataKey}
             try
             {
                 var contentChannelItemId = IdHasher.Instance.GetId( key ) ?? 0;
+
+                if ( !IsContentLibraryItemAllowed( contentChannelItemId, RockContext, out var errorMessage ) )
+                {
+                    return ActionBadRequest( errorMessage );
+                }
+
                 var contentChannelItemService = new ContentChannelItemService( RockContext );
                 contentChannelItemService.UploadToContentLibrary(
                     new ContentLibraryItemUploadOptions
@@ -860,6 +976,12 @@ WHERE em.[Key] = {SqlParamKey.EntityMetadataKey}
             try
             {
                 var contentChannelItemId = IdHasher.Instance.GetId( key ) ?? 0;
+
+                if ( !IsContentLibraryItemAllowed( contentChannelItemId, RockContext, out var errorMessage ) )
+                {
+                    return ActionBadRequest( errorMessage );
+                }
+
                 var contentChannelItemService = new ContentChannelItemService( RockContext );
                 contentChannelItemService.UploadToContentLibrary(
                     new ContentLibraryItemUploadOptions
@@ -887,6 +1009,12 @@ WHERE em.[Key] = {SqlParamKey.EntityMetadataKey}
         public BlockActionResult ReDownloadContentLibraryItem( string key )
         {
             var contentChannelItemId = IdHasher.Instance.GetId( key ) ?? 0;
+
+            if ( !IsContentLibraryItemAllowed( contentChannelItemId, RockContext, out var errorMessage ) )
+            {
+                return ActionBadRequest( errorMessage );
+            }
+
             var contentChannelItemService = new ContentChannelItemService( RockContext );
 
             var contentLibraryItemGuid = contentChannelItemService.AsNoFilter().AsNoTracking().Where( i => i.Id == contentChannelItemId ).Select( i => i.ContentLibrarySourceIdentifier ).FirstOrDefault();

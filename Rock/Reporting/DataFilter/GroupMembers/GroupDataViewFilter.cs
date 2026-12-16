@@ -256,7 +256,7 @@ function ()
 
         private const string _CtlDataView = "dvpDataView";
 
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Creates the model representation of the child controls used to display and edit the filter settings.

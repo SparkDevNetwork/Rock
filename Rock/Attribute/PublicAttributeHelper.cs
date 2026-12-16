@@ -20,7 +20,12 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 
+using Microsoft.Extensions.Logging;
+
+using Rock.Data;
 using Rock.Field;
+using Rock.Logging;
+using Rock.Model;
 using Rock.Security;
 using Rock.ViewModels.Utility;
 using Rock.Web.Cache;
@@ -218,6 +223,142 @@ namespace Rock.Attribute
             var fieldType = _fieldTypes.GetOrAdd( attribute.FieldType.Guid, GetFieldType );
 
             return fieldType.GetPublicEditValue( privateValue, attribute.ConfigurationValues );
+        }
+
+        /// <summary>
+        /// Determines whether the attribute edits sent by a client only reference
+        /// attributes that are new or that already belong to the specified entity
+        /// type and qualifier. This prevents an existing attribute that belongs to
+        /// something else from being taken over when the edits are saved with
+        /// <see cref="Helper.SaveAttributeEdits(PublicEditableAttributeBag, int?, string, string, RockContext)"/>.
+        /// </summary>
+        /// <param name="attributes">The attribute bags sent by the client.</param>
+        /// <param name="entityTypeId">The entity type identifier the attributes must belong to.</param>
+        /// <param name="qualifierColumn">The qualifier column the attributes must belong to.</param>
+        /// <param name="qualifierValue">The qualifier value the attributes must belong to, or <c>null</c> if the owning entity is new.</param>
+        /// <param name="rockContext">The rock context to use when loading existing attributes.</param>
+        /// <returns><c>true</c> if every attribute can be saved; otherwise <c>false</c>.</returns>
+        public static bool AreAttributeEditsAllowed( IEnumerable<PublicEditableAttributeBag> attributes, int? entityTypeId, string qualifierColumn, string qualifierValue, RockContext rockContext )
+        {
+            var attributeGuids = attributes?
+                .Where( a => a != null && a.Guid.HasValue )
+                .Select( a => a.Guid.Value )
+                .Distinct()
+                .ToList();
+
+            if ( attributeGuids == null || !attributeGuids.Any() )
+            {
+                return true;
+            }
+
+            var existingAttributes = new Rock.Model.AttributeService( rockContext ).Queryable()
+                .Where( a => attributeGuids.Contains( a.Guid ) )
+                .Select( a => new
+                {
+                    a.EntityTypeId,
+                    a.EntityTypeQualifierColumn,
+                    a.EntityTypeQualifierValue
+                } )
+                .ToList();
+
+            // A new entity can not own any existing attributes yet.
+            if ( qualifierValue == null )
+            {
+                return !existingAttributes.Any();
+            }
+
+            return existingAttributes.All( a => a.EntityTypeId == entityTypeId
+                && string.Equals( a.EntityTypeQualifierColumn ?? string.Empty, qualifierColumn ?? string.Empty, StringComparison.OrdinalIgnoreCase )
+                && string.Equals( a.EntityTypeQualifierValue ?? string.Empty, qualifierValue, StringComparison.Ordinal ) );
+        }
+
+        /// <summary>
+        /// Parses the binary file unique identifier out of a stored value of a
+        /// binary file based field type. The value is either a Guid or a comma
+        /// separated string with the second part being the binary file Guid
+        /// (the BackgroundCheckFieldType stores the provider entity type id first).
+        /// </summary>
+        /// <param name="value">The stored attribute value.</param>
+        /// <returns>The binary file unique identifier or <c>null</c>.</returns>
+        internal static Guid? ParseBinaryFileGuid( string value )
+        {
+            var parts = ( value ?? "" ).Split( ',' );
+
+            return value.AsGuidOrNull() ?? ( parts.Length > 1 ? parts[1].AsGuidOrNull() : null );
+        }
+
+        /// <summary>
+        /// Converts a posted public value to its private value. A binary file value that
+        /// <see cref="IsPostedBinaryFileAllowed"/> rejects is replaced by the current value.
+        /// </summary>
+        /// <param name="attribute">The attribute.</param>
+        /// <param name="publicValue">The posted public value.</param>
+        /// <param name="currentValue">The value currently stored for the entity.</param>
+        /// <returns>The private value to store.</returns>
+        internal static string GetAllowedPrivateValue( AttributeCache attribute, string publicValue, string currentValue )
+        {
+            var privateValue = GetPrivateValue( attribute, publicValue );
+
+            return IsPostedBinaryFileAllowed( attribute, privateValue, currentValue ) ? privateValue : currentValue;
+        }
+
+        /// <summary>
+        /// Determines whether the binary file referenced by a value posted by a
+        /// remote client may be stored on the attribute. For File, Image and
+        /// BackgroundCheck based field types (the same types that
+        /// AttributeValue.SaveHook treats as binary file attributes) the posted
+        /// file must be the file already stored or a newly uploaded temporary file.
+        /// </summary>
+        /// <param name="attribute">The attribute being set.</param>
+        /// <param name="newValue">The private value about to be stored.</param>
+        /// <param name="currentValue">The value currently stored.</param>
+        /// <returns><c>true</c> if the value may be stored; otherwise <c>false</c>.</returns>
+        internal static bool IsPostedBinaryFileAllowed( AttributeCache attribute, string newValue, string currentValue )
+        {
+            /*
+                11/09/2026 - MSE
+
+                Saving a binary file attribute value permanently adopts the new file and queues the
+                previous file for deletion. A client must only be able to store its own freshly
+                uploaded (temporary) file or the file that is already stored, not any existing
+                permanent file by Guid.
+
+                Reason: Restrict which binary files a posted attribute value may reference.
+            */
+            var field = _fieldTypes.GetOrAdd( attribute.FieldType.Guid, GetFieldType );
+
+            if ( !( field is Field.Types.FileFieldType ||
+                field is Field.Types.ImageFieldType ||
+                field is Field.Types.BackgroundCheckFieldType ) )
+            {
+                return true;
+            }
+
+            var newGuid = ParseBinaryFileGuid( newValue );
+
+            if ( !newGuid.HasValue || newGuid == ParseBinaryFileGuid( currentValue ) )
+            {
+                return true;
+            }
+
+            bool isTemporary;
+
+            using ( var rockContext = new RockContext() )
+            {
+                isTemporary = new BinaryFileService( rockContext )
+                    .Queryable()
+                    .Where( f => f.Guid == newGuid.Value )
+                    .Select( f => ( bool? ) f.IsTemporary )
+                    .FirstOrDefault() == true;
+            }
+
+            if ( !isTemporary )
+            {
+                RockLogger.LoggerFactory.CreateLogger( typeof( PublicAttributeHelper ).FullName )
+                    .LogDebug( "Ignored posted binary file {BinaryFileGuid} for attribute {AttributeGuid} because it is not a temporary file.", newGuid.Value, attribute.Guid );
+            }
+
+            return isTemporary;
         }
 
         /// <summary>

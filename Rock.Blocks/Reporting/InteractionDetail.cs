@@ -36,7 +36,7 @@ namespace Rock.Blocks.Reporting
     [Category( "Reporting" )]
     [Description( "Presents the details of a interaction using Lava" )]
     [IconCssClass( "ti ti-question-mark" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -177,12 +177,17 @@ namespace Rock.Blocks.Reporting
                 !PageCache.Layout.Site.DisablePredictableIds
             );
 
-            if ( interaction != null )
+            if ( interaction != null && interaction.IsAuthorized( Authorization.VIEW, GetCurrentPerson() ) )
             {
                 IEntity interactionEntity = null;
                 if ( interaction.EntityId.HasValue )
                 {
                     interactionEntity = GetInteractionEntity( interaction );
+
+                    if ( interactionEntity is ISecured securedEntity && !securedEntity.IsAuthorized( Authorization.VIEW, GetCurrentPerson() ) )
+                    {
+                        interactionEntity = null;
+                    }
                 }
 
                 var mergeFields = RequestContext.GetCommonMergeFields( GetCurrentPerson() );
@@ -203,9 +208,20 @@ namespace Rock.Blocks.Reporting
 
                 mergeFields.Add( MergeFieldKeys.Interaction, interaction );
 
+                /*
+                    10/19/2026 - MSE
+
+                    Interaction data, summaries, person names, device text and component names
+                    can be set by anonymous visitors, signed-in people and mobile or TV apps.
+                    Render the channel template and the Default Template with {{ }} output values
+                    HTML encoded, while keeping the template's own markup. This also covers
+                    saved and custom templates without changing any saved setting.
+
+                    Reason: Prevent stored interaction values from rendering as HTML in the interaction detail.
+                */
                 return interaction.InteractionComponent.InteractionChannel.InteractionDetailTemplate.IsNotNullOrWhiteSpace() ?
-                    interaction.InteractionComponent.InteractionChannel.InteractionDetailTemplate.ResolveMergeFields( mergeFields ) :
-                    GetAttributeValue( AttributeKey.DefaultTemplate ).ResolveMergeFields( mergeFields );
+                    interaction.InteractionComponent.InteractionChannel.InteractionDetailTemplate.ResolveMergeFields( mergeFields, encodeStrings: true ) :
+                    GetAttributeValue( AttributeKey.DefaultTemplate ).ResolveMergeFields( mergeFields, encodeStrings: true );
             }
             return string.Empty;
         }

@@ -35,6 +35,8 @@ using Rock.Lava;
 using Rock.Logging;
 using Rock.Model;
 
+using CommunicationType = Rock.Model.CommunicationType;
+
 namespace Rock.Jobs
 {
     /// <summary>
@@ -194,7 +196,11 @@ namespace Rock.Jobs
                     // We have to make a copy of the announcement for each recipient
                     // so that we can pre-resolve the description HTML with Lava for
                     // the CurrentPerson.
+#if REVIEW_NETFRAMEWORK
                     var recipientAnnouncement = rockContext.Set<LearningClassAnnouncement>().Create();
+#else
+                    var recipientAnnouncement = rockContext.Set<LearningClassAnnouncement>().CreateProxy();
+#endif
                     recipientAnnouncement.CopyPropertiesFrom( announcement );
                     recipientAnnouncement.Description = announcement.Description.ResolveMergeFields( mergeObjects );
 
@@ -687,7 +693,11 @@ namespace Rock.Jobs
             }
             catch ( Exception ex )
             {
+#if REVIEW_NETFRAMEWORK
                 ExceptionLogService.LogException( ex, HttpContext.Current );
+#else
+                ExceptionLogService.LogException( ex );
+#endif
                 _errors.Add( $"Unable to send Learning Activity Available Notifications to {personProgramInfo.Person.FullName}. '{ex.Message}'" );
             }
 
@@ -749,7 +759,7 @@ namespace Rock.Jobs
 
                     if ( smsMessage.CurrentPerson == null )
                     {
-                        smsMessage.CurrentPerson = HttpContext.Current?.Items["CurrentPerson"] as Person;
+                        smsMessage.CurrentPerson = Rock.Net.RockRequestContextAccessor.Current?.CurrentPerson;
                     }
 
                     if ( smsMessage.FromSystemPhoneNumber == null )

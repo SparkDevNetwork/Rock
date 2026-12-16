@@ -35,10 +35,11 @@ internal sealed partial class SystemUtilitySkill
     [AgentToolGuid( "1FDDC83F-2911-5E86-4219-DB4A5F10BD42" )]
     public AgentToolResult LookupCampuses()
     {
-        var campusResults = RockCache.GetOrAddExisting( "rock.core.aiagent.lookupcampuses", null, () =>
-        {
-            return LoadCampuses();
-        }, TimeSpan.FromMinutes( 3 ) ) as List<CampusResult>;
+        // Build the results for this call so attribute security can be
+        // applied for the current person.
+        var campusResults = LoadCampuses();
+
+        campusResults.ForEach( c => c.Sanitize( AgentRequestContext ) );
 
         return Success( campusResults );
     }

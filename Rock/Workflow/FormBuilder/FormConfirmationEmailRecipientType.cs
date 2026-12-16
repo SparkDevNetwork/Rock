@@ -20,7 +20,7 @@ using Rock.Attribute;
 namespace Rock.Workflow.FormBuilder
 {
     /// <summary>
-    /// Runtime mirror of <see cref="Rock.ViewModels.Blocks.WorkFlow.FormBuilder.FormConfirmationEmailRecipientType"/>.
+    /// Runtime mirror of <see cref="Rock.ViewModels.Blocks.Workflow.FormBuilder.FormConfirmationEmailRecipientType"/>.
     /// Identifies whether a Form Builder confirmation e-mail goes to the resolved
     /// primary person, the primary person's spouse, or both.
     /// </summary>

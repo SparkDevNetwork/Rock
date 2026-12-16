@@ -45,7 +45,7 @@ namespace Rock.Blocks.Core
     [Category( "Core" )]
     [Description( "Displays a list of note watches." )]
     [IconCssClass( "ti ti-list" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     [LinkedPage( "Detail Page",
         Description = "The page that will show the note watch details.",
@@ -194,6 +194,11 @@ namespace Rock.Blocks.Core
             {
                 var rockContext = RockApp.Current.CreateRockContext();
                 var entity = new EntityTypeService( rockContext ).GetEntity( entityTypeId.Value, entityId.Value );
+                if ( entity is ISecured securedEntity && !securedEntity.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
+                {
+                    return $"{entityTypeName} (Not authorized to view {entityTypeName} with Id {entityId})";
+                }
+
                 if ( entity != null )
                 {
                     var entityName = entity.ToString();

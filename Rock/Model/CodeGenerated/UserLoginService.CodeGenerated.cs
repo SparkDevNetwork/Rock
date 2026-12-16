@@ -58,6 +58,8 @@ namespace Rock.Model
             errorMessage = string.Empty;
 
             // ignoring HistoryLogin,UserLoginId
+
+            // ignoring PersonSession,UserLoginId
             return true;
         }
     }
@@ -156,9 +158,13 @@ namespace Rock.Model
             target.ForeignKey = source.ForeignKey;
             target.IsConfirmed = source.IsConfirmed;
             target.IsLockedOut = source.IsLockedOut;
+            #pragma warning disable 612, 618
             target.IsOnLine = source.IsOnLine;
+            #pragma warning restore 612, 618
             target.IsPasswordChangeRequired = source.IsPasswordChangeRequired;
+            #pragma warning disable 612, 618
             target.LastActivityDateTime = source.LastActivityDateTime;
+            #pragma warning restore 612, 618
             target.LastLockedOutDateTime = source.LastLockedOutDateTime;
             target.LastLoginDateTime = source.LastLoginDateTime;
             target.LastPasswordChangedDateTime = source.LastPasswordChangedDateTime;

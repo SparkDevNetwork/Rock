@@ -35,7 +35,7 @@ namespace Rock.Model
         public static AttributeValueHistorical CreateCurrentRowFromAttributeValue( AttributeValue attributeValue, DateTime effectiveDateTime )
         {
             var attributeCache = AttributeCache.Get( attributeValue.AttributeId );
-            string formattedValue = attributeCache.FieldType.Field.FormatValue( null, attributeValue.Value, attributeCache.QualifierValues, true );
+            string formattedValue = attributeCache.FieldType.Field.FormatValue( attributeValue.Value, attributeCache.ConfigurationValues, true );
             var attributeValueHistoricalCurrent = new AttributeValueHistorical
             {
                 AttributeValueId = attributeValue.Id,

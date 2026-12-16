@@ -39,7 +39,7 @@ namespace Rock.Blocks.Event
     [Category( "Event" )]
     [Description( "Displays a list of registration instances." )]
     [IconCssClass( "ti ti-list" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     [LinkedPage( "Detail Page",
         Description = "The page that will show the registration instance details.",
@@ -206,7 +206,17 @@ namespace Rock.Blocks.Event
         protected override IQueryable<RegistrationInstance> GetListQueryable( RockContext rockContext )
         {
             var template = GetRegistrationTemplate();
-            if ( template == null )
+
+            /*
+                11/25/2026 - MSE
+
+                Grid data is loaded by a block action, so the template VIEW
+                check made when the block first renders does not cover it.
+                Check it here too.
+
+                Reason: Do not list instances of a template the person may not view.
+            */
+            if ( template == null || !template.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
             {
                 return Enumerable.Empty<RegistrationInstance>().AsQueryable();
             }
@@ -283,10 +293,23 @@ namespace Rock.Blocks.Event
         {
             var entityService = new RegistrationInstanceService( RockContext );
             var registrationInstance = entityService.Get( key, !PageCache.Layout.Site.DisablePredictableIds );
+            var template = GetRegistrationTemplate();
 
-            if ( registrationInstance == null )
+            // The grid only lists instances of the page's template, so any
+            // other instance is treated as not found. Otherwise a tampered
+            // key could delete any registration instance.
+            if ( registrationInstance == null || template == null || registrationInstance.RegistrationTemplateId != template.Id )
             {
                 return ActionBadRequest( $"{RegistrationInstance.FriendlyTypeName} not found." );
+            }
+
+            // Apply the same rules that show the list and its Delete button.
+            var isDeleteAllowed = template.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson )
+                && GetIsAddDeleteEnabled();
+
+            if ( !isDeleteAllowed )
+            {
+                return ActionBadRequest( $"Not authorized to delete {RegistrationInstance.FriendlyTypeName}." );
             }
 
             if ( !entityService.CanDelete( registrationInstance, out var errorMessage ) )

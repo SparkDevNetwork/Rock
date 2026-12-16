@@ -43,7 +43,7 @@ namespace Rock.Blocks.Finance
     [Category( "Finance" )]
     [Description( "Displays a list of financial pledges." )]
     [IconCssClass( "ti ti-list" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     [LinkedPage( "Detail Page",
         Key = AttributeKey.DetailPage,
@@ -228,10 +228,14 @@ namespace Rock.Blocks.Finance
             if ( GetAttributeValue( AttributeKey.LimitPledgesToCurrentPerson ).AsBoolean() )
             {
                 var currentPerson = RequestContext.CurrentPerson;
-                if ( currentPerson != null && !string.IsNullOrWhiteSpace( currentPerson.GivingId ) )
+                if ( currentPerson == null || string.IsNullOrWhiteSpace( currentPerson.GivingId ) )
                 {
-                    query = query.Where( a => a.PersonAlias.Person.GivingId == currentPerson.GivingId );
+                    // No signed-in person means no pledges to show.
+                    return query.Where( a => false );
                 }
+
+                var givingId = currentPerson.GivingId;
+                query = query.Where( a => a.PersonAlias.Person.GivingId == givingId );
             }
             else
             {
@@ -287,19 +291,25 @@ namespace Rock.Blocks.Finance
         /// <inheritdoc/>
         protected override GridBuilder<FinancialPledge> GetGridBuilder()
         {
-            return new GridBuilder<FinancialPledge>()
+            var builder = new GridBuilder<FinancialPledge>()
                 .WithBlock( this )
                 .AddTextField( "idKey", a => a.IdKey )
                 .AddField( "id", a => a.Id )
                 .AddPersonField( "person", a => a.PersonAlias?.Person )
                 .AddTextField( "account", a => a.Account?.Name )
                 .AddTextField( "group", a => a.Group?.Name ?? "" )
-                .AddField( "totalAmount", a => a.TotalAmount )
                 .AddTextField( "pledgeFrequency", a => a.PledgeFrequencyValue?.Value )
                 .AddField( "startDate", a => a.StartDate == DateTime.MinValue.Date ? ( DateTime? ) null : a.StartDate )
                 .AddField( "endDate", a => a.EndDate == DateTime.MaxValue.Date ? ( DateTime? ) null : a.EndDate )
                 .AddField( "modifiedDate", a => a.ModifiedDateTime )
                 .AddAttributeFields( GetGridAttributes() );
+
+            if ( !GetAttributeValue( AttributeKey.HideAmount ).AsBoolean() )
+            {
+                builder.AddField( "totalAmount", a => a.TotalAmount );
+            }
+
+            return builder;
         }
 
         #endregion
@@ -327,6 +337,13 @@ namespace Rock.Blocks.Finance
                 if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
                 {
                     return ActionBadRequest( $"Not authorized to delete {FinancialPledge.FriendlyTypeName}." );
+                }
+
+                // Make sure the pledge is one this list would display, such
+                // as when limited to the current person's pledges.
+                if ( !GetListQueryable( rockContext ).Any( p => p.Id == entity.Id ) )
+                {
+                    return ActionBadRequest( $"{FinancialPledge.FriendlyTypeName} not found." );
                 }
 
                 if ( !entityService.CanDelete( entity, out var errorMessage ) )

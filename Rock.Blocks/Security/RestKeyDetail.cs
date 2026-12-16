@@ -39,7 +39,7 @@ namespace Rock.Blocks.Security
     [Category( "Security" )]
     [Description( "Displays the details of the given REST API Key." )]
     [IconCssClass( "ti ti-question-mark" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -305,7 +305,7 @@ namespace Rock.Blocks.Security
 
             if ( !entity.IsAuthorized( Rock.Security.Authorization.EDIT, RequestContext.CurrentPerson ) )
             {
-                error = ActionBadRequest( $"Not authorized to edit ${UserLogin.FriendlyTypeName}." );
+                error = ActionBadRequest( $"Not authorized to edit {UserLogin.FriendlyTypeName}." );
                 return false;
             }
 

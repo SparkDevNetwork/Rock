@@ -90,7 +90,8 @@
             </ContentSectionContainer>
 
             <div class="actions d-flex align-items-center">
-                <RockButton :btnType="BtnType.Primary"
+                <RockButton v-if="config.isEditable"
+                            :btnType="BtnType.Primary"
                             type="submit"
                             loadingText="Saving..."
                             :isLoading="isSaving">

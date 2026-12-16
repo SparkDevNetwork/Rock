@@ -251,10 +251,17 @@ of how it works.</p>
                 {
                     var currentPerson = GetCurrentPerson( context );
 
+                    if ( currentPerson == null )
+                    {
+                        return;
+                    }
+
                     var isInRole = new GroupMemberService( rockContext ).Queryable()
                                     .Where( m =>
                                                 m.GroupId == roleId
                                                 && m.PersonId == currentPerson.Id
+                                                && m.GroupMemberStatus == GroupMemberStatus.Active
+                                                && m.Group.IsActive
                                             )
                                     .Any();
 
@@ -265,6 +272,7 @@ of how it works.</p>
                 }
 
                 var mergeFields = context.GetMergeFields();
+                mergeFields.AddInternalFieldsFrom( context );
 
                 mergeFields.Add( "NextOccurrenceDateTime", nextStartDateTime );
                 mergeFields.Add( "OccurrenceEndDateTime", occurrenceEndDateTime );
@@ -293,11 +301,7 @@ of how it works.</p>
 
             if ( currentPerson == null )
             {
-                var httpContext = System.Web.HttpContext.Current;
-                if ( httpContext != null && httpContext.Items.Contains( "CurrentPerson" ) )
-                {
-                    currentPerson = httpContext.Items["CurrentPerson"] as Person;
-                }
+                currentPerson = Rock.Net.RockRequestContextAccessor.Current?.CurrentPerson;
             }
 
             return currentPerson;

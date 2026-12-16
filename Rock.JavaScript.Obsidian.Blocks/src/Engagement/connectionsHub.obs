@@ -63,7 +63,7 @@
                       :isSnapshotVisible="isSnapshotVisible"
                       @cardMoved="onCardMoved">
             <template #snapshot>
-                <Snapshot :metrics="snapshotMetrics" />
+                <Snapshot :metrics="snapshotMetrics" :hasError="hasSnapshotError" />
             </template>
             <template #selectedActionToolbar>
                 <div ref="toolbarElement" class="left-actions">
@@ -972,12 +972,13 @@
     import { UpdateConnectionRequestStatesBag } from "@Obsidian/ViewModels/Blocks/Engagement/ConnectionsHub/updateConnectionRequestStatesBag";
     import { ActivityBag } from "@Obsidian/ViewModels/Blocks/Engagement/ConnectionsHub/activityBag";
     import { ActivityEntryBag } from "@Obsidian/ViewModels/Blocks/Engagement/ConnectionsHub/activityEntryBag";
+    import { ConnectionRequestWorkflowBag } from "@Obsidian/ViewModels/Blocks/Engagement/ConnectionsHub/connectionRequestWorkflowBag";
     import { LaunchWorkflowBag } from "@Obsidian/ViewModels/Blocks/Engagement/ConnectionsHub/launchWorkflowBag";
     import { LaunchWorkflowResultBag } from "@Obsidian/ViewModels/Blocks/Engagement/ConnectionsHub/launchWorkflowResultBag";
     import ModalAlert from "@Obsidian/Controls/modalAlert.obs";
     import { showSecurity } from "@Obsidian/Utility/dialogs";
     import CelebrationModal from "./ConnectionsHub/celebrationModal.partial.obs";
-    import { UpsertCelebrationBag } from "@Obsidian/ViewModels/Blocks/Engagement/ConnectionsHub/UpsertCelebrationBag";
+    import { UpsertCelebrationBag } from "@Obsidian/ViewModels/Blocks/Engagement/ConnectionsHub/upsertCelebrationBag";
     import ReminderModal from "@Obsidian/Controls/Internal/reminderModal.obs";
     import RequestTable from "./ConnectionsHub/requestTable.partial.obs";
     import ConnectionRequestDockedPanel from "./ConnectionsHub/connectionRequestDockedPanel.partial.obs";
@@ -1085,6 +1086,10 @@
     const isConnectionTypeFilterHidden = ref<boolean>(box.options?.isConnectionTypeFilterHidden ?? false);
     const isLimitedToAssignedConnections = ref<boolean>(box.options?.isLimitedToAssignedConnections ?? false);
 
+    // My Connections view always shows the current person's own requests, so it locks the
+    // connector filter the same way the "Limit to Assigned Connections" setting does.
+    const isConnectorLockedToCurrentPerson = computed<boolean>(() => isLimitedToAssignedConnections.value || isMyConnectionsView.value);
+
     const myConnectionsPageUrl = ref(box.navigationUrls?.[NavigationUrlKey.MyConnectionsPage]);
 
     function onMyConnectionsClick(): void {
@@ -1131,7 +1136,7 @@
 
     // Context Slicer configuration
     const selectedCampus = ref<ListItemBag | null>(null);
-    const selectedConnector = ref<string>(isLimitedToAssignedConnections.value || isNullOrWhiteSpace(preferences.getValue(PreferenceKey.SelectedConnector)) ? (store.state.currentPerson?.idKey ?? "") : preferences.getValue(PreferenceKey.SelectedConnector));
+    const selectedConnector = ref<string>(isConnectorLockedToCurrentPerson.value || isNullOrWhiteSpace(preferences.getValue(PreferenceKey.SelectedConnector)) ? (store.state.currentPerson?.idKey ?? "") : preferences.getValue(PreferenceKey.SelectedConnector));
     const internalSelectedType = ref(preferences.getValue(PreferenceKey.FilterConnectionType));
     const internalSelectedOpportunity = ref(box.options?.connectionOpportunityGuidFromPageParameter ?? preferences.getValue(getConnectionFilterKey(PreferenceKey.ConnectionmOpportunityFilterConnectionTypeIdKey)));
 
@@ -1163,6 +1168,7 @@
     const areRequestsLoading = ref<boolean>(true);
     const isSnapshotVisible = ref<boolean>(false);
     const snapshotMetrics = ref<CompletionMetricsBag | null>(null);
+    const hasSnapshotError = ref<boolean>(false);
 
     // Modal Configuration
     const modalErrorMessage = ref<string>("");
@@ -2068,9 +2074,9 @@
             }
         }
 
-        // Connector filter. When limited to assigned connections the block setting pins the
-        // filter to the current person regardless of the saved selection.
-        const connectorFilterValue = isLimitedToAssignedConnections.value
+        // Connector filter. When limited to assigned connections, or in My Connections view, the
+        // filter is pinned to the current person regardless of the saved selection.
+        const connectorFilterValue = isConnectorLockedToCurrentPerson.value
             ? (store.state.currentPerson?.idKey ?? "")
             : selectedConnector.value;
 
@@ -2940,11 +2946,19 @@
     async function downloadWorkbook(workbook: import("@Obsidian/Libs/exceljs").Workbook, title: string, format: "csv" | "xlsx"): Promise<void> {
         const buffer = format === "xlsx"
             ? await workbook.xlsx.writeBuffer()
-            : await workbook.csv.writeBuffer();
+            : await workbook.csv.writeBuffer({
+                // Dates hold the wall-clock time in their UTC fields (see toExcelDate), so
+                // format them in UTC with no offset, the same as the Grid's CSV export.
+                dateUTC: true,
+                dateFormat: "YYYY-MM-DD HH:mm:ss"
+            });
 
         const data = new Blob([buffer], { type: "application/octet-stream" });
 
-        await downloadFile(data, `${title.replace(/[^a-zA-Z0-9\-_]/g, "")}.${format}`);
+        // Fall back to the same default filename as the grid when no usable characters remain.
+        const baseFilename = title.replace(/[^a-zA-Z0-9\-_]/g, "") || "RockExport";
+
+        await downloadFile(data, `${baseFilename}.${format}`);
     }
 
     /**
@@ -3976,6 +3990,12 @@
 
                 isLaunchWorkflowModalVisible.value = false;
 
+                // A launch from the docked panel persists its ConnectionRequestWorkflow row
+                // synchronously, so refresh the panel's Workflows list to show it right away.
+                if (isDockedPanelVisible.value) {
+                    refreshConnectionRequestWorkflows(dockedPanelDetailsBox.value?.entity?.connectionRequestIdKey);
+                }
+
                 return;
             }
 
@@ -4541,6 +4561,24 @@
         }
     }
 
+    async function refreshConnectionRequestWorkflows(requestIdKey: string | null | undefined): Promise<void> {
+        // We only need to refresh workflows if the docked panel is open and has data.
+        if (!isDockedPanelVisible.value || !dockedPanelDetailsBox.value?.entity || !requestIdKey) {
+            return;
+        }
+
+        const result = await invokeBlockAction<ConnectionRequestWorkflowBag[]>("GetConnectionRequestWorkflows", {
+            connectionRequestIdKey: requestIdKey
+        });
+
+        if (result.isSuccess && result.data) {
+            dockedPanelDetailsBox.value.entity.workflows = result.data;
+        }
+        else {
+            connectionRequestDockedPanelRef.value?.setErrorMessage("view", result.errorMessage ?? "An error occurred while getting the Connection Request workflows.");
+        }
+    }
+
     async function reorderConnectionRequest(idKey: string, beforeIdKey: string | null, statusGroupKey: string): Promise<void> {
         const result = await invokeBlockAction<number>("ReorderConnectionRequest", {
             connectionRequestIdKey: idKey,
@@ -4574,8 +4612,11 @@
 
         if (result.isSuccess && result.data) {
             snapshotMetrics.value = result.data;
+            hasSnapshotError.value = false;
         }
         else {
+            // Lets the snapshot cards show their error state instead of loading forever.
+            hasSnapshotError.value = true;
             console.error(result.errorMessage ?? "An unknown error occurred while fetching the snapshot metrics.");
         }
     }

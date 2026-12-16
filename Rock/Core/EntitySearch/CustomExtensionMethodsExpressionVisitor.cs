@@ -48,6 +48,18 @@ namespace Rock.Core.EntitySearch
         private readonly int? _currentPersonId;
 
         /// <summary>
+        /// The person running the search, used to check access to the
+        /// data views the query references.
+        /// </summary>
+        private readonly Person _currentPerson;
+
+        /// <summary>
+        /// The data view identifiers found in the system query, which run
+        /// without checking whether the current person may view them.
+        /// </summary>
+        private readonly HashSet<int> _trustedDataViewIds = new HashSet<int>();
+
+        /// <summary>
         /// The cached data view identifier queryables for this query. This
         /// allows us to re-use the same queryable if it is used in different
         /// parts of the Where or Select clauses.
@@ -69,11 +81,12 @@ namespace Rock.Core.EntitySearch
         /// Initializes a new instance of the <see cref="CustomExtensionMethodsExpressionVisitor"/> class.
         /// </summary>
         /// <param name="rockContext">The rock context to use when accessing the database.</param>
-        /// <param name="currentPersonId">The identifier of the person running the search.</param>
-        public CustomExtensionMethodsExpressionVisitor( RockContext rockContext, int? currentPersonId )
+        /// <param name="currentPerson">The person running the search.</param>
+        public CustomExtensionMethodsExpressionVisitor( RockContext rockContext, Person currentPerson )
         {
             _rockContext = rockContext;
-            _currentPersonId = currentPersonId;
+            _currentPerson = currentPerson;
+            _currentPersonId = currentPerson?.Id;
         }
 
         #endregion
@@ -155,6 +168,16 @@ namespace Rock.Core.EntitySearch
         }
 
         /// <summary>
+        /// Marks every data view named by an IsInDataView call in the
+        /// expression as trusted, so it runs for people who cannot view it.
+        /// </summary>
+        /// <param name="expression">The system query expression, before any user refinement is applied.</param>
+        public void TrustDataViewsIn( Expression expression )
+        {
+            new DataViewIdCollector( _trustedDataViewIds ).Visit( expression );
+        }
+
+        /// <summary>
         /// Gets the data view identifier queryable. This will use the cache
         /// if possible, otherwise it attempts to hit the database.
         /// </summary>
@@ -171,6 +194,16 @@ namespace Rock.Core.EntitySearch
             var dataView = new DataViewService( _rockContext ).Get( dataViewId );
 
             if ( dataView == null )
+            {
+                throw new Exception( $"Data view '{dataViewId}' was not found." );
+            }
+
+            // A denied data view gets the not found message, and is checked
+            // before the type checks, so the response doesn't reveal it exists.
+            var isDataViewAllowed = _trustedDataViewIds.Contains( dataViewId )
+                || dataView.IsAuthorized( Rock.Security.Authorization.VIEW, _currentPerson );
+
+            if ( !isDataViewAllowed )
             {
                 throw new Exception( $"Data view '{dataViewId}' was not found." );
             }
@@ -247,6 +280,45 @@ namespace Rock.Core.EntitySearch
             _followedIdQueryables.Add( entityType, idQry );
 
             return idQry;
+        }
+
+        #endregion
+
+        #region Support Classes
+
+        /// <summary>
+        /// Collects the data view identifiers named by IsInDataView calls
+        /// anywhere in an expression, including inside lambdas.
+        /// </summary>
+        private class DataViewIdCollector : ExpressionVisitor
+        {
+            /// <summary>
+            /// The set that receives the data view identifiers.
+            /// </summary>
+            private readonly HashSet<int> _dataViewIds;
+
+            /// <summary>
+            /// Initializes a new instance of the <see cref="DataViewIdCollector"/> class.
+            /// </summary>
+            /// <param name="dataViewIds">The set that receives the data view identifiers.</param>
+            public DataViewIdCollector( HashSet<int> dataViewIds )
+            {
+                _dataViewIds = dataViewIds;
+            }
+
+            /// <inheritdoc />
+            protected override Expression VisitMethodCall( MethodCallExpression node )
+            {
+                if ( node.Method.Name == nameof( DynamicLinqQueryExtensionMethods.IsInDataView )
+                    && node.Arguments.Count == 2
+                    && node.Arguments[1] is ConstantExpression constExpression
+                    && constExpression.Value is int dataViewId )
+                {
+                    _dataViewIds.Add( dataViewId );
+                }
+
+                return base.VisitMethodCall( node );
+            }
         }
 
         #endregion

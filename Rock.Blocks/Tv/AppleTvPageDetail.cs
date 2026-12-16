@@ -42,7 +42,7 @@ namespace Rock.Blocks.Tv
     [Category( "TV > TV Apps" )]
     [Description( "Allows a person to edit an Apple TV page." )]
     [IconCssClass( "ti ti-question-mark" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -285,7 +285,7 @@ namespace Rock.Blocks.Tv
 
             if ( !entity.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
             {
-                error = ActionBadRequest( $"Not authorized to edit ${Page.FriendlyTypeName}." );
+                error = ActionBadRequest( $"Not authorized to edit {Page.FriendlyTypeName}." );
                 return false;
             }
 

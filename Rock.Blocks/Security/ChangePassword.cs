@@ -33,7 +33,7 @@ namespace Rock.Blocks.Security
     [DisplayName( "Change Password" )]
     [Category( "Security" )]
     [Description( "Block for a user to change their password." )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -128,11 +128,7 @@ namespace Rock.Blocks.Security
                 IsChangePasswordVisible = true
             };
 
-#if REVIEW_WEBFORMS
-            if ( RequestContext.CurrentUser == null || !RequestContext.CurrentUser.IsAuthenticated )
-#else
-            throw new System.NotImplementedException();
-#endif
+            if ( RequestContext.CurrentUser == null || RequestContext.PersonSession?.IsImpersonated() == true )
             {
                 box.IsChangePasswordVisible = false;
                 box.AlertMessage = MustLoginCaption;
@@ -200,7 +196,7 @@ namespace Rock.Blocks.Security
             }
 
             var decodedReturnUrl = HttpUtility.UrlDecode( returnUrl );
-            if ( decodedReturnUrl.IsNullOrWhiteSpace() || decodedReturnUrl.RedirectUrlContainsXss() )
+            if ( !PageCache.Layout.Site.IsSafeRedirectUrl( decodedReturnUrl, RequestContext.RequestUri ) )
             {
                 return null;
             }
@@ -224,11 +220,7 @@ namespace Rock.Blocks.Security
                 return ActionBadRequest( "Captcha was not valid." );
             }
 
-#if REVIEW_WEBFORMS
-            if ( RequestContext.CurrentUser == null || !RequestContext.CurrentUser.IsAuthenticated )
-#else
-            throw new System.NotImplementedException();
-#endif
+            if ( RequestContext.CurrentUser == null || RequestContext.PersonSession?.IsImpersonated() == true )
             {
                 return ActionBadRequest( MustLoginCaption );
             }

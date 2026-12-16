@@ -41,7 +41,7 @@ namespace Rock.Blocks.Crm
     [Category( "CRM" )]
     [Description( "Displays a list of assessment types." )]
     [IconCssClass( "ti ti-list" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     [LinkedPage( "Detail Page",
         Description = "The page that will show the assessment type details.",
@@ -147,6 +147,7 @@ namespace Rock.Blocks.Crm
                 .AddField( "isActive", a => a.IsActive )
                 .AddField( "isSystem", a => a.IsSystem )
                 .AddField( "isSecurityDisabled", a => !a.IsAuthorized( Authorization.ADMINISTRATE, RequestContext.CurrentPerson ) )
+                .AddField( "isDeleteEnabled", a => a.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
                 .AddAttributeFields( GetGridAttributes() );
         }
 
@@ -173,6 +174,11 @@ namespace Rock.Blocks.Crm
                 }
 
                 if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+                {
+                    return ActionBadRequest( $"Not authorized to delete {AssessmentType.FriendlyTypeName}." );
+                }
+
+                if ( !entity.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
                 {
                     return ActionBadRequest( $"Not authorized to delete {AssessmentType.FriendlyTypeName}." );
                 }

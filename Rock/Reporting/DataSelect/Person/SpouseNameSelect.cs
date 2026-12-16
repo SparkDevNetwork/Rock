@@ -199,7 +199,7 @@ namespace Rock.Reporting.DataSelect.Person
             return selectSpouseExpression;
         }
 
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Creates the child controls.

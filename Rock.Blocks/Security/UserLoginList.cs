@@ -40,7 +40,7 @@ namespace Rock.Blocks.Security
     [Category( "Security" )]
     [Description( "Block for displaying logins.  By default displays all logins, but can be configured to use person context to display logins for a specific person." )]
     [IconCssClass( "ti ti-list" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     [ContextAware]
 
@@ -242,7 +242,7 @@ namespace Rock.Blocks.Security
         {
             if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
             {
-                return ActionBadRequest( $"Not authorized to edit ${UserLogin.FriendlyTypeName}." );
+                return ActionBadRequest( $"Not authorized to edit {UserLogin.FriendlyTypeName}." );
             }
 
             var entityService = new UserLoginService( RockContext );
@@ -274,7 +274,7 @@ namespace Rock.Blocks.Security
 
             if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
             {
-                return ActionBadRequest( $"Not authorized to edit ${DefinedValue.FriendlyTypeName}." );
+                return ActionBadRequest( $"Not authorized to edit {DefinedValue.FriendlyTypeName}." );
             }
 
             if ( bag.IdKey.IsNotNullOrWhiteSpace() )

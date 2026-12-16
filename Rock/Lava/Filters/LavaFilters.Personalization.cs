@@ -53,7 +53,11 @@ namespace Rock.Lava
             List<int> personSegmentIdList;
             dynamic resultDataObject;
 
+#if REVIEW_NET
+            personSegmentIdList = LavaPersonalizationHelper.GetPersonalizationSegmentIdListForPersonFromContextCookie( context, null, person );
+#else
             personSegmentIdList = LavaPersonalizationHelper.GetPersonalizationSegmentIdListForPersonFromContextCookie( context, System.Web.HttpContext.Current, person );
+#endif
 
             var isValidObject = TryGetDynamicOutputObjectFromInput( dataObject, out resultDataObject );
             if ( !isValidObject )
@@ -325,7 +329,11 @@ namespace Rock.Lava
                 if ( !personalizationTypes.Any() || personalizationTypes.Contains( "segments" ) )
                 {
                     var rockContext = LavaHelper.GetRockContextFromLavaContext( context );
+#if REVIEW_NET
+                    var personSegmentIdList = LavaPersonalizationHelper.GetPersonalizationSegmentIdListForPersonFromContextCookie( context, null, person );
+#else
                     var personSegmentIdList = LavaPersonalizationHelper.GetPersonalizationSegmentIdListForPersonFromContextCookie( context, System.Web.HttpContext.Current, person );
+#endif
 
                     var segments = PersonalizationSegmentCache.All()
                         .Where( ps => personSegmentIdList.Contains( ps.Id ) )
@@ -405,7 +413,11 @@ namespace Rock.Lava
 
             // Try to get the current segment list from the Lava context.
             // The scope of the context is only a single template render, so if the segment list exists we can reuse it.
+#if REVIEW_NET
+            object httpContext = null;
+#else
             var httpContext = System.Web.HttpContext.Current;
+#endif
             var rockContext = LavaHelper.GetRockContextFromLavaContext( context );
 
             var key = $"PersonalizationSegmentIdList_{ person.Guid }";

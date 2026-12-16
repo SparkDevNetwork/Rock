@@ -10,13 +10,20 @@
 //  + Components
 //  + Purchased Package
 //  + Store Categories
+//  + Store Header
 // =============================================================
 
 .promotionrotator {
   margin-bottom: 48px;
 
-  .carousel-inner img {
-    width: 100%;
+  .carousel-inner {
+    border-radius: var(--panel-radius);
+    overflow: hidden;
+    isolation: isolate;
+
+    img {
+      width: 100%;
+    }
   }
 
   .carousel-indicators {
@@ -57,7 +64,7 @@
   cursor: pointer;
   background-color: var(--color-interface-softest);
   border: 1px solid var(--color-interface-soft);
-  border-radius: var(--rounded-medium);
+  border-radius: var(--nested-radius);
   overflow: clip;
 }
 
@@ -90,6 +97,29 @@
   padding: 6px 16px;
   background-color: var(--color-interface-softest);
   border-top: 1px solid var(--color-interface-soft);
+}
+
+// From Store/PromoList/cardList.partial.obs
+// Scoped to .promo-list-cards so Package List (.packagesummary with a stretched-link
+// heading and responsive 2:1 images) and GroupDetail.lava (.packagesummary-image) stay unchanged.
+.promo-list-cards {
+  .packagesummary a {
+    display: block;
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .packagesummary-image {
+    height: 140px;
+    overflow: hidden;
+
+    img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center;
+    }
+  }
 }
 
 
@@ -255,6 +285,116 @@
   width: 100%;
 }
 
+// From purchasedPackageCard.partial.obs
+.purchasedpackage-card {
+  display: flex;
+  flex-flow: row nowrap;
+  overflow: clip;
+  background-color: var(--color-interface-softest);
+  border: 1px solid var(--color-interface-soft);
+  border-radius: var(--nested-radius);
+
+  @media (max-width: 767px) {
+    flex-direction: column;
+  }
+
+  &-media {
+    justify-content: center;
+    padding: var(--spacing-medium);
+
+    img {
+      display: block;
+      height: auto;
+      max-width: 100%;
+    }
+
+    @media (max-width: 767px) {
+      flex: none;
+      width: 100%;
+      max-width: none;
+
+      img {
+        max-height: 200px;
+        margin: 0 auto;
+      }
+    }
+  }
+
+  &-body {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    padding: var(--spacing-medium);
+  }
+
+  &-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    margin-bottom: var(--spacing-xsmall);
+  }
+
+  &-title {
+    margin: 0;
+    font-weight: var(--font-weight-semibold);
+  }
+
+  &-version {
+    flex-shrink: 0;
+    margin-left: var(--spacing-medium);
+    text-align: right;
+  }
+
+  &-meta {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-small);
+    margin-bottom: var(--spacing-small);
+  }
+
+  &-description {
+    margin-bottom: var(--spacing-xsmall);
+  }
+
+  &-showmore {
+    padding: 0;
+    margin-bottom: var(--spacing-small);
+    font-size: 12px;
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-primary);
+    background: none;
+    border: none;
+    cursor: pointer;
+    align-self: flex-start;
+  }
+
+  &-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: auto;
+  }
+}
+
+// Fade + slide the description when toggling, matching the Package Detail
+// block's "Additional Versions" transition.
+.purchasedpackage-description-enter-active,
+.purchasedpackage-description-leave-active {
+  transition: opacity 220ms ease, transform 220ms ease;
+}
+
+.purchasedpackage-description-enter-from,
+.purchasedpackage-description-leave-to {
+  opacity: 0;
+  transform: translateY(-6px);
+}
+
+.purchasedpackage-description-enter-to,
+.purchasedpackage-description-leave-from {
+  opacity: 1;
+  transform: translateY(0);
+}
+
 .store-category-list > li {
   margin: 0 12px 6px 0;
 }
@@ -272,4 +412,11 @@
 
 .store-category-list > li + li {
   margin-left: 0 !important;
+}
+
+/* Store Header */
+// The Store Header sits directly in the Rock Shop main zone alongside top-level
+// panels rather than inside one, so its DisplayCard takes the panel radius.
+.displaycard.store-header-config-card {
+  border-radius: var(--panel-radius);
 }

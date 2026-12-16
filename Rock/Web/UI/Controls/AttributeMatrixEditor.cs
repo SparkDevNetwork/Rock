@@ -289,12 +289,14 @@ namespace Rock.Web.UI.Controls
         {
             get
             {
-                EnsureChildControls();
-                return _hfAttributeMatrixGuid.Value.AsGuidOrNull();
+                return ViewState["AttributeMatrixGuid"] as Guid?;
             }
 
             set
             {
+                ViewState["AttributeMatrixGuid"] = value;
+
+                // The hidden field is only rendered for the page script, never read back.
                 EnsureChildControls();
                 _hfAttributeMatrixGuid.Value = value.ToString();
                 BindGrid( value );
@@ -338,14 +340,7 @@ namespace Rock.Web.UI.Controls
             if ( this.Page.IsPostBack )
             {
                 EnsureChildControls();
-                Guid? attributeMatrixGuid = this.AttributeMatrixGuid;
-                if ( !attributeMatrixGuid.HasValue )
-                {
-                    // if the AttributeMatrixGuid isn't known yet, try to scrape it from the PostBack Params
-                    AttributeMatrixGuid = attributeMatrixGuid = this.Page.Request.Params[_hfAttributeMatrixGuid.UniqueID].AsGuidOrNull();
-                }
-
-                BindGrid( attributeMatrixGuid );
+                BindGrid( this.AttributeMatrixGuid );
             }
         }
 
@@ -361,9 +356,8 @@ namespace Rock.Web.UI.Controls
 
             // If the matrixItemId has value we are in edit mode, create the edit mode controls so their state can be preserved,
             // this is necessary since they are created dynamically.
-            if ( matrixItemId.HasValue )
+            if ( matrixItemId.HasValue && this.AttributeMatrixGuid.HasValue )
             {
-                AttributeMatrixGuid = this.Page.Request.Params[_hfAttributeMatrixGuid.UniqueID].AsGuidOrNull();
                 EditMatrixItem( matrixItemId.Value, false );
             }
         }
@@ -463,6 +457,7 @@ namespace Rock.Web.UI.Controls
             if ( tempAttributeMatrixItem != null )
             {
                 Rock.Attribute.Helper.AddEditControls( tempAttributeMatrixItem, _phMatrixItemAttributes, false, validationGroup );
+                SetAttributeContainerIds();
             }
 
             _pnlActions = new Panel { ID = "_pnlActions", CssClass = "actions" };
@@ -574,9 +569,13 @@ namespace Rock.Web.UI.Controls
 
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
-                if ( matrixItemId > 0 )
+                var matrixGuid = this.AttributeMatrixGuid;
+                if ( matrixItemId > 0 && matrixGuid.HasValue )
                 {
-                    attributeMatrixItem = new AttributeMatrixItemService( rockContext ).Get( matrixItemId );
+                    // Only load a row from the matrix this editor was loaded with.
+                    attributeMatrixItem = new AttributeMatrixItemService( rockContext )
+                        .Queryable()
+                        .FirstOrDefault( i => i.Id == matrixItemId && i.AttributeMatrix.Guid == matrixGuid.Value );
                 }
 
                 if ( attributeMatrixItem == null )
@@ -600,12 +599,47 @@ namespace Rock.Web.UI.Controls
             // set the validation group on the controls and save button
             string validationGroup = GetValidationGroupForAttributeControls();
             Rock.Attribute.Helper.AddEditControls( attributeMatrixItem, _phMatrixItemAttributes, setValue, validationGroup );
+            SetAttributeContainerIds();
 
             // Make sure to set the validategroup on the save button to match, just in case it changed since CreateChildControls
             _btnSaveMatrixItem.ValidationGroup = validationGroup;
 
             _gMatrixItems.Visible = false;
             _pnlEditMatrixItem.Visible = true;
+        }
+
+        /// <summary>
+        /// Gives each control that AddEditControls added directly to the
+        /// attribute placeholder a fixed ID, so its view state is found again
+        /// on the next postback.
+        /// </summary>
+        private void SetAttributeContainerIds()
+        {
+            /*
+                12/15/2026 - ZK
+
+                The placeholder loads its children's view state by ID, but the
+                fieldset that AddEditControls wraps the attribute controls in has
+                no ID. ASP.NET then gives it an automatic ID based on creation
+                order. The fieldset made when a row is edited and the one made in
+                CreateChildControls on the next postback got different automatic
+                IDs, so the state saved for the row's controls was never loaded.
+                Controls that fill their lists in code, such as the Media Element
+                picker's folder and media lists, came back empty and the selected
+                value was saved as blank. Helper does the same for its column divs
+                (see the 6/8/2022 note in Helper.AddEditControls).
+
+                Reason: Keep attribute values that rely on view state when saving a matrix row.
+            */
+            for ( var i = 0; i < _phMatrixItemAttributes.Controls.Count; i++ )
+            {
+                var control = _phMatrixItemAttributes.Controls[i];
+
+                if ( control.ID.IsNullOrWhiteSpace() )
+                {
+                    control.ID = $"_matrixItemAttributes_{i}";
+                }
+            }
         }
 
         /// <summary>
@@ -616,20 +650,40 @@ namespace Rock.Web.UI.Controls
         private void btnSaveMatrixItem_Click( object sender, EventArgs e )
         {
             var rockContext = RockApp.Current.CreateRockContext();
+            var attributeMatrix = this.AttributeMatrixGuid.HasValue ? new AttributeMatrixService( rockContext ).Get( this.AttributeMatrixGuid.Value ) : null;
+            
+            if ( attributeMatrix == null )
+            {
+                return;
+            }
+
             var attributeMatrixItemService = new AttributeMatrixItemService( rockContext );
-            AttributeMatrixItem attributeMatrixItem = null;
+            AttributeMatrixItem attributeMatrixItem;
             int attributeMatrixItemId = _hfMatrixItemId.Value.AsInteger();
 
             if ( attributeMatrixItemId > 0 )
             {
-                attributeMatrixItem = attributeMatrixItemService.Get( attributeMatrixItemId );
-            }
+                attributeMatrixItem = attributeMatrixItemService.Queryable()
+                    .FirstOrDefault( i => i.Id == attributeMatrixItemId && i.AttributeMatrixId == attributeMatrix.Id );
 
-            if ( attributeMatrixItem == null )
+                if ( attributeMatrixItem == null )
+                {
+                    _gMatrixItems.Visible = true;
+                    _pnlEditMatrixItem.Visible = false;
+                    _hfMatrixItemId.Value = null;
+                    BindGrid( this.AttributeMatrixGuid );
+
+                    // Set after BindGrid, which hides the warning.
+                    _nbWarning.Text = "The item could not be found.";
+                    _nbWarning.Visible = true;
+                    return;
+                }
+            }
+            else
             {
                 attributeMatrixItem = new AttributeMatrixItem();
-                attributeMatrixItem.AttributeMatrix = new AttributeMatrixService( rockContext ).Get( this.AttributeMatrixGuid.Value );
-                attributeMatrixItem.AttributeMatrixTemplateId = attributeMatrixItem.AttributeMatrix.AttributeMatrixTemplateId;
+                attributeMatrixItem.AttributeMatrix = attributeMatrix;
+                attributeMatrixItem.AttributeMatrixTemplateId = attributeMatrix.AttributeMatrixTemplateId;
                 attributeMatrixItemService.Add( attributeMatrixItem );
             }
 

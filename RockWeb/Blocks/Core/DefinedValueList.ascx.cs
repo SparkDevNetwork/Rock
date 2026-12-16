@@ -75,6 +75,11 @@ namespace RockWeb.Blocks.Core
 
             _definedType = new DefinedTypeService( RockApp.Current.CreateRockContext() ).Get( definedTypeId );
 
+            if ( _definedType != null && !_definedType.IsAuthorized( Authorization.VIEW, CurrentPerson ) )
+            {
+                _definedType = null;
+            }
+
             if ( _definedType != null )
             {
                 gDefinedValues.DataKeyNames = new string[] { "Id" };
@@ -86,6 +91,18 @@ namespace RockWeb.Blocks.Core
                 bool canAddEditDelete = IsUserAuthorized( Authorization.EDIT );
                 gDefinedValues.Actions.ShowAdd = canAddEditDelete;
                 gDefinedValues.IsDeleteEnabled = canAddEditDelete;
+
+                // Only allow editing and reordering values when the user can edit.
+                if ( !canAddEditDelete )
+                {
+                    gDefinedValues.RowSelected -= gDefinedValues_Edit;
+
+                    var reorderField = gDefinedValues.ColumnsOfType<ReorderField>().FirstOrDefault();
+                    if ( reorderField != null )
+                    {
+                        reorderField.Visible = false;
+                    }
+                }
 
                 AddAttributeColumns();
 
@@ -197,6 +214,11 @@ namespace RockWeb.Blocks.Core
         /// <param name="e">The <see cref="EventArgs" /> instance containing the event data.</param>
         protected void gDefinedValues_Add( object sender, EventArgs e )
         {
+            if ( !IsUserAuthorized( Authorization.EDIT ) )
+            {
+                return;
+            }
+
             gDefinedValues_ShowEdit( 0 );
         }
 
@@ -207,6 +229,11 @@ namespace RockWeb.Blocks.Core
         /// <param name="e">The <see cref="RowEventArgs" /> instance containing the event data.</param>
         protected void gDefinedValues_Edit( object sender, RowEventArgs e )
         {
+            if ( !IsUserAuthorized( Authorization.EDIT ) )
+            {
+                return;
+            }
+
             gDefinedValues_ShowEdit( e.RowKeyId );
         }
 
@@ -217,12 +244,18 @@ namespace RockWeb.Blocks.Core
         /// <param name="e">The <see cref="RowEventArgs" /> instance containing the event data.</param>
         protected void gDefinedValues_Delete( object sender, RowEventArgs e )
         {
+            if ( !IsUserAuthorized( Authorization.EDIT ) )
+            {
+                mdGridWarningValues.Show( EditModeMessage.NotAuthorizedToEdit( DefinedValue.FriendlyTypeName ), ModalAlertType.Warning );
+                return;
+            }
+
             var rockContext = RockApp.Current.CreateRockContext();
             var definedValueService = new DefinedValueService( rockContext );
 
             DefinedValue value = definedValueService.Get( e.RowKeyId );
 
-            if ( value != null )
+            if ( value != null && _definedType != null && value.DefinedTypeId == _definedType.Id )
             {
                 string errorMessage;
                 if ( !definedValueService.CanDelete( value, out errorMessage ) )
@@ -251,9 +284,24 @@ namespace RockWeb.Blocks.Core
 
             int definedValueId = hfDefinedValueId.ValueAsInt();
 
+            // Use the server determined defined type rather than the posted
+            // hidden field values so only values of this type can be saved.
+            if ( _definedType == null )
+            {
+                return;
+            }
+
+            // Adding and editing values requires the same block EDIT permission that shows the add button.
+            if ( !IsUserAuthorized( Authorization.EDIT ) )
+            {
+                hfDefinedValueId.Value = string.Empty;
+                modalValue.Hide();
+                return;
+            }
+
             if ( definedValueId.Equals( 0 ) )
             {
-                int definedTypeId = hfDefinedTypeId.ValueAsInt();
+                int definedTypeId = _definedType.Id;
                 definedValue = new DefinedValue { Id = 0 };
                 definedValue.DefinedTypeId = definedTypeId;
                 definedValue.IsSystem = false;
@@ -268,6 +316,13 @@ namespace RockWeb.Blocks.Core
             else
             {
                 definedValue = definedValueService.Get( definedValueId );
+
+                if ( definedValue == null || definedValue.DefinedTypeId != _definedType.Id || !definedValue.IsAuthorized( Authorization.VIEW, CurrentPerson ) )
+                {
+                    hfDefinedValueId.Value = string.Empty;
+                    modalValue.Hide();
+                    return;
+                }
             }
 
             definedValue.Value = tbValueName.Text;
@@ -338,12 +393,48 @@ namespace RockWeb.Blocks.Core
         /// <param name="e">The <see cref="GridReorderEventArgs"/> instance containing the event data.</param>
         private void gDefinedValues_GridReorder( object sender, GridReorderEventArgs e )
         {
-            int definedTypeId = hfDefinedTypeId.ValueAsInt();
+            if ( _definedType == null || !IsUserAuthorized( Authorization.EDIT ) )
+            {
+                return;
+            }
+
+            // Use the server determined defined type rather than the posted hidden field.
+            int definedTypeId = _definedType.Id;
 
             var rockContext = RockApp.Current.CreateRockContext();
             var definedValueService = new DefinedValueService( rockContext );
             var definedValues = definedValueService.Queryable().Where( a => a.DefinedTypeId == definedTypeId ).OrderBy( a => a.Order ).ThenBy( a => a.Value );
-            var changedIds = definedValueService.Reorder( definedValues.ToList(), e.OldIndex, e.NewIndex );
+
+            // The grid's row positions are positions in the list of values the person can view.
+            var allDefinedValues = definedValues.ToList();
+            var visibleDefinedValues = allDefinedValues.Where( v => v.IsAuthorized( Authorization.VIEW, CurrentPerson ) ).ToList();
+
+            if ( e.OldIndex < 0 || e.OldIndex >= visibleDefinedValues.Count || e.NewIndex < 0 )
+            {
+                return;
+            }
+
+            // Find the visible value it is dropped before (none means the end).
+            var movedValue = visibleDefinedValues[e.OldIndex];
+            visibleDefinedValues.RemoveAt( e.OldIndex );
+            var beforeValue = e.NewIndex < visibleDefinedValues.Count ? visibleDefinedValues[e.NewIndex] : null;
+
+            // Reorder the full list, so the values hidden from this person keep
+            // their place instead of tying with a visible value's new Order.
+            var oldIndex = allDefinedValues.IndexOf( movedValue );
+            var newIndex = allDefinedValues.Count;
+
+            if ( beforeValue != null )
+            {
+                newIndex = allDefinedValues.IndexOf( beforeValue );
+
+                if ( newIndex > oldIndex )
+                {
+                    newIndex--;
+                }
+            }
+
+            var changedIds = definedValueService.Reorder( allDefinedValues, oldIndex, newIndex );
             rockContext.SaveChanges();
             BindDefinedValuesGrid();
         }
@@ -368,7 +459,7 @@ namespace RockWeb.Blocks.Core
                     .Where( a =>
                         a.EntityTypeId == entityTypeId &&
                         a.IsGridColumn &&
-                        a.EntityTypeQualifierColumn.Equals( "DefinedTypeId", StringComparison.OrdinalIgnoreCase ) &&
+                        a.EntityTypeQualifierColumn == "DefinedTypeId" &&
                         a.EntityTypeQualifierValue.Equals( qualifier ) )
                     .OrderBy( a => a.Order )
                     .ThenBy( a => a.Name ) )
@@ -411,6 +502,7 @@ namespace RockWeb.Blocks.Core
 
                 var queryable = new DefinedValueService( RockApp.Current.CreateRockContext() ).Queryable().Where( a => a.DefinedTypeId == _definedType.Id ).OrderBy( a => a.Order );
                 var result = queryable.ToList();
+                result = result.Where( v => v.IsAuthorized( Authorization.VIEW, CurrentPerson ) ).ToList();
 
                 gDefinedValues.DataSource = result;
                 gDefinedValues.DataBind();
@@ -428,7 +520,7 @@ namespace RockWeb.Blocks.Core
 
         private void ShowDefinedValueEdit( int valueId )
         {
-            var definedType = DefinedTypeCache.Get( hfDefinedTypeId.ValueAsInt() );
+            var definedType = _definedType != null ? DefinedTypeCache.Get( _definedType.Id ) : null;
             DefinedValue definedValue;
 
             modalValue.SubTitle = String.Format( "Id: {0}", valueId );
@@ -444,7 +536,7 @@ namespace RockWeb.Blocks.Core
             else
             {
                 definedValue = new DefinedValue { Id = 0 };
-                definedValue.DefinedTypeId = hfDefinedTypeId.ValueAsInt();
+                definedValue.DefinedTypeId = definedType != null ? definedType.Id : 0;
                 if ( definedType != null )
                 {
                     lActionTitleDefinedValue.Text = ActionTitle.Add( "defined value for " + definedType.Name );

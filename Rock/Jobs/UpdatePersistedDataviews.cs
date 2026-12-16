@@ -96,7 +96,11 @@ namespace Rock.Jobs
                     .Where( a => a.PersistedScheduleIntervalMinutes.HasValue )
                         .Where( a =>
                             ( a.PersistedLastRefreshDateTime == null )
+#if REVIEW_NETFRAMEWORK
                             || ( System.Data.Entity.SqlServer.SqlFunctions.DateAdd( "mi", a.PersistedScheduleIntervalMinutes.Value, a.PersistedLastRefreshDateTime.Value ) < currentDateTime ) )
+#else
+                            || ( a.PersistedLastRefreshDateTime.Value.AddMinutes( a.PersistedScheduleIntervalMinutes.Value ) < currentDateTime ) )
+#endif
                         .Select( a => a.Id )
                         .ToList();
 
@@ -148,7 +152,7 @@ namespace Rock.Jobs
                         var name = dataView.Name;
                         try
                         {
-                            this.UpdateLastStatusMessage( $"Updating \"{dataView.Name}\"" );
+                            this.UpdateLastStatusMessage( $"Updating \"{dataView.Name.EncodeHtml()}\"" );
                             dataView.PersistResult( sqlCommandTimeout );
 
                             /*
@@ -205,7 +209,7 @@ namespace Rock.Jobs
                 var topTwenty = failedDataViews.Take( 20 ).ToList();
                 results.Append( $"<i class='ti ti-circle-filled text-warning'></i> Skipped: {failedDataViews.Count} dataviews due to encountered errors:" );
                 results.Append( "<ul>" );
-                topTwenty.ForEach( e => results.Append( $"<li>{e}</li>" ) );
+                topTwenty.ForEach( e => results.Append( $"<li>{e.EncodeHtml()}</li>" ) );
                 results.Append( "</ul>" );
                 results.AppendLine( "Enable \"Warning\" and \"Jobs\" domain under Rock Logs to view details" );
             }

@@ -14,20 +14,21 @@
 // limitations under the License.
 // </copyright>
 //
-using System;
-using System.Data.Entity;
-using System.IO;
-using System.Linq;
-using System.Web;
-
 using Rock;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Drawing.Avatar;
 using Rock.Model;
+using Rock.Net;
 using Rock.Security;
 using Rock.Utility;
 using Rock.Web.Cache;
+
+using System;
+using System.Data.Entity;
+using System.IO;
+using System.Linq;
+using System.Web;
 
 namespace RockWeb
 {
@@ -84,7 +85,27 @@ namespace RockWeb
             // Read query string parameters
             var settings = ReadSettingsFromRequest( context.Request );
 
-            string cacheFolder = context.Request.MapPath( $"~/App_Data/Avatar/Cache/" );
+            /*
+                10/06/26 - JMH
+
+                Only a URL that Rock signed, and that hasn't expired, can show a person's photo.
+                Every other request gets the initials or icon avatar. This runs before the cache
+                key is built, so a rejected request lands on the initials cache entry and can never
+                be served a photo that was cached for someone else.
+
+                Reason: Avatar URLs must not be guessable, editable, or usable forever.
+            */
+            var expiresDateTime = DateTime.MinValue;
+            var isPhotoAllowed = settings.PhotoId.HasValue
+                && AvatarUrlSignature.TryValidate( context.Request.QueryString, out expiresDateTime )
+                && AvatarHelper.IsPhotoViewAllowed( settings.PhotoId.Value );
+
+            if ( !isPhotoAllowed )
+            {
+                settings.PhotoId = null;
+            }
+
+            string cacheFolder = RockApp.Current.MapPath( $"~/App_Data/Avatar/Cache/" );
             string cachedFilePath = $"{cacheFolder}{settings.CacheKey}.png";
 
             // Fill in missing colors. This must be done after the creation of the cache key to prevent caching avatars in every color of the rainbow
@@ -93,13 +114,13 @@ namespace RockWeb
             // Process any cache refresh request for single item
             if ( context.Request.QueryString["RefreshItemCache"] != null && context.Request.QueryString["RefreshItemCache"].AsBoolean() )
             {
-                RefreshItemCache( cachedFilePath );
+                RefreshItemCache( context, cachedFilePath );
             }
 
             // Process any cache refresh for all items
             if ( context.Request.QueryString["RefreshCache"] != null && context.Request.QueryString["RefreshCache"].AsBoolean() )
             {
-                RefreshCache( cacheFolder );
+                RefreshCache( context, cacheFolder );
             }
 
             Stream fileContent = null;
@@ -126,9 +147,19 @@ namespace RockWeb
                 context.Response.AddHeader( "Last-Modified", DateTime.Now.ToUniversalTime().ToString( "R" ) );
                 context.Response.AddHeader( "ETag", DateTime.Now.ToString().XxHash() );
 
-                // Configure client to cache image locally for 1 week
+                // A photo is cached no longer than its URL stays valid. Initials are cached briefly so a
+                // newly signed URL for the same settings shows the photo right away.
+                var maxAge = TimeSpan.FromHours( 1 );
+
+                if ( isPhotoAllowed )
+                {
+                    // Safe to subtract: the signed expiration and RockDateTime.Now are both in the organization's time zone.
+                    var untilExpiration = expiresDateTime - RockDateTime.Now;
+                    maxAge = untilExpiration < TimeSpan.FromDays( 7 ) ? untilExpiration : TimeSpan.FromDays( 7 );
+                }
+
                 context.Response.Cache.SetCacheability( HttpCacheability.Public );
-                context.Response.Cache.SetMaxAge( new TimeSpan( 7, 0, 0, 0, 0 ) );
+                context.Response.Cache.SetMaxAge( maxAge );
 
                 context.Response.ContentType = "image/png";
 
@@ -187,11 +218,12 @@ namespace RockWeb
         /// <summary>
         /// Refreshs the cache for a specific item
         /// </summary>
+        /// <param name="context">The request HttpContext, used to resolve the current person.</param>
         /// <param name="filePath"></param>
-        private void RefreshItemCache( string filePath )
+        private void RefreshItemCache( HttpContext context, string filePath )
         {
             // Ensure the person is allowed to refresh the cache
-            if ( !IsPersonAllowedRefeshCache() )
+            if ( !IsPersonAllowedRefeshCache( context ) )
             {
                 return;
             }
@@ -206,12 +238,31 @@ namespace RockWeb
         /// <summary>
         /// Determines if the person is in a role that allows them to refresh cache
         /// </summary>
+        /// <param name="context">The request HttpContext, used to resolve the current person.</param>
         /// <returns></returns>
-        private bool IsPersonAllowedRefeshCache()
+        private bool IsPersonAllowedRefeshCache( HttpContext context )
         {
-            var rockContext = RockApp.Current.CreateRockContext();
-            var currentUser = new UserLoginService( rockContext ).GetByUserName( UserLogin.GetCurrentUserName() );
-            var currentPerson = currentUser != null ? currentUser.Person : null;
+            /*
+                9/14/26 - CLAUDE
+
+                Resolve the current person from the RockRequestContext stored on the request's
+                HttpContext.Items (attached in Application_BeginRequest under
+                RockRequestContext.HttpContextItemsKey), NOT from the ambient
+                IRockRequestContextAccessor. BeginProcessRequest dispatches ProcessRequest via
+                Delegate.BeginInvoke, so this runs on a thread-pool completion thread where the
+                AsyncLocal the accessor uses is not guaranteed to be present. `context` is the
+                real request HttpContext and Items lives on that object, so it survives the
+                boundary. When this handler is converted to OWIN / HttpTaskAsyncHandler, resolve
+                from IRockRequestContextAccessor instead.
+
+                Reason: AsyncLocal accessor is unreliable in the BeginInvoke completion; read the context from Items.
+            */
+            var currentPerson = ( context.Items[RockRequestContext.HttpContextItemsKey] as RockRequestContext )?.CurrentPerson;
+
+            if ( currentPerson == null )
+            {
+                return false;
+            }
 
             return RoleCache.AllRoles()
                         .Where( r =>
@@ -224,11 +275,12 @@ namespace RockWeb
         /// <summary>
         /// Refreshes the cache on all cached avatars
         /// </summary>
+        /// <param name="context">The request HttpContext, used to resolve the current person.</param>
         /// <param name="cacheFolder"></param>
-        private void RefreshCache( string cacheFolder )
+        private void RefreshCache( HttpContext context, string cacheFolder )
         {
             // Ensure the person is allowed to refresh the cache
-            if ( !IsPersonAllowedRefeshCache() )
+            if ( !IsPersonAllowedRefeshCache( context ) )
             {
                 return;
             }
@@ -250,25 +302,15 @@ namespace RockWeb
             var settings = new AvatarSettings();
 
             // Calculate the physical path to store the cached files to
-            settings.CachePath = request.MapPath( $"~/App_Data/Avatar/Cache/" );
+            settings.CachePath = RockApp.Current.MapPath( $"~/App_Data/Avatar/Cache/" );
 
-            // Use IdHash instead of predictable IDs if the setting is enabled
             var disablePredictableIds = _securitySettingsService.SecuritySettings.DisablePredictableIds;
 
-            if ( disablePredictableIds )
+            // The photo is identified only by fileIdKey, whatever the predictable IDs setting, so a
+            // plain PhotoId can't be counted up to find other people's photos.
+            if ( request.QueryString["fileIdKey"] != null )
             {
-                if ( request.QueryString["fileIdKey"] != null )
-                {
-                    var photoIdKey = request.QueryString["fileIdKey"];
-                    settings.PhotoId = IdHasher.Instance.GetId( photoIdKey );
-                }
-            }
-            else
-            {
-                if ( request.QueryString["PhotoId"] != null )
-                {
-                    settings.PhotoId = request.QueryString["PhotoId"].AsIntegerOrNull();
-                }
+                settings.PhotoId = IdHasher.Instance.GetId( request.QueryString["fileIdKey"] );
             }
 
             // Colors
@@ -374,7 +416,7 @@ namespace RockWeb
                 }
                 else
                 {
-                    settings.CornerRadius = radius.AsInteger();
+                    settings.CornerRadius = Math.Max( 0, Math.Min( radius.AsInteger(), ( MAX_AVATAR_SIZE / 2 ) + 2 ) );
                 }
             }
 
@@ -399,10 +441,31 @@ namespace RockWeb
                 }
             }
 
+            /*
+                9/29/2026 - MSE
+
+                PersonId and PersonAliasId are only honored when Disable Predictable IDs is off,
+                matching how PhotoId is handled above. Callers should use PersonIdKey /
+                PersonAliasIdKey (or the Guid forms), which are accepted regardless of the setting.
+
+                Reason: Consistent handling of the Disable Predictable IDs setting.
+            */
+
             // Person Id
-            if ( request.QueryString["PersonId"] != null )
+            if ( !disablePredictableIds && request.QueryString["PersonId"] != null )
             {
                 settings.PersonId = request.QueryString["PersonId"].AsIntegerOrNull();
+
+                if ( settings.PersonId.HasValue )
+                {
+                    person = new PersonService( RockApp.Current.CreateRockContext() ).Get( settings.PersonId.Value );
+                }
+            }
+
+            // Person Id Key
+            if ( request.QueryString["PersonIdKey"] != null )
+            {
+                settings.PersonId = IdHasher.Instance.GetId( request.QueryString["PersonIdKey"] );
 
                 if ( settings.PersonId.HasValue )
                 {
@@ -423,7 +486,7 @@ namespace RockWeb
             }
 
             // Person Alias Id
-            if ( request.QueryString["PersonAliasId"] != null )
+            if ( !disablePredictableIds && request.QueryString["PersonAliasId"] != null )
             {
                 var personAliasId = request.QueryString["PersonAliasId"].AsIntegerOrNull();
 
@@ -434,15 +497,30 @@ namespace RockWeb
                 }
             }
 
-            // Load configuration from the person object
+            // Person Alias Id Key
+            if ( request.QueryString["PersonAliasIdKey"] != null )
+            {
+                var personAliasId = IdHasher.Instance.GetId( request.QueryString["PersonAliasIdKey"] );
+
+                if ( personAliasId.HasValue )
+                {
+                    person = new PersonAliasService( RockApp.Current.CreateRockContext() ).GetPerson( personAliasId.Value );
+                    settings.PersonId = person?.Id;
+                }
+            }
+
+            // Load configuration from the person object. A person lookup never supplies the photo,
+            // because these identifiers aren't signed and could otherwise reach anyone's photo.
             if ( person != null )
             {
                 settings.RecordTypeId = person.RecordStatusValueId;
                 settings.Gender = person.Gender;
                 settings.Text = person.Initials;
                 settings.AgeClassification = person.AgeClassification;
-                settings.PhotoId = person.PhotoId;
             }
+
+            // Every other record type draws the same picture, so it must not create its own cache file.
+            settings.RecordTypeId = AvatarHelper.NormalizeRecordTypeId( settings.RecordTypeId );
 
             return settings;
         }

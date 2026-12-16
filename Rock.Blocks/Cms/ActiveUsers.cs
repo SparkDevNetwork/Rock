@@ -37,7 +37,7 @@ namespace Rock.Blocks.Cms
     [Category( "CMS" )]
     [Description( "Displays a list of active users of a website." )]
     [IconCssClass( "fa fa-users" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -169,9 +169,9 @@ namespace Rock.Blocks.Cms
         /// <param name="siteId">The identifier of the site to scope page-view matches to.</param>
         /// <param name="pageViewCount">The maximum number of recent page titles to include per user. <c>0</c> skips title fetching.</param>
         /// <returns>The ordered list of <see cref="ActiveUserBag"/> entries to display.</returns>
-        private List<ActiveUserBag> GetActiveUsers( int siteId, int pageViewCount )
+        internal List<ActiveUserBag> GetActiveUsers( int siteId, int pageViewCount )
         {
-            var currentUserName = RequestContext.CurrentUser?.UserName;
+            var currentPersonId = RequestContext.CurrentPerson?.Id;
 
             var last24Hours = RockDateTime.Now.AddDays( -1 );
 
@@ -185,40 +185,78 @@ namespace Rock.Blocks.Cms
             var pageViewQry = new InteractionService( RockContext ).Queryable()
                 .Where( pv => pv.PersonAliasId.HasValue && pv.InteractionDateTime > last24Hours );
 
-            var activeLoginsQuery = new UserLoginService( RockContext ).Queryable()
-                .Where( l => l.PersonId.HasValue && l.IsOnLine == true );
+            /*
+                9/15/26 - CLAUDE
 
-            if ( currentUserName.IsNotNullOrWhiteSpace() )
+                A session counts as "active" for this block only when it has been touched
+                within the recency window below. PersonSession.IsActive alone stays true for
+                the whole session lifetime (hours for a transient session, up to weeks for a
+                persistent one), so filtering on it alone would list everyone who has a live
+                session rather than who is currently on the site. Bounding by
+                LastActivityDateTime restores the "who is here now" semantics that the
+                deprecated UserLogin.IsOnLine flag used to provide (it was cleared at session
+                timeout). 30 minutes approximates that timeout window; LastActivityDateTime is
+                only advanced about every 5 minutes (the activity-tracking throttle), so a
+                tighter window would not be reliable. The separate 5-minute "recent" indicator
+                below still highlights the freshest users within this list.
+
+                Reason: Bound the active list to recent activity; IsActive alone spans the whole session lifetime.
+            */
+            var activeWindowStart = RockDateTime.Now.AddMinutes( -30 );
+
+            var activeSessionsQuery = new PersonSessionService( RockContext ).Queryable()
+                .Where( s => s.IsActive && s.LastActivityDateTime >= activeWindowStart );
+
+            if ( currentPersonId.HasValue )
             {
-                activeLoginsQuery = activeLoginsQuery.Where( l => l.UserName != currentUserName );
+                activeSessionsQuery = activeSessionsQuery.Where( s => s.PersonAlias.PersonId != currentPersonId.Value );
             }
+
+            // Collapse multiple sessions per person to a single row keyed on
+            // the most recent LastActivityDateTime so each person shows up at
+            // most once in the list. The Person fields are projected from the
+            // PersonAlias.Person navigation; the GroupBy is materialized
+            // server-side and a follow-up join pulls the projected Person
+            // columns.
+            var personQuery = new PersonService( RockContext ).Queryable();
+
+            var activePeopleQuery = activeSessionsQuery
+                .GroupBy( s => s.PersonAlias.PersonId )
+                .Select( g => new
+                {
+                    PersonId = g.Key,
+                    LastActivityDateTime = g.Max( s => s.LastActivityDateTime )
+                } );
 
             // The inner .Take( pageViewTakeCount ) caps each user's row count, preventing
             // unbounded fetches on heavily-trafficked sites where admins may rack up thousands
             // of interactions per day.
-            var activeLogins = activeLoginsQuery
+            var activeLogins = activePeopleQuery
+                .Join(
+                    personQuery,
+                    sessionRow => sessionRow.PersonId,
+                    person => person.Id,
+                    ( sessionRow, person ) => new ActiveLogin
+                    {
+                        LastActivityDateTime = sessionRow.LastActivityDateTime,
+                        PersonId = sessionRow.PersonId,
+                        NickName = person.NickName,
+                        LastName = person.LastName,
+                        SuffixValueId = person.SuffixValueId,
+                        RecordTypeValueId = person.RecordTypeValueId,
+                        PageViews = pageViewQry
+                            .Where( pv => pv.PersonAlias.PersonId == sessionRow.PersonId )
+                            .OrderByDescending( pv => pv.InteractionDateTime )
+                            .Take( pageViewTakeCount )
+                            .Select( pv => new ActiveLoginPageView
+                            {
+                                ChannelEntityId = pv.InteractionComponent.InteractionChannel.ChannelEntityId,
+                                InteractionSessionId = pv.InteractionSessionId,
+                                Title = pv.InteractionComponent.Name
+                            } )
+                            .ToList()
+                    } )
                 .OrderByDescending( l => l.LastActivityDateTime )
-                .Select( l => new ActiveLogin
-                {
-                    UserName = l.UserName,
-                    LastActivityDateTime = l.LastActivityDateTime,
-                    PersonId = l.PersonId.Value,
-                    NickName = l.Person.NickName,
-                    LastName = l.Person.LastName,
-                    SuffixValueId = l.Person.SuffixValueId,
-                    RecordTypeValueId = l.Person.RecordTypeValueId,
-                    PageViews = pageViewQry
-                        .Where( pv => pv.PersonAlias.PersonId == l.PersonId.Value )
-                        .OrderByDescending( pv => pv.InteractionDateTime )
-                        .Take( pageViewTakeCount )
-                        .Select( pv => new ActiveLoginPageView
-                        {
-                            ChannelEntityId = pv.InteractionComponent.InteractionChannel.ChannelEntityId,
-                            InteractionSessionId = pv.InteractionSessionId,
-                            Title = pv.InteractionComponent.Name
-                        } )
-                        .ToList()
-                } )
                 .ToList();
 
             // Pre-resolve the profile page setting so we don't re-read it per iteration.
@@ -332,20 +370,16 @@ namespace Rock.Blocks.Cms
         #region Supporting Types
 
         /// <summary>
-        /// Internal query projection for an online <see cref="UserLogin"/> together with that
-        /// user's most recent page-view interactions. Shape is driven by
+        /// Internal query projection for an active person session together with
+        /// that person's most recent page-view interactions. Shape is driven by
         /// <see cref="GetActiveUsers( int, int )"/>; not intended for use outside this block.
         /// </summary>
         private class ActiveLogin
         {
             /// <summary>
-            /// Gets or sets the UserLogin.UserName — used to hide the current viewer's login.
-            /// </summary>
-            public string UserName { get; set; }
-
-            /// <summary>
-            /// Gets or sets the last activity timestamp on the UserLogin — drives the recent vs
-            /// not-recent indicator color.
+            /// Gets or sets the maximum LastActivityDateTime across the
+            /// person's active <see cref="PersonSession"/> rows — drives the
+            /// recent vs not-recent indicator color.
             /// </summary>
             public DateTime? LastActivityDateTime { get; set; }
 

@@ -251,7 +251,12 @@ $(document).ready(function() {
         protected void btnEdit_Click( object sender, EventArgs e )
         {
             var service = new DataViewService( RockApp.Current.CreateRockContext() );
-            var item = service.Get( hfDataViewId.Value, true );
+            var item = GetAuthorizedDataView( service, hfDataViewId.Value.AsInteger(), Authorization.EDIT );
+            if ( item == null )
+            {
+                return;
+            }
+
             BindReadOnlyContextControls( service.ReadOnlyContextEnabled, item.DisableUseOfReadOnlyContext );
             ShowEditDetails( item );
         }
@@ -264,14 +269,27 @@ $(document).ready(function() {
         protected void btnCopy_Click( object sender, EventArgs e )
         {
             // Create a new Data View using the current item as a template.
-            var id = int.Parse( hfDataViewId.Value );
+            var id = hfDataViewId.Value.AsInteger();
 
             var dataViewService = new DataViewService( RockApp.Current.CreateRockContext() );
+
+            if ( GetAuthorizedDataView( dataViewService, id, Authorization.VIEW ) == null )
+            {
+                return;
+            }
 
             var newItem = dataViewService.GetNewFromTemplate( id );
 
             if ( newItem == null )
             {
+                return;
+            }
+
+            // The copy opens unsaved in the editor, where the other filters can be changed around a
+            // selection the person may not edit, so it needs the same check as editing the original.
+            if ( !newItem.IsAuthorizedForAllDataViewComponents( Authorization.EDIT, CurrentPerson, ( RockContext ) dataViewService.Context, out var authorizationMessage ) )
+            {
+                nbEditModeMessage.Text = authorizationMessage;
                 return;
             }
 
@@ -290,6 +308,26 @@ $(document).ready(function() {
         /// <param name="e">The <see cref="EventArgs" /> instance containing the event data.</param>
         protected void btnSave_Click( object sender, EventArgs e )
         {
+            /*
+                10/19/2026 - DSH
+
+                TH173: filter selections the person is not authorized to edit are
+                protected by FilterField, which keeps the selection the server set
+                (in ViewState) and ignores what was posted. Copy relies on the same
+                protection because it opens an unsaved clone in the editor.
+
+                When this block is converted to Obsidian there is no ViewState, so:
+                1. Save must apply the same rule itself. Match each posted filter by
+                   Guid against this data view's own stored filters (never filters of
+                   another data view). Keep the stored selection when the person is
+                   not authorized for it, and reject a posted selection they are not
+                   authorized for, using DataFilterComponent.IsSelectionAuthorizedForEdit.
+                2. Copy should become an eager copy: clone and save the data view on
+                   the server with the selections untouched, then open the new data
+                   view for editing.
+
+                Reason: Keep the TH173 protection when the editor no longer has ViewState.
+            */
             cvSecurityError.IsValid = true;
             var addAdminToCreator = GetAttributeValue( AttributeKey.AddAdministrateSecurityToItemCreator ).AsBoolean();
             var dvCategory = CategoryCache.Get( cpCategory.SelectedValueAsInt( false ).Value );
@@ -316,7 +354,14 @@ $(document).ready(function() {
             }
             else
             {
-                dataView = service.Get( dataViewId );
+                dataView = GetAuthorizedDataView( service, dataViewId, Authorization.EDIT );
+                if ( dataView == null )
+                {
+                    cvSecurityError.IsValid = false;
+                    cvSecurityError.ErrorMessage = "You are not authorized to edit this Data View.";
+                    return;
+                }
+
                 origDataViewFilterId = dataView.DataViewFilterId;
             }
 
@@ -337,6 +382,24 @@ $(document).ready(function() {
                 && rblPersistenceType.SelectedValue == PersistenceType.Interval.ConvertToInt().ToString() ? ipPersistedScheduleInterval.IntervalInMinutes : null;
 
             var newDataViewFilter = ReportingHelper.GetFilterFromControls( phFilters );
+
+            /*
+                11/09/2026 - MSE
+
+                The data views that the filters reference come from posted values. A new or changed reference
+                must be a data view the person can VIEW. References the stored filter already holds are kept.
+                This runs before the stored filter is replaced and before anything is saved.
+
+                Reason: Stops a filter from being saved with a data view the person cannot VIEW.
+            */
+            var storedDataViewFilter = dataViewId == 0 ? null : dataView.DataViewFilter;
+            var filteredEntityType = EntityTypeCache.Get( etpEntityType.SelectedEntityTypeId ?? 0 )?.GetEntityType();
+            if ( !DataComponentSettingsHelper.IsAuthorizedForNewDataViewReferences( newDataViewFilter, storedDataViewFilter, filteredEntityType, CurrentPerson, rockContext ) )
+            {
+                cvSecurityError.IsValid = false;
+                cvSecurityError.ErrorMessage = "You are not authorized to use one or more of the selected Data Views.";
+                return;
+            }
 
             if ( !Page.IsValid )
             {
@@ -538,7 +601,12 @@ $(document).ready(function() {
             {
                 // Canceling on Edit.  Return to Details
                 DataViewService service = new DataViewService( RockApp.Current.CreateRockContext() );
-                DataView item = service.Get( dataViewId );
+                DataView item = GetAuthorizedDataView( service, dataViewId, Authorization.VIEW );
+                if ( item == null )
+                {
+                    return;
+                }
+
                 ShowReadonlyDetails( item );
             }
         }
@@ -552,7 +620,7 @@ $(document).ready(function() {
         {
             var rockContext = RockApp.Current.CreateRockContext();
             var dataViewService = new DataViewService( rockContext );
-            var dataView = dataViewService.Get( hfDataViewId.Value, true );
+            var dataView = GetAuthorizedDataView( dataViewService, hfDataViewId.Value.AsInteger(), Authorization.EDIT );
             if ( dataView == null )
             {
                 return;
@@ -631,7 +699,7 @@ $(document).ready(function() {
 
             var rockContext = RockApp.Current.CreateRockContext();
             var dataViewService = new DataViewService( rockContext );
-            var dataView = dataViewService.Get( dataViewId );
+            var dataView = GetAuthorizedDataView( dataViewService, dataViewId, Authorization.EDIT );
 
             if ( dataView == null )
             {
@@ -647,6 +715,36 @@ $(document).ready(function() {
         #endregion
 
         #region Internal Methods
+
+        /// <summary>
+        /// Gets the data view with the specified identifier if the current person
+        /// is authorized to perform the action on it. The identifier comes from a
+        /// posted hidden field so it must be re-checked on every postback.
+        /// </summary>
+        /// <param name="dataViewService">The data view service.</param>
+        /// <param name="dataViewId">The data view identifier.</param>
+        /// <param name="action">The security action that is required.</param>
+        /// <returns>The <see cref="DataView"/> or <c>null</c> if not found or not authorized.</returns>
+        private DataView GetAuthorizedDataView( DataViewService dataViewService, int dataViewId, string action )
+        {
+            var dataView = dataViewService.Get( dataViewId );
+
+            if ( dataView == null || !dataView.IsAuthorized( action, CurrentPerson ) )
+            {
+                return null;
+            }
+
+            // Editing also requires access to everything the data view uses,
+            // including each filter's selection, matching the check ShowDetail
+            // uses to decide whether to show the Edit button.
+            if ( action == Authorization.EDIT
+                && !dataView.IsAuthorizedForAllDataViewComponents( Authorization.EDIT, CurrentPerson, ( RockContext ) dataViewService.Context, out _ ) )
+            {
+                return null;
+            }
+
+            return dataView;
+        }
 
         /// <summary>
         /// Loads the drop downs.
@@ -888,7 +986,7 @@ $(document).ready(function() {
             hlblEditDataViewId.Visible = false;
             lbCreateReport.Visible = false;
 
-            lActionTitle.Text = dataView.Name;
+            lActionTitle.Text = dataView.Name.FormatAsHtmlTitle();
 
             var rockContext = RockApp.Current.CreateRockContext();
             BindDataTransformations( rockContext );
@@ -913,7 +1011,7 @@ $(document).ready(function() {
                 lbViewCreateReport.Visible = false;
             }
 
-            lDescription.Text = dataView.Description.ConvertMarkdownToHtml();
+            lDescription.Text = dataView.Description.ConvertMarkdownToSanitizedHtml();
 
             DescriptionList descriptionListMain = new DescriptionList();
 
@@ -924,7 +1022,7 @@ $(document).ready(function() {
 
             if ( dataView.Category != null )
             {
-                descriptionListMain.Add( "Category", dataView.Category.Name );
+                descriptionListMain.Add( "Category", dataView.Category.Name.EncodeHtml() );
             }
 
             if ( dataView.TransformEntityType != null )
@@ -953,7 +1051,8 @@ $(document).ready(function() {
                     var entityTypeType = entityTypeCache.GetEntityType();
                     if ( entityTypeType != null )
                     {
-                        descriptionListFilters.Add( "Filter", dataView.DataViewFilter.ToString( entityTypeType ) );
+                        // The filter description is plain text that can include saved filter values and entity names.
+                        descriptionListFilters.Add( "Filter", dataView.DataViewFilter.ToString( entityTypeType ).EncodeHtml() );
                     }
                 }
             }
@@ -1006,7 +1105,7 @@ $(document).ready(function() {
                          && f.EntityTypeId == otherDataViewFilterComponentEntityId ) ).ToList();
 
             relatedDataViews.AddRange( otherDataViewsLegacy );
-            relatedDataViews = relatedDataViews.DistinctBy( r => r.Id ).OrderBy( a => a.Name ).ToList();
+            relatedDataViews = relatedDataViews.DistinctBy( r => r.Id ).Where( r => r.IsAuthorized( Authorization.VIEW, CurrentPerson ) ).OrderBy( a => a.Name ).ToList();
 
             StringBuilder sbDataViews = new StringBuilder();
             var dataViewDetailPage = GetAttributeValue( AttributeKey.DataViewDetailPage );
@@ -1025,11 +1124,11 @@ $(document).ready(function() {
                     sbDataViews.AppendFormat(
                         "<a href=\"{0}\">{1}</a><br>",
                         dataViewDetailPageUrl,
-                        relatedDataView.Name );
+                        relatedDataView.Name.EncodeHtml() );
                 }
                 else
                 {
-                    sbDataViews.Append( relatedDataView.Name + "<br>" );
+                    sbDataViews.Append( relatedDataView.Name.EncodeHtml() + "<br>" );
                 }
             }
 
@@ -1057,11 +1156,11 @@ $(document).ready(function() {
                     sbReports.AppendFormat(
                         "<a href=\"{0}\">{1}</a><br>",
                         reportDetailPageUrl,
-                        report.Name );
+                        report.Name.EncodeHtml() );
                 }
                 else
                 {
-                    sbReports.Append( report.Name + "<br>" );
+                    sbReports.Append( report.Name.EncodeHtml() + "<br>" );
                 }
             }
 
@@ -1076,6 +1175,8 @@ $(document).ready(function() {
             var groupSyncs = groupSyncService
                 .Queryable()
                 .Where( a => a.SyncDataViewId == dataView.Id )
+                .ToList()
+                .Where( a => a.Group == null || a.Group.IsAuthorized( Authorization.VIEW, CurrentPerson ) )
                 .ToList();
 
             var groupDetailPage = GetAttributeValue( AttributeKey.GroupDetailPage );
@@ -1086,8 +1187,8 @@ $(document).ready(function() {
                 {
                     string groupAndRole = string.Format(
                         "{0} - {1}",
-                        groupSync.Group != null ? groupSync.Group.Name : "(Id: " + groupSync.GroupId.ToStringSafe() + ")",
-                        groupSync.GroupTypeRole.Name );
+                        groupSync.Group != null ? groupSync.Group.Name.EncodeHtml() : "(Id: " + groupSync.GroupId.ToStringSafe() + ")",
+                        groupSync.GroupTypeRole.Name.EncodeHtml() );
 
                     if ( !string.IsNullOrWhiteSpace( groupDetailPage ) && groupSync.Group != null )
                     {
@@ -1263,6 +1364,28 @@ $(document).ready(function() {
             }
 
             dataView.DataViewFilter = ReportingHelper.GetFilterFromControls( phFilters );
+
+            /*
+                11/09/2026 - MSE
+
+                The preview runs the unsaved filter and shows rows, so it needs the same check as the save. The
+                stored filter is read only when the person can EDIT the data view that the posted id names, so a
+                posted id cannot be used to make the references of another data view count as already stored.
+
+                Reason: Stops a preview from using a data view the person cannot VIEW.
+            */
+            var storedDataViewId = hfDataViewId.Value.AsInteger();
+            var storedDataViewFilter = storedDataViewId == 0 ? null : GetAuthorizedDataView( new DataViewService( rockContext ), storedDataViewId, Authorization.EDIT )?.DataViewFilter;
+            var previewEntityType = EntityTypeCache.Get( dataView.EntityTypeId.Value )?.GetEntityType();
+            if ( !DataComponentSettingsHelper.IsAuthorizedForNewDataViewReferences( dataView.DataViewFilter, storedDataViewFilter, previewEntityType, CurrentPerson, rockContext ) )
+            {
+                nbPreviewError.NotificationBoxType = NotificationBoxType.Warning;
+                nbPreviewError.Text = "You are not authorized to use one or more of the selected Data Views.";
+                nbPreviewError.Visible = true;
+                modalPreview.Show();
+                return;
+            }
+
             dataView.IncludeDeceased = tglIncludeDeceased.Checked;
             dataView.DisableUseOfReadOnlyContext = cbDisableUseOfReadOnlyContext.Checked;
 
@@ -1363,7 +1486,7 @@ $(document).ready(function() {
 
         protected void tbName_TextChanged( object sender, EventArgs e )
         {
-            lActionTitle.Text = tbName.Text;
+            lActionTitle.Text = tbName.Text.FormatAsHtmlTitle();
         }
 
         #endregion
@@ -1798,7 +1921,8 @@ $(document).ready(function() {
 
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
-                var result = component?.ExecuteComponentRequest( request, securityGrant, rockContext, RequestContext );
+                // Block actions set the request context through IRockBlockType, not the WebForms property.
+                var result = component?.ExecuteComponentRequest( request, securityGrant, rockContext, ( ( IRockBlockType ) this ).RequestContext );
 
                 return new BlockActionResult( System.Net.HttpStatusCode.OK, result );
             }

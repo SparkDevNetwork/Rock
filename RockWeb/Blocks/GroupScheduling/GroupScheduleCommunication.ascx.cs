@@ -239,6 +239,9 @@ namespace RockWeb.Blocks.GroupScheduling
 
             allGroupIds = allGroupIds.Distinct().ToList();
 
+            // The picked group ids are posted by the browser, so only keep groups the person can edit or schedule.
+            allGroupIds = GetAuthorizedGroupIds( new GroupService( rockContext ), allGroupIds );
+
             var attendanceOccurrenceService = new AttendanceOccurrenceService( rockContext );
 
             var sundayDate = ddlWeek.SelectedValue.AsDateTime() ?? RockDateTime.Now.SundayDate();
@@ -395,10 +398,56 @@ namespace RockWeb.Blocks.GroupScheduling
                 }
             }
 
-            var groupsQuery = groupService.GetByIds( includedGroupIds.Distinct().ToList() );
+            var groupsQuery = groupService.GetByIds( GetAuthorizedGroupIds( groupService, includedGroupIds ) );
             groupsQuery = groupsQuery.HasSchedulingEnabled();
 
             return groupsQuery;
+        }
+
+        /// <summary>
+        /// Determines whether the current person has EDIT or SCHEDULE permission on the group.
+        /// This is the same check the Group Scheduler block uses.
+        /// </summary>
+        /// <param name="group">The group.</param>
+        /// <returns><c>true</c> if the current person is authorized; otherwise, <c>false</c>.</returns>
+        private bool IsAuthorizedToScheduleGroup( Group group )
+        {
+            if ( group == null )
+            {
+                return false;
+            }
+
+            return group.IsAuthorized( Rock.Security.Authorization.EDIT, this.CurrentPerson ) || group.IsAuthorized( Rock.Security.Authorization.SCHEDULE, this.CurrentPerson );
+        }
+
+        /// <summary>
+        /// Gets the ids of the specified groups that the current person can edit or schedule.
+        /// </summary>
+        /// <param name="groupService">The group service.</param>
+        /// <param name="groupIds">The group ids.</param>
+        /// <returns>The authorized group ids.</returns>
+        private List<int> GetAuthorizedGroupIds( GroupService groupService, IEnumerable<int> groupIds )
+        {
+            /*
+                12/03/2026 - MSE
+
+                Group ids reach this block from the group picker, the GroupId page parameter and
+                the saved preference, all of which the browser controls. Only use groups the
+                person can EDIT or SCHEDULE, the same rule the Group Scheduler uses.
+
+                Reason: Prevent communicating with volunteers of groups the person cannot schedule.
+            */
+            var distinctGroupIds = groupIds.Distinct().ToList();
+            if ( !distinctGroupIds.Any() )
+            {
+                return new List<int>();
+            }
+
+            return groupService.GetByIds( distinctGroupIds )
+                .ToList()
+                .Where( g => IsAuthorizedToScheduleGroup( g ) )
+                .Select( g => g.Id )
+                .ToList();
         }
 
         /// <summary>
@@ -418,7 +467,7 @@ namespace RockWeb.Blocks.GroupScheduling
             if ( !string.IsNullOrWhiteSpace( PageParameter( PageParameterKeys.GroupId ) ) )
             {
                 Group group = groupService.Get( PageParameter( PageParameterKeys.GroupId ) );
-                if ( group == null )
+                if ( group == null || !IsAuthorizedToScheduleGroup( group ) )
                 {
                     nbError.Visible = true;
                     nbError.Text = "Group not found";
@@ -429,6 +478,8 @@ namespace RockWeb.Blocks.GroupScheduling
                     group.Id
                 };
             }
+
+            groupIds = GetAuthorizedGroupIds( groupService, groupIds ).ToArray();
 
             gpGroups.SetValues( groupIds );
 

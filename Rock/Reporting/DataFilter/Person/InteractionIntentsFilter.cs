@@ -265,7 +265,7 @@ function() {
             return resultSb.ToString();
         }
 
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <inheritdoc/>
         public override Control[] CreateChildControls( Type entityType, FilterField filterControl )

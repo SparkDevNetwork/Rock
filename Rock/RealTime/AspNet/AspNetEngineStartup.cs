@@ -24,6 +24,7 @@ using System.Web.Cors;
 
 using Microsoft.AspNet.SignalR;
 using Microsoft.AspNet.SignalR.Hubs;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Owin;
 using Microsoft.Owin.Cors;
 
@@ -34,7 +35,8 @@ using Owin;
 
 using Rock;
 using Rock.Attribute;
-using Rock.Model;
+using Rock.Configuration;
+using Rock.Net;
 using Rock.Web.Cache;
 using Rock.Web.HttpModules;
 
@@ -130,24 +132,34 @@ namespace Rock.RealTime.AspNet
         /// <returns>A Task that indicates when this process has completed.</returns>
         private static Task RegisterSignalRClaims( IOwinContext context, Func<Task> nextHandler )
         {
-            if ( !( context.Request.User is ClaimsPrincipal claimsPrincipal ) )
+            /*
+                9/11/26 - DH
+
+                Identity for a SignalR (OWIN) request is resolved from the
+                RockRequestContext (the .ROCK cookie session, resolved lazily by
+                the identity factory installed in BeginRequest), never from
+                context.Request.User. OWIN endpoints do not run the managed
+                authentication pipeline, so that principal carries no Rock
+                identity - the previous Identity.Name gate on it left every
+                authenticated connection anonymous. The principal is only a
+                carrier for the claim that SignalR exposes to hub actions via
+                HubCallerContext.User, so we must resolve the person first and
+                only then attach the claim to whatever principal exists (creating
+                one when the request has none), rather than bailing out when the
+                request has no ClaimsPrincipal.
+
+                Reason: RockRequestContext is the source of truth for the current
+                person; the OWIN principal is not.
+            */
+            var currentPersonId = RockApp.Current.GetRequiredService<IRockRequestContextAccessor>().RockRequestContext?.CurrentPerson?.Id;
+
+            if ( currentPersonId.HasValue )
             {
+                var identity = new ClaimsIdentity( new Claim[] { new Claim( "rock:person", currentPersonId.Value.ToString() ) } );
+
+                AddIdentityToRequestPrincipal( context, identity );
+
                 return nextHandler();
-            }
-
-            // Check if we have a logged in person, if so don't check for visitor.
-            if ( claimsPrincipal.Identity?.Name.IsNotNullOrWhiteSpace() == true )
-            {
-                var user = UserLoginService.GetCurrentUser();
-
-                if ( user != null )
-                {
-                    var identity = new ClaimsIdentity( new Claim[] { new Claim( "rock:person", user.PersonId.Value.ToString() ) } );
-
-                    claimsPrincipal.AddIdentity( identity );
-
-                    return nextHandler();
-                }
             }
 
             var visitorKeyCookie = context.Request.Cookies[Rock.Personalization.RequestCookieKey.ROCK_VISITOR_KEY];
@@ -156,10 +168,31 @@ namespace Rock.RealTime.AspNet
             {
                 var identity = new ClaimsIdentity( new Claim[] { new Claim( "rock:visitor", visitorKeyCookie ) } );
 
-                claimsPrincipal.AddIdentity( identity );
+                AddIdentityToRequestPrincipal( context, identity );
             }
 
             return nextHandler();
+        }
+
+        /// <summary>
+        /// Attaches the identity carrying a Rock SignalR claim to the OWIN request
+        /// principal so it is exposed to hub actions through the hub caller
+        /// context's User. When the request already has a <see cref="ClaimsPrincipal"/>
+        /// the identity is added to it; otherwise a new principal is created and
+        /// assigned to the request.
+        /// </summary>
+        /// <param name="context">The OWIN context whose request principal receives the identity.</param>
+        /// <param name="identity">The identity carrying the Rock claim to attach.</param>
+        private static void AddIdentityToRequestPrincipal( IOwinContext context, ClaimsIdentity identity )
+        {
+            if ( context.Request.User is ClaimsPrincipal claimsPrincipal )
+            {
+                claimsPrincipal.AddIdentity( identity );
+            }
+            else
+            {
+                context.Request.User = new ClaimsPrincipal( identity );
+            }
         }
 
         /// <summary>

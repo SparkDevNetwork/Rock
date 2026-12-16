@@ -49,39 +49,49 @@
                 <div class="connection-opportunity-navigation-metrics" :class="{ 'connection-opportunity-navigation-metrics-flex': breakpointHelper?.isMdOrLarger }">
 
                     <div class="connection-opportunity-navigation-metric connection-opportunity-navigation-metric-active-requests">
-                        <div class="connection-opportunity-navigation-metric-card">
-                            <div class="connection-opportunity-navigation-metric-card-label">
-                                Active Requests
-                            </div>
-                            <Kpi :value="navigationDetails?.totalActiveRequestsCount ?? 0"
-                                 label="Currently In Progress" />
-                        </div>
+                        <KpiCard title="Active Requests"
+                                 iconCssClass="ti ti-inbox"
+                                 :help="activeRequestsHelp"
+                                 :value="navigationDetails?.totalActiveRequestsCount ?? 0"
+                                 valueDescription="Currently In Progress" />
                     </div>
 
                     <div class="connection-opportunity-navigation-metric connection-opportunity-navigation-metric-request-health">
                         <div class="connection-opportunity-navigation-metric-card">
-                            <LinearGaugeChart :series="linearGaugeChartData"
-                                              title="Request Health Overview"
-                                              :tooltip="formatRequestHealthOverviewTooltip"
-                                              tooltipTitle="Current Status"
-                                              titleAlign="start"
-                                              legendAlign="start" />
+                            <div class="connection-opportunity-navigation-metric-card-header">
+                                <div class="connection-opportunity-navigation-metric-card-icon">
+                                    <i class="ti ti-activity"></i>
+                                </div>
+                                <div class="connection-opportunity-navigation-metric-card-title">Request Health Overview</div>
+                            </div>
+                            <div class="connection-opportunity-navigation-metric-card-body">
+                                <LinearGaugeChart :series="linearGaugeChartData"
+                                                  :tooltip="formatRequestHealthOverviewTooltip"
+                                                  tooltipTitle="Current Status"
+                                                  legendAlign="start" />
+                            </div>
                         </div>
                     </div>
 
                     <div class="connection-opportunity-navigation-metric connection-opportunity-navigation-metric-new-vs-completed">
                         <div class="connection-opportunity-navigation-metric-card">
-                            <BarChart appearance="stylized"
-                                      :barBorderRadius="3"
-                                      labelDateFormat="auto"
-                                      :labels="requestsPerDayLabels"
-                                      legendAlign="start"
-                                      :minBarLength="5"
-                                      :series="requestsPerDaySeries"
-                                      title="New vs. Completed Requests per Day"
-                                      titleAlign="start"
-                                      :tooltip="requestsPerDayTooltip"
-                                      :valueSuggestedMax="requestsPerDayValueSuggestedMax" />
+                            <div class="connection-opportunity-navigation-metric-card-header">
+                                <div class="connection-opportunity-navigation-metric-card-icon">
+                                    <i class="ti ti-chart-bar"></i>
+                                </div>
+                                <div class="connection-opportunity-navigation-metric-card-title">New vs. Completed Requests per Day</div>
+                            </div>
+                            <div class="connection-opportunity-navigation-metric-card-body">
+                                <BarChart appearance="stylized"
+                                          :barBorderRadius="3"
+                                          labelDateFormat="auto"
+                                          :labels="requestsPerDayLabels"
+                                          legendAlign="start"
+                                          :minBarLength="5"
+                                          :series="requestsPerDaySeries"
+                                          :tooltip="requestsPerDayTooltip"
+                                          :valueSuggestedMax="requestsPerDayValueSuggestedMax" />
+                            </div>
                         </div>
                     </div>
 
@@ -193,37 +203,18 @@
     flex: 2 1 0;
 }
 
-.connection-opportunity-navigation-metric-card {
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    background-color: var(--color-interface-softest);
-    padding: var(--spacing-medium) var(--spacing-large);
-    border-radius: var(--rounded-medium)
-}
-
 .connection-opportunity-navigation-metric-new-vs-completed .connection-opportunity-navigation-metric-card {
     height: 144px;
-    padding: var(--spacing-xsmall);
 }
 
-.connection-opportunity-navigation-metric-card-label {
-    color: var(--color-interface-strong);
-    font-size: var(--font-size-small);
-    font-weight: var(--font-weight-semibold);
+.connection-opportunity-navigation-metrics-flex .connection-opportunity-navigation-metric-new-vs-completed .connection-opportunity-navigation-metric-card {
+    min-height: 144px;
+    height: 100%;
 }
 
-.connection-opportunity-navigation-metric-active-requests .kpi {
-    flex: 0 1 auto;
-    margin: 0;
-}
-
-.connection-opportunity-navigation-metric-active-requests .kpi-stat {
-    padding-bottom: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--spacing-xsmall);
+.connection-opportunity-navigation-metric-active-requests .kpi-v2-card {
+    height: 100%;
+    align-content: start;
 }
 
 .connection-opportunity-navigation-request-counts {
@@ -246,12 +237,13 @@
     import DisplayCardContainer from "@Obsidian/Controls/displayCardContainer.obs";
     import DropDownList from "@Obsidian/Controls/dropDownList.obs";
     import HighlightLabel from "@Obsidian/Controls/highlightLabel.obs";
-    import Kpi from "@Obsidian/Controls/kpi.obs";
+    import KpiCard from "@Obsidian/Controls/kpiCard.obs";
     import LinearGaugeChart from "@Obsidian/Controls/linearGaugeChart.obs";
     import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
     import Panel from "@Obsidian/Controls/panel.obs";
     import RockButton from "@Obsidian/Controls/rockButton.obs";
     import { BarSeries, LinearGaugeSeries, TooltipContext } from "@Obsidian/Core/Controls/chart";
+    import { KpiHelpSection } from "@Obsidian/Core/Controls/kpi";
     import { useContextEntities } from "@Obsidian/Core/Utilities/contextEntity";
     import { AlertType } from "@Obsidian/Enums/Controls/alertType";
     import { BtnSize } from "@Obsidian/Enums/Controls/btnSize";
@@ -269,7 +261,7 @@
     import { asFormattedString } from "@Obsidian/Utility/numberUtils";
     import { RockDateTime } from "@Obsidian/Utility/rockDateTime";
     import { syncRefsWithQueryParams } from "@Obsidian/Utility/url";
-    import { ConnectionOpportunityNavigationDetailsBag } from "@Obsidian/ViewModels/Blocks/Connection/ConnectionOpportunityNavigation/ConnectionOpportunityNavigationDetailsBag";
+    import { ConnectionOpportunityNavigationDetailsBag } from "@Obsidian/ViewModels/Blocks/Connection/ConnectionOpportunityNavigation/connectionOpportunityNavigationDetailsBag";
     import { ConnectionOpportunityNavigationInitializationBox } from "@Obsidian/ViewModels/Blocks/Connection/ConnectionOpportunityNavigation/connectionOpportunityNavigationInitializationBox";
     import { ConnectionOpportunitySummaryBag } from "@Obsidian/ViewModels/Blocks/Connection/ConnectionOpportunityNavigation/connectionOpportunitySummaryBag";
     import { ConnectionRequestCountsPerDayBag } from "@Obsidian/ViewModels/Blocks/Connection/ConnectionOpportunityNavigation/connectionRequestCountsPerDayBag";
@@ -297,6 +289,10 @@
     });
 
     // #region Values
+
+    const activeRequestsHelp: KpiHelpSection[] = [
+        { text: "The total number of active connection requests across the opportunities shown, based on your current filters and permissions." }
+    ];
 
     const breakpointHelper = ref<BreakpointHelper>();
 

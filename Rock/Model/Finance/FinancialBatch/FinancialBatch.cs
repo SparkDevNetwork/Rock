@@ -79,7 +79,7 @@ namespace Rock.Model
         /// Gets or sets the status of the batch.
         /// </summary>
         /// <value>
-        /// A <see cref="Rock.Model.BatchStatus"/> representing the status of the batch.
+        /// A <see cref="BatchStatus"/> representing the status of the batch.
         /// When this value is <c>BatchStatus.Pending</c>  it means that transactions are still being added to the batch.
         /// When this value is <c>BatchStatus.Open</c> it means that all transactions have been added and are ready to be matched up.
         /// When this value is <c>BatchStatus.Closed</c> it means that the batch has balanced and has been closed.
@@ -129,7 +129,9 @@ namespace Rock.Model
         /// A <see cref="System.Decimal"/> representing the control amount of the batch.
         /// </value>
         [DataMember]
+#if NETFRAMEWORK
         [BoundFieldType( typeof( Rock.Web.UI.Controls.CurrencyField ) )]
+#endif
         public decimal ControlAmount { get; set; }
 
         /// <summary>
@@ -170,6 +172,7 @@ namespace Rock.Model
         /// <value>
         /// The Batch Key
         /// </value>
+        [MaxLength( 50 )]
         [StringValidation( StringValidationProfile.PlainText )]
         public string RemoteSettlementBatchKey { get; set; }
 

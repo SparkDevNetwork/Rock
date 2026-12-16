@@ -50,21 +50,6 @@ namespace Rock.Field.Types
         }
 
         /// <summary>
-        /// Returns the field's current value(s)
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">Information about the value</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">Flag indicating if the value should be condensed (i.e. for use in a grid column)</param>
-        /// <returns></returns>
-        public override string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            return !condensed
-                ? GetTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) )
-                : GetCondensedTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
-        }
-
-        /// <summary>
         /// Returns a user-friendly description of the entity.
         /// </summary>
         /// <param name="entityGuid"></param>
@@ -118,6 +103,7 @@ namespace Rock.Field.Types
 
         #region Edit Control
 
+#if NETFRAMEWORK
         /// <summary>
         /// Creates the control(s) necessary for prompting user for a new value
         /// </summary>
@@ -180,11 +166,13 @@ namespace Rock.Field.Types
                 editControl.SetValue( value );
             }
         }
+#endif
 
         #endregion
 
         #region Entity Methods
 
+#if NETFRAMEWORK
         /// <summary>
         /// Gets the edit value as the IEntity.Id
         /// </summary>
@@ -214,6 +202,7 @@ namespace Rock.Field.Types
 
             SetEditValue( control, configurationValues, guidValue );
         }
+#endif
 
         /// <summary>
         /// Gets the entity.

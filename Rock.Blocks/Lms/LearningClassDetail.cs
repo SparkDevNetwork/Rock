@@ -48,7 +48,7 @@ namespace Rock.Blocks.Lms
     [Category( "LMS" )]
     [Description( "Displays the details of a particular learning class." )]
     [IconCssClass( "ti ti-question-mark" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -171,7 +171,7 @@ namespace Rock.Blocks.Lms
 
                 options.CourseAllowsAnnouncements = enableAnnouncements;
                 options.ProgramConfigurationMode = configurationMode;
-                options.ActiveClassesUsingDefaultGradingSystem = learningClass == null ? 0 : GetProgramActiveClassesWithDefaultGradingSystem( learningClass.Id ).Count();
+                options.ActiveClassesUsingDefaultGradingSystem = learningClass == null ? 0 : GetProgramActiveClassesWithDefaultGradingSystem( learningClass.Id ).Count;
 
                 options.Semesters = programService.GetSemesters( programId ).ToListItemBagList();
             }
@@ -374,7 +374,30 @@ namespace Rock.Blocks.Lms
 
                     if ( box.Bag.Location?.NamedLocation != null )
                     {
-                        locationId = box.Bag.Location.NamedLocation.GetEntityId<Location>( RockContext ).ToIntSafe();
+                        /*
+                            12/04/2026 - MSE
+
+                            Only a named location may be attached from the named location
+                            value. The value is a Guid the client posts, so without this check
+                            any address in the database could be attached by its Guid. A blank
+                            value still clears the location, as before.
+
+                            Reason: Keep unnamed addresses out of the named location path.
+                        */
+                        var namedLocationGuid = box.Bag.Location.NamedLocation.Value.AsGuidOrNull();
+
+                        if ( namedLocationGuid.HasValue )
+                        {
+                            var namedLocation = new LocationService( RockContext ).Get( namedLocationGuid.Value );
+
+                            if ( namedLocation == null || !namedLocation.IsNamedLocation )
+                            {
+                                // Keep the current location.
+                                return;
+                            }
+
+                            locationId = namedLocation.Id;
+                        }
                     }
                     else if ( box.Bag.Location?.Address != null )
                     {
@@ -648,7 +671,29 @@ namespace Rock.Blocks.Lms
                 return ActionNotFound();
             }
 
-            var copiedEntity = new LearningClassService( RockContext ).Copy( key );
+            // Only allow the class on this page to be copied, and only when
+            // the individual can edit it (the Copy button is only shown then).
+            var entity = GetInitialEntity();
+
+            if ( entity == null || entity.Id == 0 )
+            {
+                return ActionNotFound();
+            }
+
+            if ( !entity.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+            {
+                return ActionBadRequest( $"Not authorized to edit {LearningClass.FriendlyTypeName}." );
+            }
+
+            var learningClassService = new LearningClassService( RockContext );
+            var keyClassId = learningClassService.GetSelect( key, c => c.Id, !PageCache.Layout.Site.DisablePredictableIds );
+
+            if ( keyClassId != entity.Id )
+            {
+                return ActionNotFound();
+            }
+
+            var copiedEntity = learningClassService.Copy( key );
 
             var queryParams = new Dictionary<string, string>
             {
@@ -812,7 +857,10 @@ namespace Rock.Blocks.Lms
                     return ActionBadRequest( "No entity set data was provided." );
                 }
 
-                var rockEntitySet = GridHelper.CreateEntitySet( entitySet );
+                var allowedEntityKeys = entitySet.EntityTypeKey.IsNotNullOrWhiteSpace()
+                    ? GetSecondaryGridEntityKeys( EntityTypeCache.GetId( entitySet.EntityTypeKey.AsGuid() ) )
+                    : null;
+                var rockEntitySet = GridHelper.CreateEntitySet( entitySet, allowedEntityKeys );
 
                 if ( rockEntitySet == null )
                 {
@@ -973,10 +1021,22 @@ namespace Rock.Blocks.Lms
                 return ActionBadRequest( $"Not authorized to view {LearningClass.FriendlyTypeName}." );
             }
 
+            /*
+                12/04/2026 - MSE
+
+                Honor security set on each row, but only the rules on the row itself.
+                The class check above already passed, and it includes the facilitator
+                access that LearningClass.IsAuthorized adds. The row's own IsAuthorized
+                walks the parent rules without that override, so it would hide every
+                row from a facilitator who is denied at the course or program.
+
+                Reason: Hide rows an admin denied without hiding them from facilitators.
+            */
             var announcements = new LearningClassAnnouncementService( RockContext )
                 .Queryable()
                 .Where( a => a.LearningClassId == entity.Id )
                 .ToList()
+                .Where( a => Authorization.AuthorizedForEntity( a, Authorization.VIEW, GetCurrentPerson(), false ) ?? true )
                 .OrderBy( a => a.Title );
 
             // Return all announcements for the course's default class.
@@ -1013,6 +1073,8 @@ namespace Rock.Blocks.Lms
                 .Queryable()
                 .Where( c => c.LearningClassId == entity.Id )
                 .ToList()
+                // Rules on the row itself only; see the note in GetAnnouncements.
+                .Where( c => Authorization.AuthorizedForEntity( c, Authorization.VIEW, GetCurrentPerson(), false ) ?? true )
                 .OrderBy( c => c.Title );
 
             // Return all announcements for the course's default class.
@@ -1036,6 +1098,11 @@ namespace Rock.Blocks.Lms
             if ( entity == null )
             {
                 return ActionBadRequest( $"The {LearningClass.FriendlyTypeName} was not found." );
+            }
+
+            if ( !entity.IsAuthorized( Authorization.VIEW, GetCurrentPerson() ) )
+            {
+                return ActionBadRequest( $"Not authorized to view {LearningClass.FriendlyTypeName}." );
             }
 
             var facilitators = new LearningParticipantService( RockContext )
@@ -1216,6 +1283,20 @@ namespace Rock.Blocks.Lms
                     return ActionBadRequest( $"The {LearningClass.FriendlyTypeName} was not found." );
                 }
 
+                // Reordering activities changes the class, so the individual
+                // must be able to edit the class on this page.
+                var learningClass = GetInitialEntity();
+
+                if ( learningClass == null || learningClass.Id == 0 )
+                {
+                    return ActionBadRequest( $"The {LearningClass.FriendlyTypeName} was not found." );
+                }
+
+                if ( !learningClass.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+                {
+                    return ActionBadRequest( $"Not authorized to edit {LearningClass.FriendlyTypeName}." );
+                }
+
                 // Get the queryable and make sure it is ordered correctly.
                 var items = GetOrderedLearningPlan( rockContext, classId ).ToList();
 
@@ -1239,8 +1320,23 @@ namespace Rock.Blocks.Lms
         public BlockActionResult SaveParticipant( LearningParticipantBag participantBag )
         {
             var classService = new LearningClassService( RockContext );
-            var classIdKey = PageParameter( PageParameterKey.LearningClassId );
-            var classId = classService.GetSelect( classIdKey, p => p.Id );
+
+            // Participants can only be added or edited on the class on this
+            // page, and only when the individual can edit that class (the
+            // same check that determines if the block is editable).
+            var learningClass = GetInitialEntity();
+
+            if ( learningClass == null || learningClass.Id == 0 )
+            {
+                return ActionBadRequest( $"The {LearningClass.FriendlyTypeName} was not found." );
+            }
+
+            if ( !learningClass.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+            {
+                return ActionBadRequest( $"Not authorized to edit {LearningClass.FriendlyTypeName}." );
+            }
+
+            var classId = learningClass.Id;
 
             var isNew = participantBag.IdKey.IsNullOrWhiteSpace();
             var disablePredictableIds = this.PageCache.Layout.Site.DisablePredictableIds;
@@ -1256,6 +1352,12 @@ namespace Rock.Blocks.Lms
             else
             {
                 entity = learningParticipantService.Get( participantBag.IdKey, !disablePredictableIds );
+
+                if ( entity == null || entity.LearningClassId != classId )
+                {
+                    return ActionBadRequest( $"{LearningParticipant.FriendlyTypeName} not found." );
+                }
+
                 entity.Note = participantBag.Note;
             }
 
@@ -1284,19 +1386,34 @@ namespace Rock.Blocks.Lms
         /// <see cref="LearningGradingSystem"/> records for other classes that also use the <see cref="LearningProgram.DefaultLearningGradingSystem"/>.
         /// </remarks>
         /// <param name="exceptClassId">The current class (to be excluded from the update).</param>
-        /// <returns>An IQueryable of 'Active' classes for the LearningProgram and LearningCourse using the Program's default LearningGradingSystem.</returns>
-        private IQueryable<LearningClass> GetProgramActiveClassesWithDefaultGradingSystem( int exceptClassId )
+        /// <returns>The 'Active' classes for the LearningProgram and LearningCourse using the Program's default LearningGradingSystem that the current person can edit.</returns>
+        private List<LearningClass> GetProgramActiveClassesWithDefaultGradingSystem( int exceptClassId )
         {
             var programIdKey = PageParameter( PageParameterKey.LearningProgramId );
             var classService = new LearningClassService( RockContext );
             var courseId = classService.GetSelect( exceptClassId, c => c.LearningCourseId );
             var thisClassGradingSystemId = classService.GetSelect( exceptClassId, c => c.LearningGradingSystemId );
 
-            return classService.GetActiveClasses( programIdKey )
+            var activeClasses = classService.GetActiveClasses( programIdKey )
                 .Where( c =>
                     c.LearningGradingSystemId == thisClassGradingSystemId
                     && c.LearningCourseId == courseId
-                    && c.Id != exceptClassId );
+                    && c.Id != exceptClassId )
+                .ToList();
+
+            /*
+                12/04/2026 - MSE
+
+                The person is only authorized to edit the current class. Each
+                sibling class must be editable by the person too (course or
+                program editors and the class's own facilitators can), so the
+                prompt count and the bulk update only include those classes.
+
+                Reason: Changing a sibling class's grading system requires EDIT on that class.
+            */
+            return activeClasses
+                .Where( c => c.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+                .ToList();
         }
 
         /// <summary>
@@ -1309,7 +1426,25 @@ namespace Rock.Blocks.Lms
         [BlockAction]
         public BlockActionResult UpdateActiveClassGradingSystems( Guid newGradingSystemGuid )
         {
-            var newGradingSystemId = new LearningGradingSystemService( RockContext ).GetId( newGradingSystemGuid ).ToIntSafe();
+            // Changing the grading systems is part of editing the class on
+            // this page, so require the same EDIT permission as Save.
+            var entity = GetInitialEntity();
+
+            if ( entity == null )
+            {
+                return ActionBadRequest( $"{LearningClass.FriendlyTypeName} not found." );
+            }
+
+            if ( !entity.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+            {
+                return ActionBadRequest( $"Not authorized to edit {LearningClass.FriendlyTypeName}." );
+            }
+
+            // Only an active grading system can be chosen, the same as the picker offers.
+            var newGradingSystemId = new LearningGradingSystemService( RockContext ).Queryable()
+                .Where( g => g.Guid == newGradingSystemGuid && g.IsActive )
+                .Select( g => g.Id )
+                .FirstOrDefault();
 
             if ( newGradingSystemId == 0 )
             {
@@ -1318,7 +1453,7 @@ namespace Rock.Blocks.Lms
 
             var classId = RequestContext.PageParameterAsId( PageParameterKey.LearningClassId );
 
-            var activeClassesToChange = GetProgramActiveClassesWithDefaultGradingSystem( classId ).ToList();
+            var activeClassesToChange = GetProgramActiveClassesWithDefaultGradingSystem( classId );
 
             foreach ( var activeClass in activeClassesToChange )
             {
@@ -1341,6 +1476,51 @@ namespace Rock.Blocks.Lms
         #endregion
 
         #region Private methods
+
+        /// <summary>
+        /// Gets the entity keys in the secondary grid rows of one entity type that the current person may see.
+        /// </summary>
+        /// <param name="entityTypeId">The identifier of the entity type of the entity set being created.</param>
+        /// <returns>The entity keys that may be used by the grid entity set action.</returns>
+        private GridEntityKeys GetSecondaryGridEntityKeys( int? entityTypeId )
+        {
+            var keys = new GridEntityKeys();
+
+            // Each grid action checks VIEW on the class and returns no rows when it fails.
+            if ( entityTypeId == EntityTypeCache.GetId<LearningClassAnnouncement>() )
+            {
+                AddSecondaryGridEntityKeys( keys, GetAnnouncements(), entityTypeId );
+            }
+            else if ( entityTypeId == EntityTypeCache.GetId<LearningClassContentPage>() )
+            {
+                AddSecondaryGridEntityKeys( keys, GetContentPages(), entityTypeId );
+            }
+            else if ( entityTypeId == EntityTypeCache.GetId<LearningClassActivity>() )
+            {
+                AddSecondaryGridEntityKeys( keys, GetLearningPlan(), entityTypeId );
+            }
+            else if ( entityTypeId == EntityTypeCache.GetId<LearningParticipant>() )
+            {
+                AddSecondaryGridEntityKeys( keys, GetFacilitators(), entityTypeId );
+                AddSecondaryGridEntityKeys( keys, GetStudents(), entityTypeId );
+            }
+
+            return keys;
+        }
+
+        /// <summary>
+        /// Adds the entity keys in the rows of a secondary grid to the set of keys.
+        /// </summary>
+        /// <param name="keys">The set of keys to add to.</param>
+        /// <param name="gridResult">The result of the block action that loads the secondary grid.</param>
+        /// <param name="entityTypeId">The identifier of the entity type of the grid rows.</param>
+        private static void AddSecondaryGridEntityKeys( GridEntityKeys keys, BlockActionResult gridResult, int? entityTypeId )
+        {
+            if ( gridResult?.Content is GridDataBag gridData && entityTypeId.HasValue )
+            {
+                GridHelper.AddGridEntityKeys( keys, gridData, new GridEntityKeyOptions { EntityTypeId = entityTypeId } );
+            }
+        }
 
         /// <summary>
         /// Gets the identifier for the specified LearningClass (or Default LearningClass for the LearningCourse).

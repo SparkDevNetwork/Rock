@@ -105,7 +105,11 @@ namespace Rock.Lava
         /// <param name="currentPerson">The current person.</param>
         /// <param name="options">The options.</param>
         /// <returns></returns>
+#if REVIEW_NET
+        public static Dictionary<string, object> GetCommonMergeFields( object rockPage, Person currentPerson = null, CommonMergeFieldsOptions options = null )
+#else
         public static Dictionary<string, object> GetCommonMergeFields( RockPage rockPage, Person currentPerson = null, CommonMergeFieldsOptions options = null )
+#endif
         {
             /*
                 6/10/2024 - DSH
@@ -115,10 +119,12 @@ namespace Rock.Lava
             */
             var mergeFields = new Dictionary<string, object>();
 
+#if REVIEW_NETFRAMEWORK
             if ( rockPage == null && HttpContext.Current != null )
             {
                 rockPage = HttpContext.Current.Handler as RockPage;
             }
+#endif
 
             if ( options == null )
             {
@@ -136,16 +142,19 @@ namespace Rock.Lava
 
             if ( currentPerson == null )
             {
+#if REVIEW_NETFRAMEWORK
                 if ( rockPage != null )
                 {
                     currentPerson = rockPage.CurrentPerson;
                 }
-                else if ( HttpContext.Current != null && HttpContext.Current.Items.Contains( "CurrentPerson" ) )
+                else
+#endif
                 {
-                    currentPerson = HttpContext.Current.Items["CurrentPerson"] as Person;
+                    currentPerson = Rock.Net.RockRequestContextAccessor.Current?.CurrentPerson;
                 }
             }
 
+#if REVIEW_NETFRAMEWORK
             if ( options.GetPageContext && rockPage != null )
             {
                 var contextObjects = rockPage.GetContextEntities();
@@ -194,6 +203,7 @@ namespace Rock.Lava
                     }
                 }
             }
+#endif
 
             if ( options.GetCurrentPerson )
             {
@@ -205,8 +215,10 @@ namespace Rock.Lava
 
             if ( options.GetCurrentVisitor && rockPage != null )
             {
+#if REVIEW_NETFRAMEWORK
                 var currentVisitor = rockPage.CurrentVisitor ?? rockPage.CurrentPersonAlias;
                 mergeFields.Add( "CurrentVisitor", currentVisitor );
+#endif
             }
 
             if ( options.GetCampuses )
@@ -214,10 +226,16 @@ namespace Rock.Lava
                 mergeFields.Add( "Campuses", CampusCache.All() );
             }
 
-            // Add client information 
+            // Add client information
             if ( rockPage != null )
             {
+#if REVIEW_NETFRAMEWORK
                 mergeFields.Add( "Geolocation", rockPage.RequestContext?.ClientInformation?.Geolocation );
+
+                // Carry the request context so Lava filters and commands can
+                // read it without falling back to HttpContext or RockPage.
+                mergeFields.AddRockRequestContext( rockPage.RequestContext );
+#endif
             }
 
             mergeFields.Add( "ExperienceMode", Rock.Web.SystemSettings.GetValue( SystemKey.SystemSetting.TRAILBLAZER_MODE ).AsBoolean() ? "Trailblazer" : "Essentials" );
@@ -316,11 +334,13 @@ namespace Rock.Lava
 
             if ( currentPerson == null )
             {
+#if REVIEW_NETFRAMEWORK
                 var httpContext = HttpContext.Current;
                 if ( httpContext != null && httpContext.Items.Contains( currentPersonKey ) )
                 {
                     currentPerson = httpContext.Items[currentPersonKey] as Person;
                 }
+#endif
             }
 
             return currentPerson;
@@ -545,11 +565,13 @@ namespace Rock.Lava
             // ... or try to get a value from the current HttpRequest.
             if ( currentVisitor == null )
             {
+#if REVIEW_NETFRAMEWORK
                 var httpContext = System.Web.HttpContext.Current;
                 if ( httpContext != null && httpContext.Items.Contains( "CurrentVisitor" ) )
                 {
                     currentVisitor = httpContext.Items["CurrentVisitor"] as PersonAlias;
                 }
+#endif
             }
 
             // ... or use the primary alias of the current person.
@@ -595,6 +617,7 @@ namespace Rock.Lava
             }
 
             var mergeFields = context.GetMergeFields();
+            mergeFields.AddInternalFieldsFrom( context );
 
             // Resolve merge fields.
             var resolvedMarkup = markup.ResolveMergeFields( mergeFields );

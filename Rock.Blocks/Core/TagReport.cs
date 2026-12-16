@@ -40,7 +40,7 @@ namespace Rock.Blocks.Core
     [DisplayName( "Tag Report" )]
     [Category( "Core" )]
     [Description( "Block for viewing entities with a selected tag" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     [Rock.Cms.DefaultBlockRole( Rock.Enums.Cms.BlockRole.Secondary )]
     [Rock.SystemGuid.EntityTypeGuid( "a9017995-c914-4ee4-b1ba-a852d162bdd7" )]
@@ -136,6 +136,18 @@ namespace Rock.Blocks.Core
                 .AddField( "entityId", a => a.EntityId.ToString() );
         }
 
+        /// <inheritdoc/>
+        protected override GridEntityKeyOptions GetGridEntityKeyOptions()
+        {
+            var tag = new TagService( RockContext ).Get( PageParameter( PageParameterKey.TagId ) );
+
+            return new GridEntityKeyOptions
+            {
+                EntityTypeId = tag?.EntityTypeId,
+                RowKeyFieldPaths = new[] { "entityId" }
+            };
+        }
+
         #endregion
 
         #region Block Actions
@@ -181,6 +193,22 @@ namespace Rock.Blocks.Core
             var taggedItemService = new TaggedItemService( RockContext );
             var tagId = PageParameter( PageParameterKey.TagId );
             var tag = new TagService( RockContext ).Get( tagId );
+
+            if ( tag == null )
+            {
+                return ActionBadRequest( $"{Rock.Model.Tag.FriendlyTypeName} not found." );
+            }
+
+            if ( !tag.IsAuthorized( Rock.Security.Authorization.TAG, RequestContext.CurrentPerson ) )
+            {
+                return ActionBadRequest( $"Not authorized to add {TaggedItem.FriendlyTypeName}." );
+            }
+
+            // Only person tags allow adding people, as the add button is only enabled for them.
+            if ( EntityTypeCache.Get( tag.EntityTypeId ?? 0 )?.Name != "Rock.Model.Person" )
+            {
+                return ActionBadRequest( $"Not authorized to add {TaggedItem.FriendlyTypeName}." );
+            }
 
             var personAliasGuid = personAlias.Value.AsGuid();
             var personAliasService = new PersonAliasService( RockContext );
@@ -256,6 +284,12 @@ namespace Rock.Blocks.Core
         {
             var tagId = PageParameter( PageParameterKey.TagId );
             var tag = new TagService( RockContext ).Get( tagId );
+
+            // Only list the items of a tag the person is allowed to view, as initialization requires.
+            if ( tag == null || !tag.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
+            {
+                return Enumerable.Empty<TaggedItemListBag>().AsQueryable();
+            }
 
             var tagEntityType = EntityTypeCache.Get( tag?.EntityTypeId ?? 0 );
             var service = new TaggedItemService( rockContext );

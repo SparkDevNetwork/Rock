@@ -21,6 +21,7 @@ using Rock.AI.Agent.Annotations;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
+using Rock.Security;
 using Rock.SystemGuid;
 using Rock.Web.Cache;
 
@@ -65,7 +66,7 @@ internal sealed partial class ReminderSkill
                 helper.AddError( $"{nameof( entityIdKey )} can only be specified when adding a reminder." );
             }
 
-            if ( reminder.PersonAlias.PersonId != AgentRequestContext.CurrentPerson?.Id )
+            if ( reminder != null && reminder.PersonAlias.PersonId != AgentRequestContext.CurrentPerson?.Id )
             {
                 helper.AddError( "You can only update reminders that are assigned to you." );
             }
@@ -109,6 +110,11 @@ internal sealed partial class ReminderSkill
             if ( entityIdKey.IsNotNullOrWhiteSpace() )
             {
                 entity = GetReminderEntity( helper, reminderType, entityIdKey, rockContext );
+
+                if ( entity == null && !helper.HasErrors )
+                {
+                    helper.AddError( $"The {nameof( entityIdKey )} is not valid." );
+                }
 
                 if ( entity != null )
                 {
@@ -175,6 +181,11 @@ internal sealed partial class ReminderSkill
     /// <returns>An instance of <see cref="IEntity"/> or <c>null</c>.</returns>
     private IEntity GetReminderEntity( AgentToolHelper helper, ReminderType reminderType, string entityIdKey, RockContext rockContext )
     {
+        if ( reminderType == null )
+        {
+            return null;
+        }
+
         var targetEntityType = EntityTypeCache.Get( reminderType.EntityTypeId, rockContext );
         var personAliasEntityType = EntityTypeCache.Get<PersonAlias>( true, rockContext );
 
@@ -186,7 +197,14 @@ internal sealed partial class ReminderSkill
         }
         else
         {
-            return Reflection.GetIEntityForEntityType( targetEntityType.GetEntityType(), entityIdKey, rockContext );
+            var targetEntity = Reflection.GetIEntityForEntityType( targetEntityType.GetEntityType(), entityIdKey, allowIntegerIdentifier: false, rockContext );
+
+            if ( targetEntity is ISecured securedTarget && !securedTarget.IsAuthorized( Authorization.VIEW, AgentRequestContext.CurrentPerson ) )
+            {
+                return null;
+            }
+
+            return targetEntity;
         }
     }
 

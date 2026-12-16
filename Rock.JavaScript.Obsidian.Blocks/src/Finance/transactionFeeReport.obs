@@ -28,45 +28,26 @@
             </div>
         </RockForm>
 
-        <div v-if="results" class="row">
-            <div class="col-sm-12 col-md-4">
-                <Kpi :value="toCurrencyOrNull(results.totalFeeCoverageAmount, currencyInfo) ?? ''"
-                     label="Total Fees"
+        <KpiContainer v-if="results" :columns="3" isFlush class="mb-3">
+            <KpiCard title="Total Fees"
                      iconCssClass="ti ti-list"
-                     color="blue"
-                     :colorShade="500"
-                     :isCard="true">
-                    <template #secondaryLabel>
-                        {{ asFormattedString(results.totalTransactionCount) }} Transactions with Fees
-                    </template>
-                </Kpi>
-            </div>
-            <div class="col-sm-12 col-md-4">
-                <Kpi :value="toCurrencyOrNull(results.creditCardFeeCoverageAmount, currencyInfo) ?? ''"
-                     label="Credit Card Fees"
+                     :help="totalFeesHelp"
+                     :accent="KpiAccent.Info"
+                     :value="toCurrencyOrNull(results.totalFeeCoverageAmount, currencyInfo) ?? ''"
+                     :valueDescription="`${asFormattedString(results.totalTransactionCount)} Transactions with Fees`" />
+            <KpiCard title="Credit Card Fees"
                      iconCssClass="ti ti-credit-card"
-                     color="green"
-                     :colorShade="500"
-                     :isCard="true">
-                    <template #secondaryLabel>
-                        {{ asFormattedString(results.creditCardTransactionCount) }} Transactions with Fees
-                    </template>
-                </Kpi>
-            </div>
-            <div class="col-sm-12 col-md-4">
-                <Kpi :value="toCurrencyOrNull(results.achFeeCoverageAmount, currencyInfo) ?? ''"
-                     label="ACH Fees"
+                     :help="creditCardFeesHelp"
+                     :accent="KpiAccent.Success"
+                     :value="toCurrencyOrNull(results.creditCardFeeCoverageAmount, currencyInfo) ?? ''"
+                     :valueDescription="`${asFormattedString(results.creditCardTransactionCount)} Transactions with Fees`" />
+            <KpiCard title="ACH Fees"
                      iconCssClass="ti ti-cash-banknote"
-                     color="indigo"
-                     :colorShade="500"
-                     :isCard="true">
-                    <template #secondaryLabel>
-                        {{ asFormattedString(results.achTransactionCount) }} Transactions with Fees
-                    </template>
-                </Kpi>
-            </div>
-        </div>
-
+                     :help="achFeesHelp"
+                     :accent="KpiAccent.Category1"
+                     :value="toCurrencyOrNull(results.achFeeCoverageAmount, currencyInfo) ?? ''"
+                     :valueDescription="`${asFormattedString(results.achTransactionCount)} Transactions with Fees`" />
+        </KpiContainer>
         <NotificationBox v-if="error" :alertType="AlertType.Danger" heading="Error loading data" @dismiss="dismissError">
             {{ error }}
         </NotificationBox>
@@ -81,7 +62,9 @@
     import RockForm from "@Obsidian/Controls/rockForm.obs";
     import RockButton from "@Obsidian/Controls/rockButton.obs";
     import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
-    import Kpi from "@Obsidian/Controls/kpi.obs";
+    import KpiCard from "@Obsidian/Controls/kpiCard.obs";
+    import KpiContainer from "@Obsidian/Controls/kpiContainer.obs";
+    import { KpiAccent, KpiHelpSection } from "@Obsidian/Core/Controls/kpi";
     import { asFormattedString, toCurrencyOrNull } from "@Obsidian/Utility/numberUtils";
     import { onConfigurationValuesChanged, useConfigurationValues, useInvokeBlockAction, usePersonPreferences, useReloadBlock } from "@Obsidian/Utility/block";
     import { parseSlidingDateRangeString, slidingDateRangeToString, SlidingDateRange } from "@Obsidian/Utility/slidingDateRange";
@@ -103,6 +86,18 @@
     onConfigurationValuesChanged(useReloadBlock());
 
     // #region Values
+
+    const totalFeesHelp: KpiHelpSection[] = [
+        { text: "The combined processing fee coverage collected from credit card and ACH transactions matching the selected accounts and date range." }
+    ];
+
+    const creditCardFeesHelp: KpiHelpSection[] = [
+        { text: "The total processing fee coverage collected from credit card transactions matching the selected accounts and date range." }
+    ];
+
+    const achFeesHelp: KpiHelpSection[] = [
+        { text: "The total processing fee coverage collected from ACH transactions matching the selected accounts and date range." }
+    ];
 
     const currencyInfo = config.options?.currencyInfo ?? null;
     const selectedAccounts = ref<ListItemBag[]>(config.options?.selectedAccounts ?? []);

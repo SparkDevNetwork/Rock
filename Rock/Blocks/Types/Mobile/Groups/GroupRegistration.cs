@@ -25,7 +25,14 @@ using Rock.Common.Mobile.Enums;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
+using Rock.Security;
 using Rock.Web.Cache;
+
+#if NET
+using EmailPreference = Rock.Enums.Crm.EmailPreference;
+#else
+using EmailPreference = Rock.Model.EmailPreference;
+#endif
 
 namespace Rock.Blocks.Types.Mobile.Groups
 {
@@ -38,7 +45,7 @@ namespace Rock.Blocks.Types.Mobile.Groups
     [Category( "Mobile > Groups" )]
     [Description( "Allows a person to register for a group." )]
     [IconCssClass( "ti ti-user-plus" )]
-    [SupportedSiteTypes( Model.SiteType.Mobile )]
+    [SupportedSiteTypes( SiteType.Mobile )]
 
     #region Block Attributes
 
@@ -448,7 +455,7 @@ namespace Rock.Blocks.Types.Mobile.Groups
             {
                 // If not logged in, try to match to an existing person.
                 var matchQuery = new PersonService.PersonMatchQuery( personDetails.FirstName, personDetails.LastName, personDetails.Email, personDetails.MobilePhone );
-                person = personService.FindPerson( matchQuery, true );
+                person = personService.FindPerson( matchQuery, false );
             }
 
             // If we have an existing person, update their personal information.
@@ -503,7 +510,7 @@ namespace Rock.Blocks.Types.Mobile.Groups
             if ( spouse == null )
             {
                 var matchQuery = new PersonService.PersonMatchQuery( personDetails.FirstName, personDetails.LastName, personDetails.Email, personDetails.MobilePhone );
-                spouse = personService.FindPerson( matchQuery, true );
+                spouse = personService.FindPerson( matchQuery, false );
 
                 // If the matched person isn't in the same family then don't
                 // use this record.
@@ -513,8 +520,19 @@ namespace Rock.Blocks.Types.Mobile.Groups
                 }
             }
 
-            // If we have an existing spouse, update their personal information.
-            if ( spouse != null )
+            /*
+                12/16/26 - JMH
+
+                A spouse who is already on file is still added to the group,
+                but their personal information is only updated when their
+                account protection profile allows it.
+
+                Reason: Respect account protection profiles when updating a spouse.
+            */
+            var protectedProfiles = new SecuritySettingsService().SecuritySettings.AccountProtectionProfilesForDuplicateDetectionToIgnore;
+            var canUpdateExistingSpouse = spouse != null && !protectedProfiles.Contains( spouse.AccountProtectionProfile );
+
+            if ( canUpdateExistingSpouse )
             {
                 spouse.FirstName = personDetails.FirstName;
                 spouse.LastName = personDetails.LastName;
@@ -531,7 +549,7 @@ namespace Rock.Blocks.Types.Mobile.Groups
                     spouse.UpdatePhoneNumber( phoneNumberTypeId, "+1", personDetails.MobilePhone, personDetails.IsMessagingEnabled, null, rockContext );
                 }
             }
-            else
+            else if ( spouse == null )
             {
                 spouse = CreateNewPerson( personDetails.FirstName, personDetails.LastName, personDetails.Email, personDetails.MobilePhone, personDetails.IsMessagingEnabled );
 
@@ -691,7 +709,7 @@ namespace Rock.Blocks.Types.Mobile.Groups
                 LastName = lastName,
                 Email = email,
                 IsEmailActive = true,
-                EmailPreference = Rock.Model.EmailPreference.EmailAllowed,
+                EmailPreference = EmailPreference.EmailAllowed,
                 RecordTypeValueId = DefinedValueCache.Get( Rock.SystemGuid.DefinedValue.PERSON_RECORD_TYPE_PERSON.AsGuid() ).Id,
                 ConnectionStatusValueId = ConnectionStatus?.Id,
                 RecordStatusValueId = RecordStatus?.Id

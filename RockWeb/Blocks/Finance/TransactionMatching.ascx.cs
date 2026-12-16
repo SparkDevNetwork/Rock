@@ -597,6 +597,7 @@ namespace RockWeb.Blocks.Finance
             {
                 hfDoFadeIn.Value = "1";
                 nbSaveError.Visible = false;
+                nbNotAuthorized.Visible = false;
                 int? fromTransactionId = hfTransactionId.Value.AsIntegerOrNull();
                 int? toTransactionId = null;
 
@@ -655,6 +656,9 @@ namespace RockWeb.Blocks.Finance
                     qryTransactionsToMatch = qryTransactionsToMatch.Where( a => a.BatchId == batchId );
                 }
 
+                var editableBatchIds = GetEditableBatchIds( rockContext, batchId );
+                qryTransactionsToMatch = qryTransactionsToMatch.Where( a => a.BatchId.HasValue && editableBatchIds.Contains( a.BatchId.Value ) );
+
                 // if a specific transactionId was specified (because we are navigating thru history), load that one. Otherwise, if a batch is specified, get the first unmatched transaction in that batch
                 if ( toTransactionId.HasValue )
                 {
@@ -690,6 +694,8 @@ namespace RockWeb.Blocks.Finance
                     {
                         qryRemainingTransactionsToMatch = qryRemainingTransactionsToMatch.Where( a => a.BatchId == batchId );
                     }
+
+                    qryRemainingTransactionsToMatch = qryRemainingTransactionsToMatch.Where( a => a.BatchId.HasValue && editableBatchIds.Contains( a.BatchId.Value ) );
 
                     // put them in a predictable order
                     qryRemainingTransactionsToMatch = qryRemainingTransactionsToMatch.OrderBy( a => a.CreatedDateTime ).ThenBy( a => a.Id );
@@ -731,13 +737,23 @@ namespace RockWeb.Blocks.Finance
                 }
 
                 nbIsInProcess.Visible = false;
+                if ( transactionToMatch != null && !CanEditTransaction( rockContext, transactionToMatch ) )
+                {
+                    nbNotAuthorized.Text = "You are not authorized to edit this transaction.";
+                    nbNotAuthorized.Visible = true;
+                    pnlEdit.Visible = false;
+                    lbFinish.Visible = batchId != 0;
+                    hfTransactionId.Value = string.Empty;
+                    return;
+                }
+
                 if ( transactionToMatch != null )
                 {
                     if ( transactionToMatch.ProcessedByPersonAlias != null )
                     {
                         if ( transactionToMatch.AuthorizedPersonAliasId.HasValue )
                         {
-                            nbIsInProcess.Text = string.Format( "Warning. This transaction was matched by {0} at {1} ({2})", transactionToMatch.ProcessedByPersonAlias.Person, transactionToMatch.ProcessedDateTime.ToString(), transactionToMatch.ProcessedDateTime.ToRelativeDateString() );
+                            nbIsInProcess.Text = string.Format( "Warning. This transaction was matched by {0} at {1} ({2})", transactionToMatch.ProcessedByPersonAlias.Person?.FullName.EncodeHtml(), transactionToMatch.ProcessedDateTime.ToString(), transactionToMatch.ProcessedDateTime.ToRelativeDateString() );
                             nbIsInProcess.Visible = true;
                         }
                         else
@@ -745,7 +761,7 @@ namespace RockWeb.Blocks.Finance
                             // display a warning if some other user has this marked as InProcess (and it isn't matched)
                             if ( transactionToMatch.ProcessedByPersonAliasId != CurrentPersonAliasId )
                             {
-                                nbIsInProcess.Text = string.Format( "Warning. This transaction is getting processed by {0} as of {1} ({2})", transactionToMatch.ProcessedByPersonAlias.Person, transactionToMatch.ProcessedDateTime.ToString(), transactionToMatch.ProcessedDateTime.ToRelativeDateString() );
+                                nbIsInProcess.Text = string.Format( "Warning. This transaction is getting processed by {0} as of {1} ({2})", transactionToMatch.ProcessedByPersonAlias.Person?.FullName.EncodeHtml(), transactionToMatch.ProcessedDateTime.ToString(), transactionToMatch.ProcessedDateTime.ToRelativeDateString() );
                                 nbIsInProcess.Visible = true;
                             }
                         }
@@ -777,24 +793,7 @@ namespace RockWeb.Blocks.Finance
                     badgeIndividualCount.InnerText = string.Empty;
 
                     // if this transaction has a CheckMicrParts, try to find matching person(s)
-                    string checkMicrHashed = null;
-
-                    if ( !string.IsNullOrWhiteSpace( transactionToMatch.CheckMicrParts ) )
-                    {
-                        try
-                        {
-                            var checkMicrClearText = Encryption.DecryptString( transactionToMatch.CheckMicrParts );
-                            var parts = checkMicrClearText.Split( '_' );
-                            if ( parts.Length >= 2 )
-                            {
-                                checkMicrHashed = FinancialPersonBankAccount.EncodeAccountNumber( parts[0], parts[1] );
-                            }
-                        }
-                        catch
-                        {
-                            // intentionally ignore exception when decripting CheckMicrParts since we'll be checking for null below
-                        }
-                    }
+                    string checkMicrHashed = GetCheckMicrHashed( transactionToMatch );
 
                     hfCheckMicrHashed.Value = checkMicrHashed;
 
@@ -1208,7 +1207,8 @@ namespace RockWeb.Blocks.Finance
 
             if ( financialTransaction != null &&
                 financialTransaction.ProcessedByPersonAliasId == CurrentPersonAliasId &&
-                financialTransaction.AuthorizedPersonAliasId == null )
+                financialTransaction.AuthorizedPersonAliasId == null &&
+                CanEditTransaction( rockContext, financialTransaction ) )
             {
                 // if the current user marked this as processed, and it wasn't matched, clear out the processedby fields.  Otherwise, assume the other person is still editing it
                 financialTransaction.ProcessedByPersonAliasId = null;
@@ -1231,6 +1231,35 @@ namespace RockWeb.Blocks.Finance
         }
 
         /// <summary>
+        /// Gets the hashed check MICR account number of the transaction.
+        /// </summary>
+        /// <param name="transaction">The transaction.</param>
+        /// <returns>The hashed account number, or <c>null</c> if the transaction has no valid CheckMicrParts.</returns>
+        private string GetCheckMicrHashed( FinancialTransaction transaction )
+        {
+            string checkMicrHashed = null;
+
+            if ( transaction != null && !string.IsNullOrWhiteSpace( transaction.CheckMicrParts ) )
+            {
+                try
+                {
+                    var checkMicrClearText = Encryption.DecryptString( transaction.CheckMicrParts );
+                    var parts = checkMicrClearText.Split( '_' );
+                    if ( parts.Length >= 2 )
+                    {
+                        checkMicrHashed = FinancialPersonBankAccount.EncodeAccountNumber( parts[0], parts[1] );
+                    }
+                }
+                catch
+                {
+                    // intentionally ignore exception when decripting CheckMicrParts since we'll be checking for null
+                }
+            }
+
+            return checkMicrHashed;
+        }
+
+        /// <summary>
         /// Handles the Click event of the btnNext control.
         /// </summary>
         /// <param name="sender">The source of the event.</param>
@@ -1250,10 +1279,18 @@ namespace RockWeb.Blocks.Finance
                     .Include( a => a.ProcessedByPersonAlias.Person )
                     .FirstOrDefault( t => t.Id == txnId );
 
+            if ( !CanEditTransaction( rockContext, financialTransaction ) )
+            {
+                nbSaveError.Text = "You are not authorized to edit this transaction.";
+                nbSaveError.Visible = true;
+                return;
+            }
+
             // set the AuthorizedPersonId (the person who wrote the check, for example) to the if the SelectNew person (if selected) or person selected in the drop down (if there is somebody selected)
             int? authorizedPersonId = ppSelectNew.PersonId ?? ddlIndividual.SelectedValue.AsIntegerOrNull();
 
-            var accountNumberSecured = hfCheckMicrHashed.Value;
+            // Compute the MICR hash from the transaction being saved rather than trusting the posted value.
+            var accountNumberSecured = GetCheckMicrHashed( financialTransaction );
 
 
             /* 07/24/2014 (added engineer note on 2020-09-23) MDP
@@ -1526,7 +1563,7 @@ namespace RockWeb.Blocks.Finance
                     var personList = personService.Queryable().Where( a => personIdsWithEnvelopeNumber.Contains( a.Id ) ).AsNoTracking().ToList();
                     foreach ( var person in personList )
                     {
-                        cblEnvelopeSearchPersons.Items.Add( new ListItem( person.FullName, person.Id.ToString() ) );
+                        cblEnvelopeSearchPersons.Items.Add( new ListItem( person.FullName.EncodeHtml(), person.Id.ToString() ) );
                     }
 
                     mdEnvelopeSearchResults.SaveButtonText = "Select";
@@ -1564,7 +1601,7 @@ namespace RockWeb.Blocks.Finance
                 using ( var rockContext = RockApp.Current.CreateRockContext() )
                 {
                     var batch = new FinancialBatchService( rockContext ).Get( batchId.Value );
-                    if ( batch != null && batch.Status == BatchStatus.Pending )
+                    if ( batch != null && batch.Status == BatchStatus.Pending && CanEditBatch( batch ) )
                     {
                         batch.Status = BatchStatus.Open;
                         rockContext.SaveChanges();
@@ -1588,15 +1625,15 @@ namespace RockWeb.Blocks.Finance
             if ( person != null )
             {
                 // force the link to open a new scrollable,resizable browser window (and make it work in FF, Chrome and IE) http://stackoverflow.com/a/2315916/1755417
-                lPersonName.Text = string.Format( "<a href onclick=\"javascript: window.open('/person/{0}', '_blank', 'scrollbars=1,resizable=1,toolbar=1'); return false;\">{1}</a>", person.Id, person.FullName );
+                lPersonName.Text = string.Format( "<a href onclick=\"javascript: window.open('/person/{0}', '_blank', 'scrollbars=1,resizable=1,toolbar=1'); return false;\">{1}</a>", person.Id, person.FullName.EncodeHtml() );
 
                 var spouse = person.GetSpouse( rockContext );
-                lSpouseName.Text = spouse != null ? string.Format( "<p><strong>Spouse: </strong>{0}</p>", spouse.FullName ) : string.Empty;
+                lSpouseName.Text = spouse != null ? string.Format( "<p><strong>Spouse: </strong>{0}</p>", spouse.FullName.EncodeHtml() ) : string.Empty;
 
                 if ( CampusCache.All( false ).Count > 1 )
                 {
                     var campus = person.GetCampus();
-                    lCampus.Text = campus != null ? string.Format( "<p><strong>Campus: </strong>{0}</p>", campus.Name ) : string.Empty;
+                    lCampus.Text = campus != null ? string.Format( "<p><strong>Campus: </strong>{0}</p>", campus.Name.EncodeHtml() ) : string.Empty;
                 }
 
                 var previousDefinedValue = DefinedValueCache.Get( Rock.SystemGuid.DefinedValue.GROUP_LOCATION_TYPE_PREVIOUS );
@@ -1932,6 +1969,70 @@ namespace RockWeb.Blocks.Finance
             return _batchId;
         }
         private int _batchId;
+
+        /// <summary>
+        /// Determines whether the current person may change transactions in the batch. Requires Edit on the block and on
+        /// the batch, and the batch must not be closed or automated.
+        /// </summary>
+        /// <param name="batch">The batch.</param>
+        /// <returns><c>true</c> if the current person may edit the batch; otherwise, <c>false</c>.</returns>
+        private bool CanEditBatch( FinancialBatch batch )
+        {
+            return batch != null
+                && IsUserAuthorized( Rock.Security.Authorization.EDIT )
+                && batch.Status != BatchStatus.Closed
+                && !batch.IsAutomated
+                && batch.IsAuthorized( Rock.Security.Authorization.EDIT, CurrentPerson );
+        }
+
+        /// <summary>
+        /// Gets the identifiers of the batches with unmatched transactions that the current person may edit, limited to
+        /// the given batch when one is specified.
+        /// </summary>
+        /// <param name="rockContext">The rock context.</param>
+        /// <param name="batchId">The batch identifier, or 0 for every batch.</param>
+        /// <returns>The editable batch identifiers.</returns>
+        private List<int> GetEditableBatchIds( RockContext rockContext, int batchId )
+        {
+            var batchQry = new FinancialBatchService( rockContext ).Queryable()
+                .Where( b => b.Status != BatchStatus.Closed
+                    && !b.IsAutomated
+                    && b.Transactions.Any( t => t.AuthorizedPersonAliasId == null ) );
+
+            if ( batchId != 0 )
+            {
+                batchQry = batchQry.Where( b => b.Id == batchId );
+            }
+
+            return batchQry
+                .ToList()
+                .Where( b => CanEditBatch( b ) )
+                .Select( b => b.Id )
+                .ToList();
+        }
+
+        /// <summary>
+        /// Determines whether the current person may change the transaction. Its batch must be editable and, when the
+        /// page is limited to a batch, it must belong to that batch.
+        /// </summary>
+        /// <param name="rockContext">The rock context.</param>
+        /// <param name="transaction">The transaction.</param>
+        /// <returns><c>true</c> if the current person may edit the transaction; otherwise, <c>false</c>.</returns>
+        private bool CanEditTransaction( RockContext rockContext, FinancialTransaction transaction )
+        {
+            if ( transaction == null )
+            {
+                return false;
+            }
+
+            var batch = new FinancialBatchService( rockContext ).Get( transaction.BatchId ?? 0 );
+            if ( !CanEditBatch( batch ) )
+            {
+                return false;
+            }
+
+            return GetBatchId() == 0 || transaction.BatchId == GetBatchId();
+        }
 
         /// <summary>
         /// Gets the current transaction.

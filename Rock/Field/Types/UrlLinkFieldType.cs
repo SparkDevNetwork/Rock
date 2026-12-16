@@ -17,12 +17,13 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web.UI;
 using System.Web.UI.WebControls;
 #endif
 
 using Rock.Attribute;
+using Rock.Model;
 using Rock.Reporting;
 using Rock.Web.UI.Controls;
 
@@ -71,7 +72,7 @@ namespace Rock.Field.Types
             var shouldAlwaysShowCondensed = privateConfigurationValues.GetValueOrNull( ConfigurationKey.ShouldAlwaysShowCondensed ).AsBoolean();
             if ( shouldAlwaysShowCondensed )
             {
-                return privateValue;
+                return privateValue.EncodeHtml();
             }
 
             // Try to create a valid absolute Uri.
@@ -91,15 +92,72 @@ namespace Rock.Field.Types
                 }
             }
 
-            // If we have a valid Uri create a link, otherwise just display the unformatted value.
+            /*
+                10/16/2026 - MSE
+
+                The stored value can come from public forms (such as Workflow
+                Entry) that do not check its format, so it must be encoded
+                before it is placed in HTML. Only http and https links (or
+                relative links) become an href. Anything else, such as the
+                javascript scheme, is shown as plain encoded text.
+
+                Reason: Stored values were rendered as raw HTML.
+            */
+
+            // If we have a valid, safe Uri create a link, otherwise just display the encoded value.
             if ( uri != null )
             {
-                return string.Format( "<a href='{0}'>{1}</a>",
-                    uri.IsAbsoluteUri ? uri.AbsoluteUri : uri.OriginalString,
-                    privateValue );
+                var safeUrl = SocialMediaAccountFieldType.GetSafeUrl( uri.IsAbsoluteUri ? uri.AbsoluteUri : uri.OriginalString );
+
+                if ( safeUrl.IsNotNullOrWhiteSpace() )
+                {
+                    return string.Format( "<a href='{0}'>{1}</a>",
+                        safeUrl.EncodeHtml(),
+                        privateValue.EncodeHtml() );
+                }
             }
 
-            return privateValue;
+            return privateValue.EncodeHtml();
+        }
+
+        /// <inheritdoc/>
+        public override string FormatValue( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed )
+        {
+            var shouldAlwaysShowCondensed = privateConfigurationValues.GetValueOrNull( ConfigurationKey.ShouldAlwaysShowCondensed ).AsBoolean();
+            var showCondensed = condensed || shouldAlwaysShowCondensed;
+
+            // Original implementation returned HTML formatted string when not condensed
+            // and the plain text string when condensed.
+            return !showCondensed
+               ? GetHtmlValue( privateValue, privateConfigurationValues )
+               : GetTextValue( privateValue, privateConfigurationValues );
+        }
+
+        /// <inheritdoc/>
+        public override string FormatValueAsHtml( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed = false )
+        {
+            var shouldAlwaysShowCondensed = privateConfigurationValues.GetValueOrNull( ConfigurationKey.ShouldAlwaysShowCondensed ).AsBoolean();
+            var formattedValue = FormatValue( privateValue, privateConfigurationValues, condensed );
+
+            /*
+                10/16/2026 - MSE
+
+                FormatValue returns the raw URL when condensed (or when Should
+                Always Show Condensed is set) because Lava, workflows and other
+                plain text consumers use it. Grids and attribute displays place
+                this value directly in HTML, so it is encoded here instead.
+
+                Reason: The condensed value was rendered as raw HTML.
+            */
+            return condensed || shouldAlwaysShowCondensed
+                ? formattedValue?.EncodeHtml()
+                : formattedValue;
+        }
+
+        /// <inheritdoc/>
+        public override string FormatValueAsHtml( int? entityTypeId, int? entityId, string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed = false )
+        {
+            return FormatValueAsHtml( privateValue, privateConfigurationValues, condensed );
         }
 
         #endregion
@@ -137,7 +195,7 @@ namespace Rock.Field.Types
         /// <value>
         /// The type of the filter comparison.
         /// </value>
-        public override Model.ComparisonType FilterComparisonType
+        public override ComparisonType FilterComparisonType
         {
             get
             {
@@ -173,14 +231,14 @@ namespace Rock.Field.Types
             return new FieldTypeHints
             {
                 IsCompleteList = false,
-                ValueFormat = "A url, stored exactly as supplied. Rock reads it as an absolute Uri, so include the scheme rather than starting at the host; a url without one is stored but will not resolve when used."
+                ValueFormat = "A url, stored exactly as supplied. Rock reads it as an absolute Uri, so include the scheme rather than starting at the host; a url without one is stored but will not resolve when used. Only an http, https or relative url is shown as a link; any other scheme, such as javascript: or data:, is stored but displayed as plain text."
             };
         }
 
         #endregion
 
         #region WebForms
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Returns a list of the configuration keys
@@ -267,19 +325,6 @@ namespace Rock.Field.Types
                     cbShouldAlwaysShowCondensed.Checked = configurationValues[ConfigurationKey.ShouldAlwaysShowCondensed].Value.AsBoolean();
                 }
             }
-        }
-
-        /// <inheritdoc/>
-        public override string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            var shouldAlwaysShowCondensed = configurationValues.GetValueOrNull( ConfigurationKey.ShouldAlwaysShowCondensed ).AsBoolean();
-            var showCondensed = condensed || shouldAlwaysShowCondensed;
-
-            // Original implementation returned HTML formatted string when not condensed
-            // and the plain text string when condensed.
-            return !showCondensed
-               ? GetHtmlValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) )
-               : GetTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
         }
 
 

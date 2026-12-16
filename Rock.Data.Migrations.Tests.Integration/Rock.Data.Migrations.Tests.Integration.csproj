@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <TargetFramework>net472</TargetFramework>
+    <IsPackable>False</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="README.md" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Scripts and JSON data files for the SqlResource and BulkResource tests, embedded by the SqlScript targets in Directory.Build.targets. -->
+    <None Remove="SqlMigrations\Scripts\*.sql;SqlMigrations\Scripts\*.json" />
+    <SqlScript Include="SqlMigrations\Scripts\*.sql;SqlMigrations\Scripts\*.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.1" />
+    <PackageReference Include="MSTest" Version="4.0.2" />
+    <PackageReference Include="Testcontainers.MsSql" Version="4.9.0" />
+  </ItemGroup>
+
+  <!--
+    The migration test helpers are shared with Rock.Tests.Integration, which
+    builds its sample data database with the same runner. They are linked
+    rather than referenced so that neither test project takes a dependency on
+    the other, the same way the Lava test framework is shared.
+  -->
+  <ItemGroup>
+    <Compile Include="..\Rock.Tests.Integration\TestFramework\Database\TestMigrationRunner.cs" Link="TestFramework\Linked\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Dev Tools\baseline-tool\Rock.BaselineTool.csproj" />
+    <ProjectReference Include="..\Rock.Common\Rock.Common.csproj" />
+    <ProjectReference Include="..\Rock.Data.Migrations\Rock.Data.Migrations.csproj" />
+    <ProjectReference Include="..\Rock.Enums\Rock.Enums.csproj" />
+    <ProjectReference Include="..\Rock.Tests.Shared\Rock.Tests.Shared.csproj" />
+    <ProjectReference Include="..\Rock.Version\Rock.Version.csproj" />
+    <ProjectReference Include="..\Rock.ViewModels\Rock.ViewModels.csproj" />
+    <ProjectReference Include="..\Rock\Rock.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Web" />
+  </ItemGroup>
+
+</Project>

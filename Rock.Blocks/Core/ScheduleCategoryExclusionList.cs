@@ -38,7 +38,7 @@ namespace Rock.Blocks.Core
     [Category( "Core" )]
     [Description( "List of dates that schedules are not active for an entire category." )]
     [IconCssClass( "ti ti-list" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     [CategoryField( "Category",
         Description = "Optional Category to use (if not specified, query will be determined by query string).",
@@ -187,15 +187,17 @@ namespace Rock.Blocks.Core
         {
             var entityService = new ScheduleCategoryExclusionService( RockContext );
             var entity = entityService.Get( key, !PageCache.Layout.Site.DisablePredictableIds );
+            var categoryId = GetCategoryId();
 
-            if ( entity == null )
+            // Only allow exclusions of the category being displayed to be deleted.
+            if ( entity == null || !categoryId.HasValue || entity.CategoryId != categoryId.Value )
             {
                 return ActionBadRequest( $"{ScheduleCategoryExclusion.FriendlyTypeName} not found." );
             }
 
-            if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+            if ( !GetCanAdministrateAuthorization() )
             {
-                return ActionBadRequest( $"Not authorized to delete ${ScheduleCategoryExclusion.FriendlyTypeName}." );
+                return ActionBadRequest( $"Not authorized to delete {ScheduleCategoryExclusion.FriendlyTypeName}." );
             }
 
             if ( !entityService.CanDelete( entity, out var errorMessage ) )
@@ -206,7 +208,7 @@ namespace Rock.Blocks.Core
             entityService.Delete( entity );
             RockContext.SaveChanges();
 
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
             Rock.CheckIn.KioskDevice.Clear();
 #endif
 
@@ -221,25 +223,30 @@ namespace Rock.Blocks.Core
         [BlockAction]
         public BlockActionResult Save( ScheduleCategoryExclusionBag bag )
         {
-            if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+            if ( !GetCanAdministrateAuthorization() )
             {
-                return ActionBadRequest( $"Not authorized to edit ${ScheduleCategoryExclusion.FriendlyTypeName}." );
+                return ActionBadRequest( $"Not authorized to edit {ScheduleCategoryExclusion.FriendlyTypeName}." );
             }
 
             var entityService = new ScheduleCategoryExclusionService( RockContext );
             var entity = entityService.Get( bag.IdKey, !PageCache.Layout.Site.DisablePredictableIds );
-
-            if ( entity == null )
-            {
-                entity = new ScheduleCategoryExclusion();
-                entityService.Add( entity );
-            }
-
             var categoryId = GetCategoryId();
 
             if ( !categoryId.HasValue )
             {
                 return ActionBadRequest( "Ensure a category is configured for the block." );
+            }
+
+            // Only allow exclusions of the category being displayed to be edited.
+            if ( entity != null && entity.CategoryId != categoryId.Value )
+            {
+                return ActionBadRequest( $"{ScheduleCategoryExclusion.FriendlyTypeName} not found." );
+            }
+
+            if ( entity == null )
+            {
+                entity = new ScheduleCategoryExclusion();
+                entityService.Add( entity );
             }
 
             entity.CategoryId = categoryId.Value;
@@ -254,7 +261,7 @@ namespace Rock.Blocks.Core
 
             RockContext.SaveChanges();
 
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
             Rock.CheckIn.KioskDevice.Clear();
 #endif
 

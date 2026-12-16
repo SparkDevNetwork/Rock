@@ -27,7 +27,7 @@ using Rock.Security;
 using Rock.Utility;
 using Rock.ViewModels.Rest.Models;
 
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Data.Entity;
 
 using FromQueryAttribute = System.Web.Http.FromUriAttribute;

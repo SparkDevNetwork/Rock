@@ -433,7 +433,7 @@ namespace Rock.Reporting
                                     if ( attributeValue != null )
                                     {
                                         bool condensed = true;
-                                        resultHtml = attribute.FieldType.Field.FormatValueAsHtml( gReport, attributeValue.ToString(), attribute.QualifierValues, condensed );
+                                        resultHtml = attribute.FieldType.Field.FormatValueAsHtml( attributeValue.ToString(), attribute.ConfigurationValues, condensed );
 
                                     }
 
@@ -932,9 +932,7 @@ namespace Rock.Reporting
                     {
                         bool condensed = true;
 
-                        var emptyControl = new LiteralControl();
-
-                        resultHtml = attribute.FieldType.Field.FormatValueAsHtml( emptyControl, attributeValue.ToString(), attribute.QualifierValues, condensed );
+                        resultHtml = attribute.FieldType.Field.FormatValueAsHtml( attributeValue.ToString(), attribute.ConfigurationValues, condensed );
                     }
 
                     row[attributeColumnIndex] = resultHtml ?? string.Empty;
@@ -1313,8 +1311,17 @@ namespace Rock.Reporting
             Expression entityIdCompre = Expression.Equal( entityIdProperty, Expression.Convert( parentIdProperty, typeof( int? ) ) );
             Expression andExpression = Expression.And( attributeIdCompare, entityIdCompre );
 
+            /*
+                11/13/26 - CLAUDE
+
+                Use the queryable's own expression rather than wrapping the queryable in
+                Expression.Constant. EF6 accepts either, but EF Core treats a constant
+                IQueryable as an in-memory collection and cannot translate the subquery.
+
+                Reason: Keep attribute report columns translatable on EF Core.
+            */
             var match = new Expression[] {
-                Expression.Constant(attributeValues),
+                attributeValues.Expression,
                 Expression.Lambda<Func<AttributeValue, bool>>( andExpression, new ParameterExpression[] { attributeValueParameter })
             };
 

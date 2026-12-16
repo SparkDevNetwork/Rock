@@ -44,7 +44,7 @@ namespace Rock.Blocks.Administration
     [Category( "Administration" )]
     [Description( "Displays the page properties." )]
     [IconCssClass( "ti ti-question-mark" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -129,6 +129,7 @@ namespace Rock.Blocks.Administration
                 IsBlockVisible = PageParameter( PageParameterKey.Page ).IsNotNullOrWhiteSpace(),
                 SiteName = site?.Name,
                 CanAdministrate = entity.IsAuthorized( Authorization.ADMINISTRATE, GetCurrentPerson() ),
+                CanCopyPage = CanCopyPage( entity.Id ),
                 SitesItems = LoadSites(),
                 LayoutItems = LoadLayouts( site ),
                 DisplayWhenItems = typeof( DisplayInNavWhen ).ToEnumListItemBag(),
@@ -137,6 +138,22 @@ namespace Rock.Blocks.Administration
                 Countries = DefinedTypeCache.GetLocationCountryListItemBagList( true )
             };
             return options;
+        }
+
+        /// <summary>
+        /// Determines whether the current person can copy the page. Requires VIEW on
+        /// the page and EDIT on its parent page (or on the page itself when it has no parent).
+        /// </summary>
+        /// <param name="pageId">The identifier of the page to copy.</param>
+        /// <returns><c>true</c> if the current person can copy the page; otherwise, <c>false</c>.</returns>
+        private bool CanCopyPage( int pageId )
+        {
+            var page = pageId != 0 ? PageCache.Get( pageId ) : null;
+            var pageToCheck = page?.ParentPage ?? page;
+
+            return page != null
+                && page.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson )
+                && pageToCheck.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson );
         }
 
         /// <summary>
@@ -529,11 +546,26 @@ namespace Rock.Blocks.Administration
             box.IfValidProperty( nameof( box.Bag.HeaderContent ),
                 () => entity.HeaderContent = box.Bag.HeaderContent );
 
+            var existingIconBinaryFileId = entity.IconBinaryFileId;
+
             box.IfValidProperty( nameof( box.Bag.IconBinaryFile ),
                 () => entity.IconBinaryFileId = box.Bag.IconBinaryFile.GetEntityId<BinaryFile>( RockContext ) );
 
             box.IfValidProperty( nameof( box.Bag.IconBinaryFileId ),
                 () => entity.IconBinaryFileId = box.Bag.IconBinaryFileId );
+
+            /*
+                11/25/2026 - MSE
+
+                The icon file comes from the client, so only the current icon or a
+                new file the person uploaded is accepted, the same as Site Detail.
+
+                Reason: Any existing file could be set as the page icon.
+            */
+            if ( !new BinaryFileService( RockContext ).IsUploadedBinaryFileAllowedForPerson( entity.IconBinaryFileId, existingIconBinaryFileId, RequestContext.CurrentPerson ) )
+            {
+                return false;
+            }
 
             box.IfValidProperty( nameof( box.Bag.IconCssClass ),
                 () => entity.IconCssClass = box.Bag.IconCssClass );
@@ -595,8 +627,15 @@ namespace Rock.Blocks.Administration
             box.IfValidProperty( nameof( box.Bag.PageRoute ),
                 () => SavePageRoutes( box.Bag, entity ) );
 
-            box.IfValidProperty( nameof( box.Bag.PageRoute ),
-                () => SaveContexts( box.Bag, entity ) );
+            box.IfValidProperty( nameof( box.Bag.BlockContexts ), () =>
+            {
+                if ( entity.Id != 0
+                    && box.Bag.BlockContexts != null
+                    && PageCache.Get( entity.Id )?.IsAuthorized( Authorization.ADMINISTRATE, RequestContext.CurrentPerson ) == true )
+                {
+                    SaveContexts( box.Bag, entity );
+                }
+            } );
 
             box.IfValidProperty( nameof( box.Bag.AttributeValues ),
                 () =>
@@ -866,7 +905,7 @@ namespace Rock.Blocks.Administration
 
             if ( !entity.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
             {
-                error = ActionBadRequest( $"Not authorized to edit ${Page.FriendlyTypeName}." );
+                error = ActionBadRequest( $"Not authorized to edit {Page.FriendlyTypeName}." );
                 return false;
             }
 
@@ -928,6 +967,7 @@ namespace Rock.Blocks.Administration
                 return actionError;
             }
 
+            var originalParentPageId = entity.ParentPageId;
             var editorRoutes = box.Bag.PageRoute.SplitDelimitedValues().Distinct();
 
             // Ensure everything is valid before saving.
@@ -943,6 +983,45 @@ namespace Rock.Blocks.Administration
             }
 
             var parentPageId = entity.ParentPageId;
+
+            // Make sure the person can edit the parent page when adding a new
+            // page or moving the page to a different parent.
+            if ( parentPageId.HasValue && ( entity.Id == 0 || parentPageId != originalParentPageId ) )
+            {
+                var parentPageCache = PageCache.Get( parentPageId.Value );
+
+                if ( parentPageCache == null || !parentPageCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+                {
+                    return ActionBadRequest( "Not authorized to edit the parent page." );
+                }
+            }
+
+            /*
+                10/28/2026 - MSE
+
+                The parent selection must not make the page its own ancestor.
+
+                Reason: Validate parent changes before saving the page hierarchy.
+            */
+            if ( entity.Id != 0 && parentPageId.HasValue && parentPageId != originalParentPageId )
+            {
+                var visitedPageIds = new HashSet<int>();
+                var parentPage = PageCache.Get( parentPageId.Value );
+                while ( parentPage != null && visitedPageIds.Add( parentPage.Id ) )
+                {
+                    if ( parentPage.Id == entity.Id )
+                    {
+                        return ActionBadRequest( new PagePropertiesValidationResponseBag
+                        {
+                            Title = "Invalid Parent Page",
+                            Message = "A page cannot be its own parent or be moved under one of its child pages.",
+                            CurrentTab = "Basic Settings"
+                        }.ToCamelCaseJson( true, false ) );
+                    }
+
+                    parentPage = parentPage.ParentPage;
+                }
+            }
 
             if ( parentPageId.HasValue && parentPageId != 0 && entity.Id == 0 )
             {
@@ -993,7 +1072,7 @@ namespace Rock.Blocks.Administration
             */
             PageCache.FlushPage( entity.Id );
 
-#if REVIEW_WEBFORMS
+#if REVIEW_NETFRAMEWORK
             Rock.Web.RockRouteHandler.ReregisterRoutes();
 #endif
 
@@ -1130,6 +1209,16 @@ namespace Rock.Blocks.Administration
             var pageService = new PageService( RockContext );
             var qryParams = new Dictionary<string, string>();
             var page = PageCache.GetByIdKey( bag.Key );
+
+            if ( page != null && !page.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
+            {
+                return ActionBadRequest( $"Not authorized to view {Page.FriendlyTypeName}." );
+            }
+
+            if ( page != null && !CanCopyPage( page.Id ) )
+            {
+                return ActionBadRequest( EditModeMessage.NotAuthorizedToEdit( Page.FriendlyTypeName ) );
+            }
 
             if ( page != null )
             {

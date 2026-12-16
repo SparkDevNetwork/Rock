@@ -39,7 +39,7 @@ namespace Rock.Blocks.Types.Mobile.Groups
     [Category( "Mobile > Groups" )]
     [Description( "Allows a user to schedule the dates that they are unavailable to serve." )]
     [IconCssClass( "ti ti-user-x" )]
-    [SupportedSiteTypes( Model.SiteType.Mobile )]
+    [SupportedSiteTypes( SiteType.Mobile )]
 
     #region Block Attributes
 
@@ -147,8 +147,13 @@ namespace Rock.Blocks.Types.Mobile.Groups
                     Title = e.Title,
                     Guid = e.Guid,
                     Id = e.Id,
+#if REVIEW_NET
+                    OccurrenceStartDate = e.StartDate.Date,
+                    OccurrenceEndDate = e.EndDate.Date,
+#else
                     OccurrenceStartDate = DbFunctions.TruncateTime( e.StartDate ).Value,
                     OccurrenceEndDate = DbFunctions.TruncateTime( e.EndDate ).Value,
+#endif
                     Group = e.Group,
                     PersonAlias = e.PersonAlias,
                     GroupScheduleType = GroupScheduleType.Unavailable

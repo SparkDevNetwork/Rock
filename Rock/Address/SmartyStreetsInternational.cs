@@ -49,10 +49,11 @@ namespace Rock.Address
         Category = "",
         Order = 1,
         Key = AttributeKey.AuthID )]
-    [TextField(
+    [EncryptedTextField(
         "Auth Token",
         Description = "The Smarty Streets Authorization Token for your International Address Verification subscription.",
         IsRequired = false,
+        IsPassword = true,
         DefaultValue = "",
         Category = "",
         Order = 2,
@@ -181,7 +182,10 @@ namespace Rock.Address
             }
 
             var authId = GetAttributeValue( AttributeKey.AuthID );
-            var authToken = GetAttributeValue( AttributeKey.AuthToken );
+
+            // A plain text value is still stored until start-up encrypts it.
+            var storedAuthToken = GetAttributeValue( AttributeKey.AuthToken );
+            var authToken = Rock.Security.Encryption.DecryptString( storedAuthToken ) ?? storedAuthToken;
 
             if ( string.IsNullOrWhiteSpace( authId ) || string.IsNullOrWhiteSpace( authToken ) )
             {

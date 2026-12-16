@@ -51,7 +51,7 @@
     flex-direction: column;
     width: 230px;
     height: 230px;
-    border-radius: var(--border-radius-base);
+    border-radius: var(--nested-radius);
     border: 1px solid var(--color-interface-strong);
     padding: var(--spacing-large) var(--spacing-medium);
     gap: var(--spacing-large);

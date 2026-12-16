@@ -96,7 +96,7 @@ namespace Rock.Model
             var matrixAttributeValue = attributeValueService.Queryable()
                 .AsNoTracking()
                 .FirstOrDefault( av => av.ValueChecksum == SqlFunctions.Checksum( matrixGuidString )
-                    && av.Value.Equals( matrixGuidString, System.StringComparison.OrdinalIgnoreCase )
+                    && av.Value == matrixGuidString
                     && av.Attribute.EntityTypeId == personEntityTypeId );
 
             if ( matrixAttributeValue?.EntityId == null )
@@ -125,7 +125,7 @@ namespace Rock.Model
             {
                 var attributeCache = AttributeCache.Get( attributeValue.AttributeId );
 
-                if ( attributeCache.IsSuppressHistoryLogging )
+                if ( attributeCache != null && !attributeCache.IsSuppressHistoryLogging )
                 {
                     var formattedOldValue = isDelete ? GetHistoryFormattedValue( attributeValue.Value, attributeCache ) : string.Empty;
                     var formattedNewValue = isDelete ? string.Empty : GetHistoryFormattedValue( attributeValue.Value, attributeCache );
@@ -163,7 +163,7 @@ namespace Rock.Model
         private static string GetHistoryFormattedValue( string value, AttributeCache attributeCache )
         {
             return value.IsNotNullOrWhiteSpace() ?
-                attributeCache.FieldType.Field.FormatValue( null, value, attributeCache.QualifierValues, true ) :
+                attributeCache.FieldType.Field.FormatValue( value, attributeCache.ConfigurationValues, true ) :
                 string.Empty;
         }
 

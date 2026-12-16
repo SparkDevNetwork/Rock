@@ -485,7 +485,7 @@ namespace Rock.Reporting.DataFilter.Person
                 .ToList();
         }
 
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Creates the child controls.

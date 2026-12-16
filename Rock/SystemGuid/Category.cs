@@ -257,6 +257,8 @@ namespace Rock.SystemGuid
         /// <summary>
         /// The category for defined types for PowerBI
         /// </summary>
+        [RockObsolete( "21.0" )]
+        [Obsolete( "Power BI support has been removed from Rock." )]
         public const string POWERBI_DEFINED_TYPE = "FF0B8B72-C1A3-BB99-4D51-78BC670ADB9C";
 
         #endregion 

@@ -16,7 +16,7 @@
 
 using System.Collections.Generic;
 using System.Linq;
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web.UI;
 
 #endif
@@ -144,6 +144,13 @@ namespace Rock.Field.Types
             return $"<a href=\"{encodedUrl}\">{encodedUrl}</a>";
         }
 
+        /// <inheritdoc/>
+        public override string FormatValue( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed )
+        {
+            // Original implementation always returns non-condensed and did not HTML format.
+            return GetTextValue( privateValue, privateConfigurationValues );
+        }
+
         #endregion
 
         /// <summary>
@@ -210,7 +217,7 @@ namespace Rock.Field.Types
         #endregion
 
         #region WebForms
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Creates the control(s) necessary for prompting user for a new value
@@ -272,21 +279,6 @@ namespace Rock.Field.Types
             }
         }
 
-        /// <summary>
-        /// Overridden to take JSON input of AssetStorageID and Key and create a URL. If the asset is using Amazon then a presigned URL is
-        /// created.
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">Information about the value</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">Flag indicating if the value should be condensed (i.e. for use in a grid column)</param>
-        /// <returns></returns>
-        public override string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            // Original implementation always returns non-condensed and did not HTML format.
-            return GetTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
-        }
-
 #endif
         #endregion
 
@@ -296,6 +288,10 @@ namespace Rock.Field.Types
             grant.AddRule( new AssetAndFileManagerSecurityGrantRule( Rock.Security.Authorization.VIEW ) );
             grant.AddRule( new AssetAndFileManagerSecurityGrantRule( Rock.Security.Authorization.EDIT ) );
             grant.AddRule( new AssetAndFileManagerSecurityGrantRule( Rock.Security.Authorization.DELETE ) );
+
+            // Uploads are checked separately from the asset manager. The asset
+            // picker only shows asset storage providers.
+            grant.AddRule( FileUploadSecurityGrantRule.ForAssetStorageProviders() );
         }
     }
 }

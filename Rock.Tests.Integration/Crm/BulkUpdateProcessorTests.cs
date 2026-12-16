@@ -628,7 +628,7 @@ namespace Rock.Tests.Integration.Crm
         [IsolatedTestDatabase]
         public void Campus_SetsFamilyCampus()
         {
-            var southCampusId = CampusCache.Get( TestGuids.Crm.CampusSouth.AsGuid() ).Id;
+            var peoriaCampusId = CampusCache.Get( TestGuids.Crm.CampusPeoria.AsGuid() ).Id;
 
             var rockContext = RockApp.Current.CreateRockContext();
             var personId = GetPersonId( rockContext, TestGuids.TestPeople.TedDecker );
@@ -637,14 +637,14 @@ namespace Rock.Tests.Integration.Crm
             {
                 UpdatePersons = PersonBagsForIds( rockContext, new[] { personId } ),
                 UpdatedFields = Toggle( FieldKey.Campus ),
-                CampusGuid = TestGuids.Crm.CampusSouth.AsGuid()
+                CampusGuid = TestGuids.Crm.CampusPeoria.AsGuid()
             };
 
             var result = new BulkUpdateProcessor( NewSettings( bag ) ).Process();
 
             AssertAllSucceeded( result, 1 );
             var family = GetPrimaryFamily( RockApp.Current.CreateRockContext(), personId );
-            Assert.AreEqual( southCampusId, family.CampusId );
+            Assert.AreEqual( peoriaCampusId, family.CampusId );
         }
 
         [TestMethod]
@@ -685,7 +685,7 @@ namespace Rock.Tests.Integration.Crm
             {
                 UpdatePersons = PersonBagsForIds( rockContext, new[] { personId } ),
                 UpdatedFields = Toggle( FieldKey.Campus ),
-                CampusGuid = TestGuids.Crm.CampusSouth.AsGuid()
+                CampusGuid = TestGuids.Crm.CampusPeoria.AsGuid()
             };
 
             var result = new BulkUpdateProcessor( NewSettings( bag ) ).Process();
@@ -704,7 +704,7 @@ namespace Rock.Tests.Integration.Crm
         [IsolatedTestDatabase]
         public void Campus_TwoPersonsSharingFamily_BothSucceed()
         {
-            var southCampusId = CampusCache.Get( TestGuids.Crm.CampusSouth.AsGuid() ).Id;
+            var peoriaCampusId = CampusCache.Get( TestGuids.Crm.CampusPeoria.AsGuid() ).Id;
 
             var rockContext = RockApp.Current.CreateRockContext();
             var tedId = GetPersonId( rockContext, TestGuids.TestPeople.TedDecker );
@@ -721,14 +721,14 @@ namespace Rock.Tests.Integration.Crm
             {
                 UpdatePersons = PersonBagsForIds( rockContext, new[] { tedId, cindyId } ),
                 UpdatedFields = Toggle( FieldKey.Campus ),
-                CampusGuid = TestGuids.Crm.CampusSouth.AsGuid()
+                CampusGuid = TestGuids.Crm.CampusPeoria.AsGuid()
             };
 
             var result = new BulkUpdateProcessor( NewSettings( bag ) ).Process();
 
             AssertAllSucceeded( result, 2 );
-            Assert.AreEqual( southCampusId, GetPrimaryFamily( RockApp.Current.CreateRockContext(), tedId ).CampusId );
-            Assert.AreEqual( southCampusId, GetPrimaryFamily( RockApp.Current.CreateRockContext(), cindyId ).CampusId );
+            Assert.AreEqual( peoriaCampusId, GetPrimaryFamily( RockApp.Current.CreateRockContext(), tedId ).CampusId );
+            Assert.AreEqual( peoriaCampusId, GetPrimaryFamily( RockApp.Current.CreateRockContext(), cindyId ).CampusId );
         }
 
         #endregion Family Campus
@@ -1525,6 +1525,132 @@ namespace Rock.Tests.Integration.Crm
                 var step = new StepService( verifyContext ).Queryable()
                     .First( s => s.StepTypeId == stepType.Id && s.PersonAlias.PersonId == personId );
                 Assert.AreEqual( targetNote, step.Note );
+            }
+        }
+
+        [TestMethod]
+        [IsolatedTestDatabase]
+        public void Step_Add_OwnProgramCompleteStatus_SetsStatusAndCompletion()
+        {
+            var rockContext = new RockContext();
+            var adminAliasId = GetAdminPrimaryAliasId( rockContext );
+            var program = CreateStepProgram( rockContext, "Bulk Update Own Status Program" );
+            var stepType = CreateStepType( rockContext, program.Id, "Bulk Update Own Status Type", allowMultiple: false );
+            var completeStatus = CreateStepStatus( rockContext, program.Id, "Success", isCompleteStatus: true );
+            var personId = GetPersonId( rockContext, TestGuids.TestPeople.SarahSimmons );
+
+            var bag = new BulkUpdateBag
+            {
+                UpdatePersons = PersonBagsForIds( rockContext, new[] { personId } ),
+                UpdatedFields = new Dictionary<string, bool>(),
+                StepUpdate = new BulkUpdateStepBag
+                {
+                    Action = Rock.Enums.Crm.BulkUpdateActionSpecifier.Add,
+                    StepType = new ListItemBag { Value = stepType.Guid.ToString() },
+                    StepStatus = new ListItemBag { Value = completeStatus.Guid.ToString() },
+                    StartDate = RockDateTime.Now.Date
+                }
+            };
+
+            var settings = NewSettings( bag, adminAliasId );
+            settings.AuthorizedStepTypeId = stepType.Id;
+
+            var result = new BulkUpdateProcessor( settings ).Process();
+
+            AssertAllSucceeded( result, 1 );
+
+            using ( var verifyContext = new RockContext() )
+            {
+                var step = new StepService( verifyContext ).Queryable()
+                    .First( s => s.StepTypeId == stepType.Id && s.PersonAlias.PersonId == personId );
+                Assert.AreEqual( completeStatus.Id, step.StepStatusId );
+                Assert.IsNotNull( step.CompletedDateTime, "A complete status of the step type's own program should set the completion date." );
+            }
+        }
+
+        [TestMethod]
+        [IsolatedTestDatabase]
+        public void Step_Add_OtherProgramStatus_IsIgnored()
+        {
+            var rockContext = new RockContext();
+            var adminAliasId = GetAdminPrimaryAliasId( rockContext );
+            var program = CreateStepProgram( rockContext, "Bulk Update Add Foreign Status Program" );
+            var stepType = CreateStepType( rockContext, program.Id, "Bulk Update Add Foreign Status Type", allowMultiple: false );
+            var otherProgram = CreateStepProgram( rockContext, "Bulk Update Add Foreign Status Other Program" );
+            var foreignStatus = CreateStepStatus( rockContext, otherProgram.Id, "Other Success", isCompleteStatus: true );
+            var personId = GetPersonId( rockContext, TestGuids.TestPeople.SarahSimmons );
+
+            var bag = new BulkUpdateBag
+            {
+                UpdatePersons = PersonBagsForIds( rockContext, new[] { personId } ),
+                UpdatedFields = new Dictionary<string, bool>(),
+                StepUpdate = new BulkUpdateStepBag
+                {
+                    Action = Rock.Enums.Crm.BulkUpdateActionSpecifier.Add,
+                    StepType = new ListItemBag { Value = stepType.Guid.ToString() },
+                    StepStatus = new ListItemBag { Value = foreignStatus.Guid.ToString() },
+                    StartDate = RockDateTime.Now.Date
+                }
+            };
+
+            var settings = NewSettings( bag, adminAliasId );
+            settings.AuthorizedStepTypeId = stepType.Id;
+
+            var result = new BulkUpdateProcessor( settings ).Process();
+
+            AssertAllSucceeded( result, 1 );
+
+            using ( var verifyContext = new RockContext() )
+            {
+                var step = new StepService( verifyContext ).Queryable()
+                    .First( s => s.StepTypeId == stepType.Id && s.PersonAlias.PersonId == personId );
+                Assert.IsNull( step.StepStatusId, "A status from another step program must not be applied." );
+                Assert.IsNull( step.CompletedDateTime, "A status from another step program must not set the completion date." );
+            }
+        }
+
+        [TestMethod]
+        [IsolatedTestDatabase]
+        public void Step_Update_OtherProgramStatus_LeavesStatusUnchanged()
+        {
+            var rockContext = new RockContext();
+            var adminAliasId = GetAdminPrimaryAliasId( rockContext );
+            var program = CreateStepProgram( rockContext, "Bulk Update Modify Foreign Status Program" );
+            var stepType = CreateStepType( rockContext, program.Id, "Bulk Update Modify Foreign Status Type", allowMultiple: false );
+            var pendingStatus = CreateStepStatus( rockContext, program.Id, "Pending", isCompleteStatus: false );
+            var otherProgram = CreateStepProgram( rockContext, "Bulk Update Modify Foreign Status Other Program" );
+            var foreignStatus = CreateStepStatus( rockContext, otherProgram.Id, "Other Success", isCompleteStatus: true );
+            var personId = GetPersonId( rockContext, TestGuids.TestPeople.TedDecker );
+            var personPrimaryAliasId = GetPrimaryAliasId( rockContext, personId );
+
+            AddStepDirect( rockContext, stepType.Id, personPrimaryAliasId, RockDateTime.Now.Date, null, pendingStatus.Id );
+
+            var bag = new BulkUpdateBag
+            {
+                UpdatePersons = PersonBagsForIds( rockContext, new[] { personId } ),
+                UpdatedFields = new Dictionary<string, bool>(),
+                StepUpdate = new BulkUpdateStepBag
+                {
+                    Action = Rock.Enums.Crm.BulkUpdateActionSpecifier.Update,
+                    StepType = new ListItemBag { Value = stepType.Guid.ToString() },
+                    StepStatus = new ListItemBag { Value = foreignStatus.Guid.ToString() },
+                    UpdatedFields = Toggle( StepFieldKey.Status )
+                }
+            };
+
+            var settings = NewSettings( bag, adminAliasId );
+            settings.AuthorizedStepTypeId = stepType.Id;
+
+            var result = new BulkUpdateProcessor( settings ).Process();
+
+            AssertAllSucceeded( result, 1 );
+
+            using ( var verifyContext = new RockContext() )
+            {
+                var step = new StepService( verifyContext ).Queryable()
+                    .First( s => s.StepTypeId == stepType.Id && s.PersonAlias.PersonId == personId );
+                Assert.AreEqual( pendingStatus.Id, step.StepStatusId, "A status from another step program must not replace the existing status." );
+                Assert.IsNull( step.CompletedDateTime, "A status from another step program must not set the completion date." );
             }
         }
 

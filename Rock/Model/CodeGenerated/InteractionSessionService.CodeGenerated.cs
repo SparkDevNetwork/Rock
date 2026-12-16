@@ -166,6 +166,7 @@ namespace Rock.Model
             target.InteractionMode = source.InteractionMode;
             target.InteractionSessionLocationId = source.InteractionSessionLocationId;
             target.IpAddress = source.IpAddress;
+            target.PersonSessionId = source.PersonSessionId;
             target.SessionData = source.SessionData;
             target.SessionStartDateKey = source.SessionStartDateKey;
             target.CreatedDateTime = source.CreatedDateTime;

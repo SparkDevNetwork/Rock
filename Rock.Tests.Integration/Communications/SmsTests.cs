@@ -109,7 +109,9 @@ namespace Rock.Tests.Integration.Communications
         [TestMethod]
         public void IncomingSms_FromKnownNamedPerson_ReturnsMatchedPerson()
         {
-            var message = this.GetTestIncomingSmsMessage( TestGuids.Communications.MobilePhoneTedDecker );
+            // An incoming SMS carries the full number with its country code, as
+            // Twilio sends it. The sample data stores Ted's number with country code 1.
+            var message = this.GetTestIncomingSmsMessage( "+1" + TestGuids.Communications.MobilePhoneTedDecker );
 
             var dataContext = RockApp.Current.CreateRockContext();
 

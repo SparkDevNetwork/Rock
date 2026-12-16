@@ -24,6 +24,7 @@ using Rock;
 using Rock.Attribute;
 using Rock.Data;
 using Rock.Model;
+using Rock.Web.Cache;
 
 namespace Rock.Workflow.Action
 {
@@ -69,6 +70,7 @@ namespace Rock.Workflow.Action
 
             Guid? groupGuid = null;
             string attributeValue = string.Empty;
+            bool valueIsEncrypted = false;
             string attributeKey = string.Empty;
 
             // get the group attribute
@@ -98,6 +100,7 @@ namespace Rock.Workflow.Action
                 if ( workflowAttributeValue != null )
                 {
                     attributeValue = workflowAttributeValue;
+                    valueIsEncrypted = IsEncryptedStorageField( AttributeCache.Get( guid ) );
                 }
             }
 
@@ -117,7 +120,7 @@ namespace Rock.Workflow.Action
                     {
                         var attribute = group.Attributes[attributeKey];
                         SetWorkflowAttributeValue( action, attribute.Guid, attributeValue );
-                        Rock.Attribute.Helper.SaveAttributeValue( group, attribute, attributeValue, rockContext );
+                        Rock.Attribute.Helper.SaveAttributeValue( group, attribute, GetStoredAttributeValue( attribute, attributeValue, valueIsEncrypted ), rockContext );
                     }
                     else
                     {

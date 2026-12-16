@@ -144,8 +144,10 @@ namespace Rock.Model
         /// A <see cref="System.Boolean"/> value that is <c>true</c> if the Person is deceased; otherwise <c>false</c>.
         /// </value>
         [DataMember]
+#if NETFRAMEWORK
         [Index( "IX_IsDeceased_FirstName_LastName", IsUnique = false, Order = 1 )]
         [Index( "IX_IsDeceased_LastName_FirstName", IsUnique = false, Order = 1 )]
+#endif
         public bool IsDeceased
         {
             get
@@ -179,8 +181,10 @@ namespace Rock.Model
         /// </value>
         [MaxLength( 50 )]
         [DataMember]
+#if NETFRAMEWORK
         [Index( "IX_IsDeceased_FirstName_LastName", IsUnique = false, Order = 2 )]
         [Index( "IX_IsDeceased_LastName_FirstName", IsUnique = false, Order = 3 )]
+#endif
         [StringValidation( StringValidationProfile.Name )]
         public string FirstName { get; set; }
 
@@ -219,8 +223,10 @@ namespace Rock.Model
         [MaxLength( 50 )]
         [DataMember]
         [Previewable]
+#if NETFRAMEWORK
         [Index( "IX_IsDeceased_FirstName_LastName", IsUnique = false, Order = 3 )]
         [Index( "IX_IsDeceased_LastName_FirstName", IsUnique = false, Order = 2 )]
+#endif
         [StringValidation( StringValidationProfile.Name )]
         public string LastName { get; set; }
 
@@ -332,7 +338,7 @@ namespace Rock.Model
         /// Gets or sets the gender of the Person. This property is required.
         /// </summary>
         /// <value>
-        /// A <see cref="Rock.Model.Gender"/> enum value representing the Person's gender.  Valid values are <c>Gender.Unknown</c> if the Person's gender is unknown,
+        /// A <see cref="Gender"/> enum value representing the Person's gender.  Valid values are <c>Gender.Unknown</c> if the Person's gender is unknown,
         /// <c>Gender.Male</c> if the Person's gender is Male, <c>Gender.Female</c> if the Person's gender is Female.
         /// </value>
         [Required]
@@ -377,7 +383,9 @@ namespace Rock.Model
         /// </value>
         [MaxLength( 50 )]
         [DataMember]
+#if NETFRAMEWORK
         [Index( "IX_GivingId" )]
+#endif
         public string GivingId { get; private set; }
 
         /// <summary>
@@ -401,7 +409,9 @@ namespace Rock.Model
         [Previewable]
         // DV See also: Rock.Communication.EmailAddressFieldValidator _emailAddressRegex, make sure the two stay in sync. #4829, #4867
         [RegularExpression( @"\s*(?:[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*|""(?:[\x01-\x08\x0b\x0c\x0e-\x1f\x21\x23-\x5b\x5d-\x7f]|\\[\x01-\x09\x0b\x0c\x0e-\x7f])*"")@(?:(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?|\[(?:(?:(2(5[0-5]|[0-4][0-9])|1[0-9][0-9]|[1-9]?[0-9]))\.){3}(?:(2(5[0-5]|[0-4][0-9])|1[0-9][0-9]|[1-9]?[0-9])|[A-Za-z0-9-]*[A-Za-z0-9]:(?:[\x01-\x08\x0b\x0c\x0e-\x1f\x21-\x5a\x53-\x7f]|\\[\x01-\x09\x0b\x0c\x0e-\x7f])+)\])\s*", ErrorMessage = "The Email address is invalid" )]
+#if NETFRAMEWORK
         [Index( "IX_Email" )]
+#endif
         [StringValidation( StringValidationProfile.PlainText )]
         public string Email { get; set; }
 
@@ -531,7 +541,7 @@ namespace Rock.Model
         /// Note: This is computed on save, so any manual changes to this will be ignored.
         /// </summary>
         /// <value>
-        /// A <see cref="Rock.Model.AgeClassification"/> enum value representing the Person's age classification.  Valid values are <c>AgeClassification.Unknown</c> if the Person's age is unknown,
+        /// A <see cref="AgeClassification"/> enum value representing the Person's age classification.  Valid values are <c>AgeClassification.Unknown</c> if the Person's age is unknown,
         /// <c>AgeClassification.Adult</c> if the Person's age falls under Adult Range, <c>AgeClassification.Child</c> if the Person is under the age of 18
         /// </value>
         [DataMember]

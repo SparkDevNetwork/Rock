@@ -74,7 +74,7 @@ namespace Rock.Model
                 var attribute = AttributeCache.Get( this.AttributeId );
                 if ( attribute != null )
                 {
-                    return attribute.FieldType.Field.FormatValue( null, attribute.EntityTypeId, this.EntityId, Value, attribute.QualifierValues, false );
+                    return attribute.FieldType.Field.FormatValue( attribute.EntityTypeId, this.EntityId, Value, attribute.ConfigurationValues, false );
                 }
 
                 return Value;
@@ -374,7 +374,12 @@ namespace Rock.Model
 
                 var rootMatrixAttributeCache = AttributeCache.Get( rootMatrixAttributeValue.AttributeId );
 
-                if ( rootMatrixAttributeCache == null || !rootMatrixAttributeCache.EntityTypeId.HasValue )
+                // A matrix attribute marked Suppress History Logging writes no
+                // history for its cells, the same as add and delete in
+                // AttributeMatrixItem.
+                if ( rootMatrixAttributeCache == null
+                    || !rootMatrixAttributeCache.EntityTypeId.HasValue
+                    || rootMatrixAttributeCache.IsSuppressHistoryLogging )
                 {
                     return;
                 }
@@ -441,7 +446,7 @@ namespace Rock.Model
         private static string GetHistoryFormattedValue( string value, AttributeCache attributeCache )
         {
             return value.IsNotNullOrWhiteSpace() ?
-                attributeCache.FieldType.Field.FormatValue( null, value, attributeCache.QualifierValues, true ) :
+                attributeCache.FieldType.Field.FormatValue( value, attributeCache.ConfigurationValues, true ) :
                 string.Empty;
         }
 

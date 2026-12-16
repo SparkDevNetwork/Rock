@@ -26,6 +26,7 @@ using System.Web;
 using Newtonsoft.Json;
 
 using Rock;
+using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
 using Rock.Web.Cache;
@@ -130,7 +131,7 @@ public class LaunchWorkflow : IHttpHandler
         var dt = DefinedTypeCache.Get( Rock.SystemGuid.DefinedType.WEBHOOK_TO_WORKFLOW.AsGuid() );
         if ( dt != null )
         {
-            foreach ( DefinedValueCache hook in dt.DefinedValues.OrderBy( h => h.Order ) )
+            foreach ( DefinedValueCache hook in dt.DefinedValues.Where( h => h.IsActive ).OrderBy( h => h.Order ) )
             {
                 if ( hook.GetAttributeValue( "ProcessRequest" ).ResolveMergeFields( requestDict ).Trim().AsBoolean() )
                 {
@@ -182,11 +183,12 @@ public class LaunchWorkflow : IHttpHandler
             }
         }
 
-        // set workflow name
-        string nameTemplate = hook.GetAttributeValue( "WorkflowNameTemplate" ).ResolveMergeFields( mergeFields );
-        if ( nameTemplate.IsNotNullOrWhiteSpace() )
+        // set workflow name. The template is rendered once here; rendering the
+        // result again would run request data as Lava.
+        string workflowName = hook.GetAttributeValue( "WorkflowNameTemplate" ).ResolveMergeFields( mergeFields );
+        if ( workflowName.IsNotNullOrWhiteSpace() )
         {
-            workflow.Name = nameTemplate.ResolveMergeFields( mergeFields );
+            workflow.Name = workflowName;
         }
     }
 
@@ -240,10 +242,7 @@ public class LaunchWorkflow : IHttpHandler
         {
             try
             {
-                XmlDocument doc = new XmlDocument();
-                doc.LoadXml( (string)dictionary["RawBody"] );
-                string jsonText = JsonConvert.SerializeXmlNode( doc );
-                dictionary.Add( "Body", Newtonsoft.Json.JsonConvert.DeserializeObject( ( jsonText ) ) );
+                dictionary.Add( "Body", WebhookXmlBodyHelper.ParseToJsonObject( ( string ) dictionary["RawBody"] ) );
             }
             catch { }
         }
@@ -277,8 +276,7 @@ public class LaunchWorkflow : IHttpHandler
                 }
                 else
                 {
-                    WriteToLog( $"Cookie with path {cookieFromDictionary.Path} and value {cookieFromDictionary.Value} was used " );
-                    WriteToLog( $"Cookie with path {cookie.Path} and value {cookie.Value} was not used." );
+                    WriteToLog( $"Cookie with path {cookieFromDictionary.Path} was used and the duplicate cookie with path {cookie.Path} was not used. The values differ." );
                 }
 
                 continue;
@@ -316,7 +314,7 @@ public class LaunchWorkflow : IHttpHandler
     /// <param name="message">The message to be logged.</param>
     protected void WriteToLog( string message )
     {
-        string logFile = HttpContext.Current.Server.MapPath( "~/App_Data/Logs/LaunchWorkflow.txt" );
+        string logFile = RockApp.Current.MapPath( "~/App_Data/Logs/LaunchWorkflow.txt" );
 
         // Write to the log, but if an ioexception occurs wait a couple seconds and then try again (up to 3 times).
         var maxRetry = 3;

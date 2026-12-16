@@ -1,60 +1,41 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <div v-if="kpis" class="communication-detail-kpis row">
-        <div :class="kpiCssClass">
-            <Kpi :value="`${kpis.openRate}%`"
-                 label="Open Rate"
+    <KpiContainer v-if="kpis" :columns="columns" isFlush class="communication-detail-kpis">
+        <KpiCard title="Open Rate"
                  iconCssClass="ti ti-mail-opened"
-                 color="indigo"
-                 :colorShade="700"
-                 :isCard="true">
-                <template #secondaryLabel>
-                    Total: {{ asFormattedString(kpis.totalOpensCount) }} &bullet; Unique: {{ asFormattedString(kpis.uniqueOpensCount) }}
-                </template>
-            </Kpi>
-        </div>
-        <div v-if="showEmailMetrics" :class="kpiCssClass">
-            <Kpi :value="`${kpis.clickThroughRate}%`"
-                 label="Click-Through Rate"
-                 iconCssClass="ti ti-hand-finger"
-                 color="green"
-                 :colorShade="700"
-                 :isCard="true">
-                <template #secondaryLabel>
-                    Total: {{ asFormattedString(kpis.totalClicksCount) }} &bullet; Unique: {{ asFormattedString(kpis.uniqueClicksCount) }}
-                </template>
-            </Kpi>
-        </div>
-        <div v-if="showEmailMetrics" :class="kpiCssClass">
-            <Kpi :value="`${kpis.markedAsSpamRate}%`"
-                 label="Marked as Spam"
-                 iconCssClass="ti ti-trash"
-                 color="orange"
-                 :colorShade="700"
-                 :isCard="true">
-                <template #secondaryLabel>
-                    Total: {{ asFormattedString(kpis.totalMarkedAsSpamCount) }}
-                </template>
-            </Kpi>
-        </div>
-        <div v-if="showEmailMetrics" :class="kpiCssClass">
-            <Kpi :value="`${kpis.unsubscribeRate}%`"
-                 label="Unsubscribe Rate"
-                 iconCssClass="ti ti-circle-minus"
-                 color="red"
-                 :colorShade="700"
-                 :isCard="true">
-                <template #secondaryLabel>
-                    Total: {{ asFormattedString(kpis.totalUnsubscribesCount) }}
-                </template>
-            </Kpi>
-        </div>
-    </div>
+                 :help="openRateHelp"
+                 :accent="KpiAccent.Info"
+                 :value="`${kpis.openRate}%`"
+                 :valueDescription="`Total: ${asFormattedString(kpis.totalOpensCount)} • Unique: ${asFormattedString(kpis.uniqueOpensCount)}`" />
+        <template v-if="showEmailMetrics">
+            <KpiCard title="Click-Through Rate"
+                     iconCssClass="ti ti-hand-finger"
+                     :help="clickThroughRateHelp"
+                     :accent="KpiAccent.Success"
+                     :value="clickThroughRate"
+                     emptyHelpText="A click-through rate can't be calculated because this communication has no unique opens."
+                     :valueDescription="`Total: ${asFormattedString(kpis.totalClicksCount)} • Unique: ${asFormattedString(kpis.uniqueClicksCount)}`" />
+            <KpiCard title="Marked as Spam"
+                     iconCssClass="ti ti-trash"
+                     :help="markedAsSpamHelp"
+                     :accent="KpiAccent.Warning"
+                     :value="`${kpis.markedAsSpamRate}%`"
+                     :valueDescription="`Total: ${asFormattedString(kpis.totalMarkedAsSpamCount)}`" />
+            <KpiCard title="Unsubscribe Rate"
+                     iconCssClass="ti ti-circle-minus"
+                     :help="unsubscribeRateHelp"
+                     :accent="KpiAccent.Danger"
+                     :value="`${kpis.unsubscribeRate}%`"
+                     :valueDescription="`Total: ${asFormattedString(kpis.totalUnsubscribesCount)}`" />
+        </template>
+    </KpiContainer>
 </template>
 
 <script setup lang="ts">
     import { computed, PropType } from "vue";
-    import Kpi from "@Obsidian/Controls/kpi.obs";
+    import KpiCard from "@Obsidian/Controls/kpiCard.obs";
+    import KpiContainer from "@Obsidian/Controls/kpiContainer.obs";
+    import { KpiAccent, KpiHelpSection } from "@Obsidian/Core/Controls/kpi";
     import { asFormattedString } from "@Obsidian/Utility/numberUtils";
     import { CommunicationKpisBag } from "@Obsidian/ViewModels/Blocks/Communication/CommunicationDetail/communicationKpisBag";
 
@@ -70,14 +51,39 @@
         }
     });
 
+    // #region Values
+
+    const openRateHelp: KpiHelpSection[] = [
+        { text: "The percentage of delivered recipients who opened this communication. Recipients who clicked a link without loading tracking images are also counted as opens." }
+    ];
+
+    const clickThroughRateHelp: KpiHelpSection[] = [
+        { text: "The percentage of recipients who opened this email and clicked at least one link. Calculated as unique clicks divided by unique opens." }
+    ];
+
+    const markedAsSpamHelp: KpiHelpSection[] = [
+        { text: "The percentage of delivered recipients who reported this email as spam." }
+    ];
+
+    const unsubscribeRateHelp: KpiHelpSection[] = [
+        { text: "The percentage of delivered recipients who unsubscribed from this email." }
+    ];
+
+    // #endregion Values
+
     // #region Computed Values
 
-    const kpiCssClass = computed((): string => {
-        const colWidth = props.showEmailMetrics
-            ? "col-sm-6 col-lg-3"
-            : "col-sm-12";
+    const columns = computed((): 1 | 4 => {
+        return props.showEmailMetrics ? 4 : 1;
+    });
 
-        return `communication-detail-kpi ${colWidth}`;
+    /** The click-through rate is a share of unique opens, so it is null (not 0%) when there are none. */
+    const clickThroughRate = computed((): string | null => {
+        if (!props.kpis?.uniqueOpensCount) {
+            return null;
+        }
+
+        return `${props.kpis.clickThroughRate}%`;
     });
 
     // #endregion Computed Values

@@ -138,7 +138,7 @@ namespace Rock.Workflow.Action
             // Get the entity
             var entityTypeService = new EntityTypeService( _rockContext );
             IEntity entityObject = null;
-            var entityIdGuidString = GetAttributeValue( action, AttributeKey.EntityIdOrGuid, true ).ResolveMergeFields( mergeFields ).Trim();
+            var entityIdGuidString = GetTextOrAttributeValue( action, AttributeKey.EntityIdOrGuid, mergeFields ).Trim();
             var entityId = entityIdGuidString.AsIntegerOrNull();
             if ( entityId.HasValue )
             {
@@ -204,6 +204,23 @@ namespace Rock.Workflow.Action
                 // returning true here to allow the action to run 'successfully' without a document.
                 // This allows the action to be easily used when the document is optional without a bunch of action filter tests.
                 return true;
+            }
+
+            /*
+                12/03/2026 - MSE
+
+                A file that already belongs to another record takes its security
+                from that record. Making it the file of a new document would move
+                it under the document's security instead, so refuse it.
+
+                Reason: The file attribute may hold a file the person is not allowed to see.
+            */
+            if ( binaryFile.ParentEntityTypeId.HasValue && binaryFile.ParentEntityId.HasValue )
+            {
+                var message = "The file already belongs to another record and cannot be added as a document.";
+                errorMessages.Add( message );
+                action.AddLogEntry( message, true );
+                return false;
             }
 
             var documentName = GetAttributeValue( action, AttributeKey.DocumentName ).ResolveMergeFields( mergeFields );

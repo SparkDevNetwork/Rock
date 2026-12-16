@@ -307,8 +307,16 @@ namespace RockWeb.Blocks.Groups
 
         private static class AttributeDefaultLava
         {
+            /*
+                10/19/2026 - MSE
+
+                The map info window is rendered as HTML and group names can be set by group
+                editors, so the default template escapes the group name.
+
+                Reason: Prevent stored XSS through group names in the default info window.
+            */
             public const string MapInfo = @"
-<h4 class='margin-t-none'>{{ Group.Name }}</h4> 
+<h4 class='margin-t-none'>{{ Group.Name | Escape }}</h4> 
 
 <div class='margin-b-sm'>
 {% for attribute in Group.AttributeValues %}
@@ -451,7 +459,15 @@ namespace RockWeb.Blocks.Groups
             if ( Request["PersonGuid"] != null )
             {
                 Guid.TryParse( Request["PersonGuid"].ToString(), out _targetPersonGuid );
-                _urlParms.Add( "PersonGuid", _targetPersonGuid.ToString() );
+
+                if ( IsTargetPersonAllowed( _targetPersonGuid ) )
+                {
+                    _urlParms.Add( "PersonGuid", _targetPersonGuid.ToString() );
+                }
+                else
+                {
+                    _targetPersonGuid = Guid.Empty;
+                }
             }
 
             if ( !Page.IsPostBack )
@@ -882,11 +898,20 @@ namespace RockWeb.Blocks.Groups
             Location targetPersonLocation = null;
 
             targetPerson = new PersonService( RockApp.Current.CreateRockContext() ).Queryable().Where( p => p.Guid == targetPersonGuid ).FirstOrDefault();
-            targetPersonLocation = targetPerson.GetHomeLocation();
 
             if ( targetPerson != null )
             {
-                lTitle.Text = string.Format( "<h4 class='margin-t-none'>Groups for {0}</h4>", targetPerson.FullName );
+                targetPersonLocation = targetPerson.GetHomeLocation();
+
+                /*
+                    10/18/2026 - MSE
+
+                    The person comes from the PersonGuid query string and their name can be set
+                    by that person, so it is encoded before it is written into the title markup.
+
+                    Reason: Person names are plain text and must not render as HTML.
+                */
+                lTitle.Text = string.Format( "<h4 class='margin-t-none'>Groups for {0}</h4>", targetPerson.FullName.EncodeHtml() );
                 acAddress.SetValues( targetPersonLocation );
                 acAddress.Visible = false;
                 phFilterControls.Visible = false;
@@ -895,19 +920,52 @@ namespace RockWeb.Blocks.Groups
 
                 if ( targetPersonLocation != null && targetPersonLocation.GeoPoint != null )
                 {
-                    lTitle.Text += string.Format( "<p>Search based on: {0}</p>", targetPersonLocation.ToString() );
+                    lTitle.Text += string.Format( "<p>Search based on: {0}</p>", targetPersonLocation.ToString().EncodeHtml() );
 
                     ShowResults();
                 }
                 else if ( targetPersonLocation != null )
                 {
-                    lTitle.Text += string.Format( "<p>The position of the address on file ({0}) could not be determined.</p>", targetPersonLocation.ToString() );
+                    lTitle.Text += string.Format( "<p>The position of the address on file ({0}) could not be determined.</p>", targetPersonLocation.ToString().EncodeHtml() );
                 }
                 else
                 {
                     lTitle.Text += string.Format( "<p>The person does not have an address on file.</p>" );
                 }
             }
+            else
+            {
+                ShowView();
+            }
+        }
+
+        /// <summary>
+        /// Determines whether the current viewer may see the group finder view for the person in the PersonGuid parameter.
+        /// </summary>
+        /// <param name="targetPersonGuid">The Guid of the person from the PersonGuid parameter.</param>
+        /// <returns><c>true</c> if the viewer is that person or has Edit access to the block; otherwise <c>false</c>.</returns>
+        private bool IsTargetPersonAllowed( Guid targetPersonGuid )
+        {
+            /*
+                11/12/26 - JMH
+
+                The person view shows the target's full name and home address, so a Guid alone
+                must not unlock it. A person token link signs the recipient in, which sets CurrentPerson.
+
+                Reason: Keep a person's name and home address private to them and to block editors.
+            */
+            if ( targetPersonGuid == Guid.Empty )
+            {
+                return false;
+            }
+
+            var isViewerTheTargetPerson = CurrentPerson != null && CurrentPerson.Guid == targetPersonGuid;
+            if ( isViewerTheTargetPerson )
+            {
+                return true;
+            }
+
+            return IsUserAuthorized( Authorization.EDIT );
         }
 
         /// <summary>
@@ -1198,6 +1256,42 @@ namespace RockWeb.Blocks.Groups
                 wrapper.Label = name;
                 wrapper.Controls.Add( control );
                 phFilterControls.Controls.Add( wrapper );
+            }
+        }
+
+        /// <summary>
+        /// Loads the attributes of the groups and removes the ones the current person is not authorized to view.
+        /// </summary>
+        /// <param name="groups">The groups.</param>
+        /// <param name="rockContext">The rock context.</param>
+        private void RemoveUnauthorizedAttributes( List<Group> groups, RockContext rockContext )
+        {
+            /*
+                11/30/2026 - MSE
+
+                The map info window, Lava output and grid attribute columns all read
+                attribute values from these group instances, so any attribute the person
+                may not view is removed first. The attributes are loaded before this runs
+                so a later lazy load cannot bring them back.
+
+                Only rules on the attribute itself are checked. IsAuthorized would
+                fall through to the entity type's defaults (for example Group View
+                is denied to All Users), which would hide every attribute.
+
+                Reason: Attribute view security must apply to the Lava output.
+            */
+            groups.LoadAttributes( rockContext );
+
+            foreach ( var group in groups )
+            {
+                foreach ( var attribute in group.Attributes.Values.ToList() )
+                {
+                    if ( !( Authorization.AuthorizedForEntity( attribute, Authorization.VIEW, CurrentPerson ) ?? true ) )
+                    {
+                        group.Attributes.Remove( attribute.Key );
+                        group.AttributeValues.Remove( attribute.Key );
+                    }
+                }
             }
         }
 
@@ -1518,6 +1612,8 @@ namespace RockWeb.Blocks.Groups
                     groups = groups.Take( pageSize.Value ).ToList();
                 }
 
+                RemoveUnauthorizedAttributes( groups, rockContext );
+
                 // If a map is to be shown
                 if ( showMap && groups.Any() )
                 {
@@ -1617,6 +1713,8 @@ namespace RockWeb.Blocks.Groups
             }
             else
             {
+                RemoveUnauthorizedAttributes( groups, rockContext );
+
                 pnlMap.Visible = false;
             }
 
@@ -1628,6 +1726,9 @@ namespace RockWeb.Blocks.Groups
                 var mergeFields = Rock.Lava.LavaHelper.GetCommonMergeFields( this.RockPage, CurrentPerson );
                 if ( fences != null )
                 {
+                    // The fence groups go to the Lava output too, so prune them the same way.
+                    RemoveUnauthorizedAttributes( fences.Select( f => f.Group ).Distinct().ToList(), rockContext );
+
                     mergeFields.Add( "Fences", fences.Select( f => f.Group ).ToList() );
                 }
                 else
@@ -1888,6 +1989,17 @@ namespace RockWeb.Blocks.Groups
                 zoomAmount = "null";
             }
 
+            /*
+                10/18/2026 - MSE
+
+                The htmlDecode function in the script below decodes group names for the marker
+                titles. Those names are not encoded, can be set by group editors and are shown to
+                anonymous visitors on this public page, so it must not parse them as HTML. It
+                sets them on a textarea, which only decodes character references and keeps tags
+                as text, instead of a div, which would create elements and run their handlers.
+
+                Reason: Prevent stored XSS through group names in map marker titles.
+            */
             // write script to page
             string mapScriptFormat = @"
 
@@ -2256,9 +2368,9 @@ namespace RockWeb.Blocks.Groups
         }}
 
         function htmlDecode(input) {{
-            var e = document.createElement('div');
-            e.innerHTML = input;
-            return e.childNodes.length === 0 ? """" : e.childNodes[0].nodeValue;
+            var e = document.createElement('textarea');
+            e.innerHTML = input == null ? '' : input;
+            return e.value;
         }}
 
         function getNextPolygonColor() {{
@@ -2294,14 +2406,25 @@ namespace RockWeb.Blocks.Groups
         }}
 ";
 
+            /*
+                10/18/2026 - MSE
+
+                These JSON strings are written into an inline startup script, so a group
+                name containing "</script>" could end the script block and inject markup.
+                Each "<" is replaced with the JSON escape \u003c (before the backslashes
+                are doubled for the JS string literal) so JSON.parse still returns the
+                same values but the page source never contains a raw "<".
+
+                Reason: Prevent script breakout through group, location and fence data.
+            */
             var locationJson = location != null ?
-                string.Format( "JSON.parse('{0}')", location.ToJson().Replace( Environment.NewLine, string.Empty ).Replace( "\\", "\\\\" ).EscapeQuotes().Replace( "\x0A", string.Empty ) ) : "null";
+                string.Format( "JSON.parse('{0}')", location.ToJson().Replace( Environment.NewLine, string.Empty ).Replace( "<", "\\u003c" ).Replace( "\\", "\\\\" ).EscapeQuotes().Replace( "\x0A", string.Empty ) ) : "null";
 
             var fencesJson = fences != null && fences.Any() ?
-                string.Format( "JSON.parse('{0}')", fences.ToJson().Replace( Environment.NewLine, string.Empty ).Replace( "\\", "\\\\" ).EscapeQuotes().Replace( "\x0A", string.Empty ) ) : "null";
+                string.Format( "JSON.parse('{0}')", fences.ToJson().Replace( Environment.NewLine, string.Empty ).Replace( "<", "\\u003c" ).Replace( "\\", "\\\\" ).EscapeQuotes().Replace( "\x0A", string.Empty ) ) : "null";
 
             var groupsJson = groups != null && groups.Any() ?
-                string.Format( "JSON.parse('{0}')", groups.ToJson().Replace( Environment.NewLine, string.Empty ).Replace( "\\", "\\\\" ).EscapeQuotes().Replace( "\x0A", string.Empty ) ) : "null";
+                string.Format( "JSON.parse('{0}')", groups.ToJson().Replace( Environment.NewLine, string.Empty ).Replace( "<", "\\u003c" ).Replace( "\\", "\\\\" ).EscapeQuotes().Replace( "\x0A", string.Empty ) ) : "null";
 
             var markerDefinedValueId = GetAttributeValue( AttributeKey.MapMarker ).AsIntegerOrNull();
             var marker = "M 0,0 C -2,-20 -10,-22 -10,-30 A 10,10 0 1,1 10,-30 C 10,-22 2,-20 0,0 z";

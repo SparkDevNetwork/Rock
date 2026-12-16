@@ -42,6 +42,11 @@ using Rock.Web.Cache;
 using AdditionalSiteSettings = Rock.Mobile.AdditionalSiteSettings;
 using ShellType = Rock.Common.Mobile.Enums.ShellType;
 using TabLocation = Rock.Mobile.TabLocation;
+#if NET
+using DisplayInNavWhen = Rock.Enums.Cms.DisplayInNavWhen;
+#else
+using DisplayInNavWhen = Rock.Model.DisplayInNavWhen;
+#endif
 
 namespace Rock.Blocks.Mobile
 {
@@ -159,7 +164,7 @@ namespace Rock.Blocks.Mobile
 
             box.NavigationUrls = GetBoxNavigationUrls();
 
-            if ( entity != null && ( entity.Id == 0 || entity.SiteType == SiteType.Mobile ) )
+            if ( entity != null && ( entity.Id == 0 || ( entity.SiteType == SiteType.Mobile && entity.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) ) ) )
             {
                 box.Options = GetBoxOptions( entity, box.IsEditable );
                 box.SecurityGrantToken = GetSecurityGrantToken( entity );
@@ -217,6 +222,12 @@ namespace Rock.Blocks.Mobile
             if ( entity.Id != 0 && entity.SiteType != SiteType.Mobile )
             {
                 box.ErrorMessage = "This block only supports mobile sites.";
+                return;
+            }
+
+            if ( entity.Id != 0 && !entity.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
+            {
+                box.ErrorMessage = EditModeMessage.NotAuthorizedToView( "mobile application" );
                 return;
             }
 
@@ -408,6 +419,7 @@ namespace Rock.Blocks.Mobile
             bag.Auth0RecordStatus = DefinedValueToListItemBag(
                 settings.Auth0RecordStatusValueId
                 ?? DefinedValueCache.Get( SystemGuid.DefinedValue.PERSON_RECORD_STATUS_PENDING.AsGuid() )?.Id );
+            bag.Auth0RequireVerifiedEmail = settings.Auth0RequireVerifiedEmail;
             bag.EntraClientId = settings.EntraClientId;
             bag.EntraTenantId = settings.EntraTenantId;
             bag.EntraAuthenticationComponent = ComponentGuidToListItemBag( settings.EntraAuthenticationComponent );
@@ -507,6 +519,9 @@ namespace Rock.Blocks.Mobile
 
             box.IfValidProperty( nameof( box.Bag.Auth0RecordStatus ),
                 () => settings.Auth0RecordStatusValueId = box.Bag.Auth0RecordStatus.GetEntityId<DefinedValue>( RockContext ) );
+
+            box.IfValidProperty( nameof( box.Bag.Auth0RequireVerifiedEmail ),
+                () => settings.Auth0RequireVerifiedEmail = box.Bag.Auth0RequireVerifiedEmail );
 
             box.IfValidProperty( nameof( box.Bag.EntraClientId ),
                 () => settings.EntraClientId = box.Bag.EntraClientId );
@@ -638,6 +653,21 @@ namespace Rock.Blocks.Mobile
                 return false;
             }
 
+            // The initial page load refuses to show non-mobile sites, so apply
+            // the same rule here. Otherwise a tampered key could edit a web
+            // site as if it were a mobile application.
+            if ( entity.Id != 0 && entity.SiteType != SiteType.Mobile )
+            {
+                error = ActionBadRequest( "This block only supports mobile sites." );
+                return false;
+            }
+
+            if ( entity.Id != 0 && !entity.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
+            {
+                error = ActionBadRequest( EditModeMessage.NotAuthorizedToView( "mobile application" ) );
+                return false;
+            }
+
             if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
             {
                 error = ActionBadRequest( EditModeMessage.NotAuthorizedToEdit( "mobile application" ) );
@@ -732,6 +762,8 @@ namespace Rock.Blocks.Mobile
                 }
             }
 
+            var existingThumbnailBinaryFileId = entity.ThumbnailBinaryFileId;
+
             if ( !UpdateEntityFromBox( entity, box ) )
             {
                 return ActionBadRequest( "Invalid data." );
@@ -739,9 +771,22 @@ namespace Rock.Blocks.Mobile
 
             var isNew = entity.Id == 0;
             var settings = GetAdditionalSettings( entity );
+            var binaryFileService = new BinaryFileService( RockContext );
+
+            /*
+                11/25/2026 - MSE
+
+                The thumbnail must be the one already attached or a new upload
+                by the current person, the same rule the Site Detail block uses.
+
+                Reason: Only attach files this person uploaded for this application.
+            */
+            if ( !binaryFileService.IsUploadedBinaryFileAllowedForPerson( entity.ThumbnailBinaryFileId, existingThumbnailBinaryFileId, RequestContext.CurrentPerson ) )
+            {
+                return ActionBadRequest( "Invalid file." );
+            }
 
             // Mark any newly attached binary file as permanent.
-            var binaryFileService = new BinaryFileService( RockContext );
             if ( entity.ThumbnailBinaryFileId.HasValue )
             {
                 binaryFileService.Get( entity.ThumbnailBinaryFileId.Value ).IsTemporary = false;
@@ -828,7 +873,7 @@ namespace Rock.Blocks.Mobile
 
             if ( entity == null )
             {
-                return ActionBadRequest( "Mobile application not found." );
+                return GetResolveSiteError();
             }
 
             var settings = GetAdditionalSettings( entity );
@@ -844,8 +889,27 @@ namespace Rock.Blocks.Mobile
                 settings.DownhillSettings.ApplicationColors = new ApplicationColors();
             }
 
-            entity.FavIconBinaryFileId = bag.LightHeaderImage.GetEntityId<BinaryFile>( RockContext );
-            settings.DarkFavIconBinaryFileId = bag.DarkHeaderImage.GetEntityId<BinaryFile>( RockContext );
+            var lightHeaderImageId = bag.LightHeaderImage.GetEntityId<BinaryFile>( RockContext );
+            var darkHeaderImageId = bag.DarkHeaderImage.GetEntityId<BinaryFile>( RockContext );
+            var binaryFileService = new BinaryFileService( RockContext );
+
+            /*
+                11/25/2026 - MSE
+
+                The header images must be the ones already attached or new
+                uploads by the current person, the same rule the Site Detail
+                block uses.
+
+                Reason: Only attach files this person uploaded for this application.
+            */
+            if ( !binaryFileService.IsUploadedBinaryFileAllowedForPerson( lightHeaderImageId, entity.FavIconBinaryFileId, RequestContext.CurrentPerson )
+                || !binaryFileService.IsUploadedBinaryFileAllowedForPerson( darkHeaderImageId, settings.DarkFavIconBinaryFileId, RequestContext.CurrentPerson ) )
+            {
+                return ActionBadRequest( "Invalid file." );
+            }
+
+            entity.FavIconBinaryFileId = lightHeaderImageId;
+            settings.DarkFavIconBinaryFileId = darkHeaderImageId;
             settings.BarBackgroundColor = bag.BarBackgroundColor;
             settings.IOSEnableBarTransparency = bag.IsNavBarTransparent;
             settings.IOSBarBlurStyle = ( IOSBlurStyle ) bag.NavBarBlurStyle;
@@ -912,7 +976,6 @@ namespace Rock.Blocks.Mobile
             entity.AdditionalSettings = settings.ToJson();
 
             // Mark image binary files permanent.
-            var binaryFileService = new BinaryFileService( RockContext );
             if ( entity.FavIconBinaryFileId.HasValue )
             {
                 binaryFileService.Get( entity.FavIconBinaryFileId.Value ).IsTemporary = false;
@@ -941,7 +1004,7 @@ namespace Rock.Blocks.Mobile
             var entity = ResolveSite();
             if ( entity == null || entity.Id == 0 )
             {
-                return ActionBadRequest( "Mobile application not found." );
+                return GetResolveSiteError();
             }
 
             using ( var rockContext = RockApp.Current.CreateRockContext() )
@@ -1091,10 +1154,19 @@ namespace Rock.Blocks.Mobile
                 return ActionBadRequest( EditModeMessage.NotAuthorizedToEdit( "mobile layout" ) );
             }
 
+            var site = ResolveSite();
+
+            if ( site == null )
+            {
+                return GetResolveSiteError();
+            }
+
             var layoutService = new LayoutService( RockContext );
             var layout = layoutService.Get( key, !PageCache.Layout.Site.DisablePredictableIds );
 
-            if ( layout == null )
+            // The layouts grid only lists layouts of the mobile application
+            // being viewed, so only those may be deleted.
+            if ( layout == null || layout.SiteId != site.Id )
             {
                 return ActionBadRequest( "Layout not found." );
             }
@@ -1121,10 +1193,19 @@ namespace Rock.Blocks.Mobile
                 return ActionBadRequest( EditModeMessage.NotAuthorizedToEdit( "mobile page" ) );
             }
 
+            var site = ResolveSite();
+
+            if ( site == null )
+            {
+                return GetResolveSiteError();
+            }
+
             var pageService = new PageService( RockContext );
             var page = pageService.Get( key, !PageCache.Layout.Site.DisablePredictableIds );
 
-            if ( page == null )
+            // The pages grid only lists pages of the mobile application being
+            // viewed, so only those may be deleted.
+            if ( page == null || page.Layout?.SiteId != site.Id )
             {
                 return ActionBadRequest( "Page not found." );
             }
@@ -1154,7 +1235,7 @@ namespace Rock.Blocks.Mobile
             var entity = ResolveSite();
             if ( entity == null )
             {
-                return ActionBadRequest( "Mobile application not found." );
+                return GetResolveSiteError();
             }
 
             var pageService = new PageService( RockContext );
@@ -1193,7 +1274,7 @@ namespace Rock.Blocks.Mobile
             var entity = ResolveSite();
             if ( entity == null )
             {
-                return ActionBadRequest( "Mobile application not found." );
+                return GetResolveSiteError();
             }
 
             var settings = GetAdditionalSettings( entity );
@@ -1231,7 +1312,7 @@ namespace Rock.Blocks.Mobile
             var entity = ResolveSite();
             if ( entity == null )
             {
-                return ActionBadRequest( "Mobile application not found." );
+                return GetResolveSiteError();
             }
 
             var settings = GetAdditionalSettings( entity );
@@ -1303,7 +1384,8 @@ namespace Rock.Blocks.Mobile
         /// <summary>
         /// Resolves the active Site from the SiteId page parameter, honoring
         /// the IdKey-vs-Id setting on the current site. Returns null when
-        /// the parameter is missing or the site does not exist.
+        /// the parameter is missing, the site does not exist, the site is
+        /// not a mobile site, or the current person cannot view the site.
         /// </summary>
         private Site ResolveSite()
         {
@@ -1314,7 +1396,37 @@ namespace Rock.Blocks.Mobile
                 return null;
             }
 
-            return new SiteService( RockContext ).Get( siteIdParam, !PageCache.Layout.Site.DisablePredictableIds );
+            var site = new SiteService( RockContext ).Get( siteIdParam, !PageCache.Layout.Site.DisablePredictableIds );
+
+            // The initial page load refuses to show non-mobile sites, so the
+            // actions that work on the page's site must not reach them either.
+            if ( site == null || site.SiteType != SiteType.Mobile || !site.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
+            {
+                return null;
+            }
+
+            return site;
+        }
+
+        /// <summary>
+        /// Gets the error result to return when <see cref="ResolveSite"/>
+        /// returns null. Returns a not authorized message when the mobile
+        /// site exists but the current person cannot view it, otherwise a
+        /// not found message.
+        /// </summary>
+        private BlockActionResult GetResolveSiteError()
+        {
+            var siteIdParam = PageParameter( PageParameterKey.SiteId );
+            var site = siteIdParam.IsNotNullOrWhiteSpace()
+                ? new SiteService( RockContext ).Get( siteIdParam, !PageCache.Layout.Site.DisablePredictableIds )
+                : null;
+
+            if ( site != null && site.SiteType == SiteType.Mobile && !site.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
+            {
+                return ActionBadRequest( EditModeMessage.NotAuthorizedToView( "mobile application" ) );
+            }
+
+            return ActionBadRequest( "Mobile application not found." );
         }
 
         /// <summary>
@@ -1558,7 +1670,7 @@ namespace Rock.Blocks.Mobile
                     PageTitle = pageName,
                     Description = string.Empty,
                     LayoutId = layout.Id,
-                    DisplayInNavWhen = Rock.Model.DisplayInNavWhen.WhenAllowed
+                    DisplayInNavWhen = DisplayInNavWhen.WhenAllowed
                 };
 
                 pageService.Add( page );

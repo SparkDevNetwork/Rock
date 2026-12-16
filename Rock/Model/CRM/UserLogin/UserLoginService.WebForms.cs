@@ -16,15 +16,13 @@
 //
 using System;
 using System.Linq;
-using System.Web;
+
+using Microsoft.Extensions.DependencyInjection;
 
 using Rock.Attribute;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Net;
-using Rock.Security;
-using Rock.Tasks;
-using Rock.Web.UI;
 
 namespace Rock.Model
 {
@@ -36,79 +34,21 @@ namespace Rock.Model
         /// </summary>
         /// <param name="userIsOnline">A <see cref="System.Boolean"/> value that returns the logged in user if <c>true</c>; otherwise can return the impersonated user</param>
         /// <returns>The current <see cref="Rock.Model.UserLogin"/></returns>
+        [Obsolete( "Use RockRequestContext.PersonSession instead." )]
+        [RockObsolete( "21.0" )]
         public static UserLogin GetCurrentUser( bool userIsOnline )
         {
-            // Don't wrap in using since we are returning an object that needs
-            // its navigation properties to work.
-            return GetCurrentUser( userIsOnline, RockApp.Current.CreateRockContext() );
-        }
+            var personSession = RockApp.Current.GetRequiredService<IRockRequestContextAccessor>().RockRequestContext?.PersonSession;
 
-        /// <summary>
-        /// NOTE: This does much more then is sounds like! It returns the <see cref="Rock.Model.UserLogin"/> of the user who is currently logged in,
-        /// but it also updates their last activity date, and will sign them out if they are not confirmed or are locked out.
-        /// </summary>
-        /// <param name="userIsOnline">A <see cref="System.Boolean"/> value that returns the logged in user if <c>true</c>; otherwise can return the impersonated user</param>
-        /// <param name="rockContext">The database context to use when accessing the database.</param>
-        /// <returns>The current <see cref="Rock.Model.UserLogin"/></returns>
-        internal static UserLogin GetCurrentUser( bool userIsOnline, RockContext rockContext )
-        {
-            string userName = UserLogin.GetCurrentUserName();
-
-            if ( userName.IsNullOrWhiteSpace() )
+            if ( personSession?.UserLogin == null )
             {
                 return null;
             }
 
-            if ( userName.StartsWith( "rckipid=" ) )
-            {
-                Rock.Model.PersonTokenService personTokenService = new Model.PersonTokenService( rockContext );
-                Rock.Model.PersonToken personToken = personTokenService.GetByImpersonationToken( userName.Substring( 8 ) );
-                if ( personToken?.PersonAlias?.Person != null )
-                {
-                    return personToken.PersonAlias.Person.GetImpersonatedUser();
-                }
-            }
-            else
-            {
-                var userLoginService = new UserLoginService( rockContext );
-                UserLogin user = userLoginService.GetByUserName( userName );
-
-                if ( user != null && userIsOnline )
-                {
-                    // Save last activity date
-                    var message = new UpdateUserLastActivity.Message
-                    {
-                        UserId = user.Id,
-                        LastActivityDate = RockDateTime.Now,
-                    };
-
-                    if ( ( user.IsConfirmed ?? true ) && !( user.IsLockedOut ?? false ) )
-                    {
-                        if ( HttpContext.Current != null && HttpContext.Current.Session != null )
-                        {
-                            HttpContext.Current.Session["RockUserId"] = user.Id;
-                        }
-
-                        message.SendIfNeeded();
-                    }
-                    else
-                    {
-                        // Even though we are in the userIsOnline == true condition,
-                        // The user is either not confirmed or is locked out, so we'll mark them
-                        // as offline and sign them out.
-
-                        message.IsOnline = false;
-                        message.SendIfNeeded();
-
-                        Authorization.SignOut();
-                        return null;
-                    }
-                }
-
-                return user;
-            }
-
-            return null;
+            // Don't wrap in using since we are returning an object that needs
+            // its navigation properties to work.
+            return new UserLoginService( RockApp.Current.CreateRockContext() )
+                .Get( personSession.UserLogin.Id );
         }
 
         /// <summary>
@@ -145,26 +85,21 @@ namespace Rock.Model
 
             var userName = args.UserName;
 
-            int? personId = null;
-            UserLogin userLogin = null;
-            bool impersonated = userName.StartsWith( "rckipid=" );
+            if ( userName.StartsWith( "rckipid=" ) )
+            {
+                throw new ArgumentException( "rckipid usernames are no longer supported.", nameof( args ) );
+            }
 
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
-                if ( !impersonated )
+                int? personId = null;
+
+                var userLogin = new UserLoginService( rockContext ).Queryable().Where( a => a.UserName == userName ).FirstOrDefault();
+                if ( userLogin != null )
                 {
-                    userLogin = new UserLoginService( rockContext ).Queryable().Where( a => a.UserName == userName ).FirstOrDefault();
-                    if ( userLogin != null )
-                    {
-                        userLogin.LastLoginDateTime = RockDateTime.Now;
-                        personId = userLogin.PersonId;
-                        rockContext.SaveChanges();
-                    }
-                }
-                else if ( !args.ShouldSkipWritingHistoryLog )
-                {
-                    var impersonationToken = userName.Substring( 8 );
-                    personId = new PersonService( rockContext ).GetByImpersonationToken( impersonationToken, false, null )?.Id;
+                    userLogin.LastLoginDateTime = RockDateTime.Now;
+                    personId = userLogin.PersonId;
+                    rockContext.SaveChanges();
                 }
 
                 if ( args.ShouldSkipWritingHistoryLog || personId == null )
@@ -174,27 +109,12 @@ namespace Rock.Model
 
                 var historyLogin = new HistoryLogin
                 {
-                    UserName = PersonToken.ObfuscateRockMagicToken( userName ),
+                    UserName = userName,
                     UserLoginId = userLogin?.Id,
                     PersonAliasId = new PersonAliasService( rockContext ).GetPrimaryAliasId( personId.Value ),
                     SourceSiteId = args.SourceSiteIdOverride,
                     WasLoginSuccessful = true
                 };
-
-                if ( impersonated )
-                {
-                    var impersonatedByUser = HttpContext.Current?.Session?["ImpersonatedByUser"] as UserLogin;
-                    if ( impersonatedByUser?.Person != null )
-                    {
-                        var relatedData = new HistoryLoginRelatedData
-                        {
-                            ImpersonatedByPersonFullName = impersonatedByUser.Person.FullName,
-                            LoginContext = "Impersonation"
-                        };
-
-                        historyLogin.SetRelatedDataJson( relatedData );
-                    }
-                }
 
                 historyLogin.SaveAfterDelay();
             }

@@ -41,7 +41,7 @@ namespace Rock.Blocks.Engagement
     [Category( "Steps" )]
     [Description( "Shows a list of all step types for a program." )]
     [IconCssClass( "ti ti-list" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     [StepProgramField(
         "Step Program",
@@ -352,6 +352,11 @@ namespace Rock.Blocks.Engagement
         [BlockAction]
         public BlockActionResult ReorderItem( string key, string beforeKey )
         {
+            if ( !GetIsAddDeleteEnabled() )
+            {
+                return ActionBadRequest( $"Not authorized to reorder {StepType.FriendlyTypeName}." );
+            }
+
             // Get the queryable and make sure it is ordered correctly.
             var qry = GetListQueryable( RockContext );
             qry = GetOrderedListQueryable( qry, RockContext );

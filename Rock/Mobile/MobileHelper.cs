@@ -22,7 +22,10 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Web;
 
+using Microsoft.Extensions.DependencyInjection;
+
 using Rock.Attribute;
+using Rock.Configuration;
 using Rock.Blocks;
 using Rock.Common.Mobile;
 using Rock.Common.Mobile.Enums;
@@ -39,6 +42,11 @@ using Rock.ViewModels.Controls;
 using Rock.Web.Cache;
 
 using Authorization = Rock.Security.Authorization;
+#if NET
+using DisplayInNavWhen = Rock.Enums.Cms.DisplayInNavWhen;
+#else
+using DisplayInNavWhen = Rock.Model.DisplayInNavWhen;
+#endif
 
 namespace Rock.Mobile
 {
@@ -56,6 +64,10 @@ namespace Rock.Mobile
         /// <returns>A SiteCache object or null if the request was not valid.</returns>
         public static SiteCache GetCurrentApplicationSite( bool validateApiKey = true, Data.RockContext rockContext = null )
         {
+#if REVIEW_NET
+            // Not currently supported.
+            return null;
+#else
             var appId = HttpContext.Current?.Request?.Headers?["X-Rock-App-Id"];
 
             if ( !appId.AsIntegerOrNull().HasValue )
@@ -88,6 +100,7 @@ namespace Rock.Mobile
             {
                 return site;
             }
+#endif
         }
 
         /// <summary>
@@ -202,18 +215,58 @@ namespace Rock.Mobile
         /// <summary>
         /// Generate an authentication token (.ROCK Cookie) for the given username.
         /// </summary>
+        /// <remarks>
+        /// Obsolete because callers should pass an explicit
+        /// <see cref="RockRequestContext"/> rather than rely on the
+        /// ambient <see cref="IRockRequestContextAccessor"/>; the explicit
+        /// overload also lets the device-session helper see the prior
+        /// <c>PersonSession</c> on the current request (used to detect the
+        /// "different person on the same device" case). Existing public
+        /// callers continue to work via this shim, which resolves the
+        /// current request context from the accessor and delegates.
+        /// </remarks>
         /// <param name="username">The username whose token should be generated for.</param>
         /// <returns>A string that represents the user's authentication token.</returns>
+        [Obsolete( "Use the GetAuthenticationToken( string, RockRequestContext ) overload (internal) that accepts an explicit request context. This shim resolves the context from the ambient accessor and delegates." )]
+        [RockObsolete( "21.0" )]
         public static string GetAuthenticationToken( string username )
         {
-            var ticket = new System.Web.Security.FormsAuthenticationTicket( 1,
-                username,
-                RockDateTime.Now,
-                RockDateTime.Now.Add( System.Web.Security.FormsAuthentication.Timeout ),
-                true,
-                username.StartsWith( "rckipid=" ).ToString() );
+#if REVIEW_NET
+            throw new NotImplementedException();
+#else
+            var requestContext = RockApp.Current
+                .GetRequiredService<IRockRequestContextAccessor>()
+                ?.RockRequestContext;
 
-            return System.Web.Security.FormsAuthentication.Encrypt( ticket );
+            return GetAuthenticationToken( username, requestContext );
+#endif
+        }
+
+        /// <summary>
+        /// Generate an authentication token (.ROCK Cookie) for the given
+        /// username, producing a new-format <see cref="PersonSession"/>-backed
+        /// cookie value. Reuses an existing active
+        /// <see cref="Enums.Security.PersonSessionCreationSource.Component"/> session for the
+        /// resolved <see cref="UserLogin"/> when present (device-token-refresh
+        /// case); otherwise creates one via
+        /// <see cref="PersonSessionService.FindOrCreateDeviceComponentSession"/>.
+        /// </summary>
+        /// <param name="username">The username whose token should be generated for.</param>
+        /// <param name="requestContext">The current <see cref="RockRequestContext"/>, or <c>null</c> when no request is in scope.</param>
+        /// <returns>The opaque encrypted cookie value the device should send back as <c>.ROCK</c>.</returns>
+        internal static string GetAuthenticationToken( string username, RockRequestContext requestContext )
+        {
+            var rockContext = RockApp.Current.CreateRockContext();
+            var userLogin = new UserLoginService( rockContext ).GetByUserName( username );
+            if ( userLogin == null )
+            {
+                throw new InvalidOperationException( $"UserLogin '{username}' not found; cannot generate authentication token." );
+            }
+
+            var personSessionService = new PersonSessionService( rockContext );
+            var session = personSessionService.FindOrCreateDeviceComponentSession( requestContext, userLogin );
+
+            return personSessionService.GetCookieValue( session );
         }
 
         /// <summary>
@@ -510,6 +563,12 @@ namespace Rock.Mobile
                 EntraClientId = additionalSettings.EntraClientId,
                 OrganizationBeaconGuid = Rock.Web.SystemSettings.GetRockInstanceId(),
                 OrganizationName = organizationName,
+                ImpersonationTokenDomains = SiteCache.All()
+                    .Where( s => s.IsActive )
+                    .SelectMany( s => s.SiteDomainNames )
+                    .Where( d => d.IsNotNullOrWhiteSpace() )
+                    .Distinct( StringComparer.OrdinalIgnoreCase )
+                    .ToList(),
             };
 
             if ( ChatHelper.IsChatEnabled )
@@ -869,7 +928,7 @@ namespace Rock.Mobile
                     // This property was obsoleted for the DisplayInNavWhen property,
                     // but we set it just in case someone is still on an old version of the shell.
 #pragma warning disable CS0618 // Type or member is obsolete
-                    DisplayInNav = page.DisplayInNavWhen == Rock.Model.DisplayInNavWhen.WhenAllowed,
+                    DisplayInNav = page.DisplayInNavWhen == DisplayInNavWhen.WhenAllowed,
 #pragma warning restore CS0618 // Type or member is obsolete
 
                     DisplayInNavWhen = page.DisplayInNavWhen.ToMobile(),
@@ -1101,11 +1160,34 @@ namespace Rock.Mobile
                 else
                 {
                     var fieldName = $"attribute_{attribute.Id}";
-                    var configurationValues = attribute.QualifierValues
-                        .ToDictionary( a => a.Key, a => a.Value.Value )
-                        .ToJson();
+                    var privateValue = entity.GetAttributeValue( attribute.Key );
 
-                    sb.AppendLine( GetSingleFieldXaml( $"<Rock:AttributeValueEditor x:Name=\"{fieldName}\" Label=\"{label}\" IsRequired=\"{attribute.IsRequired}\" FieldType=\"{attribute.FieldType.Class}\" ConfigurationValues=\"{{}}{configurationValues.EncodeXml( true )}\" Value=\"{entity.GetAttributeValue( attribute.Key ).EncodeXml( true )}\" />" ) );
+                    /*
+                        11/13/2026 - CLAUDE
+
+                        The mobile shell field types read public configuration values and
+                        public edit values (for example, Defined Value reads the "values" list
+                        and a ClientValue JSON object). Sending the private qualifiers and the
+                        raw stored value left Defined Value pickers with no options. This
+                        mirrors the mobile Attribute Values block. UpdateEditAttributeValues
+                        converts the posted public value back to the private value.
+
+                        Public values are often JSON, so Value uses the same "{}" escape as
+                        ConfigurationValues. Without it, XAML reads a value that starts with
+                        "{" as a markup extension and the page fails to load.
+
+                        FieldType is sent as the field type Guid. The shell registers every
+                        field type by Guid, but its Defined Value field type has no class
+                        name registration, so the class name found no editor for it.
+
+                        Reason: Send the shell the public values its field types expect.
+                    */
+                    var configurationValues = ( attribute.FieldType.Field?.GetPublicConfigurationValues( attribute.ConfigurationValues, Field.ConfigurationValueUsage.Edit, privateValue )
+                        ?? attribute.QualifierValues.ToDictionary( a => a.Key, a => a.Value.Value ) )
+                        .ToJson();
+                    var value = attribute.FieldType.Field?.GetPublicEditValue( privateValue, attribute.ConfigurationValues ) ?? privateValue;
+
+                    sb.AppendLine( GetSingleFieldXaml( $"<Rock:AttributeValueEditor x:Name=\"{fieldName}\" Label=\"{label}\" IsRequired=\"{attribute.IsRequired}\" FieldType=\"{attribute.FieldType.Guid}\" ConfigurationValues=\"{{}}{configurationValues.EncodeXml( true )}\" Value=\"{{}}{value.EncodeXml( true )}\" />" ) );
                     postbackParameters.Add( fieldName, "Value" );
                 }
             }
@@ -1143,7 +1225,10 @@ namespace Rock.Mobile
                 var keyName = $"attribute_{attribute.Id}";
                 if ( postbackData.ContainsKey( keyName ) )
                 {
-                    entity.SetAttributeValue( attribute.Key, postbackData[keyName].ToStringSafe() );
+                    var publicValue = postbackData[keyName].ToStringSafe();
+                    var privateValue = attribute.FieldType.Field?.GetPrivateEditValue( publicValue, attribute.ConfigurationValues ) ?? publicValue;
+
+                    entity.SetAttributeValue( attribute.Key, privateValue );
                 }
             }
         }

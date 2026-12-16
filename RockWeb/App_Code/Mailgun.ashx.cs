@@ -258,6 +258,20 @@ public class Mailgun : IHttpHandler
                 }
             }
 
+            /*
+                11/16/2026 - JPH
+
+                Both keys are stored encrypted. A value saved before they
+                became encrypted fields stays plain text until start-up
+                encrypts it, so fall back to the stored value.
+
+                Reason: Keep transport secrets encrypted at rest.
+            */
+            if ( webhookSigningKey.IsNotNullOrWhiteSpace() )
+            {
+                webhookSigningKey = Rock.Security.Encryption.DecryptString( webhookSigningKey ) ?? webhookSigningKey;
+            }
+
             if ( webhookSigningKey.IsNullOrWhiteSpace() )
             {
                 response.Write( "HTTP webhook signing key not defined." );
@@ -268,6 +282,21 @@ public class Mailgun : IHttpHandler
             if ( !Rock.Mailgun.MailgunUtilities.AuthenticateMailgunRequest( mailgunRequestPayload.TimeStamp, mailgunRequestPayload.Token, mailgunRequestPayload.Signature, webhookSigningKey ) )
             {
                 response.Write( "Invalid request signature." );
+                response.StatusCode = 406;
+                return;
+            }
+
+            if ( !Rock.Mailgun.MailgunUtilities.IsTimestampFresh( mailgunRequestPayload.TimeStamp, TimeSpan.FromMinutes( 15 ) ) )
+            {
+                response.Write( "Request timestamp is outside the allowed window." );
+                response.StatusCode = 406;
+                return;
+            }
+
+            var replayKey = "Rock:Mailgun:Token:" + mailgunRequestPayload.Token;
+            if ( Rock.Web.Cache.RockCache.Get( replayKey ) != null )
+            {
+                response.Write( "Request already processed." );
                 response.StatusCode = 406;
                 return;
             }
@@ -314,6 +343,8 @@ public class Mailgun : IHttpHandler
             {
                 ProcessForRecipient( communicationRecipientGuid, rockContext );
             }
+
+            Rock.Web.Cache.RockCache.AddOrUpdate( replayKey, string.Empty, true, TimeSpan.FromMinutes( 30 ) );
 
             response.Write( string.Format( "Successfully processed '{0}' message", mailgunRequestPayload.EventType ) );
             response.StatusCode = ( int ) System.Net.HttpStatusCode.OK;

@@ -19,7 +19,11 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Data.Entity;
+#if REVIEW_NET
+using DbGeography = NetTopologySuite.Geometries.Geometry;
+#else
 using System.Data.Entity.Spatial;
+#endif
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Dynamic;
@@ -31,7 +35,6 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
-using System.Web;
 using System.Web.UI;
 using System.Web.UI.HtmlControls;
 
@@ -40,11 +43,14 @@ using Humanizer.Localisation;
 
 using Ical.Net;
 
+#if REVIEW_NETFRAMEWORK
 using ImageResizer;
+#endif
 
 using Rock;
 using Rock.Attribute;
 using Rock.Cms.StructuredContent;
+using Rock.Configuration;
 using Rock.Core.Geography;
 using Rock.Core.Geography.Classes;
 using Rock.Data;
@@ -248,6 +254,61 @@ namespace Rock.Lava
             }
 
             return new PersonService( LavaHelper.GetRockContextFromLavaContext( context ) ).Get( personId );
+        }
+
+        /// <summary>
+        /// Returns a signed avatar URL for a person, which shows their photo until it expires and their initials or icon after that.
+        /// </summary>
+        /// <param name="context">The Lava render context.</param>
+        /// <param name="input">The person, or a person Id, IdKey, or Guid.</param>
+        /// <param name="size">The avatar's width and height in pixels; when omitted or blank, the avatar's default size is used.</param>
+        /// <param name="rootUrl"><c>true</c> or <c>"rootUrl"</c> to prefix the URL with the PublicApplicationRoot global attribute, as the ImageUrl filter does; otherwise the URL is site-relative.</param>
+        /// <returns>The avatar URL, or an empty string when no person is found.</returns>
+        /// <remarks>The URL stops showing the photo seven days after the start of the day it was created.</remarks>
+        public static string PersonAvatarUrl( ILavaRenderContext context, object input, object size = null, object rootUrl = null )
+        {
+            var person = GetPerson( input, context );
+
+            if ( person == null && input != null )
+            {
+                person = new PersonService( LavaHelper.GetRockContextFromLavaContext( context ) ).Get( input.ToString() );
+            }
+
+            if ( person == null )
+            {
+                return string.Empty;
+            }
+
+            var url = Person.GetPersonPhotoUrl( person, size.ToStringSafe().AsIntegerOrNull() );
+
+            var rootUrlString = rootUrl.ToStringSafe();
+            var isRootUrlRequested = rootUrlString.Equals( "rootUrl", StringComparison.OrdinalIgnoreCase ) || rootUrlString.AsBoolean();
+            var publicApplicationRoot = isRootUrlRequested ? GlobalAttributesCache.Value( "PublicApplicationRoot" ) : null;
+
+            return ResolveAvatarUrl( url, Rock.Configuration.RockApp.Current.HostingSettings.VirtualRootPath, publicApplicationRoot );
+        }
+
+        /// <summary>
+        /// Turns an avatar URL into one a browser or email client can load: site-relative, or absolute when a public application root is given.
+        /// </summary>
+        /// <param name="url">The avatar URL, which may be a virtual path starting with <c>~/</c>.</param>
+        /// <param name="virtualRootPath">The application's virtual root path, such as <c>/</c>.</param>
+        /// <param name="publicApplicationRoot">The public application root to prefix, or <c>null</c> to keep the URL site-relative.</param>
+        /// <returns>The resolved avatar URL.</returns>
+        internal static string ResolveAvatarUrl( string url, string virtualRootPath, string publicApplicationRoot )
+        {
+            // Outside a web request, such as a job sending email, the URL comes back as a "~/" virtual path that nothing can load.
+            if ( url.StartsWith( "~/" ) )
+            {
+                url = ( virtualRootPath ?? "/" ).EnsureTrailingForwardslash() + url.Substring( 2 );
+            }
+
+            if ( publicApplicationRoot.IsNullOrWhiteSpace() )
+            {
+                return url;
+            }
+
+            return publicApplicationRoot.TrimEnd( '/' ) + url;
         }
 
         /// <summary>
@@ -459,7 +520,7 @@ namespace Rock.Lava
                 // Include deceased members so that a deceased person's family address still resolves; the query below targets this person's own
                 // family membership, which is filtered out by the default (IsDeceased == false) query when the person is deceased.
                 var groupMemberQuery = new GroupMemberService( LavaHelper.GetRockContextFromLavaContext( context ) )
-                    .Queryable( "GroupLocations.Location", true )
+                    .Queryable( true )
                     .AsNoTracking()
                     .Where( m => m.PersonId == person.Id &&
                                  m.Group.GroupTypeId == familyGroupTypeId );
@@ -545,7 +606,11 @@ namespace Rock.Lava
                                 case "GeoPoint":
                                     if ( location.GeoPoint != null )
                                     {
+#if REVIEW_NET
+                                        qualifier = qualifier.Replace( match.ToString(), string.Format( "{0},{1}", location.Latitude.ToString(), location.Longitude.ToString() ) );
+#else
                                         qualifier = qualifier.Replace( match.ToString(), string.Format( "{0},{1}", location.GeoPoint.Latitude.ToString(), location.GeoPoint.Longitude.ToString() ) );
+#endif
                                     }
                                     else
                                     {
@@ -556,7 +621,11 @@ namespace Rock.Lava
                                 case "Latitude":
                                     if ( location.GeoPoint != null )
                                     {
+#if REVIEW_NET
+                                        qualifier = qualifier.Replace( match.ToString(), location.Latitude.ToString() );
+#else
                                         qualifier = qualifier.Replace( match.ToString(), location.GeoPoint.Latitude.ToString() );
+#endif
                                     }
                                     else
                                     {
@@ -567,7 +636,11 @@ namespace Rock.Lava
                                 case "Longitude":
                                     if ( location.GeoPoint != null )
                                     {
+#if REVIEW_NET
+                                        qualifier = qualifier.Replace( match.ToString(), location.Longitude.ToString() );
+#else
                                         qualifier = qualifier.Replace( match.ToString(), location.GeoPoint.Longitude.ToString() );
+#endif
                                     }
                                     else
                                     {
@@ -723,6 +796,9 @@ namespace Rock.Lava
         /// </returns>
         public static string ZebraPhoto( ILavaRenderContext context, object input, string size = "395", double brightness = 1.0, double contrast = 1.0, string fileName = "LOGO", int rotationDegree = 0 )
         {
+#if REVIEW_NET
+            throw new NotImplementedException();
+#else
             var person = GetPerson( input, context );
             try
             {
@@ -736,7 +812,7 @@ namespace Rock.Lava
                     else
                     {
                         var photoUrl = new StringBuilder();
-                        photoUrl.Append( HttpContext.Current.Server.MapPath( "~/" ) );
+                        photoUrl.Append( RockApp.Current.MapPath( "~/" ) );
 
                         if ( person.Age.HasValue && person.Age.Value < 18 )
                         {
@@ -936,6 +1012,7 @@ namespace Rock.Lava
                 0, 0, originalImage.Width, originalImage.Height, GraphicsUnit.Pixel, imageAttributes );
 
             return adjustedImage;
+#endif
         }
 
         /// <summary>
@@ -1353,11 +1430,13 @@ namespace Rock.Lava
                     return person;
                 }
 
+#if NETFRAMEWORK
                 var checkinPerson = input as CheckIn.CheckInPerson;
                 if ( checkinPerson != null )
                 {
                     return checkinPerson.Person;
                 }
+#endif
             }
 
             return null;

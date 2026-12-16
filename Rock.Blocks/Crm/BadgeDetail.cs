@@ -40,7 +40,7 @@ namespace Rock.Blocks.Crm
     [Category( "CRM" )]
     [Description( "Displays the details of a particular badge." )]
     [IconCssClass( "ti ti-question-mark" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -295,7 +295,7 @@ namespace Rock.Blocks.Crm
 
             if ( !entity.IsAuthorized( Rock.Security.Authorization.EDIT, RequestContext.CurrentPerson ) )
             {
-                error = ActionBadRequest( $"Not authorized to edit ${Model.Badge.FriendlyTypeName}." );
+                error = ActionBadRequest( $"Not authorized to edit {Model.Badge.FriendlyTypeName}." );
                 return false;
             }
 

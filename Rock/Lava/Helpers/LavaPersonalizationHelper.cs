@@ -43,7 +43,11 @@ namespace Rock.Lava
         /// <param name="httpContext"></param>
         /// <param name="person">The person for whom the personalization segments will be retrieved. If not specified, the current user is assumed.</param>
         /// <returns></returns>
+#if REVIEW_NET
+        public static List<int> GetPersonalizationSegmentIdListForPersonFromContextCookie( ILavaRenderContext context, object httpContext = null, Person person = null )
+#else
         public static List<int> GetPersonalizationSegmentIdListForPersonFromContextCookie( ILavaRenderContext context, HttpContext httpContext = null, Person person = null )
+#endif
         {
             // Check if the personalization segments exist in the current lava context.
             person = person ?? LavaHelper.GetCurrentPerson( context );
@@ -61,6 +65,7 @@ namespace Rock.Lava
 
                 if ( httpContext != null )
                 {
+#if REVIEW_NETFRAMEWORK
                     // Try to get the segment list from the HttpContext cookie.
                     var segmentCookie = GetPersonalizationSegmentCookieData( person, httpContext );
 
@@ -68,6 +73,7 @@ namespace Rock.Lava
                     {
                         personSegmentIdList = segmentCookie.GetSegmentIds().ToList();
                     }
+#endif
                 }
 
                 // Retrieve the personalization segments from the database.
@@ -92,6 +98,11 @@ namespace Rock.Lava
         /// <param name="httpContext"></param>
         /// <param name="person"></param>
         /// <returns></returns>
+#if REVIEW_NET
+        public static void SetPersonalizationSegmentsForContext( List<int> segmentIdList, ILavaRenderContext lavaContext, object httpContext, Person person )
+        {
+        }
+#else
         public static void SetPersonalizationSegmentsForContext( List<int> segmentIdList, ILavaRenderContext lavaContext, HttpContext httpContext, Person person )
         {
             // If no target person is specified, get the current person from the Lava context.
@@ -121,11 +132,12 @@ namespace Rock.Lava
                     .ToArray();
                 segmentFilterCookieData.SegmentIdKeys = segmentIdKeys;
 
-                var newCookie = new HttpCookie( Rock.Personalization.RequestCookieKey.ROCK_SEGMENT_FILTERS, segmentFilterCookieData.ToJson() );
+                var newCookie = new HttpCookie( Rock.Personalization.RequestCookieKey.ROCK_SEGMENT_FILTERS, segmentFilterCookieData.ToCookieValue() );
 
                 SetCookie( httpContext, newCookie );
             }
         }
+#endif
 
         /// <summary>
         /// Get a list of personalization segment identifiers that apply to the specified person.
@@ -167,6 +179,7 @@ namespace Rock.Lava
         {
             var requestFilterIdList = new List<int>();
 
+#if REVIEW_NETFRAMEWORK
             var httpRequest = System.Web.HttpContext.Current?.Request;
             if ( httpRequest != null )
             {
@@ -200,10 +213,12 @@ namespace Rock.Lava
                     }
                 }
             }
+#endif
 
             return requestFilterIdList;
         }
 
+#if REVIEW_NETFRAMEWORK
         private static SegmentFilterCookieData GetPersonalizationSegmentCookieData( Person currentPerson, HttpContext httpContext )
         {
             var rockSegmentFiltersCookie = GetCookie( httpContext, RequestCookieKey.ROCK_SEGMENT_FILTERS );
@@ -218,7 +233,7 @@ namespace Rock.Lava
             SegmentFilterCookieData segmentFilterCookieData = null;
             if ( cookieValueJson != null )
             {
-                segmentFilterCookieData = cookieValueJson.FromJsonOrNull<SegmentFilterCookieData>();
+                segmentFilterCookieData = SegmentFilterCookieData.FromCookieValue( cookieValueJson, false );
                 bool isCookieDataValid = false;
                 if ( segmentFilterCookieData != null )
                 {
@@ -298,5 +313,6 @@ namespace Rock.Lava
                 response.Cookies.Set( cookie );
             }
         }
+#endif
     }
 }

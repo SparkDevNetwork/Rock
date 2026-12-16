@@ -17,7 +17,7 @@
 
 using System.Collections.Generic;
 using System.ComponentModel;
-#if REVIEW_WEBFORMS
+#if REVIEW_NETFRAMEWORK
 using System.Data.Entity.Spatial;
 #endif
 using System.Linq;
@@ -46,7 +46,7 @@ namespace Rock.Blocks.Core
     [Category( "Core" )]
     [Description( "Displays the details of a particular location." )]
     [IconCssClass( "ti ti-question-mark" )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     #region Block Attributes
 
@@ -463,7 +463,7 @@ namespace Rock.Blocks.Core
                     entity.State = box.Bag.AddressFields.State;
                 } );
 
-#if REVIEW_WEBFORMS
+#if REVIEW_NETFRAMEWORK
             box.IfValidProperty( nameof( box.Bag.GeoPoint_WellKnownText ),
                 () => entity.GeoPoint = box.Bag.GeoPoint_WellKnownText.IsNullOrWhiteSpace() ? null : DbGeography.FromText( box.Bag.GeoPoint_WellKnownText ) );
 
@@ -561,7 +561,7 @@ namespace Rock.Blocks.Core
 
             if ( !entity.IsAuthorized( Rock.Security.Authorization.EDIT, RequestContext.CurrentPerson ) )
             {
-                error = ActionBadRequest( $"Not authorized to edit ${Location.FriendlyTypeName}." );
+                error = ActionBadRequest( $"Not authorized to edit {Location.FriendlyTypeName}." );
                 return false;
             }
 
@@ -704,10 +704,60 @@ namespace Rock.Blocks.Core
                 return actionError;
             }
 
+            var originalParentLocationId = entity.ParentLocationId;
+            var originalLocationTypeValueId = entity.LocationTypeValueId;
+            var originalPrinterDeviceId = entity.PrinterDeviceId;
+
+            if ( box.IsValidProperty( nameof( box.Bag.Image ) ) && !new BinaryFileService( RockContext ).IsUploadedBinaryFileAllowedForPerson( box.Bag.Image.GetEntityId<BinaryFile>( RockContext ), entity.ImageId, RequestContext.CurrentPerson ) )
+            {
+                return ActionBadRequest( "Invalid image." );
+            }
+
             // Update the entity instance from the information in the bag.
             if ( !UpdateEntityFromBox( entity, box ) )
             {
                 return ActionBadRequest( "Invalid data." );
+            }
+
+            // Location security inherits from the parent location, so make
+            // sure the person can edit the parent location if it was changed.
+            if ( originalParentLocationId.HasValue && entity.ParentLocationId != originalParentLocationId )
+            {
+                var originalParent = new LocationService( RockContext ).Get( originalParentLocationId.Value );
+
+                if ( originalParent == null || !originalParent.IsAuthorized( Rock.Security.Authorization.EDIT, RequestContext.CurrentPerson ) )
+                {
+                    return ActionBadRequest( "You are not authorized to move this location out of its current parent location." );
+                }
+            }
+
+            if ( entity.ParentLocationId.HasValue && entity.ParentLocationId != originalParentLocationId )
+            {
+                var parentLocation = new LocationService( RockContext ).Get( entity.ParentLocationId.Value );
+
+                if ( parentLocation == null || !parentLocation.IsAuthorized( Rock.Security.Authorization.EDIT, RequestContext.CurrentPerson ) )
+                {
+                    return ActionBadRequest( "You are not authorized to add a location to the selected parent location." );
+                }
+            }
+
+            // Only accept a changed location type or printer that the screen offers.
+            if ( entity.LocationTypeValueId.HasValue && entity.LocationTypeValueId != originalLocationTypeValueId )
+            {
+                var locationTypeGuid = Rock.SystemGuid.DefinedType.LOCATION_TYPE.AsGuid();
+
+                if ( !new DefinedValueService( RockContext ).Queryable().Any( v => v.Id == entity.LocationTypeValueId.Value && v.DefinedType.Guid == locationTypeGuid ) )
+                {
+                    return ActionBadRequest( "Invalid location type." );
+                }
+            }
+
+            if ( entity.PrinterDeviceId.HasValue && entity.PrinterDeviceId != originalPrinterDeviceId )
+            {
+                if ( !new DeviceService( RockContext ).GetByDeviceTypeGuid( Rock.SystemGuid.DefinedValue.DEVICE_TYPE_PRINTER.AsGuid() ).Any( d => d.Id == entity.PrinterDeviceId.Value ) )
+                {
+                    return ActionBadRequest( "Invalid printer." );
+                }
             }
 
             // Ensure everything is valid before saving.
@@ -724,7 +774,7 @@ namespace Rock.Blocks.Core
                 entity.SaveAttributeValues( RockContext );
             } );
 
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
             Rock.CheckIn.KioskDevice.Clear();
 #endif
 
@@ -787,7 +837,7 @@ namespace Rock.Blocks.Core
             entityService.Delete( entity );
             RockContext.SaveChanges();
 
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
             Rock.CheckIn.KioskDevice.Clear();
 #endif
 

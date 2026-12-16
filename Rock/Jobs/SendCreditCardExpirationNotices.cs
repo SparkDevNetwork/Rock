@@ -120,7 +120,8 @@ namespace Rock.Jobs
             // Report any email send failures.
             if ( sendExpiredCreditCardNoticesResult.EmailSendExceptions.Any() )
             {
-                jobSummaryBuilder.AppendLine( $"<i class='ti ti-circle-filled text-danger'></i> {sendExpiredCreditCardNoticesResult.EmailSendExceptions.Count()} error(s) occurred when sending expired credit card notice(s). See exception log for details." );
+                jobSummaryBuilder.AppendLine( $"<i class='ti ti-circle-filled text-danger'></i> {sendExpiredCreditCardNoticesResult.EmailSendExceptions.Count()} error(s) occurred when sending expired credit card notice(s):" );
+                AppendErrorDetails( jobSummaryBuilder, sendExpiredCreditCardNoticesResult.EmailSendExceptions );
                 this.UpdateLastStatusMessage( jobSummaryBuilder.ToString() );
 
                 innerExceptions.AddRange( sendExpiredCreditCardNoticesResult.EmailSendExceptions );
@@ -139,7 +140,8 @@ namespace Rock.Jobs
             // Report any account removal failures.
             if ( removeExpiredSavedAccountsResult.AccountRemovalExceptions.Any() )
             {
-                jobSummaryBuilder.AppendLine( $"<i class='ti ti-circle-filled text-danger'></i> {removeExpiredSavedAccountsResult.AccountRemovalExceptions.Count()} error(s) occurred when removing saved, expired account(s). See exception log for details." );
+                jobSummaryBuilder.AppendLine( $"<i class='ti ti-circle-filled text-danger'></i> {removeExpiredSavedAccountsResult.AccountRemovalExceptions.Count()} error(s) occurred when removing saved, expired account(s):" );
+                AppendErrorDetails( jobSummaryBuilder, removeExpiredSavedAccountsResult.AccountRemovalExceptions );
                 this.UpdateLastStatusMessage( jobSummaryBuilder.ToString() );
 
                 innerExceptions.AddRange( removeExpiredSavedAccountsResult.AccountRemovalExceptions );
@@ -151,6 +153,20 @@ namespace Rock.Jobs
                 var aggregateException = new AggregateException( innerExceptions );
 
                 throw new RockJobWarningException( "Send Credit Card Expiration Notices completed with warnings.", aggregateException );
+            }
+        }
+
+        /// <summary>
+        /// Appends one line for each error to the job summary, so the status shows what
+        /// failed. Job warnings are not written to the Exception Log.
+        /// </summary>
+        /// <param name="jobSummaryBuilder">The job summary builder.</param>
+        /// <param name="exceptions">The errors to list.</param>
+        private void AppendErrorDetails( StringBuilder jobSummaryBuilder, IEnumerable<Exception> exceptions )
+        {
+            foreach ( var errorDetail in RockJobStatusHelper.GetLimitedExceptionDetails( exceptions ) )
+            {
+                jobSummaryBuilder.AppendLine( errorDetail.EncodeHtml() );
             }
         }
 
