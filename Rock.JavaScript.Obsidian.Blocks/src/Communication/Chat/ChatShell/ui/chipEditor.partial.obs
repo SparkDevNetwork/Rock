@@ -100,7 +100,7 @@
     import Icon from "./icon.partial.obs";
     import { avatarHue } from "./brand.partial";
     import { bareHost, FormatDoc, formatPieces, FormatRange, labelledLink, labelHost, parseFormat, pieceCap } from "../formatGrammar.partial";
-    import { Change, deleted, editAtCaret, fenced, FormatEdit, lineTools, markerPairs, OpenRun, prefixed, resolved, TextEdit, UndoStack, wrapped } from "./textEdits.partial";
+    import { Change, deleted, deleteSpan, editAtCaret, fenced, FormatEdit, lineTools, markerPairs, OpenRun, prefixed, resolved, TextEdit, UndoStack, wrapped } from "./textEdits.partial";
 
     // #region Types
 
@@ -192,6 +192,7 @@
 
     const editorElement = ref<HTMLElement>();
     let composing = false;
+    let canceledEdit: TextEdit | null = null;
     let nativeStart: TextEdit | null = null;
     let published: string | null = null;
     let deferredLoad: string | null = null;
@@ -245,32 +246,32 @@
         }
 
         if (event.key === "Enter") {
-            event.preventDefault();
+            cancelEdit(event);
             enter(event.shiftKey);
         }
         else if ((event.ctrlKey || event.metaKey) && !event.altKey && /^[zy]$/i.test(event.key)) {
-            event.preventDefault();
+            cancelEdit(event);
             restore(event.shiftKey || event.key.toLowerCase() === "y");
         }
         else if (event.key === "Escape") {
             emit("escape");
         }
         else if (event.key === "ArrowUp" && getText() === "") {
-            event.preventDefault();
+            cancelEdit(event);
             emit("upWhenEmpty");
         }
         else if ((event.ctrlKey || event.metaKey) && !event.altKey && formatForKey(event)) {
-            event.preventDefault();
+            cancelEdit(event);
             applyFormat(formatForKey(event) as FormatKind);
         }
         else if ((event.ctrlKey || event.metaKey) && /^[biu]$/i.test(event.key)) {
             // The wire is plain text, so the browser's own bold, italic and underline would show what never sends.
-            event.preventDefault();
+            cancelEdit(event);
         }
         else if (event.key === "Backspace" || event.key === "Delete") {
             const range = caretRange(editorElement.value!);
             if (range.collapsed && chipBeside(range, event.key === "Backspace")) {
-                event.preventDefault();
+                cancelEdit(event);
                 erase(event.key === "Backspace" ? "backward" : "forward");
             }
         }
@@ -287,43 +288,74 @@
         deleteHardLineForward: "lineForward"
     };
 
+    // A keyboard can still delete from a reused text node after cancellation.
+    // Keep our selection in wire offsets since a live DOM range moves with that deletion.
+    function cancelEdit(event: Event, edit = readEdit()): void {
+        event.preventDefault();
+        canceledEdit = edit;
+    }
+
     function onBeforeInput(input: Event): void {
         const event = input as InputEvent;
-        if (props.isDisabled || composing || event.isComposing || event.defaultPrevented || !event.cancelable) {
+        if (props.isDisabled || composing || event.isComposing || event.defaultPrevented) {
             return;
         }
 
+        canceledEdit = null;
+        nativeStart = null;
         const type = event.inputType;
-        // Keep native spelling and replacement ranges in ordinary text.
-        // A plain deletion also has only one owner on mobile keyboards.
-        const plain = !heldRun && !pairs.length && !wire.includes("<@") && drawing.lines.length === 1 && drawing.lines[0].kind === "plain";
-        if (event.isTrusted && plain && (type === "insertText" || type === "deleteContentBackward" || type === "deleteContentForward")) {
-            nativeStart = readEdit();
+        const deleting = type in deletes || type === "deleteContent";
+        const inserting = type === "insertText" || type === "insertReplacementText";
+        if (inserting || deleting) {
+            const root = editorElement.value!;
+            const target = event.getTargetRanges?.()[0];
+            const range = target && root.contains(target.startContainer) && root.contains(target.endContainer)
+                ? target : caretRange(root);
+            const edit = rangeEdit(root, range, wire);
+            const data = event.data ?? event.dataTransfer?.getData("text/plain");
+            // Without an explicit range, a deletion still has to stay
+            // on the same side of every hidden boundary as the caret.
+            const span = deleting && edit.from === edit.to
+                ? deleteSpan(edit, deletes[type] ?? "backward", drawing) : edit;
+            if (!event.cancelable || ((target || event.isTrusted) && !/[\r\n]/.test(data ?? "")
+                && plainRange(Math.min(edit.from, span.from), Math.max(edit.to, span.to)))) {
+                nativeStart = { text: wire, from: span.from, to: span.to };
+                return;
+            }
+            if (deleting) {
+                cancelEdit(event, edit);
+                change(edit, { erase: deletes[type] ?? "backward" });
+            }
+            else if (data !== undefined) {
+                cancelEdit(event, edit);
+                change(edit, { insert: clean(data).replace(/\r\n?/g, "\n") }, type === "insertText");
+            }
+        }
+        else if (!event.cancelable) {
             return;
         }
-        if (type === "insertText" && event.data !== null) {
-            event.preventDefault();
-            insertText(event.data, undefined, true);
-        }
         else if (type === "insertParagraph" || type === "insertLineBreak") {
-            event.preventDefault();
+            cancelEdit(event);
             enter(type === "insertLineBreak");
         }
-        else if (type in deletes) {
-            event.preventDefault();
-            erase(deletes[type]);
-        }
         else if (type.startsWith("format")) {
-            event.preventDefault();
+            cancelEdit(event);
             const kind = ({ formatBold: "bold", formatItalic: "italic", formatStrikeThrough: "strike" } as Record<string, FormatKind>)[type];
             if (kind) {
                 applyFormat(kind);
             }
         }
         else if (type === "historyUndo" || type === "historyRedo") {
-            event.preventDefault();
+            cancelEdit(event);
             restore(type === "historyRedo");
         }
+    }
+
+    function plainRange(from: number, to: number): boolean {
+        return !wire.slice(from, to).includes("\n")
+            && !drawing.lines.some(line => line.markerTo !== undefined && line.from < to && line.markerTo > from)
+            && !drawing.ranges.some(range => range.from < to && range.to > from
+                && (range.role === "marker" || range.role === "address" || range.role === "token"));
     }
 
     function enter(newLine: boolean): void {
@@ -350,6 +382,7 @@
     }
 
     function startComposition(): void {
+        canceledEdit = null;
         composing = true;
         nativeStart = readEdit();
         published = null;
@@ -413,6 +446,10 @@
     }
 
     function onInput(event: Event): void {
+        if (canceledEdit) {
+            draw(canceledEdit, drawnNames);
+            return;
+        }
         const { before, insert } = nativeChange();
         const action = { insert };
         if (composing || (event as InputEvent).isComposing) {
@@ -441,8 +478,8 @@
      * stays the text it is, as the server would leave it.
      */
     function onPaste(event: ClipboardEvent): void {
-        event.preventDefault();
         finishComposition();
+        cancelEdit(event);
         if (props.isDisabled) {
             return;
         }
@@ -492,6 +529,7 @@
         }
         event.clipboardData.setData("text/plain", copied);
         if (isCut && !props.isDisabled) {
+            canceledEdit = edit;
             change(edit, { erase: "backward" });
         }
     }
@@ -577,6 +615,8 @@
             return;
         }
 
+        canceledEdit = null;
+        nativeStart = null;
         placedAt = -1;
         const isFocused = document.activeElement === element;
         const held = isFocused ? getText() : "";
@@ -799,8 +839,10 @@
 
     function readEdit(): TextEdit {
         const root = editorElement.value!;
-        const range = caretRange(root);
-        const text = serialize(root);
+        return rangeEdit(root, caretRange(root), serialize(root));
+    }
+
+    function rangeEdit(root: HTMLElement, range: AbstractRange, text: string): TextEdit {
         const from = Math.min(text.length, offsetOf(root, range.startContainer, range.startOffset, false));
         const to = range.collapsed ? from : Math.min(text.length, offsetOf(root, range.endContainer, range.endOffset, true));
         return { text, from, to };
@@ -832,6 +874,9 @@
     }
 
     function selectEdit(edit: TextEdit): void {
+        if (canceledEdit) {
+            canceledEdit = edit;
+        }
         placedAt = edit.from === edit.to ? edit.from : -1;
         const root = editorElement.value!;
         const range = document.createRange();
@@ -862,6 +907,13 @@
 
         const typed = mentionQueryAtCaret();
         const before = readEdit();
+        // A token starts with "<", which cannot follow a closing mark.
+        // Insert at the same visible stop inside the mark, leaving the
+        // picker's trailing space outside when the run settles.
+        const edge = !typed && before.from === before.to && pairs.find(pair => pair.close.to === before.from && markAt(pair.open));
+        if (edge) {
+            before.from = before.to = edge.close.from;
+        }
         const start = typed ? before.from - typed.query.length - 1 : before.from;
         const names = pasteNames();
         names.set(token.slice(2, -1).toLowerCase(), name);

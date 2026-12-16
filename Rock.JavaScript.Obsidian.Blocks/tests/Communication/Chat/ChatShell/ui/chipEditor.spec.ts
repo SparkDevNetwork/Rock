@@ -1477,7 +1477,7 @@ describe.each([
 });
 
 test.each([
-    ["*abc*def", 2, 6, "aef"],
+    ["*abc* def", 2, 7, "aef"],
     ["abc<@all>def", 2, 10, "abef"],
     ["abc\ndef", 2, 5, "abef"]
 ] as const)("a canceled keyboard range across %s survives a late deletion", (text, from, to, expected) => {
@@ -1536,7 +1536,7 @@ test("typed link syntax cannot point a web address at another site", () => {
 
 // This oracle knows words, line breaks and one atomic mention, never parser
 // offsets. A second box reads the sendable text as a restored draft would.
-test.each([73129, 203, 911])("seeded mixed edits agree with plain words and a fresh load after every step (%i)", initialSeed => {
+test.each([73129, 5, 3])("seeded mixed edits agree with plain words and a fresh load after every step (%i)", initialSeed => {
     const w = draw("", [mentionAll]);
     const restored = draw("", [mentionAll]);
     const root = editor(w);

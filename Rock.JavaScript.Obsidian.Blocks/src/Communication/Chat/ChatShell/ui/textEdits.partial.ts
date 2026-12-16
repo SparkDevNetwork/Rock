@@ -46,6 +46,16 @@ export function wrapped(text: string, from: number, to: number, markers: readonl
 
     const doc = parseFormat(text);
     const pairs = markerPairs(text, doc);
+    // A selection ending just inside the next opener contains none of
+    // its words. Keep that marker with the unselected text.
+    for (const { open, close } of pairs) {
+        if (to > open.from && to <= open.to) {
+            to = open.from;
+        }
+        if (from >= close.from && from < close.to) {
+            from = close.to;
+        }
+    }
     // A selection can start on either side of an invisible marker. Expand
     // intersected labels as units so a tool never edits their address.
     for (const { open, close } of pairs) {
@@ -377,7 +387,7 @@ function segmentAt(text: string, at: number, byWord: boolean): Span {
 }
 
 /** Word jumps see past hidden markers, without losing their wire offsets. */
-function deleteSpan(edit: TextEdit, kind: DeleteKind, doc: FormatDoc): Span {
+export function deleteSpan(edit: TextEdit, kind: DeleteKind, doc: FormatDoc): Span {
     const { text, from, to } = edit;
     if (from !== to) {
         return edit;
