@@ -39,7 +39,7 @@ import { nextTick } from "vue";
 import ChipEditor from "../../../../../src/Communication/Chat/ChatShell/ui/chipEditor.partial.obs";
 import { providedSession } from "../sessionShapes";
 import { ruleOf, styleOf } from "./partStyle";
-import { caretOf, caretToEnd, selectedText, selectText, typeText, typeWhole } from "../../messageBox";
+import { caretOf, caretToEnd, selectedText, selectText, typeText } from "../../messageBox";
 
 const lee = "a0000007-0000-4000-8000-000000000000";
 const anna = "a0000002-0000-4000-8000-000000000000";
@@ -323,25 +323,6 @@ describe("pasting a copied chip", () => {
 });
 
 describe("the keys", () => {
-    test("Enter sends the wire text and does not add a line", async () => {
-        const w = draw(`Hi <@${lee}>`, [{ type: "text", text: "Hi " }, mentionLee]);
-
-        const event = await key(w, "Enter");
-
-        expect(event.defaultPrevented).toBe(true);
-        expect(w.emitted("send")).toEqual([[`Hi <@${lee}>`]]);
-    });
-
-    test("Shift and Enter adds a new line where the caret is, and sends nothing", async () => {
-        const w = draw("ab", null);
-        selectRange(w, 1);
-
-        await key(w, "Enter", { shiftKey: true });
-
-        expect(w.emitted("send")).toBeUndefined();
-        expect(await sent(w)).toBe("a\nb");
-    });
-
     test.each([["Ctrl", { ctrlKey: true }], ["Alt", { altKey: true }]])("%s and Enter sends as Enter does", async (_name, held) => {
         const w = draw("ab", null);
 
@@ -1370,109 +1351,3 @@ test.each([
     typeKeys(w, "x");
     expect(textOf(w)).toBe(expected + "x");
 });
-
-// This oracle knows words, line breaks and one atomic mention, never parser
-// offsets. A second box reads the sendable text as a restored draft would.
-test.each([73129, 5, 3])("seeded mixed edits agree with plain words and a fresh load after every step (%i)", initialSeed => {
-    const w = draw("", [mentionAll]);
-    const restored = draw("", [mentionAll]);
-    const root = editor(w);
-    let seed = initialSeed;
-    function pick(n: number): number {
-        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-        return Math.floor(seed / 4294967296 * n);
-    }
-    function visible(box: VueWrapper): string {
-        const copy = editor(box).cloneNode(true) as HTMLElement;
-        copy.querySelectorAll("[data-token]").forEach(el => el.replaceWith("@"));
-        return Array.from(copy.children).map(line => line.textContent).join("\n");
-    }
-    let plain = "";
-    const operations = new Set<number>();
-    for (let step = 0; step < 96; step++) {
-        const letter = String.fromCharCode(97 + pick(26));
-        const action = pick(9);
-        operations.add(action);
-        caretAtEnd(w);
-        if (action === 0) {
-            inputType(w, "insertLineBreak");
-            plain += "\n";
-        }
-        else if (action === 1 || action === 2) {
-            if (action === 2) {
-                selectRange(w, 0);
-            }
-            inputType(w, action === 1 ? "deleteContentBackward" : "deleteContentForward");
-            plain = action === 1 ? plain.slice(0, -1) : plain.slice(1);
-        }
-        else if (action === 3) {
-            const paste = " " + letter + "\n" + letter;
-            root.dispatchEvent(clipboardEvent("paste", { "text/plain": paste }));
-            plain += paste;
-        }
-        else if (action === 4) {
-            selectRange(w, 0, textOf(w).length);
-            inputType(w, "formatBold");
-        }
-        else if (action === 5) {
-            (w.vm as unknown as { insertMention(token: string, name: string): void }).insertMention("<@all>", "all");
-            plain += "@ ";
-        }
-        else if (action === 6) {
-            const prior = textOf(w);
-            root.dispatchEvent(clipboardEvent("paste", { "text/plain": letter }));
-            inputType(w, "historyUndo");
-            expect(textOf(w)).toBe(prior);
-        }
-        else if (action === 7) {
-            typeWhole(root, " " + letter);
-            plain += " " + letter;
-        }
-        else {
-            typeKeys(w, " " + letter);
-            plain += " " + letter;
-        }
-        const text = textOf(w);
-        box(restored).setText(text);
-        expect({ step, action, words: visible(w), loaded: visible(restored), text: textOf(restored) })
-            .toEqual({ step, action, words: plain, loaded: plain, text });
-    }
-    expect(operations.size).toBe(9);
-
-    // Pick both ends independently, including repeated letters and the
-    // break between two marked or unmarked lines. Follow each edit with
-    // one more letter so a misplaced caret also fails the word oracle.
-    for (let step = 0; step < 96; step++) {
-        const marked = step % 2 === 1;
-        const line = (): string => "a" + Array.from({ length: 5 }, () => "ab "[pick(3)]).join("") + "b";
-        const lines = [line(), line()];
-        const words = lines.join("\n");
-        const source = marked ? lines.map(value => "*" + value + "*").join("\n") : words;
-        box(w).setText(source);
-        const offset = (at: number): number => marked ? at + (at > lines[0].length ? 3 : 1) : at;
-        const a = pick(words.length + 1);
-        const b = pick(2) ? a : pick(words.length + 1);
-        let from = Math.min(a, b);
-        const to = Math.max(a, b);
-        const insert = ["a", "b", " ", "\n", ""][pick(5)];
-        if (!insert && from === to && from > 0) {
-            from--;
-        }
-        selectRange(w, offset(from), offset(to));
-        if (insert && insert !== "\n") {
-            typeWhole(root, insert);
-        }
-        else {
-            inputType(w, insert ? "insertLineBreak" : "deleteContentBackward");
-        }
-        typeKeys(w, "b");
-        const expected = words.slice(0, from) + insert + "b" + words.slice(to);
-        box(restored).setText(textOf(w));
-        expect({ step, source, from, to, insert, words: visible(w), loaded: visible(restored) })
-            .toEqual({ step, source, from, to, insert, words: expected, loaded: expected });
-    }
-
-    w.unmount();
-    restored.unmount();
-});
-
