@@ -32,6 +32,8 @@
 //
 // The editable element is marked data-testid="chip-editor"; each chip data-testid="editor-chip",
 // not editable itself.
+import { readFileSync } from "fs";
+import { join } from "path";
 import { mount, VueWrapper } from "@vue/test-utils";
 import { nextTick } from "vue";
 import ChipEditor from "../../../../../src/Communication/Chat/ChatShell/ui/chipEditor.partial.obs";
@@ -759,3 +761,85 @@ describe("applyFormat", () => {
 });
 
 // #endregion Formatting
+
+function box(w: VueWrapper): { setText(text: string): void, setLink(from: number, url: string | null): void } {
+    return w.vm as unknown as ReturnType<typeof box>;
+}
+
+describe("drawing the wire text", () => {
+    test("every corpus body round trips through the actual box", () => {
+        const w = draw("", null);
+        const { bodies } = JSON.parse(readFileSync(join(__dirname, "../formatCorpus.json"), "utf8")) as { bodies: { body: string }[] };
+        expect(bodies.filter(({ body }) => {
+            box(w).setText(body);
+            return textOf(w) !== body.replace(/\u00a0/g, " ").replace(/\u200b/g, "");
+        }).slice(0, 5)).toEqual([]);
+    });
+
+    test("draws only words for marks and labels, keeps bare addresses editable", () => {
+        const w = draw("*one* _two_ ~three~ `four` [site](https://example.org/x) https://x.org", null);
+        const root = editor(w);
+        expect(root.textContent).toBe("one two three four site https://x.org");
+        expect(["strong", "em", "s", "code"].map(tag => root.querySelector(tag)?.textContent)).toEqual(["one", "two", "three", "four"]);
+        expect(root.querySelector("a,[href]")).toBeNull();
+        expect(root.querySelector("[data-host]")?.getAttribute("data-host")).toBe("example.org");
+        expect([...root.querySelectorAll("[data-marker]")].every(node => node.hasAttribute("hidden") && !node.textContent)).toBe(true);
+        expect(textOf(w)).toBe("*one* _two_ ~three~ `four` [site](https://example.org/x) https://x.org");
+    });
+
+    test("draws line kinds, typed numbers, hidden fences and a mid-line block", () => {
+        const w = draw("> q\n- a\n* b\n1. c\n007. d\n```js\n*literal*\n```\nrun ```cmd``` now", null);
+        const root = editor(w);
+        expect([...root.querySelectorAll("[data-line]")].map(el => el.getAttribute("data-line")))
+            .toEqual(["quote", "bullet", "bullet", "ordered", "ordered", "fence", "code", "fence", "plain"]);
+        expect([...root.querySelectorAll("[data-number]")].map(el => el.getAttribute("data-number"))).toEqual(["1", "7"]);
+        expect(root.querySelectorAll("[data-line=fence][hidden]")).toHaveLength(2);
+        expect(root.querySelector("[data-line=code]")?.textContent).toBe("*literal*");
+        expect(root.querySelector(".chat-ed-block")?.textContent).toBe("cmd");
+    });
+
+    test("a chip keeps its own style and weight inside emphasis", () => {
+        const w = draw("*_<@all>_*", [mentionAll]);
+        expect(chips(w)).toHaveLength(1);
+        expect(chips(w)[0].closest("strong,em")).toBeNull();
+        expect(editor(w).textContent).toBe("@all");
+    });
+
+    test("a keystroke preserves the run's element, its text node and the other line", () => {
+        const w = draw("*one*\n_unchanged_", null);
+        const root = editor(w);
+        const run = root.querySelector("strong")!;
+        const node = run.firstChild as Text;
+        const other = root.querySelector("em");
+        node.insertData(1, "x");
+        caretAt(range => range.setStart(node, 2));
+        root.dispatchEvent(new InputEvent("input"));
+        expect(root.querySelector("strong")).toBe(run);
+        expect(run.firstChild).toBe(node);
+        expect(root.querySelector("em")).toBe(other);
+        expect(window.getSelection()!.anchorOffset).toBe(2);
+        expect(textOf(w)).toBe("*oxne*\n_unchanged_");
+    });
+
+    test("composition commits once, without redrawing incomplete text", () => {
+        const w = draw("*x", null);
+        const root = editor(w);
+        const node = root.firstChild as Text;
+        root.dispatchEvent(new CompositionEvent("compositionstart"));
+        node.data = "*字*";
+        root.dispatchEvent(new InputEvent("input", { isComposing: true }));
+        expect(root.firstChild).toBe(node);
+        expect(root.querySelector("strong")).toBeNull();
+        root.dispatchEvent(new CompositionEvent("compositionend"));
+        expect(root.querySelector("strong")?.textContent).toBe("字");
+        expect(w.emitted("update:text")).toEqual([["*字*"]]);
+    });
+
+    test("a selection in a hidden marker snaps to the words", () => {
+        const w = draw("a **word**", null);
+        caretAt(range => range.setStart(editor(w).querySelector("[data-marker]")!, 0));
+        document.dispatchEvent(new Event("selectionchange"));
+        expect(window.getSelection()!.anchorNode).toBe(editor(w).querySelector("strong")?.firstChild);
+    });
+});
+
