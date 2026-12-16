@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+import { parseFormat } from "../formatGrammar.partial";
 import type { FormatKind } from "./chipEditor.partial.obs";
 
 /** A format's edit: the new text and the selection in it, as offsets in the wire text. */
@@ -189,11 +190,96 @@ export type TextEdit = { text: string, from: number, to: number };
 type Span = { from: number, to: number };
 type DeleteKind = "backward" | "forward" | "wordBackward" | "wordForward" | "lineBackward";
 
-export function resolved(edit: TextEdit, _run: Span | null): TextEdit {
-    return edit;
+function caret(text: string, at: number): TextEdit {
+    return { text, from: at, to: at };
 }
 
-export function continued(_edit: TextEdit): TextEdit | null {
+// ICU counts these four controls as spaces in addition to Unicode White_Space.
+function isSpace(character: string): boolean {
+    return (character >= "\u001c" && character <= "\u001f") || /\p{White_Space}/u.test(character);
+}
+
+/**
+ * The box supplies the whole held run, both markers included. Its edges can be
+ * spaces or the pair can be empty, so the grammar cannot locate it for us.
+ */
+export function resolved(edit: TextEdit, run: Span | null): TextEdit {
+    if (!run) {
+        return edit;
+    }
+
+    const { text } = edit;
+    const { from, to } = run;
+    const body = text.slice(from, to);
+    const marker = ["```", "**", "~~", "*", "_", "~", "`"].find(m => body.length >= m.length * 2 && body.startsWith(m) && body.endsWith(m));
+    if (!marker) {
+        return edit;
+    }
+
+    const width = marker.length;
+    let first = from + width;
+    let last = to - width;
+    while (first < last && isSpace(text[first])) {
+        first++;
+    }
+    while (last > first && isSpace(text[last - 1])) {
+        last--;
+    }
+
+    // Keep the selection on the same characters. Whitespace alone survives
+    // without either marker, just as if those spaces had been typed outside.
+    const words = first === last ? "" : marker + text.slice(first, last) + marker;
+    const made = text.slice(0, from) + text.slice(from + width, first) + words + text.slice(last, to - width) + text.slice(to);
+    function offset(at: number): number {
+        if (at <= from) {
+            return at;
+        }
+        if (at >= to) {
+            return at + made.length - text.length;
+        }
+        if (first === last || at < first) {
+            return Math.max(from, at - width);
+        }
+        return at > last ? Math.min(to, at + width) : at;
+    }
+
+    return { text: made, from: offset(edit.from), to: offset(edit.to) };
+}
+
+/** A plain newline belongs to the box. Only a formatted line needs a special edit. */
+export function continued(edit: TextEdit): TextEdit | null {
+    const { text, from, to } = edit;
+    const { lines } = parseFormat(text);
+    const index = lines.findIndex(line => line.to >= from);
+    const line = lines[index];
+    const before = text.slice(0, from);
+    const after = text.slice(to);
+
+    if (line.markerTo !== undefined && from >= line.markerTo) {
+        if (from === line.markerTo && to === line.to) {
+            return caret(text.slice(0, line.from) + after, line.from);
+        }
+
+        // A tenth digit would turn the number into literal text.
+        const prefix = line.number === undefined ? text.slice(line.from, line.markerTo)
+            : line.number === 999999999 ? "" : `${line.number + 1}. `;
+        return caret(before + "\n" + prefix + after, from + 1 + prefix.length);
+    }
+
+    if (line.kind === "plain" && line.to === from && openingFence.test(text.slice(line.from, from))) {
+        return caret(before + "\n\n```" + after, from + 1);
+    }
+
+    if (line.kind === "code") {
+        const next = lines[index + 1];
+        if (line.from === line.to && from === to && next?.kind === "fence") {
+            // Move the empty line past the closing fence, keeping any following lines.
+            const throughFence = before + text.slice(next.from, next.to) + "\n";
+            return caret(throughFence + text.slice(next.to), throughFence.length);
+        }
+        return caret(before + "\n" + after, from + 1);
+    }
+
     return null;
 }
 

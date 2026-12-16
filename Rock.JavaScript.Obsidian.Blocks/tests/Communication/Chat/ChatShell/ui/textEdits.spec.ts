@@ -15,7 +15,7 @@
 // </copyright>
 //
 import { parseFormat } from "../../../../../src/Communication/Chat/ChatShell/formatGrammar.partial";
-import { continued, deleted, fenced, prefixed, resolved, TextEdit, UndoStack, wrapped } from "../../../../../src/Communication/Chat/ChatShell/ui/textEdits.partial";
+import { continued, fenced, prefixed, resolved, TextEdit, wrapped } from "../../../../../src/Communication/Chat/ChatShell/ui/textEdits.partial";
 
 describe("formatting the selection", () => {
     test.each(["*", "_", "~", "`"])("%s keeps the selected words inside, spaces outside", marker => {
