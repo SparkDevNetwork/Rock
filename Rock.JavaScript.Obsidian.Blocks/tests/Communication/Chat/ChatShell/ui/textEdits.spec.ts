@@ -15,7 +15,7 @@
 // </copyright>
 //
 import { parseFormat } from "../../../../../src/Communication/Chat/ChatShell/formatGrammar.partial";
-import { continued, fenced, prefixed, resolved, TextEdit, wrapped } from "../../../../../src/Communication/Chat/ChatShell/ui/textEdits.partial";
+import { continued, deleted, fenced, prefixed, resolved, TextEdit, wrapped } from "../../../../../src/Communication/Chat/ChatShell/ui/textEdits.partial";
 
 describe("formatting the selection", () => {
     test.each(["*", "_", "~", "`"])("%s keeps the selected words inside, spaces outside", marker => {
@@ -116,6 +116,58 @@ describe("Shift and Enter", () => {
     test("ordinary lines leave the newline to the box", () => {
         expect(continued(edit("a - word|"))).toBeNull();
         expect(continued(edit("say ```|"))).toBeNull();
+    });
+});
+
+
+describe("deleting and cutting", () => {
+    test.each(["backward", "forward", "wordBackward", "wordForward", "lineBackward"] as const)("%s takes the other marker on either side of a cut", kind => {
+        expect(deleted(edit("a |**Sun|day**!"), kind)).toEqual(edit("a |day!"));
+        expect(deleted(edit("a ~~Sun|day~~!|"), kind)).toEqual(edit("a Sun|"));
+        expect(deleted(edit("a _Su|nd|ay_!"), kind)).toEqual(edit("a _Su|ay_!"));
+        expect(deleted(edit("a *|Sunday|*!"), kind)).toEqual(edit("a |!"));
+    });
+
+    test.each([
+        ["*Sunday*|", "backward", "Sunday|"],
+        ["|*Sunday*", "forward", "|Sunday"],
+        ["a **|Sunday**", "backward", "a |Sunday"],
+        ["a **Sunday|**", "forward", "a Sunday|"],
+        ["go *|Sunday*", "wordBackward", "|Sunday"],
+        ["*Sunday|* now", "wordForward", "Sunday|"],
+        ["one\ntwo *Sun|day*", "lineBackward", "one\n|day"],
+        ["- |Sunday", "backward", "|Sunday"],
+        ["1. one\n007. |two", "backward", "1. one\n|two"],
+        ["> |word", "backward", "|word"],
+        ["a\n|b", "backward", "a|b"],
+        ["a|\nb", "forward", "a|b"],
+        ["unclosed *a|", "backward", "unclosed *|"],
+        ["a `*a|*`", "backward", "a `*|*`"],
+        ["*a* *x|*", "backward", "*a* |"],
+        ["*|x*", "forward", "|"],
+        ["_one two|_", "wordBackward", "_one_ |"],
+        ["*|one two*", "wordForward", "| *two*"],
+        ["go!  |", "wordBackward", "go|"],
+        ["a🌙|b", "backward", "a|b"],
+        ["a|👩‍💻b", "forward", "a|b"],
+        ["e\u0301|", "backward", "|"],
+        ["*<@all>|*", "backward", "|"],
+        ["hi |<@all>!", "forward", "hi |!"],
+        ["a <@a|ll>!", "backward", "a |!"],
+        ["go [|here|](https://x.org)!", "forward", "go |!"],
+        ["|go [he|re](https://x.org)", "backward", "|re"],
+        ["go [he|re](https://x.org)!|", "forward", "go he|"],
+        ["[he|r|e](https://x.org)", "forward", "[he|e](https://x.org)"],
+        ["*one _two|_ three*", "backward", "*one _tw|_ three*"],
+        ["*_|x|_*", "backward", "|"],
+        ["*a _b|c_ d* and ~e|f~", "forward", "a b|f"],
+        ["|*a* and _b|c_", "forward", "|c"],
+        ["go |```a|b```!", "backward", "go |b!"],
+        ["|say\n```ts\na|b\n```\nnext", "forward", "|b\nnext"],
+        ["|word", "backward", "|word"],
+        ["word|", "forward", "word|"]
+    ] as const)("%s with %s", (before, kind, after) => {
+        expect(deleted(edit(before), kind)).toEqual(edit(after));
     });
 });
 
