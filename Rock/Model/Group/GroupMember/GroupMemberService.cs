@@ -1036,6 +1036,52 @@ namespace Rock.Model
         }
 
         /// <summary>
+        /// Creates a new, unsaved group member of the correct type for the
+        /// specified group. A group whose type is LMS Class gets a
+        /// <see cref="LearningParticipant"/>; any other group gets a plain
+        /// <see cref="GroupMember"/>. The group is set (and, for an LMS class,
+        /// the class and default learning values); the caller sets the person,
+        /// role and status.
+        /// </summary>
+        /// <param name="group">The group the new member will belong to.</param>
+        /// <returns>The new group member.</returns>
+        internal static GroupMember CreateGroupMember( Group group )
+        {
+            /*
+                12/14/2026 - ZK
+
+                LMS classes use Table-Per-Type inheritance (LearningParticipant : GroupMember).
+                When a plain GroupMember is saved into an LMS class, the GroupMember save hook
+                inserts the LearningParticipant row with raw SQL, but the instance tracked by the
+                RockContext is still a plain GroupMember. Any later query in the same context then
+                materializes that row as a LearningParticipant and EF throws because two instances
+                share the same key. Creating a LearningParticipant up front lets EF insert both
+                rows itself, keeps the tracked type correct and runs the LearningParticipant save
+                hook (which creates the program completion record).
+
+                Reason: Prevent duplicate key errors when adding people to LMS classes. (Fixes #7198)
+            */
+            var groupTypeGuid = GroupTypeCache.GetGuid( group.GroupTypeId );
+            var isLmsClass = groupTypeGuid == SystemGuid.GroupType.GROUPTYPE_LMS_CLASS.AsGuid();
+
+            if ( isLmsClass )
+            {
+                return new LearningParticipant
+                {
+                    GroupId = group.Id,
+                    LearningClassId = group.Id,
+                    LearningCompletionStatus = Enums.Lms.LearningCompletionStatus.Incomplete,
+                    LearningGradePercent = 0
+                };
+            }
+
+            return new GroupMember
+            {
+                GroupId = group.Id
+            };
+        }
+
+        /// <summary>
         /// Takes an existing queryable of group members, and filters
         /// the data to where the member has not had an attendance within
         /// x number of weeks.

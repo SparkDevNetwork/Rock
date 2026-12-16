@@ -228,7 +228,7 @@ namespace Rock.Workflow.Action
                 bool isNew = false;
                 if ( groupMember == null )
                 {
-                    groupMember = new GroupMember();
+                    groupMember = GroupMemberService.CreateGroupMember( group );
                     groupMember.PersonId = person.Id;
                     groupMember.GroupId = group.Id;
                     isNew = true;
