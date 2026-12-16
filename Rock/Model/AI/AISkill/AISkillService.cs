@@ -96,7 +96,11 @@ namespace Rock.Model
 
             if ( skill == null )
             {
+#if NETFRAMEWORK
                 skill = rockContext.Set<AISkill>().Create();
+#else
+                skill = rockContext.Set<AISkill>().CreateProxy();
+#endif
 
                 skill.Guid = skillGuid;
                 skill.Name = name;

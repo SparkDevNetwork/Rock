@@ -85,6 +85,7 @@ namespace Rock.Reporting.DataSelect.Person
             get { return typeof( string ); }
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the grid field.
         /// </summary>
@@ -107,6 +108,7 @@ namespace Rock.Reporting.DataSelect.Person
 
             return callbackField;
         }
+#endif
 
         /// <inheritdoc/>
         public override ObsidianGridField GetObsidianGridField( Type entityType, string selection, RockContext rockContext, RockRequestContext requestContext )
@@ -240,6 +242,7 @@ namespace Rock.Reporting.DataSelect.Person
             return selectNoteExpression;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -311,6 +314,7 @@ namespace Rock.Reporting.DataSelect.Person
                 }
             }
         }
+#endif
 
         #endregion
 

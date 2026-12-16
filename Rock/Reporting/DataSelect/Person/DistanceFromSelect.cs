@@ -241,13 +241,23 @@ namespace Rock.Reporting.DataSelect.Person
                     if ( geoString.StartsWith( "POLYGON" ) )
                     {
                         // GeoFence
+#if REVIEW_NETFRAMEWORK
                         var location = locationService.GetByGeoFence( DbGeography.PolygonFromText( geoString, DbGeography.DefaultCoordinateSystemId ) );
+#else
+                        var fence = new NetTopologySuite.IO.WKTReader().Read( geoString ) as NetTopologySuite.Geometries.Polygon;
+                        var location = locationService.GetByGeoFence( fence );
+#endif
                         locationGuid = location.Guid.ToString();
                     }
                     else if ( geoString.StartsWith( "POINT" ) )
                     {
                         // GeoPoint
+#if REVIEW_NETFRAMEWORK
                         var location = locationService.GetByGeoPoint( DbGeography.FromText( geoString, DbGeography.DefaultCoordinateSystemId ) );
+#else
+                        var point = new NetTopologySuite.IO.WKTReader().Read( geoString ) as NetTopologySuite.Geometries.Point;
+                        var location = locationService.GetByGeoPoint( point );
+#endif
                         locationGuid = location.Guid.ToString();
                     }
                 }
@@ -320,7 +330,11 @@ namespace Rock.Reporting.DataSelect.Person
                         .SelectMany( m => m.Group.GroupLocations )
                         .Where( gl => gl.GroupLocationTypeValueId == locationTypeValueId )
                         .Where( gl => gl.Location.GeoPoint != null )
+#if REVIEW_NET
+                        .Select( s => ( double? ) Math.Round( s.Location.GeoPoint.Distance( selectedLocation.GeoPoint ) * Location.MilesPerMeter, 2 ) )
+#else
                         .Select( s => DbFunctions.Truncate( s.Location.GeoPoint.Distance( selectedLocation.GeoPoint ) * Location.MilesPerMeter, 2 ) )
+#endif
                         .FirstOrDefault() );
             }
             else
@@ -334,6 +348,7 @@ namespace Rock.Reporting.DataSelect.Person
             return selectExpression;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -425,6 +440,7 @@ namespace Rock.Reporting.DataSelect.Person
                 }
             }
         }
+#endif
 
         #endregion
     }

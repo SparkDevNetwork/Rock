@@ -20,6 +20,8 @@ namespace Rock.Reporting.DataFilter
 {
     internal interface IRelatedChildDataView
     {
+#if REVIEW_NETFRAMEWORK
         int? GetRelatedDataViewId( Control[] controls );
+#endif
     }
 }

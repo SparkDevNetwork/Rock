@@ -73,10 +73,14 @@ namespace Rock
 
 
             int maxWaitMS = 10000;
+#if REVIEW_NETFRAMEWORK
             System.Web.HttpContext taskContext = System.Web.HttpContext.Current;
+#endif
             var formatLavaTask = new Task( () =>
             {
+#if REVIEW_NETFRAMEWORK
                 System.Web.HttpContext.Current = taskContext;
+#endif
                 lavaDebugPanel.Append( formatLavaDebugInfo( lavaObject.LiquidizeChildren( 0, rockContext ) ) );
             } );
 
@@ -578,6 +582,18 @@ namespace Rock
         /// <returns></returns>
         private static Data.DbContext GetDbContextFromEntity( object entity )
         {
+#if REVIEW_NET
+            if ( !( entity is Microsoft.EntityFrameworkCore.Proxies.Internal.IProxyLazyLoader proxy ) )
+            {
+                return null;
+            }
+
+#pragma warning disable EF1001 // Internal EF Core API usage.
+            var contextProperty = proxy.LazyLoader.GetType().GetProperty( "Context", BindingFlags.NonPublic | BindingFlags.Instance );
+#pragma warning restore EF1001 // Internal EF Core API usage.
+
+            return contextProperty.GetValue( proxy ) as Data.DbContext;
+#else
             FieldInfo entityWrapperField = entity.GetType().GetField( "_entityWrapper" );
 
             if ( entityWrapperField == null )
@@ -588,6 +604,7 @@ namespace Rock
             var context = ( System.Data.Entity.Core.Objects.ObjectContext ) entityWrapperContextProperty.GetValue( entityWrapper, null );
 
             return context?.TransactionHandler?.DbContext as Data.DbContext;
+#endif
         }
 
         /// <summary>
@@ -693,7 +710,11 @@ namespace Rock
                 }
                 else
                 {
+#if REVIEW_NETFRAMEWORK
                     ExceptionLogService.LogException( ex, System.Web.HttpContext.Current );
+#else
+                    ExceptionLogService.LogException( ex );
+#endif
                     return "Error resolving Lava merge fields: " + ex.Message;
                 }
             }

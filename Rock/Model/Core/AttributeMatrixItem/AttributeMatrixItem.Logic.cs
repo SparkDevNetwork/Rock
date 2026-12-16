@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Data.Entity;
 using System.Data.Entity.Infrastructure;
 using System.Data.Entity.SqlServer;
@@ -23,6 +24,10 @@ using Rock.Configuration;
 using Rock.Data;
 using Rock.Security;
 using Rock.Web.Cache;
+
+#if NET
+using DbEntityEntry = Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry;
+#endif
 
 namespace Rock.Model
 {
@@ -93,9 +98,28 @@ namespace Rock.Model
             // is by searching the ValueChecksum index. After locating the candidate records matching the checksum,
             // filter the matches to verify the actual value, just in case we have a checksum collision.
             // Finally, verify that the target entity is a Person - if not, history is ignored.
+            /*
+                11/17/26 - CLAUDE
+
+                The value check uses == instead of string.Equals( ..., OrdinalIgnoreCase ).
+                EF Core cannot translate the StringComparison overload, so on Core
+                this query threw and matrix history was never written. EF6
+                (6.4.4) drops the StringComparison and generates a plain =, so
+                on WebForms the old and new code produce identical SQL. The
+                database collation is case-insensitive, so == matches the same
+                rows a case-insensitive compare would, and CHECKSUM returns the
+                same value for strings the collation treats as equal, so the
+                checksum still narrows correctly.
+
+                Reason: Make the matrix history lookup translate on EF Core.
+            */
             var matrixAttributeValue = attributeValueService.Queryable()
                 .AsNoTracking()
+#if REVIEW_NETFRAMEWORK
                 .FirstOrDefault( av => av.ValueChecksum == SqlFunctions.Checksum( matrixGuidString )
+#else
+                .FirstOrDefault( av => av.ValueChecksum == EFSqlFunctions.Checksum( matrixGuidString )
+#endif
                     && av.Value == matrixGuidString
                     && av.Attribute.EntityTypeId == personEntityTypeId );
 

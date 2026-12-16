@@ -95,6 +95,11 @@ namespace Rock.Model
         /// </summary>
         public ScheduleDateConfiguration()
         {
+#if NET
+            // EF Core does not support a composite key declared with [Key] attributes.
+            this.HasKey( sd => new { sd.ScheduleId, sd.StartDateTime } );
+#endif
+
             this.HasRequired( sd => sd.Schedule )
                 .WithMany( s => s.ScheduleDates )
                 .HasForeignKey( s => s.ScheduleId )

@@ -393,7 +393,14 @@ namespace Rock.Web.Cache
         /// <returns><c>true</c> if the campus has a geofence and it contains the point; otherwise <c>false</c>.</returns>
         internal bool ContainsGeoPoint( double latitude, double longitude )
         {
+#if REVIEW_NET
+            var geoPoint = new NetTopologySuite.Geometries.Point( longitude, latitude )
+            {
+                SRID = 4326,
+            };
+#else
             var geoPoint = DbGeography.FromText( $"POINT({longitude} {latitude})" );
+#endif
 
             return ContainsGeoPoint( geoPoint );
         }
@@ -403,7 +410,11 @@ namespace Rock.Web.Cache
         /// </summary>
         /// <param name="geoPoint">The point to be checked.</param>
         /// <returns><c>true</c> if the campus has a geofence and it contains the point; otherwise <c>false</c>.</returns>
+#if REVIEW_NET
+        internal bool ContainsGeoPoint( NetTopologySuite.Geometries.Point geoPoint )
+#else
         internal bool ContainsGeoPoint( DbGeography geoPoint )
+#endif
         {
             if ( Location?.GeoFence == null )
             {
@@ -659,7 +670,11 @@ namespace Rock.Web.Cache
             /// <value>
             /// The geofence defined for the campuses location.
             /// </value>
+#if REVIEW_NET
+            internal NetTopologySuite.Geometries.Polygon GeoFence { get; }
+#else
             internal System.Data.Entity.Spatial.DbGeography GeoFence { get; }
+#endif
 
             /// <summary>
             /// Gets or sets the URL for the image.
@@ -695,8 +710,13 @@ namespace Rock.Web.Cache
 
                 if ( locationModel.GeoPoint != null )
                 {
+#if REVIEW_NET
+                    Latitude = locationModel.Latitude;
+                    Longitude = locationModel.Longitude;
+#else
                     Latitude = locationModel.GeoPoint.Latitude;
                     Longitude = locationModel.GeoPoint.Longitude;
+#endif
                 }
 
                 GeoFence = locationModel.GeoFence;

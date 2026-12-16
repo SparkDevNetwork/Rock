@@ -85,6 +85,7 @@ namespace Rock.Reporting.DataSelect.Person
             get { return typeof( string ); }
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the grid field.
         /// </summary>
@@ -98,6 +99,7 @@ namespace Rock.Reporting.DataSelect.Person
 
             return result;
         }
+#endif
 
         /// <inheritdoc/>
         public override ObsidianGridField GetObsidianGridField( Type entityType, string selection, RockContext rockContext, RockRequestContext requestContext )
@@ -208,7 +210,11 @@ namespace Rock.Reporting.DataSelect.Person
                     ? "<img src='" + baseUrl + "GetImage.ashx?" +
                       ( disablePredictableIds
                           ? "guid=" + p.Photo.Guid.ToString()
+#if REVIEW_NET
+                          : "id=" + p.PhotoId.ToString() ) +
+#else
                           : "id=" + SqlFunctions.StringConvert( ( double? ) p.PhotoId ) ) +
+#endif
                       widthHeightUrlParams + "' " + widthHeightHtmlParams + " />"
                     : ( p.BirthDate.HasValue && p.BirthDate > childBirthdateCutoff )
                         ? ( p.Gender == Gender.Female ? nophotoChildFemaleHtml : nophotoChildMaleHtml )
@@ -219,6 +225,7 @@ namespace Rock.Reporting.DataSelect.Person
             return selectPhotoExpression;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -292,6 +299,7 @@ namespace Rock.Reporting.DataSelect.Person
                 }
             }
         }
+#endif
 
         #endregion
     }

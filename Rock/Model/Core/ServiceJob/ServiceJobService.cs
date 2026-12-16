@@ -102,7 +102,11 @@ namespace Rock.Model
                 var runNowSchedulerName = ( "RunNow:" + job.Guid.ToString( "N" ) ).Truncate( 40 );
                 scheduleConfig.Add( StdSchedulerFactory.PropertySchedulerInstanceName, runNowSchedulerName );
                 var schedulerFactory = new StdSchedulerFactory( scheduleConfig );
+#if REVIEW_NET
+                var sched = await new StdSchedulerFactory( scheduleConfig ).GetScheduler();
+#else
                 var sched = new StdSchedulerFactory( scheduleConfig ).GetScheduler();
+#endif
 
                 if ( sched.IsStarted )
                 {
@@ -148,7 +152,11 @@ namespace Rock.Model
                     .Build();
 
                 // schedule the job
+#if REVIEW_NET
+                await sched.ScheduleJob( jobDetail, jobTrigger );
+#else
                 sched.ScheduleJob( jobDetail, jobTrigger );
+#endif
 
                 // set up the listener to report back from the job when it completes
                 var listener = new RunNowRockJobListener( job.Id );
@@ -163,14 +171,22 @@ namespace Rock.Model
                 sched.ListenerManager.AddTriggerListener( new RockTriggerListener(), EverythingMatcher<TriggerKey>.AllTriggers() );
 
                 // start the scheduler
+#if REVIEW_NET
+                await sched.Start();
+#else
                 sched.Start();
+#endif
 
                 // Wait up to 10 seconds for the job to complete. If the job
                 // hasn't completed yet, the Shutdown call below will wait.
                 await Task.WhenAny( listener.JobCompletedTask, Task.Delay( 10 * 1000 ) );
 
                 // stop the scheduler when done with job
+#if REVIEW_NET
+                await sched.Shutdown( true );
+#else
                 sched.Shutdown( true );
+#endif
 
                 return true;
             }
@@ -404,7 +420,11 @@ namespace Rock.Model
         [RockInternal( "1.15" )]
         public static void ShutdownQuartzScheduler()
         {
+#if REVIEW_NET
+            QuartzScheduler?.Shutdown().Wait();
+#else
             QuartzScheduler?.Shutdown();
+#endif
         }
 
         /// <summary>
@@ -413,13 +433,21 @@ namespace Rock.Model
         /// <value>The quartz scheduler.</value>
         internal static IScheduler QuartzScheduler { get; private set; } = null;
 
+#if REVIEW_NET
+        internal static async Task InitializeJobScheduler()
+#else
         internal static void InitializeJobScheduler()
+#endif
         {
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
                 // create scheduler
                 ISchedulerFactory schedulerFactory = new StdSchedulerFactory();
+#if REVIEW_NET
+                QuartzScheduler = await schedulerFactory.GetScheduler();
+#else
                 QuartzScheduler = schedulerFactory.GetScheduler();
+#endif
 
                 // get list of active jobs
                 ServiceJobService jobService = new ServiceJobService( rockContext );
@@ -441,7 +469,11 @@ namespace Rock.Model
                         // Schedule the job (unless the cron expression is set to never run for an on-demand job like rebuild streaks)
                         if ( job.CronExpression != ServiceJob.NeverScheduledCronExpression )
                         {
+#if REVIEW_NET
+                            await QuartzScheduler.ScheduleJob( jobDetail, jobTrigger );
+#else
                             QuartzScheduler.ScheduleJob( jobDetail, jobTrigger );
+#endif
                         }
 
                         //// if the last status was an error, but we now loaded successful, clear the error

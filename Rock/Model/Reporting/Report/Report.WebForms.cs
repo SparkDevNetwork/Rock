@@ -313,7 +313,11 @@ namespace Rock.Model
 
             var selectExpression = Expression.Call( typeof( Queryable ), "Select", new Type[] { qry.ElementType, dynamicType }, qryExpression, selector );
 
+#if REVIEW_NET
+            var query = qry.Provider.CreateQuery( selectExpression );
+#else
             var query = qry.Provider.CreateQuery( selectExpression ).AsNoTracking();
+#endif
 
             // cast to a dynamic so that we can do a Queryable.Take (the compiler figures out the T in IQueryable at runtime)
             dynamic dquery = query;

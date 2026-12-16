@@ -210,6 +210,7 @@ namespace Rock.Reporting.DataFilter.Person
             return selectionOutput;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <inheritdoc/>
         public override Control[] CreateChildControls( Type entityType, FilterField filterControl )
         {
@@ -389,6 +390,7 @@ namespace Rock.Reporting.DataFilter.Person
             slidingDateRangePicker.DelimitedValues = groupAttendanceFilterSelection.SlidingDateRange;
             cbChildGroups.Checked = groupAttendanceFilterSelection.IncludeChildGroups;
         }
+#endif
 
         private GroupAttendanceFilterSelection GetGroupAttendanceFilterSelection( string selection )
         {

@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+#if REVIEW_NETFRAMEWORK
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -852,3 +853,4 @@ namespace Rock.Reporting.Dashboard
         #endregion
     }
 }
+#endif

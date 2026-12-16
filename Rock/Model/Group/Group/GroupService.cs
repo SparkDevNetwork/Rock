@@ -34,6 +34,10 @@ using Rock.Web.Cache;
 
 using Z.EntityFramework.Plus;
 
+#if NET
+using DbGeography = NetTopologySuite.Geometries.Geometry;
+#endif
+
 namespace Rock.Model
 {
     /*
@@ -289,7 +293,11 @@ namespace Rock.Model
         /// </summary>
         /// <param name="geofences">The geofences.</param>
         /// <returns></returns>
+#if REVIEW_NET
+        public IQueryable<Group> GetGeofencedFamilies( List<NetTopologySuite.Geometries.Polygon> geofences )
+#else
         public IQueryable<Group> GetGeofencedFamilies( List<DbGeography> geofences )
+#endif
         {
             var rockContext = ( RockContext ) this.Context;
             var groupLocationService = new GroupLocationService( rockContext );

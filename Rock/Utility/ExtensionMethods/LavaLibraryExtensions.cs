@@ -58,12 +58,19 @@ namespace Rock
 
 
             int maxWaitMS = 10000;
+#if REVIEW_NET
+            var formatLavaTask = new Task( () =>
+            {
+                lavaDebugPanel.Append( FormatLavaDataObjectInfo( lavaObject.GetLavaDataObjectChildInfo( 0, rockContext ) ) );
+            } );
+#else
             System.Web.HttpContext taskContext = System.Web.HttpContext.Current; 
             var formatLavaTask = new Task( () =>
             {
                 System.Web.HttpContext.Current = taskContext;
                 lavaDebugPanel.Append( FormatLavaDataObjectInfo( lavaObject.GetLavaDataObjectChildInfo( 0, rockContext ) ) );
             } );
+#endif
 
             formatLavaTask.Start();
 
@@ -549,7 +556,11 @@ namespace Rock
             }
             catch ( Exception ex )
             {
+#if REVIEW_NET
+                ExceptionLogService.LogException( ex );
+#else
                 ExceptionLogService.LogException( ex, System.Web.HttpContext.Current );
+#endif
                 return "Error resolving Lava merge fields: " + ex.Message;
             }
         }
@@ -639,7 +650,11 @@ namespace Rock
                 }
                 else
                 {
+#if REVIEW_NET
+                    ExceptionLogService.LogException( ex );
+#else
                     ExceptionLogService.LogException( ex, System.Web.HttpContext.Current );
+#endif
                     return "Error resolving Lava merge fields: " + ex.Message;
                 }
             }

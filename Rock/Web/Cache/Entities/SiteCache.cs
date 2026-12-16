@@ -110,6 +110,9 @@ namespace Rock.Web.Cache
         {
             get
             {
+#if REVIEW_NET
+                return ConfiguredTheme;
+#else
                 var httpContext = HttpContext.Current;
                 var request = httpContext?.Request;
 
@@ -178,6 +181,7 @@ namespace Rock.Web.Cache
                 Rock.Web.UI.RockPage.AddOrUpdateCookie( cookie );
 
                 return ConfiguredTheme;
+#endif
             }
 
             private set
@@ -658,6 +662,7 @@ namespace Rock.Web.Cache
             return Name;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Redirects to default page.
         /// </summary>
@@ -667,6 +672,7 @@ namespace Rock.Web.Cache
             context.Response.Redirect( "/", false );
             context.ApplicationInstance.CompleteRequest();
         }
+#endif
 
         /// <summary>
         /// Gets the login URL with return URL.
@@ -674,7 +680,9 @@ namespace Rock.Web.Cache
         /// <returns></returns>
         public string GetLoginUrlWithReturnUrl()
         {
+#if REVIEW_NETFRAMEWORK
             var context = HttpContext.Current;
+#endif
 
             // When the site does not define its own login page, fall back to the
             // globally configured login URL rather than returning nothing.
@@ -682,6 +690,7 @@ namespace Rock.Web.Cache
             {
                 var fallbackLoginUrl = RockPageHelper.FallbackLoginUrl;
 
+#if REVIEW_NETFRAMEWORK
                 if ( context == null )
                 {
                     return fallbackLoginUrl;
@@ -695,10 +704,14 @@ namespace Rock.Web.Cache
 
                 var separator = fallbackLoginUrl.Contains( "?" ) ? "&" : "?";
                 return $"{fallbackLoginUrl}{separator}returnurl={fallbackReturnUrl}";
+#else
+                return fallbackLoginUrl;
+#endif
             }
 
             var pageReference = LoginPageReference;
 
+#if REVIEW_NETFRAMEWORK
             if ( context != null )
             {
                 var parms = new Dictionary<string, string>();
@@ -711,10 +724,12 @@ namespace Rock.Web.Cache
                 parms.Add( "returnurl", returnUrl );
                 pageReference.Parameters = parms;
             }
+#endif
 
             return pageReference?.BuildUrl() ?? string.Empty;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Redirects to login page.
         /// </summary>
@@ -829,6 +844,7 @@ namespace Rock.Web.Cache
             context.Response.Redirect( PageNotFoundPageReference.BuildUrl(), false );
             context.ApplicationInstance.CompleteRequest();
         }
+#endif
 
         /// <summary>
         /// Determines whether the browser may be redirected to <paramref name="redirectUrl"/>. Relative URLs are

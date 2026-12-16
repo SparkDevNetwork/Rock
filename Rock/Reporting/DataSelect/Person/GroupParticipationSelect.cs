@@ -94,6 +94,7 @@ namespace Rock.Reporting.DataSelect.Person
             get { return typeof( IEnumerable<string> ); }
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the grid field.
         /// </summary>
@@ -104,6 +105,7 @@ namespace Rock.Reporting.DataSelect.Person
         {
             return new ListDelimitedField();
         }
+#endif
 
         /// <inheritdoc/>
         public override ObsidianGridField GetObsidianGridField( Type entityType, string selection, RockContext rockContext, RockRequestContext requestContext )
@@ -376,6 +378,7 @@ namespace Rock.Reporting.DataSelect.Person
             return selectExpression;
         }
 
+#if REVIEW_NETFRAMEWORK
         private const string _CtlFormat = "ddlFormat";
         private const string _CtlDataView = "dvpDataView";
         private const string _CtlRoleType = "ddlRoleType";
@@ -511,6 +514,7 @@ namespace Rock.Reporting.DataSelect.Person
                 ddlGroupMemberStatus.SelectedValue = string.Empty;
             }
         }
+#endif
 
 #endif
 

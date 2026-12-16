@@ -395,6 +395,7 @@ namespace Rock.Reporting.DataFilter.GroupMember
             return null;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Updates the selection from parameters on the request.
         /// </summary>
@@ -669,6 +670,7 @@ namespace Rock.Reporting.DataFilter.GroupMember
                 }
             }
         }
+#endif
 
 #endif
 

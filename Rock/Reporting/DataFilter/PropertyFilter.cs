@@ -473,6 +473,7 @@ namespace Rock.Reporting.DataFilter
             return null;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -687,6 +688,7 @@ namespace Rock.Reporting.DataFilter
                 SetEntityFieldSelection( entityFields, ddlEntityField, values, entityFieldControls, true );
             }
         }
+#endif
 
         /// <summary>
         /// Gets the expression.

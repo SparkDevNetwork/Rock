@@ -209,6 +209,18 @@ namespace Rock.Model
             LogExceptionsInBackground( ex, exceptionLog );
         }
 
+#if REVIEW_NET
+        /// <summary>
+        /// EF Core shim until reliance on HttpContext is removed.
+        /// </summary>
+        /// <param name="ex">The exception.</param>
+        /// <param name="ignoredContext">The HTTP context, which is ignored.</param>
+        public static void LogException( Exception ex, object ignoredContext )
+        {
+            LogException( ex );
+        }
+#endif
+
         /// <summary>
         /// Logs the exception.
         /// </summary>
@@ -528,6 +540,7 @@ namespace Rock.Model
                     return exceptionLog;
                 }
 
+#if REVIEW_NETFRAMEWORK
                 StringBuilder cookies = new StringBuilder();
                 var cookieList = request.Headers.GetCookies();
 
@@ -589,6 +602,7 @@ namespace Rock.Model
                 exceptionLog.Cookies = cookies.ToString();
                 exceptionLog.PageUrl = request.RequestUri.GetLeftPart( UriPartial.Path );
                 exceptionLog.QueryString = queryString;
+#endif
             }
             catch
             {
@@ -777,13 +791,11 @@ namespace Rock.Model
                     return RedactedValue;
                 }
 
-#if NETFRAMEWORK
                 if ( upperName == "HTTP_REFERER" )
                 {
                     // The referrer can be a page URL with an {rckipid} route segment.
                     value = PersonToken.ObfuscateRockMagicToken( value );
                 }
-#endif
 
                 var redacted = RedactQueryParameters( value );
 

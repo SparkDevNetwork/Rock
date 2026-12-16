@@ -232,6 +232,7 @@ function() {
             return resultSb.ToString();
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <inheritdoc/>
         public override Control[] CreateChildControls( Type entityType, FilterField filterControl )
         {
@@ -458,6 +459,7 @@ function() {
             slidingDateRangePicker.DelimitedValues = selectionConfig.DelimitedDateRangeValues;
 
         }
+#endif
 
         /// <inheritdoc/>
         public override bool IsSelectionAuthorizedForEdit( Type entityType, string selection, Rock.Model.Person person )

@@ -99,9 +99,23 @@ namespace Rock.Model
             // If this GroupRequirement is not for 'All' age classifications, then calculate those statuses.
             if ( this.AppliesToAgeClassification != AppliesToAgeClassification.All )
             {
+                /*
+                    12/3/26 - CLAUDE
+
+                    AppliesToAgeClassification.Adults and .Children have the same
+                    values as AgeClassification.Adult and .Child. The query used
+                    to compare them as ints inside the lambda. EF Core removes
+                    those casts and then fails to convert the
+                    AppliesToAgeClassification value to the AgeClassification
+                    column type, so convert it once here instead.
+
+                    Reason: EF Core cannot compare two different enum types.
+                */
+                var ageClassification = ( AgeClassification ) ( int ) this.AppliesToAgeClassification;
+
                 // If the person's age classification we are comparing is not the one applied to this requirement,
                 // then mark that person's requirement status as 'Not Applicable'.
-                var notApplicablePersonQry = personQry.Where( p => ( int ) p.AgeClassification != ( int ) this.AppliesToAgeClassification );
+                var notApplicablePersonQry = personQry.Where( p => p.AgeClassification != ageClassification );
                 var results = notApplicablePersonQry
                     .Select( p => p.Id )
                     .ToList()
@@ -118,7 +132,7 @@ namespace Rock.Model
                     statusResults.AddRange( results );
                 }
 
-                personQry = personQry.Where( p => ( int ) p.AgeClassification == ( int ) this.AppliesToAgeClassification );
+                personQry = personQry.Where( p => p.AgeClassification == ageClassification );
             }
 
             if ( this.AppliesToDataViewId.HasValue )
@@ -333,7 +347,11 @@ namespace Rock.Model
                 catch ( Exception ex )
                 {
                     // Exception occurred (probably due to bad SQL)
+#if REVIEW_NET
+                    ExceptionLogService.LogException( ex );
+#else
                     ExceptionLogService.LogException( ex, System.Web.HttpContext.Current );
+#endif
 
                     var result = personQry.Select( a => a.Id ).ToList().Select( a => new PersonGroupRequirementStatus
                     {
@@ -517,7 +535,11 @@ namespace Rock.Model
                 {
                     // Create the group member requirement as a proxy so navigation properties
                     // work for subsequent retrieval of this instance using the same rock context.
+#if REVIEW_NET
+                    groupMemberRequirement = rockContext.Set<GroupMemberRequirement>().CreateProxy();
+#else
                     groupMemberRequirement = rockContext.Set<GroupMemberRequirement>().Create();
+#endif
                     groupMemberRequirement.GroupMemberId = groupMemberId;
                     groupMemberRequirement.GroupRequirementId = groupRequirement.Id;
                     groupMemberRequirementService.Add( groupMemberRequirement );

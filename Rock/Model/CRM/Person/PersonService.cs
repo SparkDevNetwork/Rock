@@ -41,6 +41,10 @@ using Rock.Utility.Enums;
 using Rock.Web.Cache;
 using Rock.Web.UI.Controls;
 
+#if NET
+using DbGeography = NetTopologySuite.Geometries.Geometry;
+#endif
+
 namespace Rock.Model
 {
     /// <summary>
@@ -2215,6 +2219,49 @@ namespace Rock.Model
         {
             var groupMemberService = new GroupMemberService( ( RockContext ) this.Context );
 
+#if REVIEW_NET
+            /*
+                12/3/26 - CLAUDE
+
+                EF Core rejects Include after a Select, so the EF6 query below
+                fails there. This version joins the person's memberships to all
+                members of the same groups (archived ones too, like the
+                Group.Members navigation) and applies Include on the root
+                query, which EF Core carries through to the projected members.
+
+                Reason: EF Core cannot apply Include after Select.
+            */
+            var personMembershipsQry = groupMemberService.Queryable( true )
+                .Where( m =>
+                    m.PersonId == personId &&
+                    m.Group.GroupTypeId == groupTypeId );
+
+            var groupMembersQry = groupMemberService.AsNoFilter()
+                .Include( a => a.Person )
+                .Include( a => a.GroupRole )
+                .Join( personMembershipsQry,
+                    x => x.GroupId,
+                    m => m.GroupId,
+                    ( x, m ) => new
+                    {
+                        GroupMember = x,
+                        PersonGroupOrder = m.GroupOrder
+                    } )
+                .OrderBy( a => a.PersonGroupOrder ?? int.MaxValue )
+                .Select( a => a.GroupMember );
+
+            if ( !includeDeceased )
+            {
+                groupMembersQry = groupMembersQry.Where( m => !m.Person.IsDeceased );
+            }
+
+            if ( !includeSelf )
+            {
+                groupMembersQry = groupMembersQry.Where( m => m.PersonId != personId );
+            }
+
+            return groupMembersQry;
+#else
             // construct the linq in a way that will return the group members sorted by the GroupOrder setting of the person
             var groupMembersQry = groupMemberService.Queryable( true )
                 .Where( m =>
@@ -2243,6 +2290,7 @@ namespace Rock.Model
             }
 
             return groupMembersQry.Include( a => a.Person ).Include( a => a.GroupRole );
+#endif
         }
 
         /// <summary>
@@ -3243,7 +3291,11 @@ namespace Rock.Model
                 .Where( m => !isBibleStrictSpouse || m.Person.Gender != person.Gender || m.Person.Gender == Gender.Unknown || person.Gender == Gender.Unknown )
                 .Where( m => m.Person.MaritalStatusValueId == marriedDefinedValueId )
                 .OrderBy( m => groupOrderQuery.FirstOrDefault( x => x.GroupId == m.GroupId && x.PersonId == person.Id ).GroupOrder ?? int.MaxValue )
+#if REVIEW_NET
+                .ThenBy( m => Math.Abs( EF.Functions.DateDiffDay( m.Person.BirthDate ?? new DateTime( 1, 1, 1 ), person.BirthDate ?? new DateTime( 1, 1, 1 ) ) ) )
+#else
                 .ThenBy( m => Math.Abs( DbFunctions.DiffDays( m.Person.BirthDate ?? new DateTime( 1, 1, 1 ), person.BirthDate ?? new DateTime( 1, 1, 1 ) ) ?? 0 ) )
+#endif
                 .ThenBy( m => m.PersonId )
                 .Select( selector )
                 .FirstOrDefault();
@@ -3329,10 +3381,17 @@ namespace Rock.Model
                 .Where( m => !m.Spouse.Person.IsDeceased )
                 .Where( m => m.Spouse.PersonId != m.MatchedPerson.PersonId )
                 .OrderBy( m => m.Spouse.GroupOrder ?? int.MaxValue )
+#if REVIEW_NETFRAMEWORK
                 .ThenBy( m => Math.Abs( DbFunctions.DiffDays(
                     m.Spouse.Person.BirthDate ?? new DateTime( 1, 1, 1 ),
                     m.MatchedPerson.Person.BirthDate ?? new DateTime( 1, 1, 1 )
                 ) ?? 0 ) )
+#else
+                .ThenBy( m => Math.Abs( EF.Functions.DateDiffDay(
+                    m.Spouse.Person.BirthDate ?? new DateTime( 1, 1, 1 ),
+                    m.MatchedPerson.Person.BirthDate ?? new DateTime( 1, 1, 1 )
+                ) ) )
+#endif
                 .ThenBy( m => m.Spouse.PersonId )
                 // IMPORTANT: project only primitives; DO NOT use Person.FullName here (it triggers lazy loading).
                 .Select( m => new
@@ -3945,7 +4004,11 @@ namespace Rock.Model
             rockContext = rockContext ?? RockApp.Current.CreateRockContext();
             using ( rockContext )
             {
+#if REVIEW_NET
+                rockContext.Database.ExecuteSqlRaw( sql );
+#else
                 rockContext.Database.ExecuteSqlCommand( sql );
+#endif
             }
         }
 
@@ -4739,7 +4802,11 @@ FROM (
             }
             else
             {
+#if REVIEW_NET
+                return rockContext.Database.ExecuteSqlRaw( sqlUpdateBuilder.ToString() );
+#else
                 return rockContext.Database.ExecuteSqlCommand( sqlUpdateBuilder.ToString() );
+#endif
             }
         }
 
@@ -4778,7 +4845,11 @@ FROM (
             // Make sure the GivingId is correct.
             if ( person.GivingId != correctGivingId )
             {
+#if REVIEW_NET
+                rockContext.Database.ExecuteSqlRaw( $"UPDATE [Person] SET [GivingId] = '{correctGivingId}' WHERE [Id] = {personId}" );
+#else
                 rockContext.Database.ExecuteSqlCommand( $"UPDATE [Person] SET [GivingId] = '{correctGivingId}' WHERE [Id] = {personId}" );
+#endif
             }
         }
 
@@ -4789,7 +4860,7 @@ FROM (
         /// <returns></returns>
         public static int UpdateGivingIdAll( RockContext rockContext )
         {
-            return rockContext.Database.ExecuteSqlCommand( @"
+            var sql = @"
 UPDATE Person
 SET GivingId = (
 		CASE 
@@ -4804,7 +4875,12 @@ WHERE GivingId IS NULL OR GivingId != (
 				THEN 'G' + CONVERT([varchar], [GivingGroupId])
 			ELSE 'P' + CONVERT([varchar], [Id])
 			END
-		)" );
+		)";
+#if REVIEW_NET
+            return rockContext.Database.ExecuteSqlRaw( sql );
+#else
+            return rockContext.Database.ExecuteSqlCommand( sql );
+#endif
         }
 
         /// <summary>
@@ -4866,7 +4942,11 @@ FROM (
             }
             else
             {
+#if REVIEW_NET
+                return rockContext.Database.ExecuteSqlRaw( sqlUpdateBuilder.ToString() );
+#else
                 return rockContext.Database.ExecuteSqlCommand( sqlUpdateBuilder.ToString() );
+#endif
             }
         }
 

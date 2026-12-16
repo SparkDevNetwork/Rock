@@ -16,12 +16,18 @@
 //
 
 using System;
+using System.Data.Entity;
 using System.Data.Entity.Infrastructure;
-using System.Data.SqlClient;
 using System.Linq;
 using System.Text.Json;
 
 using Microsoft.EntityFrameworkCore;
+
+#if REVIEW_NETFRAMEWORK
+using System.Data.SqlClient;
+#else
+using Microsoft.Data.SqlClient;
+#endif
 
 using Rock.Attribute;
 using Rock.Configuration;
@@ -480,7 +486,7 @@ public partial class PersonSessionService
         }
         catch ( DbUpdateException ex ) when ( IsUniqueConstraintViolation( ex ) )
         {
-            rockContext.Entry( session ).State = System.Data.Entity.EntityState.Detached;
+            rockContext.Entry( session ).State = EntityState.Detached;
 
             return FindActiveApiKeySession( userLogin.Id );
         }
@@ -593,7 +599,7 @@ public partial class PersonSessionService
         }
         catch ( DbUpdateException ex ) when ( IsUniqueConstraintViolation( ex ) )
         {
-            rockContext.Entry( session ).State = System.Data.Entity.EntityState.Detached;
+            rockContext.Entry( session ).State = EntityState.Detached;
 
             return FindLegacyUpgradeSession( userLoginId, ticketIssueDate );
         }

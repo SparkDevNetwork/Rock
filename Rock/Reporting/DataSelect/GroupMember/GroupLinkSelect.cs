@@ -117,6 +117,7 @@ namespace Rock.Reporting.DataSelect.GroupMember
 
         #endregion
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the grid field.
         /// </summary>
@@ -141,6 +142,7 @@ namespace Rock.Reporting.DataSelect.GroupMember
 
             return result;
         }
+#endif
 
         /// <inheritdoc/>
         public override ObsidianGridField GetObsidianGridField( Type entityType, string selection, RockContext rockContext, RockRequestContext requestContext )

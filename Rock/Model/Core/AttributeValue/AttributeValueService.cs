@@ -155,7 +155,11 @@ namespace Rock.Model
             rockContext.Database.SetCommandTimeout( commandTimeout );
 
             // Execute SQL command.
+#if REVIEW_NET
+            var recordsAffected = rockContext.Database.ExecuteSqlRaw( updateSql );
+#else
             var recordsAffected = rockContext.Database.ExecuteSqlCommand( updateSql );
+#endif
 
             // Return CommandTimeout to previous setting.
             rockContext.Database.SetCommandTimeout( currentTimeoutSetting );

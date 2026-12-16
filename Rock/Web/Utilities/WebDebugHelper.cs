@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+#if REVIEW_NETFRAMEWORK
 using System;
 using System.Text;
 using System.Web;
@@ -104,3 +105,4 @@ namespace Rock.Web.Utilities
         }
     }
 }
+#endif

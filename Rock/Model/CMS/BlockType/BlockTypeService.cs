@@ -90,8 +90,12 @@ namespace Rock.Model
         /// <param name="blockTypesIdToVerify">The block types identifier to verify.</param>
         public static void VerifyBlockTypeInstanceProperties( int[] blockTypesIdToVerify )
         {
+#if REVIEW_NET
+            VerifyBlockTypeInstanceProperties( blockTypesIdToVerify, CancellationToken.None );
+#else
             CancellationToken cancellationToken;
             VerifyBlockTypeInstanceProperties( blockTypesIdToVerify, cancellationToken );
+#endif
         }
 
         /// <summary>
@@ -161,7 +165,9 @@ namespace Rock.Model
                                     var blockTypeCache = BlockTypeCache.Get( blockTypeId );
                                     Type blockCompiledType = blockTypeCache.GetCompiledType();
 
+#if REVIEW_NETFRAMEWORK
                                     bool attributesUpdated = RockBlock.CreateAttributes( rockContext, blockCompiledType, blockTypeId );
+#endif
                                     BlockTypeCache.Get( blockTypeId )?.MarkInstancePropertiesVerified( true );
                                 }
                             }
@@ -559,6 +565,7 @@ namespace Rock.Model
                     continue;
                 }
 
+#if NETFRAMEWORK
                 // Attempt to load the control
                 try
                 {
@@ -665,6 +672,7 @@ namespace Rock.Model
                         ExceptionLogService.LogException( new Exception( string.Format( "Problem processing block with path '{0}'.", path ), thrownException ), null );
                     }
                 }
+#endif
             }
         }
 
@@ -678,7 +686,11 @@ namespace Rock.Model
             // This method displays all the blocks, even the ones hidden in production, if the IsDevelopmentEnvironment flag is set to true.
             // It was done to ensure that the develop environment displayed all the obsidian blocks for testing.
             // This piece of logic needs to be removed once all the blocks have been migrated to obsidian.
+#if REVIEW_NET
+            return BlockTypesToDisplay( siteType, true );
+#else
             return BlockTypesToDisplay( siteType, System.Web.Hosting.HostingEnvironment.IsDevelopmentEnvironment );
+#endif
         }
 
         /// <summary>
@@ -806,6 +818,7 @@ namespace Rock.Model
             provides the same functionality but is designed to be more straightforward and not reliant on legacy technologies.
         */
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Registers any block types that are not currently registered in Rock.
         /// </summary>
@@ -818,6 +831,7 @@ namespace Rock.Model
         {
             RegisterBlockTypes( physWebAppPath, refreshAll );
         }
+#endif
 
         #endregion
     }

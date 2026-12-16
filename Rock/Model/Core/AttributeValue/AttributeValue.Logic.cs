@@ -29,6 +29,10 @@ using Rock.Data;
 using Rock.Lava;
 using Rock.Web.Cache;
 
+#if NET
+using DbEntityEntry = Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry;
+#endif
+
 namespace Rock.Model
 {
     public partial class AttributeValue
@@ -306,10 +310,12 @@ namespace Rock.Model
                 {
                     entityType.FlushCachedItem( this.EntityId.Value );
                 }
+#if REVIEW_NETFRAMEWORK
                 else if ( cacheAttribute.EntityTypeId == EntityTypeCache.GetId<Rock.Model.Device>() )
                 {
                     Rock.CheckIn.KioskDevice.FlushItem( this.EntityId.Value );
                 }
+#endif
             }
 
             if ( ( !cacheAttribute.EntityTypeId.HasValue || cacheAttribute.EntityTypeId.Value == 0 ) && string.IsNullOrEmpty( cacheAttribute.EntityTypeQualifierColumn ) && string.IsNullOrEmpty( cacheAttribute.EntityTypeQualifierValue ) )
@@ -494,7 +500,11 @@ namespace Rock.Model
                 Reason: Improve query performance by ensuring index usage and avoiding full table scans. (Fixes #6743)
             */
             var matrixGuidChecksumQuery = matrixGuidQuery
+#if REVIEW_NETFRAMEWORK
                 .Select( g => SqlFunctions.Checksum( g ) );
+#else
+                .Select( g => EFSqlFunctions.Checksum( g ) );
+#endif
 
             var matrixFieldType = FieldTypeCache.Get( SystemGuid.FieldType.MATRIX );
             var attributeIdQuery = attributeService.Queryable().AsNoTracking().Where( a =>
@@ -503,7 +513,11 @@ namespace Rock.Model
 
             var attributeValue = attributeValueService.Queryable().AsNoTracking().FirstOrDefault( av =>
                  attributeIdQuery.Contains( av.AttributeId )
+#if REVIEW_NETFRAMEWORK
                  && matrixGuidChecksumQuery.Contains( ( int? ) av.ValueChecksum )
+#else
+                 && matrixGuidChecksumQuery.Contains( av.ValueChecksum  )
+#endif
                  && matrixGuidQuery.Contains( av.Value ) );
 
             return attributeValue;

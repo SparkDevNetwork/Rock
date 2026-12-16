@@ -181,6 +181,7 @@ namespace Rock.Model
                 .Select( s => s.Entity );
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Returns the <see cref="Rock.Model.EntityType">EntityTypes</see> as a grouped collection of <see cref="System.Web.UI.WebControls.ListItem">ListItems</see> with the 
         /// "Common" flag set to true.
@@ -208,6 +209,7 @@ namespace Rock.Model
 
             return items;
         }
+#endif
 
         /// <summary>
         /// Gets an Entity by type and entity Id.

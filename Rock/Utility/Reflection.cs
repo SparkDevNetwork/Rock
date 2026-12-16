@@ -29,6 +29,12 @@ using Rock.Data;
 using Rock.Utility.ExtensionMethods;
 using Rock.Web.Cache;
 
+#if REVIEW_NET
+using EFDbContext = Microsoft.EntityFrameworkCore.DbContext;
+#else
+using EFDbContext = System.Data.Entity.DbContext;
+#endif
+
 namespace Rock
 {
     /// <summary>
@@ -347,7 +353,7 @@ namespace Rock
             Type contextType = typeof( Rock.Data.RockContext );
             if ( entityType.Assembly != contextType.Assembly )
             {
-                var contextTypeLookup = Reflection.SearchAssembly( entityType.Assembly, typeof( System.Data.Entity.DbContext ) );
+                var contextTypeLookup = Reflection.SearchAssembly( entityType.Assembly, typeof( EFDbContext ) );
 
                 if ( contextTypeLookup.Any() )
                 {
@@ -363,7 +369,7 @@ namespace Rock
         /// </summary>
         /// <param name="entityType">Type of the Entity.</param>
         /// <returns></returns>
-        public static System.Data.Entity.DbContext GetDbContextForEntityType( Type entityType )
+        public static EFDbContext GetDbContextForEntityType( Type entityType )
         {
             Type contextType = GetDbContextTypeForEntityType( entityType );
 
@@ -373,7 +379,7 @@ namespace Rock
             }
             else
             {
-                System.Data.Entity.DbContext dbContext = Activator.CreateInstance( contextType ) as System.Data.Entity.DbContext;
+                EFDbContext dbContext = Activator.CreateInstance( contextType ) as EFDbContext;
                 return dbContext;
             }
         }
@@ -995,7 +1001,7 @@ namespace Rock
         /// <param name="entityType">Type of the Entity.</param>
         /// <param name="dbContext">The database context.</param>
         /// <returns></returns>
-        public static Rock.Data.IService GetServiceForEntityType( Type entityType, System.Data.Entity.DbContext dbContext )
+        public static Rock.Data.IService GetServiceForEntityType( Type entityType, EFDbContext dbContext )
         {
             Type serviceTypeForEntityType;
 
@@ -1118,7 +1124,11 @@ namespace Rock
             }
 
             // Add executing assembly's directory
+#if REVIEW_NET
+            string codeBase = System.Reflection.Assembly.GetExecutingAssembly().Location;
+#else
             string codeBase = System.Reflection.Assembly.GetExecutingAssembly().CodeBase;
+#endif
             UriBuilder uri = new UriBuilder( codeBase );
             string path = Uri.UnescapeDataString( uri.Path );
             string binDirectory = Path.GetDirectoryName( path );
@@ -1151,9 +1161,15 @@ namespace Rock
                                         && !ignoredFileStart.Any( i => Path.GetFileName( a ).StartsWith( i, StringComparison.OrdinalIgnoreCase ) ) ).ToList();
 
             // get a lookup of already loaded assemblies so that we don't have to load it unnecessarily
+#if REVIEW_NET
+            var loadedAssembliesDictionary = AppDomain.CurrentDomain.GetAssemblies().Where( a => !a.IsDynamic && !string.IsNullOrWhiteSpace( a.Location ) )
+                .DistinctBy( k => new Uri( k.Location ).LocalPath )
+                .ToDictionary( k => new Uri( k.Location ).LocalPath, v => v, StringComparer.OrdinalIgnoreCase );
+#else
             var loadedAssembliesDictionary = AppDomain.CurrentDomain.GetAssemblies().Where( a => !a.IsDynamic && !a.GlobalAssemblyCache && !string.IsNullOrWhiteSpace( a.Location ) )
                 .DistinctBy( k => new Uri( k.CodeBase ).LocalPath )
                 .ToDictionary( k => new Uri( k.CodeBase ).LocalPath, v => v, StringComparer.OrdinalIgnoreCase );
+#endif
 
             List<Assembly> pluginAssemblies = new List<Assembly>();
             if ( _appCodeAssembly != null )

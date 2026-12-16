@@ -262,6 +262,7 @@ namespace Rock.Web.Cache
         /// <returns><c>true</c> if cached values should be ignored for this request; otherwise <c>false</c>.</returns>
         internal static bool IsCacheBypassRequested()
         {
+#if REVIEW_NETFRAMEWORK
             var httpContext = System.Web.HttpContext.Current;
             if ( httpContext == null )
             {
@@ -288,6 +289,9 @@ namespace Rock.Web.Cache
             }
 
             return page.IsAuthorized( Authorization.ADMINISTRATE, person );
+#else
+            return false;
+#endif
         }
 
         /// <summary>
@@ -726,6 +730,7 @@ namespace Rock.Web.Cache
             return GetStatForSystemType( cacheTypeName );
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Determines whether the end point is available.
         /// </summary>
@@ -740,6 +745,7 @@ namespace Rock.Web.Cache
         {
             return false;
         }
+#endif
 
         /// <summary>
         /// Gets all model cache types.

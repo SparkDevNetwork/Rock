@@ -18,6 +18,9 @@ using System;
 using System.Collections.Generic;
 using System.Data.Entity;
 using System.Linq;
+#if REVIEW_NETFRAMEWORK
+using System.Web;
+#endif
 
 using Rock.Configuration;
 using Rock.Data;
@@ -425,7 +428,128 @@ namespace Rock.Model
             {
                 return $"{this.Name} ({this.Url})";
             }
-        }       
+        }
+
+        /// <summary>
+        /// Class PersonalLinksHelper.
+        /// </summary>
+        internal static class PersonalLinksHelper
+        {
+#if REVIEW_NETFRAMEWORK
+            /// <summary>
+            /// Class SessionKey.
+            /// </summary>
+            private static class SessionKey
+            {
+                /// <summary>
+                /// The personal links last update date time
+                /// </summary>
+                public const string PersonalLinksLastUpdateDateTime = "PersonalLinksLastUpdateDateTime";
+            }
+#endif
+
+            /// <summary>
+            /// Flushes current login's session LastModifiedDateTime of <see cref="Rock.Model.PersonalLink" /> data.
+            /// We store PersonalLinksLastUpdateDateTime in session so that we know if the LocalStorage of PersonalLinks needs to be updated.
+            /// </summary>
+            /// <remarks>
+            /// We store PersonalLinksLastUpdateDateTime in session so that we know if the LocalStorage of PersonalLinks needs to be updated.
+            /// </remarks>
+            public static void FlushPersonalLinksSessionDataLastModifiedDateTime()
+            {
+#if REVIEW_NETFRAMEWORK
+                if ( HttpContext.Current?.Session == null )
+                {
+                    return;
+                }
+
+                HttpContext.Current.Session[SessionKey.PersonalLinksLastUpdateDateTime] = null;
+#endif
+            }
+
+            /// <summary>
+            /// Gets current login's LastModifiedDateTime <see cref="Rock.Model.PersonalLink" /> data from the session.
+            /// </summary>
+            /// <remarks>
+            /// We cache PersonalLinksLastUpdateDateTime in session so that we know if the LocalStorage of PersonalLinks needs to be updated.
+            /// On .NET Core there is no session, so the date is read from the database each time.
+            /// </remarks>
+            public static DateTime? GetPersonalLinksLastModifiedDateTime( Person currentPerson )
+            {
+                if ( currentPerson == null )
+                {
+                    return null;
+                }
+
+                DateTime? lastModifiedDateTime = null;
+
+#if REVIEW_NETFRAMEWORK
+                if ( HttpContext.Current?.Session != null )
+                {
+                    // If we already got the LastModifiedDateTime, we'll store it in session so that we don't have to keep asking
+                    lastModifiedDateTime = HttpContext.Current.Session[SessionKey.PersonalLinksLastUpdateDateTime] as DateTime?;
+                }
+                else
+                {
+                    // If we dont' have a Session, see if we are storing it for the current request;
+                    lastModifiedDateTime = HttpContext.Current?.Items[SessionKey.PersonalLinksLastUpdateDateTime] as DateTime?;
+                }
+
+                if ( lastModifiedDateTime.HasValue )
+                {
+                    return lastModifiedDateTime;
+                }
+#endif
+
+                // NOTE: Session can be null (probably because it is a REST call). Or maybe it hasn't been set in Session yet So, we'll get it from the Database;
+                var rockContext = RockApp.Current.CreateRockContext();
+
+                var personAliasQuery = new PersonAliasService( rockContext ).Queryable().Where( a => a.PersonId == currentPerson.Id );
+
+                var sectionLastModifiedDateTimeQuery = new PersonalLinkSectionService( rockContext )
+                    .Queryable()
+                    .Where( a => !a.IsShared && a.ModifiedDateTime.HasValue && a.PersonAliasId.HasValue && personAliasQuery.Any( x => x.Id == a.PersonAliasId ) )
+                    .Select( a => a.ModifiedDateTime );
+
+                var linkLastModifiedDateTimeQuery = new PersonalLinkService( rockContext )
+                    .Queryable()
+                    .Where( a => a.ModifiedDateTime.HasValue && a.PersonAliasId.HasValue && personAliasQuery.Any( x => x.Id == a.PersonAliasId ) )
+                    .Select( a => a.ModifiedDateTime );
+
+                var linkOrderLastModifiedDateTimeQuery = new PersonalLinkSectionOrderService( rockContext )
+                    .Queryable()
+                    .Where( a => a.ModifiedDateTime.HasValue && personAliasQuery.Any( x => x.Id == a.PersonAliasId ) )
+                    .Select( a => a.ModifiedDateTime );
+
+                lastModifiedDateTime = sectionLastModifiedDateTimeQuery.Union( linkLastModifiedDateTimeQuery ).Union( linkOrderLastModifiedDateTimeQuery ).Max( a => a );
+
+                if ( lastModifiedDateTime == null )
+                {
+                    // If LastModifiedDateTime is still null, they don't have any personal links,
+                    // So we'll set LastModifiedDateTime to Midnight (so it doesn't keep checking the database)
+                    lastModifiedDateTime = RockDateTime.Today;
+                }
+
+#if REVIEW_NETFRAMEWORK
+                if ( HttpContext.Current?.Session != null )
+                {
+                    // If we already got the LastModifiedDateTime, we'll store it in session so that we don't have to keep asking
+                    HttpContext.Current.Session[SessionKey.PersonalLinksLastUpdateDateTime] = lastModifiedDateTime;
+                    HttpContext.Current.Items[SessionKey.PersonalLinksLastUpdateDateTime] = lastModifiedDateTime;
+                }
+                else
+                {
+                    // if we don't have Session, store it in the current request (just in case this called multiple times in the same request)
+                    if ( HttpContext.Current != null )
+                    {
+                        HttpContext.Current.Items[SessionKey.PersonalLinksLastUpdateDateTime] = lastModifiedDateTime;
+                    }
+                }
+#endif
+
+                return lastModifiedDateTime;
+            }
+        }
 
         #endregion Helpers
     }

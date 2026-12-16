@@ -40,6 +40,7 @@ namespace Rock.Reporting
     /// </summary>
     public static class ReportingHelper
     {
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// 
         /// </summary>
@@ -85,6 +86,7 @@ namespace Rock.Reporting
             /// </value>
             public bool IsCommunication { get; set; }
         }
+#endif
 
         /// <summary>
         /// The report viewer set by <see cref="UseReportViewer(Person)"/> for the current execution context.
@@ -153,6 +155,7 @@ namespace Rock.Reporting
                 .ToList();
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Binds the grid.
         /// </summary>
@@ -527,6 +530,7 @@ namespace Rock.Reporting
                 throw;
             }
         }
+#endif
 
         /// <summary>
         /// If there is a Sql Timeout Exception, returns a <seealso cref="System.Data.SqlClient.SqlException"/>, otherwise returns null
@@ -625,6 +629,7 @@ namespace Rock.Reporting
                 || value.Contains( "/*" );
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the filter overrides from controls.
         /// </summary>
@@ -1308,6 +1313,7 @@ namespace Rock.Reporting
 
             public int? MaximumLength { get; set; }
         }
+#endif
 
         /// <summary>
         /// Holds the person viewing a report, which may be <c>null</c> for an anonymous viewer.

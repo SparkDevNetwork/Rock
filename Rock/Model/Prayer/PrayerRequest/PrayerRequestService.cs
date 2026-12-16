@@ -870,7 +870,11 @@ namespace Rock.Model
                 )
                 // Where the request is this current person, the interaction date time is within our filtered minutes, and where the operation is Prayed.
                 .Where( a => a.PersonId == personId
+#if REVIEW_NET
+                    && a.InteractionDateTime >= DateTime.Now.AddMinutes( minutes * -1 )
+#else
                     && a.InteractionDateTime >= System.Data.Entity.DbFunctions.AddMinutes( RockDateTime.Now, minutes * -1 )
+#endif
                     && a.Operation == "Prayed" )
                 .Select( a => a.EntityId );
 

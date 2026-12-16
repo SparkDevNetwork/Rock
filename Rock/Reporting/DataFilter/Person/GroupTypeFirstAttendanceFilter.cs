@@ -192,6 +192,7 @@ namespace Rock.Reporting.DataFilter.Person
             return filterName;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <inheritdoc/>
         public override Control[] CreateChildControls( Type entityType, FilterField filterControl )
         {
@@ -353,6 +354,7 @@ namespace Rock.Reporting.DataFilter.Person
                 }
             }
         }
+#endif
 
         /// <inheritdoc/>
         public override Expression GetExpression( Type entityType, IService serviceInstance, ParameterExpression parameterExpression, string selection )
@@ -379,11 +381,17 @@ namespace Rock.Reporting.DataFilter.Person
                 //// selection was from when it just simply a LastXWeeks instead of Sliding Date Range
                 // Last X Weeks was treated as "LastXWeeks * 7" days, so we have to convert it to a SlidingDateRange of Days to keep consistent behavior
                 int lastXWeeks = options[3].AsIntegerOrNull() ?? 1;
+#if REVIEW_NET
+                slidingDelimitedValues = SlidingDateRangePicker.GetDelimitedValues( SlidingDateRangePicker.SlidingDateRangeType.Last,
+                    SlidingDateRangePicker.TimeUnitType.Day,
+                    lastXWeeks * 7 );
+#else
                 var fakeSlidingDateRangePicker = new SlidingDateRangePicker();
                 fakeSlidingDateRangePicker.SlidingDateRangeMode = SlidingDateRangePicker.SlidingDateRangeType.Last;
                 fakeSlidingDateRangePicker.TimeUnit = SlidingDateRangePicker.TimeUnitType.Day;
                 fakeSlidingDateRangePicker.NumberOfTimeUnits = lastXWeeks * 7;
                 slidingDelimitedValues = fakeSlidingDateRangePicker.DelimitedValues;
+#endif
             }
             else
             {

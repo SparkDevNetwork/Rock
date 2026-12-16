@@ -18,7 +18,9 @@ using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Data.Entity.ModelConfiguration;
 using System.Runtime.Serialization;
+#if NETFRAMEWORK
 using System.Web.Routing;
+#endif
 
 using Newtonsoft.Json;
 
@@ -72,7 +74,9 @@ namespace Rock.Model
         /// <value>
         /// A <see cref="System.String"/> containing the format of the RoutePath.
         /// </value>
+#if REVIEW_NETFRAMEWORK
         [Route]
+#endif
         [Required]
         [MaxLength( 200 )]
         [DataMember( IsRequired = true )]

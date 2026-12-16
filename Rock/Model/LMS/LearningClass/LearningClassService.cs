@@ -120,7 +120,19 @@ namespace Rock.Model
                 foreach ( var activity in activities )
                 {
                     var newActivity = activity.CloneWithoutIdentity();
-                    newActivity.LearningClassId = newLearningClass.Id;
+
+                    /*
+                        12/3/26 - CLAUDE
+
+                        Link through the navigation property. newLearningClass
+                        is not saved yet, so its Id is still 0. EF6 matched a
+                        foreign key of 0 to the added class, but EF Core keeps
+                        its own temporary key and would insert the activity with
+                        LearningClassId 0.
+
+                        Reason: EF Core does not match a foreign key of 0 to an added entity.
+                    */
+                    newActivity.LearningClass = newLearningClass;
 
                     // Clone the LearningActivity so the copied class owns its content independently.
                     newActivity.LearningActivity = activity.LearningActivity.CloneWithoutIdentity();

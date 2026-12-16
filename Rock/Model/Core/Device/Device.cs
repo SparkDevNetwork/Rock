@@ -50,7 +50,9 @@ namespace Rock.Model
         /// A <see cref="System.String" /> representing the Name of the device.
         /// </value>
         [Required]
+#if NETFRAMEWORK
         [Index( IsUnique = true )]
+#endif
         [MaxLength( 50 )]
         [DataMember( IsRequired = true )]
         [StringValidation( StringValidationProfile.Name )]
@@ -266,7 +268,17 @@ namespace Rock.Model
         public DeviceConfiguration()
         {
             this.HasOptional( d => d.Location ).WithMany().HasForeignKey( d => d.LocationId ).WillCascadeOnDelete( false );
+#if NET
+            Builder.HasMany( a => a.Locations )
+                .WithMany( b => b.Devices )
+                .UsingEntity<Dictionary<string, object>>(
+                    "DeviceLocation",
+                    j => j.HasOne<Location>().WithMany().HasForeignKey( "LocationId" ),
+                    j => j.HasOne<Device>().WithMany().HasForeignKey( "DeviceId" )
+                );
+#else
             this.HasMany( d => d.Locations ).WithMany().Map( d => { d.MapLeftKey( "DeviceId" ); d.MapRightKey( "LocationId" ); d.ToTable( "DeviceLocation" ); } );
+#endif
             this.HasOptional( d => d.PrinterDevice ).WithMany().HasForeignKey( d => d.PrinterDeviceId ).WillCascadeOnDelete( false );
             this.HasOptional( d => d.ProxyDevice ).WithMany().HasForeignKey( d => d.ProxyDeviceId ).WillCascadeOnDelete( false );
             this.HasRequired( d => d.DeviceType ).WithMany().HasForeignKey( d => d.DeviceTypeValueId ).WillCascadeOnDelete( false );

@@ -340,6 +340,7 @@ function() {
             return extractedFilterExpression;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Handles the SelectedIndexChanged event of the connectionTypePicker control.
         /// </summary>
@@ -380,6 +381,7 @@ function() {
                 connectionOpportunityPicker.Visible = false;
             }
         }
+#endif
 
         #endregion
 

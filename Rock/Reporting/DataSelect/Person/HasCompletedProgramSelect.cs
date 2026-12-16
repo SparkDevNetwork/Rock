@@ -123,6 +123,7 @@ namespace Rock.Reporting.DataSelect.Group
             return "Has Completed Program";
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -197,6 +198,7 @@ namespace Rock.Reporting.DataSelect.Group
             ddlProgram.SetValue( settings.LearningProgramGuid );
             slidingDateRangePicker.DelimitedValues = settings.SlidingDateRangeDelimitedValues;
         }
+#endif
 
         /// <inheritdoc/>
         public override Expression GetExpression( RockContext context, MemberExpression entityIdProperty, string selection )

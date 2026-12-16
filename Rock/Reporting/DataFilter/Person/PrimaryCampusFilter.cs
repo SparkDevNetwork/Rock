@@ -179,6 +179,7 @@ function() {{
             return result;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -252,6 +253,7 @@ function() {{
                 }
             }
         }
+#endif
 
         /// <summary>
         /// Updates the selection from parameters on the request.

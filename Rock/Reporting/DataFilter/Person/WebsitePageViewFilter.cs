@@ -409,6 +409,7 @@ function() {
         }
 
 #endif
+#if REVIEW_NETFRAMEWORK
         private List<ListItem> GetInteractionChannelListItems()
         {
             var websiteGuid = SystemGuid.DefinedValue.INTERACTIONCHANNELTYPE_WEBSITE.AsGuid();
@@ -422,6 +423,7 @@ function() {
 
             return channels.OrderBy( m => m.Text ).ToList();
         }
+#endif
 
         /// <inheritdoc/>
         public override bool IsSelectionAuthorizedForEdit( Type entityType, string selection, Rock.Model.Person person )

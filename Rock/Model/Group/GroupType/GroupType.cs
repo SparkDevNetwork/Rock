@@ -1104,11 +1104,11 @@ namespace Rock.Model
         /// </value>
         public virtual ICollection<GroupMemberWorkflowTrigger> GroupMemberWorkflowTriggers
         {
-            get { return _triggers ?? ( _triggers = new Collection<GroupMemberWorkflowTrigger>() ); }
-            set { _triggers = value; }
+            get { return _groupMemberWorkflowTriggers ?? ( _groupMemberWorkflowTriggers = new Collection<GroupMemberWorkflowTrigger>() ); }
+            set { _groupMemberWorkflowTriggers = value; }
         }
 
-        private ICollection<GroupMemberWorkflowTrigger> _triggers;
+        private ICollection<GroupMemberWorkflowTrigger> _groupMemberWorkflowTriggers;
 
         /// <summary>
         /// Gets or sets the group schedule exclusions.
@@ -1227,11 +1227,11 @@ namespace Rock.Model
         [DataMember]
         public virtual ICollection<GroupRequirement> GroupRequirements
         {
-            get { return _groupsRequirements ?? ( _groupsRequirements = new Collection<GroupRequirement>() ); }
-            set { _groupsRequirements = value; }
+            get { return _groupRequirements ?? ( _groupRequirements = new Collection<GroupRequirement>() ); }
+            set { _groupRequirements = value; }
         }
 
-        private ICollection<GroupRequirement> _groupsRequirements;
+        private ICollection<GroupRequirement> _groupRequirements;
 
         /// <summary>
         /// Gets or sets the DefinedType that Groups of this type will use for the Group.StatusValue
@@ -1313,7 +1313,49 @@ namespace Rock.Model
         /// </summary>
         public GroupTypeConfiguration()
         {
+#if NET
+            /*
+                11/17/26 - CLAUDE
+
+                EF6 never maps GroupQuery (an IQueryable helper), but EF Core tries to and
+                cannot build the model. It is ignored here rather than with
+                [NotMapped] so the attribute stays off the property: Rock code
+                checks for [NotMapped] by reflection (for example report
+                property lists and entity export), and that code must see the
+                same properties on both platforms.
+
+                Reason: Keep GroupQuery out of the EF Core model without changing reflection.
+            */
+            Builder.Ignore( p => p.GroupQuery );
+#endif
+#if NET
+            Builder.HasMany( p => p.ChildGroupTypes )
+                .WithMany( c => c.ParentGroupTypes )
+                .UsingEntity<Dictionary<string, object>>(
+                    "GroupTypeAssociation",
+                    /*
+                        11/17/26 - CLAUDE
+
+                        EF6 leaves cascade off both foreign keys of this
+                        self-referencing many-to-many join, and the migrations created
+                        them that way, since SQL Server does not allow two cascade
+                        paths from GroupType to GroupTypeAssociation. ClientCascade on both
+                        sides matches that: tracked join rows are removed when a
+                        GroupType is deleted, and the database rule is NO ACTION.
+                        Configuring only one side stops EF Core from picking a side
+                        on its own, so both are set here.
+
+                        Reason: Match the EF6 delete rules for GroupTypeAssociation.
+                    */
+                    j => j.HasOne<GroupType>().WithMany().HasForeignKey( "ChildGroupTypeId" ).OnDelete( Microsoft.EntityFrameworkCore.DeleteBehavior.ClientCascade ),
+                    j => j.HasOne<GroupType>().WithMany().HasForeignKey( "GroupTypeId" ).OnDelete( Microsoft.EntityFrameworkCore.DeleteBehavior.ClientCascade ),
+                    // EF6's primary key column order (left key first), which is what the
+                    // database has. EF Core would order the columns by name.
+                    j => j.HasKey( "GroupTypeId", "ChildGroupTypeId" )
+                );
+#else
             this.HasMany( p => p.ChildGroupTypes ).WithMany( c => c.ParentGroupTypes ).Map( m => { m.MapLeftKey( "GroupTypeId" ); m.MapRightKey( "ChildGroupTypeId" ); m.ToTable( "GroupTypeAssociation" ); } );
+#endif
             this.HasOptional( p => p.DefaultGroupRole ).WithMany().HasForeignKey( p => p.DefaultGroupRoleId ).WillCascadeOnDelete( false );
             this.HasOptional( p => p.GroupStatusDefinedType ).WithMany().HasForeignKey( p => p.GroupStatusDefinedTypeId ).WillCascadeOnDelete( false );
             this.HasOptional( p => p.InheritedGroupType ).WithMany().HasForeignKey( p => p.InheritedGroupTypeId ).WillCascadeOnDelete( false );

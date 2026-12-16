@@ -15,7 +15,9 @@
 // </copyright>
 //
 using System.Collections.Generic;
+#if NETFRAMEWORK
 using System.Data.Entity.Spatial;
+#endif
 using System.Linq;
 
 namespace Rock.Model
@@ -87,7 +89,11 @@ namespace Rock.Model
         /// </summary>
         /// <param name="geofences">The geofences.</param>
         /// <returns></returns>
+#if REVIEW_NET
+        public IQueryable<GroupLocation> GetMappedLocationsByGeofences( List<NetTopologySuite.Geometries.Polygon> geofences )
+#else
         public IQueryable<GroupLocation> GetMappedLocationsByGeofences( List<DbGeography> geofences )
+#endif
         {
             List<int> locationIds = new List<int>();
 

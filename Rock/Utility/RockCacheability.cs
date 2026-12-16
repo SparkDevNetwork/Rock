@@ -165,6 +165,7 @@ namespace Rock.Utility
             }
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Setups the HTTP cache policy based on the current RockCacheability properties.
         /// </summary>
@@ -200,6 +201,7 @@ namespace Rock.Utility
                 }
             }
         }
+#endif
 
         private void SetBooleanPropertyValue( string option, bool value )
         {

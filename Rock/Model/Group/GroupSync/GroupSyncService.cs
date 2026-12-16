@@ -79,7 +79,11 @@ namespace Rock.Model
 
                 // Use a fresh rockContext per sync so that ChangeTracker doesn't get bogged down
                 using ( var rockContext = RockApp.Current.CreateRockContext() )
+#if REVIEW_NET
+                using ( var rockContextReadOnly = RockApp.Current.CreateRockContext() )
+#else
                 using ( var rockContextReadOnly = new RockContextReadOnly() )
+#endif
                 {
                     // Always use the non-readonly context to get the sync object graph, so we know whether the
                     // actual sync process should use the readonly context or not, based on the latest settings.
@@ -350,7 +354,11 @@ namespace Rock.Model
                                         // Only create a login if requested, no logins exist and we have enough information to generate a user name.
                                         if ( createLogin && !person.Users.Any() && !string.IsNullOrWhiteSpace( person.NickName ) && !string.IsNullOrWhiteSpace( person.LastName ) )
                                         {
+#if REVIEW_NET
+                                            throw new NotImplementedException();
+#else
                                             newPassword = System.Web.Security.Membership.GeneratePassword( 9, 1 );
+#endif
                                             var username = Rock.Security.Authentication.Database.GenerateUsername( person.NickName, person.LastName );
 
                                             var login = UserLoginService.Create(

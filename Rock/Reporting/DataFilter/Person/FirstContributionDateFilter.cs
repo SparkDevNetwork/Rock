@@ -190,6 +190,7 @@ function() {
             return $"First contribution {sundayDateString}date{accountsString}.{dateRangeString}";
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -287,6 +288,7 @@ function() {
             var cbUseSundayDate = controls[2] as RockCheckBox;
             cbUseSundayDate.Checked = selectionConfig.UseSundayDate;
         }
+#endif
 
         /// <summary>
         /// Gets the expression.

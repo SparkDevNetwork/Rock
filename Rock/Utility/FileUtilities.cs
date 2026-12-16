@@ -24,7 +24,9 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using System.Web;
 
+#if REVIEW_NETFRAMEWORK
 using Goheer.EXIF;
+#endif
 
 namespace Rock.Utility
 {
@@ -156,6 +158,7 @@ namespace Rock.Utility
             return true;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the file bytes.
         /// </summary>
@@ -202,6 +205,7 @@ namespace Rock.Utility
                 return uploadedFile.InputStream;
             }
         }
+#endif
 
         /// <summary>
         /// Gets the type of the file extension from content. If you need to go the other way use System.Web.MimeMapping.GetMimeMapping(String)
@@ -229,6 +233,7 @@ namespace Rock.Utility
         }
 
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Returns the ImageFormat for the given ContentType string.
         /// Throws NotSupportedException if given an unknown/unsupported content type.
@@ -357,6 +362,7 @@ namespace Rock.Utility
 
             return ( Image ) b;
         }
+#endif
 
         /// <summary>
         /// Returns the string representation of the file size in MB, KB, or B depending on the number of bytes entered.

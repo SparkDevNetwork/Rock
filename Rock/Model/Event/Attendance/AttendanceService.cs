@@ -4144,7 +4144,11 @@ namespace Rock.Model
             {
                 qryAttendanceGroupedBy = qryAttendance.Select( a => new AttendanceService.AttendanceWithSummaryDateTime
                 {
+#if REVIEW_NET
+                    SummaryDateTime = a.Occurrence.SundayDate.AddDays( -a.Occurrence.SundayDate.Day + 1 ),
+#else
                     SummaryDateTime = ( DateTime ) SqlFunctions.DateAdd( "day", -SqlFunctions.DatePart( "day", a.Occurrence.SundayDate ) + 1, a.Occurrence.SundayDate ),
+#endif
                     Attendance = a
                 } );
             }
@@ -4152,7 +4156,11 @@ namespace Rock.Model
             {
                 qryAttendanceGroupedBy = qryAttendance.Select( a => new AttendanceService.AttendanceWithSummaryDateTime
                 {
+#if REVIEW_NET
+                    SummaryDateTime = a.Occurrence.SundayDate.AddDays( -a.Occurrence.SundayDate.DayOfYear + 1 ),
+#else
                     SummaryDateTime = ( DateTime ) SqlFunctions.DateAdd( "day", -SqlFunctions.DatePart( "dayofyear", a.Occurrence.SundayDate ) + 1, a.Occurrence.SundayDate ),
+#endif
                     Attendance = a
                 } );
             }

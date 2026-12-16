@@ -160,6 +160,7 @@ function() {
             return result;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -224,6 +225,7 @@ function() {
                 }
             }
         }
+#endif
 
         /// <inheritdoc/>
         public override bool IsSelectionAuthorizedForEdit( Type entityType, string selection, Rock.Model.Person person )

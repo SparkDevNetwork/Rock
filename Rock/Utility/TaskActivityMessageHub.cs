@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+#if REVIEW_NETFRAMEWORK
 using System;
 
 using Microsoft.AspNet.SignalR;
@@ -358,3 +359,4 @@ namespace Rock.Utility
         #endregion
     }
 }
+#endif

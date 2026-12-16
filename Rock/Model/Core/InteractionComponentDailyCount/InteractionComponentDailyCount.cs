@@ -202,6 +202,11 @@ namespace Rock.Model
         /// </summary>
         public InteractionComponentDailyCountConfiguration()
         {
+#if NET
+            // EF Core does not support a composite key declared with [Key] attributes.
+            this.HasKey( m => new { m.InteractionComponentId, m.InteractionDate, m.Operation } );
+#endif
+
             /*
                 6/15/26 - NA
 

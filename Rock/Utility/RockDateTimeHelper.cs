@@ -120,6 +120,21 @@ END";
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
                 rockContext.Database.SetCommandTimeout( commandTimeoutSeconds );
+#if REVIEW_NET
+                rockContext.Database.ExecuteSqlRaw( @"
+UPDATE FinancialTransaction
+SET SundayDate = dbo.ufnUtility_GetSundayDate(TransactionDateTime)
+WHERE SundayDate IS NULL
+	OR SundayDate != dbo.ufnUtility_GetSundayDate(TransactionDateTime)
+" );
+
+                rockContext.Database.ExecuteSqlRaw( @"
+UPDATE AttendanceOccurrence
+SET SundayDate = dbo.ufnUtility_GetSundayDate(OccurrenceDate)
+WHERE SundayDate IS NULL
+	OR SundayDate != dbo.ufnUtility_GetSundayDate(OccurrenceDate)
+" );
+#else
                 rockContext.Database.ExecuteSqlCommand( @"
 UPDATE FinancialTransaction
 SET SundayDate = dbo.ufnUtility_GetSundayDate(TransactionDateTime)
@@ -133,6 +148,7 @@ SET SundayDate = dbo.ufnUtility_GetSundayDate(OccurrenceDate)
 WHERE SundayDate IS NULL
 	OR SundayDate != dbo.ufnUtility_GetSundayDate(OccurrenceDate)
 " );
+#endif
 
                 //// NOTE:
                 ////  - [spAnalytics_ETL_Attendance] will take care of updating existing SundayDate data in the [AnalyticsSourceAttendance] table

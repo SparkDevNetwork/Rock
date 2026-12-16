@@ -224,6 +224,7 @@ function()
             return result;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -287,6 +288,7 @@ function()
 
             ctlIncludedGroups.SelectedValue = settings.IncludedGroups.ToString();
         }
+#endif
 
         /// <summary>
         ///     Gets the set of Groups that are included in a Group Branch, either as the parent or a descendant.

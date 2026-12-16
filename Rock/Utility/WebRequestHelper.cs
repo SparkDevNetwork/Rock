@@ -21,7 +21,9 @@ using System.Net;
 using System.Threading;
 using System.Web;
 
+#if REVIEW_NETFRAMEWORK
 using Microsoft.Owin;
+#endif
 
 using Rock.Model;
 using Rock.Web;
@@ -34,6 +36,7 @@ namespace Rock.Utility
     /// </summary>
     public static class WebRequestHelper
     {
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Get the host name from request
         /// </summary>
@@ -165,6 +168,7 @@ namespace Rock.Utility
         {
             return GetXForwardedForIpAddress( request.ServerVariables["HTTP_X_FORWARDED_FOR"] );
         }
+#endif
 
         /// <summary>
         /// Gets the IP Address from the X-Forwarded-For header. 
@@ -218,6 +222,7 @@ namespace Rock.Utility
             return ipAddress;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Determines whether the Client's IP Address falls within a range.
         /// Uses suggested method from https://stackoverflow.com/a/2138724.
@@ -230,6 +235,7 @@ namespace Rock.Utility
         {
             return IsIPAddressInRange( GetClientIpAddress( request ), beginningIPAddress, endingIPAddress );
         }
+#endif
 
         /// <summary>
         /// Determines whether the Client's IP Address falls within a range.
@@ -289,6 +295,7 @@ namespace Rock.Utility
             return true;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the specified cookie. If the cookie is not found in the Request then it checks the Response, otherwise it will return null.
         /// </summary>
@@ -421,6 +428,7 @@ namespace Rock.Utility
             response.Cookies.Remove( responseCookie.Name );
             response.Cookies.Add( responseCookie );
         }
+#endif
 
         /// <summary>
         /// Gets the future date and time at which a persisted browser cookie should expire in accordance with the Rock application settings.
@@ -436,6 +444,7 @@ namespace Rock.Utility
             return persistedCookieExpiration;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Set the culture of the current thread using information from the current HttpRequest.
         /// </summary>
@@ -459,6 +468,7 @@ namespace Rock.Utility
                 // If the culture can't be created, ignore it.
             }
         }
+#endif
 
         /// <summary>
         /// <para>

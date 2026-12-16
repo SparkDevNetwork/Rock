@@ -199,6 +199,7 @@ namespace Rock.Reporting.DataSelect.Person
             return "Total Giving";
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -414,6 +415,7 @@ namespace Rock.Reporting.DataSelect.Person
 
             return callbackField;
         }
+#endif
 
         /// <inheritdoc/>
         public override ObsidianGridField GetObsidianGridField( Type entityType, string selection, RockContext rockContext, RockRequestContext requestContext )

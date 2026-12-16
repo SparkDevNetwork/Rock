@@ -606,6 +606,7 @@ namespace Rock.Web.Cache
         /// </summary>
         public override ISecured ParentAuthority => new Model.Attribute { Id = 0, EntityTypeId = EntityTypeId };
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Adds the control.
         /// </summary>
@@ -814,6 +815,7 @@ namespace Rock.Web.Cache
             var id = $"attribute_field_{Id}";
             return attributeControl.ID == id ? attributeControl : attributeControl.FindControl( id );
         }
+#endif
 
         #endregion
 

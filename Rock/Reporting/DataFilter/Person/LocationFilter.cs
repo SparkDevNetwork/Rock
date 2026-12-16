@@ -342,6 +342,7 @@ function() {
             return result;
         }
 
+#if REVIEW_NETFRAMEWORK
         private readonly string _CtlLocationAddress = "acAddress";
         private readonly string _CtlLocationType = "ddlLocationType";
 
@@ -448,6 +449,7 @@ function() {
 
             acAddress.SetValues( location );
         }
+#endif
 
         /// <summary>
         /// Creates a Linq Expression that can be applied to an IQueryable to filter the result set.

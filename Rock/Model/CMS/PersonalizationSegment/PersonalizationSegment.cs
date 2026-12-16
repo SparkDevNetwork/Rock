@@ -212,6 +212,7 @@ namespace Rock.Model
         {
             this.HasOptional( a => a.FilterDataView ).WithMany().HasForeignKey( a => a.FilterDataViewId ).WillCascadeOnDelete( false );
             this.HasOptional( a => a.PersistedSchedule ).WithMany().HasForeignKey( a => a.PersistedScheduleId ).WillCascadeOnDelete( false );
+#if NETFRAMEWORK
             this.HasMany( a => a.Categories )
                 .WithMany()
                 .Map( a =>
@@ -220,6 +221,18 @@ namespace Rock.Model
                     a.MapRightKey( "CategoryId" );
                     a.ToTable( "PersonalizationSegmentCategory" );
                 } );
+#else
+            Builder.HasMany( a => a.Categories )
+                .WithMany()
+                .UsingEntity<Dictionary<string, object>>(
+                    "PersonalizationSegmentCategory",
+                    j => j.HasOne<Category>().WithMany().HasForeignKey( "CategoryId" ),
+                    j => j.HasOne<PersonalizationSegment>().WithMany().HasForeignKey( "PersonalizationSegmentId" ),
+                    // EF6's primary key column order (left key first), which is what the
+                    // database has. EF Core would order the columns by name.
+                    j => j.HasKey( "PersonalizationSegmentId", "CategoryId" )
+                );
+#endif
         }
     }
 

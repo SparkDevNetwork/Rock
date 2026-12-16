@@ -15,6 +15,9 @@
 // </copyright>
 //
 using System.Collections.Generic;
+#if NET
+using System.Linq;
+#endif
 
 namespace Rock.Model
 {
@@ -93,12 +96,22 @@ namespace Rock.Model
                 LocationId = location.Id;
                 if ( location.GeoPoint != null )
                 {
+#if REVIEW_NET
+                    Point = new MapCoordinate( location.Latitude, location.Longitude );
+#else
                     Point = new MapCoordinate( location.GeoPoint.Latitude, location.GeoPoint.Longitude );
+#endif
                 }
 
                 if ( location.GeoFence != null )
                 {
+#if REVIEW_NET
+                    PolygonPoints = location.GeoFence.Coordinates
+                        .Select( c => new MapCoordinate( c.Y, c.X ) )
+                        .ToList();
+#else
                     PolygonPoints = location.GeoFence.Coordinates();
+#endif
                 }
             }
         }

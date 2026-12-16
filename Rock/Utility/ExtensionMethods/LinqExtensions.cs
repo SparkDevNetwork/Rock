@@ -24,7 +24,9 @@ using System.Reflection;
 using System.Web;
 using System.Web.UI.WebControls;
 
+#if REVIEW_NETFRAMEWORK
 using EF6.TagWith;
+#endif
 
 using Rock.Attribute;
 using Rock.Configuration;
@@ -736,6 +738,7 @@ namespace Rock
             return qry;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the underlying <see cref="ObjectQuery{T}"/> that represents the provided <see cref="IQueryable{T}"/>.
         /// <para>
@@ -773,6 +776,7 @@ namespace Rock
                 return null;
             }
         }
+#endif
 
         /// <summary>
         /// Marks a queryable to use the <c>OPTION (RECOMPILE)</c> flag when
@@ -995,7 +999,7 @@ namespace Rock
         /// <summary>
         /// An Expression Visitor that replaces one parameter with another in an Expression.
         /// </summary>
-        private class ParameterRebinder : ExpressionVisitor
+        internal class ParameterRebinder : ExpressionVisitor
         {
             readonly Dictionary<ParameterExpression, ParameterExpression> map;
 

@@ -47,7 +47,21 @@ namespace Rock.Utility
             // Initialize the hasher with the encryption key trimmed down to an
             // acceptable length. The salt must be shorter than the length of
             // the available characters.
+#if REVIEW_NET
+            /*
+                11/17/26 - CLAUDE
+
+                ConfigurationManager.AppSettings is empty on .NET Core, which
+                hashed IdKeys with an empty salt: they differed from WebForms
+                and were guessable. The key comes from the initialization
+                settings instead.
+
+                Reason: Use the same IdKey salt as WebForms on .NET Core.
+            */
+            var salt = Rock.Configuration.RockApp.Current?.InitializationSettings?.DataEncryptionKey.Left( 40 );
+#else
             var salt = ConfigurationManager.AppSettings["DataEncryptionKey"].Left( 40 );
+#endif
 
             _hasher = new Hashids( salt, 10 );
         }

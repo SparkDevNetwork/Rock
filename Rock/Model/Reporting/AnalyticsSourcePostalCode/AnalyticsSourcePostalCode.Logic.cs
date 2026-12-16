@@ -19,18 +19,26 @@ using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Data;
 using System.Data.Entity;
+#if NET
+using DbGeography = NetTopologySuite.Geometries.Geometry;
+#else
 using System.Data.Entity.Spatial;
+#endif
 using System.IO;
 using System.Linq;
 using System.Reflection;
 
+#if NETFRAMEWORK
 using EntityFramework.Utilities;
+#endif
 
 using Microsoft.EntityFrameworkCore;
 
 using Newtonsoft.Json;
 
+#if NETFRAMEWORK
 using OfficeOpenXml;
+#endif
 
 using Rock.Configuration;
 using Rock.Data;
@@ -96,8 +104,12 @@ namespace Rock.Model
                 for ( int i = 0; i < batches; i++ )
                 {
                     rockContext = RockApp.Current.CreateRockContext();
+#if REVIEW_NET
+                    rockContext.ChangeTracker.AutoDetectChangesEnabled = false;
+#else
                     rockContext.Configuration.AutoDetectChangesEnabled = false;
                     rockContext.Configuration.ValidateOnSaveEnabled = false;
+#endif
 
                     // Get the current batch
                     var currentBatch = analyticsSourcePostalCodes.Skip( i * batchSize ).Take( batchSize ).ToList();
@@ -112,8 +124,12 @@ namespace Rock.Model
             {
                 using ( var rockContext = RockApp.Current.CreateRockContext() )
                 {
+#if REVIEW_NET
+                    Rock.Data.Internal.SqlBulkInsertHelper.BulkInsert( rockContext, analyticsSourcePostalCodes );
+#else
                     // Since we are not saving the DbGeography details we'll just use EFBatchOperation to BulkInsert.
                     EFBatchOperation.For( rockContext, rockContext.Set<AnalyticsSourcePostalCode>() ).InsertAll( analyticsSourcePostalCodes );
+#endif
                 }
             }
         }
@@ -153,6 +169,7 @@ namespace Rock.Model
                 return new List<AnalyticsSourcePostalCode>();
             }
 
+#if REVIEW_NETFRAMEWORK
             using ( var excelPackage = new ExcelPackage( fileInfo ) )
             {
                 var table = new DataTable();
@@ -202,6 +219,9 @@ namespace Rock.Model
 
                 return data.OrderBy( z => z.PostalCode ).ToList();
             }
+#else
+            throw new Exception( "The GetZipCodeCensusData method is not implemented for this platform." );
+#endif
         }
 
         /// <summary>
@@ -321,11 +341,17 @@ namespace Rock.Model
                         return new Tuple<double, double>( latitude, longitude );
                     } ).ToList();
 
+#if REVIEW_NET
+                    // TODO: Not sure the order is correct.
+                    var ring = new NetTopologySuite.Geometries.LinearRing( points.Select( p => new NetTopologySuite.Geometries.Coordinate( p.Item2, p.Item1 ) ).ToArray() );
+                    return new NetTopologySuite.Geometries.Polygon( ring );
+#else
                     // Create the WKT representation of the polygon
                     var wkt = $"POLYGON(({string.Join( ", ", points.Select( p => $"{p.Item2} {p.Item1}" ) )}))";
 
                     // Create the DbGeography instance from the WKT representation
                     return DbGeography.PolygonFromText( wkt, 4326 );
+#endif
                 }
             }
 

@@ -181,6 +181,7 @@ namespace Rock.Reporting.DataFilter.Person
                     var geoString = locationRaw.FromJsonOrNull<string>();
                     var locationService = new LocationService( rockContext );
 
+#if REVIEW_NETFRAMEWORK
                     if ( geoString.StartsWith( "POLYGON" ) )
                     {
                         // GeoFence
@@ -193,6 +194,9 @@ namespace Rock.Reporting.DataFilter.Person
                         var location = locationService.GetByGeoPoint( DbGeography.FromText( geoString, DbGeography.DefaultCoordinateSystemId ) );
                         locationGuid = location.Guid.ToString();
                     }
+#else
+                    throw new NotImplementedException();
+#endif
                 }
             }
 
@@ -260,6 +264,7 @@ function() {
             return result;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -332,6 +337,7 @@ function() {
                 numberBox.Text = selectionValues[1];
             }
         }
+#endif
 
         /// <summary>
         /// Gets the expression.

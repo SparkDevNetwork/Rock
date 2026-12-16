@@ -28,6 +28,12 @@ using Rock.Obsidian.UI.GridField;
 using Rock.ViewModels.Controls;
 using Rock.Web.UI.Controls;
 
+#if REVIEW_NET
+using EFDbContext = Microsoft.EntityFrameworkCore.DbContext;
+#else
+using EFDbContext = System.Data.Entity.DbContext;
+#endif
+
 namespace Rock.Reporting.DataSelect.Person
 {
     /// <summary>
@@ -130,6 +136,7 @@ namespace Rock.Reporting.DataSelect.Person
             public int? GraduationYear { get; set; }
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the grid field.
         /// </summary>
@@ -197,6 +204,7 @@ namespace Rock.Reporting.DataSelect.Person
 
             return callbackField;
         }
+#endif
 
         /// <inheritdoc/>
         public override ObsidianGridField GetObsidianGridField( Type entityType, string selection, RockContext rockContext, RockRequestContext requestContext )
@@ -377,6 +385,7 @@ namespace Rock.Reporting.DataSelect.Person
             return selectChildrenExpression;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -458,6 +467,7 @@ namespace Rock.Reporting.DataSelect.Person
                 }
             }
         }
+        #endif
 
         #endregion
 
@@ -481,7 +491,7 @@ namespace Rock.Reporting.DataSelect.Person
         /// <param name="entityIdProperty">The entity identifier property.</param>
         /// <param name="selection">The selection.</param>
         /// <returns></returns>
-        public Expression GetRecipientPersonIdExpression( System.Data.Entity.DbContext dbContext, MemberExpression entityIdProperty, string selection )
+        public Expression GetRecipientPersonIdExpression( EFDbContext dbContext, MemberExpression entityIdProperty, string selection )
         {
             var rockContext = dbContext as RockContext;
             if ( rockContext != null )

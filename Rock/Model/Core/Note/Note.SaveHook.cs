@@ -147,7 +147,11 @@ namespace Rock.Model
                     }
 
                     // Ensure the Entity is marked as modified so that it gets saved with the approval status change.
+#if REVIEW_NET
+                    rockContext.Entry( Entity ).State = EntityState.Modified;
+#else
                     rockContext.Entry( Entity ).State = System.Data.Entity.EntityState.Modified;
+#endif
 
                     var disablePrePostProcessing = true;
                     rockContext.SaveChanges( disablePrePostProcessing );

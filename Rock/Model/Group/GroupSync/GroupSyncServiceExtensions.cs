@@ -55,7 +55,11 @@ namespace Rock.Model
         {
             return groupSync.Where( x => x.ScheduleIntervalMinutes == null
                                     || x.LastRefreshDateTime == null
+#if REVIEW_NET
+                                    || x.LastRefreshDateTime.Value.AddMinutes( x.ScheduleIntervalMinutes.Value ) < RockDateTime.Now );
+#else
                                     || DbFunctions.AddMinutes( x.LastRefreshDateTime, x.ScheduleIntervalMinutes ) < RockDateTime.Now );
+#endif
         }
     }
 

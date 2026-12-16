@@ -78,9 +78,19 @@ namespace Rock.Model
         /// <returns>A queryable collection of <see cref="Rock.Model.Category">Categories</see> that meet the search criteria.</returns>
         public IQueryable<Category> Get( string name, int? entityTypeId, string entityTypeQualifierColumn, string entityTypeQualifierValue )
         {
+            /*
+                11/16/26 - CLAUDE
+
+                These comparisons used string.Compare( a, b, true ), which EF6
+                translates to SQL but EF Core cannot. A plain == runs in SQL with
+                the database's case-insensitive collation, so it matches the same
+                rows on both.
+
+                Reason: string.Compare with ignoreCase does not translate in EF Core.
+            */
             return Queryable()
                 .Where( c =>
-                    string.Compare( c.Name, name, true ) == 0 &&
+                    c.Name == name &&
                     c.EntityTypeId == entityTypeId &&
                     c.EntityTypeQualifierColumn == entityTypeQualifierColumn &&
                     c.EntityTypeQualifierValue == entityTypeQualifierValue );
@@ -322,11 +332,12 @@ namespace Rock.Model
             // match those specifications.
             if ( options.EntityTypeQualifierColumn.IsNotNullOrWhiteSpace() )
             {
-                qry = qry.Where( c => string.Compare( c.EntityTypeQualifierColumn, options.EntityTypeQualifierColumn, true ) == 0 );
+                // Plain == uses the database's case-insensitive collation, see Get() above.
+                qry = qry.Where( c => c.EntityTypeQualifierColumn == options.EntityTypeQualifierColumn );
 
                 if ( options.EntityTypeQualifierValue.IsNotNullOrWhiteSpace() )
                 {
-                    qry = qry.Where( c => string.Compare( c.EntityTypeQualifierValue, options.EntityTypeQualifierValue, true ) == 0 );
+                    qry = qry.Where( c => c.EntityTypeQualifierValue == options.EntityTypeQualifierValue );
                 }
                 else
                 {

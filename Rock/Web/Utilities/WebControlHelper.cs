@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+#if NETFRAMEWORK
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -305,3 +306,4 @@ namespace Rock.Web.Utilities
         }
     }
 }
+#endif

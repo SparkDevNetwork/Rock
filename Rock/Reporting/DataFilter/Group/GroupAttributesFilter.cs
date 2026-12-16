@@ -307,6 +307,7 @@ namespace Rock.Reporting.DataFilter.Group
             return result;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Updates the selection from parameters on the request.
         /// </summary>
@@ -575,6 +576,7 @@ namespace Rock.Reporting.DataFilter.Group
                 }
             }
         }
+#endif
 
         /// <summary>
         /// Gets the expression.

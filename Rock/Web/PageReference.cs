@@ -20,8 +20,10 @@ using System.Collections.Specialized;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Web;
+#if REVIEW_NETFRAMEWORK
 using System.Web.Routing;
 using System.Web.Security.AntiXss;
+#endif
 
 using Microsoft.Extensions.DependencyInjection;
 
@@ -69,6 +71,7 @@ namespace Rock.Web
         /// </value>
         public NameValueCollection QueryString { get; set; } = new NameValueCollection();
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets or sets the bread crumbs.
         /// </summary>
@@ -76,6 +79,7 @@ namespace Rock.Web
         /// The bread crumbs.
         /// </value>
         public List<BreadCrumb> BreadCrumbs { get; set; } = new List<BreadCrumb>();
+#endif
 
         /// <summary>
         /// Gets a value indicating whether this instance is valid.
@@ -266,6 +270,9 @@ namespace Rock.Web
         {
             Parameters = new Dictionary<string, string>();
 
+#if REVIEW_NET
+            throw new NotImplementedException();
+#else
             var routeInfo = new Rock.Web.RouteInfo( uri, applicationPath );
             if ( routeInfo != null )
             {
@@ -309,6 +316,7 @@ namespace Rock.Web
                     }
                 }
             }
+#endif
 
             // Add query parameters.
             QueryString = HttpUtility.ParseQueryString( uri.Query );
@@ -440,12 +448,14 @@ namespace Rock.Web
                 }
             }
 
+#if REVIEW_NETFRAMEWORK
             if ( HttpContext.Current != null )
             {
                 // add base path to url -- Fixed bug #84
                 url = ( HttpContext.Current.Request.ApplicationPath == "/" ) ? "/" + url : HttpContext.Current.Request.ApplicationPath + "/" + url;
             }
             else
+#endif
             {
                 url = "/" + url;
             }
@@ -529,7 +539,11 @@ namespace Rock.Web
         /// <returns></returns>
         public string BuildUrlEncoded( bool removeMagicToken )
         {
+#if REVIEW_NET
+            throw new NotImplementedException();
+#else
             return AntiXssEncoder.HtmlEncode( BuildUrl( removeMagicToken ), false );
+#endif
         }
 
         /// <summary>
@@ -541,6 +555,7 @@ namespace Rock.Web
         {
             string routeUrl = string.Empty;
 
+#if REVIEW_NETFRAMEWORK
             foreach ( var route in RouteTable.Routes.OfType<Route>() )
             {
                 if ( route != null && route.DataTokens != null && route.DataTokens.ContainsKey( "PageRoutes" ) )
@@ -553,6 +568,9 @@ namespace Rock.Web
                     }
                 }
             }
+#else
+            routeUrl = PageCache.Get( PageId )?.PageRoutes.FirstOrDefault( r => r.Id == RouteId )?.Route ?? string.Empty;
+#endif
 
             // get dictionary of parms in the route
             Dictionary<string, string> routeParms = new Dictionary<string, string>();
@@ -846,6 +864,7 @@ namespace Rock.Web
             }
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the page references and their breadcrumbs that make up the
         /// current page and it's tree of parent pages.
@@ -1067,6 +1086,7 @@ namespace Rock.Web
 
             return pageReferences;
         }
+#endif
 
         /// <summary>
         /// Empties the saved breadcrumb history when it was saved for a different person.
@@ -1085,6 +1105,7 @@ namespace Rock.Web
 
                 Reason: Saved breadcrumbs must not carry over to the next person on a browser.
             */
+#if REVIEW_NETFRAMEWORK
             var session = HttpContext.Current.Session;
             var personKey = $"{key}PersonId";
 
@@ -1095,6 +1116,7 @@ namespace Rock.Web
 
             session[key] = new Dictionary<int, (BreadCrumb pageBreadCrumb, List<BreadCrumb> blockBreadCrumbs)>();
             session[personKey] = currentPersonId;
+#endif
         }
 
         /// <summary>
@@ -1115,6 +1137,7 @@ namespace Rock.Web
 
         #region Public Static Methods
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the parent page references.
         /// </summary>
@@ -1143,6 +1166,7 @@ namespace Rock.Web
         {
             return new List<PageReference>();
         }
+#endif
 
         /// <summary>
         /// Saves the history.

@@ -83,11 +83,13 @@ namespace Rock.Utility
             options = options ?? new GetFileUrlOptions();
             var urlBuilder = new System.Text.StringBuilder();
 
+#if REVIEW_NETFRAMEWORK
             if ( System.Web.Hosting.HostingEnvironment.VirtualPathProvider != null )
             {
                 urlBuilder.Append( $"{RockApp.Current.ResolveRockUrl( "~" )}GetFile.ashx?{fileIdentifierParameter}" );
             }
             else
+#endif
             {
                 // The hosting environment is not configured to resolve the file path.
                 urlBuilder.Append( $"~/GetFile.ashx?{fileIdentifierParameter}" );
@@ -153,6 +155,7 @@ namespace Rock.Utility
             options = options ?? new GetImageUrlOptions();
             var urlBuilder = new System.Text.StringBuilder();
 
+#if REVIEW_NETFRAMEWORK
             if ( System.Web.Hosting.HostingEnvironment.VirtualPathProvider != null )
             {
                 string baseUrl = Rock.Configuration.RockApp.Current.HostingSettings.VirtualRootPath;
@@ -168,6 +171,7 @@ namespace Rock.Utility
                 }
             }
             else
+#endif
             {
                 // The hosting environment is not configured to resolve the file path.
                 if ( fileIdentifierParameter.StartsWith( "Assets/" ) )

@@ -22,7 +22,9 @@ using System.Data.Entity.Spatial;
 using System.Data.SqlClient;
 using System.Linq;
 
+#if NETFRAMEWORK
 using EF6.TagWith;
+#endif
 
 using Microsoft.Extensions.Logging;
 
@@ -348,6 +350,9 @@ namespace Rock.Model
         /// <param name="databaseTimeoutSeconds">The database timeout in seconds.</param>
         internal void UpdateDataViewPersistedValues( DataView dataView, int? databaseTimeoutSeconds = null )
         {
+#if REVIEW_NET
+            throw new NotImplementedException();
+#else
             if ( dataView == null )
             {
                 return;
@@ -450,6 +455,7 @@ END CATCH;";
             .ToArray();
 
             this.Context.Database.ExecuteSqlCommand( TransactionalBehavior.DoNotEnsureTransaction, sql, parameters );
+#endif
         }
     }
 }

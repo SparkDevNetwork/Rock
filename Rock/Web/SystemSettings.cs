@@ -285,6 +285,7 @@ namespace Rock.Web
             return System.Configuration.ConfigurationManager.AppSettings[key] ?? string.Empty;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Sets the value to web configuration.
         /// </summary>
@@ -347,6 +348,7 @@ namespace Rock.Web
                 ExceptionLogService.LogException( ex, null );
             }
         }
+#endif
 
         /// <summary>
         /// Loads/Reload the system settings from the database

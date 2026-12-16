@@ -169,7 +169,11 @@ namespace Rock.Reporting.DataFilter.Person
                 var registrationTemplateGuids = selectionValues[0].Split( ',' ).AsGuidList();
                 var registrationTemplates = new RegistrationTemplateService( rockContext ).GetByGuids( registrationTemplateGuids );
 
+#if REVIEW_NET
+                string delimitedValues = null;
+#else
                 SlidingDateRangePicker fakeSlidingDateRangePicker = null;
+#endif
 
                 bool includeInactiveRegistrationInstances = false;
                 if ( selectionValues.Length >= 2 )
@@ -178,10 +182,14 @@ namespace Rock.Reporting.DataFilter.Person
 
                     if ( selectionValues.Length >= 3 )
                     {
+#if REVIEW_NET
+                        delimitedValues = SlidingDateRangePicker.SanitizeDelimitedValues( selectionValues[2].Replace( ',', '|' ) );
+#else
                         fakeSlidingDateRangePicker = new SlidingDateRangePicker();
 
                         // convert comma delimited to pipe
                         fakeSlidingDateRangePicker.DelimitedValues = selectionValues[2].Replace( ',', '|' );
+#endif
                     }
                 }
 
@@ -194,10 +202,17 @@ namespace Rock.Reporting.DataFilter.Person
                         result += ", including inactive registration instances";
                     }
 
+#if REVIEW_NET
+                    if ( delimitedValues != null )
+                    {
+                        result += string.Format( ", registered in Date Range: {0}", SlidingDateRangePicker.FormatDelimitedValues( delimitedValues ) );
+                    }
+#else
                     if ( fakeSlidingDateRangePicker != null )
                     {
                         result += string.Format( ", registered in Date Range: {0}", SlidingDateRangePicker.FormatDelimitedValues( fakeSlidingDateRangePicker.DelimitedValues ) );
                     }
+#endif
                 }
             }
 

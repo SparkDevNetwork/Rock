@@ -264,7 +264,11 @@ namespace Rock.Model
             includedReminderTypeIds = includedReminderTypeIds ?? new List<int>();
             excludedReminderTypeIds = excludedReminderTypeIds ?? new List<int>();
 
+#if REVIEW_NET
+            IQueryable<Reminder> activeReminders = this
+#else
             var activeReminders = this
+#endif
                 .Queryable()                                // Get reminders that:
                 .Where( r => r.ReminderType.IsActive        //   have active reminder types;
                         && !r.IsComplete                    //   are not complete; and

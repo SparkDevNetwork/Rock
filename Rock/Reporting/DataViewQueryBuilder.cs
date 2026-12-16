@@ -20,7 +20,9 @@ using System.Linq;
 using System.Linq.Expressions;
 using System.Web.UI.WebControls;
 
+#if REVIEW_NETFRAMEWORK
 using EF6.TagWith;
+#endif
 
 using Microsoft.EntityFrameworkCore;
 
@@ -240,7 +242,11 @@ namespace Rock.Reporting
              */
             if ( returnType != null && !dataViewGetQueryArgs.IsQueryTaggingDisabled )
             {
+#if REVIEW_NET
+                var tagWithMethod = typeof( EntityFrameworkQueryableExtensions ).GetMethod( nameof( EntityFrameworkQueryableExtensions.TagWith ) );
+#else
                 var tagWithMethod = typeof( TagWithExtensions ).GetMethod( "TagWith" );
+#endif
                 if ( tagWithMethod != null )
                 {
                     tagWithMethod = tagWithMethod.MakeGenericMethod( returnType );
@@ -676,7 +682,11 @@ namespace Rock.Reporting
         /// Gets the most appropriate database context for this DataView's EntityType
         /// </summary>
         /// <returns></returns>
+#if REVIEW_NET
+        private Microsoft.EntityFrameworkCore.DbContext GetDbContextForDataView( IDataViewDefinition dataView )
+#else
         private System.Data.Entity.DbContext GetDbContextForDataView( IDataViewDefinition dataView )
+#endif
         {
             if ( dataView.DisableUseOfReadOnlyContext )
             {
@@ -684,7 +694,11 @@ namespace Rock.Reporting
             }
             else
             {
+#if REVIEW_NET
+                return new RockContext();
+#else
                 return new RockContextReadOnly();
+#endif
             }
         }
 
@@ -694,7 +708,11 @@ namespace Rock.Reporting
         /// <param name="entityTypeId"></param>
         /// <param name="dbContext">The database context.</param>
         /// <returns></returns>
+#if REVIEW_NET
+        private IService GetServiceForEntityType( int? entityTypeId, Microsoft.EntityFrameworkCore.DbContext dbContext )
+#else
         private IService GetServiceForEntityType( int? entityTypeId, System.Data.Entity.DbContext dbContext )
+#endif
         {
             if ( entityTypeId.HasValue )
             {

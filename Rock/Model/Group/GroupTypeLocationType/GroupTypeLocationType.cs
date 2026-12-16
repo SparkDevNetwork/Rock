@@ -103,6 +103,9 @@ namespace Rock.Model
         public GroupTypeLocationTypeConfiguration()
         {
             // Empty constructor. This is required to tell EF that this model exists.
+#if NET
+            this.HasKey( k => new { k.GroupTypeId, k.LocationTypeValueId } );
+#endif
         }
     }
 

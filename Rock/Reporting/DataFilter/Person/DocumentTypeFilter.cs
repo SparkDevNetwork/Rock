@@ -200,6 +200,7 @@ function() {
             return result.ToString();
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -295,6 +296,7 @@ function() {
 
             slidingDateRangePicker.DelimitedValues = selectionConfig.SlidingDateRangePickerDelimitedValues;
         }
+#endif
 
         /// <summary>
         /// Gets the expression.

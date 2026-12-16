@@ -18,6 +18,7 @@ using System.ComponentModel.DataAnnotations.Schema;
 using System.Data.Entity;
 using System.Linq;
 
+using Rock.Configuration;
 using Rock.Data;
 using Rock.Web.Cache;
 
@@ -54,5 +55,39 @@ namespace Rock.Model
         }
 
         #endregion ICacheable
+
+        /// <summary>
+        /// Gets the file URL.
+        /// </summary>
+        /// <param name="fileId">The configuration mobile phone file identifier.</param>
+        /// <returns>full path of resource from Binary file path</returns>
+        private static string GetFileUrl( int? fileId )
+        {
+            string virtualPath = string.Empty;
+            if ( fileId.HasValue )
+            {
+                using ( var rockContext = RockApp.Current.CreateRockContext() )
+                {
+                    var binaryFile = new BinaryFileService( rockContext ).Get( ( int ) fileId );
+                    if ( binaryFile != null )
+                    {
+                        if ( binaryFile.Path.Contains( "~" ) )
+                        {
+                            // Need to build out full path
+                            virtualPath = RockApp.Current.ResolveRockUrl( binaryFile.Path );
+                            var globalAttributes = GlobalAttributesCache.Get();
+                            string publicAppRoot = globalAttributes.GetValue( "PublicApplicationRoot" );
+                            virtualPath = $"{publicAppRoot}{virtualPath}";
+                        }
+                        else
+                        {
+                            virtualPath = binaryFile.Path;
+                        }
+                    }
+                }
+            }
+
+            return virtualPath;
+        }
     }
 }

@@ -263,8 +263,30 @@ namespace Rock.Model
             var connectionStatusViewModels = connectionStatusQuery.ToList();
 
             var connectionRequestService = new ConnectionRequestService( rockContext );
-            var requestIds = connectionRequestViewModelQuery.Select( cr => cr.Id );
-            var statusRequests = connectionRequestService.Queryable().Where( cr => requestIds.Contains( cr.Id ) ).ToList();
+            var requestIdsQuery = connectionRequestViewModelQuery.Select( cr => cr.Id );
+            List<ConnectionRequest> statusRequests;
+
+            /*
+                12/3/26 - CLAUDE
+
+                With request security enabled, the view model query is filtered
+                in memory and is an in-memory query, not a database one. EF6
+                evaluated it and sent the ids as an IN list; EF Core tries to
+                translate the in-memory expression and throws. Materializing the
+                ids first does what EF6 did. A database query is still used as a
+                subquery so a large board does not become a long IN list.
+
+                Reason: EF Core cannot use an in-memory query inside a database query.
+            */
+            if ( requestIdsQuery is EnumerableQuery )
+            {
+                var requestIds = requestIdsQuery.ToList();
+                statusRequests = connectionRequestService.Queryable().Where( cr => requestIds.Contains( cr.Id ) ).ToList();
+            }
+            else
+            {
+                statusRequests = connectionRequestService.Queryable().Where( cr => requestIdsQuery.Contains( cr.Id ) ).ToList();
+            }
             statusRequests.LoadFilteredAttributes( rockContext, attribute => attribute.IsGridColumn );
             var currentPerson = new PersonAliasService( rockContext ).GetPersonNoTracking( currentPersonAliasId );
 

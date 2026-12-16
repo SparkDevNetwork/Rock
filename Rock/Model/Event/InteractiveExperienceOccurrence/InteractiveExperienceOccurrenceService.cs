@@ -22,6 +22,10 @@ using System.Data.Entity.Spatial;
 using System.Linq;
 using System.Threading.Tasks;
 
+#if NET
+using NetTopologySuite.Geometries;
+#endif
+
 using Rock.Communication;
 using Rock.Configuration;
 using Rock.Data;
@@ -529,13 +533,24 @@ namespace Rock.Model
             var campusFenceCache = new Dictionary<int, bool>();
             var results = new List<InteractiveExperienceOccurrence>();
             var occurrenceIds = new List<int>();
+#if REVIEW_NET
+            Point geoPoint = null;
+#else
             DbGeography geoPoint = null;
+#endif
             var loginRecommended = false;
             var geoLocationRecommended = false;
 
             if ( latitude.HasValue && longitude.HasValue )
             {
+#if REVIEW_NET
+                geoPoint = new Point( longitude.Value, latitude.Value )
+                {
+                    SRID = 4326,
+                };
+#else
                 geoPoint = DbGeography.FromText( $"POINT({longitude} {latitude})" );
+#endif
             }
 
             var experiences = InteractiveExperienceCache.All()

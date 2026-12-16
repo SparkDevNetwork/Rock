@@ -16,8 +16,8 @@
 //
 using System;
 
+using Rock.Configuration;
 using Rock.Lava;
-using Rock.Web.Utilities;
 
 namespace Rock.Utility.Settings
 {
@@ -93,9 +93,13 @@ namespace Rock.Utility.Settings
         {
             get
             {
+#if REVIEW_NET
+                var path = AppDomain.CurrentDomain.BaseDirectory;
+#else
                 // Returns the path in which the current instance is hosted, or the path of the executing assembly if we are not running in a hosting environment.
                 var path = System.Web.Hosting.HostingEnvironment.ApplicationPhysicalPath
                            ?? AppDomain.CurrentDomain.BaseDirectory;
+#endif
 
                 return path;
             }
@@ -110,9 +114,13 @@ namespace Rock.Utility.Settings
         {
             get
             {
+#if REVIEW_NET
+                var path = AppDomain.CurrentDomain.BaseDirectory;
+#else
                 // Refer: https://stackoverflow.com/questions/6041332/best-way-to-get-application-folder-path
                 var path = System.Web.Hosting.HostingEnvironment.ApplicationVirtualPath
                             ?? AppDomain.CurrentDomain.BaseDirectory;
+#endif
 
                 return path;
             }
@@ -146,7 +154,7 @@ namespace Rock.Utility.Settings
         {
             get
             {
-                return RockUpdateHelper.GetDotNetVersion();
+                return RockApp.Current.HostingSettings.DotNetVersion;
             }
         }
 

@@ -77,6 +77,7 @@ namespace Rock.Reporting.DataSelect.FinancialTransaction
             get { return typeof( decimal? ); }
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the grid field.
         /// </summary>
@@ -87,6 +88,7 @@ namespace Rock.Reporting.DataSelect.FinancialTransaction
         {
             return new Rock.Web.UI.Controls.CurrencyField();
         }
+#endif
 
         /// <summary>
         /// Gets the default column header text.
@@ -136,6 +138,7 @@ namespace Rock.Reporting.DataSelect.FinancialTransaction
             return selectTotalAmountExpression;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -176,6 +179,7 @@ namespace Rock.Reporting.DataSelect.FinancialTransaction
         {
             // nothing to do
         }
+#endif
 
         #endregion
     }

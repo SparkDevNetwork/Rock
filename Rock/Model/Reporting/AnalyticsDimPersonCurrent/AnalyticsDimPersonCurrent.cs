@@ -50,7 +50,14 @@ namespace Rock.Model
         public AnalyticsDimPersonCurrentConfiguration()
         {
             // This is a view, so it has no foreign key constraints; this only tells EF to join on BirthDateKey.
+#if NET
+            Builder.HasOne( t => t.BirthDateDim )
+                .WithMany()
+                .HasForeignKey( t => t.BirthDateKey )
+                .OnDelete( Microsoft.EntityFrameworkCore.DeleteBehavior.Restrict );
+#else
             this.HasOptional( t => t.BirthDateDim ).WithMany().HasForeignKey( t => t.BirthDateKey ).WillCascadeOnDelete( false );
+#endif
         }
     }
 

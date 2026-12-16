@@ -36,7 +36,9 @@ using Rock.ViewModels.CheckIn.Labels;
 using Rock.ViewModels.Utility;
 using Rock.Web.Cache;
 
+#if REVIEW_NETFRAMEWORK
 using CheckInLabel = Rock.CheckIn.CheckInLabel;
+#endif
 
 namespace Rock.Utility
 {
@@ -46,6 +48,7 @@ namespace Rock.Utility
     public static class ZebraPrint
     {
         #region Public Methods
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Prints the labels.
         /// </summary>
@@ -166,6 +169,7 @@ namespace Rock.Utility
 
             return messages;
         }
+#endif
 
         /// <summary>
         /// Prints a single label.
@@ -309,6 +313,7 @@ namespace Rock.Utility
             return true;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Handles printing labels for the given parameters using the
         /// label data stored on the AttendanceData model.
@@ -501,6 +506,7 @@ namespace Rock.Utility
 ", jsonObject );
             ScriptManager.RegisterClientScriptBlock( control, control.GetType(), "addLabelScript", script, true );
         }
+#endif
 
         #region Private Methods
         /// <summary>
@@ -575,6 +581,7 @@ namespace Rock.Utility
             }
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Printers the has cutter.
         /// </summary>
@@ -592,11 +599,13 @@ namespace Rock.Utility
 
             return hasCutter;
         }
+#endif
 
         #endregion
 
         #region Reprint Label Helper Methods & Classes
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Get a list of available check-in label types to reprint for the given person and attendanceIds.
         /// </summary>
@@ -672,6 +681,7 @@ namespace Rock.Utility
 
             return labelTypes;
         }
+#endif
 
         #endregion
     }

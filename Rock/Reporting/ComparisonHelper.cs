@@ -210,6 +210,7 @@ namespace Rock.Reporting
             return comparisonExpression;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets a DropDownList of the supported comparison types
         /// </summary>
@@ -245,6 +246,7 @@ namespace Rock.Reporting
                 }
             }
         }
+#endif
 
         /// <summary>
         /// Provides helper methods to get and set filter control values for number-based comparison types.
@@ -253,6 +255,7 @@ namespace Rock.Reporting
         {
             private static readonly char _delimiter = '|';
 
+#if REVIEW_NETFRAMEWORK
             /// <summary>
             /// Parses the provided <paramref name="delimitedValue"/> and if valid, sets the values of the provided <see cref="RockDropDownList"/> and <see cref="NumberBox"/> controls.
             /// </summary>
@@ -340,6 +343,7 @@ namespace Rock.Reporting
 
                 return delimited;
             }
+#endif
 
             /// <summary>
             /// Returns a friendly string value from the provided <paramref name="delimitedValue"/>, if valid.

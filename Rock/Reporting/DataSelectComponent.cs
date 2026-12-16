@@ -31,6 +31,12 @@ using Rock.Obsidian.UI.GridField;
 using Rock.Security;
 using Rock.ViewModels.Controls;
 
+#if REVIEW_NET
+using EFDbContext = Microsoft.EntityFrameworkCore.DbContext;
+#else
+using EFDbContext = System.Data.Entity.DbContext;
+#endif
+
 namespace Rock.Reporting
 {
     /// <summary>
@@ -440,7 +446,7 @@ namespace Rock.Reporting
         /// <param name="entityIdProperty">The entity identifier property.</param>
         /// <param name="selection">The selection.</param>
         /// <returns></returns>
-        public virtual Expression GetExpression( System.Data.Entity.DbContext context, MemberExpression entityIdProperty, string selection )
+        public virtual Expression GetExpression( EFDbContext context, MemberExpression entityIdProperty, string selection )
         {
             return GetExpression( context as RockContext, entityIdProperty, selection );
         }

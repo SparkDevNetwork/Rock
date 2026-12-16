@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+#if REVIEW_NETFRAMEWORK
 using System;
 using System.Data;
 using System.Drawing;
@@ -488,3 +489,4 @@ namespace Rock.Utility
         }
     }
 }
+#endif

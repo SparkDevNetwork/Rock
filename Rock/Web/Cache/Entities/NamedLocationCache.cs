@@ -23,6 +23,10 @@ using System.Runtime.Serialization;
 using Rock.Data;
 using Rock.Model;
 
+#if REVIEW_NET
+using DbGeography = NetTopologySuite.Geometries.Geometry;
+#endif
+
 namespace Rock.Web.Cache
 {
     /// <summary>

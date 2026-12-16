@@ -160,6 +160,7 @@ namespace Rock.Reporting.DataSelect.Person
             return selectAgeExpression;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -200,6 +201,7 @@ namespace Rock.Reporting.DataSelect.Person
         {
             // nothing to do
         }
+#endif
 
         #endregion
     }

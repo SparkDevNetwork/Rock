@@ -25,6 +25,9 @@ namespace Rock.Model
     /// <summary>
     /// 
     /// </summary>
+#if REVIEW_NET
+    public class DbGeographyConverter : NetTopologySuite.IO.Converters.GeometryConverter { }
+#else
     public class DbGeographyConverter : JsonConverter
     {
         /// <summary>
@@ -76,4 +79,5 @@ namespace Rock.Model
             serializer.Serialize( writer, value );
         }
     }
+#endif
 }

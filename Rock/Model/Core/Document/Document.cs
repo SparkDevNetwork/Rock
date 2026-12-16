@@ -134,6 +134,11 @@ namespace Rock.Model
             //    }
             //}
         */
+#if REVIEW_NET
+        // NET5: Required for EF Core.
+        [DataMember]
+        public int BinaryFileId { get; set; }
+#endif
 
         #endregion Entity Properties
 
@@ -191,7 +196,11 @@ namespace Rock.Model
 
             // This is a 1:1 relationship and is not very common in Rock. We cannot add BinaryFileId to the model because of the EF limitation
             // discussed here: https://stackoverflow.com/a/41847251
+#if NET
+            Builder.HasOne( f => f.BinaryFile ).WithOne( a => a.Document ).HasForeignKey<Document>( f => f.BinaryFileId );
+#else
             this.HasRequired( f => f.BinaryFile ).WithOptional( a => a.Document ).Map( x => x.MapKey( "BinaryFileId" ) ).WillCascadeOnDelete();
+#endif
         }
     }
 

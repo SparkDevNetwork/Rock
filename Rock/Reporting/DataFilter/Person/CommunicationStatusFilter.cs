@@ -190,6 +190,7 @@ namespace Rock.Reporting.DataFilter.Person
             return result;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -270,6 +271,7 @@ namespace Rock.Reporting.DataFilter.Person
                 }
             }
         }
+#endif
 
         /// <inheritdoc/>
         public override bool IsSelectionAuthorizedForEdit( Type entityType, string selection, Rock.Model.Person person )

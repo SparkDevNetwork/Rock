@@ -329,6 +329,21 @@ namespace Rock.Model
         /// </summary>
         public CommunicationRecipientConfiguration()
         {
+#if NET
+            /*
+                11/17/26 - CLAUDE
+
+                EF6 never maps AdditionalMergeValues (a Dictionary), but EF Core tries to and
+                cannot build the model. It is ignored here rather than with
+                [NotMapped] so the attribute stays off the property: Rock code
+                checks for [NotMapped] by reflection (for example report
+                property lists and entity export), and that code must see the
+                same properties on both platforms.
+
+                Reason: Keep AdditionalMergeValues out of the EF Core model without changing reflection.
+            */
+            Builder.Ignore( p => p.AdditionalMergeValues );
+#endif
             this.HasOptional( r => r.PersonAlias ).WithMany().HasForeignKey( r => r.PersonAliasId ).WillCascadeOnDelete( false );
             this.HasRequired( r => r.Communication ).WithMany( c => c.Recipients ).HasForeignKey( r => r.CommunicationId ).WillCascadeOnDelete( true );
             this.HasOptional( r => r.MediumEntityType ).WithMany().HasForeignKey( r => r.MediumEntityTypeId ).WillCascadeOnDelete( false );

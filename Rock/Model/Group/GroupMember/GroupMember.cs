@@ -74,7 +74,9 @@ namespace Rock.Model
         [Required]
         [DataMember( IsRequired = true )]
         [EnableAttributeQualification]
+#if NETFRAMEWORK
         [Index( "IX_GroupId_GroupRoleId_GroupMemberStatus", IsUnique = false, Order = 0 )]
+#endif
         public int GroupId { get; set; }
 
         /// <summary>
@@ -107,7 +109,9 @@ namespace Rock.Model
         [Required]
         [DataMember( IsRequired = true )]
         [EnableAttributeQualification]
+#if NETFRAMEWORK
         [Index( "IX_GroupId_GroupRoleId_GroupMemberStatus", IsUnique = false, Order = 1 )]
+#endif
         public int GroupRoleId { get; set; }
 
         /// <summary>
@@ -129,7 +133,9 @@ namespace Rock.Model
         /// </value>
         [Required]
         [DataMember( IsRequired = true )]
+#if NETFRAMEWORK
         [Index( "IX_GroupId_GroupRoleId_GroupMemberStatus", IsUnique = false, Order = 2 )]
+#endif
         public GroupMemberStatus GroupMemberStatus { get; set; } = GroupMemberStatus.Active;
 
         /// <summary>
@@ -385,7 +391,10 @@ namespace Rock.Model
 
             // In the case of GroupMember as a property (not a collection), we DO want to fetch the groupMember record even if it is archived, so ensure that AllowPropertyFilter = false;
             // NOTE: This is not specific to GroupMember, it is for any Filtered Model (currently just Group and GroupMember)
+#if REVIEW_NETFRAMEWORK
+            // NET5: Cannot find any equivalent in ZZZ library for EF Core.
             Z.EntityFramework.Plus.QueryFilterManager.AllowPropertyFilter = false;
+#endif
         }
     }
 

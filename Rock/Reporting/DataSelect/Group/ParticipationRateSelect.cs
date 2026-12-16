@@ -288,6 +288,7 @@ namespace Rock.Reporting.DataSelect.Group
             return selectExpression;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -376,6 +377,7 @@ namespace Rock.Reporting.DataSelect.Group
 
             ddlFormat.SelectedValue = settings.MeasureType.ToString();
         }
+#endif
 
         #endregion
 

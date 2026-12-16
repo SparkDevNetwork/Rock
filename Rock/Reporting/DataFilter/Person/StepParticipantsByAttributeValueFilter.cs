@@ -340,6 +340,7 @@ namespace Rock.Reporting.DataFilter.Person
             return result;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Updates the selection from parameters on the request.
         /// </summary>
@@ -684,6 +685,7 @@ namespace Rock.Reporting.DataFilter.Person
                 SetEntityFieldSelection( entityFields, ddlProperty, values.Skip( 2 ).ToList(), panelControls );
             }
         }
+#endif
 
         /// <summary>
         /// Gets the expression.

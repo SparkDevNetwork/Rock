@@ -25,6 +25,7 @@ namespace Rock.Reporting.DataFilter
     [Obsolete( "This interface is obsolete and will be removed in a future version of Rock because filters are moving to Obsidian, which cannot use RockBlock. Use IUpdateSelectionFromRockRequestContext instead." )]
     public interface IUpdateSelectionFromPageParameters
     {
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Updates the selection from page parameters.
         /// </summary>
@@ -32,5 +33,6 @@ namespace Rock.Reporting.DataFilter
         /// <param name="rockBlock">The rock block.</param>
         /// <returns></returns>
         string UpdateSelectionFromPageParameters( string selection, Rock.Web.UI.RockBlock rockBlock );
+#endif
     }
 }

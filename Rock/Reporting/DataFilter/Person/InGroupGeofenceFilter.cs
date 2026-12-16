@@ -152,6 +152,7 @@ function() {
             return result;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -215,6 +216,7 @@ function() {
                 ( controls[0] as GroupPicker ).SetValue( group.Id );
             }
         }
+#endif
 
         /// <summary>
         /// Gets the expression.

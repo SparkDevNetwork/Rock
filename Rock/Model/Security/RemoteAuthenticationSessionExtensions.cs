@@ -133,7 +133,11 @@ namespace Rock.Model
                 //// Use the session's end date if it exists, otherwise use a calculated end date.
                 .Where( s =>
                     ( s.SessionEndDateTime.HasValue && codeIssueDate < s.SessionEndDateTime.Value )
+#if REVIEW_NET
+                    || ( !s.SessionEndDateTime.HasValue && codeIssueDate < s.SessionStartDateTime.Value.AddMinutes( codeLifetimeInMinutes ) ) );
+#else
                     || ( !s.SessionEndDateTime.HasValue && codeIssueDate < DbFunctions.AddMinutes( s.SessionStartDateTime.Value, codeLifetimeInMinutes ).Value ) );
+#endif
         }
 
         internal static IQueryable<RemoteAuthenticationSession> WhereIsActive( this IQueryable<RemoteAuthenticationSession> queryable, TimeSpan codeLifetime, DateTime? dateTimeToCheckIfCodeActive = null )
@@ -154,7 +158,11 @@ namespace Rock.Model
                 .Where( s => !s.SessionEndDateTime.HasValue )
                 .Where( s => s.SessionStartDateTime.HasValue )
                 .Where( s => dateTimeToCheckIfCodeActive.Value >= s.SessionStartDateTime.Value )
+#if REVIEW_NET
+                .Where( s => dateTimeToCheckIfCodeActive.Value < s.SessionStartDateTime.Value.AddMinutes( codeLifetimeInMinutes ) );
+#else
                 .Where( s => dateTimeToCheckIfCodeActive.Value < DbFunctions.AddMinutes( s.SessionStartDateTime.Value, codeLifetimeInMinutes ).Value );
+#endif
         }
     }
 }

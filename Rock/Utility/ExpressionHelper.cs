@@ -596,6 +596,7 @@ namespace Rock.Utility
             return filterFunc.Invoke( attributeValueToEvaluate );
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Builds an expression using the specified FieldType and control.
         /// </summary>
@@ -625,6 +626,7 @@ namespace Rock.Utility
 
             return BuildExpressionFromFieldType<T>( filterValues, attribute, serviceInstance, parameterExpression );
         }
+#endif
 
         /// <summary>
         /// Builds an expression using the specified FieldType and control.

@@ -34,6 +34,7 @@ namespace Rock.Reporting.DataFilter
     /// </summary>
     public abstract class EntityFieldFilter : DataFilterComponent, IUpdateSelectionFromRockRequestContext
     {
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Renders the entity fields controls.
         /// </summary>
@@ -203,6 +204,7 @@ namespace Rock.Reporting.DataFilter
                 }
             }
         }
+#endif
 
         /// <summary>
         /// Gets the name of the selected field.
@@ -223,6 +225,7 @@ namespace Rock.Reporting.DataFilter
             return null;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Updates the selection from page parameters.
         /// </summary>
@@ -235,6 +238,7 @@ namespace Rock.Reporting.DataFilter
         {
             return selection;
         }
+#endif
 
         /// <summary>
         /// Updates the selection from parameters on the request.

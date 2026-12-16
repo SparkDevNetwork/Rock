@@ -480,7 +480,11 @@ namespace Rock.Model
                         continue;
                     }
 
+#if REVIEW_NET
+                    course.CourseRequirements.ToList().ForEach( cr =>
+#else
                     course.CourseRequirements.ForEach( cr =>
+#endif
                         cr.RequiredLearningCourse =
                             requiredCourses.FirstOrDefault( r => r.Id == cr.RequiredLearningCourseId ) );
                 }

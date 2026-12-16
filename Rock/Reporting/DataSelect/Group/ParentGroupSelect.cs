@@ -127,6 +127,7 @@ namespace Rock.Reporting.DataSelect.Group
             }
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the grid field.
         /// </summary>
@@ -150,6 +151,7 @@ namespace Rock.Reporting.DataSelect.Group
             result.HtmlEncode = !showAsLink;
             return result;
         }
+#endif
 
         /// <inheritdoc/>
         public override ObsidianGridField GetObsidianGridField( Type entityType, string selection, RockContext rockContext, RockRequestContext requestContext )

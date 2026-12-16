@@ -455,11 +455,59 @@ namespace Rock.Model
         /// </summary>
         public ContentChannelConfiguration()
         {
+#if NET
+            Builder.HasMany( p => p.ChildContentChannels )
+                .WithMany( c => c.ParentContentChannels )
+                .UsingEntity<Dictionary<string, object>>(
+                    "ContentChannelAssociation",
+                    /*
+                        11/17/26 - CLAUDE
+
+                        EF6 leaves cascade off both foreign keys of this
+                        self-referencing many-to-many join, and the migrations created
+                        them that way, since SQL Server does not allow two cascade
+                        paths from ContentChannel to ContentChannelAssociation. ClientCascade on both
+                        sides matches that: tracked join rows are removed when a
+                        ContentChannel is deleted, and the database rule is NO ACTION.
+                        Configuring only one side stops EF Core from picking a side
+                        on its own, so both are set here.
+
+                        Reason: Match the EF6 delete rules for ContentChannelAssociation.
+                    */
+                    j => j.HasOne<ContentChannel>().WithMany().HasForeignKey( "ChildContentChannelId" ).OnDelete( Microsoft.EntityFrameworkCore.DeleteBehavior.ClientCascade ),
+                    j => j.HasOne<ContentChannel>().WithMany().HasForeignKey( "ContentChannelId" ).OnDelete( Microsoft.EntityFrameworkCore.DeleteBehavior.ClientCascade ),
+                    /*
+                        11/25/26 - CLAUDE
+
+                        EF6 orders a many-to-many join table's primary key by its
+                        left key then its right key, and the database has that
+                        order. EF Core's convention orders the key columns by
+                        name instead, so the model disagreed with the database
+                        and the schema check's mapping check failed. Setting the
+                        key keeps the model the same as the database.
+
+                        Reason: Match the database's primary key column order.
+                    */
+                    j => j.HasKey( "ContentChannelId", "ChildContentChannelId" )
+                );
+            Builder.HasMany( p => p.Categories )
+                .WithMany()
+                .UsingEntity<Dictionary<string, object>>(
+                    "ContentChannelCategory",
+                    j => j.HasOne<Category>().WithMany().HasForeignKey( "CategoryId" ),
+                    j => j.HasOne<ContentChannel>().WithMany().HasForeignKey( "ContentChannelId" ),
+                    // Same primary key column order as the database, see above.
+                    j => j.HasKey( "ContentChannelId", "CategoryId" )
+                );
+#else
             this.HasMany( p => p.ChildContentChannels ).WithMany( c => c.ParentContentChannels ).Map( m => { m.MapLeftKey( "ContentChannelId" ); m.MapRightKey( "ChildContentChannelId" ); m.ToTable( "ContentChannelAssociation" ); } );
+#endif
             this.HasRequired( c => c.ContentChannelType ).WithMany( t => t.Channels ).HasForeignKey( c => c.ContentChannelTypeId ).WillCascadeOnDelete( false );
             this.HasOptional( c => c.ItemTagCategory ).WithMany().HasForeignKey( c => c.ItemTagCategoryId ).WillCascadeOnDelete( false );
             this.HasOptional( p => p.StructuredContentToolValue ).WithMany().HasForeignKey( p => p.StructuredContentToolValueId ).WillCascadeOnDelete( false );
+#if NETFRAMEWORK
             this.HasMany( a => a.Categories ).WithMany().Map( a => { a.MapLeftKey( "ContentChannelId" ); a.MapRightKey( "CategoryId" ); a.ToTable( "ContentChannelCategory" ); } );
+#endif
         }
     }
 

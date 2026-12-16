@@ -77,6 +77,7 @@ namespace Rock.Reporting.DataSelect.GroupMember
             }
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the grid field.
         /// </summary>
@@ -89,6 +90,7 @@ namespace Rock.Reporting.DataSelect.GroupMember
             
             return result;
         }
+#endif
 
         /// <summary>
         /// Comma-delimited list of the Entity properties that should be used for Sorting. Normally, you should leave this as null which will make it sort on the returned field

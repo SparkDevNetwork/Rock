@@ -344,6 +344,9 @@ namespace Rock.Model
                 imageDownloadUrl = imageBinaryFile?.Url;
                 if ( imageDownloadUrl.IsNullOrWhiteSpace() )
                 {
+#if REVIEW_NET
+                    throw new NotImplementedException();
+#else
                     // If the image URL is not resolved, 
                     // then fallback to building the URL from the HTTP request.
                     if ( System.Web.HttpContext.Current?.Request != null )
@@ -351,6 +354,7 @@ namespace Rock.Model
                         var uri = new Uri( System.Web.HttpContext.Current.Request.UrlProxySafe().ToString() );
                         imageDownloadUrl = $"{ uri.Scheme }://{ uri.GetComponents( UriComponents.HostAndPort, UriFormat.Unescaped ).EnsureTrailingForwardslash() }GetImage.ashx?guid={imageGuid.Value}";
                     }
+#endif
                 }
             }
 

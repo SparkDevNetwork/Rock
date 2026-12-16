@@ -1792,7 +1792,11 @@ namespace Rock.Model
             {
                 HandleInteractionRecordInternal( interactionId );
             }
+#if REVIEW_NET
+            catch ( DbUpdateException )
+#else
             catch ( System.Data.Entity.Infrastructure.DbUpdateException )
+#endif
             {
                 /*
                     5/10/2022 - DSH

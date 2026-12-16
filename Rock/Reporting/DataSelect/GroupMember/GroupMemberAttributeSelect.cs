@@ -129,6 +129,7 @@ namespace Rock.Reporting.DataSelect.GroupMember
             return "Group Member Attribute";
         }
 
+#if NETFRAMEWORK
         private const string _CtlGroup = "pnlGroupAttributeFilterControls";
         private const string _CtlProperty = "ddlProperty";
 
@@ -236,6 +237,7 @@ namespace Rock.Reporting.DataSelect.GroupMember
 
             ddlProperty.SelectedValue = settings.AttributeKey;
         }
+#endif
 
         /// <summary>
         /// Gets the expression.
@@ -294,6 +296,7 @@ namespace Rock.Reporting.DataSelect.GroupMember
             return exp;
         }
 
+#if NETFRAMEWORK
         /// <summary>
         /// Gets the grid field.
         /// </summary>
@@ -355,6 +358,7 @@ namespace Rock.Reporting.DataSelect.GroupMember
 
             return boundField;
         }
+#endif
 
         /// <inheritdoc/>
         public override ObsidianGridField GetObsidianGridField( Type entityType, string selection, RockContext rockContext, RockRequestContext requestContext )
