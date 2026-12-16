@@ -131,10 +131,10 @@ describe("deleting and cutting", () => {
     });
 
     test.each([
-        ["*Sunday*|", "backward", "Sunday|"],
-        ["|*Sunday*", "forward", "|Sunday"],
-        ["a **|Sunday**", "backward", "a |Sunday"],
-        ["a **Sunday|**", "forward", "a Sunday|"],
+        ["*Sunday*|", "backward", "*Sunda|*"],
+        ["|*Sunday*", "forward", "*|unday*"],
+        ["a **|Sunday**", "backward", "a|**Sunday**"],
+        ["a **Sunday|**", "forward", "a **Sunday|**"],
         ["go *|Sunday*", "wordBackward", "|Sunday"],
         ["*Sunday|* now", "wordForward", "Sunday|"],
         ["one\ntwo *Sun|day*", "lineBackward", "one\n|day"],

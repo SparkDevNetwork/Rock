@@ -184,7 +184,7 @@ export function fenced(text: string, start: number, end: number): FormatEdit {
 export type TextEdit = { text: string, from: number, to: number };
 
 type Span = { from: number, to: number };
-type DeleteKind = "backward" | "forward" | "wordBackward" | "wordForward" | "lineBackward";
+type DeleteKind = "backward" | "forward" | "wordBackward" | "wordForward" | "lineBackward" | "lineForward";
 
 function caret(text: string, at: number): TextEdit {
     return { text, from: at, to: at };
@@ -199,7 +199,7 @@ function isSpace(character: string): boolean {
  * The box supplies the whole held run, both markers included. Its edges can be
  * spaces or the pair can be empty, so the grammar cannot locate it for us.
  */
-export function resolved(edit: TextEdit, run: Span | null): TextEdit {
+export function resolved(edit: TextEdit, run: (Span & { marker?: string }) | null): TextEdit {
     if (!run) {
         return edit;
     }
@@ -207,7 +207,7 @@ export function resolved(edit: TextEdit, run: Span | null): TextEdit {
     const { text } = edit;
     const { from, to } = run;
     const body = text.slice(from, to);
-    const marker = ["```", "**", "~~", "*", "_", "~", "`"].find(m => body.length >= m.length * 2 && body.startsWith(m) && body.endsWith(m));
+    const marker = run.marker ?? ["```", "**", "~~", "*", "_", "~", "`"].find(m => body.length >= m.length * 2 && body.startsWith(m) && body.endsWith(m));
     if (!marker) {
         return edit;
     }
@@ -256,8 +256,9 @@ function settlePair(units: string[], open: Span, close: Span): void {
         units[leading] += marker;
     }
     if (trailing >= 0) {
+        const closing = units.slice(close.from, close.to).join("");
         units.fill("", close.from, close.to);
-        units[trailing] = marker + units[trailing];
+        units[trailing] = closing + units[trailing];
     }
 }
 
@@ -400,11 +401,36 @@ function deleteSpan(edit: TextEdit, kind: DeleteKind, doc: FormatDoc): Span {
         return { from: line.from === from ? Math.max(0, from - 1) : line.from, to };
     }
 
+    if (kind === "lineForward") {
+        const line = doc.lines.find(each => each.to >= from)!;
+        return { from, to: line.to === from ? Math.min(text.length, from + 1) : line.to };
+    }
+
     const backward = kind === "backward" || kind === "wordBackward";
     const beside = backward ? from - 1 : from;
     let at = beside;
     const byWord = kind === "wordBackward" || kind === "wordForward";
     let source = text;
+    if (!byWord) {
+        // A hidden closer and the following character share one visual stop.
+        for (const { open, close } of markerPairs(text, doc)) {
+            if (backward && at === open.to - 1) {
+                at = open.from - 1;
+            }
+            if (!backward && at === close.from) {
+                at = close.to;
+            }
+            if (backward && at === close.to - 1) {
+                at = close.from - 1;
+            }
+            if (!backward && at === open.from) {
+                at = open.to;
+            }
+        }
+        if (at < 0 || at >= source.length) {
+            return { from, to };
+        }
+    }
     if (byWord) {
         const units = text.split("");
         for (const range of doc.ranges) {
@@ -468,6 +494,73 @@ export function deleted(edit: TextEdit, kind: DeleteKind): TextEdit {
     }
 
     return caret(units.join(""), units.slice(0, from).join("").length);
+}
+
+export type OpenRun = Span & { marker: string };
+export type Change = { insert: string } | { erase: DeleteKind } | { line: true };
+
+/** All edits share the same boundary decisions, including edits already
+ * performed in a browser text node during composition. */
+export function editAtCaret(before: TextEdit, action: Change, doc: FormatDoc, held: OpenRun | null): { edit: TextEdit, run: OpenRun | null } {
+    const { text } = before;
+    const pairs = markerPairs(text, doc);
+    let { from, to } = "erase" in action ? deleteSpan(before, action.erase, doc) : before;
+    let insert = "insert" in action ? action.insert : "";
+    if ("line" in action) {
+        const next = continued(before);
+        if (next) {
+            return { edit: next, run: null };
+        }
+        insert = "\n";
+    }
+    if ("erase" in action && from === to) {
+        return { edit: before, run: held };
+    }
+    const link = pairs.find(p => text[p.open.from] === "[" && p.close.from === from && from === to);
+    if (link) {
+        from = to = link.close.to;
+    }
+    const inside = pairs.filter(({ open, close }) => open.to <= from && close.from >= to && !text.slice(open.from, open.to).includes("\n"));
+    const pair = inside[0];
+    const active = held && held.from < from && held.to > to ? held : pair && text[pair.open.from] !== "["
+        ? { from: pair.open.from, to: pair.close.to, marker: text.slice(pair.open.from, pair.open.to) } : null;
+
+    // Split the label or mark, including its full address on both lines.
+    // An empty final mark remains open until the next edit or send.
+    if (insert.includes("\n") && pair) {
+        const open = active?.from ?? pair.open.from;
+        const end = active?.to ?? pair.close.to;
+        const left = active?.marker ?? "[";
+        const right = text.slice(active ? end - left.length : pair.close.from, end);
+        const lines = (text.slice(open + left.length, from) + insert + text.slice(to, end - right.length)).split("\n");
+        const prefix = text.slice(0, open) + lines.slice(0, -1).map(words => words.trim()
+            ? words.replace(/\S(?:.*\S)?/u, value => left + value + right) : words).join("\n") + "\n";
+        const last = lines[lines.length - 1];
+        const keep = active || last.length;
+        const tail = keep ? left + last + right : "";
+        const at = prefix.length + (keep ? left.length : 0) + insert.length - insert.lastIndexOf("\n") - 1;
+        return {
+            edit: caret(prefix + tail + text.slice(end), at),
+            run: active && { from: prefix.length, to: prefix.length + tail.length, marker: left }
+        };
+    }
+
+    // Crossing one edge also removes its partner. A chip is always atomic.
+    const crossed = pairs.some(({ open, close }) => from < close.to && to > open.from && (from < open.to || to > close.from));
+    if (from !== to && (crossed || !active)) {
+        const base = deleted({ text, from, to }, "forward");
+        return { edit: caret(base.text.slice(0, base.from) + insert + base.text.slice(base.from), base.from + insert.length), run: null };
+    }
+    for (const range of doc.ranges) {
+        if (range.role === "token" && range.from < to && range.to > from) {
+            from = range.from;
+            to = range.to;
+        }
+    }
+    const at = from + insert.length;
+    const edit = caret(text.slice(0, from) + insert + text.slice(to), at);
+    const run = active && { ...active, to: active.to + at - to };
+    return { edit, run };
 }
 
 /**

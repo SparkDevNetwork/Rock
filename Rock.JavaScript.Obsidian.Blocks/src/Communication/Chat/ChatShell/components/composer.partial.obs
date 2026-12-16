@@ -1050,6 +1050,7 @@
      * that cannot make a send key makes no row, so the box keeps the text instead.
      */
     function onSubmit(): void {
+        editor.value?.finishComposition();
         // Words the owner holds are a send asked for, so the owner is told, to say what it still needs.
         if (props.isSendHeld && isReady.value) {
             emit("sendHeld");
@@ -1061,12 +1062,12 @@
         }
 
         // The send would be refused, so the text stays in the box to be cut, and the block says why.
-        if (props.maxLength > 0 && length.value > props.maxLength) {
+        if (props.maxLength > 0 && Array.from(editor.value?.getText() ?? props.text).length > props.maxLength) {
             emit("overLimit", props.maxLength);
             return;
         }
 
-        const body = props.text;
+        const body = editor.value?.getText() ?? props.text;
         if (props.isThread) {
             emit("send", body, isAlsoSent.value);
         }

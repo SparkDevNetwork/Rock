@@ -16,7 +16,7 @@
          data-testid="chip-editor"
          @keydown="onKeydown"
          @beforeinput="onBeforeInput"
-         @compositionstart="composing = true"
+         @compositionstart="startComposition"
          @compositionend="onCompositionEnd"
          @input="onInput"
          @paste="onPaste"
@@ -100,7 +100,7 @@
     import Icon from "./icon.partial.obs";
     import { avatarHue } from "./brand.partial";
     import { bareHost, FormatDoc, formatPieces, FormatRange, labelledLink, labelHost, parseFormat, pieceCap } from "../formatGrammar.partial";
-    import { continued, deleted, fenced, FormatEdit, linePatterns, markerPairs, prefixed, resolved, TextEdit, UndoStack, wrapped } from "./textEdits.partial";
+    import { Change, deleted, editAtCaret, fenced, FormatEdit, linePatterns, markerPairs, OpenRun, prefixed, resolved, TextEdit, UndoStack, wrapped } from "./textEdits.partial";
 
     // #region Types
 
@@ -192,6 +192,8 @@
 
     const editorElement = ref<HTMLElement>();
     let composing = false;
+    let nativeStart: TextEdit | null = null;
+    let published: string | null = null;
     let deferredLoad: string | null = null;
     let placedAt = -1;
     let drawing: FormatDoc = parseFormat("");
@@ -200,8 +202,7 @@
     let typingAt = -1;
     let typedAt = 0;
     let pairs: ReturnType<typeof markerPairs> = [];
-    type Held = { from: number, to: number, marker: string };
-    let heldRun: Held | null = null;
+    let heldRun: OpenRun | null = null;
 
     /**
      * Whether the chat is a phone's, where the text is drawn large enough that focusing the box
@@ -281,7 +282,9 @@
         deleteWordBackward: "wordBackward",
         deleteWordForward: "wordForward",
         deleteSoftLineBackward: "lineBackward",
-        deleteHardLineBackward: "lineBackward"
+        deleteHardLineBackward: "lineBackward",
+        deleteSoftLineForward: "lineForward",
+        deleteHardLineForward: "lineForward"
     };
 
     function onBeforeInput(input: Event): void {
@@ -292,6 +295,12 @@
 
         const type = event.inputType;
         if (type === "insertText" && event.data !== null) {
+            // Keep native spelling and replacement ranges in ordinary text.
+            // Marks and atomic chips still need the editor's boundary rules.
+            if (event.isTrusted && !heldRun && !pairs.length && !wire.includes("<@") && !wire.includes("\n")) {
+                nativeStart = readEdit();
+                return;
+            }
             event.preventDefault();
             insertText(event.data, undefined, true);
         }
@@ -317,19 +326,11 @@
     }
 
     function enter(newLine: boolean): void {
-        const edit = settle();
-        if (!newLine) {
-            history.clear();
-            typingAt = -1;
-            emit("send", edit.text);
-            return;
-        }
-        const next = continued(edit);
-        if (next) {
-            commit(edit, next);
+        if (newLine) {
+            change(readEdit(), { line: true });
         }
         else {
-            insertText("\n");
+            emit("send", settle().text);
         }
     }
 
@@ -344,38 +345,86 @@
     }
 
     function erase(kind: Parameters<typeof deleted>[1]): void {
-        const edit = settle();
-        commit(edit, deleted(edit, kind));
+        change(readEdit(), { erase: kind });
+    }
+
+    function startComposition(): void {
+        composing = true;
+        nativeStart = readEdit();
+        published = null;
+    }
+
+    // The keyboard may insert on the other side of a hidden span. Read
+    // what actually changed, then apply it at the original visual stop.
+    function nativeChange(): { before: TextEdit, insert: string } {
+        const actual = serialize(editorElement.value!);
+        let from = 0;
+        let to = wire.length;
+        let end = actual.length;
+        while (from < to && from < end && wire[from] === actual[from]) {
+            from++;
+        }
+        while (to > from && end > from && wire[to - 1] === actual[end - 1]) {
+            to--;
+            end--;
+        }
+        const insert = actual.slice(from, end);
+        if (nativeStart && nativeStart.from === nativeStart.to && from === to) {
+            const at = nativeStart.from;
+            if (pairs.some(({ open, close }) => [open, close].some(edge =>
+                edge.from === Math.min(from, at) && edge.to === Math.max(from, at)))) {
+                from = to = at;
+            }
+        }
+        return { before: { text: wire, from, to }, insert };
     }
 
     function onCompositionEnd(): void {
+        if (!composing) {
+            return;
+        }
         composing = false;
         if (deferredLoad !== null) {
             const text = deferredLoad;
             deferredLoad = null;
+            nativeStart = null;
+            published = null;
             setText(text);
-            return;
         }
-        onInput(new Event("input"));
+        else {
+            onInput(new Event("input"));
+        }
+    }
+
+    /** External commands commit the keyboard's range before replacing any node. */
+    function finishComposition(): void {
+        if (composing) {
+            editorElement.value?.blur();
+            onCompositionEnd();
+        }
     }
 
     function onInput(event: Event): void {
+        const { before, insert } = nativeChange();
+        const action = { insert };
         if (composing || (event as InputEvent).isComposing) {
-            return;
-        }
-
-        const edit = readEdit();
-        if (edit.text === wire && (event as InputEvent).inputType === "insertCompositionText") {
-            return;
-        }
-        if (edit.text !== wire || !edit.text) {
-            if (heldRun) {
-                heldRun.to += edit.text.length - wire.length;
+            if (deferredLoad === null) {
+                const { edit, run } = editAtCaret(before, action, drawing, heldRun);
+                published = resolved(edit, run).text;
+                emit("update:text", published);
+                emit("mentionQuery", mentionQueryAtCaret()?.query ?? null);
             }
-            draw(edit, drawnNames);
-            history.push(resolved(edit, heldRun), false);
+            return;
         }
-        changed();
+        const burst = nativeStart !== null && (event as InputEvent).inputType === "insertText";
+        nativeStart = null;
+        if (before.from !== before.to || insert) {
+            change(before, action, burst);
+        }
+        else if ((event as InputEvent).inputType !== "insertCompositionText") {
+            changed();
+        }
+        published = null;
     }
 
     /**
@@ -385,7 +434,8 @@
      */
     function onPaste(event: ClipboardEvent): void {
         event.preventDefault();
-        if (composing || props.isDisabled) {
+        finishComposition();
+        if (props.isDisabled) {
             return;
         }
         const text = clean(event.clipboardData?.getData("text/plain") ?? "");
@@ -415,6 +465,7 @@
 
     /** Copy writes the wire text, so a chip pasted back into chat is the same mention. */
     function onCopy(event: ClipboardEvent, isCut: boolean): void {
+        finishComposition();
         const selection = window.getSelection();
         if (!selection || selection.rangeCount === 0 || selection.isCollapsed || !event.clipboardData) {
             return;
@@ -433,7 +484,7 @@
         }
         event.clipboardData.setData("text/plain", copied);
         if (isCut && !props.isDisabled) {
-            commit(edit, deleted(edit, "backward"));
+            change(edit, { erase: "backward" });
         }
     }
 
@@ -488,7 +539,10 @@
         if (deferredLoad !== null) {
             return deferredLoad;
         }
-        const text = editorElement.value ? serialize(editorElement.value, true) : "";
+        if (composing && published !== null) {
+            return published;
+        }
+        const text = editorElement.value ? serialize(editorElement.value) : "";
         return resolved({ text, from: 0, to: 0 }, heldRun).text;
     }
 
@@ -570,7 +624,7 @@
         return next;
     }
 
-    function commit(before: TextEdit, after: TextEdit, burst = false, run: Held | null = null, names = drawnNames, focusAfter = true): void {
+    function commit(before: TextEdit, after: TextEdit, burst = false, run: OpenRun | null = null, names = drawnNames, focusAfter = true): void {
         const now = performance.now();
         if (!burst || before.from !== typingAt || before.to !== typingAt || now - typedAt > 1000) {
             history.push(resolved(before, heldRun), false);
@@ -588,26 +642,18 @@
 
     function insertText(text: string, names?: Map<string, string>, burst = false): void {
         const normalized = clean(text).replace(/\r\n?/g, "\n");
-        if (composing || !editorElement.value || !normalized || props.isDisabled) {
+        finishComposition();
+        if (!editorElement.value || !normalized || props.isDisabled) {
             return;
         }
 
-        const before = readEdit();
-        // A replacement that crosses a hidden edge starts with the same cut as Backspace.
-        const crossed = before.from !== before.to && pairs.some(({ open, close }) =>
-            (before.from <= open.from && before.to > open.from && before.to <= close.from)
-            || (before.from >= open.to && before.from < close.to && before.to >= close.to));
-        const base = crossed ? deleted(before, "forward") : before;
-        const { from, to } = base;
-        const at = from + normalized.length;
-        const made = base.text.slice(0, from) + normalized + base.text.slice(to);
-        const pair = pairs.find(({ open, close }) => open.to <= from && close.from >= to && markAt(open));
-        const run = heldRun ?? (pair ? { from: pair.open.from, to: pair.close.to, marker: wire.slice(pair.open.from, pair.open.to) } : null);
-        const next = !crossed && run && from > run.from && to < run.to && !normalized.includes("\n")
-            ? { ...run, to: run.to + at - to } : null;
-        const edit = { text: made, from: at, to: at };
-        commit(before, edit, burst, next, names);
-        if (burst && normalized === ":") {
+        change(readEdit(), { insert: normalized }, burst, names);
+    }
+
+    function change(before: TextEdit, action: Change, burst = false, names = drawnNames): void {
+        const { edit, run } = editAtCaret(before, action, drawing, heldRun);
+        commit(before, edit, burst, run, names);
+        if (burst && "insert" in action && action.insert === ":") {
             swapCode(edit);
         }
     }
@@ -623,10 +669,7 @@
         const source = emojiSource?.value;
         const glyph = (source?.catalog ?? source?.favorites)?.find(each => each.code === code);
         if (glyph?.emoji) {
-            const text = edit.text.slice(0, range.from) + glyph.emoji + edit.text.slice(edit.to);
-            const at = range.from + glyph.emoji.length;
-            const run = heldRun && { ...heldRun, to: heldRun.to + at - edit.to };
-            commit(edit, { text, from: at, to: at }, false, run);
+            change({ ...edit, from: range.from }, { insert: glyph.emoji });
         }
     }
 
@@ -638,7 +681,8 @@
      */
     function applyFormat(kind: FormatKind): void {
         const element = editorElement.value;
-        if (composing || !element || props.isDisabled || !(kind in markMarkers || kind in linePatterns || kind === "codeBlock")) {
+        finishComposition();
+        if (!element || props.isDisabled || !(kind in markMarkers || kind in linePatterns || kind === "codeBlock")) {
             return;
         }
 
@@ -653,8 +697,23 @@
             return;
         }
 
+        if (markers && heldRun && heldRun.to - heldRun.from === heldRun.marker.length * 2 && current.from === heldRun.from + heldRun.marker.length) {
+            const marker = heldRun.marker + markers[0];
+            const at = current.from + 1;
+            const text = wire.slice(0, current.from) + markers[0].repeat(2) + wire.slice(current.to);
+            commit(current, { text, from: at, to: at }, false, { ...heldRun, marker, to: heldRun.to + 2 });
+            return;
+        }
+
         const before = settle();
         const { text, from: start, to: end } = before;
+        const previous = start === end && markers && pairs.find(({ open, close }) => close.to === start && formatAt(open) === kind);
+        if (previous) {
+            const at = previous.close.from;
+            selectEdit({ text, from: at, to: at });
+            changed();
+            return;
+        }
         const pair = pairs.find(({ open, close }) => open.to <= start && close.from >= end && formatAt(open) === kind);
         if (pair && (start === end || !markers)) {
             const { open, close } = pair;
@@ -726,13 +785,13 @@
             range.setEnd(node, offset);
         }
 
-        return serialize(range.cloneContents(), false).length;
+        return serialize(range.cloneContents()).length;
     }
 
     function readEdit(): TextEdit {
         const root = editorElement.value!;
         const range = caretRange(root);
-        const text = serialize(root, true);
+        const text = serialize(root);
         const from = Math.min(text.length, offsetOf(root, range.startContainer, range.startOffset, false));
         const to = range.collapsed ? from : Math.min(text.length, offsetOf(root, range.endContainer, range.endOffset, true));
         return { text, from, to };
@@ -783,7 +842,8 @@
      */
     function insertMention(token: string, name: string, photoUrl: string | null = null): void {
         const element = editorElement.value;
-        if (!element || composing || props.isDisabled) {
+        finishComposition();
+        if (!element || props.isDisabled) {
             return;
         }
 
@@ -794,9 +854,7 @@
         const start = typed ? before.from - typed.query.length - 1 : before.from;
         const names = pasteNames();
         names.set(token.slice(2, -1).toLowerCase(), name);
-        const at = start + token.length + 1;
-        const text = before.text.slice(0, start) + token + " " + before.text.slice(before.to);
-        commit(before, { text, from: at, to: at }, false, null, names);
+        change({ ...before, from: start }, { insert: token + " " }, false, names);
     }
 
     /**
@@ -922,7 +980,10 @@
 
     /** Hand-made edits fire no input event, so the host is told here. */
     function changed(): void {
-        emit("update:text", getText());
+        const text = getText();
+        if (published !== text) {
+            emit("update:text", text);
+        }
         reportFormats(readEdit());
         emit("mentionQuery", mentionQueryAtCaret()?.query ?? null);
     }
@@ -946,18 +1007,15 @@
     }
 
     function valueOfLeaf(node: Text | HTMLElement): string {
-        return node instanceof Text ? node.data : node.dataset.marker ?? node.dataset.token ?? "\n";
+        return node instanceof Text ? node.data : node.dataset.marker ?? node.dataset.token ?? (node.closest("[data-line]") ? "" : "\n");
     }
 
-    function serialize(root: Node, trim: boolean): string {
+    function serialize(root: Node): string {
         let text = "";
-        let lastBreak = false;
         for (const node of Array.from(leaves(root))) {
             text += valueOfLeaf(node);
-            lastBreak = node.nodeName === "BR" && !(node instanceof Text) && node.dataset.marker === undefined;
         }
-
-        return (trim && lastBreak ? text.slice(0, -1) : text).replace(/\u00a0/g, " ").replace(/\u200b/g, "");
+        return clean(text);
     }
 
     function hidden(marker: string): HTMLElement {
@@ -979,7 +1037,13 @@
             }
         }
 
+        // An empty mark needs a rendered caret stop for the input method.
         let node: Node = document.createTextNode(words);
+        if (!words) {
+            const pad = document.createElement("br");
+            pad.dataset.marker = "";
+            node = pad;
+        }
         if (range.role === "link" && range.url) {
             try {
                 const address = new URL(range.url);
@@ -1336,6 +1400,7 @@
     }
 
     function setLink(from: number, url: string | null, focusAfter = true): boolean {
+        finishComposition();
         if (props.isDisabled) {
             return false;
         }
@@ -1388,5 +1453,5 @@
 
     // #endregion Lifecycle Hooks
 
-    defineExpose({ editorElement, getText, setText, focus, insertText, insertMention, applyFormat, setLink });
+    defineExpose({ editorElement, finishComposition, getText, setText, focus, insertText, insertMention, applyFormat, setLink });
 </script>

@@ -969,9 +969,10 @@ describe("plain text input actions", () => {
         expect(textOf(w)).toBe(next);
         typeKeys(w, "x");
         inputType(w, "insertParagraph");
-        const sentText = textOf(w);
+        expect(w.emitted("send")?.slice(-1)).toEqual([[textOf(w)]]);
+        box(w).setText("");
         inputType(w, "historyUndo");
-        expect(textOf(w)).toBe(sentText);
+        expect(textOf(w)).toBe("");
     });
 });
 
@@ -1375,7 +1376,8 @@ describe("editing at a parsed boundary", () => {
 
     test.each([
         ["deleteContentForward", "*go*! now", 3, "*go* now"],
-        ["deleteContentBackward", "go !*now*", 5, "go *now*"],
+        ["deleteContentBackward", "go (*now*", 5, "go *now*"],
+        ["deleteContentBackward", "go !*now*", 5, "go !now*"],
         ["deleteSoftLineForward", "a *word* end\nnext", 5, "a wo\nnext"],
         ["deleteHardLineForward", "a *word* end\nnext", 5, "a wo\nnext"]
     ] as const)("%s skips hidden stops in %s", async (action, text, at, expected) => {
