@@ -46,13 +46,15 @@ function editorOf(wrapper: VueWrapper): HTMLElement {
     return wrapper.get("[data-testid='composer-input']").element as HTMLElement;
 }
 
-/** Types into the editor as a browser does: each line a text node, a line break between, then input. */
+/** Supplies the box's own line separators. A browser placeholder break carries no text. */
 async function type(wrapper: VueWrapper, text: string): Promise<void> {
     const editor = editorOf(wrapper);
     const nodes: Node[] = [];
     text.split("\n").forEach((line, index) => {
         if (index > 0) {
-            nodes.push(document.createElement("br"));
+            const br = document.createElement("br");
+            br.dataset.marker = "\n";
+            nodes.push(br);
         }
         if (line) {
             nodes.push(document.createTextNode(line));

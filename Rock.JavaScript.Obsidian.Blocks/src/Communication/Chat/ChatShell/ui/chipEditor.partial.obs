@@ -294,13 +294,14 @@
         }
 
         const type = event.inputType;
+        // Keep native spelling and replacement ranges in ordinary text.
+        // A plain deletion also has only one owner on mobile keyboards.
+        const plain = !heldRun && !pairs.length && !wire.includes("<@") && drawing.lines.length === 1 && drawing.lines[0].kind === "plain";
+        if (event.isTrusted && plain && (type === "insertText" || type === "deleteContentBackward" || type === "deleteContentForward")) {
+            nativeStart = readEdit();
+            return;
+        }
         if (type === "insertText" && event.data !== null) {
-            // Keep native spelling and replacement ranges in ordinary text.
-            // Marks and atomic chips still need the editor's boundary rules.
-            if (event.isTrusted && !heldRun && !pairs.length && !wire.includes("<@") && !wire.includes("\n")) {
-                nativeStart = readEdit();
-                return;
-            }
             event.preventDefault();
             insertText(event.data, undefined, true);
         }
@@ -358,6 +359,13 @@
     // what actually changed, then apply it at the original visual stop.
     function nativeChange(): { before: TextEdit, insert: string } {
         const actual = serialize(editorElement.value!);
+        if (nativeStart) {
+            const { from, to } = nativeStart;
+            const end = actual.length - (wire.length - to);
+            if (end >= from && actual.startsWith(wire.slice(0, from)) && actual.endsWith(wire.slice(to))) {
+                return { before: nativeStart, insert: actual.slice(from, end) };
+            }
+        }
         let from = 0;
         let to = wire.length;
         let end = actual.length;
@@ -546,16 +554,16 @@
         return resolved({ text, from: 0, to: 0 }, heldRun).text;
     }
 
+    function clean(text: string): string {
+        return text.replace(/\u00a0/g, " ").replace(/\u200b/g, "");
+    }
+
     /**
      * Replaces what the box holds with a wire text, drawing each admitted mention as a chip. While
      * the box has focus, as when refused text comes back after Enter, the caret is placed where
      * typing carries on: where it was when the new text continues what the box held, else at the
      * end. Left alone, the browser would collapse it to the start of the box with the old nodes.
      */
-    function clean(text: string): string {
-        return text.replace(/\u00a0/g, " ").replace(/\u200b/g, "");
-    }
-
     function setText(text: string): void {
         text = clean(text);
         const element = editorElement.value;
@@ -1007,7 +1015,7 @@
     }
 
     function valueOfLeaf(node: Text | HTMLElement): string {
-        return node instanceof Text ? node.data : node.dataset.marker ?? node.dataset.token ?? (node.closest("[data-line]") ? "" : "\n");
+        return node instanceof Text ? node.data : node.dataset.marker ?? node.dataset.token ?? "";
     }
 
     function serialize(root: Node): string {

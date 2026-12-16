@@ -1495,3 +1495,37 @@ test("seeded mixed edits agree with plain words and a fresh load after every ste
     w.unmount();
     restored.unmount();
 });
+
+test("composition publishes the query while leaving its DOM node to the keyboard", async () => {
+    const w = draw("", null);
+    const root = editor(w);
+    caretAtEnd(w);
+    root.dispatchEvent(new CompositionEvent("compositionstart"));
+    const node = document.createTextNode("");
+    root.append(node);
+    for (const word of ["@", "@l", "@le"]) {
+        node.data = word;
+        caretAt(range => range.setStart(node, word.length));
+        root.dispatchEvent(new InputEvent("input", { isComposing: true }));
+        expect(root.firstChild).toBe(node);
+        expect(textOf(w)).toBe(word);
+        expect(w.emitted("mentionQuery")?.slice(-1)).toEqual([[word.slice(1)]]);
+    }
+    (w.vm as unknown as { insertMention(token: string, name: string): void }).insertMention("<@" + lee + ">", "Lee");
+    expect(await sent(w)).toBe("<@" + lee + "> ");
+    w.unmount();
+});
+
+test("committing a repeated letter preserves the original insertion point", async () => {
+    const w = draw("aaa", null);
+    selectRange(w, 1);
+    const root = editor(w);
+    root.dispatchEvent(new CompositionEvent("compositionstart"));
+    const word = root.firstChild as Text;
+    word.insertData(1, "a");
+    caretAt(range => range.setStart(word, 2));
+    root.dispatchEvent(new CompositionEvent("compositionend"));
+    typeKeys(w, "X");
+    expect(await sent(w)).toBe("aaXaa");
+    w.unmount();
+});
