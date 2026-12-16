@@ -17,10 +17,12 @@
 using System;
 using System.IdentityModel.Tokens.Jwt;
 using System.Linq;
+using System.Web;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 using Rock.Communication.Chat;
 using Rock.Communication.Chat.Platform.Session;
@@ -259,6 +261,42 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
 
             Assert.AreSame( session, box.Session );
             Assert.AreEqual( "Cedar Hill Church", box.OrganizationName );
+        }
+
+        [TestMethod]
+        public void PointImage_TheShellReceivesBothVersionedAddressesOnlyAfterAdmission()
+        {
+            const string small = "/Plugins/ChatTest/point-small.svg";
+            const string large = "/Plugins/ChatTest/point-large.svg";
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                try
+                {
+                    // A unit test has no ASP.NET file host. Seed its two fingerprint cache entries.
+                    HttpRuntime.Cache.Insert( small, small + "?v=11" );
+                    HttpRuntime.Cache.Insert( large, large + "?v=22" );
+                    ChatPointsExtension.Register( "~" + small, "~" + large );
+                    var session = new ChatShellSessionBag { Gate = "ok" };
+                    var box = ChatSessionHelper.BuildInitializationBox( session, "Church" );
+                    var image = JObject.Parse( box.ToCamelCaseJson( false, false ) )["pointImage"] as JObject;
+                    Assert.IsNotNull( image );
+                    Assert.AreEqual( small + "?v=11", ( string ) image["smallUrl"] );
+                    Assert.AreEqual( large + "?v=22", ( string ) image["largeUrl"] );
+                    Assert.AreEqual( 2, image.Count );
+
+                    session.Gate = "age_verification_required";
+                    Assert.IsNull( ChatSessionHelper.BuildInitializationBox( session, "Church" ).PointImage );
+                }
+                finally
+                {
+                    ChatPointsExtension.Register( null, null );
+                    HttpRuntime.Cache.Remove( small );
+                    HttpRuntime.Cache.Remove( large );
+                }
+
+                var admitted = new ChatShellSessionBag { Gate = "ok" };
+                Assert.IsNull( ChatSessionHelper.BuildInitializationBox( admitted, "Church" ).PointImage );
+            }
         }
 
         [TestMethod]

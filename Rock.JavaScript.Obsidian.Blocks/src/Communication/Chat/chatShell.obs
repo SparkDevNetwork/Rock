@@ -1192,7 +1192,7 @@
     import { placeSentence } from "./ChatShell/errors.partial";
     import { ChatCampusBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatCampusBag";
     import { applyChatTheme } from "./ChatShell/ui/brand.partial";
-    import { PointImage, provideChatSession } from "./ChatShell/chatSession.partial";
+    import { provideChatSession } from "./ChatShell/chatSession.partial";
     import { createBackStack } from "./ChatShell/composables/useBackStack.partial";
     import { unlinkedAddressOf } from "./ChatShell/messageLink.partial";
     import { Announcer, provideAnnouncer } from "./ChatShell/ui/announcer.partial";
@@ -1203,7 +1203,7 @@
     import Segmented, { SegmentedOption } from "./ChatShell/ui/segmented.partial.obs";
     import Skeleton from "./ChatShell/ui/skeleton.partial.obs";
 
-    const config = useConfigurationValues<ChatShellInitializationBox & { pointImage?: PointImage }>();
+    const config = useConfigurationValues<ChatShellInitializationBox>();
     const invokeBlockAction = useInvokeBlockAction();
 
     // #region Values

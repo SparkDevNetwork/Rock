@@ -19,6 +19,7 @@
 // and a part carries these on its way down.
 
 import { computed, inject, InjectionKey, provide, Ref, ref } from "vue";
+import type { ChatShellInitializationBox } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatShellInitializationBox";
 import type { PickerSource } from "./components/emojiPicker.partial.obs";
 import type { MentionPickerSource } from "./components/mentionPicker.partial.obs";
 import { SidebarRow, TimelineMessage } from "./types.partial";
@@ -31,11 +32,9 @@ export type ChatMe = {
     photoUrl: string | null;
 };
 
-export type PointImage = { smallUrl: string, largeUrl: string };
-
 export type SessionContext = {
     pointsEnabled?: Readonly<Ref<boolean>>;
-    pointImage?: PointImage;
+    pointImage?: ChatShellInitializationBox["pointImage"];
     openQuestion?: Readonly<Ref<TimelineMessage | null>>;
     setHelped?: (id: number, helped: boolean) => Promise<boolean>;
     isScheduling?: Readonly<Ref<boolean>>;
