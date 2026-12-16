@@ -1575,3 +1575,15 @@ describe("an @all a room's ring carries", () => {
         expect(h.mentions.state.hasDot).toBe(false);
     });
 });
+
+test("an Activity copy takes the edited pieces and drops the point on withdrawal", async () => {
+    const h = setup();
+    const row = mentionRow(50, "2026-10-18T09:00:00Z");
+    h.answers.chat_list_mentions = [inboxAnswer([row])];
+    await h.mentions.openInbox();
+    const pieces = [{ type: "mention", text: "@Jo", person_alias_guid: me, point: 1 }, { type: "text", text: " ++" }];
+    h.mentions.applyMessageEvent(channel, "message.edited", { id: 50, pieces, body: "@Jo ++", rev: 3 });
+    expect(h.mentions.state.inbox.rows[0].message.pieces).toEqual(pieces);
+    h.mentions.applyMessageEvent(channel, "message.edited", { id: 50, pieces: null, body: "Thanks", rev: 4 });
+    expect(h.mentions.state.inbox.rows[0].message.pieces).toBeNull();
+});

@@ -56,7 +56,7 @@ import { applyMessageChange, countsOf, ThreadCounts, holdMessage, isMessageChang
 import type { MessageMotion } from "../messageMotion.partial";
 import type { Presence } from "./usePresence.partial";
 import { ActionNotice, quoteKey } from "./useMessageActions.partial";
-import { changedFields, fieldGroupOf, heldRevisions, layNewer, revOf, RevisionLedger, takeChange } from "../revisions.partial";
+import { updateListedMessage, changedFields, fieldGroupOf, heldRevisions, layNewer, revOf, RevisionLedger, takeChange } from "../revisions.partial";
 import { createReadTracker, PageEventTargets } from "./useMarkRead.partial";
 import { PlatformLimits } from "./useSession.partial";
 import { createSaveRule, SaveOutcome } from "./saveRule.partial";
@@ -148,12 +148,13 @@ export type ThreadsState = {
 
 /** What the threads reach outside themselves. */
 export type ThreadsDependencies = {
+    pointsEnabled?: () => boolean;
     notify?: (notice: ActionNotice) => void;
     /** The shell's call path; keepalive for a save that must survive the page closing. */
     call: (name: string, args: Record<string, unknown>, options?: { keepalive?: boolean }) => Promise<CallResult>;
 
     /** The channel timelines, whose roots a thread's changes move, in a window far back too. */
-    timelines: Pick<Timelines, "state" | "keepThreadRead" | "isNewer" | "copies"> & Partial<Pick<Timelines, "recordHelped">>;
+    timelines: Pick<Timelines, "state" | "keepThreadRead" | "isNewer" | "copies" | "recordHelped">;
 
     /** The reader, so their own reply does not mark a thread unread. */
     personAliasGuid: string;
@@ -202,9 +203,10 @@ export type Threads = {
     /** The panel closed: any list answer still on its way is dropped, and the rows stay for the panel leaving. */
     closeList: () => void;
 
-    /** Follows or unfollows a thread. Resolves true when the platform took the change. */
+    /** Applies the asker's choice to one reply. */
     setHelped: (id: number, helped: boolean) => Promise<boolean>;
 
+    /** Follows or unfollows a thread. Resolves true when the platform took the change. */
     follow: (rootId: number, isFollowing: boolean) => Promise<boolean>;
 
     /**
@@ -336,7 +338,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
     const followRule = createSaveRule(() => isStopped);
     const helpedRule = createSaveRule(() => isStopped);
     // An unversioned answer must also survive a page already on its way.
-    let helpChanges = new Set<number>();
+    const helpChanges = new Set<number>();
 
     // The open thread's read position, kept by the conversation's own tracker: the newest reply on
     // screen and what is stored or on its way. It is keyed by each open of a thread, so a save
@@ -463,6 +465,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         readKey = { channelId, rootId };
         reader.show(readKey);
         pendingRootUpdate = null;
+        helpChanges.clear();
         whileLoading = [];
         ledger = new Map();
 
@@ -540,7 +543,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         }
 
         const thisRead = ++threadRead;
-        helpChanges = new Set();
+        helpChanges.clear();
         if (state.thread.isLoading) {
             // the oldest reply held is known only once the first page is in
             await threadLoad;
@@ -591,7 +594,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         open.replies = [...read.map(message => {
             const previous = held.get(message.id);
             if (previous && (helpChanges.has(message.id) || helpedRule.isOut(String(message.id)))) {
-                message.helped = previous.helped === true;
+                return holdMessage(previous, { ...message, helped: previous.helped === true }, mask);
             }
             return holdMessage(previous, message, mask);
         }), ...live]
@@ -735,6 +738,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         state.thread = null;
         readKey = null;
         pendingRootUpdate = null;
+        helpChanges.clear();
         whileLoading = [];
         dependencies.timelines.keepThreadRead(null);
         await reader.leave();
@@ -1005,14 +1009,14 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         setHelped: async (id, helped) => {
             const open = state.thread;
             const reply = open?.replies.find(row => row.id === id);
-            if (isStopped || !open || !reply || reply.blocked || reply.deleted_at) {
+            if (isStopped || !dependencies.pointsEnabled?.() || !open || !reply || reply.blocked || reply.deleted_at) {
                 return false;
             }
 
             // Only the open that made the change owns its result. A later open
             // has its own page, and a late answer carries no revision to compare.
-            function show(value: boolean): void {
-                if (!open || state.thread !== open) {
+            const show = (value: boolean): void => {
+                if (state.thread !== open) {
                     return;
                 }
                 const current = open.replies.find(row => row.id === id);
@@ -1021,19 +1025,31 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
                 }
                 current.helped = value;
                 helpChanges.add(id);
+            };
+
+            // The timeline never borrows an optimistic value from a drawer
+            // that might be closed before the server refuses it.
+            const confirmed = (value: boolean): void => {
+                if (state.thread !== open || !dependencies.pointsEnabled?.()) {
+                    return;
+                }
+                show(value);
                 for (const copy of dependencies.timelines.copies(open.channelId, id)) {
                     if (!copy.blocked && !copy.deleted_at) {
                         copy.helped = value;
                     }
                 }
-                dependencies.timelines.recordHelped?.(id, value);
-            }
+                dependencies.timelines.recordHelped(id, value);
+            };
 
             return helpedRule.save(String(id), {
                 was: reply.helped === true,
                 value: helped,
                 show,
                 ask: async (): Promise<SaveOutcome> => {
+                    if (!dependencies.pointsEnabled?.()) {
+                        return { isSaved: true, sent: null };
+                    }
                     const result = await dependencies.call("chat_set_helped", { p_message_id: id, p_helped: helped });
                     if (!result.ok) {
                         return { isSaved: false, failure: failureWords(result.error) };
@@ -1044,14 +1060,23 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
                     }
                     return { isSaved: true, sent: answer.helped, data: answer.helped };
                 },
-                landed: value => show(value === true),
+                landed: value => confirmed(value === true),
                 refused: failure => {
-                    if (state.thread === open) {
-                        dependencies.notify?.({ code: "helped-refused", text: failure.alone, icon: "alert", tone: "failure" });
+                    if (!dependencies.pointsEnabled?.()) {
+                        return;
+                    }
+                    const current = state.thread === open ? open.replies.find(row => row.id === id) : null;
+                    let text = failure.alone;
+                    if (current && !current.blocked && !current.deleted_at) {
+                        confirmed(current.helped === true);
                         if (failure.connectionError) {
                             void rereadThread();
                         }
+                        else {
+                            text += current.helped ? " Your point is still there." : " No point was given.";
+                        }
                     }
+                    dependencies.notify?.({ code: "helped-refused", text, icon: "alert", tone: "failure" });
                 }
             });
         },
@@ -1168,6 +1193,13 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
                     applyThreadUpdated(channelId, update);
                 }
                 return;
+            }
+
+            if (isListShown && isMessageChange(event) && dependencies.pointsEnabled?.() && hasId(payload)) {
+                const row = state.list.rows.find(item => item.channel_id === channelId && item.root.id === payload.id);
+                if (row) {
+                    updateListedMessage(listLedger, row.root, event, payload, mask);
+                }
             }
 
             const thread = state.thread;

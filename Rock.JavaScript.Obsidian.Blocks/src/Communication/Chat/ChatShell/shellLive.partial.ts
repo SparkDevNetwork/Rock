@@ -602,6 +602,9 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             // the counts so a page read earlier cannot undo them. A reaction reaches the open
             // thread's copies at once; only the conversation's copy waits for the conversation's page.
             threads.applyEvent(channelId, event, payload);
+            if (channels.pointsEnabled) {
+                mentions.applyMessageEvent(channelId, event, payload);
+            }
             if (event === "reaction.added" || event === "reaction.removed") {
                 reactions.applyThreadEvent(channelId, event, payload);
             }

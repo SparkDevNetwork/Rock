@@ -863,6 +863,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         timelines,
         personAliasGuid,
         notify: options.notify,
+        pointsEnabled: () => channels.pointsEnabled,
         limits: () => session.settings().limits,
         catchUp: () => ({ page: session.settings().limits.catch_up_page, max: session.settings().limits.catch_up_max }),
         ...heldTogether,

@@ -19,6 +19,7 @@
 // of copies, the timelines, the open thread and the threads list, keeps one ledger of them, so a page
 // read before a change that lands after it does not undo it, and a change older than what a page
 // showed is not laid over it.
+import { applyMessageChange, maskHeld, MessageChangeEvent, MessageMask } from "./heldMessage.partial";
 import { MessageDeletedEvent, MessageEditedEvent, MessagePinnedEvent, MessagePreviewEvent, MessageVisibilityEvent, TimelineMessage } from "./types.partial";
 
 /**
@@ -260,4 +261,14 @@ export function changedFields(event: string, payload: unknown): Partial<Timeline
         };
     }
     return null;
+}
+
+/** An already drawn list row follows edits and removals under the same revision and mask as the drawer. */
+export function updateListedMessage(ledger: RevisionLedger, message: TimelineMessage, event: MessageChangeEvent, payload: unknown, mask: MessageMask): void {
+    const fields = changedFields(event, payload);
+    const newer = fields && takeChange(ledger, message.id, "message", revOf(payload), fields);
+    if (newer) {
+        applyMessageChange(message, event, payload, newer);
+        maskHeld([message], mask);
+    }
 }

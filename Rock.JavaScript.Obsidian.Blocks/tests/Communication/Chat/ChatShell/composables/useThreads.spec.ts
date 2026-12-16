@@ -205,6 +205,7 @@ async function setup(historyPage?: HistoryPage, onLanded?: (message: TimelineMes
     await timelines.loadNewest(channel);
 
     const threads = createThreads({
+        pointsEnabled: () => true,
         motion: createMessageMotion(),
         mask: platformMask,
         limits: threadLimits,
@@ -2274,4 +2275,55 @@ test("one revision moves the helpers in the feed, list and drawer, including the
             expect(held?.helped_by).toEqual(expected);
         }
     }
+});
+
+test("a refused press after leaving cannot mark the feed or replace the new drawer's state", async () => {
+    const shared = reply(2, 1, { shown_in_channel: true });
+    const { threads, timelines, answers } = await setup({ messages: [shared], read_cursor: null, unread_count: 0, has_more: false });
+    const question = root(1, { person_alias_guid: me });
+    answers.chat_get_thread_history = [threadAnswer(question, [shared]), threadAnswer(question, [{ ...shared, helped: true }])];
+    await threads.openThread(channel, 1);
+    const save = deferred<CallResult>();
+    answers.chat_set_helped = [save];
+    const saving = threads.setHelped(2, true);
+    await threads.closeThread();
+    await threads.openThread(channel, 1);
+    save.resolve(offline);
+    await saving;
+    expect(threads.state.thread?.replies[0].helped).toBe(true);
+    expect(timelineRoot(timelines, 2).helped).not.toBe(true);
+});
+
+test("two presses are serialized and a refused undo restores the first answer", async () => {
+    const { threads, answers, callsTo } = await setup();
+    answers.chat_get_thread_history = [threadAnswer(root(1, { person_alias_guid: me }), [reply(2, 1)])];
+    await threads.openThread(channel, 1);
+    const first = deferred<CallResult>();
+    const second = deferred<CallResult>();
+    answers.chat_set_helped = [first, second];
+    const giving = threads.setHelped(2, true);
+    expect(threads.state.thread?.replies[0].helped).toBe(true);
+    const undoing = threads.setHelped(2, false);
+    expect(callsTo("chat_set_helped")).toHaveLength(1);
+    first.resolve({ ok: true, data: { id: 2, root_id: 1, helped: true } });
+    await giving;
+    expect(threads.state.thread?.replies[0].helped).toBe(false);
+    expect(callsTo("chat_set_helped")[1].args.p_helped).toBe(false);
+    second.resolve({ ok: false, status: 400, error: { code: "rpc.denied", severity: "failed" }, retryAfterSeconds: null });
+    await undoing;
+    expect(threads.state.thread?.replies[0].helped).toBe(true);
+});
+
+test("an edit removes a point in the list as well as the drawer, an older edit cannot put it back", async () => {
+    const { threads, answers } = await setup();
+    const pieces = [{ type: "mention", text: "@Ted", point: 1 as const, person_alias_guid: ben }, { type: "text", text: " ++" }];
+    const question = root(1, { pieces });
+    answers.chat_list_threads = [listAnswer([listRow(1, { root: question })])];
+    answers.chat_get_thread_history = [threadAnswer(question, [reply(2, 1)])];
+    await threads.openList(channel);
+    await threads.openThread(channel, 1);
+    threads.applyEvent(channel, "message.edited", { id: 1, rev: 4, pieces: null, body: "Thanks", edited_at: "2026-12-15T12:31:00Z" });
+    threads.applyEvent(channel, "message.edited", { id: 1, rev: 3, pieces, body: "@Ted ++", edited_at: "2026-12-15T12:30:00Z" });
+    expect(threads.state.thread?.root?.pieces).toBeNull();
+    expect(threads.state.list.rows[0].root.pieces).toBeNull();
 });

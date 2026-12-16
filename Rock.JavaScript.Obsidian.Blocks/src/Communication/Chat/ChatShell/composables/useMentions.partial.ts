@@ -29,7 +29,8 @@
 import { reactive } from "vue";
 import { CallResult } from "../platformCall.partial";
 import { ChannelMentionEvent, ChatError, MentionListPage, MentionPerson, MentionRow, MentionSearchAnswer, RoomRangEvent, SidebarRow, UnreadMention } from "../types.partial";
-import { maskHeld, MessageMask } from "../heldMessage.partial";
+import { RevisionLedger, updateListedMessage } from "../revisions.partial";
+import { isMessageChange, maskHeld, MessageMask } from "../heldMessage.partial";
 import { LandingCheck } from "./useLandings.partial";
 import { useLatestSearch } from "./useLatestSearch.partial";
 import { PlatformLimits } from "./useSession.partial";
@@ -144,6 +145,7 @@ export type MentionsDependencies = {
 
 /** The mentions a shell holds. */
 export type Mentions = {
+    applyMessageEvent: (channelId: string, event: string, payload: unknown) => void;
     state: MentionsState;
     search: (channel: Pick<SidebarRow, "channel_id" | "can_mention" | "can_mention_all" | "is_member">, query: string) => void;
     closeSearch: () => void;
@@ -286,6 +288,7 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
 
     // Whether the inbox is on screen, from its open to its close, which a resync reads again.
     let isInboxShown = false;
+    const inboxLedger: RevisionLedger = new Map();
 
     // Each conversation's latest bare-@ answer and when it was asked, the one used longest ago
     // first. Drawn at an open only while young and only until that open's own answer replaces it,
@@ -530,6 +533,7 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
     /** Empties the inbox and drops any page still on its way, as an opening starts from nothing. */
     function resetInbox(): void {
         closeInbox();
+        inboxLedger.clear();
         Object.assign(state.inbox, { rows: [], hasMore: false, isLoading: false, isRefreshing: false, isLoadingOlder: false, error: null, olderError: null, newIds: [], currentId: null });
     }
 
@@ -681,6 +685,17 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
             forgetPeople();
             if (isInboxShown) {
                 void refreshInbox();
+            }
+        },
+
+        applyMessageEvent: (channelId, event, payload) => {
+            if (!isInboxShown || !isMessageChange(event)) {
+                return;
+            }
+            const id = (payload as { id?: number } | null)?.id;
+            const row = state.inbox.rows.find(item => item.channel_id === channelId && item.message.id === id);
+            if (row) {
+                updateListedMessage(inboxLedger, row.message, event, payload, mask);
             }
         },
 
