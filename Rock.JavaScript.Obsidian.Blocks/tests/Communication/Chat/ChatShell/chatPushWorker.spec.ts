@@ -106,6 +106,7 @@ function loadWorker(options: { windows?: FakeWindow[], hasBadge?: boolean, page?
         },
         skipWaiting: jest.fn(),
         registration: {
+            getNotifications: jest.fn(async (): Promise<{ close: () => void }[]> => []),
             showNotification: jest.fn(async (title: string, notificationOptions: Record<string, unknown>) => {
                 shown.push({ title, options: notificationOptions });
             })
@@ -157,6 +158,40 @@ async function settle(): Promise<void> {
 }
 
 describe("the push worker", () => {
+    test("sign-out closes this registration’s history and stops a pending push", async () => {
+        const worker = loadWorker();
+        const notes = [{ close: jest.fn() }, { close: jest.fn() }];
+        worker.self.registration.getNotifications.mockResolvedValue(notes);
+        await worker.fire("message", { data: { type: "unrelated" } });
+        expect(worker.self.registration.getNotifications).not.toHaveBeenCalled();
+        const pending = worker.push(payload({}));
+        await worker.fire("message", { data: { type: "chat.push.dismiss" } });
+        await pending;
+        for (const note of notes) {
+            expect(note.close).toHaveBeenCalledTimes(1);
+        }
+        expect(worker.shown).toHaveLength(0);
+        await worker.push(payload({}));
+        expect(worker.shown).toHaveLength(1);
+    });
+
+    test("dismiss waits for a banner already handed to the browser", async () => {
+        const worker = loadWorker();
+        let finish!: () => void;
+        worker.self.registration.showNotification.mockReturnValueOnce(new Promise(resolve => {
+            finish = resolve;
+        }));
+        const pending = worker.push(payload({}));
+        await settle();
+        expect(worker.self.registration.showNotification).toHaveBeenCalled();
+        const clearing = worker.fire("message", { data: { type: "chat.push.dismiss" } });
+        await settle();
+        expect(worker.self.registration.getNotifications).not.toHaveBeenCalled();
+        finish();
+        await Promise.all([pending, clearing]);
+        expect(worker.self.registration.getNotifications).toHaveBeenCalledTimes(1);
+    });
+
     test("shows exactly the title and body the push carries, tagged by the message so an edit's push replaces it", async () => {
         const worker = loadWorker();
 

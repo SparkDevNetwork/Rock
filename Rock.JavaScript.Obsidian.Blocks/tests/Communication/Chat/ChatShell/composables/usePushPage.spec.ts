@@ -56,7 +56,16 @@ test("desktop shares the worker's suppression and sound rules and opens the exac
         };
     }
     let detach = mount();
-    const data = { channel_id: "ROOM", message_id: "21", sound: "mention", face: "face.png" };
+    const context = {
+        beginPath: jest.fn(), arc: jest.fn(), clip: jest.fn(), fillRect: jest.fn(), fillText: jest.fn(), drawImage: jest.fn(),
+        getImageData: () => ({ data: new Uint8ClampedArray(64 * 64 * 4) })
+    };
+    const canvas = jest.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context as unknown as CanvasRenderingContext2D);
+    const timeout = AbortSignal.timeout;
+    AbortSignal.timeout = () => new AbortController().signal;
+    const originalFetch = window.fetch;
+    const fetchPhoto = window.fetch = jest.fn().mockRejectedValue(new Error("Missing"));
+    const data = { sender_name: "Lee Ann Leader", sender_photo: "https://other.example/GetImage.ashx?id=1", channel_id: "ROOM", message_id: "21", sound: "mention", face: "face.png" };
     const payload = { notification: { title: "Room", body: "Lee: Hello" }, data };
     const notes = desktop.notify.mock.calls;
     try {
@@ -89,7 +98,26 @@ test("desktop shares the worker's suppression and sound rules and opens the exac
         expect(play).toHaveBeenCalledWith("mention");
         const banner = await window.chatPushPresentation!(payload, [], () => true, () => false);
         expect(banner?.options).toMatchObject({ silent: true, icon: "face.png", body: "Lee: Hello" });
+        expect(context.fillText).toHaveBeenCalledWith("LL", 32, 32);
+        expect(fetchPhoto).not.toHaveBeenCalled();
+        expect(notes[1].slice(1)).toEqual(["21", expect.any(Uint8Array)]);
         expect(notes[1][0]).toEqual({ title: "Room", body: "Lee: Hello", silent: true, place: expect.any(String) });
+        await alert({ ...payload, data: { ...data, tag: "reaction:21", sender_photo: "/GetImage.ashx?id=2" } }, () => true);
+        expect(fetchPhoto).toHaveBeenCalledWith(location.origin + "/GetImage.ashx?id=2", expect.objectContaining({
+            mode: "same-origin", credentials: "same-origin", redirect: "error", cache: "no-store"
+        }));
+        expect(notes[2].slice(1)).toEqual(["reaction:21", expect.any(Uint8Array)]);
+        let failPhoto!: () => void;
+        fetchPhoto.mockImplementationOnce(() => new Promise((_resolve, reject) => {
+            failPhoto = () => reject(new Error("Interrupted"));
+        }));
+        const earlier = alert({ ...payload, data: { ...data, sender_photo: "/GetImage.ashx?id=3" } }, () => true);
+        await jest.advanceTimersByTimeAsync(0);
+        await alert({ ...payload, notification: { title: "Room", body: "Edited" } }, () => true);
+        failPhoto();
+        await earlier;
+        expect(notes[3][0].body).toBe("Edited");
+        expect(notes).toHaveLength(4);
         receive({ type: "refused" });
         expect(shell.value.state.push).toBe("blocked");
         receive({ type: "shown" });
@@ -103,7 +131,7 @@ test("desktop shares the worker's suppression and sound rules and opens the exac
         expect(openPlace).toHaveBeenCalledWith("room", null, 21);
         expect(openPlace).toHaveBeenCalledTimes(2);
         await alert(payload, () => false);
-        expect(notes).toHaveLength(2);
+        expect(notes).toHaveLength(4);
         shell.value.state.alertOwner = "church:next";
         shell.value = { ...shell.value, appBadge: () => 5 };
         await nextTick();
@@ -132,6 +160,9 @@ test("desktop shares the worker's suppression and sound rules and opens the exac
     }
     finally {
         detach();
+        canvas.mockRestore();
+        window.fetch = originalFetch;
+        AbortSignal.timeout = timeout;
         focus.mockRestore();
         jest.useRealTimers();
         localStorage.removeItem("rock-chat:alert-owner");
