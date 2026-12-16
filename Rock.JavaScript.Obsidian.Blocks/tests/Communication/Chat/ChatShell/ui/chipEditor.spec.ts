@@ -1219,3 +1219,39 @@ test("a new load waits for the composing node, then replaces the old room withou
     inputType(w, "historyUndo");
     expect(textOf(w)).toBe("new");
 });
+
+describe("unchanged content survives a redraw", () => {
+    test("formatting a line and adding another keep the next line's text node", () => {
+        const w = draw("one\n_two_", null);
+        const other = editor(w).querySelector("em")!.firstChild;
+        selectRange(w, 0, 3);
+        inputType(w, "formatBold");
+        expect(editor(w).querySelector("em")!.firstChild).toBe(other);
+        selectRange(w, 5);
+        inputType(w, "insertLineBreak");
+        expect(textOf(w)).toBe("*one*\n\n_two_");
+        expect(editor(w).querySelector("em")!.firstChild).toBe(other);
+    });
+
+    test("a line acquiring a quote bar leaves the following run in place", () => {
+        const w = draw("one\n_two_", null);
+        const other = editor(w).querySelector("em")!.firstChild;
+        selectRange(w, 0);
+        typeKeys(w, "> ");
+        expect(textOf(w)).toBe("> one\n_two_");
+        expect(editor(w).querySelector("em")!.firstChild).toBe(other);
+    });
+
+    test("the next room's own chips survive the first keystroke", async () => {
+        const w = draw("<@all>", [mentionAll]);
+        await w.setProps({ conversationKey: "next", text: "<@" + anna + ">", pieces: [mentionAnna] });
+        caretAtEnd(w);
+        typeKeys(w, "!");
+        expect(chips(w)).toHaveLength(1);
+        expect(chips(w)[0].textContent).toContain("Anna Reyes");
+        inputType(w, "historyUndo");
+        expect(textOf(w)).toBe("<@" + anna + ">");
+        inputType(w, "historyUndo");
+        expect(textOf(w)).toBe("<@" + anna + ">");
+    });
+});
