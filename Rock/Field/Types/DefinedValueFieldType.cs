@@ -27,6 +27,7 @@ using System.Web.UI.WebControls;
 using Rock.Attribute;
 using Rock.Data;
 using Rock.Model;
+using Rock.Net;
 using Rock.Reporting;
 using Rock.Security.SecurityGrantRules;
 using Rock.Security;
@@ -141,6 +142,14 @@ namespace Rock.Field.Types
                     var selectableValues = ConvertDelimitedIdsToGuids( privateConfigurationValues[SELECTABLE_VALUES_KEY], id => DefinedValueCache.Get( id )?.Guid );
                     publicConfigurationValues[SELECTABLE_VALUES_PUBLIC_KEY] = selectableValues;
                 }
+            }
+
+            // Only show the add button to people who are allowed to add values.
+            if ( usage == ConfigurationValueUsage.Edit
+                && publicConfigurationValues.ContainsKey( ALLOW_ADDING_NEW_VALUES_KEY )
+                && ( definedType == null || !IsCurrentPersonAllowedToAddValues( definedType.Id ) ) )
+            {
+                publicConfigurationValues[ALLOW_ADDING_NEW_VALUES_KEY] = false.ToString();
             }
 
             // Get the list of values that can be selected.
@@ -783,10 +792,24 @@ namespace Rock.Field.Types
             var definedTypeId = privateConfigurationValues.GetValueOrDefault( DEFINED_TYPE_KEY, "" ).AsIntegerOrNull();
             var allowAdding = privateConfigurationValues.GetValueOrNull( ALLOW_ADDING_NEW_VALUES_KEY ).AsBooleanOrNull() ?? false;
 
-            if ( definedTypeId.HasValue && allowAdding )
+            if ( definedTypeId.HasValue && allowAdding && IsCurrentPersonAllowedToAddValues( definedTypeId.Value ) )
             {
                 grant.AddRule( new AddDefinedValueToTypeGrantRule( definedTypeId.Value ) );
             }
+        }
+
+        /// <summary>
+        /// Determines whether the person making the current request may add new values to the defined type, which
+        /// requires Edit permission on it.
+        /// </summary>
+        /// <param name="definedTypeId">The defined type identifier.</param>
+        /// <returns><c>true</c> if the current person may add new values; otherwise <c>false</c>.</returns>
+        private static bool IsCurrentPersonAllowedToAddValues( int definedTypeId )
+        {
+            var definedType = DefinedTypeCache.Get( definedTypeId );
+            var currentPerson = RockRequestContextAccessor.Current?.CurrentPerson;
+
+            return definedType != null && definedType.IsAuthorized( Authorization.EDIT, currentPerson );
         }
 
         #endregion
