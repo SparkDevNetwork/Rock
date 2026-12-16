@@ -1,20 +1,61 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <div v-if="pointsEnabled && !person.is_bot && !person.is_blocked && person.chat_points != null" class="chat-pc-points">
-        <PointMark isProfile /><span><b>{{ person.chat_points }}</b> {{ person.chat_points === 1 ? "Chat Point" : "Chat Points" }}</span>
+    <div class="chat-pc-facts">
+        <!-- The line under a person's name, given by the slot, with their points at its end. -->
+        <slot />
+        <div v-if="isShown" class="chat-pc-points" data-testid="profile-points">
+            <PointMark isProfile /><span><b>{{ person.chat_points?.toLocaleString() }}</b> {{ person.chat_points === 1 ? "point" : "points" }}</span>
+        </div>
     </div>
 </template>
 
 <style scoped>
-.chat-pc-points {
-    --chat-point-height: 16px;
-    text-transform: lowercase;
+/*
+    The points take a row of their own only when they do not fit beside the rest, so no word is cut
+    for them. Each part starts with the room its dot needs, and what starts a row has that room, dot
+    included, outside the clip.
+*/
+.chat-pc-facts {
+    --chat-pc-dot-room: 15px;
     display: flex;
+    flex-wrap: wrap;
+    row-gap: 4px;
+    max-width: calc(100% + var(--chat-pc-dot-room));
+    margin-left: calc(-1 * var(--chat-pc-dot-room));
+    clip-path: inset(0 0 0 var(--chat-pc-dot-room));
+}
+
+.chat-pc-facts:empty {
+    display: none;
+}
+
+.chat-pc-facts > :slotted(*),
+.chat-pc-points {
+    box-sizing: border-box;
+    max-width: 100%;
+    padding-left: var(--chat-pc-dot-room);
+}
+
+.chat-pc-points {
+    --chat-point-height: 14px;
+    position: relative;
+    display: flex;
+    gap: 4px;
     align-items: center;
-    gap: 6px;
-    margin-top: 6px;
-    color: var(--chat-text-2);
     font-size: var(--chat-fs-ui);
+    color: var(--chat-text-2);
+    white-space: nowrap;
+}
+
+.chat-pc-points::before {
+    position: absolute;
+    top: calc(50% - 1.5px);
+    left: 6px;
+    width: 3px;
+    height: 3px;
+    content: "";
+    background: var(--chat-muted);
+    border-radius: var(--chat-r-full);
 }
 
 .chat-pc-points b {
@@ -24,14 +65,16 @@
 </style>
 
 <script setup lang="ts">
-    import { PropType } from "vue";
+    import { computed, PropType } from "vue";
     import { useChatSession } from "../chatSession.partial";
     import { PersonProfile } from "../types.partial";
     import PointMark from "./pointMark.partial.obs";
 
-    defineProps({
+    const props = defineProps({
         person: { type: Object as PropType<PersonProfile>, required: true }
     });
 
     const { pointsEnabled } = useChatSession();
+
+    const isShown = computed((): boolean => !!pointsEnabled?.value && !props.person.is_bot && !props.person.is_blocked && props.person.chat_points != null);
 </script>

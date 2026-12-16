@@ -18,12 +18,13 @@
                 </div>
                 <b v-else class="chat-pp-name" data-testid="profile-name">{{ fullName }}</b>
                 <p v-if="isBot && botDescription" class="chat-pp-about" data-testid="profile-about">{{ botDescription }}</p>
-                <div v-if="campusName || statusWords" class="chat-pp-line" data-testid="profile-line">
-                    <span v-if="statusWords" class="chat-pp-status" data-testid="profile-status">{{ statusWords }}</span>
-                    <span v-if="statusWords && campusName" class="chat-sr-only">, </span>
-                    <span v-if="campusName" class="chat-pp-campus" data-testid="profile-campus"><Icon class="chat-pp-ic" name="pin" size="xs" /><span class="chat-pp-place">{{ campusName }}</span></span>
-                </div>
-                <ProfilePoints :person="person" />
+                <ProfilePoints :person="person">
+                    <div v-if="campusName || statusWords" class="chat-pp-line" data-testid="profile-line">
+                        <span v-if="statusWords" class="chat-pp-status" data-testid="profile-status">{{ statusWords }}</span>
+                        <span v-if="statusWords && campusName" class="chat-sr-only">, </span>
+                        <span v-if="campusName" class="chat-pp-campus" data-testid="profile-campus"><Icon class="chat-pp-ic" name="pin" size="xs" /><span class="chat-pp-place">{{ campusName }}</span></span>
+                    </div>
+                </ProfilePoints>
             </div>
 
             <!--

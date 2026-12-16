@@ -898,18 +898,28 @@ describe("a bot's card", () => {
     });
 });
 
+test("the points end the line under the name, with or without a campus", () => {
+    const session = { provide: providedSession({ points: true }) };
+    const campuses = [{ guid: "c0000001-0000-4000-8000-000000000000", name: "North", shortCode: null }];
+    wrapper = mount(ProfileCard, { props: { person: profile({ chat_points: 28, campus_id: campuses[0].guid }), campuses }, global: session });
+    expect(wrapper.get(".chat-pc-facts").text().replace(/\s+/g, " ")).toBe("North28 points");
+    wrapper.unmount();
+    wrapper = mount(ProfileCard, { props: { person: profile({ chat_points: 1284, campus_id: null }), campuses: [] }, global: session });
+    expect(wrapper.get(".chat-pc-facts").text()).toBe("1,284 points");
+});
+
 test("one point uses the singular on a person's profile", () => {
     const person = profile({ chat_points: 1 });
     wrapper = mount(ProfileCard, { props: { person, campuses: [] }, global: { provide: providedSession({ points: true }) } });
-    expect(wrapper.get(".chat-pc-points").text()).toBe("1 Chat Point");
+    expect(wrapper.get(".chat-pc-points").text()).toBe("1 point");
 });
 
 test("the still point total includes zero only while enabled", () => {
     const person = profile({ chat_points: 0 });
-    expect(mountCard(person).text().toLowerCase()).not.toContain("chat points");
+    expect(mountCard(person).find(".chat-pc-points").exists()).toBe(false);
     wrapper?.unmount();
     wrapper = mount(ProfileCard, { props: { person, campuses: [] }, global: { provide: providedSession({ points: true, pointImage: { smallUrl: "/small.svg?v=1", largeUrl: "/large.svg?v=2" } }) } });
     expect(wrapper.get(".chat-pc-points img").attributes("src")).toBe("/large.svg?v=2");
-    expect(wrapper.get(".chat-pc-points").text()).toBe("0 Chat Points");
+    expect(wrapper.get(".chat-pc-points").text()).toBe("0 points");
     expect(wrapper.find(".is-rolling").exists()).toBe(false);
 });
