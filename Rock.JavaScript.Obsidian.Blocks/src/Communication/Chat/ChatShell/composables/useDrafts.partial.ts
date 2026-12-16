@@ -43,7 +43,12 @@ export type ComposerDraft = {
     text: string;
 
     /** The pending schedule belongs to these words, including while its answer is unknown. */
-    later?: { sendAt: string, asked?: { id: string, body: string } };
+    later?: {
+        sendAt: string;
+        asked?: { id: string, body: string };
+        /** Words returned while the box is locked belong to the next draft. */
+        returned?: string;
+    };
 
     /** A mention piece for each chip drawn in the box, which the box draws its token with. */
     mentions: DisplayPiece[];
@@ -226,6 +231,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             const later = draft.later;
             const asked = later?.asked;
             if (later && (typeof later.sendAt !== "string" || !Number.isFinite(Date.parse(later.sendAt))
+                || (later.returned !== undefined && typeof later.returned !== "string")
                 || (asked !== undefined && (!asked || typeof asked.body !== "string" || typeof asked.id !== "string"
                     || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(asked.id))))) {
                 return null;
@@ -365,24 +371,31 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         }
     }
 
+    function joined(first: string, second: string): string {
+        return [first, second].filter(part => part.trim() !== "").join("\n\n");
+    }
+
     function finishLater(place: string, id: string, outcome: "accepted" | "refused" | "stop"): void {
         const draft = drafts.get(place);
         const later = draft?.later;
         if (!draft || !later?.asked || later.asked.id !== id) {
             return;
         }
-        if (outcome === "accepted" && draft.text === later.asked.body) {
-            draft.text = "";
-            draft.mentions = [];
+        // A focused box can miss another tab's hand-back or a replacement draft.
+        const stored = storage && read(place);
+        const isStored = stored && stored.later?.asked?.id === id && stored.text === later.asked.body;
+        const returned = later.returned ?? (isStored ? stored.later?.returned : undefined);
+        const isScheduled = outcome === "accepted" && draft.text === later.asked.body;
+        if (isScheduled) {
+            draft.text = returned ?? "";
+            draft.mentions = mentionsIn(draft);
         }
-        draft.later = outcome === "stop" || !draft.text ? undefined : { sendAt: later.sendAt };
+        else if (returned) {
+            draft.text = joined(draft.text, returned);
+        }
+        draft.later = isScheduled || outcome === "stop" || !draft.text ? undefined : { sendAt: later.sendAt };
 
-        // A focused box can still hold this request after another tab replaced the stored draft.
-        if (storage) {
-            const stored = read(place);
-            if (stored.later?.asked?.id !== id || stored.text !== later.asked.body) {
-                return;
-            }
+        if (isStored) {
             scheduleWrite(place);
             writeWaiting();
         }
@@ -456,7 +469,12 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
 
         append: (place: string, text: string): void => {
             const draft = draftOf(place);
-            draft.text = [draft.text, text].filter(part => part.trim() !== "").join("\n\n");
+            if (draft.later?.asked) {
+                draft.later.returned = joined(draft.later.returned ?? "", text);
+            }
+            else {
+                draft.text = joined(draft.text, text);
+            }
             scheduleWrite(place);
         },
 

@@ -536,3 +536,47 @@ test("an accepted schedule clears the saved words even when the request did not 
     d.stop();
     expect(drafts(storage).of(team).text).toBe("");
 });
+
+test.each([false, true])("words returned during scheduling survive confirmation alone, reload first %s", reload => {
+    const storage = memoryStorage();
+    const d = drafts(storage);
+    const asked = { id: "332485ea-bbed-4784-9aaf-a3ce8bcc23d3", body: "Scheduled" };
+    d.write(team, asked.body);
+    d.setLater(team, { sendAt: "2027-01-03T09:00:00.000Z", asked });
+    d.append(team, "First caption");
+    d.append(team, "Second caption");
+    if (reload) {
+        d.stop();
+    }
+    const page = reload ? drafts(storage) : d;
+    page.confirmLater(new Set([asked.id]));
+    expect(page.of(team).text).toBe("First caption\n\nSecond caption");
+    expect(page.of(team).later).toBeUndefined();
+    page.stop();
+    expect(drafts(storage).of(team).text).toBe("First caption\n\nSecond caption");
+});
+
+test("a schedule refusal keeps the original words and returned caption together", () => {
+    const d = drafts(memoryStorage());
+    const asked = { id: "332485ea-bbed-4784-9aaf-a3ce8bcc23d3", body: "Scheduled" };
+    d.write(team, asked.body);
+    d.setLater(team, { sendAt: "2027-01-03T09:00:00.000Z", asked });
+    d.append(team, "Caption");
+    d.finishLater(team, asked.id, "refused");
+    expect(d.of(team).text).toBe("Scheduled\n\nCaption");
+    expect(d.of(team).later).toEqual({ sendAt: "2027-01-03T09:00:00.000Z" });
+    d.stop();
+});
+
+test("a confirmation in the original tab keeps a caption returned in another tab", () => {
+    const storage = memoryStorage();
+    const d = drafts(storage);
+    const asked = { id: "332485ea-bbed-4784-9aaf-a3ce8bcc23d3", body: "Scheduled" };
+    d.write(team, asked.body);
+    d.setLater(team, { sendAt: "2027-01-03T09:00:00.000Z", asked });
+    const other = drafts(storage);
+    other.append(team, "Caption");
+    other.stop();
+    d.finishLater(team, asked.id, "accepted");
+    expect(drafts(storage).of(team).text).toBe("Caption");
+});
