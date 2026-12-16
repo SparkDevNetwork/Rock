@@ -61,8 +61,8 @@
     // Returning focus to the editor blurs the field synchronously. Only the
     // original gesture may write, especially when X removes a changed link.
     function write(url: string | null, blur = false): void {
-        if (url !== null && !labelledLink("link", url)) {
-            invalid.value = true;
+        invalid.value = url !== null && !labelledLink("link", url);
+        if (invalid.value) {
             return;
         }
         leaving = true;
@@ -73,6 +73,15 @@
             emit("write", url);
         }
         leaving = false;
+    }
+
+    /** Takes an address still in the field, for an owner about to send the words. False says it is no address, which the field now shows. */
+    function settle(): boolean {
+        if (address.value === props.link.url) {
+            return true;
+        }
+        write(address.value);
+        return !invalid.value;
     }
 
     function onBlur(event: FocusEvent): void {
@@ -102,4 +111,6 @@
             write(address.value);
         }
     }
+
+    defineExpose({ settle });
 </script>

@@ -5,7 +5,7 @@
          :class="{ 'is-community': isCommunity, 'is-phone': isPhone, 'is-later': !!later }"
          data-testid="message-editor">
         <InlineNotice v-if="conflict && !isGone" :note="{ kind: 'error', text: conflict }" data-testid="edit-error" />
-        <LinkRow v-if="link" :link="link" @write="editor?.setLink(link.from, $event)" @leave="editor?.setLink(link.from, $event, false)" @dismiss="editor?.focus()" />
+        <LinkRow v-if="link" ref="linkRow" :link="link" @write="editor?.setLink(link.from, $event)" @leave="editor?.setLink(link.from, $event, false)" @dismiss="editor?.focus()" />
         <ChipEditor ref="editor"
                     class="chat-editor-input"
                     :text="initialText"
@@ -45,7 +45,7 @@
                     size="sm"
                     data-testid="edit-save"
                     :disabled="isSaving || isEmpty || isSavePaused"
-                    @click="onSave(editor?.getText() ?? '')">Save</Button>
+                    @click="onSave">Save</Button>
         </div>
     </div>
 </template>
@@ -232,6 +232,7 @@
 
     const rootElement = ref<HTMLElement>();
     const editor = ref<InstanceType<typeof ChipEditor>>();
+    const linkRow = ref<InstanceType<typeof LinkRow>>();
 
     const link = ref<EditingLink | null>(null);
 
@@ -313,9 +314,12 @@
      * Nothing to save does nothing, as Enter in an empty composer does; Escape or Cancel closes.
      * The message's own words again, at its own time, change nothing, so they only close the editor.
      */
-    function onSave(value: string): void {
-        const body = value.trim();
-        if (props.isGone || props.canRetry || props.isSaving || !body || isSavePaused.value) {
+    function onSave(): void {
+        if (props.isGone || props.canRetry || props.isSaving || isSavePaused.value || linkRow.value?.settle() === false) {
+            return;
+        }
+        const body = (editor.value?.getText() ?? "").trim();
+        if (!body) {
             return;
         }
 

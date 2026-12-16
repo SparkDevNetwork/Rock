@@ -331,6 +331,35 @@ describe("the keys", () => {
         expect(w.emitted("send")).toEqual([["ab"]]);
     });
 
+    test("an input method's own Enter sends nothing, before its first letter or after its end", async () => {
+        const w = draw("before ", null);
+        caretAtEnd(w);
+        const own = { keyCode: 229 };
+
+        editor(w).dispatchEvent(new CompositionEvent("compositionstart"));
+        await key(w, "Enter", { ...own, isComposing: true });
+        editor(w).dispatchEvent(new CompositionEvent("compositionend", { data: "" }));
+        await key(w, "Enter", own);
+
+        expect(w.emitted("send")).toBeUndefined();
+        expect(await sent(w)).toBe("before ");
+    });
+
+    test("a word begun over a selection and canceled gives it back, and the draft never loses it", async () => {
+        const w = draw("Keep *these words*", null);
+        selectRange(w, 2, 9);
+
+        editor(w).dispatchEvent(new CompositionEvent("compositionstart"));
+        expect(textOf(w)).toBe("Keep *these words*");
+        editor(w).dispatchEvent(new CompositionEvent("compositionend", { data: "" }));
+        // In Safari, which jsdom says it is, a key this soon after would still be the input method's own.
+        await new Promise(resolve => setTimeout(resolve, 150));
+
+        expect(selectedText(editor(w))).toBe("ep *the");
+        expect(w.emitted("update:text")).toBeUndefined();
+        expect(await sent(w)).toBe("Keep *these words*");
+    });
+
     test("Escape is told to the host and left to the page too", async () => {
         const w = draw("ab", null);
 
@@ -930,6 +959,16 @@ describe("undo", () => {
         expect(textOf(w)).toBe("*Sun* day");
     });
 
+    test("brings an open format back open, so what is typed next is in it", async () => {
+        const w = draw("go ", null);
+        caretAtEnd(w);
+        await press(w, ctrl("KeyB", "b"));
+        await press(w, ctrl("KeyZ", "z"));
+        await press(w, ctrl("KeyZ", "z", { shiftKey: true }));
+        typeKeys(w, "hi");
+        expect(await sent(w)).toBe("go *hi*");
+    });
+
     test("takes a paste and a chip back one at a time, and new typing drops what could be redone", () => {
         const w = draw("hi ", null);
         (w.vm as unknown as { insertMention(token: string, name: string): void }).insertMention("<@all>", "@all");
@@ -1239,11 +1278,12 @@ describe("editing at a parsed boundary", () => {
     });
 
     test.each([
-        ["https://old.org", "https://new.org/page"],
-        ["go *Sunday* now", "[go Sunday now](https://new.org/page)"]
-    ])("an address over %s replaces an address or links just the words", async (text, expected) => {
+        ["https://old.org", 0, 15, "https://new.org/page"],
+        ["go *Sunday* now", 0, 15, "[go Sunday now](https://new.org/page)"],
+        ["go *red hot* now", 4, 7, "go *[red](https://new.org/page) hot* now"]
+    ])("an address over %s replaces an address or links just the words", async (text, from, to, expected) => {
         const w = draw(text, null);
-        selectRange(w, 0, text.length);
+        selectRange(w, from, to);
         editor(w).dispatchEvent(clipboardEvent("paste", { "text/plain": "https://new.org/page" }));
         expect(await sent(w)).toBe(expected);
     });
@@ -1296,6 +1336,16 @@ describe("editing at a parsed boundary", () => {
         inputType(w, "formatBold");
         typeKeys(w, "yo");
         expect(await sent(w)).toBe("*hiyo*");
+    });
+
+    test.each([
+        ["a selection round a chip", "*a red <@all> car z*", [mentionAll], 3, 17, "*a X z*"],
+        ["text that only looks like one", "*abc <@all> def*", null, 7, 7, "*abc <@Xall> def*"]
+    ])("a mention is one piece only as a chip: %s", async (_what, text, pieces, from, to, expected) => {
+        const w = draw(text, pieces);
+        selectRange(w, from, to);
+        typeKeys(w, "X");
+        expect(await sent(w)).toBe(expected);
     });
 
     test("a disabled box cannot cut out selected words", async () => {

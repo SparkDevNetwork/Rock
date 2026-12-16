@@ -53,6 +53,11 @@ describe("formatting the selection", () => {
         expect(prefixed("one\ntwo", 6, 6, kind).text.startsWith("one\n")).toBe(true);
     });
 
+    test("a tool on a blank first line leaves the next line alone", () => {
+        expect(prefixed("\nabc", 0, 0, "quote")).toEqual({ text: "> \nabc", start: 2, end: 2 });
+        expect(fenced("\nabc", 0, 0)).toEqual({ text: "```\n\n```\nabc", start: 4, end: 4 });
+    });
+
     test("fences keep the selection on the code, even when empty", () => {
         const text = "say\n```\nlet a\nlet b\n```";
         expect(fenced("say\nlet a\nlet b", 6, 13)).toEqual({ text, start: 8, end: 19 });

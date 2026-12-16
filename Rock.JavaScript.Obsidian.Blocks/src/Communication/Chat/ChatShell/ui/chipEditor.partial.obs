@@ -104,10 +104,10 @@
 
 <script setup lang="ts">
     import { onBeforeUnmount, onMounted, onUpdated, PropType, ref, useAttrs, watch } from "vue";
-    import { Annotation, Compartment, Decoration, DecorationSet, EditorState, EditorView, Extension, history, isolateHistory, KeyBinding, keymap, Prec, Range, RangeSet, redo, runScopeHandlers, StateEffect, StateField, Transaction, TransactionSpec, undo, ViewUpdate } from "@Obsidian/Libs/codemirror";
+    import { Annotation, Compartment, Decoration, DecorationSet, EditorState, EditorView, Extension, history, invertedEffects, isolateHistory, KeyBinding, keymap, Prec, Range, RangeSet, redo, runScopeHandlers, StateEffect, StateField, Transaction, TransactionSpec, undo, ViewUpdate } from "@Obsidian/Libs/codemirror";
     import { useChatSession } from "../chatSession.partial";
     import { DisplayPiece, MentionPerson } from "../types.partial";
-    import { bareHost, FormatDoc, formatPieces, labelledLink, labelHost, pieceCap } from "../formatGrammar.partial";
+    import { bareHost, FormatDoc, formatPieces, labelledLink, labelHost, parseFormat, pieceCap } from "../formatGrammar.partial";
     import { MentionChip } from "./mentionChip.partial";
     import { addressLabels, Change, deleted, editAtCaret, fenced, FormatEdit, lineTools, markerPairs, OpenRun, parseHeld, prefixed, resolved, TextEdit, wrapped } from "./textEdits.partial";
 
@@ -144,7 +144,8 @@
         doc: FormatDoc;
         openRun: OpenRun | null;
 
-        /** Where what it made ends in the box now. */
+        /** Where what it made starts and ends in the box now. */
+        from: number;
         end: number;
         edit: TextEdit;
         run: OpenRun | null;
@@ -305,7 +306,7 @@
      * place, each line its own kind. Past the builder's piece limit they are plain, as it leaves them.
      */
     function draw(text: string, run: OpenRun | null): Drawing {
-        const doc = parseHeld(text, run);
+        const doc = parseHeld(text, run, read);
         const pairs = markerPairs(text, doc);
         const limit = styledLength(text, doc);
         const marks: Range<Decoration>[] = [];
@@ -376,6 +377,16 @@
         }
 
         return { text, doc, pairs, run, marks: Decoration.set(marks, true), hidden: RangeSet.of(hidden, true) };
+    }
+
+    /** The words' lines and ranges. A token nobody is named for is drawn as the text it is, and edited as that. */
+    function read(text: string): FormatDoc {
+        const doc = parseFormat(text);
+        return {
+            ...doc,
+            ranges: doc.ranges.map(range => range.role === "token" && !drawnNames.has(text.slice(range.from + 2, range.to - 1).toLowerCase())
+                ? { ...range, role: "text" } : range)
+        };
     }
 
     /** Where the words turn plain, after the builder's piece limit. Its pieces hold words without their markers, so
@@ -477,7 +488,7 @@
 
     /** The words put in place of a part of the text, by our rules. */
     function ruled(before: TextEdit, words: string, doc: FormatDoc, run: OpenRun | null): { edit: TextEdit, run: OpenRun | null } {
-        const next = editAtCaret(before, { insert: clean(words).replace(/\r\n?/g, "\n") }, doc, run);
+        const next = editAtCaret(before, { insert: clean(words).replace(/\r\n?/g, "\n") }, doc, run, read);
         return addressLabels(before, next.edit, next.run);
     }
 
@@ -507,15 +518,16 @@
             });
 
             if (making || tr.isUserEvent("input.type.compose")) {
-                const start = making ?? { before: { text, from, to }, doc, openRun: run, end: to };
+                const start = making ?? { before: { text, from, to }, doc, openRun: run, from, end: to };
                 const before = {
                     text: start.before.text,
-                    from: Math.min(start.before.from, from),
+                    from: start.before.from - Math.max(0, start.from - from),
                     to: start.before.to + Math.max(0, to - start.end)
                 };
+                from = Math.min(start.from, from);
                 end = Math.max(to, start.end) + tr.newDoc.length - text.length;
-                const next = ruled(before, tr.newDoc.sliceString(before.from, end), start.doc, start.openRun);
-                const now = { before, doc: start.doc, openRun: start.openRun, end, edit: next.edit, run: next.run };
+                const next = ruled(before, tr.newDoc.sliceString(from, end), start.doc, start.openRun);
+                const now = { before, doc: start.doc, openRun: start.openRun, from, end, edit: next.edit, run: next.run };
                 return [tr, { effects: next.edit.text === tr.newDoc.toString() ? [setComposed.of(now), setRun.of(next.run)] : setComposed.of(now) }];
             }
 
@@ -562,11 +574,11 @@
     }
 
     /** Writes an edit of the box's own, shaped by our rules. A burst, such as a held Backspace, is undone as one. */
-    function commit(before: TextEdit, after: TextEdit, run: OpenRun | null = null, { isBurst = false, isFocused = true } = {}): void {
+    function commit(before: TextEdit, after: TextEdit, run: OpenRun | null = null, { isBurst = false, isFocused = true, making = [] as StateEffect<Composed | null>[] } = {}): void {
         ({ edit: after, run } = addressLabels(before, after, run));
         view!.dispatch({
             ...between(view!.state.field(drawing).text, after),
-            effects: setRun.of(run),
+            effects: [setRun.of(run), ...making],
             annotations: isBurst ? [ours.of(true)] : [ours.of(true), isolateHistory.of("full")],
             userEvent: isBurst ? "input.type" : "input",
             scrollIntoView: true
@@ -578,7 +590,7 @@
 
     function change(before: TextEdit, action: Change, isBurst = false): void {
         const { doc, run } = view!.state.field(drawing);
-        const next = editAtCaret(before, action, doc, run);
+        const next = editAtCaret(before, action, doc, run, read);
         commit(before, next.edit, next.run, { isBurst });
     }
 
@@ -603,6 +615,12 @@
             return;
         }
         const { text } = view!.state.field(drawing);
+        if (made.edit === made.before) {
+            // It was canceled before it made anything, so what it would have replaced comes back.
+            view!.dispatch({ effects: setComposed.of(null), annotations: [ours.of(true), quiet.of(true)] });
+            undo(view!);
+            return;
+        }
         view!.dispatch({
             ...(made.edit.text === text ? {} : between(text, made.edit)),
             effects: [setComposed.of(null), setRun.of(made.run)],
@@ -699,18 +717,27 @@
         };
     }
 
+    /**
+     * What Enter does, decided here for every way it is pressed. It reaches the page as a key each
+     * time, so a list over the box, which hears keys first, has already taken the one it wants. A
+     * key that is the input method's own, numbered 229 even after its word has ended, only chooses
+     * the word. Any other sends, or with Shift makes a line, and ends a word still underlined.
+     */
+    function enter(event: KeyboardEvent): boolean {
+        if (props.isDisabled || event.isComposing || event.keyCode === 229) {
+            return false;
+        }
+        finishComposition();
+        if (event.shiftKey) {
+            change(readEdit(), { line: true });
+        }
+        else {
+            emit("send", settle().text);
+        }
+        return true;
+    }
+
     const keys: readonly KeyBinding[] = [
-        ...["Enter", "Mod-Enter", "Alt-Enter"].map(key => ({
-            key,
-            run: (): boolean => {
-                emit("send", settle().text);
-                return true;
-            },
-            shift: (): boolean => {
-                change(readEdit(), { line: true });
-                return true;
-            }
-        })),
         {
             key: "Escape",
             // Left to the page as well, as any other key the box only hears.
@@ -756,6 +783,9 @@
             EditorView.domEventObservers({ keydown: endComposedIfDone }),
             EditorView.domEventHandlers({
                 keydown: event => {
+                    if (event.key === "Enter") {
+                        return enter(event);
+                    }
                     const kind = (event.ctrlKey || event.metaKey) && !event.altKey ? formatForKey(event) : null;
                     if (kind) {
                         applyFormat(kind);
@@ -792,17 +822,23 @@
      * Android's Enter and Backspace, run the moment they come. CodeMirror holds both for a frame, in
      * case the keyboard is still changing the page, then drops them if anything else changed and
      * forgets a held Shift. A keyboard with its own copy of the words never changes the page, so
-     * there is nothing to wait for. A key the keyboard keeps for itself, as the Enter that ends a
-     * word, has another number, and one CodeMirror makes up is not held.
+     * there is nothing to wait for. A Backspace CodeMirror makes up is a letter taken from the word
+     * being made, and left to it.
      */
     function onKeydown(event: KeyboardEvent): void {
         isEnterDown = event.keyCode === 13;
-        if (event.isTrusted && !event.defaultPrevented && [8, 13].includes(event.keyCode) && keyboardCopy()) {
-            finishComposition();
-            if (runScopeHandlers(view!, event, "editor")) {
-                event.preventDefault();
-            }
+        if (event.defaultPrevented || !keyboardCopy()) {
+            return;
         }
+        if (event.key === "Enter" ? enter(event) : event.keyCode === 8 && event.isTrusted && runKey(event)) {
+            event.preventDefault();
+        }
+    }
+
+    /** Runs a key's binding now, after a word still being made. */
+    function runKey(event: KeyboardEvent): boolean {
+        finishComposition();
+        return runScopeHandlers(view!, event, "editor");
     }
 
     /**
@@ -825,7 +861,8 @@
             if (!pair && edit.from !== edit.to && !/^https?:\/\/\S+$/i.test(edit.text.slice(edit.from, edit.to))) {
                 const units = edit.text.split("");
                 for (const { open, close } of view!.state.field(drawing).pairs) {
-                    if (open.to < edit.to && close.from > edit.from) {
+                    const isInside = open.to <= edit.from && close.from >= edit.to;
+                    if (!isInside && open.to < edit.to && close.from > edit.from) {
                         edit.from = Math.min(edit.from, open.from);
                         edit.to = Math.max(edit.to, close.to);
                         units.fill("", open.from, open.to);
@@ -879,8 +916,8 @@
             deleteContentForward: "Delete"
         } as Record<string, string>)[event.inputType];
         if (key) {
-            finishComposition();
-            return runScopeHandlers(view!, new KeyboardEvent("keydown", { key }), "editor");
+            const pressed = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+            return key === "Enter" ? !view!.contentDOM.dispatchEvent(pressed) : runKey(pressed);
         }
         if (event.inputType === "insertLineBreak" && !isEnterDown) {
             finishComposition();
@@ -894,11 +931,16 @@
         return event.inputType.startsWith("format");
     }
 
-    /** What an input method would replace goes first, by our rules, so it starts in one plain run of words. */
+    /**
+     * What an input method would replace goes first, by our rules, so it starts in one plain run of
+     * words. To the host nothing is gone until the first letter takes its place.
+     */
     function onCompositionStart(): void {
-        const edit = readEdit();
-        if (edit.from !== edit.to && !props.isDisabled) {
-            change(edit, { erase: "backward" });
+        const before = readEdit();
+        if (before.from !== before.to && !props.isDisabled) {
+            const { doc, run } = view!.state.field(drawing);
+            const { edit } = editAtCaret(before, { erase: "backward" }, doc, run, read);
+            commit(before, edit, null, { making: [setComposed.of({ before, doc, openRun: run, from: edit.from, end: edit.from, edit: before, run })] });
         }
     }
 
@@ -906,6 +948,14 @@
     function onUpdate(update: ViewUpdate): void {
         const isRedrawn = update.startState.field(drawing) !== update.state.field(drawing);
         if ((!isRedrawn && !update.selectionSet) || update.transactions.some(tr => tr.annotation(quiet))) {
+            return;
+        }
+
+        // Redo leaves the caret after all it brought back, which for an open format is outside it.
+        const { run } = update.state.field(drawing);
+        if (run && update.state.selection.main.to >= run.to) {
+            const at = run.to - run.marker.length;
+            selectEdit({ ...readEdit(), from: at, to: at });
             return;
         }
 
@@ -994,6 +1044,8 @@
                     rules,
                     typing.of(typingFor(props.isDisabled)),
                     past.of(history()),
+                    // An open format is no part of the words, so the history is told of it.
+                    invertedEffects.of(tr => tr.docChanged ? [setRun.of(tr.startState.field(drawing).run)] : []),
                     EditorView.lineWrapping,
                     EditorView.contentAttributes.of(attributesOf),
                     EditorView.domEventHandlers({

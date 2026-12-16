@@ -132,7 +132,7 @@
                 </div>
             </Transition>
 
-            <LinkRow v-if="link" :link="link" @write="editor?.setLink(link.from, $event)" @leave="editor?.setLink(link.from, $event, false)" @dismiss="editor?.focus()" />
+            <LinkRow v-if="link" ref="linkRow" :link="link" @focusin="onBoxFocusIn" @focusout="onBoxFocusOut" @write="editor?.setLink(link.from, $event)" @leave="editor?.setLink(link.from, $event, false)" @dismiss="editor?.focus()" />
             <form ref="boxElement" class="chat-composer-box" @submit.prevent="onSubmit" @focusin="onBoxFocusIn" @focusout="onBoxFocusOut" @paste.capture="onPaste">
                 <!-- What the owner leads the box with, such as the face a post will go as. -->
                 <slot name="lead" />
@@ -845,6 +845,7 @@
     const isSendPaused = computed((): boolean => (chatSession.connection?.value.cause ?? "ok") !== "ok");
 
     const editor = ref<InstanceType<typeof ChipEditor>>();
+    const linkRow = ref<InstanceType<typeof LinkRow>>();
     const emojiButton = ref<InstanceType<typeof IconButton>>();
 
     const isEmojiOpen = ref(false);
@@ -1119,7 +1120,7 @@
             return;
         }
 
-        if (!canSend.value) {
+        if (!canSend.value || linkRow.value?.settle() === false) {
             return;
         }
 
@@ -1315,16 +1316,21 @@
         }
     }
 
+    /** Whether focus is in what the draft is written with: the box, or the address of a link in it. */
+    function isInBox(target: EventTarget | null): boolean {
+        return [boxElement.value, linkRow.value?.$el].some(element => !!element?.contains(target as Node | null));
+    }
+
     /** Focus came into the box; a move between its own parts is not news to the shell. */
     function onBoxFocusIn(event: FocusEvent): void {
-        if (!boxElement.value?.contains(event.relatedTarget as Node | null)) {
+        if (!isInBox(event.relatedTarget)) {
             emit("focus");
         }
     }
 
     /** Focus left the box, not for another of its own parts. */
     function onBoxFocusOut(event: FocusEvent): void {
-        if (!boxElement.value?.contains(event.relatedTarget as Node | null)) {
+        if (!isInBox(event.relatedTarget)) {
             emit("blur");
         }
     }

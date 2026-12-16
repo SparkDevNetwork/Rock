@@ -2504,6 +2504,30 @@ describe("formatting at the caret", () => {
     });
 });
 
+test.each(["send", "schedule"])("an address still in its field is taken before %s, and one that is no address stops it", async action => {
+    const w = mountComposer({ attachTo: document.body, props: {
+        text: "[plan](https://example.org/old)",
+        later: action === "schedule" ? { label: "Send later", lead: "Sends", at: "2030-01-01T09:00", now: () => "2029-12-31T12:00" } : undefined
+    } });
+    editorOf(w).focus();
+    selectText(editorOf(w), 3);
+    await nextTick();
+    const address = w.get<HTMLInputElement>("[data-testid='link-address']");
+    address.element.focus();
+    // The draft is still being written, so another tab's must not replace it.
+    expect(w.emitted("blur")).toBeUndefined();
+
+    await address.setValue("ftp://example.org/new");
+    await w.get("form").trigger("submit");
+    expect(w.emitted(action)).toBeUndefined();
+    expect(address.attributes("aria-invalid")).toBe("true");
+
+    await address.setValue("https://example.org/new");
+    await w.get("form").trigger("submit");
+    expect(w.emitted(action)?.[0][0]).toBe("[plan](https://example.org/new)");
+    w.unmount();
+});
+
 test.each(["", "Hello "])("a composing word after %s enables Send and reaches the owner before blur", async prefix => {
     const w = mountComposer({ attachTo: document.body, props: { text: prefix } });
     const el = editorOf(w);

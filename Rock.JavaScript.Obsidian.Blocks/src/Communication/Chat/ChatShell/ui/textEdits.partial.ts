@@ -114,7 +114,8 @@ export function wrapped(text: string, from: number, to: number, markers: readonl
 
 /** Where the lines a selection touches start and end; a selection ending at a line's start leaves that line out. */
 function lineBounds(text: string, start: number, end: number): [number, number] {
-    const lineStart = text.lastIndexOf("\n", start - 1) + 1;
+    // At the very start there is no line before to look for, though a search from there finds the first break.
+    const lineStart = start === 0 ? 0 : text.lastIndexOf("\n", start - 1) + 1;
     const last = end > start && text[end - 1] === "\n" ? end - 1 : end;
     const lineEnd = text.indexOf("\n", last);
     return [lineStart, lineEnd < 0 ? text.length : lineEnd];
@@ -181,6 +182,9 @@ export function fenced(text: string, start: number, end: number): FormatEdit {
 export type TextEdit = { text: string, from: number, to: number };
 
 type Span = { from: number, to: number };
+
+/** Reads the words into their lines and ranges. The box's own names only the mentions it draws as chips. */
+type Read = (text: string) => FormatDoc;
 type DeleteKind = "backward" | "forward" | "wordBackward" | "wordForward" | "lineBackward" | "lineForward";
 
 function caret(text: string, at: number): TextEdit {
@@ -197,15 +201,15 @@ function isSpace(character: string): boolean {
  * unfinished edges only, and the ranges still read the original wire text. An empty pair needs
  * one temporary character, removed from every offset after it.
  */
-export function parseHeld(text: string, run: OpenRun | null): FormatDoc {
+export function parseHeld(text: string, run: OpenRun | null, read: Read = parseFormat): FormatDoc {
     if (!run) {
-        return parseFormat(text);
+        return read(text);
     }
     const start = run.from + run.marker.length;
     const end = run.to - run.marker.length;
     const empty = start === end;
     const middle = empty ? "x" : text.slice(start, end).replace(/^[\s\u0085]|[\s\u0085]$/g, "x");
-    const doc = parseFormat(text.slice(0, start) + middle + text.slice(end));
+    const doc = read(text.slice(0, start) + middle + text.slice(end));
     if (empty) {
         for (const part of [...doc.lines, ...doc.ranges]) {
             if (part.from > start) {
@@ -298,14 +302,14 @@ function settlePair(units: string[], open: Span, close: Span): void {
 }
 
 /** A plain newline belongs to the box. Only a formatted line needs a special edit. */
-export function continued(edit: TextEdit): TextEdit | null {
+export function continued(edit: TextEdit, read: Read = parseFormat): TextEdit | null {
     const { text, from, to } = edit;
-    const doc = parseFormat(text);
+    const doc = read(text);
     const { lines } = doc;
     const index = lines.findIndex(line => line.to >= from);
     const line = lines[index];
     if (from !== to && (line.markerTo !== undefined || line.kind === "code")) {
-        return continued(deleted(edit, "forward"));
+        return continued(deleted(edit, "forward", read), read);
     }
 
     const before = text.slice(0, from);
@@ -498,9 +502,9 @@ export function deleteSpan(edit: TextEdit, kind: DeleteKind, doc: FormatDoc): Sp
  * A cut supplies the same selection as a delete. Keep the original UTF-16
  * indexes until both ends of every affected pair have been accounted for.
  */
-export function deleted(edit: TextEdit, kind: DeleteKind): TextEdit {
+export function deleted(edit: TextEdit, kind: DeleteKind, read: Read = parseFormat): TextEdit {
     const { text } = edit;
-    const doc = parseFormat(text);
+    const doc = read(text);
     const { from, to } = deleteSpan(edit, kind, doc);
     if (from === to) {
         return edit;
@@ -589,7 +593,7 @@ export function addressLabels(before: TextEdit, edit: TextEdit, run: OpenRun | n
 }
 
 /** All edits share the same boundary decisions, including the words an input method made. */
-export function editAtCaret(before: TextEdit, action: Change, doc: FormatDoc, held: OpenRun | null): { edit: TextEdit, run: OpenRun | null } {
+export function editAtCaret(before: TextEdit, action: Change, doc: FormatDoc, held: OpenRun | null, read: Read = parseFormat): { edit: TextEdit, run: OpenRun | null } {
     // Joining two halves of the same mark is the inverse of splitting
     // it. The keyboard range may include either invisible edge.
     if ("erase" in action && before.text.includes("\n")) {
@@ -614,14 +618,14 @@ export function editAtCaret(before: TextEdit, action: Change, doc: FormatDoc, he
         || ("erase" in action && held.to - held.from === 2 * held.marker.length))) {
         before = resolved(before, held);
         held = null;
-        doc = parseFormat(before.text);
+        doc = read(before.text);
     }
     const { text } = before;
     const pairs = markerPairs(text, doc);
     let { from, to } = "erase" in action ? deleteSpan(before, action.erase, doc) : before;
     let insert = "insert" in action ? action.insert : "";
     if ("line" in action) {
-        const next = continued(before);
+        const next = continued(before, read);
         if (next) {
             return { edit: next, run: null };
         }
@@ -637,7 +641,7 @@ export function editAtCaret(before: TextEdit, action: Change, doc: FormatDoc, he
     if (held && pairs.some(({ open, close }) => open.from >= held!.from + held!.marker.length && open.to <= from && close.from >= to && text[open.from] !== "[")) {
         // The edit is in a mark inside the run, which is the one to hold from here on.
         before = resolved(before, held);
-        return editAtCaret(before, action, parseFormat(before.text), null);
+        return editAtCaret(before, action, read(before.text), null, read);
     }
     const inside = pairs.filter(({ open, close }) => open.to <= from && close.from >= to && !text.slice(open.from, open.to).includes("\n"));
     const pair = inside[0];
@@ -664,16 +668,16 @@ export function editAtCaret(before: TextEdit, action: Change, doc: FormatDoc, he
         };
     }
 
-    // Crossing one edge also removes its partner. A chip is always atomic.
+    // Crossing one edge also removes its partner. A chip goes whole, and nothing beside it does.
     const crossed = pairs.some(({ open, close }) => from < close.to && to > open.from && (from < open.to || to > close.from));
     if (from !== to && (crossed || !active)) {
-        const base = deleted({ text, from, to }, "forward");
+        const base = deleted({ text, from, to }, "forward", read);
         return { edit: caret(base.text.slice(0, base.from) + insert + base.text.slice(base.from), base.from + insert.length), run: null };
     }
     for (const range of doc.ranges) {
-        if (range.role === "token" && range.from < to && range.to > from) {
-            from = range.from;
-            to = range.to;
+        if (range.role === "token") {
+            from = range.from < from && from < range.to ? range.from : from;
+            to = range.from < to && to < range.to ? range.to : to;
         }
     }
     const at = from + insert.length;

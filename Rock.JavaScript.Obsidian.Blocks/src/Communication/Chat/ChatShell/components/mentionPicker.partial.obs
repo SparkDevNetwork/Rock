@@ -320,7 +320,7 @@
      */
     function onKeydown(event: KeyboardEvent): void {
         const target = props.target;
-        if (!target || !target.contains(event.target as Node) || event.isComposing) {
+        if (!target || !target.contains(event.target as Node) || event.isComposing || event.keyCode === 229) {
             return;
         }
 
