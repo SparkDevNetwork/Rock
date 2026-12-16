@@ -1098,3 +1098,70 @@ test("a typical keystroke in a long body keeps its text node within the editing 
     expect(samples.sort((a, b) => a - b)[7]).toBeLessThan(4);
 });
 
+
+describe("format boundaries", () => {
+    test("the overflow piece is plain but keeps its typed wire spelling", () => {
+        const text = "*a* ".repeat(300);
+        const w = draw(text, null);
+        expect(editor(w).querySelectorAll("strong")).toHaveLength(250);
+        expect(textOf(w)).toBe(text);
+        expect(editor(w).textContent).toBe("a ".repeat(300));
+    });
+
+    test("an empty run opened before existing words closes where it began", () => {
+        const w = draw("one  two", null);
+        selectRange(w, 4);
+        inputType(w, "formatBold");
+        inputType(w, "formatBold");
+        typeKeys(w, "and");
+        expect(textOf(w)).toBe("one and two");
+    });
+
+    test("a letter inserted in an existing run does not make the tool jump to its end", () => {
+        const w = draw("*Snday*", null);
+        selectRange(w, 2);
+        typeKeys(w, "u");
+        inputType(w, "formatBold");
+        expect(textOf(w)).toBe("Sunday");
+        expect(window.getSelection()!.anchorOffset).toBe(2);
+    });
+
+    test("a move away leaves a space outside the mark and preserves the new caret", () => {
+        const w = draw("see *one* here", null);
+        selectRange(w, 8);
+        typeKeys(w, " ");
+        selectRange(w, 1);
+        document.dispatchEvent(new Event("selectionchange"));
+        expect(textOf(w)).toBe("see *one*  here");
+        expect(editor(w).querySelector("strong")?.textContent).toBe("one");
+        expect(window.getSelection()!.anchorOffset).toBe(1);
+    });
+
+    test("a typed replacement across a mark takes the paired marker too", () => {
+        const w = draw("see *one* here", null);
+        selectRange(w, 6, 10);
+        typeKeys(w, "X");
+        expect(textOf(w)).toBe("see oXhere");
+    });
+
+    test("a composition commit and its trailing input publish the new text only once", () => {
+        const w = draw("", null);
+        const root = editor(w);
+        root.dispatchEvent(new CompositionEvent("compositionstart"));
+        root.append(document.createTextNode("*字*"));
+        caretAtEnd(w);
+        root.dispatchEvent(new CompositionEvent("compositionend"));
+        root.dispatchEvent(new InputEvent("input", { inputType: "insertCompositionText" }));
+        expect(w.emitted("update:text")).toEqual([["*字*"]]);
+    });
+
+    test("an edit beside a chip does not announce a second mention or replace the chip", () => {
+        const w = draw("<@all> ", [mentionAll]);
+        const chip = chips(w)[0];
+        caretAtEnd(w);
+        typeKeys(w, "here");
+        expect(chips(w)[0]).toBe(chip);
+        expect(w.emitted("mention")).toHaveLength(1);
+    });
+});
+
