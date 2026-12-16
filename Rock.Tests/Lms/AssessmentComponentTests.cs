@@ -298,7 +298,7 @@ namespace Rock.Tests.Lms
             var items = GetStoredItems( result );
             var shortAnswer = GetItem( items, ShortAnswerId );
 
-            Assert.AreEqual( 3, items.Count );
+            Assert.HasCount( 3, items );
             Assert.IsNotNull( shortAnswer );
             Assert.IsNull( GetString( shortAnswer, "response" ) );
             Assert.AreEqual( 12m, shortAnswer.GetValue( "pointsPossible", StringComparison.OrdinalIgnoreCase ).ToObject<decimal?>() );
@@ -335,7 +335,7 @@ namespace Rock.Tests.Lms
             var items = GetStoredItems( result );
 
             Assert.IsNull( GetItem( items, UnknownId ) );
-            Assert.IsFalse( result["completedItems"].Contains( "T140LMS" ) );
+            Assert.DoesNotContain( "T140LMS", result["completedItems"] );
             Assert.AreEqual( "Section summary", GetString( GetItem( items, SectionId ), "summary" ) );
         }
 

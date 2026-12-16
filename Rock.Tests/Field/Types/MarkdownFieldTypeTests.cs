@@ -70,7 +70,7 @@ namespace Rock.Tests.Field.Types
         {
             var html = GetHtmlValue( markdown );
 
-            Assert.IsTrue( html.Contains( expected ), html );
+            Assert.Contains( expected, html, html );
         }
 
         [TestMethod]
@@ -78,10 +78,10 @@ namespace Rock.Tests.Field.Types
         {
             var html = GetHtmlValue( "<table><thead><tr><th colspan=\"2\">h</th></tr></thead><tbody><tr><td rowspan=\"2\">c</td></tr></tbody><tfoot><tr><td>f</td></tr></tfoot><caption>t</caption></table>" );
 
-            Assert.IsTrue( html.Contains( "<th colspan=\"2\">h</th>" ), html );
-            Assert.IsTrue( html.Contains( "<td rowspan=\"2\">c</td>" ), html );
-            Assert.IsTrue( html.Contains( "<tfoot>" ), html );
-            Assert.IsTrue( html.Contains( "<caption>t</caption>" ), html );
+            Assert.Contains( "<th colspan=\"2\">h</th>", html, html );
+            Assert.Contains( "<td rowspan=\"2\">c</td>", html, html );
+            Assert.Contains( "<tfoot>", html, html );
+            Assert.Contains( "<caption>t</caption>", html, html );
         }
 
         [TestMethod]
@@ -90,8 +90,8 @@ namespace Rock.Tests.Field.Types
             var html = GetHtmlValue( "5 < 6 & 7 \"q\" 'a'" );
 
             Assert.AreEqual( "5 < 6 & 7 \"q\" 'a'", System.Net.WebUtility.HtmlDecode( Regex.Replace( html, "<[^>]+>", string.Empty ) ).Trim() );
-            Assert.IsFalse( html.Contains( "&amp;amp;" ), html );
-            Assert.IsFalse( html.Contains( "&amp;lt;" ), html );
+            Assert.DoesNotContain( "&amp;amp;", html, html );
+            Assert.DoesNotContain( "&amp;lt;", html, html );
         }
 
         [TestMethod]
@@ -111,8 +111,8 @@ namespace Rock.Tests.Field.Types
         {
             var html = GetHtmlValue( "<img src=\"https://example.org/a.png\" alt=\"a\" onerror=\"alert(1)\">" );
 
-            Assert.IsTrue( html.Contains( "src=\"https://example.org/a.png\"" ), html );
-            Assert.IsTrue( html.Contains( "alt=\"a\"" ), html );
+            Assert.Contains( "src=\"https://example.org/a.png\"", html, html );
+            Assert.Contains( "alt=\"a\"", html, html );
             AssertNoLiveEventHandler( html );
         }
 
@@ -127,8 +127,8 @@ namespace Rock.Tests.Field.Types
         {
             var html = GetHtmlValue( markdown );
 
-            Assert.IsFalse( html.Contains( "href" ), html );
-            Assert.IsTrue( html.Contains( "x" ), html );
+            Assert.DoesNotContain( "href", html, html );
+            Assert.Contains( "x", html, html );
         }
 
         [TestMethod]
@@ -143,7 +143,7 @@ namespace Rock.Tests.Field.Types
             var html = GetHtmlValue( markdown );
 
             Assert.IsFalse( Regex.IsMatch( html, $"<{tag}\\b", RegexOptions.IgnoreCase ), html );
-            Assert.IsFalse( html.Contains( "alert(1)" ), html );
+            Assert.DoesNotContain( "alert(1)", html, html );
         }
 
         [TestMethod]
@@ -151,10 +151,10 @@ namespace Rock.Tests.Field.Types
         {
             var html = GetHtmlValue( "<div style=\"color: red; position: fixed; z-index: 9999\">d</div>" );
 
-            Assert.IsTrue( html.Contains( "color" ), html );
-            Assert.IsFalse( html.Contains( "position" ), html );
-            Assert.IsFalse( html.Contains( "z-index" ), html );
-            Assert.IsTrue( html.Contains( ">d</div>" ), html );
+            Assert.Contains( "color", html, html );
+            Assert.DoesNotContain( "position", html, html );
+            Assert.DoesNotContain( "z-index", html, html );
+            Assert.Contains( ">d</div>", html, html );
         }
 
         [TestMethod]
@@ -162,9 +162,9 @@ namespace Rock.Tests.Field.Types
         {
             var html = GetHtmlValue( "<div id=\"x\" data-toggle=\"modal\">d</div>" );
 
-            Assert.IsFalse( html.Contains( "id=" ), html );
-            Assert.IsFalse( html.Contains( "data-" ), html );
-            Assert.IsTrue( html.Contains( ">d</div>" ), html );
+            Assert.DoesNotContain( "id=", html, html );
+            Assert.DoesNotContain( "data-", html, html );
+            Assert.Contains( ">d</div>", html, html );
         }
 
         [TestMethod]
@@ -188,7 +188,7 @@ namespace Rock.Tests.Field.Types
             var html = GetCondensedHtmlValue( "<img src=\"https://example.org/a.png\" onerror=\"alert(1)\"> [x](javascript:alert(1))" );
 
             AssertNoLiveEventHandler( html );
-            Assert.IsFalse( html.Contains( "href" ), html );
+            Assert.DoesNotContain( "href", html, html );
         }
 
         [TestMethod]
@@ -196,8 +196,8 @@ namespace Rock.Tests.Field.Types
         {
             var html = GetCondensedHtmlValue( "**" + new string( 'x', 40 ) + " " + new string( 'y', 200 ) + "**" );
 
-            Assert.IsTrue( html.Length < 200, html );
-            Assert.AreEqual( Regex.Matches( html, "<strong>" ).Count, Regex.Matches( html, "</strong>" ).Count, html );
+            Assert.IsLessThan( 200, html.Length, html );
+            Assert.HasCount( Regex.Matches( html, "<strong>" ).Count, Regex.Matches( html, "</strong>" ), html );
         }
 
         [TestMethod]

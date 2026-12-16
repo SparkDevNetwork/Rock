@@ -309,7 +309,7 @@ namespace Rock.Tests.Utility.ExtensionMethods
         {
             var output = "<img\fsrc=x\fonerror=y>".SanitizeHtml( strict: false );
 
-            Assert.IsFalse( output.Contains( "onerror" ) );
+            Assert.DoesNotContain( "onerror", output );
         }
 
         [DataTestMethod]
@@ -348,7 +348,7 @@ namespace Rock.Tests.Utility.ExtensionMethods
         {
             var output = html.SanitizeHtml( strict: false );
 
-            Assert.IsFalse( output.Contains( "<!" ) );
+            Assert.DoesNotContain( "<!", output );
         }
 
         [DataTestMethod]
@@ -361,8 +361,8 @@ namespace Rock.Tests.Utility.ExtensionMethods
         {
             var output = html.SanitizeHtml( strict: false );
 
-            Assert.IsFalse( output.Contains( "onerror" ) );
-            Assert.IsFalse( output.Contains( "<!" ) );
+            Assert.DoesNotContain( "onerror", output );
+            Assert.DoesNotContain( "<!", output );
         }
 
         [DataTestMethod]
@@ -429,9 +429,9 @@ namespace Rock.Tests.Utility.ExtensionMethods
             {
                 var output = job.LastStatusMessageAsHtml;
 
-                Assert.IsTrue( output.StartsWith( "<i class=\"fa fa-circle text-success\"></i> Group A<br>" ), output );
-                Assert.IsFalse( output.Contains( "onerror" ), output );
-                Assert.IsFalse( output.Contains( "javascript" ), output );
+                Assert.StartsWith( "<i class=\"fa fa-circle text-success\"></i> Group A<br>", output, output );
+                Assert.DoesNotContain( "onerror", output, output );
+                Assert.DoesNotContain( "javascript", output, output );
             }
         }
 
@@ -447,8 +447,8 @@ namespace Rock.Tests.Utility.ExtensionMethods
             {
                 var output = history.StatusMessageAsHtml;
 
-                Assert.IsTrue( output.StartsWith( "<b>Group A</b><br>" ), output );
-                Assert.IsFalse( output.Contains( "onerror" ), output );
+                Assert.StartsWith( "<b>Group A</b><br>", output, output );
+                Assert.DoesNotContain( "onerror", output, output );
             }
         }
 
@@ -464,10 +464,10 @@ namespace Rock.Tests.Utility.ExtensionMethods
             {
                 var output = job.LastStatusMessageAsHtml;
 
-                Assert.IsTrue( output.Contains( "Group A" ), output );
-                Assert.IsFalse( output.Contains( "data-" ), output );
-                Assert.IsFalse( output.Contains( "position" ), output );
-                Assert.IsFalse( output.Contains( "z-index" ), output );
+                Assert.Contains( "Group A", output, output );
+                Assert.DoesNotContain( "data-", output, output );
+                Assert.DoesNotContain( "position", output, output );
+                Assert.DoesNotContain( "z-index", output, output );
             }
         }
 
@@ -483,9 +483,9 @@ namespace Rock.Tests.Utility.ExtensionMethods
             {
                 var output = job.LastStatusMessageAsHtml;
 
-                Assert.IsTrue( output.Contains( "study" ), output );
-                Assert.IsTrue( output.Contains( "<ul><li>Group A</li></ul>" ), output );
-                Assert.IsFalse( output.Contains( "<tuesday" ), output );
+                Assert.Contains( "study", output, output );
+                Assert.Contains( "<ul><li>Group A</li></ul>", output, output );
+                Assert.DoesNotContain( "<tuesday", output, output );
             }
         }
 
@@ -517,8 +517,8 @@ namespace Rock.Tests.Utility.ExtensionMethods
             {
                 var output = job.LastStatusMessageAsHtml;
 
-                Assert.IsTrue( output.Contains( "visibility" ), output );
-                Assert.IsTrue( output.Contains( "<i class=\"fa fa-circle\"></i>" ), output );
+                Assert.Contains( "visibility", output, output );
+                Assert.Contains( "<i class=\"fa fa-circle\"></i>", output, output );
             }
         }
 
@@ -631,14 +631,14 @@ namespace Rock.Tests.Utility.ExtensionMethods
                 + string.Concat( Enumerable.Repeat( "% x %}", depth ) )
                 + "{ 7 }}";
 
-            Assert.IsTrue( input.Length > 95000 );
+            Assert.IsGreaterThan( 95000, input.Length );
 
             var stopwatch = System.Diagnostics.Stopwatch.StartNew();
             var output = input.SanitizeLava();
             stopwatch.Stop();
 
             Assert.IsFalse( _lavaOpenerRegex.IsMatch( output ), "The output still contains a Lava opener." );
-            Assert.IsTrue( stopwatch.Elapsed.TotalSeconds < 2, $"Sanitizing took {stopwatch.Elapsed.TotalSeconds} seconds." );
+            Assert.IsLessThan( 2, stopwatch.Elapsed.TotalSeconds, $"Sanitizing took {stopwatch.Elapsed.TotalSeconds} seconds." );
         }
 
         [TestMethod]
@@ -653,7 +653,7 @@ namespace Rock.Tests.Utility.ExtensionMethods
             stopwatch.Stop();
 
             Assert.IsFalse( _lavaOpenerRegex.IsMatch( output ), "The output still contains a Lava opener." );
-            Assert.IsTrue( stopwatch.Elapsed.TotalSeconds < 5, $"Sanitizing took {stopwatch.Elapsed.TotalSeconds} seconds." );
+            Assert.IsLessThan( 5, stopwatch.Elapsed.TotalSeconds, $"Sanitizing took {stopwatch.Elapsed.TotalSeconds} seconds." );
         }
 
         [TestMethod]
@@ -688,8 +688,8 @@ namespace Rock.Tests.Utility.ExtensionMethods
             var html = ConvertMarkdownToSanitizedHtml( "Tom & Jerry < 5 \"quoted\" it's" );
 
             Assert.AreEqual( "Tom & Jerry < 5 \"quoted\" it's", System.Net.WebUtility.HtmlDecode( Regex.Replace( html, "<[^>]+>", string.Empty ) ).Trim() );
-            Assert.IsFalse( html.Contains( "&amp;amp;" ), html );
-            Assert.IsFalse( html.Contains( "&amp;lt;" ), html );
+            Assert.DoesNotContain( "&amp;amp;", html, html );
+            Assert.DoesNotContain( "&amp;lt;", html, html );
         }
 
         [TestMethod]
@@ -697,10 +697,10 @@ namespace Rock.Tests.Utility.ExtensionMethods
         {
             var html = ConvertMarkdownToSanitizedHtml( "**bold** *italic*\n\n- one\n- two\n\n[link](https://www.rockrms.com/?a=1&b=2)" );
 
-            Assert.IsTrue( html.Contains( "<strong>bold</strong>" ), html );
-            Assert.IsTrue( html.Contains( "<em>italic</em>" ), html );
-            Assert.IsTrue( html.Contains( "<li>one</li>" ), html );
-            Assert.IsTrue( html.Contains( "<a href=\"https://www.rockrms.com/?a=1&amp;b=2\">link</a>" ), html );
+            Assert.Contains( "<strong>bold</strong>", html, html );
+            Assert.Contains( "<em>italic</em>", html, html );
+            Assert.Contains( "<li>one</li>", html, html );
+            Assert.Contains( "<a href=\"https://www.rockrms.com/?a=1&amp;b=2\">link</a>", html, html );
         }
 
         [TestMethod]
@@ -708,12 +708,12 @@ namespace Rock.Tests.Utility.ExtensionMethods
         {
             var html = ConvertMarkdownToSanitizedHtml( "<b>marker</b> <img src=x onerror=alert(1)> [x](javascript:alert(1)) <a href=\"jav&#x61;script:alert(1)\">y</a> <iframe src=x></iframe><script>alert(1)</script>" );
 
-            Assert.IsTrue( html.Contains( "<b>marker</b>" ), html );
-            Assert.IsFalse( html.Contains( "onerror" ), html );
-            Assert.IsFalse( html.Contains( "javascript" ), html );
-            Assert.IsFalse( html.Contains( "href" ), html );
-            Assert.IsFalse( html.Contains( "<iframe" ), html );
-            Assert.IsFalse( html.Contains( "<script" ), html );
+            Assert.Contains( "<b>marker</b>", html, html );
+            Assert.DoesNotContain( "onerror", html, html );
+            Assert.DoesNotContain( "javascript", html, html );
+            Assert.DoesNotContain( "href", html, html );
+            Assert.DoesNotContain( "<iframe", html, html );
+            Assert.DoesNotContain( "<script", html, html );
         }
 
         [TestMethod]

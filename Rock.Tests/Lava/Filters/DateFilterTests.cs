@@ -2482,7 +2482,7 @@ End: {{ iCalString | DatesFromICal:1,'enddatetime' | First | ToJSON }}
             {
                 var output = LavaRenderTestHelper.Render( engine, template );
 
-                StringAssert.Matches( output, new Regex( "[23] days" ) );
+                Assert.MatchesRegex( new Regex( "[23] days" ), output );
             } );
         }
 
@@ -2499,7 +2499,7 @@ End: {{ iCalString | DatesFromICal:1,'enddatetime' | First | ToJSON }}
             {
                 var output = LavaRenderTestHelper.Render( engine, template );
 
-                StringAssert.Matches( output, new Regex( "[23] days" ) );
+                Assert.MatchesRegex( new Regex( "[23] days" ), output );
             } );
 
         }

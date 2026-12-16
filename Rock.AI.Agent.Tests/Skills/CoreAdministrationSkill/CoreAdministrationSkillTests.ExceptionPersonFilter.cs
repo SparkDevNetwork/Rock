@@ -118,7 +118,7 @@ public partial class CoreAdministrationSkillTests
 
         Assert.AreEqual( ToolStatus.Error, result.GetStatus() );
         Assert.IsNull( result.GetContent() );
-        StringAssert.Contains( result.GetErrorMessages().Single(), "personIdKey" );
+        Assert.Contains( "personIdKey", result.GetErrorMessages().Single() );
     }
 
     /// <summary>

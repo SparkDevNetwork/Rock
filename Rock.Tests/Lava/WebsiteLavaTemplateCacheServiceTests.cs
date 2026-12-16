@@ -129,7 +129,7 @@ namespace Rock.Tests.Lava
             var longKey = cacheService.GetCacheKeyForTemplate( longTemplate );
             var shortTemplate = longKey.Substring( longKey.LastIndexOf( ':' ) + 1 );
 
-            Assert.IsTrue( shortTemplate.Length <= 10, $"Unexpected cache key format: {longKey}" );
+            Assert.IsLessThanOrEqualTo( 10, shortTemplate.Length, $"Unexpected cache key format: {longKey}" );
             Assert.AreEqual( longKey, cacheService.GetCacheKeyForTemplate( shortTemplate ), "The short template does not collide with the long template." );
 
             var shortOutput = engine.RenderTemplate( cacheService.AddOrGetTemplate( engine, shortTemplate ).Template, new LavaRenderParameters() ).Text;

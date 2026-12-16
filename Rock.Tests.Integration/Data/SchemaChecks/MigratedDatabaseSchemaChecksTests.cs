@@ -113,7 +113,7 @@ public class MigratedDatabaseSchemaChecksTests : DatabaseTestsBase
             .Select( f => $"{f.Code} {f.Object}: {f.Message}" )
             .ToList();
 
-        Assert.AreEqual( 0, blocking.Count, $"The {check} check found {blocking.Count} problems. Fix them with a migration, or add them to Dev Tools/schema-check/schema-check-allow-list.json with a reason:{Environment.NewLine}{string.Join( Environment.NewLine, blocking )}" );
+        Assert.IsEmpty( blocking, $"The {check} check found {blocking.Count} problems. Fix them with a migration, or add them to Dev Tools/schema-check/schema-check-allow-list.json with a reason:{Environment.NewLine}{string.Join( Environment.NewLine, blocking )}" );
     }
 
     #endregion

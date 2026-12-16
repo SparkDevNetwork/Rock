@@ -79,11 +79,11 @@ public class BaselineReseedTests
 
         Execute( database, "UPDATE [dbo].[Person] SET [LastName] = N'Renamed' WHERE [Id] = 1;" );
         var adminException = Assert.ThrowsExactly<TargetInvocationException>( () => RunStep( database, "RegenerateAdminPersonGuids" ) );
-        StringAssert.Contains( adminException.InnerException.Message, "RegenerateAdminPersonGuids: Person 1 is not the built-in Admin person" );
+        Assert.Contains( "RegenerateAdminPersonGuids: Person 1 is not the built-in Admin person", adminException.InnerException.Message );
 
         Execute( database, "DELETE FROM [dbo].[Attribute] WHERE [Key] = N'RockInstanceId';" );
         var instanceException = Assert.ThrowsExactly<TargetInvocationException>( () => RunStep( database, "RegenerateRockInstanceId" ) );
-        StringAssert.Contains( instanceException.InnerException.Message, "RegenerateRockInstanceId: expected one RockInstanceId system setting" );
+        Assert.Contains( "RegenerateRockInstanceId: expected one RockInstanceId system setting", instanceException.InnerException.Message );
     }
 
     #region Support

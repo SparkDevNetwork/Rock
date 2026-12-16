@@ -1035,7 +1035,7 @@ namespace Rock.Tests.Configuration.ConnectedServices
                 var result = await provider.SetRockIntelligenceMonthlySpendLimitAsync( 25m, CancellationToken.None );
 
                 Assert.IsFalse( result.IsSuccess );
-                StringAssert.Contains( result.ErrorMessage, "outer network message" );
+                Assert.Contains( "outer network message", result.ErrorMessage );
             }
         }
 
@@ -1050,7 +1050,7 @@ namespace Rock.Tests.Configuration.ConnectedServices
                 var result = await provider.SetRockIntelligenceMonthlySpendLimitAsync( 25m, CancellationToken.None );
 
                 Assert.IsFalse( result.IsSuccess );
-                StringAssert.Contains( result.ErrorMessage, "inner socket detail" );
+                Assert.Contains( "inner socket detail", result.ErrorMessage );
                 Assert.DoesNotContain( "outer wrapper message", result.ErrorMessage, "Outer message should not leak through when an InnerException is present." );
             }
         }
@@ -1257,7 +1257,7 @@ namespace Rock.Tests.Configuration.ConnectedServices
                 var result = await provider.ApplyRockIntelligenceOneTimeBoostAsync( 10m, CancellationToken.None );
 
                 Assert.AreEqual( OneTimeBoostStatus.Error, result.Status );
-                StringAssert.Contains( result.Message, "outer network message" );
+                Assert.Contains( "outer network message", result.Message );
             }
         }
 
@@ -1275,7 +1275,7 @@ namespace Rock.Tests.Configuration.ConnectedServices
                 var result = await provider.ApplyRockIntelligenceOneTimeBoostAsync( 10m, CancellationToken.None );
 
                 Assert.AreEqual( OneTimeBoostStatus.Error, result.Status );
-                StringAssert.Contains( result.Message, "inner socket detail" );
+                Assert.Contains( "inner socket detail", result.Message );
                 Assert.DoesNotContain( "outer wrapper message", result.Message, "Outer message should not leak through when an InnerException is present." );
             }
         }
@@ -1366,8 +1366,8 @@ namespace Rock.Tests.Configuration.ConnectedServices
                 var storedValue = ReadRawSetting( SystemSetting.CONNECTED_SERVICES_CONFIGURATION_ENCRYPTED );
 
                 Assert.IsFalse( storedValue.IsNullOrWhiteSpace() );
-                Assert.IsFalse( storedValue.TrimStart().StartsWith( "{" ), "Stored configuration should not be JSON." );
-                Assert.IsFalse( storedValue.Contains( "spk-m-v1-" ), "Stored configuration should not contain the token." );
+                Assert.DoesNotStartWith( "{", storedValue.TrimStart(), "Stored configuration should not be JSON." );
+                Assert.DoesNotContain( "spk-m-v1-", storedValue, "Stored configuration should not contain the token." );
                 Assert.IsTrue( ReadRawSetting( SystemSetting.CONNECTED_SERVICES_CONFIGURATION ).IsNullOrWhiteSpace() );
             }
         }
@@ -1453,8 +1453,8 @@ namespace Rock.Tests.Configuration.ConnectedServices
                 var storedValue = ReadRawSetting( SystemSetting.CONNECTED_SERVICES_MANIFEST_ENCRYPTED );
 
                 Assert.IsFalse( storedValue.IsNullOrWhiteSpace() );
-                Assert.IsFalse( storedValue.TrimStart().StartsWith( "{" ), "Stored manifest should not be JSON." );
-                Assert.IsFalse( storedValue.Contains( "sk-or-v1-fakekey" ), "Stored manifest should not contain the API key." );
+                Assert.DoesNotStartWith( "{", storedValue.TrimStart(), "Stored manifest should not be JSON." );
+                Assert.DoesNotContain( "sk-or-v1-fakekey", storedValue, "Stored manifest should not contain the API key." );
                 Assert.IsTrue( ReadRawSetting( SystemSetting.CONNECTED_SERVICES_MANIFEST ).IsNullOrWhiteSpace() );
             }
         }

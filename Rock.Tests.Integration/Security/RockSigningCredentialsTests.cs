@@ -43,7 +43,7 @@ namespace Rock.Tests.Integration.Security
 
             var rockSigningCredentials = ReflectionHelper.InstantiateInternalObject<IRockOidcSigningCredentials>( "Rock.Oidc.Configuration.RockOidcSigningCredentials", RockOidcSettings.GetDefaultSettings() );
             Assert.IsNotNull( rockSigningCredentials );
-            Assert.IsTrue( rockSigningCredentials.SigningKeys.Count > 0 );
+            Assert.IsNotEmpty( rockSigningCredentials.SigningKeys );
 
             var systemSettings = SystemSettings.GetValue( SystemSetting.OPEN_ID_CONNECT_RSA_KEYS );
             Assert.IsNotEmpty( systemSettings );
@@ -88,7 +88,7 @@ namespace Rock.Tests.Integration.Security
             RockCache.ClearAllCachedItems( false );
 
             var rockSigningCredentials = ReflectionHelper.InstantiateInternalObject<IRockOidcSigningCredentials>( "Rock.Oidc.Configuration.RockOidcSigningCredentials", RockOidcSettings.GetDefaultSettings() );
-            Assert.AreEqual( 1, rockSigningCredentials.SigningKeys.Count );
+            Assert.HasCount( 1, rockSigningCredentials.SigningKeys );
 
             var systemSettings = SystemSettings.GetValue( SystemSetting.OPEN_ID_CONNECT_RSA_KEYS );
             var decryptedSettings = Rock.Security.Encryption.DecryptString( systemSettings );
@@ -117,7 +117,7 @@ namespace Rock.Tests.Integration.Security
 
             var rockSigningCredentials = ReflectionHelper.InstantiateInternalObject<IRockOidcSigningCredentials>( "Rock.Oidc.Configuration.RockOidcSigningCredentials", RockOidcSettings.GetDefaultSettings() );
             Assert.IsNotNull( rockSigningCredentials );
-            Assert.AreEqual( 1, rockSigningCredentials.SigningKeys.Count );
+            Assert.HasCount( 1, rockSigningCredentials.SigningKeys );
 
             var actualParameters = rockSigningCredentials.SigningKeys[0].ExportParameters( true );
             var actualModulus = Convert.ToBase64String( actualParameters.Modulus, 0, actualParameters.Modulus.Length );
@@ -150,7 +150,7 @@ namespace Rock.Tests.Integration.Security
 
             var rockSigningCredentials = ReflectionHelper.InstantiateInternalObject<IRockOidcSigningCredentials>( "Rock.Oidc.Configuration.RockOidcSigningCredentials", oidcSettings );
             Assert.IsNotNull( rockSigningCredentials );
-            Assert.AreEqual( 2, rockSigningCredentials.SigningKeys.Count );
+            Assert.HasCount( 2, rockSigningCredentials.SigningKeys );
 
             var actualParameters = rockSigningCredentials.SigningKeys[1].ExportParameters( true );
             var actualModulus = Convert.ToBase64String( actualParameters.Modulus, 0, actualParameters.Modulus.Length );
@@ -213,7 +213,7 @@ namespace Rock.Tests.Integration.Security
 
             var rockSigningCredentials = ReflectionHelper.InstantiateInternalObject<IRockOidcSigningCredentials>( "Rock.Oidc.Configuration.RockOidcSigningCredentials", rockOidcSettings );
             Assert.IsNotNull( rockSigningCredentials );
-            Assert.AreEqual( 1, rockSigningCredentials.SigningKeys.Count );
+            Assert.HasCount( 1, rockSigningCredentials.SigningKeys );
 
             var actualParameters = rockSigningCredentials.SigningKeys[0].ExportParameters( true );
             var actualModulus = Convert.ToBase64String( actualParameters.Modulus, 0, actualParameters.Modulus.Length );

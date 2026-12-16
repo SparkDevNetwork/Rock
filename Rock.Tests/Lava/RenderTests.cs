@@ -127,9 +127,9 @@ namespace Rock.Tests.Lava
                 var output = LavaRenderTestHelper.Render( engine, template, options );
 
                 Assert.IsTrue( output.StartsWith( "<b>" ) && output.EndsWith( "</b>" ), $"Template markup was not kept: {output}" );
-                Assert.IsFalse( output.Contains( "<img" ), $"Value markup was not encoded: {output}" );
-                Assert.IsTrue( output.Contains( "&lt;img" ), $"Value markup was not encoded: {output}" );
-                Assert.IsTrue( output.Contains( "&amp;" ), $"Ampersand was not encoded: {output}" );
+                Assert.DoesNotContain( "<img", output, $"Value markup was not encoded: {output}" );
+                Assert.Contains( "&lt;img", output, $"Value markup was not encoded: {output}" );
+                Assert.Contains( "&amp;", output, $"Ampersand was not encoded: {output}" );
             } );
         }
 

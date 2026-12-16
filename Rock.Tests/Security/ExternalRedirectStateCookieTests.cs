@@ -46,12 +46,12 @@ namespace Rock.Tests.Security
             var state = ExternalRedirectStateCookie.Start( "Google", "/page/12" );
             var cookie = response.Cookies[GoogleCookieName];
 
-            Assert.IsTrue( state.Length >= 43 );
+            Assert.IsGreaterThanOrEqualTo( 43, state.Length );
             Assert.AreNotEqual( state, ExternalRedirectStateCookie.Start( "Google", "/page/12" ) );
             Assert.IsNotNull( cookie );
             Assert.IsTrue( cookie.HttpOnly );
             Assert.AreEqual( SameSiteMode.Lax, cookie.SameSite );
-            Assert.IsFalse( cookie.Value.Contains( "/page/12" ) );
+            Assert.DoesNotContain( "/page/12", cookie.Value );
             Assert.IsTrue( cookie.Expires > DateTime.Now );
         }
 
@@ -122,7 +122,7 @@ namespace Rock.Tests.Security
             var isValid = ExternalRedirectStateCookie.TryValidate( "Facebook", state, out _, out _ );
 
             Assert.IsFalse( isValid );
-            Assert.AreEqual( 0, response.Cookies.Count );
+            Assert.IsEmpty( response.Cookies );
         }
 
         [TestMethod]

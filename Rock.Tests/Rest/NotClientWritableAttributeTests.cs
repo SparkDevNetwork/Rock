@@ -55,8 +55,8 @@ namespace Rock.Tests.Rest
         [TestMethod]
         public void GetPropertyNames_ModelWithoutAttribute_ReturnsEmpty()
         {
-            Assert.AreEqual( 0, NotClientWritableAttribute.GetPropertyNames( typeof( DefinedValue ) ).Count );
-            Assert.AreEqual( 0, NotClientWritableAttribute.GetPropertyNames( typeof( BinaryFileType ) ).Count );
+            Assert.IsEmpty( NotClientWritableAttribute.GetPropertyNames( typeof( DefinedValue ) ) );
+            Assert.IsEmpty( NotClientWritableAttribute.GetPropertyNames( typeof( BinaryFileType ) ) );
         }
 
         [TestMethod]
@@ -100,7 +100,7 @@ namespace Rock.Tests.Rest
                 .Where( p => p.IsDefined( typeof( NotClientWritableAttribute ), true ) )
                 .ToList();
 
-            Assert.AreEqual( 4, markedProperties.Count );
+            Assert.HasCount( 4, markedProperties );
 
             foreach ( var property in markedProperties )
             {

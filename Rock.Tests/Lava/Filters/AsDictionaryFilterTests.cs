@@ -51,7 +51,7 @@ namespace Rock.Tests.Lava.Filters
             var keys = TemplateFilters.AllKeysFromDictionary( login ).ToList();
 
             Assert.IsFalse( dictionary.ContainsKey( "Password" ) );
-            Assert.IsFalse( keys.Contains( "Password" ) );
+            Assert.DoesNotContain( "Password", keys );
         }
 
         /// <summary>

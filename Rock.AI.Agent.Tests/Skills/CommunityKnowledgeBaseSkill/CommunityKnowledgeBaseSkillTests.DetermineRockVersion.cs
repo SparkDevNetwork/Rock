@@ -73,7 +73,7 @@ public partial class CommunityKnowledgeBaseSkillTests
 
         Assert.IsNotNull( errorMessage );
         Assert.IsNull( resolvedVersion );
-        StringAssert.Contains( errorMessage, "is not a Rock version" );
+        Assert.Contains( "is not a Rock version", errorMessage );
     }
 
     [TestMethod]
@@ -88,8 +88,8 @@ public partial class CommunityKnowledgeBaseSkillTests
         // describe another.
         Assert.IsNotNull( errorMessage );
         Assert.IsNull( resolvedVersion );
-        StringAssert.Contains( errorMessage, $"locked to Rock {ServerVersion}" );
-        StringAssert.Contains( errorMessage, "version override is off" );
+        Assert.Contains( $"locked to Rock {ServerVersion}", errorMessage );
+        Assert.Contains( "version override is off", errorMessage );
     }
 
     [TestMethod]

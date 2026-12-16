@@ -100,7 +100,7 @@ namespace Rock.Tests.Security
 
             Assert.IsNull( decrypted );
             // The declared length is about 1,430 MB, so anything near it means the allocation happened.
-            Assert.IsTrue( allocatedMegabytes < 100, $"Decrypt allocated {allocatedMegabytes} MB." );
+            Assert.IsLessThan( 100, allocatedMegabytes, $"Decrypt allocated {allocatedMegabytes} MB." );
         }
 
         [TestMethod]

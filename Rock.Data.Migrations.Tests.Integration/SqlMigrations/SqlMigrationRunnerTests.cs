@@ -101,7 +101,7 @@ public class SqlMigrationRunnerTests
 
         SqlMigrationRunner.Run( options );
 
-        Assert.AreEqual( 0, log.Count, string.Join( Environment.NewLine, log ) );
+        Assert.IsEmpty( log, string.Join( Environment.NewLine, log ) );
     }
 
     [TestMethod]
@@ -123,7 +123,7 @@ public class SqlMigrationRunnerTests
         using var database = await ScratchDatabase.CreateAsync();
         var exception = Assert.ThrowsExactly<SqlMigrationException>( () => SqlMigrationRunner.Run( Options( database, typeof( TestBaseline ), typeof( CreatesTableThenFails ), typeof( V21First ) ) ) );
 
-        StringAssert.Contains( exception.Message, "## Migration error occurred in 20250201000000, Rock.Data.Migrations.Tests.Integration.SqlMigrations.SqlMigrationRunnerTests+CreatesTableThenFails##" );
+        Assert.Contains( "## Migration error occurred in 20250201000000, Rock.Data.Migrations.Tests.Integration.SqlMigrations.SqlMigrationRunnerTests+CreatesTableThenFails##", exception.Message );
         Assert.AreEqual( 0, Scalar( database, "SELECT COUNT(*) FROM [sys].[tables] WHERE [name] = 'CreatedBeforeFailure'" ) );
         CollectionAssert.AreEqual( new[] { "20131125173405 TestBaseline 19.7 21.0", "20260512231528 IncludedInBaseline (null) 21.0" }, ReadHistory( database ) );
     }
@@ -134,7 +134,7 @@ public class SqlMigrationRunnerTests
         using var database = await ScratchDatabase.CreateAsync();
         var exception = Assert.ThrowsExactly<SqlMigrationException>( () => SqlMigrationRunner.Run( Options( database, typeof( TestBaseline ), typeof( V20First ), typeof( DuplicateOfV20First ) ) ) );
 
-        StringAssert.Contains( exception.Message, "SqlMigrationRunnerTests+V20First and Rock.Data.Migrations.Tests.Integration.SqlMigrations.SqlMigrationRunnerTests+DuplicateOfV20First share the ID 20250601000000" );
+        Assert.Contains( "SqlMigrationRunnerTests+V20First and Rock.Data.Migrations.Tests.Integration.SqlMigrations.SqlMigrationRunnerTests+DuplicateOfV20First share the ID 20250601000000", exception.Message );
         Assert.AreEqual( 0, Scalar( database, "SELECT COUNT(*) FROM [sys].[tables]" ) );
     }
 
@@ -144,7 +144,7 @@ public class SqlMigrationRunnerTests
         using var database = await ScratchDatabase.CreateAsync();
         var exception = Assert.ThrowsExactly<SqlMigrationException>( () => SqlMigrationRunner.Run( Options( database, typeof( V20First ) ) ) );
 
-        StringAssert.Contains( exception.Message, "No baseline migration (ID 20131125173405) was found" );
+        Assert.Contains( "No baseline migration (ID 20131125173405) was found", exception.Message );
         Assert.AreEqual( 0, Scalar( database, "SELECT COUNT(*) FROM [sys].[tables]" ) );
     }
 
@@ -240,7 +240,7 @@ WHERE [Id] = 7 AND [Name] = N'' AND [Code] IS NULL AND [Amount] IS NULL AND [IsA
         {
             var exception = Assert.ThrowsExactly<System.IO.InvalidDataException>( () => MigrationBulkLoader.Load( connection, null, "Lookup", System.Text.Encoding.UTF8.GetBytes( json ), 30 ), json );
 
-            StringAssert.Contains( exception.Message, message, json );
+            Assert.Contains( message, exception.Message, json );
         }
     }
 
@@ -250,7 +250,7 @@ WHERE [Id] = 7 AND [Name] = N'' AND [Code] IS NULL AND [Amount] IS NULL AND [IsA
         using var database = await ScratchDatabase.CreateAsync();
         var exception = Assert.ThrowsExactly<SqlMigrationException>( () => SqlMigrationRunner.Run( Options( database, typeof( TestBaseline ), typeof( RunsMissingScript ) ) ) );
 
-        StringAssert.Contains( exception.InnerException.Message, "could not find its script '20250902000000-NotThere.sql'" );
+        Assert.Contains( "could not find its script '20250902000000-NotThere.sql'", exception.InnerException.Message );
     }
 
     [TestMethod]
@@ -328,7 +328,7 @@ INSERT INTO [dbo].[__MigrationHistory] ( [MigrationId], [ContextKey] ) VALUES
         using var database = await ScratchDatabase.CreateAsync( olderDatabase );
         var exception = Assert.ThrowsExactly<SqlMigrationException>( () => SqlMigrationRunner.Run( Options( database, typeof( TestBaseline ), typeof( V20First ), typeof( V21First ) ) ) );
 
-        StringAssert.Contains( exception.Message, "This database is older than this version of Rock can upgrade. It has not run migration 20260512231528, the last one included in the Rock 19.7 baseline" );
+        Assert.Contains( "This database is older than this version of Rock can upgrade. It has not run migration 20260512231528, the last one included in the Rock 19.7 baseline", exception.Message );
         Assert.AreEqual( 0, Scalar( database, "SELECT COUNT(*) FROM [dbo].[RockMigration] WHERE [MigrationName] = 'V21First'" ) );
         Assert.AreEqual( 0, Scalar( database, "SELECT COUNT(*) FROM [sys].[tables] WHERE [name] = 'BaselineMarker'" ) );
     }
@@ -342,7 +342,7 @@ INSERT INTO [dbo].[__MigrationHistory] ( [MigrationId], [ContextKey] ) VALUES
 
         var exception = Assert.ThrowsExactly<SqlMigrationException>( () => SqlMigrationRunner.Run( Options( database, typeof( TestBaseline ), typeof( V20First ), typeof( V21First ) ) ) );
 
-        StringAssert.Contains( exception.Message, "It has not run migration 20260512231528" );
+        Assert.Contains( "It has not run migration 20260512231528", exception.Message );
         Assert.AreEqual( 0, Scalar( database, "SELECT COUNT(*) FROM [dbo].[RockMigration] WHERE [MigrationName] = 'V21First'" ) );
     }
 
@@ -352,7 +352,7 @@ INSERT INTO [dbo].[__MigrationHistory] ( [MigrationId], [ContextKey] ) VALUES
         using var database = await ScratchDatabase.CreateAsync( "CREATE TABLE [dbo].[Person] ( [Id] INT NOT NULL );" );
         var exception = Assert.ThrowsExactly<SqlMigrationException>( () => SqlMigrationRunner.Run( Options( database, typeof( TestBaseline ) ) ) );
 
-        StringAssert.Contains( exception.Message, "The database has Rock tables but no migration history" );
+        Assert.Contains( "The database has Rock tables but no migration history", exception.Message );
         Assert.AreEqual( 0, Scalar( database, "SELECT COUNT(*) FROM [sys].[tables] WHERE [name] = 'BaselineMarker'" ) );
     }
 
@@ -418,7 +418,7 @@ INSERT INTO [dbo].[PluginMigration] ( [PluginAssemblyName], [MigrationNumber], [
         using var database = await ScratchDatabase.CreateAsync();
         var exception = Assert.ThrowsExactly<SqlMigrationException>( () => SqlMigrationRunner.Run( Options( database, typeof( TestBaseline ), typeof( ReplacesHotFix320 ), typeof( AlsoReplacesHotFix320 ) ) ) );
 
-        StringAssert.Contains( exception.Message, "both replace HotFix 320" );
+        Assert.Contains( "both replace HotFix 320", exception.Message );
         Assert.AreEqual( 0, Scalar( database, "SELECT COUNT(*) FROM [sys].[tables]" ) );
     }
 
@@ -441,9 +441,9 @@ INSERT INTO [dbo].[PluginMigration] ( [PluginAssemblyName], [MigrationNumber], [
 
         var exception = Assert.ThrowsExactly<SqlMigrationException>( () => SqlMigrationRunner.Run( Options( database, typeof( TestBaseline ), typeof( CreatesRockContext ), typeof( V21First ) ) ) );
 
-        StringAssert.Contains( exception.Message, "## Migration error occurred in 20250501000000, Rock.Data.Migrations.Tests.Integration.SqlMigrations.SqlMigrationRunnerTests+CreatesRockContext##" );
+        Assert.Contains( "## Migration error occurred in 20250501000000, Rock.Data.Migrations.Tests.Integration.SqlMigrations.SqlMigrationRunnerTests+CreatesRockContext##", exception.Message );
         Assert.IsInstanceOfType<InvalidOperationException>( exception.InnerException );
-        StringAssert.Contains( exception.InnerException.Message, "SqlMigrationRunnerTests+CreatesRockContext created a RockContext, which opens a database connection outside the migration's transaction" );
+        Assert.Contains( "SqlMigrationRunnerTests+CreatesRockContext created a RockContext, which opens a database connection outside the migration's transaction", exception.InnerException.Message );
         Assert.AreEqual( 0, Scalar( database, "SELECT COUNT(*) FROM [sys].[tables] WHERE [name] = 'CreatedBeforeRockContext'" ), "The migration's own change was rolled back." );
         CollectionAssert.AreEqual( new[] { "20131125173405 TestBaseline 19.7 21.0", "20260512231528 IncludedInBaseline (null) 21.0" }, ReadHistory( database ), "Neither it nor the next migration was recorded." );
         AssertScopeEnded();
@@ -465,7 +465,7 @@ INSERT INTO [dbo].[PluginMigration] ( [PluginAssemblyName], [MigrationNumber], [
 
             var exception = Assert.ThrowsExactly<SqlMigrationException>( () => SqlMigrationRunner.Run( Options( database, typeof( TestBaseline ), migration ) ) );
 
-            StringAssert.Contains( exception.InnerException?.Message, $"{migration.Name} {access}", migration.Name );
+            Assert.Contains( $"{migration.Name} {access}", exception.InnerException?.Message, migration.Name );
             AssertScopeEnded();
         }
     }
@@ -477,7 +477,7 @@ INSERT INTO [dbo].[PluginMigration] ( [PluginAssemblyName], [MigrationNumber], [
 
         var exception = Assert.ThrowsExactly<SqlMigrationException>( () => SqlMigrationRunner.Run( Options( database, typeof( TestBaseline ), typeof( StartsTaskThatCreatesRockContext ) ) ) );
 
-        StringAssert.Contains( exception.InnerException?.Message, "StartsTaskThatCreatesRockContext created a RockContext" );
+        Assert.Contains( "StartsTaskThatCreatesRockContext created a RockContext", exception.InnerException?.Message );
         AssertScopeEnded();
     }
 
@@ -547,7 +547,7 @@ INSERT INTO [dbo].[PluginMigration] ( [PluginAssemblyName], [MigrationNumber], [
         using var database = await ScratchDatabase.ReserveAsync();
         var exception = Assert.ThrowsExactly<SqlMigrationException>( () => SqlMigrationRunner.Run( Options( database, typeof( TestBaseline ) ) ) );
 
-        StringAssert.Contains( exception.Message, $"Cannot open the database '{database.Name}'" );
+        Assert.Contains( $"Cannot open the database '{database.Name}'", exception.Message );
     }
 
     #endregion Database Creation
@@ -594,8 +594,8 @@ INSERT INTO [dbo].[PluginMigration] ( [PluginAssemblyName], [MigrationNumber], [
 
         var exception = Assert.ThrowsExactly<SqlMigrationException>( () => SqlMigrationRunner.Run( options ) );
 
-        StringAssert.Contains( exception.Message, "Timed out after 2 seconds waiting for the database migration lock" );
-        StringAssert.Contains( exception.Message, "program 'Lock Holder Test'" );
+        Assert.Contains( "Timed out after 2 seconds waiting for the database migration lock", exception.Message );
+        Assert.Contains( "program 'Lock Holder Test'", exception.Message );
         Assert.IsTrue( log.Any( m => m.StartsWith( "Waiting up to 2 seconds" ) && m.Contains( "program 'Lock Holder Test'" ) ), string.Join( Environment.NewLine, log ) );
         Assert.AreEqual( 0, Scalar( database, "SELECT COUNT(*) FROM [sys].[tables] WHERE [name] = 'Person'" ) );
     }
@@ -627,7 +627,7 @@ INSERT INTO [dbo].[PluginMigration] ( [PluginAssemblyName], [MigrationNumber], [
             var result = SqlMigrationRunner.Run( options );
             stopwatch.Stop();
 
-            Assert.AreEqual( count + 1, result.AppliedMigrationNames.Count );
+            Assert.HasCount( count + 1, result.AppliedMigrationNames );
             TestContext.WriteLine( $"{count} empty migrations: {stopwatch.ElapsedMilliseconds} ms total, {stopwatch.Elapsed.TotalMilliseconds / ( count + 1 ):0.00} ms per migration including the baseline." );
         }
     }

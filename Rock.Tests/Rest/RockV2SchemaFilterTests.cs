@@ -111,8 +111,8 @@ namespace Rock.Tests.Rest
             var schema = GetPropertySchema( nameof( SampleBag.Sample ) );
             var json = JsonConvert.SerializeObject( schema, ApiPickerJsonMediaTypeFormatter.CreateV2Formatter().SerializerSettings );
 
-            StringAssert.Contains( json, "\"x-enumNames\":[\"First\",\"Second\",\"Third\"]" );
-            StringAssert.Contains( json, "\"enum\":[0,5,9]" );
+            Assert.Contains( "\"x-enumNames\":[\"First\",\"Second\",\"Third\"]", json );
+            Assert.Contains( "\"enum\":[0,5,9]", json );
         }
 
         #region Support Methods

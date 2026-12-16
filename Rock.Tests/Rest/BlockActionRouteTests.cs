@@ -52,7 +52,7 @@ namespace Rock.Tests.Rest
             var routes = GetBlockActionRoutes();
 
             // The v2 route and the v1 routes.
-            Assert.IsTrue( routes.Count >= 2, $"Expected to find the block action routes but found {routes.Count}." );
+            Assert.IsGreaterThanOrEqualTo( 2, routes.Count, $"Expected to find the block action routes but found {routes.Count}." );
         }
 
         [TestMethod]

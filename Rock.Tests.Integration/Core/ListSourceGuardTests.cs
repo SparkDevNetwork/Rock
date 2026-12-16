@@ -255,7 +255,7 @@ namespace Rock.Tests.Integration.Core
                 context.Set<Attribute>().Add( attribute );
             } );
 
-            StringAssert.StartsWith( exception.Message, "The 'b\nColor/b & Size' attribute can't be saved" );
+            Assert.StartsWith( "The 'b\nColor/b & Size' attribute can't be saved", exception.Message );
         }
 
         [TestMethod]
@@ -639,7 +639,7 @@ namespace Rock.Tests.Integration.Core
             void AssertInsertRejected( Action<RockContext, List<AttributeQualifier>> insert )
             {
                 AssertThrows<PropertyValidationException>( () => Insert( listAttributeId, Sql, false, insert ) );
-                Assert.AreEqual( 0, GetQualifiers( listAttributeId ).Count );
+                Assert.IsEmpty( GetQualifiers( listAttributeId ) );
             }
 
             void AssertInsertSaved( int attributeId, string value, bool isMarked )
@@ -1003,7 +1003,7 @@ namespace Rock.Tests.Integration.Core
                 AssertCopied( form.WorkflowAttributeId, EntityTypeCache.Get<Rock.Model.Workflow>().Id, "WorkflowTypeId", copy.Id );
                 AssertCopied( form.ActivityAttributeId, EntityTypeCache.Get<WorkflowActivity>().Id, "ActivityTypeId", activityCopy.Id );
 
-                Assert.AreEqual( 2, fields.Count );
+                Assert.HasCount( 2, fields );
                 Assert.AreEqual( copy.Id.ToString(), fields[0].Attribute.EntityTypeQualifierValue, "The field must use the attribute of the copy." );
                 Assert.AreEqual( activityCopy.Id.ToString(), fields[1].Attribute.EntityTypeQualifierValue, "The field must use the attribute of the copy." );
             }
@@ -1045,7 +1045,7 @@ namespace Rock.Tests.Integration.Core
                 Assert.AreEqual( message, result.Error ?? result.Content );
             }
 
-            Assert.AreEqual( 2, copiedAttributeIds.Count, "The copy must fail after its attributes are saved." );
+            Assert.HasCount( 2, copiedAttributeIds, "The copy must fail after its attributes are saved." );
             Assert.AreEqual( stateBefore, GetSavedFormState() );
 
             foreach ( var attributeId in copiedAttributeIds )
@@ -1079,7 +1079,7 @@ namespace Rock.Tests.Integration.Core
 
             var exception = AssertThrows<PropertyValidationException>( () => SaveConnectionOpportunity( opportunity.Id, "Dynamic List", bag ) );
 
-            StringAssert.Contains( exception.Message, "'Favorite Color'" );
+            Assert.Contains( "'Favorite Color'", exception.Message );
             Assert.AreEqual( "Plain List", GetConnectionOpportunityName( opportunity.Id ), "No part of the edit may be saved." );
             Assert.AreEqual( 1, GetConnectionRequestAttributeCount( opportunity.Id ), "No part of the edit may be saved." );
         }
@@ -1305,11 +1305,11 @@ namespace Rock.Tests.Integration.Core
             var isImported = decoder.Import( CreateImport( attributeId, Sql ), isDryRun, out var messages );
 
             Assert.IsFalse( isImported );
-            Assert.AreEqual( 0, GetQualifiers( attributeId ).Count );
+            Assert.IsEmpty( GetQualifiers( attributeId ) );
 
             var message = messages.Single();
-            StringAssert.Contains( message, "Favorite Color" );
-            Assert.IsFalse( message.Contains( "SELECT" ), message );
+            Assert.Contains( "Favorite Color", message );
+            Assert.DoesNotContain( "SELECT", message, message );
         }
 
         [TestMethod]

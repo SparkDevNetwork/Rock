@@ -136,7 +136,7 @@ namespace Rock.Tests.Integration.Core.Lava.Commands
                 {
                     var index = output.IndexOf( expectedLine, StringComparison.Ordinal );
 
-                    Assert.IsTrue( index > lastIndex, $"Expected line not found in order. [Line={expectedLine}]\n{output}" );
+                    Assert.IsGreaterThan( lastIndex, index, $"Expected line not found in order. [Line={expectedLine}]\n{output}" );
                     lastIndex = index;
                 }
             } );

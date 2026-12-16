@@ -332,11 +332,11 @@ public partial class ConnectionSkillTests
         var parameter = function.Metadata.Parameters.Single( p => p.Name == "connectionStates" );
         var schema = parameter.Schema.ToString();
 
-        StringAssert.Contains( schema, "\"array\"" );
-        StringAssert.Contains( schema, "\"Active\"" );
-        StringAssert.Contains( schema, "\"Inactive\"" );
-        StringAssert.Contains( schema, "\"FutureFollowUp\"" );
-        StringAssert.Contains( schema, "\"Connected\"" );
+        Assert.Contains( "\"array\"", schema );
+        Assert.Contains( "\"Active\"", schema );
+        Assert.Contains( "\"Inactive\"", schema );
+        Assert.Contains( "\"FutureFollowUp\"", schema );
+        Assert.Contains( "\"Connected\"", schema );
 
         var states = JsonSerializer.Deserialize<List<ConnectionState>>( "[\"FutureFollowUp\",\"Connected\"]", serializerOptions );
 

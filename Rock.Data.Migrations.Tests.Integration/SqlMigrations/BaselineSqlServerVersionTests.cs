@@ -79,7 +79,7 @@ public class BaselineSqlServerVersionTests
             } );
 
             Assert.IsTrue( result.IsBaselineRun );
-            Assert.AreEqual( migrations.Count, result.AppliedMigrationNames.Count, "Every migration ran." );
+            Assert.HasCount( migrations.Count, result.AppliedMigrationNames, "Every migration ran." );
         }
         finally
         {

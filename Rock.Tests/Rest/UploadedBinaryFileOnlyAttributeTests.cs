@@ -62,8 +62,8 @@ namespace Rock.Tests.Rest
         [TestMethod]
         public void GetPropertyNames_ModelWithoutAttribute_ReturnsEmpty()
         {
-            Assert.AreEqual( 0, UploadedBinaryFileOnlyAttribute.GetPropertyNames( typeof( DefinedValue ) ).Count );
-            Assert.AreEqual( 0, UploadedBinaryFileOnlyAttribute.GetPropertyNames( typeof( BinaryFile ) ).Count );
+            Assert.IsEmpty( UploadedBinaryFileOnlyAttribute.GetPropertyNames( typeof( DefinedValue ) ) );
+            Assert.IsEmpty( UploadedBinaryFileOnlyAttribute.GetPropertyNames( typeof( BinaryFile ) ) );
         }
 
         [TestMethod]

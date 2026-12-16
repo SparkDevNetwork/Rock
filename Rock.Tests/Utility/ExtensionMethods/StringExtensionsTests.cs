@@ -600,7 +600,7 @@ namespace Rock.Tests.Utility.ExtensionMethods
             var result = "7e6286f7-0297-41ff-bdf6-bd5656e1bc53".ToGuidV5( _dnsNamespace ).ToString( "D" );
 
             Assert.AreEqual( '5', result[14], $"Expected version 5 in '{result}'." );
-            StringAssert.Contains( "89ab", result[19].ToString(), $"Expected RFC 4122 variant bits in '{result}'." );
+            Assert.Contains( result[19].ToString(), "89ab", $"Expected RFC 4122 variant bits in '{result}'." );
         }
 
         /// <summary>

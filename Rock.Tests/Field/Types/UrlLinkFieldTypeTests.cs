@@ -95,9 +95,9 @@ namespace Rock.Tests.Field.Types
 
             var html = fieldType.GetHtmlValue( value, new Dictionary<string, string>() );
 
-            Assert.IsFalse( html.Contains( "<b>" ), html );
+            Assert.DoesNotContain( "<b>", html, html );
             Assert.IsFalse( html.Contains( "/'" ) || html.Contains( "12'" ), html );
-            Assert.IsTrue( html.Contains( "&lt;b&gt;TH120-marker&lt;/b&gt;" ), html );
+            Assert.Contains( "&lt;b&gt;TH120-marker&lt;/b&gt;", html, html );
         }
 
         [TestMethod]

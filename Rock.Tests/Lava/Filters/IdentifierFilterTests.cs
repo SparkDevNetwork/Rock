@@ -182,7 +182,7 @@ namespace Rock.Tests.Lava.Filters
                 var result = LavaRenderTestHelper.RenderResult( engine, template );
 
                 Assert.IsTrue( result.HasErrors, "Expected an invalid namespace to produce a render error." );
-                StringAssert.Contains( result.Error.ToString(), "Invalid Namespace Guid Value" );
+                Assert.Contains( "Invalid Namespace Guid Value", result.Error.ToString() );
             } );
         }
     }

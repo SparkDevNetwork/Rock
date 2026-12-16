@@ -137,7 +137,7 @@ namespace Rock.Tests.Shared
 
             var regex = new Regex( expectedOutput, options );
 
-            StringAssert.Matches( actual, regex );
+            Assert.MatchesRegex( regex, actual );
         }
 
         #endregion

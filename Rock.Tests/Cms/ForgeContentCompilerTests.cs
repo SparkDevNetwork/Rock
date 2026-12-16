@@ -213,8 +213,8 @@ const label = ref(""hello"");
 
             Assert.IsTrue( result.IsSuccess, "Compile failed: " + string.Join( "; ", result.Errors ) );
             Assert.IsTrue( Regex.IsMatch( result.CompiledContent, @"^\s*System\.register\s*\(\s*\[" ), "Output is not a System.register module." );
-            Assert.IsTrue( result.CompiledContent.Contains( "ccstyle-" ), "Output is missing the scoped style injection guard." );
-            Assert.IsTrue( result.CompiledContent.Contains( "__scopeId" ), "Output is missing the scope id assignment for the scoped style." );
+            Assert.Contains( "ccstyle-", result.CompiledContent, "Output is missing the scoped style injection guard." );
+            Assert.Contains( "__scopeId", result.CompiledContent, "Output is missing the scope id assignment for the scoped style." );
             Assert.IsTrue( Regex.IsMatch( result.VueVersion ?? string.Empty, @"^\d+\.\d+\.\d+" ), "VueVersion is not a semver string." );
         }
 
@@ -227,7 +227,7 @@ const label = ref(""hello"");
 
             Assert.IsFalse( result.IsSuccess );
             Assert.IsFalse( result.IsBundleMissing );
-            Assert.IsTrue( result.Errors.Count > 0, "A failed compile must carry the compiler's error text." );
+            Assert.IsNotEmpty( result.Errors, "A failed compile must carry the compiler's error text." );
         }
 
         [TestMethod]
@@ -340,7 +340,7 @@ const label = ref(""hello"");
             Assert.IsTrue( result.IsSuccess, "Compile failed: " + string.Join( "; ", result.Errors ) );
 
             var injectionIndex = result.CompiledContent.IndexOf( "(function () { var __id", StringComparison.Ordinal );
-            Assert.IsTrue( injectionIndex > 0, "The compiled output should contain the style injection." );
+            Assert.IsGreaterThan( 0, injectionIndex, "The compiled output should contain the style injection." );
 
             var beforeInjection = result.CompiledContent.Substring( 0, injectionIndex ).TrimEnd();
             Assert.IsTrue( beforeInjection.EndsWith( ";", StringComparison.Ordinal ),
@@ -421,7 +421,7 @@ const label = ref(""hello"");
             var result = compiler.CompileSource( PlaceholderSource );
 
             Assert.IsTrue( result.IsSuccess, "Compile failed: " + string.Join( "; ", result.Errors ) );
-            Assert.IsFalse( result.CompiledContent.Contains( "skeleton-block" ), "The placeholder HTML must not be compiled into the component." );
+            Assert.DoesNotContain( "skeleton-block", result.CompiledContent, "The placeholder HTML must not be compiled into the component." );
         }
 
         [TestMethod]
@@ -452,7 +452,7 @@ const label = ref(""hello"");
                 leftoverProcessIds = GetEngineProcessIds( engineDirectory ).Except( existingProcessIds ).ToList();
             }
 
-            Assert.AreEqual( 0, leftoverProcessIds.Count, "Chrome processes were left running from the engine path: " + string.Join( ", ", leftoverProcessIds ) );
+            Assert.IsEmpty( leftoverProcessIds, "Chrome processes were left running from the engine path: " + string.Join( ", ", leftoverProcessIds ) );
         }
 
         #endregion CompileSource
@@ -466,8 +466,8 @@ const label = ref(""hello"");
 
             Assert.IsTrue( html.StartsWith( "<div class=\"panel panel-block\">", StringComparison.Ordinal ), "Unexpected placeholder: " + html );
             Assert.IsTrue( html.EndsWith( "</div>", StringComparison.Ordinal ), "Unexpected placeholder: " + html );
-            Assert.IsTrue( html.Contains( "skeleton-block" ) );
-            Assert.IsFalse( html.Contains( "placeholder>" ), "The placeholder tags themselves must not be returned." );
+            Assert.Contains( "skeleton-block", html );
+            Assert.DoesNotContain( "placeholder>", html, "The placeholder tags themselves must not be returned." );
         }
 
         [TestMethod]
@@ -475,8 +475,8 @@ const label = ref(""hello"");
         {
             var html = ForgeContentCompiler.GetPlaceholderHtml( PlaceholderSource.Replace( "\r\n", "\n" ).Replace( "\n", "\r\n" ) );
 
-            Assert.IsTrue( html.Contains( "skeleton-block" ) );
-            Assert.IsFalse( html.Contains( "placeholder>" ) );
+            Assert.Contains( "skeleton-block", html );
+            Assert.DoesNotContain( "placeholder>", html );
         }
 
         [TestMethod]

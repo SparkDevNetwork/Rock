@@ -88,7 +88,7 @@ public class StrayMigrationFilesTests
             .OrderBy( path => path, StringComparer.OrdinalIgnoreCase )
             .ToList();
 
-        Assert.AreEqual( 0, strayFiles.Count, $"Found {strayFiles.Count} files in folders that develop no longer builds. They most likely came from a merge of a branch that still writes EF6 migrations or HotFixes. Convert each migration or HotFix to Rock.Data.Migrations (see the conversion checklist in specs/261027-sql-migrations-on-net-framework.md), then delete the files:{Environment.NewLine}{string.Join( Environment.NewLine, strayFiles )}" );
+        Assert.IsEmpty( strayFiles, $"Found {strayFiles.Count} files in folders that develop no longer builds. They most likely came from a merge of a branch that still writes EF6 migrations or HotFixes. Convert each migration or HotFix to Rock.Data.Migrations (see the conversion checklist in specs/261027-sql-migrations-on-net-framework.md), then delete the files:{Environment.NewLine}{string.Join( Environment.NewLine, strayFiles )}" );
     }
 
     [TestMethod]
@@ -107,7 +107,7 @@ public class StrayMigrationFilesTests
             .OrderBy( path => path, StringComparer.OrdinalIgnoreCase )
             .ToList();
 
-        Assert.AreEqual( 0, badFiles.Count, $"Found {badFiles.Count} files in Rock.Data.Migrations/Migrations that are not named like a SQL migration ({{14-digit ID}}_{{Name}}.cs). Git moves new EF6 migrations and HotFixes here when it merges a branch that still writes them. Convert each one (see the conversion checklist in specs/261027-sql-migrations-on-net-framework.md), then delete the files:{Environment.NewLine}{string.Join( Environment.NewLine, badFiles )}" );
+        Assert.IsEmpty( badFiles, $"Found {badFiles.Count} files in Rock.Data.Migrations/Migrations that are not named like a SQL migration ({{14-digit ID}}_{{Name}}.cs). Git moves new EF6 migrations and HotFixes here when it merges a branch that still writes them. Convert each one (see the conversion checklist in specs/261027-sql-migrations-on-net-framework.md), then delete the files:{Environment.NewLine}{string.Join( Environment.NewLine, badFiles )}" );
     }
 
     [TestMethod]
@@ -126,7 +126,7 @@ public class StrayMigrationFilesTests
             .OrderBy( name => name, StringComparer.Ordinal )
             .ToList();
 
-        Assert.AreEqual( 0, hotFixTypes.Count, $"Found {hotFixTypes.Count} HotFix migrations. Develop does not run HotFixes, and one in Rock.Data.Migrations would run through the plugin runner. Convert each to Rock.Data.Migrations with ReplacesHotFixNumber, then delete it:{Environment.NewLine}{string.Join( Environment.NewLine, hotFixTypes )}" );
+        Assert.IsEmpty( hotFixTypes, $"Found {hotFixTypes.Count} HotFix migrations. Develop does not run HotFixes, and one in Rock.Data.Migrations would run through the plugin runner. Convert each to Rock.Data.Migrations with ReplacesHotFixNumber, then delete it:{Environment.NewLine}{string.Join( Environment.NewLine, hotFixTypes )}" );
     }
 
     #endregion

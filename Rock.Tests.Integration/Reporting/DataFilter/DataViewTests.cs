@@ -202,17 +202,17 @@ namespace Rock.Tests.Integration.Reporting.DataFilter
             var samHanksId = personService.Get( TestGuids.TestPeople.SamHanks.AsGuid() ).Id;
             var cindyDeckerId = personService.Get( TestGuids.TestPeople.CindyDecker.AsGuid() ).Id;
 
-            Assert.IsTrue( adultMembersAndAttendees.Contains( samHanksId ), "Sam Hanks should be in Adult Member & Attendees." );
-            Assert.IsTrue( adultMembersAndAttendeesMales.Contains( samHanksId ), "Sam Hanks should be in Adult Member & Attendees > Males." );
-            Assert.IsFalse( adultMembersAndAttendeesFemales.Contains( samHanksId ), "Sam Hanks should not be in Adult Member & Attendees > Females." );
-            Assert.IsTrue( males.Contains( samHanksId ), "Sam Hanks should be in Males." );
-            Assert.IsFalse( females.Contains( samHanksId ), "Sam Hanks should not be in Females." );
+            Assert.Contains( samHanksId, adultMembersAndAttendees, "Sam Hanks should be in Adult Member & Attendees." );
+            Assert.Contains( samHanksId, adultMembersAndAttendeesMales, "Sam Hanks should be in Adult Member & Attendees > Males." );
+            Assert.DoesNotContain( samHanksId, adultMembersAndAttendeesFemales, "Sam Hanks should not be in Adult Member & Attendees > Females." );
+            Assert.Contains( samHanksId, males, "Sam Hanks should be in Males." );
+            Assert.DoesNotContain( samHanksId, females, "Sam Hanks should not be in Females." );
 
-            Assert.IsTrue( adultMembersAndAttendees.Contains( cindyDeckerId ), "Cindy Decker should be in Adult Member & Attendees." );
-            Assert.IsTrue( adultMembersAndAttendeesFemales.Contains( cindyDeckerId ), "Cindy Decker should be in Adult Member & Attendees > Females." );
-            Assert.IsFalse( adultMembersAndAttendeesMales.Contains( cindyDeckerId ), "Cindy Decker should not be in Adult Member & Attendees > Males." );
-            Assert.IsTrue( females.Contains( cindyDeckerId ), "Cindy Decker should be in Females." );
-            Assert.IsFalse( males.Contains( cindyDeckerId ), "Cindy Decker should not be in Males." );
+            Assert.Contains( cindyDeckerId, adultMembersAndAttendees, "Cindy Decker should be in Adult Member & Attendees." );
+            Assert.Contains( cindyDeckerId, adultMembersAndAttendeesFemales, "Cindy Decker should be in Adult Member & Attendees > Females." );
+            Assert.DoesNotContain( cindyDeckerId, adultMembersAndAttendeesMales, "Cindy Decker should not be in Adult Member & Attendees > Males." );
+            Assert.Contains( cindyDeckerId, females, "Cindy Decker should be in Females." );
+            Assert.DoesNotContain( cindyDeckerId, males, "Cindy Decker should not be in Males." );
         }
 
         [TestMethod]

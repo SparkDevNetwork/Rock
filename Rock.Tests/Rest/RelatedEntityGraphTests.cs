@@ -381,11 +381,11 @@ namespace Rock.Tests.Rest
                 .Distinct()
                 .ToList();
 
-            Assert.IsTrue( tableTypes.Count > 100 );
+            Assert.IsGreaterThan( 100, tableTypes.Count );
 
             var missingTypes = tableTypes.Where( t => !IsMappedEntityType( t ) ).Select( t => t.FullName ).ToList();
 
-            Assert.AreEqual( 0, missingTypes.Count, string.Join( ", ", missingTypes ) );
+            Assert.IsEmpty( missingTypes, string.Join( ", ", missingTypes ) );
         }
     }
 }

@@ -105,7 +105,7 @@ public class MigrationOrderCommuteTests
                 .Select( f => $"{f.Code} {f.Object}: {f.Message}" )
                 .ToList();
 
-            Assert.AreEqual( 0, findings.Count, $"Building in production order (target version, then ID) and in development order (ID) gave different schemas. Two migrations that change the same object depend on their order; make the later one independent of the earlier one:{Environment.NewLine}{string.Join( Environment.NewLine, findings )}" );
+            Assert.IsEmpty( findings, $"Building in production order (target version, then ID) and in development order (ID) gave different schemas. Two migrations that change the same object depend on their order; make the later one independent of the earlier one:{Environment.NewLine}{string.Join( Environment.NewLine, findings )}" );
         }
         finally
         {
@@ -140,7 +140,7 @@ public class MigrationOrderCommuteTests
     {
         var result = Run( connectionString, migrations );
 
-        Assert.AreEqual( migrations.Count, result.AppliedMigrationNames.Count, "Every migration ran in production order." );
+        Assert.HasCount( migrations.Count, result.AppliedMigrationNames, "Every migration ran in production order." );
     }
 
     /// <summary>

@@ -697,7 +697,7 @@ namespace Rock.Tests.Integration.Crm
 
             var personResult = result.PersonResults.Single();
             Assert.AreEqual( personId, personResult.PersonId );
-            StringAssert.Contains( string.Join( " ", personResult.Issues ), "multiple families" );
+            Assert.Contains( "multiple families", string.Join( " ", personResult.Issues ) );
         }
 
         [TestMethod]
@@ -1301,7 +1301,7 @@ namespace Rock.Tests.Integration.Crm
             Assert.AreEqual( 0, result.SuccessCount );
             Assert.AreEqual( 1, result.IssuesCount );
             Assert.AreEqual( 0, result.FailedCount );
-            StringAssert.Contains( string.Join( " ", result.PersonResults.Single().Issues ), "maximum allowed limit" );
+            Assert.Contains( "maximum allowed limit", string.Join( " ", result.PersonResults.Single().Issues ) );
 
             using ( var verifyContext = RockApp.Current.CreateRockContext() )
             {
@@ -1392,7 +1392,7 @@ namespace Rock.Tests.Integration.Crm
             Assert.AreEqual( 0, result.SuccessCount );
             Assert.AreEqual( 1, result.IssuesCount );
             Assert.AreEqual( 0, result.FailedCount );
-            StringAssert.Contains( string.Join( " ", result.PersonResults.Single().Issues ), "Allow Multiple" );
+            Assert.Contains( "Allow Multiple", string.Join( " ", result.PersonResults.Single().Issues ) );
         }
 
         [TestMethod]
@@ -1752,7 +1752,7 @@ namespace Rock.Tests.Integration.Crm
             Assert.AreEqual( 0, result.SuccessCount );
             Assert.AreEqual( 1, result.IssuesCount );
             Assert.AreEqual( 0, result.FailedCount );
-            StringAssert.Contains( string.Join( " ", result.PersonResults.Single().Issues ), "StartDateTime" );
+            Assert.Contains( "StartDateTime", string.Join( " ", result.PersonResults.Single().Issues ) );
 
             using ( var verifyContext = RockApp.Current.CreateRockContext() )
             {

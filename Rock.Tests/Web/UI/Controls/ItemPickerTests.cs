@@ -37,8 +37,8 @@ namespace Rock.Tests.Web.UI.Controls
 
             var html = RenderBaseControl( picker );
 
-            Assert.IsTrue( html.Contains( "class='selected-names'>&lt;b&gt;X1&lt;/b&gt;</span>" ), html );
-            Assert.IsFalse( html.Contains( "<b>X1</b>" ), html );
+            Assert.Contains( "class='selected-names'>&lt;b&gt;X1&lt;/b&gt;</span>", html, html );
+            Assert.DoesNotContain( "<b>X1</b>", html, html );
         }
 
         [TestMethod]
@@ -53,8 +53,8 @@ namespace Rock.Tests.Web.UI.Controls
 
             var html = RenderBaseControl( picker );
 
-            Assert.IsTrue( html.Contains( "<span>&lt;b&gt;X1&lt;/b&gt;</span>" ), html );
-            Assert.IsFalse( html.Contains( "<b>X1</b>" ), html );
+            Assert.Contains( "<span>&lt;b&gt;X1&lt;/b&gt;</span>", html, html );
+            Assert.DoesNotContain( "<b>X1</b>", html, html );
         }
 
         [TestMethod]
@@ -68,8 +68,8 @@ namespace Rock.Tests.Web.UI.Controls
 
             var html = RenderBaseControl( picker );
 
-            Assert.IsTrue( html.Contains( "class='selected-names'>Youth &amp; Family</span>" ), html );
-            Assert.IsFalse( html.Contains( "&amp;amp;" ), html );
+            Assert.Contains( "class='selected-names'>Youth &amp; Family</span>", html, html );
+            Assert.DoesNotContain( "&amp;amp;", html, html );
         }
 
         [TestMethod]
@@ -90,8 +90,8 @@ namespace Rock.Tests.Web.UI.Controls
                 ItemName = "Youth"
             };
 
-            Assert.IsTrue( RenderBaseControl( enabledPicker ).Contains( "<i class='fa fa-users" ) );
-            Assert.IsTrue( RenderBaseControl( readOnlyPicker ).Contains( "<i class='fa fa-users" ) );
+            Assert.Contains( "<i class='fa fa-users", RenderBaseControl( enabledPicker ) );
+            Assert.Contains( "<i class='fa fa-users", RenderBaseControl( readOnlyPicker ) );
         }
 
         [TestMethod]

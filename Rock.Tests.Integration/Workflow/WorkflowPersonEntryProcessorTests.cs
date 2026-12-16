@@ -651,7 +651,7 @@ namespace Rock.Tests.Integration.Workflow
 
                 var people = new PersonService( rockContext ).Queryable().Where( p => p.LastName == "HiddenStatus" ).ToList();
 
-                Assert.AreEqual( 2, people.Count );
+                Assert.HasCount( 2, people );
                 Assert.IsTrue( people.All( p => p.MaritalStatusValueId == marriedId ) );
             }
         }

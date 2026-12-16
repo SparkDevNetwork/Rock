@@ -163,7 +163,7 @@ namespace Rock.Tests.Lava
 
             Assert.IsNull( proxy["Password"] );
             Assert.IsFalse( proxy.ContainsKey( "Password" ) );
-            Assert.IsFalse( proxy.AvailableKeys.Contains( "Password" ) );
+            Assert.DoesNotContain( "Password", proxy.AvailableKeys );
         }
 
         /// <summary>

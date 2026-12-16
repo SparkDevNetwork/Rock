@@ -115,7 +115,7 @@ namespace Rock.Tests.Model
 
             await AttendanceService.SendAttendanceDeletedMessagesAsync( new[] { item }, new List<AttendanceUpdatedMessageBag> { bag } );
 
-            Assert.AreEqual( 0, _sentChannels.Count );
+            Assert.IsEmpty( _sentChannels );
         }
 
         /// <summary>
@@ -129,7 +129,7 @@ namespace Rock.Tests.Model
 
             await AttendanceService.SendAttendanceDeletedMessagesAsync( new[] { item }, new List<AttendanceUpdatedMessageBag>() );
 
-            Assert.AreEqual( 0, _sentChannels.Count );
+            Assert.IsEmpty( _sentChannels );
         }
 
         #endregion

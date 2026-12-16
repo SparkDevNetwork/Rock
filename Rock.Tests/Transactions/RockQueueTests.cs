@@ -48,8 +48,8 @@ namespace Rock.Tests.Transactions
             RockQueue.Enqueue( new ThrowingTransaction { Marker = MarkerValue } );
             RockQueue.Drain( e => errors.Add( e ) );
 
-            Assert.AreEqual( 1, errors.Count );
-            StringAssert.Contains( errors[0].Message, nameof( ThrowingTransaction ) );
+            Assert.HasCount( 1, errors );
+            Assert.Contains( nameof( ThrowingTransaction ), errors[0].Message );
             Assert.IsInstanceOfType( errors[0].InnerException, typeof( InvalidOperationException ) );
         }
 
@@ -61,8 +61,8 @@ namespace Rock.Tests.Transactions
             RockQueue.Enqueue( new ThrowingTransaction { Marker = MarkerValue } );
             RockQueue.Drain( e => errors.Add( e ) );
 
-            Assert.AreEqual( 1, errors.Count );
-            Assert.IsFalse( errors[0].Message.Contains( MarkerValue ), "The error message should not contain the transaction contents." );
+            Assert.HasCount( 1, errors );
+            Assert.DoesNotContain( MarkerValue, errors[0].Message, "The error message should not contain the transaction contents." );
         }
 
         public class ThrowingTransaction : ITransaction

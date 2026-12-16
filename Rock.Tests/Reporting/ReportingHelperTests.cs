@@ -95,7 +95,7 @@ namespace Rock.Tests.Reporting
                 ["Search"] = "a;b"
             } );
 
-            Assert.AreEqual( 3, result.Count );
+            Assert.HasCount( 3, result );
             Assert.AreEqual( "12", result["GroupId"] );
             Assert.AreEqual( string.Empty, result["GroupName"] );
             Assert.AreEqual( string.Empty, result["Search"] );
@@ -136,7 +136,7 @@ namespace Rock.Tests.Reporting
                 new KeyValuePair<string, string>( "groupid", "13" )
             } );
 
-            Assert.AreEqual( 1, result.Count );
+            Assert.HasCount( 1, result );
             Assert.AreEqual( "13", result["GroupId"] );
         }
 
@@ -146,7 +146,7 @@ namespace Rock.Tests.Reporting
             var result = ReportingHelper.GetSqlSafePageParameters( new Dictionary<string, string>() );
 
             Assert.IsNotNull( result );
-            Assert.AreEqual( 0, result.Count );
+            Assert.IsEmpty( result );
         }
 
         [TestMethod]
@@ -155,7 +155,7 @@ namespace Rock.Tests.Reporting
             var result = ReportingHelper.GetSqlSafePageParameters( null );
 
             Assert.IsNotNull( result );
-            Assert.AreEqual( 0, result.Count );
+            Assert.IsEmpty( result );
         }
 
         [TestMethod]

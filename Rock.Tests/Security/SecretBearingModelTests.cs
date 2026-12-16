@@ -79,7 +79,7 @@ namespace Rock.Tests.Security
         {
             var code = new IdentityVerificationCode { Code = "482913" };
 
-            Assert.IsFalse( code.ToJson().Contains( "482913" ) );
+            Assert.DoesNotContain( "482913", code.ToJson() );
         }
 
         [TestMethod]
