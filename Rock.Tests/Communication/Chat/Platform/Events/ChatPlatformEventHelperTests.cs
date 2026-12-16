@@ -1161,6 +1161,23 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
         }
 
         [TestMethod]
+        public void Points_FailureDoesNotReportAnEmailSwitchChange()
+        {
+            var world = new World
+            {
+                ReadChatPageUrl = () => null,
+                PointsAttributeGuid = Guid.NewGuid(),
+                ResolvePointsWriter = guid => null
+            };
+            world.Platform.ClaimsInTurn( Claim( Points( Guid.NewGuid(), Cindy, 7 ) ) );
+
+            var summary = world.Run().Describe();
+            StringAssert.Contains( summary, "Chat Points Person attribute" );
+            StringAssert.Contains( summary, "1 failed." );
+            StringAssert.Contains( summary, "Missed message emails are off" );
+        }
+
+        [TestMethod]
         public void Points_OnlyTheBadRowsRetryAndMailStillGoes()
         {
             var written = new List<int>();

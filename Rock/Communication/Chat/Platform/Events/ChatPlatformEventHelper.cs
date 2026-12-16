@@ -254,6 +254,11 @@ namespace Rock.Communication.Chat.Platform.Events
             public bool WereEmailsOff { get; set; }
 
             /// <summary>
+            /// Whether an earlier page found missed chat emails on.
+            /// </summary>
+            public bool WereEmailsOn { get; set; }
+
+            /// <summary>
             /// Why the run stopped short or did nothing, or null.
             /// </summary>
             public string Problem { get; set; }
@@ -279,14 +284,12 @@ namespace Rock.Communication.Chat.Platform.Events
                     Unhandled,
                     Failed );
 
-                // Off, the run reads no missed email it claims, so those counts would all be zero.
-                // Only one that was emailed or refused means the switch went off during the run.
+                // A failed points write or report alert says nothing about the email switch.
                 var dropped = string.Format( CultureInfo.InvariantCulture, "{0} {1} dropped unsent.", Dropped, Dropped == 1 ? "was" : "were" );
-                var emailed = Sent + NotSent + Failed;
-                var others = Repeated + Unhandled;
+                var others = Claimed - Dropped;
                 var body = !WereEmailsOff
                     ? counts
-                    : emailed == 0
+                    : !WereEmailsOn
                         ? ( others == 0 ? string.Empty : counts + " " ) + "Missed message emails are off; " + dropped
                         : counts + " Then missed message emails were turned off; " + dropped;
 
@@ -744,10 +747,8 @@ namespace Rock.Communication.Chat.Platform.Events
 
                 report.Claimed += claimed.Events.Count;
 
-                if ( chatPageUrl == null )
-                {
-                    report.WereEmailsOff = true;
-                }
+                report.WereEmailsOff |= chatPageUrl == null;
+                report.WereEmailsOn |= !report.WereEmailsOff;
 
                 var done = new List<Guid>();
                 var dropped = 0;
