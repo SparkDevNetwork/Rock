@@ -331,7 +331,7 @@ namespace Rock.Communication.Chat.Platform.Session
             return new ChatShellInitializationBox
             {
                 Session = session,
-                PointImage = session?.Gate == ToGateCode( ChatMintGate.Ok ) ? ChatPointImage.Current : null,
+                PointImage = session?.Gate == ToGateCode( ChatMintGate.Ok ) ? ChatPointsExtension.Image : null,
                 OrganizationName = organizationName
             };
         }

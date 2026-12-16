@@ -262,6 +262,25 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
         }
 
         [TestMethod]
+        public void Points_OnlyAPluginCanRegisterTheOptionalDestination()
+        {
+            var guid = Guid.NewGuid();
+            try
+            {
+                ChatPointsExtension.Register( null, null, guid );
+                Assert.AreEqual( guid, ChatPointsExtension.PersonAttributeGuid );
+                Assert.IsNull( ChatPointsExtension.Image );
+                Assert.IsFalse( JsonConvert.SerializeObject( ChatSessionHelper.BuildInitializationBox( null, "Church" ) ).Contains( guid.ToString() ) );
+            }
+            finally
+            {
+                ChatPointsExtension.Register( null, null );
+            }
+
+            Assert.IsNull( ChatPointsExtension.PersonAttributeGuid );
+        }
+
+        [TestMethod]
         public void PointImage_OnlyInstalledLocalFilesWithVersionsReachTheShell()
         {
             var box = ChatSessionHelper.BuildInitializationBox( null, "Church", null, null, null, "https://example.org/icon.svg" );
@@ -270,16 +289,16 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
             string Version( string path ) => path.Substring( 1 ) + "?v=123";
             const string small = "~/Plugins/Local/Images/point.svg";
             const string large = "~/Plugins/Local/Images/large.png";
-            var image = ChatPointImage.Build( small, large, Version );
+            var image = ChatPointsExtension.BuildImage( small, large, Version );
             Assert.AreEqual( "/Plugins/Local/Images/point.svg?v=123", image.SmallUrl );
             Assert.AreEqual( "/Plugins/Local/Images/large.png?v=123", image.LargeUrl );
-            Assert.IsNull( ChatPointImage.Build( small, large, path => path.Substring( 1 ) ) );
+            Assert.IsNull( ChatPointsExtension.BuildImage( small, large, path => path.Substring( 1 ) ) );
 
             foreach ( var invalid in new[] { null, "//other.example/a.svg", "https://other.example/a.svg", "~//other.example/a.svg",
                 "~/Plugins/../a.svg", "~/Plugins/a.svg?x=1", "~/Plugins/a.svg#x", "~/Plugins/a.aspx", "~/Plugins/%2fother/a.png", "~/Plugins/\\a.svg" } )
             {
-                Assert.IsNull( ChatPointImage.Build( invalid, large, Version ) );
-                Assert.IsNull( ChatPointImage.Build( small, invalid, Version ) );
+                Assert.IsNull( ChatPointsExtension.BuildImage( invalid, large, Version ) );
+                Assert.IsNull( ChatPointsExtension.BuildImage( small, invalid, Version ) );
             }
         }
 
