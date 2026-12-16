@@ -24,6 +24,10 @@ using System.Data.Entity.Infrastructure;
 using Rock.Data;
 using Rock.Security;
 
+#if NET
+using DbEntityEntry = Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry;
+#endif
+
 namespace Rock.Model
 {
     public partial class EventItemOccurrence

@@ -530,7 +530,43 @@ namespace Rock.Data
         /// <returns></returns>
         public IQueryable<int> GetIds( ParameterExpression parameterExpression, Expression whereExpression )
         {
+#if REVIEW_NET
+            /*
+                12/3/26 - CLAUDE
+
+                Data transforms (FamilyMembersTransform and the other person
+                transforms) call this to build an inner id query, then return
+                an outer expression over the same parameterExpression. With the
+                caller's parameter, the inner Where lambda declares the same
+                ParameterExpression object that the outer expression uses. EF6
+                accepted that. EF Core's navigation expansion rewrites the outer
+                parameter everywhere, including the inner lambda's declaration,
+                and throws "rewriting a node of type ParameterExpression must
+                return a non-null value of the same type". Rebinding the where
+                expression to a fresh parameter gives the inner query its own.
+
+                Reason: EF Core cannot nest a lambda that redeclares an outer parameter.
+
+                12/8/26 - CLAUDE
+
+                The .NET Framework build keeps the original develop code until
+                the fresh parameter has been tested with EF6. The rebinding
+                should work there too, and once it is confirmed the #if can be
+                removed so both builds use it.
+
+                Reason: Keep the EF6 code path unchanged until it is tested.
+            */
+            var idParameterExpression = Expression.Parameter( parameterExpression.Type, parameterExpression.Name );
+            var idWhereExpression = whereExpression == null
+                ? null
+                : LinqPredicateBuilder.ParameterRebinder.ReplaceParameters(
+                    new Dictionary<ParameterExpression, ParameterExpression> { { parameterExpression, idParameterExpression } },
+                    whereExpression );
+
+            return Get( idParameterExpression, idWhereExpression, null ).Select( t => t.Id );
+#else
             return Get( parameterExpression, whereExpression, null ).Select( t => t.Id );
+#endif
         }
 
         /// <summary>

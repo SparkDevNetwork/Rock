@@ -21,12 +21,15 @@ using System.Linq;
 using System.Runtime.Serialization;
 using System.Text;
 using System.Web;
+#if REVIEW_NETFRAMEWORK
 using System.Web.Security;
+#endif
 
 using Rock.Bus.Message;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
+using Rock.Net;
 using Rock.Utility;
 using Rock.Utility.Settings;
 using Rock.Web.Cache;
@@ -886,6 +889,7 @@ namespace Rock.Security
             };
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the user data in an authentication ticket.
         /// </summary>
@@ -924,6 +928,7 @@ namespace Rock.Security
                 isImpersonated: formsAuthenticationTicket.UserData?.ToString().ToLower() == "true",
                 isTwoFactorAuthenticated: false );
         }
+#endif
 
         /// <summary>
         /// Sets the auth cookie.
@@ -978,6 +983,7 @@ namespace Rock.Security
             new Rock.Model.PersonSessionService( rockContext ).StartSessionForUserName( requestContext, userName, isPersisted, isTwoFactorAuthenticated );
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Checks to see if the user's browser is recognized and sets the recognition cookie for future checks.
         /// </summary>
@@ -1005,6 +1011,7 @@ namespace Rock.Security
         {
             RockPage.AddOrUpdateCookie( ROCK_BROWSER_RECOGNITION_COOKIE, personRecognitionValue, RockDateTime.SystemDateTime.AddYears( 1 ) );
         }
+#endif
 
         /// <summary>
         /// Signs the current user out of Rock.
@@ -1070,6 +1077,7 @@ namespace Rock.Security
             return ItemAuthorized( entity, action, person, true, checkParentAuthority, ref recursiveCallCount );
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Sets the unsecure person identifier (COOKIE_UNSECURED_PERSON_IDENTIFIER) cookie.
         /// </summary>
@@ -1089,6 +1097,7 @@ namespace Rock.Security
             httpcookie.Expires = RockDateTime.SystemDateTime.AddYears( 1 );
             RockPage.AddOrUpdateCookie( httpcookie );
         }
+#endif
 
         /// <summary>
         /// Gets the person alias unique identifier from the unsecure person
@@ -1099,9 +1108,13 @@ namespace Rock.Security
         [Rock.Attribute.RockInternal( "17.11", true )]
         public static Guid? GetUnsecurePersonIdentifier()
         {
-            var httpCookie = HttpContext.Current?.Request.Cookies[Rock.Security.Authorization.COOKIE_UNSECURED_PERSON_IDENTIFIER];
+#if REVIEW_NETFRAMEWORK
+            var httpCookie = HttpContext.Current?.Request.Cookies[Rock.Security.Authorization.COOKIE_UNSECURED_PERSON_IDENTIFIER]?.Value;
+#else
+            var httpCookie = RockRequestContextAccessor.Current?.GetCookieValue( Rock.Security.Authorization.COOKIE_UNSECURED_PERSON_IDENTIFIER );
+#endif
 
-            return GetUnsecurePersonIdentifier( httpCookie?.Value );
+            return GetUnsecurePersonIdentifier( httpCookie );
         }
 
         /// <summary>

@@ -54,7 +54,9 @@ namespace Rock.Model
         /// </value>
         [MaxLength( 32 )]
         [HideFromReporting]
+#if NETFRAMEWORK
         [Index( IsUnique = true )]
+#endif
         public string Token { get; private set; }
 
         // NOTE: Intentionally do not include [DataMember] on Token so that is isn't accessible to REST api or Lava

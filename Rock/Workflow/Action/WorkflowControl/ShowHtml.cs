@@ -74,6 +74,7 @@ namespace Rock.Workflow.Action
                 return false;
             }
 
+#if REVIEW_NETFRAMEWORK
             HttpContext httpContext = HttpContext.Current;
             if ( httpContext != null )
             {
@@ -113,6 +114,7 @@ namespace Rock.Workflow.Action
                     }
                 }
             }
+#endif
 
             return true;
         }

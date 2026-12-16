@@ -44,7 +44,9 @@ namespace Rock.Model
         [Required]
         [MaxLength( 23 )]
         [DataMember( IsRequired = true )]
+#if NETFRAMEWORK
         [Index( "IX_FullNumber" )]
+#endif
         public string FullNumber
         {
             get

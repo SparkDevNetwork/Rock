@@ -18,8 +18,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
-#if NETFRAMEWORK
 using System.Web;
+#if NETFRAMEWORK
 using System.Web.UI;
 #endif
 

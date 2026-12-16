@@ -95,6 +95,28 @@ namespace Rock.Security
                      */
                     var tempDictionary = new Dictionary<string, byte[]>();
 
+#if REVIEW_NET
+                    /*
+                        11/17/26 - CLAUDE
+
+                        ConfigurationManager.AppSettings is empty on .NET Core,
+                        so the keys come from the initialization settings, which
+                        load them in the same order and stop at the first
+                        missing one. The dictionary key is the setting name
+                        (OldDataEncryptionKey, OldDataEncryptionKey1, ...)
+                        because it is also used to derive the purpose keys.
+
+                        Reason: Read the encryption keys on .NET Core.
+                    */
+                    var oldKeys = Rock.Configuration.RockApp.Current?.InitializationSettings?.OldDataEncryptionKeys ?? new List<string>();
+
+                    for ( var index = 0; index < oldKeys.Count; index++ )
+                    {
+                        var appSettingKey = index == 0 ? "OldDataEncryptionKey" : $"OldDataEncryptionKey{index}";
+                        Rfc2898DeriveBytes key = new Rfc2898DeriveBytes( oldKeys[index], _salt );
+                        tempDictionary.Add( appSettingKey, key.GetBytes( 32 ) );
+                    }
+#else
                     int i = 0;
                     var appSettingKey = "OldDataEncryptionKey";
                     var dataEncryptionKey = ConfigurationManager.AppSettings[appSettingKey];
@@ -107,6 +129,7 @@ namespace Rock.Security
                         appSettingKey = $"OldDataEncryptionKey{i}";
                         dataEncryptionKey = ConfigurationManager.AppSettings[appSettingKey];
                     }
+#endif
 
                     _oldDataEncryptionKeyBytesBacker = tempDictionary;
                 }
@@ -156,7 +179,12 @@ namespace Rock.Security
         /// <returns></returns>
         private static string GetDataEncryptionKey()
         {
+#if REVIEW_NET
+            // ConfigurationManager.AppSettings is empty on .NET Core.
+            return Rock.Configuration.RockApp.Current?.InitializationSettings?.DataEncryptionKey;
+#else
             return ConfigurationManager.AppSettings["DataEncryptionKey"];
+#endif
         }
 
         /// <summary>
@@ -1143,7 +1171,12 @@ namespace Rock.Security
         /// <exception cref="System.Configuration.ConfigurationErrorsException">Account encoding requires a 'PasswordKey' app setting</exception>
         public static string GetSHA1Hash( string plainText )
         {
+#if REVIEW_NET
+            // ConfigurationManager.AppSettings is empty on .NET Core.
+            string passwordKey = Rock.Configuration.RockApp.Current?.InitializationSettings?.PasswordKey;
+#else
             string passwordKey = ConfigurationManager.AppSettings["PasswordKey"];
+#endif
             if ( String.IsNullOrWhiteSpace( passwordKey ) )
             {
                 throw new ConfigurationErrorsException( "Account encoding requires a 'PasswordKey' app setting" );

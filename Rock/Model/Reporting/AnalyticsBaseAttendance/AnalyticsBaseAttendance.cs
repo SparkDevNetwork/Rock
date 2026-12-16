@@ -42,7 +42,9 @@ namespace Rock.Model
         /// The attendance identifier.
         /// </value>
         [DataMember]
+#if NETFRAMEWORK
         [Index( IsUnique = true )]
+#endif
         public int AttendanceId { get; set; }
 
         /// <summary>
@@ -194,7 +196,9 @@ namespace Rock.Model
         /// A <see cref="System.DateTime"/> representing the start date and time/check in date and time.
         /// </value>
         [DataMember]
+#if NETFRAMEWORK
         [Index( "IX_StartDateTime" )]
+#endif
         public DateTime StartDateTime { get; set; }
 
         /// <summary>

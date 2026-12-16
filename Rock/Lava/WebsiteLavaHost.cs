@@ -36,11 +36,13 @@ namespace Rock.Lava
 
         #region ILava Host implementation
 
+#if REVIEW_NETFRAMEWORK
         internal virtual HttpRequest GetCurrentRequest()
         {
             var request = HttpContext.Current?.Request;
             return request;
         }
+#endif
 
         /// <inheritdoc />
         public bool TryGetConfigurationSetting( string settingKey, out string value )
@@ -78,6 +80,9 @@ namespace Rock.Lava
         /// <returns></returns>
         protected virtual string GetCurrentThemeName()
         {
+#if REVIEW_NET
+            throw new NotImplementedException();
+#else
             // Get the theme from the current page.
             if ( HttpContext.Current?.Handler is RockPage page )
             {
@@ -90,6 +95,7 @@ namespace Rock.Lava
                     return page.Site.Theme;
                 }
             }
+#endif
 
             var requestContext = RockApp.Current.GetRequiredService<IRockRequestContextAccessor>().RockRequestContext;
 
@@ -121,6 +127,9 @@ namespace Rock.Lava
         /// <returns></returns>
         public string ResolveRockUrl( string input )
         {
+#if REVIEW_NET
+            throw new NotImplementedException();
+#else
             if ( string.IsNullOrWhiteSpace( input ) )
             {
                 return string.Empty;
@@ -163,6 +172,7 @@ namespace Rock.Lava
             }
 
             return url;
+#endif
         }
 
         #endregion

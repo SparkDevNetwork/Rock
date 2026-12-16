@@ -76,6 +76,7 @@ namespace Rock.Field.Types
             return clientValues;
         }
 
+#if NETFRAMEWORK
         /// <summary>
         /// Creates the HTML controls required to configure this type of field
         /// </summary>
@@ -151,6 +152,7 @@ namespace Rock.Field.Types
                 tbRepeatColumns.Visible = !cbEnhanced.Checked;
             }
         }
+#endif
 
         #endregion Configuration
 
@@ -246,6 +248,7 @@ namespace Rock.Field.Types
             return GetListSource( configurationValues );
         }
 
+#if NETFRAMEWORK
         /// <summary>
         /// Creates the control(s) necessary for prompting user for a new value
         /// </summary>
@@ -348,6 +351,7 @@ namespace Rock.Field.Types
                 }
             }
         }
+#endif
 
         #endregion
 
@@ -367,6 +371,7 @@ namespace Rock.Field.Types
             }
         }
 
+#if NETFRAMEWORK
         /// <summary>
         /// Gets the filter value control.
         /// </summary>
@@ -431,6 +436,7 @@ namespace Rock.Field.Types
                 ( ( RockDropDownList ) control ).SetValue( value );
             }
         }
+#endif
 
         /// <summary>
         /// Formats the filter value value.

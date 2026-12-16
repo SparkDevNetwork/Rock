@@ -144,8 +144,13 @@ namespace Rock.Lava.Blocks
                             {
                                 Sql = sql,
                                 Duration = stopWatch.ElapsedTicks,
+#if REVIEW_NET
+                                Database = rockMockContext.Database.GetDbConnection().Database,
+                                Server = rockMockContext.Database.GetDbConnection().DataSource
+#else
                                 Database = rockMockContext.Database.Connection.Database,
                                 Server = rockMockContext.Database.Connection.DataSource
+#endif
                             } );
                         }
                         break;

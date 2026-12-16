@@ -58,6 +58,7 @@ namespace Rock.Storage.AssetStorage
 
         #region Properties
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets or sets the file system component HTTP context.
         /// </summary>
@@ -71,6 +72,7 @@ namespace Rock.Storage.AssetStorage
                 return System.Web.HttpContext.Current;
             }
         }
+#endif
 
         /// <summary>
         /// Specify the font awesome icon for the AssetStorageComponent here. It will display in the folder tree.
@@ -440,6 +442,9 @@ namespace Rock.Storage.AssetStorage
         /// <returns></returns>
         protected virtual string GetFileTypeIcon( string fileName )
         {
+#if REVIEW_NET
+            return "/Assets/Icons/FileTypes/other.png";
+#else
             // If this not running in an actual HttpContext (tests), just return the "other" icon.
             if ( FileSystemComponentHttpContext == null )
             {
@@ -456,6 +461,7 @@ namespace Rock.Storage.AssetStorage
             }
 
             return virtualThumbnailFilePath;
+#endif
         }
 
         /// <summary>
@@ -467,6 +473,7 @@ namespace Rock.Storage.AssetStorage
             return "/Assets/Images/corrupt-image.jpg";
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the image thumbnail using the provided Asset. If a thumbnail already exists it will be overwritten.
         /// </summary>
@@ -487,6 +494,7 @@ namespace Rock.Storage.AssetStorage
                 CreateImageThumbnailFromStream( assetStorageProvider, asset, physicalThumbPath, width, height );
             }
         }
+#endif
 
         /// <summary>
         /// Deletes the image thumbnail for the provided Asset. If the asset is a file then the singel thumbnail
@@ -624,6 +632,7 @@ namespace Rock.Storage.AssetStorage
 
         #region Private Methods
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the image thumbnail from file.
         /// </summary>
@@ -702,6 +711,7 @@ namespace Rock.Storage.AssetStorage
                 throw;
             }
         }
+#endif
 
         #endregion Private Methods
     }

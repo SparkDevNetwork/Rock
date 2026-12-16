@@ -126,7 +126,11 @@ namespace Rock.Storage.Provider
              */
             var contentType = binaryFile.MimeType.IsNotNullOrWhiteSpace()
                 ? binaryFile.MimeType
+#if REVIEW_NETFRAMEWORK
                 : System.Web.MimeMapping.GetMimeMapping( binaryFile.FileName );
+#else
+                : System.Net.Mime.MediaTypeNames.Application.Octet;
+#endif
 
             blobClient.Upload( binaryFile.ContentStream, new Azure.Storage.Blobs.Models.BlobUploadOptions
             {

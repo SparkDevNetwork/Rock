@@ -51,7 +51,9 @@ namespace Rock.Model
         /// The name.
         /// </value>
         [DataMember]
+#if NETFRAMEWORK
         [Index( IsUnique = true )]
+#endif
         [MaxLength(200)]
         [StringValidation( StringValidationProfile.Name )]
         public string Name { get; set; }
@@ -77,7 +79,9 @@ namespace Rock.Model
         /// This is a Unique Constraint, but we make it a filtered unique constraint
         /// where it only applies to non-null values.
         /// </remarks>
+#if NETFRAMEWORK
         [Index( IsUnique = true )]
+#endif
         public int? AliasPersonId { get; set; }
 
         /// <summary>

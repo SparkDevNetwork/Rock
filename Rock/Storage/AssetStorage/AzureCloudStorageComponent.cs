@@ -331,7 +331,9 @@ namespace Rock.Storage.AssetStorage
                     Reason: Assets uploaded to Azure Cloud Storage must be served with the correct Content-Type.
                     https://github.com/SparkDevNetwork/Rock/issues/7112
                  */
+#if REVIEW_NETFRAMEWORK
                 blockBlob.Properties.ContentType = System.Web.MimeMapping.GetMimeMapping( GetNameFromKey( asset.Key ) );
+#endif
                 blockBlob.UploadFromStream( asset.AssetStream );
                 return true;
             }
@@ -566,6 +568,7 @@ namespace Rock.Storage.AssetStorage
         /// <returns></returns>
         public override string GetThumbnail( AssetStorageProvider assetStorageProvider, string assetKey, DateTime? lastModifiedDateTime )
         {
+#if REVIEW_NETFRAMEWORK
             string name = GetNameFromKey( assetKey );
             string path = GetPathFromKey( assetKey );
 
@@ -598,8 +601,12 @@ namespace Rock.Storage.AssetStorage
             CreateImageThumbnail( assetStorageProvider, new Asset { Name = name, Key = assetKey, Type = AssetType.File }, physicalThumbPath, false );
 
             return virtualThumbPath;
+#else
+            throw new NotImplementedException();
+#endif
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Deletes the image thumbnail for the provided Asset. If the asset is a file then the singel thumbnail
         /// is deleted. If the asset is a directory then a recurrsive delete is done.
@@ -610,6 +617,7 @@ namespace Rock.Storage.AssetStorage
         {
             base.DeleteImageThumbnail( assetStorageProvider, asset );
         }
+#endif
 
         #endregion Override Methods
 

@@ -43,7 +43,13 @@ namespace Rock.Field.Types
         /// <inheritdoc/>
         public override string GetTextValue( string value, Dictionary<string, string> configurationValues )
         {
-            return DateRangePicker.FormatDelimitedValues( value ) ?? value;
+            // Show a value that is not a pair of dates as it is.
+            if ( value.IsNullOrWhiteSpace() || value.Split( ',' ).Length != 2 )
+            {
+                return value;
+            }
+
+            return DateRange.FromDelimitedValues( value ).ToString( "d" );
         }
 
         #endregion

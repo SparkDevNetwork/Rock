@@ -1,4 +1,4 @@
-﻿// <copyright>
+// <copyright>
 // Copyright by the Spark Development Network
 //
 // Licensed under the Rock Community License (the "License");
@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+#if REVIEW_NETFRAMEWORK
 using System;
 using System.IO;
 using System.Linq;
@@ -373,3 +374,4 @@ namespace Rock.Lava.Blocks
         #endregion Support Classes
     }
 }
+#endif

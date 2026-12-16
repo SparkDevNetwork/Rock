@@ -144,8 +144,10 @@ namespace Rock.Model
         /// A <see cref="System.Boolean"/> value that is <c>true</c> if the Person is deceased; otherwise <c>false</c>.
         /// </value>
         [DataMember]
+#if NETFRAMEWORK
         [Index( "IX_IsDeceased_FirstName_LastName", IsUnique = false, Order = 1 )]
         [Index( "IX_IsDeceased_LastName_FirstName", IsUnique = false, Order = 1 )]
+#endif
         public bool IsDeceased
         {
             get
@@ -179,8 +181,10 @@ namespace Rock.Model
         /// </value>
         [MaxLength( 50 )]
         [DataMember]
+#if NETFRAMEWORK
         [Index( "IX_IsDeceased_FirstName_LastName", IsUnique = false, Order = 2 )]
         [Index( "IX_IsDeceased_LastName_FirstName", IsUnique = false, Order = 3 )]
+#endif
         [StringValidation( StringValidationProfile.Name )]
         public string FirstName { get; set; }
 
@@ -219,8 +223,10 @@ namespace Rock.Model
         [MaxLength( 50 )]
         [DataMember]
         [Previewable]
+#if NETFRAMEWORK
         [Index( "IX_IsDeceased_FirstName_LastName", IsUnique = false, Order = 3 )]
         [Index( "IX_IsDeceased_LastName_FirstName", IsUnique = false, Order = 2 )]
+#endif
         [StringValidation( StringValidationProfile.Name )]
         public string LastName { get; set; }
 
@@ -377,7 +383,9 @@ namespace Rock.Model
         /// </value>
         [MaxLength( 50 )]
         [DataMember]
+#if NETFRAMEWORK
         [Index( "IX_GivingId" )]
+#endif
         public string GivingId { get; private set; }
 
         /// <summary>
@@ -401,7 +409,9 @@ namespace Rock.Model
         [Previewable]
         // DV See also: Rock.Communication.EmailAddressFieldValidator _emailAddressRegex, make sure the two stay in sync. #4829, #4867
         [RegularExpression( @"\s*(?:[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*|""(?:[\x01-\x08\x0b\x0c\x0e-\x1f\x21\x23-\x5b\x5d-\x7f]|\\[\x01-\x09\x0b\x0c\x0e-\x7f])*"")@(?:(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?|\[(?:(?:(2(5[0-5]|[0-4][0-9])|1[0-9][0-9]|[1-9]?[0-9]))\.){3}(?:(2(5[0-5]|[0-4][0-9])|1[0-9][0-9]|[1-9]?[0-9])|[A-Za-z0-9-]*[A-Za-z0-9]:(?:[\x01-\x08\x0b\x0c\x0e-\x1f\x21-\x5a\x53-\x7f]|\\[\x01-\x09\x0b\x0c\x0e-\x7f])+)\])\s*", ErrorMessage = "The Email address is invalid" )]
+#if NETFRAMEWORK
         [Index( "IX_Email" )]
+#endif
         [StringValidation( StringValidationProfile.PlainText )]
         public string Email { get; set; }
 

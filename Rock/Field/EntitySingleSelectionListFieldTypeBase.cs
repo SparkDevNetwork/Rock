@@ -103,6 +103,7 @@ namespace Rock.Field.Types
 
         #region Edit Control
 
+#if NETFRAMEWORK
         /// <summary>
         /// Creates the control(s) necessary for prompting user for a new value
         /// </summary>
@@ -165,11 +166,13 @@ namespace Rock.Field.Types
                 editControl.SetValue( value );
             }
         }
+#endif
 
         #endregion
 
         #region Entity Methods
 
+#if NETFRAMEWORK
         /// <summary>
         /// Gets the edit value as the IEntity.Id
         /// </summary>
@@ -199,6 +202,7 @@ namespace Rock.Field.Types
 
             SetEditValue( control, configurationValues, guidValue );
         }
+#endif
 
         /// <summary>
         /// Gets the entity.

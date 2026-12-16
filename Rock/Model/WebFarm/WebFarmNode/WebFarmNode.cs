@@ -52,7 +52,9 @@ namespace Rock.Model
         [DataMember( IsRequired = true )]
         [Required]
         [MaxLength( 250 )]
+#if NETFRAMEWORK
         [Index( IsUnique = true )]
+#endif
         [StringValidation( StringValidationProfile.Name )]
         public string NodeName { get; set; }
 
@@ -126,7 +128,9 @@ namespace Rock.Model
         /// The current leadership polling interval seconds.
         /// </value>
         [DataMember]
+#if NETFRAMEWORK
         [Index( IsUnique = true )]
+#endif
         public decimal CurrentLeadershipPollingIntervalSeconds { get; set; }
 
         /// <summary>

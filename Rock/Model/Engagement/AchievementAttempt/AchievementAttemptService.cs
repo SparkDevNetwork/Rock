@@ -172,7 +172,6 @@ namespace Rock.Model
                 var personAliasService = new PersonAliasService( ( RockContext ) Context );
                 var personAliasQuery = personAliasService
                     .Queryable()
-                    .AsNoTracking()
                     .Where( pa => pa.Id == achieverEntityId )
                     .SelectMany( pa => pa.Person.Aliases )
                     .Select( pa => pa.Id );

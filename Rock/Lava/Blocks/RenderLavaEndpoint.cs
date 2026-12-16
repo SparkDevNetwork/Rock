@@ -162,6 +162,7 @@ namespace Rock.Lava.Blocks
         /// <returns>The output from the application endpoint.</returns>
         private string MergeRequest( LavaEndpointCache lavaEndpoint, LavaApplicationCache lavaApplication, Person currentPerson, NameValueCollection localQueryParams )
         {
+#if REVIEW_NETFRAMEWORK
             var mergeFields = LavaApplicationRequestHelpers.RequestToDictionary( HttpContext.Current.Request, currentPerson );
             mergeFields.Add( "ConfigurationRigging", lavaApplication.ConfigurationRigging );
 
@@ -187,6 +188,9 @@ namespace Rock.Lava.Blocks
             {
                 return string.Empty;
             }
+#else
+            throw new NotImplementedException();
+#endif
         }
 
         #endregion

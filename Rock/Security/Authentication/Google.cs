@@ -20,7 +20,9 @@ using System.ComponentModel;
 using System.ComponentModel.Composition;
 using System.Net;
 using System.Web;
+#if REVIEW_NETFRAMEWORK
 using System.Web.Security;
+#endif
 
 using Newtonsoft.Json;
 
@@ -75,6 +77,7 @@ namespace Rock.Security.ExternalAuthentication
             get { return true; }
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Tests the Http Request to determine if authentication should be tested by this
         /// authentication provider.
@@ -95,6 +98,7 @@ namespace Rock.Security.ExternalAuthentication
         {
             return GenerateExternalLoginUrl( GetRedirectUrl( request ), request.QueryString["returnurl"] );
         }
+#endif
 
         /// <summary>
         /// JSON Class for Access Token Response
@@ -126,6 +130,7 @@ namespace Rock.Security.ExternalAuthentication
             public string token_type { get; set; }
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <inheritdoc/>
         public override bool Authenticate( HttpRequest request, out string userName, out string returnUrl )
         {
@@ -142,6 +147,7 @@ namespace Rock.Security.ExternalAuthentication
 
             return result.IsAuthenticated;
         }
+#endif
 
         /// <summary>
         /// Gets the URL of an image that should be displayed.
@@ -153,11 +159,13 @@ namespace Rock.Security.ExternalAuthentication
             return string.Empty;
         }
 
+#if REVIEW_NETFRAMEWORK
         private string GetRedirectUrl( HttpRequest request )
         {
             Uri uri = new Uri( request.UrlProxySafe().ToString() );
             return uri.Scheme + "://" + uri.GetComponents( UriComponents.HostAndPort, UriFormat.UriEscaped ) + uri.LocalPath;
         }
+#endif
 
         /// <summary>
         /// Authenticates the user based on user name and password
@@ -480,7 +488,11 @@ namespace Rock.Security.ExternalAuthentication
             }
             catch ( Exception ex )
             {
+#if REVIEW_NETFRAMEWORK
                 ExceptionLogService.LogException( ex, HttpContext.Current );
+#else
+                ExceptionLogService.LogException( ex );
+#endif
             }
 
             return result;

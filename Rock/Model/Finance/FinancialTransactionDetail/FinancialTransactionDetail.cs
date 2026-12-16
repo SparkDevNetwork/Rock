@@ -70,7 +70,9 @@ namespace Rock.Model
         /// A <see cref="System.Decimal"/> representing the total amount of the transaction detail.
         /// </value>
         [DataMember]
+#if NETFRAMEWORK
         [BoundFieldType( typeof( Rock.Web.UI.Controls.CurrencyField ) )]
+#endif
         public decimal Amount { get; set; }
 
         /// <summary>
@@ -112,7 +114,9 @@ namespace Rock.Model
         /// A <see cref="System.Decimal"/> representing the fee amount of the transaction detail.
         /// </value>
         [DataMember]
+#if NETFRAMEWORK
         [BoundFieldType( typeof( Rock.Web.UI.Controls.CurrencyField ) )]
+#endif
         [IncludeAsEntityProperty]
         public decimal? FeeAmount { get; set; }
 
@@ -126,7 +130,9 @@ namespace Rock.Model
         /// The fee coverage amount.
         /// </value>
         [DataMember]
+#if NETFRAMEWORK
         [BoundFieldType( typeof( Rock.Web.UI.Controls.CurrencyField ) )]
+#endif
         [DecimalPrecision(18, 2)]
         public decimal? FeeCoverageAmount { get; set; }
 
@@ -140,7 +146,9 @@ namespace Rock.Model
         /// This value will be in the currency specified by the Financial Transaction's Foreign Currency Code which defaults to USD.
         /// </remarks>
         [DataMember]
+#if NETFRAMEWORK
         [BoundFieldType( typeof( Web.UI.Controls.CurrencyField ) )]
+#endif
         [DecimalPrecision( 18, 2 )]
         public decimal? ForeignCurrencyAmount { get; set; }
 

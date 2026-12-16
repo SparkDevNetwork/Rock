@@ -52,7 +52,9 @@ namespace Rock.Model
         /// user interface and logs. It should be short, but descriptive.
         /// </summary>
         [Required]
+#if NETFRAMEWORK
         [Index( IsUnique = true )]
+#endif
         [MaxLength( 50 )]
         [DataMember( IsRequired = true )]
         [StringValidation( StringValidationProfile.Name )]

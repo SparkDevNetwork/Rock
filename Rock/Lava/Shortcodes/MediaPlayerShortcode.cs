@@ -563,12 +563,14 @@ so you can customize this to be exactly what you want.</p>
             result.WriteLine( $"<div id=\"{elementId}\" style=\"{style}\"${classAttribute}></div>" );
             result.WriteLine( script );
 
+#if REVIEW_NETFRAMEWORK
             // If we have a RockPage related to the current request then
             // register all the JS and CSS links we need.
             if ( HttpContext.Current != null && HttpContext.Current.Handler is System.Web.UI.Page page )
             {
                 Rock.Web.UI.Controls.MediaPlayer.AddLinksForMediaToPage( options.MediaUrl, page );
             }
+#endif
         }
 
         #endregion

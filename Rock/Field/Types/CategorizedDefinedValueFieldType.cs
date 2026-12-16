@@ -17,8 +17,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-#if NETFRAMEWORK
 using System.Web;
+#if NETFRAMEWORK
 using System.Web.UI;
 using System.Web.UI.WebControls;
 #endif
@@ -31,7 +31,9 @@ using Rock.ViewModels.Utility;
 using Rock.Web.Cache;
 using Rock.Web.UI.Controls;
 
+#if NETFRAMEWORK
 using TreeNode = Rock.Web.UI.Controls.TreeNode;
+#endif
 
 using Rock.Configuration;
 
@@ -97,6 +99,7 @@ namespace Rock.Field.Types
             }
         }
 
+#if NETFRAMEWORK
         private List<ListItem> GetDefinedValueListItems( int? definedTypeId )
         {
             var definedValues = new List<ListItem>();
@@ -115,6 +118,7 @@ namespace Rock.Field.Types
 
             return definedValues;
         }
+#endif
 
         #endregion
 
@@ -399,10 +403,12 @@ namespace Rock.Field.Types
             }
         }
 
+#if NETFRAMEWORK
         private class DefinedValueTreeNode : CategorizedValuePickerItem
         {
             public string ParentKey { get; set; }
         }
+#endif
 
         #endregion
 
@@ -907,6 +913,7 @@ namespace Rock.Field.Types
 
         #region IEntityFieldType
 
+#if NETFRAMEWORK
         /// <inheritdoc/>
         public int? GetEditValueAsEntityId( Control control, Dictionary<string, ConfigurationValue> configurationValues )
         {
@@ -918,6 +925,7 @@ namespace Rock.Field.Types
         {
             SetEditValue( control, configurationValues, id.ToString() );
         }
+#endif
 
         /// <inheritdoc/>
         public IEntity GetEntity( string value )

@@ -94,7 +94,9 @@ namespace Rock.Model
         /// </value>
         [Required]
         [DataMember( IsRequired = true )]
+#if NETFRAMEWORK
         [Index( "IX_EntityId_AttributeId", IsUnique = true, Order = 2 )]
+#endif
         public int AttributeId { get; set; }
 
         /// <summary>
@@ -107,7 +109,9 @@ namespace Rock.Model
         /// A <see cref="System.Int32"/> that identifies the Id of the entity instance that uses this AttributeValue.
         /// </value>
         [DataMember]
+#if NETFRAMEWORK
         [Index( "IX_EntityId_AttributeId", IsUnique = true, Order = 1 )]
+#endif
         public int? EntityId { get; set; }
 
         /// <summary>

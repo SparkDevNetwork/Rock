@@ -60,6 +60,9 @@ namespace Rock.Security.Authentication.ExternalRedirectAuthentication
         /// <returns>The state value to send to the provider.</returns>
         public static string Start( string providerKey, string returnUrl, string state = null, string secret = null )
         {
+#if REVIEW_NET
+            throw new NotImplementedException();
+#else
             if ( state == null )
             {
                 state = CreateRandomState();
@@ -79,6 +82,7 @@ namespace Rock.Security.Authentication.ExternalRedirectAuthentication
             HttpContext.Current.Response.Cookies.Set( cookie );
 
             return state;
+#endif
         }
 
         /// <summary>
@@ -92,6 +96,9 @@ namespace Rock.Security.Authentication.ExternalRedirectAuthentication
         /// <remarks>The provider's cookie is removed whenever it is present, so a state can be validated only once.</remarks>
         public static bool TryValidate( string providerKey, string returnedState, out string returnUrl, out string secret )
         {
+#if REVIEW_NET
+            throw new NotImplementedException();
+#else
             returnUrl = null;
             secret = null;
 
@@ -120,6 +127,7 @@ namespace Rock.Security.Authentication.ExternalRedirectAuthentication
             secret = cookieValue.Secret;
 
             return true;
+#endif
         }
 
         /// <summary>
@@ -138,6 +146,7 @@ namespace Rock.Security.Authentication.ExternalRedirectAuthentication
             return Convert.ToBase64String( bytes ).TrimEnd( '=' ).Replace( '+', '-' ).Replace( '/', '_' );
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the state cookie for the provider.
         /// </summary>
@@ -172,6 +181,7 @@ namespace Rock.Security.Authentication.ExternalRedirectAuthentication
 
             HttpContext.Current.Response.Cookies.Set( cookie );
         }
+#endif
 
         /// <summary>
         /// Compares two strings in a way that takes the same amount of time regardless of where they differ.

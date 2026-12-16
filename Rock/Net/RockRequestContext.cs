@@ -86,6 +86,7 @@ namespace Rock.Net
         /// </summary>
         private IDictionary<string, string> _pageParameters;
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// The originating <see cref="HttpRequest"/> used to lazy-merge
         /// route values into <see cref="PageParameters"/> on first access.
@@ -109,6 +110,7 @@ namespace Rock.Net
         /// can try again.
         /// </summary>
         private bool _routeValuesMerged;
+#endif
 
         /// <summary>
         /// The resolved browser-session identifier as a boxed <see cref="Guid"/>,
@@ -361,6 +363,7 @@ namespace Rock.Net
         {
             get
             {
+#if REVIEW_NETFRAMEWORK
                 if ( !_routeValuesMerged && _httpRequestForRouteValues != null )
                 {
                     var routeValues = _httpRequestForRouteValues.RequestContext?.RouteData?.Values;
@@ -385,6 +388,7 @@ namespace Rock.Net
                         _routeValuesMerged = true;
                     }
                 }
+#endif
 
                 return _pageParameters;
             }
@@ -686,6 +690,7 @@ namespace Rock.Net
             _isSessionGuidCookieBacked = true;
             Kind = RequestContextKind.WebRequest;
         }
+#endif
 
         /// <summary>
         /// Adds the site-wide context entities from the context cookie and
@@ -720,6 +725,7 @@ namespace Rock.Net
             }
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Initializes a new instance of the <see cref="RockRequestContext"/>
         /// class from the specified HTTP context. The response context is
@@ -850,6 +856,7 @@ namespace Rock.Net
         /// </summary>
         private const string HttpContextItemsHolderKey = "Rock.Net.RockRequestContext.Holder";
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Builds a new <see cref="RockRequestContext"/> for the supplied
         /// <see cref="HttpContext"/>, registers it on the
@@ -964,6 +971,7 @@ namespace Rock.Net
                 internalAccessor.ReattachRequest( holder );
             }
         }
+#endif
 
         /// <summary>
         /// Sets the resolved identity (<see cref="CurrentPerson"/> and

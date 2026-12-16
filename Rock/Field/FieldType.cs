@@ -81,6 +81,7 @@ namespace Rock.Field
             return new Dictionary<string, string>( publicConfigurationValues );
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the HTML controls required to configure this type of field
         /// </summary>
@@ -108,6 +109,7 @@ namespace Rock.Field
         public virtual void SetConfigurationValues( List<Control> controls, Dictionary<string, ConfigurationValue> configurationValues )
         {
         }
+#endif
 
         /// <inheritdoc/>
         public virtual Dictionary<string, string> GetPublicEditConfigurationProperties( Dictionary<string, string> privateConfigurationValues )
@@ -119,6 +121,7 @@ namespace Rock.Field
 
         #region Formatting
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the align value that should be used when displaying value
         /// </summary>
@@ -126,6 +129,7 @@ namespace Rock.Field
         {
             get { return HorizontalAlign.Left; }
         }
+#endif
 
         /// <remarks>
         ///     <inheritdoc/>
@@ -571,6 +575,7 @@ namespace Rock.Field
             return publicValue;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the control(s) necessary for prompting user for a new value
         /// </summary>
@@ -675,6 +680,7 @@ namespace Rock.Field
                 };
             }
         }
+#endif
 
         /// <summary>
         /// Tests the value to ensure that it is a valid value.  If not, message will indicate why
@@ -761,7 +767,7 @@ namespace Rock.Field
             return values.ToJson();
         }
 
-
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the control needed to filter (query) values using this field type.
         /// </summary>
@@ -832,6 +838,7 @@ namespace Rock.Field
         {
             return FilterControl( configurationValues, id, required, FilterMode.AdvancedFilter );
         }
+#endif
 
         /// <summary>
         /// Determines whether this filter has a filter control
@@ -842,6 +849,7 @@ namespace Rock.Field
             return true;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the filter compare control with the specified FilterMode
         /// </summary>
@@ -867,6 +875,7 @@ namespace Rock.Field
             ddlCompare.AddCssClass( "js-filter-compare" );
             return ddlCompare;
         }
+#endif
 
         /// <summary>
         /// Returns the ComparisonType options that the field supports
@@ -879,6 +888,7 @@ namespace Rock.Field
             get { return ComparisonHelper.BinaryFilterComparisonTypes; }
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the filter value control with the specified FilterMode
         /// </summary>
@@ -990,6 +1000,7 @@ namespace Rock.Field
 
             return string.Empty;
         }
+#endif
 
         /// <summary>
         /// Gets the equal to compare value (types that don't support an equalto comparison (i.e. singleselect) should return null
@@ -1000,6 +1011,7 @@ namespace Rock.Field
             return ComparisonType.EqualTo.ConvertToInt().ToString();
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the filter value value.
         /// </summary>
@@ -1070,6 +1082,7 @@ namespace Rock.Field
         {
             SetEditValue( control, configurationValues, value );
         }
+#endif
 
         /// <summary>
         /// Formats the filter values.
@@ -1255,6 +1268,7 @@ namespace Rock.Field
             return new NoAttributeFilterExpression();
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the Attribute Query Expression to be used with an Entity Query
         /// </summary>
@@ -1287,6 +1301,7 @@ namespace Rock.Field
 
             return qry;
         }
+#endif
 
         /// <summary>
         /// Determines whether the filter is an 'Equal To' comparison and the filtered value is equal to the specified value.

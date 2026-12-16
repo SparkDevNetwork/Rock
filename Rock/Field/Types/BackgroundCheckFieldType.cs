@@ -648,13 +648,13 @@ namespace Rock.Field.Types
                 backgroundCheckDocument.ProviderEntityTypeGuid = providerEntityType.Guid;
             }
         }
+#endif
 
         private string HtmlEncodeFileName( string fileName )
         {
             return System.Web.HttpUtility.HtmlEncode( fileName );
         }
 
-#endif
         #endregion
         private class PublicValueItem
         {

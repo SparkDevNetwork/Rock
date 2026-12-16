@@ -68,7 +68,9 @@ namespace Rock.Model
         [Newtonsoft.Json.JsonIgnore]
         [HideFromReporting]
         [MaxLength( 6 )]
+#if NETFRAMEWORK
         [Index( IsUnique = true )]
+#endif
         [StringValidation( StringValidationProfile.PlainText )]
         public string Code { get; set; }
 

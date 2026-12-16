@@ -104,7 +104,11 @@ namespace Rock.Storage.AssetStorage
             {
                 string rootFolder = FixRootFolder( GetAttributeValue( assetStorageProvider, "RootFolder" ) );
                 asset.Key = FixKey( asset, rootFolder );
+#if REVIEW_NETFRAMEWORK
                 string domainName = FileSystemComponentHttpContext.Request.UrlProxySafe().GetLeftPart( UriPartial.Authority );
+#else
+                var domainName = Net.RockRequestContextAccessor.Current.RequestUri.GetLeftPart( UriPartial.Authority );
+#endif
                 string uriKey = asset.Key.TrimStart( '~' );
                 return domainName + uriKey;
             }
@@ -487,11 +491,13 @@ namespace Rock.Storage.AssetStorage
                 return assetKey;
             }
 
+#if REVIEW_NETFRAMEWORK
             string mimeType = System.Web.MimeMapping.GetMimeMapping( name );
             if ( !mimeType.StartsWith( "image/" ) )
             {
                 return GetFileTypeIcon( assetKey );
             }
+#endif
 
             // check if thumbnail exists
             string thumbDir = $"{ThumbnailRootPath}/{assetStorageProvider.Id}/{path}";
@@ -513,7 +519,9 @@ namespace Rock.Storage.AssetStorage
                 }
             }
 
+#if REVIEW_NETFRAMEWORK
             CreateImageThumbnail( assetStorageProvider, new Asset { Name = name, Key = assetKey, Type = AssetType.File }, physicalThumbPath, true );
+#endif
 
             return virtualThumbPath;
         }
@@ -898,7 +906,11 @@ namespace Rock.Storage.AssetStorage
             {
                 Name = fileInfo.Name,
                 Key = relativePath,
+#if REVIEW_NETFRAMEWORK
                 Uri = $"{FileSystemComponentHttpContext.Request.UrlProxySafe().GetLeftPart( UriPartial.Authority ).EnsureTrailingForwardslash()}{relativePath.TrimStart( '~' ).RemoveLeadingForwardslash()}",
+#else
+                Uri = $"{Net.RockRequestContextAccessor.Current.RequestUri.GetLeftPart( UriPartial.Authority ).EnsureTrailingForwardslash()}/{relativePath.TrimStart( '~' ).RemoveLeadingForwardslash()}",
+#endif
                 Type = AssetType.File,
                 IconPath = createThumbnail ? GetThumbnail( assetStorageProvider, relativePath, fileInfo.LastWriteTime ) : string.Empty,
                 FileSize = fileInfo.Length,

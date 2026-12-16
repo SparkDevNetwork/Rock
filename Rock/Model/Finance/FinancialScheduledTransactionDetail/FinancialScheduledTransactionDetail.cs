@@ -69,7 +69,9 @@ namespace Rock.Model
         /// This value will be in the currency specified by the Organization Standard Currency Code which defaults to USD.
         /// </remarks>
         [DataMember]
+#if NETFRAMEWORK
         [BoundFieldType( typeof( Web.UI.Controls.CurrencyField ) )]
+#endif
         public decimal Amount { get; set; }
 
         /// <summary>
@@ -111,7 +113,9 @@ namespace Rock.Model
         /// This value will be in the currency specified by the Organization Standard Currency Code which defaults to USD.
         /// </remarks>
         [DataMember]
+#if NETFRAMEWORK
         [BoundFieldType( typeof( Web.UI.Controls.CurrencyField ) )]
+#endif
         [DecimalPrecision(18, 2)]
         public decimal? FeeCoverageAmount { get; set; }
 

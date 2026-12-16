@@ -104,13 +104,16 @@ namespace Rock.Workflow.Action
 
             url = url?.Trim();
 
+#if REVIEW_NETFRAMEWORK
             if ( url.IsNotNullOrWhiteSpace() && !IsAllowedRedirectUrl( url, setting, !guid.IsEmpty(), ( HttpContext.Current?.Handler as Rock.Web.UI.RockPage )?.Site, HttpContext.Current?.Request?.UrlProxySafe() ) )
             {
                 action.AddLogEntry( "Redirect URL was not used because it is not an allowed destination.", true );
                 url = string.Empty;
             }
+#endif
 
             var processOpt = GetAttributeValue( action, AttributeKey.ProcessingOptions );
+#if REVIEW_NETFRAMEWORK
             bool canSendRedirect = !string.IsNullOrWhiteSpace( url ) && HttpContext.Current != null;
 
             if ( canSendRedirect )
@@ -128,6 +131,11 @@ namespace Rock.Workflow.Action
             {
                 return processOpt != "2";
             }
+#else
+            // No redirect is sent on .NET yet, so "Only Continue on Redirect" (1)
+            // must not continue.
+            return processOpt != "1" && processOpt != "2";
+#endif
         }
 
         /// <summary>
@@ -147,6 +155,7 @@ namespace Rock.Workflow.Action
                 return true;
             }
 
+#if REVIEW_NETFRAMEWORK
             if ( HttpContext.Current?.Handler is System.Web.UI.Page page )
             {
                 var obsidianWorkflowEntryBlock = page.ControlsOfTypeRecursive<Rock.Web.UI.RockBlockTypeWrapper>()
@@ -163,6 +172,7 @@ namespace Rock.Workflow.Action
                     return true;
                 }
             }
+#endif
 
             return false;
         }

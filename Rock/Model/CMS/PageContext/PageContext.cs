@@ -62,8 +62,10 @@ namespace Rock.Model
         /// </value>
         [Required]
         [DataMember( IsRequired = true )]
+#if NETFRAMEWORK
         [Index( "IX_PageId" )]
         [Index( "IX_PageId_Entity_IdParameter", 0, IsUnique = true )]
+#endif
         public int PageId { get; set; }
 
         /// <summary>
@@ -75,7 +77,9 @@ namespace Rock.Model
         [Required]
         [MaxLength( 200 )]
         [DataMember( IsRequired = true )]
+#if NETFRAMEWORK
         [Index( "IX_PageId_Entity_IdParameter", 1, IsUnique = true )]
+#endif
         [StringValidation( StringValidationProfile.Name )]
         public string Entity { get; set; }
 
@@ -88,7 +92,9 @@ namespace Rock.Model
         [Required]
         [MaxLength( 100 )]
         [DataMember( IsRequired = true )]
+#if NETFRAMEWORK
         [Index( "IX_PageId_Entity_IdParameter", 2, IsUnique = true )]
+#endif
         [StringValidation( StringValidationProfile.PlainText )]
         public string IdParameter { get; set; }
 

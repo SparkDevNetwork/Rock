@@ -84,6 +84,7 @@ namespace Rock.Field.Types
 
         private Dictionary<Guid, Rock.Model.Attribute> GetContextAttributes()
         {
+#if REVIEW_NETFRAMEWORK
             var httpContext = System.Web.HttpContext.Current;
             if ( httpContext != null && httpContext.Items != null )
             {
@@ -95,6 +96,7 @@ namespace Rock.Field.Types
                     return workflowAttributes.Concat( activityAttributes ).ToDictionary( x => x.Key, x => x.Value );
                 }
             }
+#endif
 
             return null;
         }

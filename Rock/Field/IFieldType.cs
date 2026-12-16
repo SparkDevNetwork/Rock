@@ -85,6 +85,7 @@ namespace Rock.Field
         /// <returns>A <see cref="Dictionary{TKey, TValue}"/> of options that are safe to store to the database.</returns>
         Dictionary<string, string> GetPrivateConfigurationValues( Dictionary<string, string> publicConfigurationValues );
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the HTML controls required to configure this type of field
         /// </summary>
@@ -104,15 +105,18 @@ namespace Rock.Field
         /// <param name="controls">The controls.</param>
         /// <param name="configurationValues">The configuration values.</param>
         void SetConfigurationValues( List<Control> controls, Dictionary<string, ConfigurationValue> configurationValues );
+#endif
 
         #endregion
 
         #region Formatting
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the align value that should be used when displaying value
         /// </summary>
         System.Web.UI.WebControls.HorizontalAlign AlignValue { get; }
+#endif
 
         /// <summary>
         /// Formats the value into a user-friendly string of plain text.
@@ -364,6 +368,7 @@ namespace Rock.Field
         /// <returns>A string value to store in the database.</returns>
         string GetPrivateEditValue( string publicValue, Dictionary<string, string> privateConfigurationValues );
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates an HTML control.
         /// </summary>
@@ -403,6 +408,7 @@ namespace Rock.Field
         /// <param name="editControl">The edit control.</param>
         /// <param name="action">The action.</param>
         void AddChangeHandler( Control editControl, Action action );
+#endif
 
         /// <summary>
         /// Tests the value to ensure that it is a valid value.  If not, message will indicate why
@@ -448,6 +454,7 @@ namespace Rock.Field
         /// <returns>A string value to store in the database.</returns>
         string GetPrivateFilterValue( ComparisonValue publicValue, Dictionary<string, string> privateConfigurationValues );
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the control needed to filter (query) values using this field type using the specified FilterMode
         /// </summary>
@@ -457,6 +464,7 @@ namespace Rock.Field
         /// <param name="filterMode">The filter mode.</param>
         /// <returns></returns>
         Control FilterControl( Dictionary<string, ConfigurationValue> configurationValues, string id, bool required, FilterMode filterMode );
+#endif
 
         /// <summary>
         /// Returns the ComparisonType options that the field supports
@@ -472,6 +480,7 @@ namespace Rock.Field
         /// <returns></returns>
         bool HasFilterControl();
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the filter values.
         /// </summary>
@@ -496,6 +505,7 @@ namespace Rock.Field
         /// <param name="configurationValues">The configuration values.</param>
         /// <returns></returns>
         string GetFilterValueValue( Control control, Dictionary<string, ConfigurationValue> configurationValues );
+#endif
 
         /// <summary>
         /// Gets the equal to compare value (types that don't support an equalto comparison (i.e. singleselect) should return null
@@ -503,6 +513,7 @@ namespace Rock.Field
         /// <returns></returns>
         string GetEqualToCompareValue();
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Sets the filter value.
         /// </summary>
@@ -510,6 +521,7 @@ namespace Rock.Field
         /// <param name="configurationValues">The configuration values.</param>
         /// <param name="filterValues">The filter values.</param>
         void SetFilterValues( Control filterControl, Dictionary<string, ConfigurationValue> configurationValues, List<string> filterValues );
+#endif
 
         /// <summary>
         /// Formats the filter values.
@@ -547,6 +559,7 @@ namespace Rock.Field
         /// <returns></returns>
         Expression AttributeFilterExpression( Dictionary<string, ConfigurationValue> configurationValues, List<string> filterValues, ParameterExpression parameterExpression );
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Applies the attribute query filter based on the values configured in the filterControl
         /// </summary>
@@ -558,6 +571,7 @@ namespace Rock.Field
         /// <param name="filterMode">The filter mode.</param>
         /// <returns></returns>
         System.Linq.IQueryable<T> ApplyAttributeQueryFilter<T>( System.Linq.IQueryable<T> qry, Control filterControl, Rock.Web.Cache.AttributeCache attribute, Rock.Data.IService serviceInstance, FilterMode filterMode ) where T : Rock.Data.Entity<T>, new();
+#endif
 
         /// <summary>
         /// Determines whether the filter is an 'Equal To' comparison and the filtered value is equal to the specified value.

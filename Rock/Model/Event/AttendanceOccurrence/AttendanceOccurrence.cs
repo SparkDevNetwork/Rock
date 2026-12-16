@@ -93,7 +93,9 @@ namespace Rock.Model
         /// </value>
         [DataMember]
         [Column( TypeName = "Date" )]
+#if NETFRAMEWORK
         [Index( "IX_OccurrenceDate" )]
+#endif
         public DateTime OccurrenceDate
         {
             get
@@ -126,7 +128,9 @@ namespace Rock.Model
         /// </value>
         [DataMember]
         [Column( TypeName = "Date" )]
+#if NETFRAMEWORK
         [Index( "IX_SundayDate" )]
+#endif
         public DateTime SundayDate
         {
             get

@@ -105,7 +105,9 @@ namespace Rock.Workflow.Action.CheckIn
             AttendanceCheckInSession attendanceCheckInSession = new AttendanceCheckInSession()
             {
                 DeviceId = checkInState.DeviceId,
+#if REVIEW_NETFRAMEWORK
                 ClientIpAddress = RockPage.GetClientIpAddress()
+#endif
             };
 
             checkInState.Messages.Clear();

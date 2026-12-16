@@ -144,8 +144,10 @@ namespace Rock.Lava.Blocks
                         dbContext = LavaHelper.GetRockContextFromLavaContext( context );
                     }
 
+#if REVIEW_NETFRAMEWORK
                     // Disable change-tracking for this data context to improve performance - objects supplied to a Lava context are read-only.
                     dbContext.Configuration.AutoDetectChangesEnabled = false;
+#endif
 
                     var dynamicLinqConfig = new ParsingConfig
                     {
@@ -230,6 +232,7 @@ namespace Rock.Lava.Blocks
 
                             foreach ( var dynamicFilter in dynamicFilters )
                             {
+#if REVIEW_NETFRAMEWORK
                                 var dynamicFilterValue = HttpContext.Current.Request[dynamicFilter];
                                 var dynamicFilterExpression = GetDynamicFilterExpression( dynamicFilter, dynamicFilterValue, entityType, serviceInstance, paramExpression );
                                 if ( dynamicFilterExpression != null )
@@ -244,6 +247,7 @@ namespace Rock.Lava.Blocks
                                         queryExpression = Expression.AndAlso( queryExpression, dynamicFilterExpression );
                                     }
                                 }
+#endif
                             }
                         }
                     }
@@ -383,7 +387,9 @@ namespace Rock.Lava.Blocks
                         {
                             if ( !parms["lazyloadenabled"].AsBoolean() )
                             {
+#if REVIEW_NETFRAMEWORK
                                 dbContext.Configuration.LazyLoadingEnabled = false;
+#endif
                             }
                         }
 
@@ -487,7 +493,9 @@ namespace Rock.Lava.Blocks
                                 Not sure why this exception is happening. It looks to be within the ZZZ Project System.Linq.Dynamic.Core
                                 package. The important part is that the data is coming back in a single query.
                             */
+#if REVIEW_NETFRAMEWORK
                             dbContext.Configuration.LazyLoadingEnabled = true;
+#endif
 
                             IQueryable resultsQry;
 
@@ -767,6 +775,7 @@ namespace Rock.Lava.Blocks
 
                 foreach ( var dynamicParm in dynamicParmList )
                 {
+#if REVIEW_NETFRAMEWORK
                     if ( HttpContext.Current.Request[dynamicParm] != null )
                     {
                         var dynamicParmValue = HttpContext.Current.Request[dynamicParm].ToString();
@@ -801,6 +810,7 @@ namespace Rock.Lava.Blocks
                                 }
                         }
                     }
+#endif
                 }
 
                 parms.AddOrReplace( "dynamicparameters", string.Join( ",", dynamicFilters ) );

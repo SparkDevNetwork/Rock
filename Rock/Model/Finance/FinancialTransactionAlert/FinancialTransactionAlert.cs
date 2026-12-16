@@ -175,7 +175,9 @@ namespace Rock.Model
         /// The alert date time.
         /// </value>
         [DataMember]
+#if NETFRAMEWORK
         [Index]
+#endif
         public DateTime AlertDateTime { get; set; }
 
         /// <summary>

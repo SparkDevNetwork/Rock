@@ -89,11 +89,13 @@ namespace Rock.Security.Authentication
             throw new NotImplementedException();
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <inheritdoc/>
         public override bool Authenticate( HttpRequest request, out string userName, out string returnUrl )
         {
             throw new NotImplementedException();
         }
+#endif
 
         /// <inheritdoc/>
         public override bool ChangePassword( UserLogin user, string oldPassword, string newPassword, out string warningMessage )
@@ -107,11 +109,13 @@ namespace Rock.Security.Authentication
             throw new NotImplementedException();
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <inheritdoc/>
         public override Uri GenerateLoginUrl( HttpRequest request )
         {
             throw new NotImplementedException();
         }
+#endif
 
         /*
             12/10/2026 - JPH
@@ -246,11 +250,13 @@ namespace Rock.Security.Authentication
             throw new NotImplementedException();
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <inheritdoc/>
         public override bool IsReturningFromAuthentication( HttpRequest request )
         {
             throw new NotImplementedException();
         }
+#endif
 
         /// <inheritdoc/>
         public override void SetPassword( UserLogin user, string password )

@@ -49,7 +49,9 @@ namespace Rock.Model
         /// The authorized person identifier.
         /// </value>
         [DataMember]
+#if NETFRAMEWORK
         [Index( "IX_TransactionTypeValueId_AuthorizedPersonAliasId_TransactionDateTime", 1 )]
+#endif
         public int? AuthorizedPersonAliasId { get; set; }
 
         /// <summary>
@@ -96,7 +98,9 @@ namespace Rock.Model
         /// A <see cref="System.DateTime"/> representing the time that the transaction occurred. This is the local server time.
         /// </value>
         [DataMember]
+#if NETFRAMEWORK
         [Index( "IX_TransactionTypeValueId_AuthorizedPersonAliasId_TransactionDateTime", 2 )]
+#endif
         public DateTime? TransactionDateTime { get; set; }
 
         /// <summary>
@@ -136,7 +140,9 @@ namespace Rock.Model
         /// </value>
         [DataMember]
         [DefinedValue( SystemGuid.DefinedType.FINANCIAL_TRANSACTION_TYPE )]
+#if NETFRAMEWORK
         [Index( "IX_TransactionTypeValueId_AuthorizedPersonAliasId_TransactionDateTime", 0 )]
+#endif
         public int TransactionTypeValueId { get; set; }
 
         /// <summary>
@@ -173,7 +179,9 @@ namespace Rock.Model
         /// </value>
         [DataMember]
         [MaxLength( 128 )]
+#if NETFRAMEWORK
         [Index]
+#endif
         [HideFromReporting]
         [StringValidation( StringValidationProfile.PlainText )]
         public string CheckMicrHash { get; set; }
@@ -317,7 +325,9 @@ namespace Rock.Model
         /// </value>
         [DataMember]
         [Column( TypeName = "Date" )]
+#if NETFRAMEWORK
         [Index( "IX_SundayDate" )]
+#endif
         public DateTime? SundayDate
         {
             get
@@ -561,7 +571,11 @@ namespace Rock.Model
             this.HasOptional( t => t.FinancialPaymentDetail ).WithMany().HasForeignKey( t => t.FinancialPaymentDetailId ).WillCascadeOnDelete( false );
             this.HasRequired( t => t.TransactionTypeValue ).WithMany().HasForeignKey( t => t.TransactionTypeValueId ).WillCascadeOnDelete( false );
             this.HasOptional( t => t.SourceTypeValue ).WithMany().HasForeignKey( t => t.SourceTypeValueId ).WillCascadeOnDelete( false );
+#if NET
+            // EFCore: Moved to FinancialTransactionRefund
+#else
             this.HasOptional( t => t.RefundDetails ).WithRequired( r => r.FinancialTransaction ).WillCascadeOnDelete( true );
+#endif
             this.HasOptional( t => t.ScheduledTransaction ).WithMany( s => s.Transactions ).HasForeignKey( t => t.ScheduledTransactionId ).WillCascadeOnDelete( false );
             this.HasOptional( t => t.ProcessedByPersonAlias ).WithMany().HasForeignKey( t => t.ProcessedByPersonAliasId ).WillCascadeOnDelete( false );
             this.HasOptional( t => t.NonCashAssetTypeValue ).WithMany().HasForeignKey( t => t.NonCashAssetTypeValueId ).WillCascadeOnDelete( false );

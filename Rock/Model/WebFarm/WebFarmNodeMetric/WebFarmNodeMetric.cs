@@ -51,7 +51,9 @@ namespace Rock.Model
         /// </value>
         [DataMember( IsRequired = true )]
         [Required]
+#if NETFRAMEWORK
         [Index( IndexName, Order = 1 )]
+#endif
         public int WebFarmNodeId { get; set; }
 
         /// <summary>
@@ -62,7 +64,9 @@ namespace Rock.Model
         /// </value>
         [DataMember( IsRequired = true )]
         [Required]
+#if NETFRAMEWORK
         [Index( IndexName, Order = 2 )]
+#endif
         public TypeOfMetric MetricType { get; set; }
 
         /// <summary>
@@ -92,7 +96,9 @@ namespace Rock.Model
         /// The metric value date time.
         /// </value>
         [DataMember]
+#if NETFRAMEWORK
         [Index( IndexName, Order = 3 )]
+#endif
         public DateTime MetricValueDateTime { get; set; } = RockDateTime.Now;
 
         /// <summary>

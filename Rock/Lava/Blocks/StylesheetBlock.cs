@@ -70,6 +70,7 @@ namespace Rock.Lava.Blocks
         {
             var rockRequestContext = context.GetRockRequestContext();
 
+#if REVIEW_NETFRAMEWORK
             // Get the current page object if it is available.
             RockPage page = null;
 
@@ -77,6 +78,7 @@ namespace Rock.Lava.Blocks
             {
                 page = HttpContext.Current.Handler as RockPage;
             }
+#endif
 
             var settings = GetAttributesFromMarkup( _markup, context );
             var parms = settings.Attributes;
@@ -89,6 +91,7 @@ namespace Rock.Lava.Blocks
 
                 if ( parms.ContainsKey( "compile" ) )
                 {
+#if REVIEW_NETFRAMEWORK
                     if ( parms["compile"] == "less" )
                     {
                         if ( parms.ContainsKey( "import" ) )
@@ -178,6 +181,7 @@ namespace Rock.Lava.Blocks
                             stylesheet = StylesheetLessCompiler.Compile( stylesheet );
                         }
                     }
+#endif
 
                     if ( stylesheet == string.Empty )
                     {
@@ -195,6 +199,7 @@ namespace Rock.Lava.Blocks
 
                 var styleText = $"{Environment.NewLine}<style>{stylesheet}</style>{Environment.NewLine}";
 
+#if REVIEW_NETFRAMEWORK
                 if ( page != null )
                 {
                     if ( parms.ContainsKey( "id" ) )
@@ -219,6 +224,7 @@ namespace Rock.Lava.Blocks
                     }
                 }
                 else
+#endif
                 {
                     result.Write( styleText );
                 }

@@ -32,7 +32,11 @@ using Rock.Reporting;
 using Rock.ViewModels.Utility;
 using Rock.Web.UI.Controls;
 
+#if REVIEW_NETFRAMEWORK
 using static Rock.Web.UI.Controls.ListItems;
+#else
+using KeyValuePair = System.Collections.Generic.KeyValuePair<System.Guid, string>;
+#endif
 
 using Rock.Configuration;
 

@@ -102,7 +102,9 @@ namespace Rock.Model
         /// <value>
         /// The metric value date time.
         /// </value>
+#if NETFRAMEWORK
         [Index]
+#endif
         [DataMember]
         [Previewable]
         public DateTime? MetricValueDateTime { get; set; }

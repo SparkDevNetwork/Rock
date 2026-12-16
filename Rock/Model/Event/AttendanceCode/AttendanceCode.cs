@@ -48,7 +48,9 @@ namespace Rock.Model
         /// A <see cref="System.DateTime"/> representing the date and time that the Attendance Code was issued.
         /// </value>
         [DataMember]
+#if NETFRAMEWORK
         [Index]
+#endif
         public DateTime IssueDateTime { get; set; }
 
         /// <summary>
