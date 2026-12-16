@@ -176,7 +176,7 @@ namespace RockWeb.Blocks.Store
             }
             else
             {
-                lCost.Text = string.Format( "<div class='pricelabel cost'><h4>${0}</h4></div>", package.Price );
+                lCost.Text = string.Format( "<div class='pricelabel cost'><h4>${0:N2}</h4></div>", package.Price );
             }
 
             // get latest version

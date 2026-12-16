@@ -35,7 +35,7 @@
                             </div>
                             <div class="cost text-color text-sm">
                                 <template v-if="storePackage.isFree">Free</template>
-                                <template v-else-if="storePackage.price != null">${{ storePackage.price }}</template>
+                                <template v-else-if="storePackage.price != null">{{ toCurrencyOrNull(storePackage.price) }}</template>
                                 <template v-else>Paid</template>
                             </div>
                         </div>
@@ -51,6 +51,7 @@
     import { onConfigurationValuesChanged, useConfigurationValues, useReloadBlock } from "@Obsidian/Utility/block";
     import { PackageListInitializationBox } from "@Obsidian/ViewModels/Blocks/Store/PackageList/packageListInitializationBox";
     import { PackageListItemBag } from "@Obsidian/ViewModels/Blocks/Store/PackageList/packageListItemBag";
+    import { toCurrencyOrNull } from "@Obsidian/Utility/numberUtils";
 
     // #region Values
 
