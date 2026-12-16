@@ -1255,6 +1255,7 @@ export type MessageVisibilityEvent = {
  * deleted. repliers is null once no live reply is left.
  */
 export type ThreadUpdatedEvent = {
+    helped_reply?: { id: number, helped: boolean };
     helped_by?: HelpedBy | null;
     channel_id: string;
     root_id: number;

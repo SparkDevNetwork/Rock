@@ -79,7 +79,7 @@ function wire() {
         if (name === "chat_get_thread_history") {
             return { ok: true, data: await threadPages.shift() ?? { root: null, messages: [], has_more: false, following: false, read_cursor: null, unread_count: 0 } } as CallResult;
         }
-        if (name === "chat_add_reaction" || name === "chat_remove_reaction") {
+        if (name === "chat_set_helped" || name === "chat_add_reaction" || name === "chat_remove_reaction") {
             const answer = deferred<CallResult>();
             reactionAnswers.push(answer);
             return answer.promise;
@@ -96,6 +96,7 @@ function wire() {
         motion
     });
     const threads = createThreads({
+        pointsEnabled: () => true,
         call,
         timelines,
         personAliasGuid: me,
@@ -411,15 +412,15 @@ describe("a room switch and back plays nothing on its rows", () => {
 });
 
 /** Opens the thread under a root the conversation holds, at a first page, and draws the drawer over it. */
-async function drawThread(w: Wired, root: TimelineMessage, replies: TimelineMessage[]): Promise<VueWrapper> {
+async function drawThread(w: Wired, root: TimelineMessage, replies: TimelineMessage[], points = false): Promise<VueWrapper> {
     w.threadPages.push({ root, messages: replies, has_more: false, following: true, read_cursor: replies[replies.length - 1]?.id ?? null, unread_count: 0, rev: 1 });
     await w.threads.openThread(channelId, root.id);
     const Host = defineComponent({
         setup: () => () => w.threads.state.thread?.root
-            ? h(ThreadDrawer, { root: w.threads.state.thread.root, replies: w.threads.state.thread.replies, pending: [], isFollowing: true, isPhone: false, isFromList: false, personAliasGuid: me, conversationTitle: "Anna Reyes", isChannel: false, isDirectMessage: true, loadOlder: w.threads.loadOlderReplies, draft: { text: "", mentions: [] } })
+            ? h(ThreadDrawer, { root: w.threads.state.thread.root, replies: w.threads.state.thread.replies, pending: [], isFollowing: true, isPhone: false, isFromList: false, personAliasGuid: me, conversationTitle: "Anna Reyes", isChannel: points, isDirectMessage: !points, loadOlder: w.threads.loadOlderReplies, draft: { text: "", mentions: [] } })
             : null
     });
-    const drawer = mount(Host, { attachTo: document.body, global: { provide: w.provide } });
+    const drawer = mount(Host, { attachTo: document.body, global: { provide: points ? { ...w.provide, ...providedSession({ points, me: { personAliasGuid: me } }) } : w.provide } });
     await settle();
     return drawer;
 }
@@ -888,4 +889,64 @@ test("a local answer rolls when the point replaces its pending words, never on t
     w.live("message.created", { ...liveCreated({ id: 2, key: "k1" }, 2), pieces });
     await settle();
     expect(feed.wrapper.find(roll).exists()).toBe(false);
+});
+
+test("a shared answer shows the asker's name on both copies, rolls once and hides a blocked asker", async () => {
+    const w = wire();
+    const root = pageRow({ id: 40, sender: anna }, { reply_count: 1 });
+    const reply = pageRow({ id: 41, sender: me, parentId: 40, isShownInChannel: true });
+    await open(w, [root, reply]);
+    const feed = drawFeed(w, true);
+    const drawer = await drawThread(w, root, [reply], true);
+    const mark = async (rev: number, helped: boolean): Promise<void> => {
+        w.live("thread.updated", { channel_id: channelId, root_id: 40, reply_count: 1, participant_count: 1, repliers: null, last_reply_at: null, rev, helped_reply: { id: 41, helped } });
+        await settle();
+    };
+    const copies = [drawer, feed.wrapper];
+    const rolls = () => copies.flatMap(copy => copy.findAll(".chat-help-face .is-rolling"));
+    await mark(2, true);
+    for (const copy of copies) {
+        expect(copy.text()).toContain("Helped Anna");
+    }
+    expect(rolls()).toHaveLength(1);
+    await rolls()[0].trigger("animationend", { animationName: "chat-roll" });
+    await mark(2, true);
+    expect(rolls()).toHaveLength(0);
+    await mark(3, false);
+    for (const copy of copies) {
+        expect(copy.text()).not.toContain("Helped Anna");
+    }
+    expect(rolls()).toHaveLength(0);
+    w.blocks.setAliases([anna]);
+    await mark(4, true);
+    for (const copy of copies) {
+        expect(copy.text()).not.toContain("Helped Anna");
+    }
+    expect(rolls()).toHaveLength(0);
+});
+
+test("an asker's press rolls once before the echo, a page and an undo are still", async () => {
+    const w = wire();
+    const root = pageRow({ id: 40, sender: me }, { reply_count: 1 });
+    const reply = pageRow({ id: 41, sender: anna, parentId: 40 });
+    await open(w, [root]);
+    const drawer = await drawThread(w, root, [reply], true);
+    const roll = ".chat-help-face .is-rolling";
+    const saving = w.threads.setHelped(41, true);
+    await settle();
+    await drawer.get(roll).trigger("animationend", { animationName: "chat-roll" });
+    w.reactionAnswers[0].resolve({ ok: true, data: { id: 41, root_id: 40, helped: true } });
+    await saving;
+    const update = { channel_id: channelId, root_id: 40, reply_count: 1, participant_count: 1, repliers: null, last_reply_at: null };
+    w.live("thread.updated", { ...update, rev: 2, helped_reply: { id: 41, helped: true } });
+    await settle();
+    expect(drawer.find(roll).exists()).toBe(false);
+    w.live("thread.updated", { ...update, rev: 3, helped_reply: { id: 41, helped: false } });
+    await settle();
+    expect(drawer.get("[data-testid='helped']").text()).toBe("This helped");
+    w.threadPages.push({ root, messages: [{ ...reply, helped: true }], rev: 4 });
+    w.threads.repair(channelId);
+    await settle();
+    expect(drawer.get("[data-testid='helped']").text()).toBe("Helped");
+    expect(drawer.find(roll).exists()).toBe(false);
 });

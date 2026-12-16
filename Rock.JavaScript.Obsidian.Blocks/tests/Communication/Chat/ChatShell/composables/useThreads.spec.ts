@@ -2335,3 +2335,93 @@ test("restoring a reply brings its confirmed point back with its body", async ()
     threads.applyEvent(channel, "message.visibility", { id: 2, state: "visible", notice: null, body: "Answer", helped: true, rev: 5 });
     expect(threads.state.thread?.replies[0].helped).toBe(true);
 });
+
+test("a reply's mark follows its revision independently of other replies and the root", async () => {
+    const shared = reply(2, 1, { shown_in_channel: true });
+    const { threads, timelines, answers } = await setup({ messages: [shared], read_cursor: null, unread_count: 0, has_more: false, rev: 4 });
+    answers.chat_get_thread_history = [threadAnswer(root(1), [reply(3, 1), shared], { rev: 4 })];
+    await threads.openThread(channel, 1);
+    const mark = (rev: number, id: number, helped: boolean): void => {
+        const update = { ...threadUpdated(1, [benReplier], 2), rev, helped_reply: { id, helped } };
+        threads.applyEvent(channel, "thread.updated", update);
+        timelines.applyEvent(channel, "thread.updated", update);
+    };
+    const values = (): boolean[] => [timelineRoot(timelines, 2), ...threads.state.thread!.replies].map(m => !!m.helped);
+    mark(3, 2, true);
+    expect(values()).toEqual([false, false, false]);
+    mark(8, 3, true);
+    mark(6, 2, true);
+    expect(values()).toEqual([true, true, true]);
+    mark(9, 2, false);
+    mark(7, 2, true);
+    expect(values()).toEqual([false, false, true]);
+});
+
+test("a late give cannot reverse a local undo even when both saves have answered", async () => {
+    const shared = reply(2, 1, { shown_in_channel: true });
+    const { threads, timelines, answers } = await setup({ messages: [shared], read_cursor: null, unread_count: 0, has_more: false, rev: 1 });
+    answers.chat_get_thread_history = [threadAnswer(root(1, { person_alias_guid: me }), [shared], { rev: 1 })];
+    await threads.openThread(channel, 1);
+    for (const helped of [true, false]) {
+        answers.chat_set_helped = [{ ok: true, data: { id: 2, root_id: 1, helped } }];
+        await threads.setHelped(2, helped);
+    }
+    for (const [rev, helped, expected] of [[2, true, false], [3, false, false], [4, true, true]] as const) {
+        const update = { ...threadUpdated(1, [benReplier], 2), rev, helped_reply: { id: 2, helped } };
+        threads.applyEvent(channel, "thread.updated", update);
+        timelines.applyEvent(channel, "thread.updated", update);
+        expect(threads.state.thread?.replies[0].helped).toBe(expected);
+        expect(timelineRoot(timelines, 2).helped).toBe(expected);
+    }
+});
+
+test("a newer press heard after the echo wins over the older call's late answer", async () => {
+    const shared = reply(2, 1, { shown_in_channel: true });
+    const { threads, timelines, answers } = await setup({ messages: [shared], read_cursor: null, unread_count: 0, has_more: false, rev: 1 });
+    answers.chat_get_thread_history = [threadAnswer(root(1, { person_alias_guid: me }), [shared], { rev: 1 })];
+    await threads.openThread(channel, 1);
+    const save = deferred<CallResult>();
+    answers.chat_set_helped = [save];
+    const giving = threads.setHelped(2, true);
+    for (const [rev, helped] of [[2, true], [3, false]] as const) {
+        const update = { ...threadUpdated(1, [benReplier], 2), rev, helped_reply: { id: 2, helped } };
+        threads.applyEvent(channel, "thread.updated", update);
+        timelines.applyEvent(channel, "thread.updated", update);
+    }
+    save.resolve({ ok: true, data: { id: 2, root_id: 1, helped: true } });
+    await giving;
+    expect(threads.state.thread?.replies[0].helped).toBe(false);
+    expect(timelineRoot(timelines, 2).helped).toBe(false);
+});
+
+test("an older page cannot eat a live mark, a fresh page retires it and its delayed echo", async () => {
+    const { threads, answers } = await setup();
+    const reading = deferred<CallResult>();
+    const question = root(1);
+    const rows = [reply(2, 1)];
+    answers.chat_get_thread_history = [reading, threadAnswer(question, rows, { rev: 6 })];
+    const opening = threads.openThread(channel, 1);
+    await settle();
+    const mark = { ...threadUpdated(1, [benReplier], 2), rev: 4, helped_reply: { id: 2, helped: true } };
+    threads.applyEvent(channel, "thread.updated", mark);
+    reading.resolve(threadAnswer(question, rows, { rev: 2 }));
+    await opening;
+    expect(threads.state.thread?.replies[0].helped).toBe(true);
+    threads.repair(channel);
+    await settle();
+    threads.applyEvent(channel, "thread.updated", { ...mark, rev: 5 });
+    expect(threads.state.thread?.replies[0].helped).not.toBe(true);
+});
+
+test("a mark rejected by a newer channel page cannot leak into a drawer still loading", async () => {
+    const shared = reply(2, 1, { shown_in_channel: true });
+    const { threads, answers } = await setup({ messages: [shared], read_cursor: null, unread_count: 0, has_more: false, rev: 5 });
+    const reading = deferred<CallResult>();
+    answers.chat_get_thread_history = [reading];
+    const opening = threads.openThread(channel, 1);
+    await settle();
+    threads.applyEvent(channel, "thread.updated", { ...threadUpdated(1, [benReplier], 2), rev: 4, helped_reply: { id: 2, helped: true } });
+    reading.resolve(threadAnswer(root(1), [shared], { rev: 2 }));
+    await opening;
+    expect(threads.state.thread?.replies[0].helped).not.toBe(true);
+});

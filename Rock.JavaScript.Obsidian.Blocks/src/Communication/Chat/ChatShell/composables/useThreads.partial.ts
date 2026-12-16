@@ -56,7 +56,7 @@ import { applyMessageChange, countsOf, ThreadCounts, holdMessage, isMessageChang
 import type { MessageMotion } from "../messageMotion.partial";
 import type { Presence } from "./usePresence.partial";
 import { ActionNotice, quoteKey } from "./useMessageActions.partial";
-import { updateListedMessage, changedFields, fieldGroupOf, heldRevisions, layNewer, revOf, RevisionLedger, takeChange } from "../revisions.partial";
+import { updateListedMessage, changedFields, fieldGroupOf, heldRevisions, isNewerChange, layNewer, revOf, RevisionLedger, takeChange } from "../revisions.partial";
 import { createReadTracker, PageEventTargets } from "./useMarkRead.partial";
 import { PlatformLimits } from "./useSession.partial";
 import { createSaveRule, SaveOutcome } from "./saveRule.partial";
@@ -178,7 +178,7 @@ export type ThreadsDependencies = {
     isBlocked: (personAliasGuid: string | null) => boolean;
 
     /** Told of each reply heard arriving live, each live change to what the drawer holds, and each thread's first reply, for the rows' motion. Required, so a store wired without the record does not compile rather than losing every motion. */
-    motion: Pick<MessageMotion, "arrived" | "changed" | "threadStarted">;
+    motion: Pick<MessageMotion, "arrived" | "changed" | "threadStarted" | "helped">;
 
     /** Told what each page of the open thread says of typing: every reply it holds now, and who the platform says is typing a reply. */
     typing?: Pick<Presence, "heldThrough" | "stated">;
@@ -339,6 +339,9 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
     const helpedRule = createSaveRule(() => isStopped);
     // An unversioned answer must also survive a page already on its way.
     const helpChanges = new Set<number>();
+    // A save has no revision. Until its own event or a fresh page arrives, an
+    // earlier press can still be on the wire, even after both calls answered.
+    const awaitingHelp = new Map<number, boolean>();
 
     // The open thread's read position, kept by the conversation's own tracker: the newest reply on
     // screen and what is stored or on its way. It is keyed by each open of a thread, so a save
@@ -515,6 +518,13 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         // arrived above the page's revision is laid over its copy.
         const live = thread.replies;
         thread.replies = (page.messages ?? []).map(message => holdMessage(undefined, layNewer(ledger, message, pageRev), mask)).sort((a, b) => a.id - b.id);
+        if (awaitingHelp.size) {
+            for (const reply of thread.replies) {
+                if (!helpedRule.isOut(String(reply.id))) {
+                    awaitingHelp.delete(reply.id);
+                }
+            }
+        }
         reportLanded(thread.replies);
         for (const reply of live) {
             insertReply(reply);
@@ -596,6 +606,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
             if (previous && (helpChanges.has(message.id) || helpedRule.isOut(String(message.id)))) {
                 return holdMessage(previous, { ...message, helped: previous.helped === true }, mask);
             }
+            awaitingHelp.delete(message.id);
             return holdMessage(previous, message, mask);
         }), ...live]
             .sort((a, b) => a.id - b.id);
@@ -832,10 +843,61 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         }
     }
 
+    /** A thread event states just one reply's mark, independent of the root and every other reply. */
+    function applyHelped(channelId: string, update: ThreadUpdatedEvent, isOpen: boolean, rev: number): void {
+        const mark = update.helped_reply;
+        if (!mark || typeof mark.id !== "number" || typeof mark.helped !== "boolean" || !dependencies.pointsEnabled?.()) {
+            return;
+        }
+        const { id, helped } = mark;
+        const expected = awaitingHelp.get(id);
+        if (expected !== undefined && expected !== helped) {
+            return;
+        }
+        // Check both holders before recording anything. Otherwise an event a
+        // newer page rejected could still be laid over a page in flight.
+        if (isOpen && !isNewerChange(ledger, id, "message", rev, "helped")) {
+            return;
+        }
+        if (!dependencies.timelines.recordHelped(id, helped, rev)) {
+            return;
+        }
+        if (isOpen) {
+            takeChange(ledger, id, "message", rev, { helped });
+        }
+        awaitingHelp.delete(id);
+        helpChanges.delete(id);
+
+        const reply = isOpen ? state.thread?.replies.find(row => row.id === id) : undefined;
+        const copies = dependencies.timelines.copies(channelId, id);
+        if (reply) {
+            copies.unshift(reply);
+        }
+        let gained: TimelineMessage | undefined;
+        for (const copy of copies) {
+            if (copy.parent_id !== update.root_id || copy.blocked || copy.deleted_at) {
+                continue;
+            }
+            if (helped && !copy.helped) {
+                gained ??= copy;
+            }
+            copy.helped = helped;
+        }
+        if (gained && expected === undefined) {
+            const question = isOpen ? state.thread?.root : timelineRoots(channelId, update.root_id)[0];
+            if (question && !question.blocked && !question.deleted_at && (!question.visibility || question.visibility === "visible")) {
+                dependencies.motion.helped(gained);
+            }
+        }
+    }
+
     /** Moves a root's counts and faces wherever it is held, and keeps them for a drawer still loading it. */
     function applyThreadUpdated(channelId: string, update: ThreadUpdatedEvent): void {
         const isOpen = isReading(channelId, update.root_id);
         const rev = revOf(update);
+        if (update.helped_reply && rev !== null) {
+            applyHelped(channelId, update, isOpen, rev);
+        }
         const counts = countsOf(update);
 
         // The conversation's root moves only when the counts are newer than what the conversation
@@ -1042,6 +1104,10 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
                 dependencies.timelines.recordHelped(id, value);
             };
 
+            awaitingHelp.set(id, helped);
+            if (helped && !reply.helped) {
+                dependencies.motion.helped(reply);
+            }
             return helpedRule.save(String(id), {
                 was: reply.helped === true,
                 value: helped,
@@ -1060,8 +1126,15 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
                     }
                     return { isSaved: true, sent: answer.helped, data: answer.helped };
                 },
-                landed: value => confirmed(value === true),
+                landed: value => {
+                    // Once the echo has arrived, its revision and any that
+                    // followed it are authoritative over this unnumbered answer.
+                    if (awaitingHelp.has(id)) {
+                        confirmed(value === true);
+                    }
+                },
                 refused: failure => {
+                    awaitingHelp.delete(id);
                     if (!dependencies.pointsEnabled?.()) {
                         return;
                     }
@@ -1162,7 +1235,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
 
                     const page = body<ThreadPage>(result);
                     state.thread.olderError = null;
-                    const older = (page.messages ?? []).filter(m => m.id < oldest.id).map(message => holdMessage(undefined, message, mask)).sort((a, b) => a.id - b.id);
+                    const older = (page.messages ?? []).filter(m => m.id < oldest.id).map(message => holdMessage(undefined, layNewer(ledger, message, revOf(page)), mask)).sort((a, b) => a.id - b.id);
                     state.thread.replies.unshift(...older);
                     reportLanded(older);
                     state.thread.hasMore = page.has_more === true;

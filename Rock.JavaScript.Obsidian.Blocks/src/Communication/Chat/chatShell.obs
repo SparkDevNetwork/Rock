@@ -1555,6 +1555,7 @@
     provideChatSession({
         pointsEnabled: computed(() => shell.value.channels.pointsEnabled),
         pointImage: config.pointImage,
+        openQuestion: computed(() => drawnThread.value?.root ?? null),
         setHelped: (id, helped) => shell.value.threads.setHelped(id, helped),
         isScheduling: computed(() => !!scheduleChoice.value.at),
         isPhone,

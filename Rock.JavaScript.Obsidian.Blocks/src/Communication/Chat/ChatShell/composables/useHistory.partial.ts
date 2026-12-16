@@ -299,7 +299,8 @@ export type Timelines = {
      * read before the change does not take it back.
      */
     recordReactions: (messageId: number, reactions: Reaction[]) => void;
-    recordHelped: (messageId: number, helped: boolean) => void;
+    /** A local answer has no revision. The room event orders the same mark against pages and other events. */
+    recordHelped: (messageId: number, helped: boolean, rev?: number) => boolean;
 
     /** The root whose thread is open on screen, which every page shows read while it stays open; null once none is. */
     keepThreadRead: (rootId: number | null) => void;
@@ -1745,7 +1746,20 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
 
         upsert,
 
-        recordHelped: (id, helped) => recordLive(id, { helped }),
+        recordHelped: (id, helped, rev) => {
+            if (rev === undefined) {
+                recordLive(id, { helped });
+                return true;
+            }
+            if (!takeChange(ledger, id, "message", rev, { helped })) {
+                return false;
+            }
+            const local = liveChanges.get(id);
+            if (local) {
+                delete local.fields.helped;
+            }
+            return true;
+        },
 
         recordReactions: (messageId: number, reactions: Reaction[]): void => {
             recordLive(messageId, { reactions: reactions.map(reaction => ({ ...reaction })) });

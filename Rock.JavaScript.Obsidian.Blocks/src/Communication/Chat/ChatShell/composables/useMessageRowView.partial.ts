@@ -466,6 +466,9 @@ export function useMessageRowView(props: Readonly<MessageRowViewSource>) {
             return null;
         }
         if (isOwnMessage(root, personAliasGuid.value)) {
+            if (!props.isInThread) {
+                return reply.helped ? { canPress: false, label: "Helped" } : null;
+            }
             return props.isOwn ? null : { canPress: true, label: reply.helped ? "Helped" : "This helped" };
         }
         const asker = root.sender_nick_name || root.sender_last_name;

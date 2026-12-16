@@ -58,6 +58,7 @@ export type RowEvents = {
     content?: { seq: number, isEdit: boolean };
 
     reaction?: ReactionMotion;
+    helped?: { seq: number };
 
     /** Its thread got its first reply. */
     thread?: { seq: number };
@@ -93,6 +94,9 @@ export type MessageMotion = {
 
     /** The reader's own reaction landed on a held copy. */
     reacted: (message: Pick<TimelineMessage, "id" | "client_key">, code: string, motion: ReactionMotion["motion"]) => void;
+
+    /** A person marked this answer while it was on screen. */
+    helped: (reply: TimelineMessage) => void;
 
     /** A held root's thread got its first reply. */
     threadStarted: (root: Pick<TimelineMessage, "id" | "client_key">) => void;
@@ -199,7 +203,7 @@ export function createMessageMotion(): MessageMotion {
         const floor = Math.min(seq, ...[...liveScopes].map(scope => scope.since));
         const held = toRaw(rows);
         for (const [key, events] of held) {
-            const newest = Math.max(events.arrival?.seq ?? 0, events.content?.seq ?? 0, events.reaction?.seq ?? 0, events.thread?.seq ?? 0);
+            const newest = Math.max(events.arrival?.seq ?? 0, events.content?.seq ?? 0, events.reaction?.seq ?? 0, events.thread?.seq ?? 0, events.helped?.seq ?? 0);
             if (newest <= floor && !unheardSends.has(key)) {
                 rows.delete(key);
                 heardIn.delete(key);
@@ -258,6 +262,8 @@ export function createMessageMotion(): MessageMotion {
         },
 
         reacted: (message, code, motion) => record(rowKey(message), held => ({ ...held, reaction: { seq: ++seq, code, motion } })),
+
+        helped: reply => record(rowKey(reply), held => ({ ...held, helped: { seq: ++seq } })),
 
         threadStarted: root => record(rowKey(root), held => ({ ...held, thread: { seq: ++seq } })),
 
@@ -432,6 +438,17 @@ export type ViewArrivals = {
 // cannot greet a point heard while the view was away. Copies share one claim.
 const viewStart: InjectionKey<number> = Symbol("chat-view-start");
 const rolledPoints = new WeakMap<object, Set<string>>();
+const rolledHelp = new WeakSet<object>();
+
+/** The channel and drawer may both draw the reply. Only one plays the mark. */
+export function claimHelp(message: TimelineMessage): boolean {
+    const event = inject(messageMotionKey, null)?.of(rowKey(message))?.helped;
+    if (!event || event.seq <= inject(viewStart, Infinity) || rolledHelp.has(event)) {
+        return false;
+    }
+    rolledHelp.add(event);
+    return !document.hidden && !isMotionReduced();
+}
 
 /** Called only as a positive point mounts, never while drawing ordinary words. */
 export function claimPoint(message: TimelineMessage, recipient: string, isOwn: boolean): boolean {

@@ -21,7 +21,7 @@
 import { computed, inject, InjectionKey, provide, Ref, ref } from "vue";
 import type { PickerSource } from "./components/emojiPicker.partial.obs";
 import type { MentionPickerSource } from "./components/mentionPicker.partial.obs";
-import { SidebarRow } from "./types.partial";
+import { SidebarRow, TimelineMessage } from "./types.partial";
 import { BackStack, noBackStack } from "./composables/useBackStack.partial";
 import type { ConnectionState } from "./connection.partial";
 
@@ -36,6 +36,7 @@ export type PointImage = { smallUrl: string, largeUrl: string };
 export type SessionContext = {
     pointsEnabled?: Readonly<Ref<boolean>>;
     pointImage?: PointImage;
+    openQuestion?: Readonly<Ref<TimelineMessage | null>>;
     setHelped?: (id: number, helped: boolean) => Promise<boolean>;
     isScheduling?: Readonly<Ref<boolean>>;
     isPhone: Readonly<Ref<boolean>>;

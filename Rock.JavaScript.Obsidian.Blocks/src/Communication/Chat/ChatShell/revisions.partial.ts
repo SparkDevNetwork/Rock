@@ -134,19 +134,24 @@ export function takeChange(ledger: RevisionLedger, id: number, group: FieldGroup
 
 /**
  * Whether a change at this revision to a group of a message is newer than everything the holder
- * has of that group.
+ * has of that group, or just the given field when an event states only one.
  *
  * @param ledger The holder's ledger.
  * @param id The message.
  * @param group The group.
  * @param rev The change's revision; one with none is always newer.
  *
+ * @param field A single field to compare before recording it in multiple ledgers.
+ *
  * @returns True when it should be applied.
  */
-export function isNewerChange(ledger: RevisionLedger, id: number, group: FieldGroup, rev: number | null): boolean {
+export function isNewerChange(ledger: RevisionLedger, id: number, group: FieldGroup, rev: number | null, field?: keyof TimelineMessage): boolean {
     const record = ledger.get(id)?.[group];
     if (rev === null || !record) {
         return true;
+    }
+    if (field) {
+        return fieldRev(record, field) < rev;
     }
     return Object.values(record.changes).every(change => !change || change.rev < rev) && record.copyRev < rev;
 }

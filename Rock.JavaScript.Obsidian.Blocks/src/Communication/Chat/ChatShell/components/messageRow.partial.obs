@@ -49,9 +49,9 @@
                       :aria-description="message.helped ? `Take back the point from ${displayName}` : `Give one point to ${displayName}`"
                       :title="message.helped ? 'Take back your point' : `Give ${displayName} a point`"
                       @click="session.setHelped?.(message.id, !message.helped)">
-                    <span class="chat-help-face"><PointMark v-if="message.helped" />{{ view.help.label }}</span>
+                    <span class="chat-help-face"><PointMark v-if="message.helped" :message="message" :label="view.help.label" /><template v-else>{{ view.help.label }}</template></span>
                 </Pill>
-                <span v-else class="chat-help-face"><PointMark />{{ view.help.label }}</span>
+                <span v-else class="chat-help-face"><PointMark :message="message" :label="view.help.label" /></span>
             </template>
             <template v-if="$slots.foot" #foot><slot name="foot" /></template>
         </MessageRowCommunity>

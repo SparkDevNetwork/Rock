@@ -115,6 +115,7 @@
                                             :key="row.key"
                                             :groupKey="item.key"
                                             :message="row.message"
+                                            :threadRoot="row.message?.helped && row.message.parent_id ? questionFor(row.message.parent_id) : null"
                                             :pending="row.pending"
                                             :isOwn="item.isOwn"
                                             :isPersonLeader="isPersonLeader"
@@ -922,6 +923,14 @@
 
     /** The rows drawn: a window's far back, alone, or the live timeline's; never the two together, so no row is drawn twice. */
     const drawnMessages = computed((): TimelineMessage[] => props.feedWindow?.messages ?? props.timeline.messages);
+
+    // Only a marked reply also sent to the channel needs the asker. The
+    // question may be outside the feed window but open in the drawer.
+    const questions = computed(() => new Map(drawnMessages.value.map(message => [message.id, message])));
+    function questionFor(id: number): TimelineMessage | null {
+        const open = session.openQuestion?.value;
+        return open?.id === id ? open : questions.value.get(id) ?? null;
+    }
 
     /**
      * Whether the feed draws its rows: once its first page is in and any landing it was opened at
