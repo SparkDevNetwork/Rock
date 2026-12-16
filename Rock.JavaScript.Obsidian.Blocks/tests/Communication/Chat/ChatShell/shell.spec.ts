@@ -8196,13 +8196,9 @@ describe("a start the platform cannot answer yet", () => {
         expect(h.shell.state.startWait).toBe("connecting");
     });
 
-    // The network coming back is the one sign the try can pass now, so the whole chat's state,
-    // on since the second failed try, tries within a second, at a random point so a church's
-    // devices coming back together do not all ask in one moment. A hidden page asks nothing of
-    // anyone: a wait that ends while it is hidden holds its try, which runs within a second of
-    // being shown.
     test("desktop retries startup, registration and refresh while hidden without a read or presence", async () => {
         const h = build({ push: { ...fakeBrowserPush({ value: "denied" }), desktopDevice: async () => ({ token: "local", id: "device" }) } });
+        h.exchangeSettings.value = { limits: { ...platformLimits, presence_idle_seconds: 600 }, flags: { online: true } };
         h.pageDocument.visibilityState = "hidden";
         h.exchangeAnswers.value = ["unreachable"];
         h.deviceAnswer.value = { status: 503, body: { code: "rpc.unavailable", message: "unavailable" } };
@@ -8212,18 +8208,72 @@ describe("a start the platform cannot answer yet", () => {
         answerHistory(h, channelA, 10);
         await advance(100);
         expect(h.deviceCalls).toHaveLength(1);
+        // chat_get_channel reads room facts once at open. Cursor writes go to saves.
+        expect(h.channelReads.shift()).toBe(channelA);
+        const cursor = h.shell.channels.rowOf(channelA)?.read_cursor;
+        h.shell.seen(10);
+        h.fireBlur();
+        await advance(750);
+        expect(h.deviceCalls).toHaveLength(2);
+        await advance(1300);
+        expect(h.deviceCalls).toHaveLength(2);
         h.deviceAnswer.value = { status: 200, body: {} };
         await advance(5000);
-        expect(h.deviceCalls.length).toBeGreaterThan(1);
+        expect(h.deviceCalls).toHaveLength(3);
         expect(h.shell.state.push).toBe("on");
+        const own = topicOf(h, personalTopic(tenant, person));
+        expect(h.shell.state.isPersonalJoined).toBe(false);
+        own.status?.("SUBSCRIBED");
+        expect(h.shell.state.isPersonalJoined).toBe(true);
         h.exchangeAnswers.value = ["unreachable"];
         await advance(300000);
-        expect(h.exchangeTimes.length).toBeGreaterThanOrEqual(4);
+        h.shell.seen(11);
+        h.fireShown();
+        h.fireBlur();
+        await advance(1000);
+        expect(h.saves).toEqual([]);
+        expect(h.shell.channels.rowOf(channelA)?.read_cursor).toBe(cursor);
+        expect(h.exchangeBodies.every(body => body === null)).toBe(true);
+        own.status?.("CHANNEL_ERROR", new Error("connection lost"));
+        expect(h.shell.state.isPersonalJoined).toBe(false);
+        expect(h.exchangeTimes).toEqual([0, 750, 210750, 211500]);
         expect(h.statusCalls).toEqual([]);
         expect(h.channelReads).toEqual([]);
         await h.shell.stop();
     });
 
+    test("putting the desktop away ends its visible beat and a refresh cannot bring it back", async () => {
+        const h = build({ push: { ...fakeBrowserPush({ value: "denied" }), desktopDevice: async () => ({ token: "local", id: "device" }) } });
+        h.exchangeSettings.value = { limits: { ...platformLimits, presence_idle_seconds: 600 }, flags: { online: true } };
+        const starting = h.shell.start();
+        await advance(0);
+        answerHistory(h, channelA, 10);
+        await starting;
+        const hear = jest.fn();
+        h.shell.listenForAlerts!(hear);
+        h.pageDocument.visibilityState = "hidden";
+        h.fireShown();
+        await advance(210000);
+        expect(h.exchangeBodies[0]?.client_id).toBeTruthy();
+        expect(h.exchangeBodies.slice(1)).toEqual([null]);
+        expect(h.statusCalls).toEqual([{ body: { p_client: h.exchangeBodies[0]?.client_id, p_change: { client: "leave", idle_seconds: 0 } }, keepalive: true }]);
+        personal(h, "push.alert", { device_id: "other" });
+        expect(hear).not.toHaveBeenCalled();
+        personal(h, "push.alert", { device_id: "device" });
+        expect(hear).toHaveBeenCalledTimes(1);
+        h.mintGate.value = "sign_in_required";
+        await advance(210000);
+        expect(h.shell.state.gate).toBe("sign_in_required");
+        expect(h.shell.state.phase).toBe("refused");
+        expect(hear.mock.calls[0][1]()).toBe(false);
+        await h.shell.stop();
+    });
+
+    // The network coming back is the one sign the try can pass now, so the whole chat's state,
+    // on since the second failed try, tries within a second, at a random point so a church's
+    // devices coming back together do not all ask in one moment. A hidden page asks nothing of
+    // anyone: a wait that ends while it is hidden holds its try, which runs within a second of
+    // being shown.
     test("the network coming back brings the next try within a second, and so does the page shown, but a page hidden holds its try until shown", async () => {
         // waits of 0.75, 1.5 and 3 s, then a fourth failure at 5.25 s waits 6 s, to 11.25 s
         const failing = (): ReturnType<typeof build> => {

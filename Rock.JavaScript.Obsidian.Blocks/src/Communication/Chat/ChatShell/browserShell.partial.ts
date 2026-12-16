@@ -193,7 +193,7 @@ export function createBrowserShellBuilder(options: BrowserShellOptions): (sessio
     /** This browser's web push, or undefined where it has none. */
     function browserPush(): ShellOptions["push"] {
         const desktop = window.rockChatDesktop;
-        if (!("Notification" in window) || (!desktop && (!("serviceWorker" in navigator) || !("PushManager" in window)))) {
+        if (!desktop && (!("Notification" in window) || !("serviceWorker" in navigator) || !("PushManager" in window))) {
             return undefined;
         }
 

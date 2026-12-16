@@ -110,7 +110,7 @@ const workerActivationMs = 10000;
 /** Push as the shell holds it. */
 export type PushRegistration = {
     /** Registers where this person said yes here, or else lets go the token the browser holds. */
-    start: () => Promise<void>;
+    start: () => Promise<ChatError | undefined>;
 
     /** Whether the "Turn on notifications" button shows. */
     isOffered: () => boolean;
@@ -190,7 +190,7 @@ export function createPushRegistration(dependencies: PushDependencies): PushRegi
      * Whether a load registers: only on this person's own yes here, under a sign-in that outlasts
      * the browser session, while the browser still allows notifications.
      */
-    const mayRegisterOnLoad = (): boolean => dependencies.isSignInKept && dependencies.permission() === "granted"
+    const mayRegisterOnLoad = (): boolean => dependencies.isSignInKept && (!!dependencies.desktopDevice || dependencies.permission() === "granted")
         && (dependencies.desktopDevice ? readChoice() !== "off" : readChoice() === "on");
 
     const readCookie = (): string | null => {
@@ -391,18 +391,19 @@ export function createPushRegistration(dependencies: PushDependencies): PushRegi
     }
 
     return {
-        start: async (): Promise<void> => {
+        start: async (): Promise<ChatError | undefined> => {
             if (isStopped || !isAvailable()) {
-                return;
+                return undefined;
             }
 
             if (mayRegisterOnLoad()) {
-                await register(operationGeneration);
-                return;
+                const failure = await register(operationGeneration);
+                return dependencies.desktopDevice && failure ? failure : undefined;
             }
 
             releasing = release(operationGeneration);
             await releasing;
+            return undefined;
         },
 
         // Unasked only to a person who has not chosen here, under a kept sign-in, while the
@@ -433,7 +434,7 @@ export function createPushRegistration(dependencies: PushDependencies): PushRegi
             try {
                 const generation = ++operationGeneration;
                 // A browser that already allows notifications, by anyone's yes, needs no asking.
-                if (dependencies.permission() !== "granted") {
+                if (!dependencies.desktopDevice && dependencies.permission() !== "granted") {
                     isAsking = true;
                     const answer = await dependencies.requestPermission().finally(() => {
                         isAsking = false;
@@ -494,6 +495,10 @@ export function createPushRegistration(dependencies: PushDependencies): PushRegi
 
             if (isTurningOn) {
                 return "turning_on";
+            }
+
+            if (dependencies.desktopDevice) {
+                return desktopId && mayRegisterOnLoad() ? "on" : "offered";
             }
 
             const permission = dependencies.permission();

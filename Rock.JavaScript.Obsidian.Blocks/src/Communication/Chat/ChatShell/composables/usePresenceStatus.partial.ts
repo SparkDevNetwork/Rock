@@ -76,6 +76,7 @@ export type PresenceStatusDependencies = {
 
     /** Whether the shell has stopped or its session ended, read at each resumed step. */
     isStopped: () => boolean;
+    isDesktop?: boolean;
 
     /** The page, whose input, hiding, closing and showing the status watches. */
     targets: PageEventTargets;
@@ -761,6 +762,10 @@ export function createPresenceStatus(dependencies: PresenceStatusDependencies): 
             rearm();
             trigger(isStale, false);
         }
+        else if (dependencies.isDesktop) {
+            // The window may keep renewing its token in the tray for hours.
+            onPageHide();
+        }
     }
 
     /**
@@ -942,7 +947,7 @@ export function createPresenceStatus(dependencies: PresenceStatusDependencies): 
                 return null;
             }
             out = { reason, inputAt, isSent: false, isWatched: false, id: null };
-            if (!isBodySent()) {
+            if (!isBodySent() || (dependencies.isDesktop && targets.document.visibilityState !== "visible")) {
                 return null;
             }
             const id = ownId();

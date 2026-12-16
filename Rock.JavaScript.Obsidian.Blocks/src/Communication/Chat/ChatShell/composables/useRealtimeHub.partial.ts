@@ -115,6 +115,7 @@ export type RealtimeHubDependencies = {
 
     /** An event on the person's own topic. */
     onPersonalEvent: (event: string, payload: unknown) => void;
+    onPersonalStatus?: (isJoined: boolean) => void;
 
     /**
      * The open channel's topic has been joined, the first time or again; a rejoin is a join after
@@ -522,6 +523,7 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
                 .on("broadcast", { event: "*" }, message => dependencies.onPersonalEvent(message.event ?? "", message.payload))
                 .on("system", {}, message => onSystem(channel, message))
                 .subscribe((status, error) => {
+                    dependencies.onPersonalStatus?.(!isStopped && status === "SUBSCRIBED");
                     report(channel, status, error);
                     if (status !== "SUBSCRIBED") {
                         isDropped = hasJoined;
@@ -635,6 +637,7 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
 
         stop: async (): Promise<void> => {
             isStopped = true;
+            dependencies.onPersonalStatus?.(false);
             dependencies.page?.window.removeEventListener("offline", onOffline);
             dependencies.page?.window.removeEventListener("online", onOnline);
             dependencies.page?.document?.removeEventListener("visibilitychange", onVisibility);

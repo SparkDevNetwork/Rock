@@ -48,7 +48,7 @@ export type ShellSessionDependencies = {
     state: ShellState;
 
     /** The shell's own options, of which signing in reads Rock's mint, the fetch and the page. */
-    options: Pick<ShellOptions, "mintChurchToken" | "fetch" | "mark" | "pageTargets" | "reloadPage">;
+    options: Pick<ShellOptions, "mintChurchToken" | "fetch" | "mark" | "pageTargets" | "reloadPage" | "push">;
     projectUrl: string;
     publishableKey: string;
     personAliasGuid: string;
@@ -270,8 +270,8 @@ export function createShellSession(dependencies: ShellSessionDependencies): Shel
         // Away is the page hidden or the browser offline: what coming back, the one reason to try
         // sooner, is coming back from.
         isAway: () => options.pageTargets.document.visibilityState !== "visible" || globalThis.navigator?.onLine === false,
-        // a hidden page tries nothing during an outage; its held try runs once it is shown
-        isHidden: () => options.pageTargets.document.visibilityState === "hidden"
+        // Only a browser tab can wait to be shown. The app receives alerts in the tray.
+        isHidden: () => !options.push?.desktopDevice && options.pageTargets.document.visibilityState === "hidden"
     });
 
     /**

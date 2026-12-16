@@ -246,6 +246,7 @@ export type ShellState = {
 
     /** This browser's push as Chat settings draws it. */
     push: PushState;
+    isPersonalJoined?: boolean;
 
     /**
      * Which of the panes that draw the open conversation and the open thread are out of view, as
@@ -514,6 +515,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         isPushOffered: false,
         // known once push starts after the first channel is on screen
         push: "unavailable",
+        isPersonalJoined: false,
         hiddenPanes: { conversation: false, thread: false },
         preview: { channelId: null, isLoading: false, error: null }
     }) as ShellState;
@@ -631,6 +633,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
      */
     async function end(): Promise<void> {
         isStopped = true;
+        shellPush.stop();
         reveal.stop();
         live.stop();
         timelines.stop();
@@ -1086,6 +1089,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         tenantId,
         personAliasGuid,
         settings: () => session.settings().push,
+        backoff: session.backoff,
         call: (name, args) => platform.call(name, args),
         // made below, and read only as a chime plays
         notify: () => prefs.state.notify,
@@ -1346,6 +1350,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         currentToken: session.currentToken,
         session,
         targets: options.pageTargets,
+        isDesktop: !!options.push?.desktopDevice,
         // Straight through the call path, never the shell's call: a page closing has no time to
         // ask for a token, and a goodbye refused as expired only costs her the seconds it saves.
         leave: (clientId, idleSeconds) => void platform.call("chat_set_status", { p_client: clientId, p_change: { client: "leave", idle_seconds: idleSeconds } }, { keepalive: true }),
@@ -1577,7 +1582,10 @@ export function createChatShell(options: ShellOptions): ChatShell {
             }
             client = options.createPlatformClient(projectUrl, publishableKey, async () => session.currentToken() ?? "", { ...realtime, worker });
 
-            hub = createRealtimeHub({ client, tenantId, personAliasGuid, page: options.pageTargets, rejoinAfterMs: realtime.rejoinAfterMs, ...live.handlers, onPersonalEvent });
+            hub = createRealtimeHub({
+                client, tenantId, personAliasGuid, page: options.pageTargets, rejoinAfterMs: realtime.rejoinAfterMs, ...live.handlers, onPersonalEvent,
+                onPersonalStatus: joined => { state.isPersonalJoined = joined; }
+            });
             // Another tab's read is taken as one saved on another device, the same signal by the
             // same route, so it is kept over a sidebar read in flight as that signal is.
             tabReads = createTabReads({
@@ -1639,6 +1647,9 @@ export function createChatShell(options: ShellOptions): ChatShell {
         // A row of a window far back counts only from where the window holds every message after:
         // its oldest, or the conversation's first once nothing older is left.
         seen: (messageId: number): void => {
+            if (options.push?.desktopDevice && options.pageTargets.document.visibilityState !== "visible") {
+                return;
+            }
             const window = state.activeChannelId ? timelines.windowOf(state.activeChannelId) : null;
             tracker.seen(messageId, window ? window.hasMore ? window.messages[0]?.id : 0 : undefined);
         },

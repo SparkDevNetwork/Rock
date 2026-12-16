@@ -462,6 +462,9 @@ export type ChatSession = {
      */
     retryOn: (run: () => void) => void;
 
+    /** The same growing wait for independent work that must never replace a token retry. */
+    backoff: (attempt: number) => number;
+
     /**
      * Ends the pending wait now and runs its try, unless the platform's Retry-After still holds or
      * no wait is pending. Answers whether the try ran.
@@ -989,6 +992,7 @@ export function createSession(dependencies: SessionDependencies): ChatSession {
             run?.();
             answerOwed(false);
         },
+        backoff,
         retryOn: (run: () => void): void => {
             if (isStopped) {
                 return;

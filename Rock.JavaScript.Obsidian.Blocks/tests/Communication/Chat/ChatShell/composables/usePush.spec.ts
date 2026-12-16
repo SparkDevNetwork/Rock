@@ -989,7 +989,7 @@ describe("the sound player", () => {
 
 describe("desktop registration", () => {
     test("a kept sign-in needs no Firebase and turning off stops delivery before the answer", async () => {
-        const { deps, calls } = dependencies({ permission: "granted", choice: choice(),
+        const { deps, calls } = dependencies({ permission: "denied", choice: choice(),
             settings: () => ({ web: null, vapid_key: null, prompt: "off" }),
             desktopDevice: async () => ({ token: "installation", id: "digest" }) });
         const push = createPushRegistration(deps);
@@ -1004,6 +1004,9 @@ describe("desktop registration", () => {
         expect(calls[1]).toEqual({ name: "chat_unregister_device", args: { p_token: "installation" } });
         await createPushRegistration(deps).start();
         expect(calls.filter(c => c.name === "chat_register_device")).toHaveLength(1);
+        await push.turnOn();
+        expect(deps.requestPermission).not.toHaveBeenCalled();
+        expect(push.state()).toBe("on");
     });
 
     test("a session-only sign-in cannot enable this computer", async () => {

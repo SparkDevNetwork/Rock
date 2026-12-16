@@ -36,6 +36,7 @@ export type ShellPushDependencies = {
 
     /** The push settings the latest exchange answered. */
     settings: PushDependencies["settings"];
+    backoff: (attempt: number) => number;
 
     /** Calls a platform function straight through the call path. */
     call: PushDependencies["call"];
@@ -106,6 +107,35 @@ export function createShellPush(dependencies: ShellPushDependencies): ShellPush 
 
     const pushOffKey = `rock-chat:push-off:${tenantId.toLowerCase()}:${personAliasGuid.toLowerCase()}`;
 
+    let retry: ReturnType<typeof setTimeout> | null = null;
+
+    function cancelRetry(): void {
+        if (retry !== null) {
+            clearTimeout(retry);
+            retry = null;
+        }
+    }
+
+    // Registration can fail at the same time as a refresh. Share the delay calculation,
+    // keeping the two timers independent so neither retry can displace the other.
+    function retryRegistration(registration: PushRegistration, attempt: number): void {
+        if (options.push?.desktopDevice) {
+            retry = setTimeout(() => void register(registration, attempt + 1), dependencies.backoff(attempt));
+        }
+    }
+
+    async function register(registration: PushRegistration, attempt: number): Promise<void> {
+        const failure = await registration.start();
+        if (push !== registration) {
+            return;
+        }
+        state.isPushOffered = registration.isOffered();
+        state.push = registration.state();
+        if (failure) {
+            retryRegistration(registration, attempt);
+        }
+    }
+
     async function start(): Promise<void> {
         if (!options.push) {
             return;
@@ -129,9 +159,7 @@ export function createShellPush(dependencies: ShellPushDependencies): ShellPush 
         // drawn now, as a browser's first registration can take half a minute
         state.isPushOffered = push.isOffered();
         state.push = push.state();
-        await push.start();
-        state.isPushOffered = push.isOffered();
-        state.push = push.state();
+        await register(push, 0);
     }
 
     function noteSend(): void {
@@ -146,19 +174,29 @@ export function createShellPush(dependencies: ShellPushDependencies): ShellPush 
 
         // Busy from the click, the header's offer gone at once; on waits for the register to
         // settle, and a register that fails is told.
+        cancelRetry();
         const turning = push.turnOn();
         state.isPushOffered = push.isOffered();
         state.push = push.state();
         const failure = await turning;
+        if (!push) {
+            return;
+        }
         state.isPushOffered = push.isOffered();
         state.push = push.state();
         if (failure) {
+            retryRegistration(push, 0);
             report(failure);
         }
     }
 
     async function turnOff(): Promise<void> {
-        const failure = await push?.turnOff() ?? null;
+        cancelRetry();
+        const turning = push?.turnOff();
+        if (options.push?.desktopDevice) {
+            state.push = "offered";
+        }
+        const failure = await turning ?? null;
         state.push = push?.state() ?? "unavailable";
         if (failure) {
             report(failure);
@@ -175,7 +213,9 @@ export function createShellPush(dependencies: ShellPushDependencies): ShellPush 
     }
 
     function stop(): void {
+        cancelRetry();
         push?.stop();
+        push = null;
         state.isPushOffered = false;
     }
 
