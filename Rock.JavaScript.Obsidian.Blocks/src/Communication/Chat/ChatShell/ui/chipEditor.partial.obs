@@ -321,9 +321,11 @@
             let edit = rangeEdit(root, range, wire);
             // Browsers normalize a target to visible text. At an identical
             // visual stop keep the side of a hidden mark the person chose.
-            if (target && pairs.length) {
+            if (target) {
                 const selection = caretRange(root);
-                if (selection.collapsed === range.collapsed) {
+                if (selection.collapsed === range.collapsed
+                    && (selection.startContainer !== range.startContainer || selection.startOffset !== range.startOffset
+                        || selection.endContainer !== range.endContainer || selection.endOffset !== range.endOffset)) {
                     const chosen = rangeEdit(root, selection, wire);
                     if (sameStop(chosen.from, edit.from) && sameStop(chosen.to, edit.to)) {
                         edit = chosen;
@@ -370,8 +372,11 @@
     }
 
     function sameStop(a: number, b: number): boolean {
-        return a === b || pairs.some(({ open, close }) => [open, close].some(edge =>
-            edge.from === Math.min(a, b) && edge.to === Math.max(a, b)));
+        const from = Math.min(a, b);
+        const to = Math.max(a, b);
+        return a === b || (!wire.slice(from, to).includes("\n")
+            && !drawing.ranges.some(range => range.from < to && range.to > from
+                && range.role !== "marker" && range.role !== "address"));
     }
 
     function plainRange(from: number, to: number): boolean {

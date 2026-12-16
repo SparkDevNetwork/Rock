@@ -1534,6 +1534,17 @@ test("typed link syntax cannot point a web address at another site", () => {
     expect(textOf(w)).toBe("https://good.example end");
 });
 
+test.each(["> ", "- ", "1. "])("clearing the entire %s row includes the prefix before the keyboard's visible range", prefix => {
+    const w = draw(prefix + "word", null);
+    selectRange(w, prefix.length, prefix.length + 4);
+    const target = window.getSelection()!.getRangeAt(0).cloneRange();
+    select(range => range.selectNodeContents(editor(w)));
+    expect(keyboardEdit(w, target, null)).toBe(false);
+    expect(textOf(w)).toBe("");
+    typeKeys(w, "new");
+    expect(textOf(w)).toBe("new");
+});
+
 test("a native backspace between repeated letters keeps the keyboard's caret", () => {
     const w = draw("book", null);
     selectRange(w, 2);
