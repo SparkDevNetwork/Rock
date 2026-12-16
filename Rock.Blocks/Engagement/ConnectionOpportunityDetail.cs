@@ -1529,9 +1529,7 @@ namespace Rock.Blocks.Engagement
                 The connection request attributes may only reference attributes that
                 are new or already belong to this opportunity. The attribute Guids come
                 from the browser, and Helper.SaveAttributeEdits() would otherwise load
-                any attribute by Guid and move it under this opportunity. This must run
-                before the transaction because the request attributes are saved after
-                it commits.
+                any attribute by Guid and move it under this opportunity.
 
                 Reason: Prevent taking over unrelated attributes through a tampered Save.
             */
@@ -1786,16 +1784,16 @@ namespace Rock.Blocks.Engagement
 
                 RockContext.SaveChanges();
                 entity.SaveAttributeValues( RockContext );
+
+                // Save Connection Request Attributes
+                var connectionRequestAttributes = box.Bag.ConnectionRequestAttributes;
+                if ( connectionRequestAttributes != null )
+                {
+                    SaveConnectionRequestAttributes( new ConnectionRequest().TypeId, "ConnectionOpportunityId", entity.Id.ToString(), connectionRequestAttributes );
+                }
             } );
 
             ConnectionWorkflowService.RemoveCachedTriggers();
-
-            // Save Connection Request Attributes
-            var connectionRequestAttributes = box.Bag.ConnectionRequestAttributes;
-            if ( connectionRequestAttributes != null )
-            {
-                SaveConnectionRequestAttributes( new ConnectionRequest().TypeId, "ConnectionOpportunityId", entity.Id.ToString(), connectionRequestAttributes );
-            }
 
             if ( isNew )
             {

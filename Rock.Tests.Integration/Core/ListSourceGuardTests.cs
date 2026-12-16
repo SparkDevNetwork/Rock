@@ -17,6 +17,7 @@
 using System;
 using System.Collections.Generic;
 using System.Data.Entity;
+using System.Data.Entity.Infrastructure;
 using System.IO;
 using System.Linq;
 using System.Web;
@@ -24,17 +25,26 @@ using System.Web.UI.WebControls;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
+using Moq;
+
 using Rock.Attribute;
+using Rock.Blocks;
+using Rock.Blocks.Engagement;
+using Rock.Blocks.WorkFlow.FormBuilder;
+using Rock.Blocks.Workflow.FormBuilder;
 using Rock.Data;
 using Rock.Field;
 using Rock.Field.Types;
 using Rock.Lava;
 using Rock.Model;
 using Rock.Model.Groups.Group.Options;
+using Rock.Net;
 using Rock.Security;
 using Rock.Tests.Integration.TestFramework.Database;
 using Rock.Tests.Shared.TestFramework;
 using Rock.Utility.EntityCoding;
+using Rock.ViewModels.Blocks.Engagement.ConnectionOpportunityDetail;
+using Rock.ViewModels.Utility;
 using Rock.Web.Cache;
 using Rock.Web.UI;
 using Rock.Web.UI.Controls;
@@ -44,10 +54,20 @@ namespace Rock.Tests.Integration.TestFramework.Database
 {
 }
 
+// The form list block is in one of these, depending on the branch of Rock.
+namespace Rock.Blocks.WorkFlow.FormBuilder
+{
+}
+
+namespace Rock.Blocks.Workflow.FormBuilder
+{
+}
+
 namespace Rock.Tests.Integration.Core
 {
     using Attribute = Rock.Model.Attribute;
     using FieldType = Rock.Model.FieldType;
+    using HttpStatusCode = System.Net.HttpStatusCode;
 
     /// <summary>
     /// Tests the check that is made on list source settings when they are saved.
@@ -848,8 +868,7 @@ namespace Rock.Tests.Integration.Core
                 var editor = new TestAttributeEditor { ID = "editor" };
                 var qualifiers = new Dictionary<string, ConfigurationValue> { ["values"] = new ConfigurationValue( sql ) };
 
-                SetCurrentPerson( person );
-                new TestPage().Controls.Add( editor );
+                CreatePage( person ).Controls.Add( editor );
                 editor.Initialize();
                 editor.SetAttributeFieldType( GetFieldTypeId( SelectSingleFieldTypeGuid ), qualifiers );
 
@@ -887,8 +906,7 @@ namespace Rock.Tests.Integration.Core
 
                 rules.RuleList.Add( new FieldVisibilityRule { ComparedToFormFieldGuid = attribute.Guid } );
 
-                SetCurrentPerson( person );
-                new TestPage().Controls.Add( editor );
+                CreatePage( person ).Controls.Add( editor );
                 editor.SetFieldVisibilityRules( rules );
 
                 return GetCampusOptionCount( editor );
@@ -960,6 +978,276 @@ namespace Rock.Tests.Integration.Core
             var copyId = GroupService.CopyGroup( new CopyGroupOptions { GroupId = group.Id } );
 
             AssertCopied( sourceId, entityTypeId, "GroupId", copyId.Value );
+        }
+
+        [TestMethod]
+        public void FormCopy_WithDynamicList_IsSavedForAnyone()
+        {
+            SetCurrentPerson( _person );
+
+            var form = AddForm();
+
+            using ( var context = new RockContext() )
+            {
+                var result = CreateBlock<FormList>( context ).CloneForm( form.Guid );
+
+                Assert.AreEqual( HttpStatusCode.OK, result.StatusCode, result.Error );
+            }
+
+            using ( var context = new RockContext() )
+            {
+                var copy = context.Set<WorkflowType>().Single( t => t.Name == form.Name + " - Copy" );
+                var activityCopy = copy.ActivityTypes.Single();
+                var fields = activityCopy.ActionTypes.Single().WorkflowForm.FormAttributes.OrderBy( a => a.Order ).ToList();
+
+                AssertCopied( form.WorkflowAttributeId, EntityTypeCache.Get<Rock.Model.Workflow>().Id, "WorkflowTypeId", copy.Id );
+                AssertCopied( form.ActivityAttributeId, EntityTypeCache.Get<WorkflowActivity>().Id, "ActivityTypeId", activityCopy.Id );
+
+                Assert.AreEqual( 2, fields.Count );
+                Assert.AreEqual( copy.Id.ToString(), fields[0].Attribute.EntityTypeQualifierValue, "The field must use the attribute of the copy." );
+                Assert.AreEqual( activityCopy.Id.ToString(), fields[1].Attribute.EntityTypeQualifierValue, "The field must use the attribute of the copy." );
+            }
+        }
+
+        [TestMethod]
+        public void FormCopy_ThatFailsPartway_LeavesNothingBehind()
+        {
+            const string message = "The form fields can't be saved.";
+
+            SetCurrentPerson( _person );
+
+            var form = AddForm();
+            var stateBefore = GetSavedFormState();
+            var copiedAttributeIds = new List<int>();
+
+            using ( var context = new RockContext() )
+            {
+                // The fields are saved near the end, after the form, its
+                // attributes and its activity.
+                ( ( IObjectContextAdapter ) context ).ObjectContext.SavingChanges += ( sender, e ) =>
+                {
+                    var fields = context.ChangeTracker.Entries<WorkflowActionFormAttribute>()
+                        .Where( entry => entry.State == EntityState.Added )
+                        .Select( entry => entry.Entity.AttributeId )
+                        .ToList();
+
+                    if ( fields.Any() )
+                    {
+                        copiedAttributeIds.AddRange( fields );
+
+                        throw new PropertyValidationException( typeof( WorkflowActionFormAttribute ), nameof( WorkflowActionFormAttribute.AttributeId ), "is a test", message );
+                    }
+                };
+
+                var result = CreateBlock<FormList>( context ).CloneForm( form.Guid );
+
+                Assert.AreEqual( HttpStatusCode.BadRequest, result.StatusCode );
+                Assert.AreEqual( message, result.Error ?? result.Content );
+            }
+
+            Assert.AreEqual( 2, copiedAttributeIds.Count, "The copy must fail after its attributes are saved." );
+            Assert.AreEqual( stateBefore, GetSavedFormState() );
+
+            foreach ( var attributeId in copiedAttributeIds )
+            {
+                Assert.IsNull( AttributeCache.Get( attributeId ), "The cache must not have an attribute that was rolled back." );
+            }
+        }
+
+        [TestMethod]
+        public void ConnectionOpportunitySave_WithRejectedList_SavesNothing()
+        {
+            SetCurrentPerson( _person );
+
+            var opportunity = AddConnectionOpportunity();
+            var bag = new PublicEditableAttributeBag
+            {
+                Name = "Favorite Color",
+                Key = "FavoriteColor",
+                IsActive = true,
+                FieldTypeGuid = SelectSingleFieldTypeGuid.AsGuid(),
+                ConfigurationValues = new Dictionary<string, string> { ["customValues"] = PlainList }
+            };
+
+            SaveConnectionOpportunity( opportunity.Id, "Plain List", bag );
+
+            Assert.AreEqual( "Plain List", GetConnectionOpportunityName( opportunity.Id ) );
+            Assert.AreEqual( 1, GetConnectionRequestAttributeCount( opportunity.Id ) );
+
+            bag.Key = "FavoriteColor2";
+            bag.ConfigurationValues["customValues"] = Sql;
+
+            var exception = AssertThrows<PropertyValidationException>( () => SaveConnectionOpportunity( opportunity.Id, "Dynamic List", bag ) );
+
+            StringAssert.Contains( exception.Message, "'Favorite Color'" );
+            Assert.AreEqual( "Plain List", GetConnectionOpportunityName( opportunity.Id ), "No part of the edit may be saved." );
+            Assert.AreEqual( 1, GetConnectionRequestAttributeCount( opportunity.Id ), "No part of the edit may be saved." );
+        }
+
+        private static TBlock CreateBlock<TBlock>( RockContext context )
+            where TBlock : RockBlockType, new()
+        {
+            return new TBlock
+            {
+                RockContext = context,
+                RequestContext = CreateRequestContext( _person )
+            };
+        }
+
+        private static RockRequestContext CreateRequestContext( Person person )
+        {
+            var requestContext = new Mock<RockRequestContext> { CallBase = true };
+
+            requestContext.SetupGet( c => c.CurrentPerson ).Returns( person );
+
+            return requestContext.Object;
+        }
+
+        /// <summary>
+        /// Adds a form with one field from the workflow and one from its
+        /// activity, that both have SQL in their settings.
+        /// </summary>
+        private static TestForm AddForm()
+        {
+            using ( var context = new RockContext() )
+            {
+                var section = new WorkflowActionFormSection { Title = "Section" };
+                var workflowForm = new WorkflowActionForm { FormSections = new List<WorkflowActionFormSection> { section } };
+
+                var activityType = new WorkflowActivityType
+                {
+                    Name = "Activity",
+                    IsActive = true,
+                    ActionTypes = new List<WorkflowActionType>
+                    {
+                        new WorkflowActionType
+                        {
+                            Name = "Form",
+                            EntityTypeId = EntityTypeCache.Get<Rock.Workflow.Action.UserEntryForm>().Id,
+                            WorkflowForm = workflowForm
+                        }
+                    }
+                };
+
+                var workflowType = new WorkflowType
+                {
+                    Name = $"Form {Guid.NewGuid()}",
+                    WorkTerm = "Form",
+                    IsActive = true,
+                    IsFormBuilder = true,
+                    ActivityTypes = new List<WorkflowActivityType> { activityType }
+                };
+
+                new WorkflowTypeService( context ).Add( workflowType );
+                context.SaveChanges();
+
+                Authorization.AllowPerson( workflowType, Authorization.EDIT, _person, context );
+
+                var form = new TestForm
+                {
+                    Guid = workflowType.Guid,
+                    Name = workflowType.Name,
+                    WorkflowAttributeId = AddSavedEntityAttribute( EntityTypeCache.Get<Rock.Model.Workflow>().Id, "WorkflowTypeId", workflowType.Id ),
+                    ActivityAttributeId = AddSavedEntityAttribute( EntityTypeCache.Get<WorkflowActivity>().Id, "ActivityTypeId", activityType.Id )
+                };
+
+                workflowForm.FormAttributes.Add( new WorkflowActionFormAttribute { AttributeId = form.WorkflowAttributeId, ActionFormSectionId = section.Id, Order = 0 } );
+                workflowForm.FormAttributes.Add( new WorkflowActionFormAttribute { AttributeId = form.ActivityAttributeId, ActionFormSectionId = section.Id, Order = 1 } );
+                context.SaveChanges();
+
+                return form;
+            }
+        }
+
+        /// <summary>
+        /// Gets the identifiers of everything a form is made of.
+        /// </summary>
+        private static string GetSavedFormState()
+        {
+            using ( var context = new RockContext() )
+            {
+                return new
+                {
+                    Attributes = GetSavedState(),
+                    WorkflowTypes = context.Set<WorkflowType>().Select( t => t.Id ).OrderBy( id => id ).ToList(),
+                    ActivityTypes = context.Set<WorkflowActivityType>().Select( t => t.Id ).OrderBy( id => id ).ToList(),
+                    ActionTypes = context.Set<WorkflowActionType>().Select( t => t.Id ).OrderBy( id => id ).ToList(),
+                    Forms = context.Set<WorkflowActionForm>().Select( f => f.Id ).OrderBy( id => id ).ToList(),
+                    Sections = context.Set<WorkflowActionFormSection>().Select( f => f.Id ).OrderBy( id => id ).ToList(),
+                    Fields = context.Set<WorkflowActionFormAttribute>().Select( f => f.Id ).OrderBy( id => id ).ToList()
+                }.ToJson();
+            }
+        }
+
+        private static ConnectionOpportunity AddConnectionOpportunity()
+        {
+            using ( var context = new RockContext() )
+            {
+                var opportunity = new ConnectionOpportunity
+                {
+                    Name = "Original",
+                    PublicName = "Original",
+                    ConnectionType = new ConnectionType { Name = "List Source Test" }
+                };
+
+                new ConnectionOpportunityService( context ).Add( opportunity );
+                context.SaveChanges();
+
+                return opportunity;
+            }
+        }
+
+        private static void SaveConnectionOpportunity( int opportunityId, string name, PublicEditableAttributeBag attribute )
+        {
+            using ( var context = new RockContext() )
+            {
+                var opportunity = new ConnectionOpportunityService( context ).Get( opportunityId );
+                var block = CreateBlock<ConnectionOpportunityDetail>( context );
+
+                block.BlockCache = BlockCache.All().First( b => b.PageId.HasValue );
+                block.PageCache = PageCache.Get( block.BlockCache.PageId.Value );
+                block.RequestContext.SetPageParameters( new Dictionary<string, string>
+                {
+                    ["ConnectionOpportunityId"] = opportunity.IdKey,
+                    ["ConnectionTypeId"] = opportunity.ConnectionType.IdKey
+                } );
+
+                var result = block.Save( new ValidPropertiesBox<ConnectionOpportunityBag>
+                {
+                    Bag = new ConnectionOpportunityBag
+                    {
+                        IdKey = opportunity.IdKey,
+                        Name = name,
+                        ConnectionRequestAttributes = new List<PublicEditableAttributeBag> { attribute }
+                    },
+                    ValidProperties = new List<string> { nameof( ConnectionOpportunityBag.Name ) }
+                } );
+
+                Assert.AreEqual( HttpStatusCode.OK, result.StatusCode, result.Error );
+            }
+        }
+
+        private static string GetConnectionOpportunityName( int opportunityId )
+        {
+            return new ConnectionOpportunityService( new RockContext() ).Get( opportunityId ).Name;
+        }
+
+        private static int GetConnectionRequestAttributeCount( int opportunityId )
+        {
+            return new AttributeService( new RockContext() )
+                .GetByEntityTypeQualifier( EntityTypeCache.Get<ConnectionRequest>().Id, "ConnectionOpportunityId", opportunityId.ToString(), true )
+                .Count();
+        }
+
+        private class TestForm
+        {
+            public Guid Guid { get; set; }
+
+            public string Name { get; set; }
+
+            public int WorkflowAttributeId { get; set; }
+
+            public int ActivityAttributeId { get; set; }
         }
 
         private static Attribute CreateEntityAttribute( int entityTypeId, string qualifierColumn, int qualifierValue )
@@ -1134,6 +1422,24 @@ namespace Rock.Tests.Integration.Core
 
         private class TestPage : RockPage
         {
+        }
+
+        /// <summary>
+        /// Creates a page that the person is logged in to.
+        /// </summary>
+        private static TestPage CreatePage( Person person )
+        {
+            var page = new TestPage();
+
+            SetCurrentPerson( person );
+
+            // Newer versions get the person from the request context, which is
+            // normally created when the page starts processing the request.
+            typeof( RockPage ).GetProperty( nameof( RockPage.RequestContext ) ).SetValue( page, CreateRequestContext( person ) );
+
+            Assert.AreSame( person, page.CurrentPerson, "The page must know who is logged in." );
+
+            return page;
         }
 
         private class TestAttributeEditor : AttributeEditor
