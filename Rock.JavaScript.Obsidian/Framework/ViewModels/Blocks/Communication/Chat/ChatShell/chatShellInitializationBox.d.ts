@@ -23,6 +23,7 @@
 
 import { Guid } from "@Obsidian/Types";
 import { ChatCampusBag } from "./chatCampusBag";
+import { ChatPointImageBag } from "./chatPointImageBag";
 import { ChatShellSessionBag } from "./chatShellSessionBag";
 
 /** What the chat shell is given when it opens. */
@@ -38,6 +39,9 @@ export type ChatShellInitializationBox = {
 
     /** Gets or sets whether chat may open for this person and, if so, where the platform is. */
     session?: ChatShellSessionBag | null;
+
+    /** Gets or sets the optional local artwork for a point. */
+    pointImage?: ChatPointImageBag | null;
 
     /**
      * Gets or sets the channel named by the ChannelGuid page parameter, which opens first

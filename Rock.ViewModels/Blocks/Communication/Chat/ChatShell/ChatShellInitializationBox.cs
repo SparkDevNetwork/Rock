@@ -32,6 +32,11 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatShell
         public ChatShellSessionBag Session { get; set; }
 
         /// <summary>
+        /// Gets or sets the optional local artwork for a point.
+        /// </summary>
+        public ChatPointImageBag PointImage { get; set; }
+
+        /// <summary>
         /// Gets or sets the channel named by the ChannelGuid page parameter, which opens first
         /// when present, or null.
         /// </summary>

@@ -22,6 +22,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Newtonsoft.Json;
 
+using Rock.Communication.Chat;
 using Rock.Communication.Chat.Platform.Session;
 using Rock.Data;
 using Rock.Model;
@@ -258,6 +259,28 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
 
             Assert.AreSame( session, box.Session );
             Assert.AreEqual( "Cedar Hill Church", box.OrganizationName );
+        }
+
+        [TestMethod]
+        public void PointImage_OnlyInstalledLocalFilesWithVersionsReachTheShell()
+        {
+            var box = ChatSessionHelper.BuildInitializationBox( null, "Church", null, null, null, "https://example.org/icon.svg" );
+            Assert.IsNull( box.PointImage );
+
+            string Version( string path ) => path.Substring( 1 ) + "?v=123";
+            const string small = "~/Plugins/Local/Images/point.svg";
+            const string large = "~/Plugins/Local/Images/large.png";
+            var image = ChatPointImage.Build( small, large, Version );
+            Assert.AreEqual( "/Plugins/Local/Images/point.svg?v=123", image.SmallUrl );
+            Assert.AreEqual( "/Plugins/Local/Images/large.png?v=123", image.LargeUrl );
+            Assert.IsNull( ChatPointImage.Build( small, large, path => path.Substring( 1 ) ) );
+
+            foreach ( var invalid in new[] { null, "//other.example/a.svg", "https://other.example/a.svg", "~//other.example/a.svg",
+                "~/Plugins/../a.svg", "~/Plugins/a.svg?x=1", "~/Plugins/a.svg#x", "~/Plugins/a.aspx", "~/Plugins/%2fother/a.png", "~/Plugins/\\a.svg" } )
+            {
+                Assert.IsNull( ChatPointImage.Build( invalid, large, Version ) );
+                Assert.IsNull( ChatPointImage.Build( small, invalid, Version ) );
+            }
         }
 
         [TestMethod]
