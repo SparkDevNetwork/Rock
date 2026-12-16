@@ -509,6 +509,9 @@ export function applyMessageChange(message: TimelineMessage, event: MessageChang
         }
         else if (changed.body !== undefined && !message.deleted_at && !message.blocked) {
             // a message of files alone comes back with its body null and its files
+            if (changed.helped !== undefined) {
+                message.helped = changed.helped;
+            }
             message.body = changed.body;
             message.pieces = changed.pieces ?? null;
             message.blocks = changed.blocks ?? null;

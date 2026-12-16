@@ -705,6 +705,8 @@ export type Replier = {
     avatar_url: string | null;
 };
 
+export type HelpedBy = { people: Replier[], count: number };
+
 /** A page of history, as chat_get_history returns it. */
 export type HistoryPage = {
     messages: TimelineMessage[];
@@ -1237,6 +1239,7 @@ export type MessageDeletedEvent = {
  * comes back with its body null.
  */
 export type MessageVisibilityEvent = {
+    helped?: boolean;
     id: number;
     channel_id: string;
     state: string;
@@ -1251,8 +1254,6 @@ export type MessageVisibilityEvent = {
  * A thread's root changed its counts, on the channel topic: once per reply sent and per reply
  * deleted. repliers is null once no live reply is left.
  */
-export type HelpedBy = { people: Replier[], count: number };
-
 export type ThreadUpdatedEvent = {
     helped_by?: HelpedBy | null;
     channel_id: string;

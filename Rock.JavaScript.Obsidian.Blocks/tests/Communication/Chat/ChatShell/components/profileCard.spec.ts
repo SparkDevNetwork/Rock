@@ -900,9 +900,9 @@ describe("a bot's card", () => {
 
 test("the still point total includes zero only while enabled", () => {
     const person = profile({ chat_points: 0 });
-    expect(mountCard(person).text()).not.toContain("chat points");
+    expect(mountCard(person).text().toLowerCase()).not.toContain("chat points");
     wrapper?.unmount();
     wrapper = mount(ProfileCard, { props: { person, campuses: [] }, global: { provide: providedSession({ points: true }) } });
-    expect(wrapper.text()).toContain("0 chat points");
+    expect(wrapper.get(".chat-pc-points").text()).toBe("0 Chat Points");
     expect(wrapper.find(".is-rolling").exists()).toBe(false);
 });

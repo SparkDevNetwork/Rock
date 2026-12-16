@@ -30,7 +30,7 @@ import { MessageDeletedEvent, MessageEditedEvent, MessagePinnedEvent, MessagePre
  * a group.
  */
 const groupFields = {
-    message: ["body", "pieces", "blocks", "attachments", "metadata", "edited_at", "deleted_at", "visibility", "visibility_notice"],
+    message: ["body", "pieces", "helped", "blocks", "attachments", "metadata", "edited_at", "deleted_at", "visibility", "visibility_notice"],
     thread: ["reply_count", "last_reply_at", "participant_count", "repliers", "helped_by"],
     pin: ["pinned_at"]
 } as const;
@@ -252,7 +252,7 @@ export function changedFields(event: string, payload: unknown): Partial<Timeline
     if (event === "message.visibility") {
         const changed = payload as MessageVisibilityEvent;
         const withBody = changed.body !== undefined
-            ? { body: changed.body, pieces: changed.pieces ?? null, blocks: changed.blocks ?? null, attachments: changed.attachments ?? null }
+            ? { ...(changed.helped !== undefined ? { helped: changed.helped } : {}), body: changed.body, pieces: changed.pieces ?? null, blocks: changed.blocks ?? null, attachments: changed.attachments ?? null }
             : {};
         return {
             visibility: changed.state,

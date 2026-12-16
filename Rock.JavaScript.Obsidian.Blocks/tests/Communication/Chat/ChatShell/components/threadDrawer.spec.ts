@@ -1635,3 +1635,13 @@ test.each([false, true])("only the asker can thank human replies, including grou
     expect(drawer.find("[data-testid='helped']").exists()).toBe(false);
     expect(drawer.text()).toContain("Helped Anna");
 });
+
+test("a withdrawn question keeps the thread but has no reply controls", async () => {
+    const root = { ...rootWith(2), person_alias_guid: me };
+    const drawer = draw({ root, replies: replies(2) }, false, createMessageMotion(), providedSession({ points: true, me: { personAliasGuid: me } }));
+    expect(drawer.get("[data-testid='helped']").text()).toBe("This helped");
+    for (const hidden of [{ deleted_at: new Date().toISOString() }, { visibility: "hidden" }, { blocked: true }]) {
+        await drawer.setProps({ root: { ...root, ...hidden } });
+        expect(drawer.find("[data-testid='helped']").exists()).toBe(false);
+    }
+});

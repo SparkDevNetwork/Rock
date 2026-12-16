@@ -197,7 +197,8 @@
     const { pointsEnabled } = useChatSession();
     const helped = computed((): string => {
         const helpers = props.message.helped_by;
-        if (!helpers?.count || !pointsEnabled?.value || props.message.blocked) {
+        if (!helpers?.count || !pointsEnabled?.value || props.message.blocked || props.message.deleted_at
+            || (props.message.visibility && props.message.visibility !== "visible")) {
             return "";
         }
         const names = helpers.people.map(person => person.nick_name || person.last_name).filter(Boolean);

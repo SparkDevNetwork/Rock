@@ -36,7 +36,7 @@
                         <span v-if="campusName" class="chat-pc-campus" data-testid="profile-campus"><Icon class="chat-pc-ic" name="pin" size="xs" /><span class="chat-pc-place">{{ campusName }}</span></span>
                     </div>
                     <div v-if="pointsEnabled && !isBot && !person.is_blocked && person.chat_points != null" class="chat-pc-points">
-                        <PointMark /><b>{{ person.chat_points }}</b> {{ person.chat_points === 1 ? "chat point" : "chat points" }}
+                        <PointMark /><b>{{ person.chat_points }}</b> Chat Points
                     </div>
                 </div>
             </div>
@@ -130,6 +130,7 @@
 
 .chat-pc-points {
     --chat-point-height: 20px;
+    text-transform: lowercase;
     display: flex;
     align-items: center;
     gap: 4px;

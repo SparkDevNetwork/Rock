@@ -460,6 +460,7 @@ export function useMessageRowView(props: Readonly<MessageRowViewSource>) {
         const reply = props.message;
         if (!root || !reply || !props.isChannel || !session.pointsEnabled?.value || props.isPreviewing
             || reply.parent_id !== root.id || !root.person_alias_guid || root.blocked || root.sender_is_bot
+            || root.deleted_at || (root.visibility && root.visibility !== "visible")
             || !reply.person_alias_guid || reply.sender_is_bot || reply.blocked || display.value.kind !== "message"
             || reply.message_type !== "text" || reply.person_alias_guid === root.person_alias_guid) {
             return null;

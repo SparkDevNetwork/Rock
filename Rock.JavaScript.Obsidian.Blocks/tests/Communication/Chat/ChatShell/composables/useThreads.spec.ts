@@ -2327,3 +2327,11 @@ test("an edit removes a point in the list as well as the drawer, an older edit c
     expect(threads.state.thread?.root?.pieces).toBeNull();
     expect(threads.state.list.rows[0].root.pieces).toBeNull();
 });
+
+test("restoring a reply brings its confirmed point back with its body", async () => {
+    const { threads, answers } = await setup();
+    answers.chat_get_thread_history = [threadAnswer(root(1), [reply(2, 1, { visibility: "hidden" })])];
+    await threads.openThread(channel, 1);
+    threads.applyEvent(channel, "message.visibility", { id: 2, state: "visible", notice: null, body: "Answer", helped: true, rev: 5 });
+    expect(threads.state.thread?.replies[0].helped).toBe(true);
+});

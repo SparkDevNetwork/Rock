@@ -46,7 +46,7 @@
                       class="chat-help"
                       data-testid="helped"
                       :selected="!!message.helped"
-                      :aria-label="message.helped ? `Helped. Take back the point from ${displayName}` : `This helped. Give one point to ${displayName}`"
+                      :aria-description="message.helped ? `Take back the point from ${displayName}` : `Give one point to ${displayName}`"
                       :title="message.helped ? 'Take back your point' : `Give ${displayName} a point`"
                       @click="session.setHelped?.(message.id, !message.helped)">
                     <span class="chat-help-face"><PointMark v-if="message.helped" />{{ view.help.label }}</span>
