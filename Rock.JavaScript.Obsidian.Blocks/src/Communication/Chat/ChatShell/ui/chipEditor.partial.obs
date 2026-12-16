@@ -181,6 +181,7 @@
          * keeps the text can draw the chip again from it.
          */
         (e: "mention", piece: DisplayPiece): void;
+        (e: "formats", kinds: FormatKind[], link: { from: number, to: number, url: string } | null): void;
     }>();
 
     // #region Values
@@ -982,5 +983,9 @@
 
     // #endregion Lifecycle Hooks
 
-    defineExpose({ editorElement, getText, setText, focus, insertText, insertMention, applyFormat });
+    function setLink(_from: number, _url: string | null): void {
+        // The link row addresses the link by its original wire offset.
+    }
+
+    defineExpose({ editorElement, getText, setText, focus, insertText, insertMention, applyFormat, setLink });
 </script>
