@@ -22,7 +22,9 @@
                            :later="{ ...later, at: queued.at }"
                            :isTimeHeld="!queued.reason"
                            :error="editError"
-                           :isSaving="isEditSaving"
+                           :isSaving="isEditSaving || isReadOnly"
+                           :draft="draft"
+                           :canRetry="canRetry"
                            :isGone="isGone"
                            isCommunity
                            @save="onSave"
@@ -193,6 +195,7 @@
 <script setup lang="ts">
     import { computed, PropType } from "vue";
     import MessageBody from "./messageBody.partial.obs";
+    import type { EditDraft } from "../composables/useQueuedEdit.partial";
     import MessageEditor from "./messageEditor.partial.obs";
     import { useChatSession } from "../chatSession.partial";
     import { Face } from "../composables/useMessageRowView.partial";
@@ -264,6 +267,9 @@
             type: Boolean,
             default: false
         },
+
+        draft: Object as PropType<EditDraft>,
+        canRetry: Boolean,
 
         /** Whether it is open in the editor, its words and its time. */
         isEditing: {

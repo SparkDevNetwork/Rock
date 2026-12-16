@@ -21,7 +21,7 @@
 import { ComputedRef, ShallowRef, shallowRef } from "vue";
 import { BotData, editorRefusal } from "./botData.partial";
 import { isWaitingWith } from "./botQueue.partial";
-import { QueuedEdit, useQueuedEdit } from "../ChatShell/composables/useQueuedEdit.partial";
+import { cancelUnconfirmed, QueuedEdit, useQueuedEdit } from "../ChatShell/composables/useQueuedEdit.partial";
 import { QueuedPost } from "./types.partial";
 import { BotReading } from "./useBotReading.partial";
 import { WallTime } from "../ChatShell/sendLater.partial";
@@ -55,6 +55,7 @@ export type BotQueue = {
 
     /** The scheduled post whose cancel is being asked about, if any. */
     canceling: ShallowRef<QueuedPost | null>;
+    cancels: Set<string>;
 
     edit(post: QueuedPost): void;
 
@@ -88,25 +89,18 @@ const changedUnreadMessage = "Your change was saved. Reload the page to see it."
  */
 export function useBotQueue({ data, reading, isOpen, readNewest, say, reveal }: BotQueueOptions): BotQueue {
     const { detail } = reading;
-    const { comingUp, queuedEdit, edit: openEditor, closeEdit, beginSave } = useQueuedEdit(
-        () => detail.value?.comingUp ?? [], post => post.notPostedReason ? null : post.at);
+    const { comingUp, queuedEdit, edit, closeEdit, beginSave, beginCancel, cancels } = useQueuedEdit(
+        () => detail.value?.comingUp ?? [], post => post.notPostedReason ? null : post.at,
+        (row, post, save) => isWaitingWith(row, save.body, save.at ?? post.at),
+        () => {
+            if (detail.value) {
+                void readNewest(detail.value.bot.idKey);
+            }
+        });
     const canceling = shallowRef<QueuedPost | null>(null);
 
-    /** The scheduled posts whose cancel is out, so one pressed again meanwhile is not then said to be gone. */
-    const cancelsOut = new Set<string>();
-
-    /** The post in the editor as the person last knew it, whose revision and time their save is of. */
-    let known: QueuedPost | null = null;
-
-    function edit(post: QueuedPost): void {
-        openEditor(post);
-        if (queuedEdit.value?.post === post) {
-            known = post;
-        }
-    }
-
     function askCancel(post: QueuedPost): void {
-        if (!cancelsOut.has(post.id)) {
+        if (!cancels.has(post.id)) {
             canceling.value = post;
         }
     }
@@ -127,38 +121,33 @@ export function useBotQueue({ data, reading, isOpen, readNewest, say, reveal }: 
      */
     async function saveEdit(post: QueuedPost, body: string, at?: WallTime): Promise<void> {
         const botIdKey = detail.value?.bot.idKey;
-        const named = known;
-        const finish = botIdKey && named && beginSave(post.id);
-        if (!botIdKey || !named || !finish) {
+        const save = botIdKey && beginSave(post.id, body, at);
+        if (!botIdKey || !save) {
             return;
         }
 
-        const answer = await reading.write(botIdKey, data.editScheduled(botIdKey, post.id, named.revision, body, at));
+        const { asked, finish } = save;
+        const answer = await reading.write(botIdKey, data.editScheduled(botIdKey, post.id, save.post.revision, asked.body, asked.at));
         const isShown = await readNewest(botIdKey) && isOpen(botIdKey);
-        const current = isShown ? detail.value?.comingUp?.find(one => one.id === post.id) : undefined;
-        const changed = current && current.revision !== named.revision ? current : null;
-
-        const isFoundSaved = !answer.isOk && !!changed && isWaitingWith(changed, body, at ?? named.at);
-
-        if (answer.isOk || isFoundSaved) {
+        if (answer.isOk) {
             finish(null);
-
             if (isShown) {
                 reveal(post.id);
             }
             else if (isOpen(botIdKey)) {
                 say(botIdKey, changedUnreadMessage);
             }
-
             return;
         }
 
-        if (!finish(editorRefusal(answer.reason))) {
-            say(botIdKey, answer.reason);
+        const fresh = isShown && (answer.isChanged || answer.isUnsure || save.isRepeat)
+            ? detail.value?.comingUp?.find(one => one.id === post.id) : undefined;
+        const error = editorRefusal(answer.isChanged && !isShown ? "Couldn't read the changed message. Try again." : answer.reason);
+        if (answer.isChanged && fresh) {
+            error.code = "rpc.message_changed";
         }
-        else if (changed && !answer.isUnsure) {
-            // Told that it changed, the person may save their words over it. A lost answer told them nothing of it.
-            known = changed;
+        if (!finish(error, fresh, answer.isUnsure)) {
+            say(botIdKey, answer.reason);
         }
     }
 
@@ -167,21 +156,16 @@ export function useBotQueue({ data, reading, isOpen, readNewest, say, reveal }: 
         const botIdKey = detail.value?.bot.idKey;
         const post = canceling.value;
         keep();
-        if (!botIdKey || !post) {
+        if (!botIdKey || !post || !beginCancel(post.id)) {
             return;
         }
 
         say(botIdKey, "");
-        cancelsOut.add(post.id);
-        const answer = await reading.write(botIdKey, data.cancelScheduled(botIdKey, post.id, post.revision)).finally(() => cancelsOut.delete(post.id));
+        const answer = await reading.write(botIdKey, data.cancelScheduled(botIdKey, post.id, post.revision)).finally(() => cancels.delete(post.id));
         if (!answer.isOk) {
             await readNewest(botIdKey);
-            say(botIdKey, answer.reason);
+            say(botIdKey, answer.isUnsure ? cancelUnconfirmed : answer.reason);
             return;
-        }
-
-        if (queuedEdit.value?.post.id === post.id) {
-            closeEdit();
         }
 
         if (isOpen(botIdKey) && detail.value) {
@@ -189,5 +173,5 @@ export function useBotQueue({ data, reading, isOpen, readNewest, say, reveal }: 
         }
     }
 
-    return { comingUp, queuedEdit, canceling, edit, closeEdit, saveEdit, askCancel, keep, confirmCancel, close };
+    return { comingUp, queuedEdit, canceling, cancels, edit, closeEdit, saveEdit, askCancel, keep, confirmCancel, close };
 }

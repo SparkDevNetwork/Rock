@@ -3,13 +3,13 @@
     <div ref="rootElement"
          class="chat-editor"
          :class="{ 'is-community': isCommunity, 'is-phone': isPhone, 'is-later': !!later }"
-         data-testid="message-editor"
-         @keydown="onKeydown">
+         data-testid="message-editor">
+        <InlineNotice v-if="conflict && !isGone" :note="{ kind: 'error', text: conflict }" data-testid="edit-error" />
         <LinkRow v-if="link" :link="link" @write="editor?.setLink(link.from, $event)" @leave="editor?.setLink(link.from, $event, false)" @dismiss="editor?.focus()" />
         <ChipEditor ref="editor"
                     class="chat-editor-input"
                     :text="initialText"
-                    :isDisabled="isSaving || isGone"
+                    :isDisabled="isSaving || isGone || canRetry"
                     :pieces="initialPieces"
                     :isConversation="!isCommunity"
                     placeholder="Edit message"
@@ -18,18 +18,19 @@
                     @formats="onFormats"
                     @send="onSave"
                     @escape="!isSaving && emit('cancel')" />
-        <template v-if="isGone">
-            <div class="chat-editor-status">{{ goneText }} {{ copyStatus }}</div>
+        <template v-if="isGone || canRetry">
+            <div class="chat-editor-status" data-testid="edit-error">{{ status }} {{ copyStatus }}</div>
             <div class="chat-editor-foot" data-testid="message-editor-foot">
                 <Button kind="ghost" size="sm" data-testid="edit-close" @click="emit('cancel')">Close</Button>
-                <Button kind="brand" size="sm" data-testid="edit-copy" @click="copy">Copy text</Button>
+                <Button v-if="!isGone" kind="brand" size="sm" data-testid="edit-retry" :disabled="isSaving || isSavePaused" @click="emit('save', text)">Try again</Button>
+                <Button kind="ghost" size="sm" data-testid="edit-copy" @click="copy">Copy text</Button>
             </div>
         </template>
-        <div v-else-if="errorSentence" class="chat-refusal" role="alert" data-testid="edit-error">
+        <div v-else-if="errorSentence && !conflict" class="chat-refusal" role="alert" data-testid="edit-error">
             <Icon name="alert" size="xs" />
             <span>{{ errorSentence }}</span>
         </div>
-        <div v-if="!isGone" class="chat-editor-foot" data-testid="message-editor-foot">
+        <div v-if="!isGone && !canRetry" class="chat-editor-foot" data-testid="message-editor-foot">
             <!-- A phone has no Escape, and its Enter key is the keyboard's own, so only a keyboard's screen names them. -->
             <!-- A message waiting to go is edited with its time, pressed to choose another. -->
             <LaterMenu v-if="later && at" :later="{ ...later, at, unavailable: null }" placement="top-start" @choose="onChooseTime">
@@ -160,13 +161,14 @@
 </style>
 
 <script setup lang="ts">
-    import { computed, inject, nextTick, onMounted, PropType, ref, watch } from "vue";
+    import { computed, inject, nextTick, onMounted, PropType, ref, toRef, watch } from "vue";
     import { useChatSession } from "../chatSession.partial";
-    import { editTextsKey } from "../composables/useMessageActions.partial";
-    import { copyWords } from "../composables/useQueuedEdit.partial";
+    import { editTextsKey, messageText } from "../composables/useMessageActions.partial";
+    import { copyWords, EditDraft } from "../composables/useQueuedEdit.partial";
     import Button from "../ui/button.partial.obs";
     import LinkRow, { EditingLink } from "../ui/linkRow.partial.obs";
     import ChipEditor, { FormatKind } from "../ui/chipEditor.partial.obs";
+    import InlineNotice from "../ui/inlineNotice.partial.obs";
     import Icon from "../ui/icon.partial.obs";
     import { useAnnouncer } from "../ui/announcer.partial";
     import { isMotionReduced } from "../ui/viewport.partial";
@@ -189,6 +191,8 @@
             default: null
         },
 
+        draft: Object as PropType<EditDraft>,
+        canRetry: Boolean,
         isGone: {
             type: Boolean,
             default: false
@@ -255,26 +259,23 @@
     const initialPieces: DisplayPiece[] | null = props.message.pieces ?? null;
 
     /** What the editor opens with: the words this edit was left with, else the message's own. */
-    const initialText = (typeof props.message.id === "number" ? editTexts?.keptEditText(props.message.id) : null) ?? originalText;
+    const initialText = props.draft?.text ?? (typeof props.message.id === "number" ? editTexts?.keptEditText(props.message.id) : null) ?? originalText;
 
     /** What the box holds now, as wire text. */
-    const text = ref(initialText);
+    const text = props.draft ? toRef(props.draft, "text") : ref(initialText);
     const copyStatus = ref("");
     const goneText = "This message was already sent or canceled.";
     const { announce } = useAnnouncer();
-    watch(() => props.isGone, gone => {
-        if (gone) {
-            announce(goneText);
-        }
-    });
-
     async function copy(): Promise<void> {
         copyStatus.value = (await copyWords(text.value)).status;
         announce(copyStatus.value);
     }
 
     /** When it goes, as the editor has it now; null for a message already sent. */
-    const chosenTime = ref<WallTime | null>(null);
+    const chosenTime = props.draft ? toRef(props.draft, "at") : ref<WallTime>();
+    const conflict = computed(() => props.error?.code === "rpc.message_changed" && props.later?.at
+        ? `This message changed since you opened it. It now says: ${messageText(props.message)} (${laterTitle(props.later.at, props.later.now())})`
+        : "");
     const at = computed(() => chosenTime.value ?? props.later?.at ?? null);
 
     /** Why the time it was last saved with cannot be asked for, until another is chosen. */
@@ -286,6 +287,13 @@
 
     /** Why the save failed, or cannot be made; nothing while the whole chat's connection state explains it. */
     const errorSentence = computed((): string => timeRefusal.value ? timeRefusal.value : props.error && !isHeldByConnection(props.error, connection?.value) ? messageForError(props.error) : "");
+
+    const status = computed(() => props.isGone ? goneText : props.canRetry ? errorSentence.value || "Couldn't confirm this change." : conflict.value);
+    watch(status, sentence => {
+        if (sentence) {
+            announce(sentence);
+        }
+    });
 
     const isEmpty = computed((): boolean => text.value.trim() === "");
 
@@ -307,7 +315,7 @@
      */
     function onSave(value: string): void {
         const body = value.trim();
-        if (props.isGone || props.isSaving || !body || isSavePaused.value) {
+        if (props.isGone || props.canRetry || props.isSaving || !body || isSavePaused.value) {
             return;
         }
 
@@ -318,7 +326,7 @@
             return;
         }
 
-        if (body === originalText.trim() && !chosenTime.value) {
+        if (body === (props.later ? props.message.body ?? "" : originalText).trim() && !chosenTime.value) {
             emit("cancel");
             return;
         }
@@ -333,7 +341,7 @@
 
     /** Another time was chosen; the person goes back to the words, where Enter saves both. */
     function onChooseTime(chosen: WallTime): void {
-        if (props.isSaving) {
+        if (props.isSaving || props.canRetry) {
             return;
         }
         chosenTime.value = chosen;
@@ -354,6 +362,8 @@
     // #region Lifecycle Hooks
 
     onMounted(() => {
+        // Vue can ignore a bubbling key stamped in the same millisecond as the parent listener.
+        rootElement.value?.addEventListener("keydown", onKeydown);
         // The box opens with the caret after the last of its text, where a person most often picks up.
         editor.value?.focus();
         rootElement.value?.scrollIntoView?.({ block: "nearest", behavior: isMotionReduced() ? "auto" : "smooth" });

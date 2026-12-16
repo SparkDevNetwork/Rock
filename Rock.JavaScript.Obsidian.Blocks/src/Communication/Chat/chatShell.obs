@@ -227,9 +227,9 @@
                               :text="conversationDraft?.text ?? ''"
                               :mentions="conversationDraft?.mentions ?? []"
                               :later="later"
-                              :isDisabled="scheduleChoice.saving"
+                              :isDisabled="!!scheduleChoice.asked"
                               @update:laterAt="shell.scheduled.choose(activeChannelId, $event)"
-                              @schedule="(body, at) => shell.scheduled.schedule(activeChannelId!, body, at)"
+                              @schedule="shell.scheduled.schedule(activeChannelId!)"
                               :quote="conversationQuote"
                               :isQuoteOwn="isOwnQuote(conversationQuote)"
                               :quoteRoom="shell.messageActions.state.crossings[conversationQuoteKey ?? '']?.quoted.room_name ?? null"
@@ -1493,7 +1493,10 @@
             void shell.value.scheduled.refresh();
         }
     });
-    const scheduleChoice = computed(() => shell.value.scheduled.choice(activeChannelId.value ?? ""));
+    const scheduleChoice = computed(() => {
+        scheduleNow();
+        return shell.value.scheduled.choice(activeChannelId.value ?? "");
+    });
     const later = computed(() => {
         const room = activeRow.value;
         if (!room || room.can_post === false || room.channel_type === "livestream") {
@@ -1503,6 +1506,9 @@
         return {
             label: "Send later", lead: "Sends", inAddMenu: true, now: scheduleNow,
             at: scheduleChoice.value.at, error: scheduleChoice.value.error,
+            retry: scheduleChoice.value.asked && !scheduleChoice.value.saving
+                ? { again: () => shell.value.scheduled.schedule(activeChannelId.value!), stop: () => shell.value.scheduled.stopChecking(activeChannelId.value!) }
+                : undefined,
             unavailable: scheduleBlock(!!tray?.files.length, !!tray?.gif, !!conversationQuote.value)
         };
     });

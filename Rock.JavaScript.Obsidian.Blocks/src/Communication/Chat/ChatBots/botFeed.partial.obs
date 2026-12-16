@@ -56,9 +56,9 @@
                      class="chat-bots-post"
                      :data-bot-queued-id="post.id"
                      data-long-press
-                     :tabindex="isTouchLayout && post.id !== queuedEdit?.post.id ? 0 : undefined"
+                     :tabindex="isTouchLayout && !cancels?.has(post.id) && post.id !== queuedEdit?.post.id ? 0 : undefined"
                      data-testid="bot-queued"
-                     @keydown.enter.self="queuedSheet = offeringQueuedOf(post.id)">
+                     @keydown.enter.self.prevent="queuedSheet = offeringQueuedOf(post.id)">
                     <QueuedRow :queued="rowOf(post)"
                                :face="{ name: botName, photoUrl: botPhotoUrl }"
                                isBot
@@ -66,6 +66,9 @@
                                failedLead="Didn't post."
                                cancelLabel="Cancel post"
                                :isCancelOnly="!isQueuedEditOffered(post)"
+                               :isReadOnly="cancels?.has(post.id)"
+                               :draft="queuedEdit?.draft"
+                               :canRetry="!!queuedEdit?.asked && !queuedEdit.isSaving"
                                :isEditing="post.id === queuedEdit?.post.id"
                                :isGone="post.id === queuedEdit?.post.id && queuedEdit.isGone"
                                :editError="post.id === queuedEdit?.post.id ? queuedEdit.error : null"
@@ -285,6 +288,7 @@
         },
 
         /** The scheduled post open in the editor; the page owns the edit. */
+        cancels: Object as PropType<Set<string>>,
         queuedEdit: {
             type: Object as PropType<QueuedEdit<QueuedPost> | null>,
             default: null
@@ -364,7 +368,7 @@
 
     /** The scheduled post a press or a key is on, unless it is open in the editor; anyone shown one may cancel it. */
     function offeringQueuedOf(id: string | undefined): QueuedPost | null {
-        return isTouchLayout.value ? props.comingUp.find(one => one.id === id && one.id !== props.queuedEdit?.post.id) ?? null : null;
+        return isTouchLayout.value && id && !props.cancels?.has(id) ? props.comingUp.find(one => one.id === id && one.id !== props.queuedEdit?.post.id) ?? null : null;
     }
 
     // One long press for the whole feed, on the post under the finger; a post that offers no

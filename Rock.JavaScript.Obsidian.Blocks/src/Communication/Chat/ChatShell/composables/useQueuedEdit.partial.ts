@@ -13,59 +13,110 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 // </copyright>
-import { computed, ComputedRef, shallowRef } from "vue";
+import { computed, ComputedRef, reactive, shallowRef } from "vue";
 import type { ChatError } from "../types.partial";
 
-export type QueuedEdit<T> = { post: T, isSaving: boolean, error: ChatError | null, isGone: boolean };
+type Post = { id: string, body: string, revision: number };
+type Save = { body: string, at?: string };
+export type EditDraft = { text: string, at?: string };
+export type QueuedEdit<T> = {
+    post: T;
+    draft: EditDraft;
+    asked?: Save;
+    isSaving: boolean;
+    error: ChatError | null;
+    isGone: boolean;
+};
 
-type FinishSave = (error: ChatError | null) => boolean;
+type PendingSave<T> = {
+    post: T;
+    asked: Save;
+    isRepeat: boolean;
+    finish(error: ChatError | null, fresh?: T, isUnsure?: boolean): boolean;
+};
+
 type QueueEditor<T> = {
     comingUp: ComputedRef<T[]>;
     queuedEdit: ComputedRef<QueuedEdit<T> | null>;
     edit(post: T): void;
     closeEdit(): void;
-    beginSave(id: number | string): FinishSave | null;
+    beginSave(id: string, body: string, at?: string): PendingSave<T> | null;
+    beginCancel(id: string): boolean;
+    cancels: Set<string>;
 };
 
-/** Keep the keyed editor mounted when a read takes its row away. Only the save that owns it can close it. */
-export function useQueuedEdit<T extends { id: number | string }>(rows: () => T[], time: (post: T) => string | null): QueueEditor<T> {
+export const cancelUnconfirmed = "Couldn't confirm. This message may still be sent.";
+
+/** The row the writer saw stays with the edit until a conflict shows a new one. */
+export function useQueuedEdit<T extends Post>(rows: () => T[], time: (post: T) => string | null,
+    matches: (row: T, post: T, save: Save) => boolean, refresh: () => void): QueueEditor<T> {
     const opened = shallowRef<Omit<QueuedEdit<T>, "isGone"> | null>(null);
+    const cancels = reactive(new Set<string>());
     const queuedEdit = computed(() => {
         const current = opened.value;
         return current && { ...current, isGone: !rows().some(row => row.id === current.post.id) };
     });
-    const comingUp = computed(() => withHeld(rows(), opened.value?.post ?? null, time));
+    const comingUp = computed(() => {
+        const held = opened.value?.post;
+        return held ? withHeld(rows(), held, time).map(row => row.id === held.id ? held : row) : rows();
+    });
 
     function edit(post: T): void {
-        if (!opened.value?.isSaving) {
-            opened.value = { post, isSaving: false, error: null };
+        if (!opened.value?.isSaving && !cancels.has(post.id)) {
+            opened.value = { post, draft: reactive({ text: post.body }), isSaving: false, error: null };
         }
     }
 
     function closeEdit(): void {
+        const current = opened.value;
         opened.value = null;
+        if (current?.asked && !current.isSaving) {
+            refresh();
+        }
     }
 
-    function beginSave(id: number | string): FinishSave | null {
+    function beginCancel(id: string): boolean {
+        if (cancels.has(id) || (opened.value?.post.id === id && opened.value.isSaving)) {
+            return false;
+        }
+        cancels.add(id);
+        return true;
+    }
+
+    function beginSave(id: string, body: string, at?: string): PendingSave<T> | null {
         const current = queuedEdit.value;
-        if (!current || current.post.id !== id || current.isSaving || current.isGone) {
+        if (!current || current.post.id !== id || current.isSaving || current.isGone || cancels.has(id)) {
             return null;
         }
 
-        const saving = { post: current.post, isSaving: true, error: null };
+        const { post, draft } = current;
+        const isRepeat = !!current.asked;
+        const asked = current.asked ?? { body, at };
+        const saving = { post, draft, asked, isSaving: true, error: null };
         opened.value = saving;
-        return (error: ChatError | null): boolean => {
+
+        function finish(error: ChatError | null, fresh?: T, isUnsure = false): boolean {
             if (opened.value !== saving) {
                 return false;
             }
-            // Only a refused save acknowledges a newer revision. Background reads never do.
-            const fresh = error?.code === "rpc.message_changed" ? rows().find(row => row.id === id) : null;
-            opened.value = error ? { post: fresh ?? current.post, isSaving: false, error } : null;
+            if (!error || (fresh && fresh.revision !== post.revision && matches(fresh, post, asked))) {
+                opened.value = null;
+            }
+            else {
+                // A refusal of a repeat says nothing about the first save.
+                const keep = isUnsure || (isRepeat && error.code !== "rpc.message_changed");
+                opened.value = {
+                    post: keep ? post : fresh ?? post, draft, isSaving: false, error,
+                    asked: keep ? asked : undefined
+                };
+            }
             return true;
-        };
+        }
+
+        return { post, asked, isRepeat, finish };
     }
 
-    return { comingUp, queuedEdit, edit, closeEdit, beginSave };
+    return { comingUp, queuedEdit, edit, closeEdit, beginSave, beginCancel, cancels };
 }
 
 /** Copies the words of a message that can no longer go, and says what came of it in the words its screen shows. */

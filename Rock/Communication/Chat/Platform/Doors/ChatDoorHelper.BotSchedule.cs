@@ -224,6 +224,12 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// <returns>The scheduled post's id, or the refusal.</returns>
         internal static BotAnswer<Guid> ScheduleBotPost( ChatBot bot, Person viewer, Guid scheduledId, Guid channelGuid, string body, string at, ChatSessionContext context, RockContext rockContext )
         {
+            // A request that names no id arrives as all zeros, which every other such post would share and be answered as the first.
+            if ( scheduledId == Guid.Empty )
+            {
+                return BotAnswer<Guid>.Refused( "This post could not be scheduled. Reload the page and try again." );
+            }
+
             var refused = RefusalToPost( bot, BotRightsOf( bot, viewer, context, rockContext ) );
             if ( refused != null )
             {

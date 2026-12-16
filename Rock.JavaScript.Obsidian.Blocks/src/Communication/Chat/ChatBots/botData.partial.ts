@@ -142,6 +142,9 @@ export function createBotData(invoke: InvokeBlockActionFunc, upload: PhotoUpload
                 return { isOk: true, value: result.data as T };
             }
 
+            if (result.statusCode === 409) {
+                return { isOk: false, reason: result.errorMessage || unreachable, isChanged: true };
+            }
             if (result.statusCode === 0 || result.statusCode >= 500) {
                 return { isOk: false, reason: result.statusCode === 504 && result.errorMessage || lost, isUnsure: true };
             }

@@ -43,11 +43,16 @@ export type SendLater = {
     unavailable?: string | null;
 };
 
+export function unconfirmedMessage(reason?: string | null): string {
+    return reason ? `Couldn't confirm this message. ${reason}` : "Couldn't confirm this message.";
+}
+
 /** The clock as the composer draws it, with the words around the time chosen: "Posts (the time) in Prayer Requests". */
 export type ComposerLater = SendLater & {
     lead: string;
     tail?: string;
     inAddMenu?: boolean;
+    retry?: { again(): void, stop(): void };
     error?: string | null;
 };
 

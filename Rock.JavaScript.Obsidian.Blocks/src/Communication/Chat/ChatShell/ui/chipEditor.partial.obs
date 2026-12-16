@@ -176,7 +176,8 @@
 
         /**
          * Whether the box takes no typing. It can still be focused, marked unavailable, so focus
-         * sent to it while it waits is not lost to the page.
+         * sent to it while it waits is not lost to the page. Keeping a tabindex in both states
+         * preserves focus and the caret when the browser turns off editing.
          */
         isDisabled: {
             type: Boolean,
@@ -948,7 +949,8 @@
             ...(props.placeholder ? { "aria-label": props.placeholder } : {}),
             "data-placeholder": props.placeholder,
             ...(box.state.doc.length ? {} : { "data-empty": "" }),
-            ...(props.isDisabled ? { "aria-disabled": "true", tabindex: "-1" } : {}),
+            tabindex: props.isDisabled ? "-1" : "0",
+            ...(props.isDisabled ? { "aria-disabled": "true" } : {}),
             spellcheck: "true",
             autocorrect: "on",
             autocapitalize: "sentences",

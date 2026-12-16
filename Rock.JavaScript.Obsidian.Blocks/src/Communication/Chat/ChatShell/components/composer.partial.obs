@@ -53,11 +53,15 @@
             <slot name="scheduleNotice" />
 
             <!-- When what is written goes, once a time is chosen, with the way to send it now instead. The box is described by it. -->
-            <InlineNotice v-if="later?.at" class="chat-composer-note" :note="laterNote" data-testid="composer-later">
+            <InlineNotice v-if="later && (later.at || later.error)" class="chat-composer-note" :note="laterNote" data-testid="composer-later">
                 <span v-if="laterError" :id="laterNoteId">{{ laterError }}</span>
                 <span v-else :id="laterNoteId" data-testid="composer-later-words">{{ `${later.lead} ` }}<b>{{ laterWhen }}</b>{{ later.tail ? ` ${later.tail}` : "" }}</span>
                 <template #end>
-                    <Button kind="ghost" size="sm" :disabled="isDisabled" data-testid="composer-later-clear" @click="onLaterAt(null)">Clear</Button>
+                    <template v-if="later.retry">
+                        <Button kind="ghost" size="sm" @click="later.retry.again">Try again</Button>
+                        <Button kind="ghost" size="sm" @click="later.retry.stop">Stop</Button>
+                    </template>
+                    <Button v-else-if="later.at" kind="ghost" size="sm" :disabled="isDisabled" data-testid="composer-later-clear" @click="onLaterAt(null)">Clear</Button>
                 </template>
             </InlineNotice>
 
@@ -226,7 +230,7 @@
                     <span class="chat-composer-also-text">Also send to <b v-if="alsoName">{{ alsoName }}</b><template v-else>the conversation</template></span>
                 </label>
                 <!-- How Enter sends, unless the view gives its own words for it, as New message does. -->
-                <span v-else-if="!isPhone" class="chat-composer-hint" data-testid="composer-hint"><template v-if="later?.at"><kbd>Enter</kbd> to schedule, <kbd>Shift + Enter</kbd> for a new line</template><slot v-else name="hint"><kbd>Enter</kbd> to send, <kbd>Shift + Enter</kbd> for a new line</slot></span>
+                <span v-else-if="!isPhone && !later?.retry" class="chat-composer-hint" data-testid="composer-hint"><template v-if="later?.at"><kbd>Enter</kbd> to schedule, <kbd>Shift + Enter</kbd> for a new line</template><slot v-else name="hint"><kbd>Enter</kbd> to send, <kbd>Shift + Enter</kbd> for a new line</slot></span>
                 <span class="chat-composer-count" data-testid="composer-count" :data-tone="count?.tone">{{ count?.text ?? "" }}</span>
             </div>
 

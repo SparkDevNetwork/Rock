@@ -50,6 +50,7 @@
                              :isBotOff="!detail.bot.isActive"
                              :later="rowLater"
                              :queuedEdit="queuedEdit"
+                             :cancels="queue.cancels"
                              :reveal="reveal"
                              :hasOlder="typeof detail.nextCursor === 'number'"
                              :loadOlder="onLoadOlder"
@@ -72,7 +73,8 @@
                             :channels="channels"
                             :refusal="draft.refusal?.reason ?? null"
                             :refusalLead="draft.refusal?.lead ?? null"
-                            :isPosting="isPosting"
+                            :isPosting="isPosting || !!draft.asked"
+                            :retry="retry"
                             :posterNames="detail.posterNames"
                             :mentionSource="mentionSource"
                             :emojiSource="emojiSource"
@@ -218,13 +220,13 @@
     import { uploadBinaryFile } from "@Obsidian/Utility/http";
     import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
     import BotBox from "./ChatBots/botBox.partial.obs";
-    import { createBotData, editorRefusal, scheduleLost } from "./ChatBots/botData.partial";
+    import { createBotData, editorRefusal } from "./ChatBots/botData.partial";
     import BotDialog from "./ChatBots/botDialog.partial.obs";
     import BotFeed from "./ChatBots/botFeed.partial.obs";
     import BotList from "./ChatBots/botList.partial.obs";
     import BotPanel from "./ChatBots/botPanel.partial.obs";
-    import { isSamePlan, isWaitingWith, withNewest, withPost } from "./ChatBots/botQueue.partial";
-    import { BotAnswer, BotFacts, BotPost, BotsPageConfig, ChatBot, FeedReveal, PlannedPost, QueuedPost, Refusal, ScheduleAttempt } from "./ChatBots/types.partial";
+    import { withNewest, withPost } from "./ChatBots/botQueue.partial";
+    import { BotAnswer, BotFacts, BotPost, BotsPageConfig, ChatBot, FeedReveal, QueuedPost, Refusal, ScheduleAttempt } from "./ChatBots/types.partial";
     import { useBotQueue } from "./ChatBots/useBotQueue.partial";
     import { useBotReading } from "./ChatBots/useBotReading.partial";
     import { ChatMe, provideChatSession } from "./ChatShell/chatSession.partial";
@@ -258,7 +260,7 @@
      * not go, so words that may already be out never wait in the box with nothing to say so, and the
      * post they were last asked to be scheduled as, until the server has answered for it.
      */
-    type BotDraft = { text: string, mentions: DisplayPiece[], channel: RoomPick | null, at: WallTime | null, refusal: Refusal | null, attempt: ScheduleAttempt | null };
+    type BotDraft = { text: string, mentions: DisplayPiece[], channel: RoomPick | null, at: WallTime | null, refusal: Refusal | null, asked: ScheduleAttempt | null };
 
     /** The line under a bot's name in the sidebar: its last post's time and words. */
     type BotLine = Pick<ChatBot, "lastPostAt" | "lastPostPreview">;
@@ -268,7 +270,7 @@
 
     const noMention: MentionState = { people: [], isAwaiting: false, hasAnswered: false };
 
-    const noDraft: BotDraft = { text: "", mentions: [], channel: null, at: null, refusal: null, attempt: null };
+    const noDraft: BotDraft = { text: "", mentions: [], channel: null, at: null, refusal: null, asked: null };
 
     /** Said where Rock made a post or an edit but neither it nor a second read could show it. */
     const madeUnreadMessage = "Your post was made. Reload the page to see it.";
@@ -276,8 +278,6 @@
     /** The same of a post Rock scheduled. */
     const scheduledUnreadMessage = "Your post was scheduled. Reload the page to see it.";
 
-    /** Said where a post whose answer was lost turns out to have been scheduled, and the box's words have changed since. */
-    const earlierScheduledMessage = "The post you tried before this one was scheduled. Look under Coming up, then try again to schedule this one too.";
 
     const config = useConfigurationValues<BotsPageConfig>();
     const data = createBotData(useInvokeBlockAction(), uploadBinaryFile, config.photoFileTypeGuid ?? "");
@@ -645,66 +645,56 @@
      * never sent again unasked.
      *
      * @param request The request, for the bot's key.
-     * @param refusedLead What a refusal leads with; null for the bot's own "didn't post".
+     * @param asked The schedule request, kept if its answer is lost.
      *
      * @returns The bot and what the server answered, or null where the words are not known to be kept.
      */
-    async function sendOnce<T>(request: (idKey: string) => Promise<BotAnswer<T>>, refusedLead: string | null): Promise<{ idKey: string, value: T } | null> {
+    async function sendOnce<T>(request: (idKey: string) => Promise<BotAnswer<T>>, asked?: ScheduleAttempt): Promise<{ idKey: string, value: T } | null> {
         const idKey = detail.value?.bot.idKey;
         if (!idKey || postingIdKeys.value.includes(idKey)) {
             return null;
         }
 
+        const isRepeat = !!draft.value.asked;
         const sentText = draft.value.text;
         postingIdKeys.value = [...postingIdKeys.value, idKey];
         const answer = await reading.write(idKey, request(idKey)).finally(() => postingIdKeys.value = postingIdKeys.value.filter(one => one !== idKey));
         if (!answer.isOk) {
-            writeDraft(idKey, { refusal: { lead: answer.isUnsure ? "" : refusedLead, reason: answer.reason } });
+            writeDraft(idKey, asked && (answer.isUnsure || isRepeat)
+                ? { asked, refusal: answer.isUnsure ? null : { lead: "", reason: answer.reason } }
+                : { asked: null, refusal: { lead: answer.isUnsure ? "" : asked ? "Not scheduled." : null, reason: answer.reason } });
             await readNewest(idKey);
             return null;
         }
 
         const isOnlyWhatWasSent = drafts.value[idKey]?.text === sentText;
-        writeDraft(idKey, { ...(isOnlyWhatWasSent ? { text: "", mentions: [], at: null } : {}), refusal: null, attempt: null });
+        writeDraft(idKey, { ...(isOnlyWhatWasSent ? { text: "", mentions: [], at: null } : {}), refusal: null, asked: null });
         return { idKey, value: answer.value };
     }
 
-    /**
-     * Asks for the bot's words to be scheduled, under the one id they keep until the server has
-     * answered: pressed again after a lost answer, they are never scheduled twice. Words changed
-     * since that lost answer may meet the first ones already scheduled, which answer in their place;
-     * the queue tells which it holds, and the new words then stay in the box, unsent, as another post.
-     */
-    async function scheduleOnce(idKey: string, planned: PlannedPost): Promise<BotAnswer<string>> {
-        const attempt = drafts.value[idKey]?.attempt ?? { id: newGuid(), unanswered: [] };
-        const unsure = (reason: string): BotAnswer<string> => {
-            writeDraft(idKey, { attempt: { ...attempt, unanswered: [...attempt.unanswered, planned] } });
-            return { isOk: false, reason, isUnsure: true };
+    // An id in any read settles the request, even after the post has been changed elsewhere.
+    watch([detail, draft], ([page, current]) => {
+        const asked = current.asked;
+        if (asked && page?.comingUp?.some(post => post.id === asked.id)) {
+            writeDraft(page.bot.idKey, { text: "", mentions: [], at: null, asked: null, refusal: null });
+            reveal.value = { kind: "queued", id: asked.id };
+        }
+    });
+
+    const retry = computed(() => {
+        const asked = draft.value.asked;
+        const idKey = detail.value?.bot.idKey;
+        if (!asked || !idKey || isPosting.value) {
+            return undefined;
+        }
+        return {
+            again: () => schedule(asked),
+            stop: () => writeDraft(idKey, {
+                asked: null, at: null,
+                refusal: { lead: "", reason: "This post may still be scheduled. Look under Coming up before posting it again." }
+            })
         };
-
-        writeDraft(idKey, { attempt });
-        const answer = await data.schedule(idKey, attempt.id, planned);
-        if (!answer.isOk) {
-            return answer.isUnsure ? unsure(answer.reason) : answer;
-        }
-
-        if (attempt.unanswered.every(one => isSamePlan(one, planned))) {
-            return answer;
-        }
-
-        const read = await data.openBot(idKey);
-        if (!read.isOk) {
-            return unsure(scheduleLost);
-        }
-
-        const held = read.value.comingUp?.find(one => one.id === attempt.id);
-        if (held?.channel?.channel_id === planned.channelId && isWaitingWith(held, planned.body, planned.at)) {
-            return answer;
-        }
-
-        writeDraft(idKey, { attempt: null });
-        return { isOk: false, reason: earlierScheduledMessage };
-    }
+    });
 
     function closeDialog(): void {
         dialog.value = null;
@@ -759,7 +749,10 @@
 
     /** Posts the words now: the post joins the bot's feed, in view, and its sidebar line moves. */
     async function onPost(channelId: string, body: string): Promise<void> {
-        const sent = await sendOnce(idKey => data.postNow(idKey, channelId, body), null);
+        if (draft.value.asked) {
+            return;
+        }
+        const sent = await sendOnce(idKey => data.postNow(idKey, channelId, body));
         if (!sent) {
             return;
         }
@@ -783,8 +776,14 @@
     }
 
     /** Schedules the words for the time chosen; the queue is then read to show the post in its place, in view. */
-    async function onSchedule(channelId: string, body: string, at: WallTime): Promise<void> {
-        const sent = await sendOnce(idKey => scheduleOnce(idKey, { channelId, body, at }), "Not scheduled.");
+    function onSchedule(channelId: string, body: string, at: WallTime): void {
+        if (!draft.value.asked) {
+            void schedule({ id: newGuid(), planned: { channelId, body, at } });
+        }
+    }
+
+    async function schedule(asked: ScheduleAttempt): Promise<void> {
+        const sent = await sendOnce(idKey => data.schedule(idKey, asked.id, asked.planned), asked);
         if (!sent) {
             return;
         }
