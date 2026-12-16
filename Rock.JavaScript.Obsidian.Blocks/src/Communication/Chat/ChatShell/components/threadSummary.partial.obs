@@ -17,7 +17,7 @@
         <!-- Icon, count and the newest repliers, the unread dot at the pill's outer top corner. -->
         <Icon name="thread" size="sm" class="chat-tsum-ic" />
         <b data-testid="thread-count">{{ count }}</b>
-        <span v-if="helped" class="chat-tsum-helped"><PointMark /><span>{{ helped }}</span></span>
+        <span v-if="helped" class="chat-tsum-helped chat-point-detail"><PointMark /><span>{{ helped }}</span></span>
         <span v-else class="chat-tsum-faces" data-testid="thread-faces">
             <Avatar v-if="faces.length > 0" :people="faces" :size="18" isOneLetter />
         </span>
@@ -34,7 +34,7 @@
 
     position: relative;
     display: inline-flex;
-    gap: 6px;
+    gap: var(--chat-pill-divider-gap);
     align-items: center;
     /* The chips' height, so the pill and the chips beside it read as one row. */
     height: 24px;
@@ -85,17 +85,10 @@
 
 .chat-tsum:has(.chat-tsum-helped) {
     max-width: 100%;
-    padding-right: 8px;
     white-space: nowrap;
 }
 
 .chat-tsum-helped {
-    /* A percentage resolves after WebKit sizes the label and can clip even a short name. */
-    --chat-point-pill: 24px;
-    height: inherit;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
     min-width: 0;
     font-size: var(--chat-fs-small);
     font-weight: 600;
@@ -103,12 +96,7 @@
 }
 
 .chat-tsum-helped::before {
-    content: "";
-    flex: none;
-    width: 1px;
     height: 14px;
-    margin-inline: 3px;
-    background: currentColor;
     opacity: .22;
 }
 

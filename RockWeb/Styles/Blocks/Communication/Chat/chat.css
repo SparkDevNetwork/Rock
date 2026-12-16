@@ -108,6 +108,7 @@
     --chat-presence-busy: #D70015;
 
     /* The message row and the feed around it. The church color's mixes come from script, as above. */
+    --chat-pill-divider-gap: 6px;
     --chat-mn-bg: var(--chat-mn-bg-light, rgba(255, 121, 29, .11));
     --chat-mn-bg-hover: var(--chat-mn-bg-hover-light, rgba(255, 121, 29, .18));
     --chat-mn-bg-own: var(--chat-mn-bg-own-light, rgba(255, 121, 29, .16));
@@ -1248,6 +1249,29 @@ body:has(#cms-admin-footer) .chat-shell {
     background: var(--chat-mn-bg);
     border-radius: var(--chat-r-full);
     transition: background-color var(--chat-t-fast) var(--chat-ease-state);
+}
+
+/* Signed names and thread summaries share the spacing around the divider and image. */
+.chat-shell .chat-mn.has-point:not(.is-punctuated),
+.chat-shell .chat-tsum:has(.chat-point-detail) {
+    padding-right: 8px;
+}
+
+.chat-point-detail {
+    display: inline-flex;
+    align-items: center;
+}
+
+.chat-point-detail::before {
+    content: "";
+    flex: none;
+    width: 1px;
+    margin-right: var(--chat-pill-divider-gap);
+    background: currentColor;
+}
+
+.chat-point-detail > .chat-point-image {
+    margin-right: 4px;
 }
 
 .chat-mn:hover {

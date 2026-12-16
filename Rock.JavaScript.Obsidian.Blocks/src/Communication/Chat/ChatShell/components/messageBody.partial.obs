@@ -43,7 +43,7 @@
                               :style="{ '--chat-av-hue': piece.hue }"
                               aria-hidden="true"><img v-if="piece.photoUrl" v-reveal="reveal" class="chat-av-photo" :src="piece.photoUrl" alt="" /></span><span class="chat-sr-only">@</span><span class="chat-mn-name">{{ piece.name }}</span><span
                               v-if="piece.point"
-                              class="chat-point"
+                              class="chat-point chat-point-detail"
                               :data-point-sign="piece.sign"
                               :class="{ 'is-minus': piece.point < 0 }" aria-hidden="true"><PointMark :key="piece.point"
                                   :point="piece.point"
@@ -77,15 +77,8 @@
     display: inline;
 }
 
-.chat-mn.has-point {
-    padding-right: 7px;
-}
-
 .chat-point {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    margin-left: 6px;
+    margin-left: var(--chat-pill-divider-gap);
     overflow: hidden;
     font-size: var(--chat-fs-ui);
     font-weight: 750;
@@ -93,11 +86,7 @@
 }
 
 .chat-point::before {
-    content: "";
-    width: 1px;
     height: .6lh;
-    margin-right: 1px;
-    background: currentColor;
     opacity: .3;
 }
 

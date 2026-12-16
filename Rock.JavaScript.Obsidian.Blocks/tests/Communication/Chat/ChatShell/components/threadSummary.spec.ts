@@ -373,6 +373,13 @@ describe("in the message row", () => {
     });
 });
 
+test("a thread and a signed mention use the same fixed point height before the name is measured", () => {
+    const component = (name: string): string => readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components", name + ".partial.obs"), "utf8");
+    expect(component("pointMark")).toMatch(/\.chat-point-image\s*\{[^}]*height:\s*var\(--chat-point-height, 14px\)/);
+    expect(component("threadSummary")).not.toContain("--chat-point-");
+    expect(component("messageBody")).not.toContain("--chat-point-pill");
+});
+
 test("the people who helped replace faces until the last withdrawal", async () => {
     const people = ["Ted", "Jo"].map(name => ({ nick_name: name, last_name: null, person_alias_guid: name, avatar_url: null }));
     const message: TimelineMessage = { ...root(), helped_by: { people, count: 2 } };

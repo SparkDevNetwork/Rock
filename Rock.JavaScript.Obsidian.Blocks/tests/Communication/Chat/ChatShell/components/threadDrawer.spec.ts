@@ -1625,12 +1625,20 @@ test.each([false, true])("only the asker can thank human replies, including grou
     const setHelped = jest.fn();
     const root = { ...rootWith(4), is_own: true, person_alias_guid: me };
     const rows = [...replies(2), message(43, { parent_id: 40, sender_is_bot: true }), message(44, { parent_id: 40, person_alias_guid: me })];
-    const drawer = draw({ root, replies: rows, isPhone }, false, createMessageMotion(), providedSession({ points: true, me: { personAliasGuid: me }, isPhone, setHelped }));
+    const drawer = draw({ root, replies: rows, isPhone }, false, createMessageMotion(), providedSession({
+        points: true, me: { personAliasGuid: me }, isPhone, setHelped, pointImage: { smallUrl: "/small.svg?v=1", largeUrl: "/large.svg?v=2" }
+    }));
     const buttons = drawer.findAll("button[data-testid='helped']");
     expect(buttons).toHaveLength(2);
     expect(buttons[1].attributes("aria-pressed")).toBe("false");
+    expect(buttons[1].text()).toBe("This helped");
+    expect(buttons[1].get("img").attributes("src")).toBe("/small.svg?v=1");
     await buttons[1].trigger("click");
     expect(setHelped).toHaveBeenCalledWith(42, true);
+    await drawer.setProps({ replies: [{ ...rows[0], helped: true }] });
+    const pressed = drawer.get("button[data-testid='helped']");
+    expect(pressed.text()).toBe("Helped");
+    expect(pressed.get("img").attributes("src")).toBe("/small.svg?v=1");
     await drawer.setProps({ root: rootWith(4), replies: [{ ...rows[0], helped: true }] });
     expect(drawer.find("[data-testid='helped']").exists()).toBe(false);
     expect(drawer.text()).toContain("Helped Anna");
