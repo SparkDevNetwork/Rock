@@ -2265,6 +2265,26 @@ describe("formatting at the caret", () => {
         w.unmount();
     });
 
+    test.each([
+        ["run ```cmd``` now", "run cmd now"],
+        ["```js\none\ntwo\nthree\n```", "one\ntwo\nthree"]
+    ])("the active code block tool removes the whole block around the caret in %s", async (text, plain) => {
+        const w = mountComposer({ attachTo: document.body, props: { text } });
+        await w.get("[data-testid='composer-format']").trigger("click");
+        const block = w.get(".chat-ed-block").element;
+        const word = block.querySelectorAll("[data-line=code]")[1]?.lastChild ?? block.firstChild;
+        window.getSelection()!.collapse(word!, 1);
+        document.dispatchEvent(new Event("selectionchange"));
+        await nextTick();
+        const tool = formatButtons(w)[4];
+        expect(tool.getAttribute("aria-pressed")).toBe("true");
+        tool.click();
+        await nextTick();
+        expect(boxText(w)).toBe(plain);
+        expect(tool.getAttribute("aria-pressed")).toBe("false");
+        w.unmount();
+    });
+
     test("a bare link has no row", async () => {
         const w = await at(".chat-lnk");
         expect(w.find("[data-testid='link-address']").exists()).toBe(false);
