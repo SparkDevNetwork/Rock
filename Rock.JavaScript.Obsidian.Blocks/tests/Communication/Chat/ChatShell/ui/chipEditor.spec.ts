@@ -802,7 +802,7 @@ describe("drawing the wire text", () => {
         expect([...root.querySelectorAll("[data-number]")].map(el => el.getAttribute("data-number"))).toEqual(["1", "7"]);
         expect(root.querySelectorAll("[data-line=fence][hidden]")).toHaveLength(2);
         expect(root.querySelector("[data-line=code]")?.textContent).toBe("*literal*");
-        expect(root.querySelector(".chat-ed-block")?.textContent).toBe("cmd");
+        expect([...root.querySelectorAll(".chat-ed-block")].map(el => el.textContent)).toEqual(["*literal*", "cmd"]);
     });
 
     test("a chip keeps its own style and weight inside emphasis", () => {

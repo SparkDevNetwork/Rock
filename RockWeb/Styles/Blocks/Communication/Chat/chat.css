@@ -1667,8 +1667,7 @@ body:has(#cms-admin-footer) .chat-shell {
 }
 
 .chat-shell .chat-ed .chat-code,
-.chat-shell .chat-ed .chat-ed-block,
-.chat-shell .chat-ed [data-line=code] {
+.chat-shell .chat-ed .chat-ed-block {
     padding: 1px 4px;
     font-family: var(--chat-font-mono);
     font-size: var(--chat-fs-ui);
@@ -1680,6 +1679,10 @@ body:has(#cms-admin-footer) .chat-shell {
 
 .chat-shell .chat-ed .chat-ed-block {
     display: block;
+    margin: 2px 0;
+    padding: 8px 10px;
+    line-height: 1.45;
+    border-radius: var(--chat-r-control);
 }
 
 .chat-shell .chat-ed .chat-lnk-pair {

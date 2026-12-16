@@ -99,7 +99,7 @@
     import { DisplayPiece, MentionPerson } from "../types.partial";
     import Icon from "./icon.partial.obs";
     import { avatarHue } from "./brand.partial";
-    import { bareHost, FormatDoc, FormatRange, labelHost, parseFormat } from "../formatGrammar.partial";
+    import { bareHost, FormatDoc, formatPieces, FormatRange, labelHost, parseFormat, pieceCap } from "../formatGrammar.partial";
     import { continued, deleted, fenced, FormatEdit, linePatterns, markerPairs, prefixed, resolved, TextEdit, UndoStack, wrapped } from "./textEdits.partial";
 
     // #region Types
@@ -196,11 +196,10 @@
     let wire = "";
     const history = new UndoStack();
     let typingAt = -1;
+    let typedAt = 0;
     let pairs: ReturnType<typeof markerPairs> = [];
     type Held = { from: number, to: number, marker: string };
     let heldRun: Held | null = null;
-
-
 
     /**
      * Whether the chat is a phone's, where the text is drawn large enough that focusing the box
@@ -208,7 +207,6 @@
      * reads Send, and that each sentence starts with a capital.
      */
     const { isPhone, emojiSource } = useChatSession();
-
 
     /**
      * The last caret inside the box. A click on a picker moves focus away, and what it inserts
@@ -359,6 +357,9 @@
         }
 
         const edit = readEdit();
+        if (edit.text === wire && (event as InputEvent).inputType === "insertCompositionText") {
+            return;
+        }
         if (edit.text !== wire || !edit.text) {
             if (heldRun) {
                 heldRun.to += edit.text.length - wire.length;
@@ -524,13 +525,15 @@
     }
 
     function commit(before: TextEdit, after: TextEdit, burst = false, run: Held | null = null, names = pasteNames()): void {
-        if (!burst || before.from !== typingAt || before.to !== typingAt) {
+        const now = performance.now();
+        if (!burst || before.from !== typingAt || before.to !== typingAt || now - typedAt > 1000) {
             history.push(resolved(before, heldRun), false);
         }
         heldRun = run;
         draw(after, names);
         history.push(resolved(after, heldRun), burst);
         typingAt = burst ? after.to : -1;
+        typedAt = now;
         changed();
     }
 
@@ -541,12 +544,17 @@
         }
 
         const before = readEdit();
-        const { from, to } = before;
+        // A replacement that crosses a hidden edge starts with the same cut as Backspace.
+        const crossed = before.from !== before.to && pairs.some(({ open, close }) =>
+            (before.from <= open.from && before.to > open.from && before.to <= close.from)
+            || (before.from >= open.to && before.from < close.to && before.to >= close.to));
+        const base = crossed ? deleted(before, "forward") : before;
+        const { from, to } = base;
         const at = from + normalized.length;
-        const made = before.text.slice(0, from) + normalized + before.text.slice(to);
+        const made = base.text.slice(0, from) + normalized + base.text.slice(to);
         const pair = pairs.find(({ open, close }) => open.to <= from && close.from >= to && "*_~".includes(wire[open.from]));
         const run = heldRun ?? (pair ? { from: pair.open.from, to: pair.close.to, marker: wire.slice(pair.open.from, pair.open.to) } : null);
-        const next = run && from > run.from && to < run.to && !normalized.includes("\n")
+        const next = !crossed && run && from > run.from && to < run.to && !normalized.includes("\n")
             ? { ...run, to: run.to + at - to } : null;
         const edit = { text: made, from: at, to: at };
         commit(before, edit, burst, next, names);
@@ -586,10 +594,10 @@
         }
 
         const markers = markMarkers[kind];
-        if (heldRun && markers?.includes(heldRun.marker)) {
-            const end = heldRun.to;
+        if (heldRun && markers?.includes(heldRun.marker) && readEdit().from === heldRun.to - heldRun.marker.length) {
+            const tail = wire.length - heldRun.to;
             const closed = settle();
-            const at = Math.min(end + closed.text.length - wire.length, closed.text.length);
+            const at = closed.text.length - tail;
             selectEdit({ text: closed.text, from: at, to: at });
             changed();
             return;
@@ -677,22 +685,25 @@
 
     /** A boundary outside a hidden span is also where the next visible text can start. */
     function pointAt(element: HTMLElement, offset: number): [Node, number] {
-        let boundary: [Node, number] = [element, 0];
         let left = offset;
+        let last: Node | null = null;
         for (const node of Array.from(leaves(element))) {
             const size = valueOfLeaf(node).length;
             if (node instanceof Text && left <= size) {
                 return [node, left];
             }
-            const parent = node.parentNode!;
-            const index = Array.prototype.indexOf.call(parent.childNodes, node);
             if (left < size || (left === 0 && node.nodeName === "BR")) {
-                return [parent, index];
+                return beside(node, 0);
             }
             left -= size;
-            boundary = [parent, index + 1];
+            last = node;
         }
-        return boundary;
+        return last ? beside(last, 1) : [element, 0];
+    }
+
+    function beside(node: Node, side: 0 | 1): [Node, number] {
+        const parent = node.parentNode!;
+        return [parent, Array.prototype.indexOf.call(parent.childNodes, node) + side];
     }
 
     function selectEdit(edit: TextEdit): void {
@@ -725,10 +736,11 @@
         const typed = mentionQueryAtCaret();
         const before = readEdit();
         const start = typed ? before.from - typed.query.length - 1 : before.from;
-        drawnNames.set(token.slice(2, -1).toLowerCase(), name);
+        const names = pasteNames();
+        names.set(token.slice(2, -1).toLowerCase(), name);
         const at = start + token.length + 1;
         const text = before.text.slice(0, start) + token + " " + before.text.slice(before.to);
-        commit(before, { text, from: at, to: at });
+        commit(before, { text, from: at, to: at }, false, null, names);
     }
 
     /**
@@ -901,9 +913,6 @@
 
     function drawnRange(range: FormatRange, names: Map<string, string>): Node {
         const words = wire.slice(range.from, range.to);
-        if (range.role === "marker" || range.role === "address") {
-            return hidden(words);
-        }
         if (range.role === "token") {
             const name = names.get(words.slice(2, -1).toLowerCase());
             if (name !== undefined) {
@@ -999,16 +1008,37 @@
         return doc;
     }
 
+    /** After the builder's piece limit the remaining words are plain. Count
+     * token widths instead of names so the cut stays in wire coordinates. */
+    function styledLength(names: Map<string, string>): number {
+        if (drawing.ranges.length + drawing.lines.length * 2 <= pieceCap) {
+            return Infinity;
+        }
+        const mentions = new Map<string, DisplayPiece>();
+        names.forEach((_name, key) => mentions.set(key, { type: "mention", text: "<@" + key + ">" }));
+        const emoji = new Map(emojiSource?.value.catalog?.map(glyph => [glyph.code, glyph]));
+        const pieces = formatPieces(wire, drawing, { mentions, emoji });
+        const last = pieces?.[pieceCap - 1];
+        return pieces && last?.type === "text" && !last.marks
+            ? pieces.slice(0, -1).reduce((total, piece) => total + piece.text.length, 0)
+            : Infinity;
+    }
+
     function paint(text: string, names: Map<string, string>): void {
         wire = text;
         drawing = parseDrawing(text);
         pairs = markerPairs(text, drawing);
         const nodes: Node[] = [];
         let i = 0;
+        let styled = styledLength(names);
         const plain = drawing.lines.every(line => line.kind === "plain");
         drawing.lines.forEach((line, index) => {
             const children: Node[] = [];
             if (index) {
+                const previous = drawing.lines[index - 1].kind;
+                if (!(previous === "fence" && line.kind === "code") && !(line.kind === "fence" && previous === "code")) {
+                    styled--;
+                }
                 if (plain) {
                     const br = document.createElement("br");
                     br.dataset.marker = "\n";
@@ -1018,11 +1048,21 @@
                     children.push(hidden("\n"));
                 }
             }
+            const overflow = styled <= 0;
             if (line.markerTo !== undefined) {
-                children.push(hidden(text.slice(line.from, line.markerTo)));
+                const prefix = text.slice(line.from, line.markerTo);
+                children.push(overflow ? document.createTextNode(prefix) : hidden(prefix));
+                styled -= prefix.length;
             }
             while (i < drawing.ranges.length && drawing.ranges[i].from < line.to) {
-                children.push(drawnRange(drawing.ranges[i++], names));
+                const range = drawing.ranges[i++];
+                if (range.role === "marker" || range.role === "address") {
+                    children.push(hidden(text.slice(range.from, range.to)));
+                }
+                else {
+                    children.push(styled <= 0 ? document.createTextNode(text.slice(range.from, range.to)) : drawnRange(range, names));
+                    styled -= range.to - range.from;
+                }
             }
             if (plain) {
                 if (index && line.from === text.length) {
@@ -1035,11 +1075,11 @@
             }
 
             const row = document.createElement("div");
-            row.dataset.line = line.kind;
+            row.dataset.line = overflow && line.kind !== "fence" ? "plain" : line.kind;
             if (line.kind === "fence") {
                 row.hidden = true;
             }
-            if (line.number !== undefined) {
+            if (!overflow && line.number !== undefined) {
                 row.dataset.number = String(line.number);
             }
             if (line.to === (line.markerTo ?? line.from)) {
@@ -1048,7 +1088,17 @@
                 children.push(pad);
             }
             row.append(...children);
-            nodes.push(row);
+            if (row.dataset.line === "code") {
+                if (drawing.lines[index - 1]?.kind !== "code") {
+                    const block = document.createElement("div");
+                    block.className = "chat-ed-block";
+                    nodes.push(block);
+                }
+                nodes[nodes.length - 1].appendChild(row);
+            }
+            else {
+                nodes.push(row);
+            }
         });
         reconcile(editorElement.value!, nodes);
     }
@@ -1110,7 +1160,6 @@
      * since nobody is their own mention target.
      */
     function chipFor(token: string, name: string): HTMLElement {
-        drawnNames.set(token.slice(2, -1).toLowerCase(), name);
         const chip = document.createElement("span");
         chip.className = "chat-mn";
         chip.setAttribute("contenteditable", "false");
@@ -1120,9 +1169,12 @@
         const isAll = token.toLowerCase() === "<@all>";
         const guid = token.slice(2, -1).toLowerCase();
         const photoUrl = isAll ? null : photoOf(guid);
-        emit("mention", isAll
-            ? { type: "mention", text: "@all", all: true }
-            : { type: "mention", text: `@${name}`, person_alias_guid: guid, avatar_url: photoUrl });
+        if (drawnNames.get(guid) !== name) {
+            drawnNames.set(guid, name);
+            emit("mention", isAll
+                ? { type: "mention", text: "@all", all: true }
+                : { type: "mention", text: "@" + name, person_alias_guid: guid, avatar_url: photoUrl });
+        }
 
         if (isAll) {
             chip.classList.add("is-all");

@@ -792,7 +792,7 @@ export function parseFormat(text: string): FormatDoc {
 // #region The pieces
 
 /** The builder's limit on a body's pieces: the rest are one text piece. */
-const pieceCap = 500;
+export const pieceCap = 500;
 
 /** A piece as the builder gathers it: its text and marks, and the piece itself where it is not text. */
 type Gathered = { text: string, bits: number, piece?: DisplayPiece, isLink?: boolean };
