@@ -918,6 +918,8 @@ The logged-in person's information will be used to complete the registrar inform
                 registrationTemplate = new RegistrationTemplate();
             }
 
+            var originalCategoryId = registrationTemplate.CategoryId;
+
             var notify = RegistrationNotify.None;
             foreach ( var li in cblNotify.Items.Cast<ListItem>() )
             {
@@ -1079,16 +1081,18 @@ The logged-in person's information will be used to complete the registrar inform
                 validationErrors.Add( "A Financial Gateway is required when the registration has a cost or additional fees or is configured to allow instances to set a cost." );
             }
 
-            // Check security on category to verify they are authorized to use it.
+            // Edit rights to the category are only needed to add a template to it or move one into it.
+            // Saving a template that stays in its category only needs the edit rights checked above.
             var categoryId = cpCategory.SelectedValueAsInt();
             if ( categoryId.HasValue )
             {
                 var category = CategoryCache.Get( categoryId.Value );
-                if ( !category.IsAuthorized( Authorization.EDIT, CurrentPerson ) )
+                var isCategoryEditRequired = registrationTemplate.Id == 0 || categoryId != originalCategoryId;
+                if ( isCategoryEditRequired && !category.IsAuthorized( Authorization.EDIT, CurrentPerson ) )
                 {
                     var categoryValidator = cpCategory.RequiredFieldValidator;
                     categoryValidator.IsValid = false;
-                    categoryValidator.ErrorMessage = "You are not authorized to create or edit templates for the selected category.";
+                    categoryValidator.ErrorMessage = "You are not authorized to add a registration template to the selected category.";
                     return;
                 }
             }
