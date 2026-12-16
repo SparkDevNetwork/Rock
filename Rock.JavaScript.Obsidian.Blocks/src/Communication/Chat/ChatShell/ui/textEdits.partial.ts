@@ -441,7 +441,7 @@ export function deleteSpan(edit: TextEdit, kind: DeleteKind, doc: FormatDoc): Sp
         }
     }
 
-    if (at < 0 || at >= source.length || (source[at] === "\n" && at !== beside)) {
+    if (at < 0 || at >= source.length || (byWord && source[at] === "\n" && at !== beside)) {
         return backward ? { from: at + 1, to } : { from, to: at };
     }
 
@@ -549,9 +549,10 @@ export function addressLabels(before: TextEdit, edit: TextEdit, run: OpenRun | n
 /** All edits share the same boundary decisions, including edits already
  * performed in a browser text node during composition. */
 export function editAtCaret(before: TextEdit, action: Change, doc: FormatDoc, held: OpenRun | null): { edit: TextEdit, run: OpenRun | null } {
-    // Selection changes can be delivered after the next input. Resolve
-    // any run left behind before interpreting offsets in the new place.
-    if (held && (before.from <= held.from || before.to >= held.to)) {
+    // An empty run has no character of its own to erase. Remove its
+    // markers before looking for the adjacent letter or line break.
+    if (held && (before.from <= held.from || before.to >= held.to
+        || ("erase" in action && held.to - held.from === 2 * held.marker.length))) {
         before = resolved(before, held);
         held = null;
         doc = parseFormat(before.text);

@@ -390,15 +390,36 @@
 
     function startComposition(): void {
         canceledEdit = null;
+        const selection = readEdit();
+        // An input method needs one continuous text range. Collapse a
+        // cross-row selection before it starts replacing its own words.
+        if (selection.text.slice(selection.from, selection.to).includes("\n")) {
+            const base = deleted(selection, "forward");
+            heldRun = null;
+            draw(base, drawnNames);
+            nativeStart = base;
+        }
+        else {
+            nativeStart = selection;
+        }
         composing = true;
-        nativeStart = readEdit();
         published = null;
     }
 
     // The keyboard may insert on the other side of a hidden span. Read
     // what actually changed, then apply it at the original visual stop.
-    function nativeChange(): { before: TextEdit, insert: string } {
-        const actual = serialize(editorElement.value!);
+    function nativeChange(type: string): { before: TextEdit, insert: string } {
+        const root = editorElement.value!;
+        const actual = serialize(root);
+        if (type?.startsWith("delete")) {
+            // Either of two equal letters could be gone. The browser's
+            // final caret identifies the gap, including a held Backspace.
+            const { from } = rangeEdit(root, caretRange(root), actual);
+            const to = from + wire.length - actual.length;
+            if (to >= from && actual === wire.slice(0, from) + wire.slice(to)) {
+                return { before: { text: wire, from, to }, insert: "" };
+            }
+        }
         if (nativeStart) {
             const { from, to } = nativeStart;
             const end = actual.length - (wire.length - to);
@@ -457,7 +478,7 @@
             draw(canceledEdit, drawnNames);
             return;
         }
-        const { before, insert } = nativeChange();
+        const { before, insert } = nativeChange((event as InputEvent).inputType);
         const action = { insert };
         if (composing || (event as InputEvent).isComposing) {
             if (deferredLoad === null) {
@@ -840,7 +861,10 @@
             }
         }
         else {
-            range.setEnd(node, offset);
+            // Chromium puts the start of a row before its hidden break.
+            const rowStart = offset === 0 && node instanceof HTMLElement && node.hasAttribute("data-line")
+                && node.firstElementChild === node.firstChild && node.firstElementChild?.getAttribute("data-marker") === "\n";
+            range.setEnd(node, rowStart ? 1 : offset);
         }
 
         return serialize(range.cloneContents()).length;
@@ -1071,6 +1095,12 @@
                     yield node;
                 }
                 else {
+                    // Native composition can create its own blocks
+                    // before our drawing supplies hidden separators.
+                    if (node.previousSibling && (node.nodeName === "DIV" || node.nodeName === "P")
+                        && !node.hasAttribute("data-line") && !node.classList.contains("chat-ed-block")) {
+                        yield node;
+                    }
                     yield* leaves(node);
                 }
             }
@@ -1078,7 +1108,11 @@
     }
 
     function valueOfLeaf(node: Text | HTMLElement): string {
-        return node instanceof Text ? node.data : node.dataset.marker ?? node.dataset.token ?? "";
+        if (node instanceof Text) {
+            return node.data;
+        }
+        // A final native BR is the browser's caret pad on an empty line.
+        return node.dataset.marker ?? node.dataset.token ?? (node.nodeName === "BR" && !node.nextSibling ? "" : "\n");
     }
 
     function serialize(root: Node): string {
