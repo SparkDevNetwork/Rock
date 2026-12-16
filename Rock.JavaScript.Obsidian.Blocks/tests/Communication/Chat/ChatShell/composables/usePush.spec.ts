@@ -1012,9 +1012,12 @@ describe("desktop registration", () => {
         expect(push.acceptsDesktop("another")).toBe(false);
         const off = push.turnOff();
         expect(push.acceptsDesktop("digest")).toBe(false);
+        expect(push.state()).toBe("off");
         await off;
         expect(calls[1]).toEqual({ name: "chat_unregister_device", args: { p_token: "installation" } });
-        await createPushRegistration(deps).start();
+        const reload = createPushRegistration(deps);
+        await reload.start();
+        expect(reload.state()).toBe("off");
         expect(calls.filter(c => c.name === "chat_register_device")).toHaveLength(1);
         await push.turnOn();
         expect(deps.requestPermission).not.toHaveBeenCalled();

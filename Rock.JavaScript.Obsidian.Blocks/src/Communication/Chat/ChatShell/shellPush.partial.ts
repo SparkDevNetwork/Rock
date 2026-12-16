@@ -193,8 +193,8 @@ export function createShellPush(dependencies: ShellPushDependencies): ShellPush 
     async function turnOff(): Promise<void> {
         cancelRetry();
         const turning = push?.turnOff();
-        if (options.push?.desktopDevice) {
-            state.push = "offered";
+        if (options.push?.desktopDevice && push) {
+            state.push = push.state();
         }
         const failure = await turning ?? null;
         state.push = push?.state() ?? "unavailable";

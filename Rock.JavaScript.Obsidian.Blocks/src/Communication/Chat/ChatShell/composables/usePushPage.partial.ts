@@ -39,7 +39,8 @@ declare global {
             notify: (alert: { place: string, title: string, body: string, silent: boolean }) => void;
             dismiss: () => void;
             badge: (count: number) => void;
-            live: (isLive: boolean) => void;
+            /** True when nothing is wrong with alerts, including when none are expected. */
+            live: (healthy: boolean) => void;
             listen: (handler: (event: DesktopEvent) => void) => () => void;
         };
         chatPushPresentation?: Presentation;
@@ -214,8 +215,11 @@ export function usePushPage(dependencies: PushPageDependencies): PushPage {
         }, { immediate: true, flush: "sync" });
 
         const registered = computed(() => shell.value.state.push === "on" || shell.value.state.push === "blocked");
-        watch(() => registered.value && !!shell.value.state.alertOwner && isReady.value && shell.value.state.phase === "ready"
-            && shell.value.state.isPersonalJoined === true, live => desktop.live(live), { immediate: true });
+        watch(() => {
+            const state = shell.value.state;
+            return state.push === "off" || state.push === "not_kept"
+                || (registered.value && !!state.alertOwner && isReady.value && state.phase === "ready" && state.isPersonalJoined === true);
+        }, healthy => desktop.live(healthy), { immediate: true });
         watch(registered, (on, wasOn) => {
             if (wasOn && !on) {
                 generation++;

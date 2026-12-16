@@ -94,9 +94,10 @@ export type PushChoice = "on" | "off";
 /**
  * This browser's push as Chat settings draws it: offered, the browser's own box up, a Turn on on
  * its way, on, refused by the browser, not set up where the platform sent no Firebase values, or
- * not kept for a sign-in that ends with the browser session.
+ * not kept for a sign-in that ends with the browser session. Desktop distinguishes a person's
+ * explicit Off from an offer to try again after registration failed.
  */
-export type PushState = "offered" | "asking" | "turning_on" | "on" | "blocked" | "unavailable" | "not_kept";
+export type PushState = "off" | "offered" | "asking" | "turning_on" | "on" | "blocked" | "unavailable" | "not_kept";
 
 /** The part of a ServiceWorkerRegistration push reads: the worker in each slot. */
 export type WorkerRegistration = Pick<ServiceWorkerRegistration, "installing" | "waiting" | "active">;
@@ -498,7 +499,10 @@ export function createPushRegistration(dependencies: PushDependencies): PushRegi
             }
 
             if (dependencies.desktopDevice) {
-                return desktopId && mayRegisterOnLoad() ? "on" : "offered";
+                if (readChoice() === "off") {
+                    return "off";
+                }
+                return desktopId ? "on" : "offered";
             }
 
             const permission = dependencies.permission();

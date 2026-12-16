@@ -8207,6 +8207,18 @@ describe("a start the platform cannot answer yet", () => {
         expect(h.shell.state.startWait).toBe("connecting");
     });
 
+    test("desktop Turn off is intentional from the click until the next Turn on", async () => {
+        const h = await started({ push: { ...fakeBrowserPush({ value: "denied" }), desktopDevice: async () => ({ token: "local", id: "device" }) } });
+        expect(h.shell.state.push).toBe("on");
+        const turning = h.shell.turnOffPush();
+        expect(h.shell.state.push).toBe("off");
+        await turning;
+        expect(h.shell.state.push).toBe("off");
+        await h.shell.turnOnPush();
+        expect(h.shell.state.push).toBe("on");
+        await h.shell.stop();
+    });
+
     test("desktop retries startup, registration and refresh while hidden without a read or presence", async () => {
         const h = build({ push: { ...fakeBrowserPush({ value: "denied" }), desktopDevice: async () => ({ token: "local", id: "device" }) } });
         h.exchangeSettings.value = { limits: { ...platformLimits, presence_idle_seconds: 600 }, flags: { online: true } };
@@ -8219,6 +8231,7 @@ describe("a start the platform cannot answer yet", () => {
         answerHistory(h, channelA, 10);
         await advance(100);
         expect(h.deviceCalls).toHaveLength(1);
+        expect(h.shell.state.push).toBe("offered");
         // chat_get_channel reads room facts once at open. Cursor writes go to saves.
         expect(h.channelReads.shift()).toBe(channelA);
         const cursor = h.shell.channels.rowOf(channelA)?.read_cursor;

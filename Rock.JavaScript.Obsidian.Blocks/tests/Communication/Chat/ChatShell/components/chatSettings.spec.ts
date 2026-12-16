@@ -365,6 +365,7 @@ describe("this browser's notifications", () => {
     // The state in words beside its dot, and a line under the label only where there is something to do.
     const rows: Array<[string, string | null, string | null, string | null]> = [
         ["offered", "Off", null, "Turn on"],
+        ["off", "Off", null, "Turn on"],
         ["asking", null, "Choose Allow in your browser", "Turn on"],
         // from the click until the register settles, with the browser's box closed or never shown
         ["turning_on", null, null, "Turn on"],
@@ -1256,8 +1257,8 @@ describe("the Sounds page", () => {
         expect(w.emitted("play")).toEqual([["mention", 70]]);
     });
 
-    test("while this browser's notifications are off, a line leads the page saying sounds need them, with Turn on", async () => {
-        const w = mountSettings({ notify, push: "offered" });
+    test.each(["offered", "off"])("when notifications are %s, Sounds leads with Turn on", async push => {
+        const w = mountSettings({ notify, push });
         await openNotifyPage(w, "sounds-row");
 
         const info = w.get("[data-testid='sounds-info']");

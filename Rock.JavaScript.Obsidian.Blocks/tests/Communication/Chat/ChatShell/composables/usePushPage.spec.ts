@@ -115,6 +115,15 @@ test("desktop shares the worker's suppression and sound rules and opens the exac
         await nextTick();
         expect(desktop.dismiss).toHaveBeenCalledTimes(2);
         expect(desktop.live).toHaveBeenLastCalledWith(false);
+        shell.value.state.isPersonalJoined = false;
+        for (const state of ["off", "not_kept"] as const) {
+            shell.value.state.push = state;
+            await nextTick();
+            expect(desktop.live).toHaveBeenLastCalledWith(true);
+            shell.value.state.push = "offered";
+            await nextTick();
+            expect(desktop.live).toHaveBeenLastCalledWith(false);
+        }
         shell.value.state.gate = "sign_in_required";
         shell.value.state.phase = "refused";
         await nextTick();

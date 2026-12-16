@@ -76,7 +76,7 @@
                         :data-state="push"
                         data-testid="push-row">
                 <span v-if="pushRow.status" class="chat-push-status" :data-state="push" data-testid="push-status">{{ pushRow.status }}</span>
-                <Button v-if="push === 'offered' || isPushTurningOn"
+                <Button v-if="showPushTurnOn"
                         kind="brand"
                         size="sm"
                         :busy="isPushTurningOn"
@@ -136,7 +136,7 @@
         <template #pages>
             <SurfacePage :isOpen="isSoundsOpen" title="Sounds" @back="isSoundsOpen = false">
                 <InlineNotice v-if="push !== 'on'" class="chat-ms-info" :note="soundsNeedPush" data-testid="sounds-info">
-                    <template v-if="push === 'offered' || isPushTurningOn" #end>
+                    <template v-if="showPushTurnOn" #end>
                         <Button kind="brand"
                                 size="sm"
                                 :busy="isPushTurningOn"
@@ -632,6 +632,7 @@
 
     /** Whether a Turn on is on its way, the browser's box up or not: Turn on is held, with its spinner. */
     const isPushTurningOn = computed((): boolean => props.push === "asking" || props.push === "turning_on");
+    const showPushTurnOn = computed((): boolean => props.push === "off" || props.push === "offered" || isPushTurningOn.value);
 
     /**
      * What the browser row says in each of push's states: the state in words beside its dot, and a
@@ -639,6 +640,7 @@
      */
     const pushRow = computed((): { status: string | null, sub: string | null } => {
         switch (props.push) {
+            case "off":
             case "offered":
                 return { status: "Off", sub: null };
 
