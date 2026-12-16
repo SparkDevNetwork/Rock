@@ -22,7 +22,7 @@
 // counter as it mounts: it plays only what is above that. No clock and no timer: a switch, a remount
 // or a reload takes a new number, so everything before it is history. Typing is recorded the same
 // way, by place: where someone starts being drawn typing, and where the last typist stops and why.
-import { computed, inject, InjectionKey, onBeforeUnmount, reactive, Ref, ref, toRaw, watch } from "vue";
+import { computed, inject, InjectionKey, onBeforeUnmount, provide, reactive, Ref, ref, toRaw, watch } from "vue";
 import { rowKey, sendKey } from "./heldMessage.partial";
 import { TimelineMessage } from "./types.partial";
 import type { MessageChangeEvent } from "./heldMessage.partial";
@@ -427,6 +427,30 @@ export type ViewArrivals = {
     arrives: (key: string) => ArrivalMotion | null;
 };
 
+// Every feed and drawer starts at the current event, so returning to a room
+// cannot greet a point heard while the view was away. Copies share one claim.
+const viewStart: InjectionKey<number> = Symbol("chat-view-start");
+const rolledPoints = new WeakMap<object, Set<string>>();
+
+/** Called only as a positive point mounts, never while drawing ordinary words. */
+export function claimPoint(message: TimelineMessage, recipient: string, isOwn: boolean): boolean {
+    const motion = inject(messageMotionKey, null);
+    const since = inject(viewStart, Infinity);
+    const events = motion?.of(rowKey(message));
+    const arrival = events?.arrival;
+    if (!arrival || arrival.seq <= since || events?.content || message.edited_at || (isOwn && arrival.how !== "sent")) {
+        return false;
+    }
+
+    const rolled = rolledPoints.get(arrival) ?? new Set<string>();
+    if (rolled.has(recipient)) {
+        return false;
+    }
+    rolled.add(recipient);
+    rolledPoints.set(arrival, rolled);
+    return !document.hidden && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+}
+
 /**
  * A view's arrivals, from the moment it mounts until it goes: the feed's and the thread drawer's.
  * A view drawn where no record is provided draws nothing new.
@@ -436,7 +460,9 @@ export type ViewArrivals = {
  * @returns What the view's tail asks of each row's arrival.
  */
 export function useViewArrivals(runs: () => ReadonlyMap<string, readonly Pick<TimelineMessage, "id" | "client_key">[]>): ViewArrivals {
-    const scope = inject(messageMotionKey, null)?.scope() ?? null;
+    const motion = inject(messageMotionKey, null);
+    const scope = motion?.scope() ?? null;
+    provide(viewStart, motion?.now() ?? Infinity);
     onBeforeUnmount(() => scope?.dispose());
     const one = (key: string): ArrivalMotion | null => scope?.arrives(key) ?? null;
 

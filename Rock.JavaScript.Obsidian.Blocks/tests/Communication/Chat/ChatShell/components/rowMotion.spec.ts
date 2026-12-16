@@ -30,7 +30,8 @@ import { createSender, Sender, SendResult } from "../../../../../src/Communicati
 import { Blocks, createBlocks } from "../../../../../src/Communication/Chat/ChatShell/composables/useBlocks.partial";
 import { createMessageMotion, messageMotionKey } from "../../../../../src/Communication/Chat/ChatShell/messageMotion.partial";
 import { CallResult } from "../../../../../src/Communication/Chat/ChatShell/platformCall.partial";
-import { HistoryPage, TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
+import { providedSession } from "../sessionShapes";
+import { DisplayPiece, HistoryPage, TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 import { anna, channelId, liveCreated, me, pageRow } from "../messageShapes";
 import { playAnimations, tailPlayed } from "../tailStage";
 
@@ -176,15 +177,15 @@ async function settle(): Promise<void> {
  * The conversation's feed as the shell draws it, keyed by the room so a switch away and back
  * mounts a new one, over the real timeline and the sender's rows.
  */
-function drawFeed(w: Wired): { wrapper: VueWrapper, switchAwayAndBack: (pageOnReturn: HistoryPage) => Promise<void> } {
+function drawFeed(w: Wired, points = false): { wrapper: VueWrapper, switchAwayAndBack: (pageOnReturn: HistoryPage) => Promise<void> } {
     const isShown = ref(true);
     const opened = ref(0);
     const Host = defineComponent({
         setup: () => () => isShown.value
-            ? h(MessageFeed, { key: opened.value, timeline: w.timelines.state(channelId), pending: w.sender.pending(channelId), personAliasGuid: me })
+            ? h(MessageFeed, { key: opened.value, isChannel: points, timeline: w.timelines.state(channelId), pending: w.sender.pending(channelId), personAliasGuid: me })
             : null
     });
-    const wrapper = mount(Host, { attachTo: document.body, global: { provide: w.provide } });
+    const wrapper = mount(Host, { attachTo: document.body, global: { provide: points ? { ...w.provide, ...providedSession({ points, me: { personAliasGuid: me } }) } : w.provide } });
 
     return {
         wrapper,
@@ -852,4 +853,39 @@ describe("the quiet sweep", () => {
         expect(drawer.get("[data-reply-id='43']").text()).toContain("m43");
         expect(motion.added()).toEqual([]);
     });
+});
+
+test("a positive point rolls once live, never on history, another tab's send or a return", async () => {
+    const w = wire();
+    const pieces: DisplayPiece[] = [{ type: "mention", person_alias_guid: dee, text: "@Dee", point: 1 }, { type: "text", text: " ++" }];
+    await open(w, [pageRow({ id: 1, sender: anna }, { pieces })]);
+    const feed = drawFeed(w, true);
+    const roll = ".chat-point .is-rolling";
+    expect(feed.wrapper.find(roll).exists()).toBe(false);
+    w.live("message.created", { ...liveCreated({ id: 2, sender: anna }, 2), pieces });
+    await settle();
+    expect(feed.wrapper.findAll(roll)).toHaveLength(1);
+    await feed.wrapper.get(roll).trigger("animationend", { animationName: "chat-roll" });
+    w.live("message.created", { ...liveCreated({ id: 3, sender: me, key: "another" }, 3), pieces });
+    await settle();
+    expect(feed.wrapper.find(roll).exists()).toBe(false);
+    await feed.switchAwayAndBack(page([pageRow({ id: 2, sender: anna }, { pieces })], 3));
+    expect(feed.wrapper.find(roll).exists()).toBe(false);
+});
+
+test("a local answer rolls when the point replaces its pending words, never on the echo", async () => {
+    const w = wire();
+    const pieces: DisplayPiece[] = [{ type: "mention", person_alias_guid: dee, text: "@Dee", point: 1 }, { type: "text", text: " ++" }];
+    await open(w, [pageRow({ id: 1, sender: anna })]);
+    const feed = drawFeed(w, true);
+    const sending = w.sender.send(channelId, "@Dee ++");
+    await settle();
+    w.answers[0].resolve({ ok: true, id: 2, createdAt: "2026-10-12T14:01:00.000Z", pieces });
+    await sending;
+    await settle();
+    const roll = ".chat-point .is-rolling";
+    await feed.wrapper.get(roll).trigger("animationend", { animationName: "chat-roll" });
+    w.live("message.created", { ...liveCreated({ id: 2, key: "k1" }, 2), pieces });
+    await settle();
+    expect(feed.wrapper.find(roll).exists()).toBe(false);
 });

@@ -40,7 +40,7 @@
                               class="chat-av chat-mn-av"
                               :data-initial="piece.photoUrl ? undefined : piece.initial"
                               :style="{ '--chat-av-hue': piece.hue }"
-                              aria-hidden="true"><img v-if="piece.photoUrl" v-reveal="reveal" class="chat-av-photo" :src="piece.photoUrl" alt="" /></span><span class="chat-sr-only">@</span><span class="chat-mn-name">{{ piece.name }}</span><span v-if="piece.point" class="chat-point" :class="{ 'is-minus': piece.point < 0 }" aria-hidden="true"><PointMark /><span>{{ piece.point > 0 ? '+1' : '−1' }}</span></span></component>{{ piece.trail }}</span>
+                              aria-hidden="true"><img v-if="piece.photoUrl" v-reveal="reveal" class="chat-av-photo" :src="piece.photoUrl" alt="" /></span><span class="chat-sr-only">@</span><span class="chat-mn-name">{{ piece.name }}</span><span v-if="piece.point" class="chat-point" :class="{ 'is-minus': piece.point < 0 }" aria-hidden="true"><PointMark :key="piece.point" :point="piece.point" :message="liveMessage" :recipient="piece.guid" /></span></component>{{ piece.trail }}</span>
                         <span v-else-if="piece.kind === 'emoji'" class="chat-emoji" data-testid="piece-emoji" role="img" :aria-label="piece.label" @mouseenter="onEmojiEnter($event, piece.label)" @mouseleave="bodyTip.onPointerLeave">{{ piece.text }}</span>
                         <img v-else-if="piece.kind === 'image'" class="chat-emoji-image" :src="piece.url" :alt="piece.label" @mouseenter="onEmojiEnter($event, piece.label)" @mouseleave="bodyTip.onPointerLeave" />
                         <template v-else>{{ piece.text }}</template>
@@ -157,7 +157,7 @@ button.chat-mn {
     import { problemReportKey } from "../problemReport.partial";
     import Tip from "../ui/tip.partial.obs";
     import { useTooltip } from "../ui/tooltip.partial";
-    import { MessageAction } from "../types.partial";
+    import { MessageAction, TimelineMessage } from "../types.partial";
     import { highlightMatcher } from "../composables/usePrefs.partial";
 
     // #region Types
@@ -277,6 +277,7 @@ button.chat-mn {
 
     const props = defineProps({
         isQuoted: Boolean,
+        liveMessage: Object as PropType<TimelineMessage | null>,
         /** The body as text, or the sentence shown in place of a deleted or hidden message. */
         text: {
             type: String as PropType<string | null>,

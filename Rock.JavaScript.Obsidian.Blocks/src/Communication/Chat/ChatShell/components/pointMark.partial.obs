@@ -1,6 +1,7 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <img v-if="source && failed !== source" class="chat-point-image" :src="source" alt="" @error="failed = source" />
+    <img v-if="source && failed !== source" class="chat-point-image" :class="{ 'is-popping': rolling }" :src="source" alt="" @error="failed = source" />
+    <span v-if="point" :key="point" class="chat-rx-n" :class="{ 'is-rolling': rolling }" @animationend="rolling = false">{{ point > 0 ? '+1' : '−1' }}</span>
 </template>
 
 <style scoped>
@@ -11,13 +12,32 @@
     aspect-ratio: 9 / 10;
     object-fit: contain;
 }
+
+.chat-point-image.is-popping {
+    animation: chat-spring var(--chat-t-base) var(--chat-ease-spring);
+}
+
+.chat-rx-n.is-rolling {
+    animation: chat-roll var(--chat-d-roll) var(--chat-ease-in);
+}
 </style>
 
 <script setup lang="ts">
-    import { computed, ref } from "vue";
+    import { computed, PropType, ref } from "vue";
     import { useChatSession } from "../chatSession.partial";
 
+    import { claimPoint } from "../messageMotion.partial";
+    import { isOwnMessage } from "../feedLayout.partial";
+    import { TimelineMessage } from "../types.partial";
+
+    const props = defineProps({
+        point: Number,
+        message: Object as PropType<TimelineMessage | null>,
+        recipient: String
+    });
     const session = useChatSession();
+    const rolling = ref(props.point === 1 && !!props.message && !!props.recipient
+        && claimPoint(props.message, props.recipient, isOwnMessage(props.message, session.me.value.personAliasGuid)));
     const source = computed(() => session.pointsEnabled?.value ? session.pointImage?.smallUrl : undefined);
     const failed = ref<string>();
 </script>
