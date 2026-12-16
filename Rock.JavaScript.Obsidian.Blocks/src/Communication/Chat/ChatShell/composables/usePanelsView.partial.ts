@@ -67,11 +67,11 @@ export function isConversationList(kind: PanelKind | null): kind is Conversation
     return kind === "threads" || kind === "members" || kind === "pins";
 }
 
-/** Activity's two lists: the mentions inbox, and every thread the reader follows. */
-export type ActivityTab = "mentions" | "threads";
+/** Activity holds the reader's mentions, followed threads and scheduled messages. */
+export type ActivityTab = "mentions" | "threads" | "scheduled";
 
 /** The list the column draws: Activity's shown tab, or the open panel itself. */
-export type ShownList = "threads" | "mentions" | "members" | "pins" | "search" | "thread" | "person";
+export type ShownList = "scheduled" | "threads" | "mentions" | "members" | "pins" | "search" | "thread" | "person";
 
 /** The list a thread was opened from, which its back chevron returns to, or null when it was opened from the conversation. */
 export type ThreadOrigin = "threads" | "activity" | "search" | null;
@@ -116,7 +116,7 @@ export type SearchColumn = {
  * A list the column holds on the shell: the open conversation's threads, every thread followed
  * (Activity's Threads), the mentions inbox, the roster, the pinned list, or a search's results.
  */
-export type ColumnList = "threads" | "followed" | "mentions" | "members" | "pins" | "search";
+export type ColumnList = "scheduled" | "threads" | "followed" | "mentions" | "members" | "pins" | "search";
 
 /** The lists the column opens on the shell, each by what it shows. */
 export type PanelLists = {
@@ -146,7 +146,7 @@ export type PanelLists = {
  * @returns The mentions inbox, or every thread followed.
  */
 export function tabList(tab: ActivityTab): ColumnList {
-    return tab === "mentions" ? "mentions" : "followed";
+    return tab === "threads" ? "followed" : tab;
 }
 
 /**
@@ -175,7 +175,7 @@ export function panelLists(shell: Readonly<Ref<ChatShell>>, activeChannelId: Rea
         }
 
         // A search is begun by what opened it, with its scope and words, so the column asks nothing.
-        if (list === "search") {
+        if (list === "search" || list === "scheduled") {
             return Promise.resolve();
         }
 

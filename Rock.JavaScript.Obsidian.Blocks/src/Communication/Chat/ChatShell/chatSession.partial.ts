@@ -32,6 +32,7 @@ export type ChatMe = {
 };
 
 export type SessionContext = {
+    isScheduling?: Readonly<Ref<boolean>>;
     isPhone: Readonly<Ref<boolean>>;
 
     /**

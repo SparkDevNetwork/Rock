@@ -59,6 +59,8 @@
                                 @click="onReplyInThread" />
                     <IconButton icon="quote"
                                 label="Quote"
+                                :disabled="!isInThread && session.isScheduling?.value"
+                                :tooltip="!isInThread && session.isScheduling?.value ? 'Clear the time to add a quote.' : 'Quote'"
                                 :tabindex="tabIndexOf('quote')"
                                 @click="onQuote" />
                     <Menu icon="dots"

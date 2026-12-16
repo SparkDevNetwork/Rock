@@ -39,6 +39,7 @@ import ProfileCardComponent from "../../../../src/Communication/Chat/ChatShell/c
 import SearchPanelComponent from "../../../../src/Communication/Chat/ChatShell/components/searchPanel.partial.obs";
 import ThreadDrawerComponent from "../../../../src/Communication/Chat/ChatShell/components/threadDrawer.partial.obs";
 import ThreadsPanelComponent from "../../../../src/Communication/Chat/ChatShell/components/threadsPanel.partial.obs";
+import { createScheduled } from "../../../../src/Communication/Chat/ChatShell/composables/useScheduled.partial";
 import { createDrafts } from "../../../../src/Communication/Chat/ChatShell/composables/useDrafts.partial";
 import { createMarkAll } from "../../../../src/Communication/Chat/ChatShell/composables/useMarkRead.partial";
 import { createChannelStore } from "../../../../src/Communication/Chat/ChatShell/stores/channelStore.partial";
@@ -216,6 +217,21 @@ function fakeShell(): Record<string, unknown> {
     const mentions = fakeMentions();
     const rooms = fakeRooms();
 
+    // the real drafts, on a storage that outlives the block as a browser's does
+    const drafts = createDrafts({
+        storage: {
+            get length(): number {
+                return mockStorage.size;
+            },
+            key: (index: number) => Array.from(mockStorage.keys())[index] ?? null,
+            getItem: (key: string) => mockStorage.get(key) ?? null,
+            setItem: (key: string, value: string) => void mockStorage.set(key, value),
+            removeItem: (key: string) => void mockStorage.delete(key)
+        },
+        tenantId: "t0000001-0000-4000-8000-000000000000",
+        personAliasGuid: (mockConfig.session as { personAliasGuid: string }).personAliasGuid,
+        signInMark: { isSet: () => true, set: () => undefined }
+    });
     mockShell = {
         state,
         // the connection owner's one Try again, which the whole chat's state draws
@@ -257,21 +273,7 @@ function fakeShell(): Record<string, unknown> {
         // the latest failure, as the sender tells it, held so a test can say a send just failed; its
         // sends are reactive, as the sender's own rows are, so a test's new sends reach what reads them
         sender: reactive({ pending: (): unknown[] => [], retryAll: jest.fn(async () => true), discard: jest.fn(), lastFailure: () => mockFailureNews.last }),
-        // the real drafts, on a storage that outlives the block as a browser's does
-        drafts: createDrafts({
-            storage: {
-                get length(): number {
-                    return mockStorage.size;
-                },
-                key: (index: number) => Array.from(mockStorage.keys())[index] ?? null,
-                getItem: (key: string) => mockStorage.get(key) ?? null,
-                setItem: (key: string, value: string) => void mockStorage.set(key, value),
-                removeItem: (key: string) => void mockStorage.delete(key)
-            },
-            tenantId: "t0000001-0000-4000-8000-000000000000",
-            personAliasGuid: (mockConfig.session as { personAliasGuid: string }).personAliasGuid,
-            signInMark: { isSet: () => true, set: () => undefined }
-        }),
+        drafts,
         directMessages: reactive({
             draft: null,
             chosen: [],
@@ -353,6 +355,7 @@ function fakeShell(): Record<string, unknown> {
         sendReply: jest.fn(),
         threads,
         mentions,
+        scheduled: createScheduled(async () => ({ ok: true, data: { messages: [] } }), drafts),
         rooms,
         profile: fakeProfile(),
         roomKindOf: (channelId: string) => (rooms as unknown as ReturnType<typeof roomsOf>).state.facts[channelId]?.room_kind ?? null,
@@ -977,6 +980,51 @@ afterEach(() => {
 });
 
 describe("the frame on a wide block", () => {
+    test("the chosen time changes day at midnight and when the page returns", async () => {
+        jest.useFakeTimers({ now: new Date(2027, 0, 2, 23, 59, 59), doNotFake: ["setImmediate", "requestAnimationFrame"] });
+        try {
+            const w = await mountBlock(1200);
+            await openRow(w, team.channel_id);
+            const queue = mockShell!.scheduled as ReturnType<typeof createScheduled>;
+            await queue.refresh();
+            queue.choose(team.channel_id, "2027-01-03T09:00");
+            await nextTick();
+            const label = (): string => w.get("[data-testid='composer-later-words']").text();
+            expect(label()).toContain("tomorrow");
+            await jest.advanceTimersByTimeAsync(1100);
+            expect(label()).toContain("today");
+            jest.setSystemTime(new Date(2027, 0, 4));
+            document.dispatchEvent(new Event("visibilitychange"));
+            await nextTick();
+            expect(label()).toContain("yesterday");
+            queue.stop();
+        }
+        finally {
+            jest.useRealTimers();
+        }
+    });
+
+    test("the chosen time belongs to this conversation, and no livestream or locked room offers a clock", async () => {
+        const w = await mountBlock(1200);
+        await openRow(w, team.channel_id);
+        const queue = mockShell!.scheduled as ReturnType<typeof createScheduled>;
+        queue.choose(team.channel_id, "2027-01-03T09:00");
+        await nextTick();
+        expect(w.find("[data-testid='composer-later']").exists()).toBe(true);
+        await openRow(w, dmAnna.channel_id);
+        expect(w.find("[data-testid='composer-later']").exists()).toBe(false);
+        expect(w.find("[data-testid='later-clock']").exists()).toBe(true);
+        await openRow(w, team.channel_id);
+        expect(w.find("[data-testid='composer-later']").exists()).toBe(true);
+        const rows = (mockShell!.channels as { rows: SidebarRow[] }).rows;
+        rows.splice(0, 1, { ...team, channel_type: "livestream" });
+        await nextTick();
+        expect(w.find("[data-testid='later-clock']").exists()).toBe(false);
+        rows.splice(0, 1, { ...team, can_post: false });
+        await nextTick();
+        expect(w.find("[data-testid='later-clock']").exists()).toBe(false);
+    });
+
     test("draws the sidebar, the conversation and an empty panel column side by side", async () => {
         const w = await mountBlock(1200);
 
@@ -2264,6 +2312,7 @@ describe("the look, by the open conversation's kind", () => {
         await settle();
 
         expect(w.find("[data-testid='dm-draft']").exists()).toBe(false);
+        expect(w.get("[data-testid='new-message-view']").find("[data-testid='later-clock']").exists()).toBe(false);
         expect(w.get("[data-testid='new-message-view']").attributes("data-look")).toBe("conversational");
         expect(w.find("[data-testid='nd-pending']").exists()).toBe(true);
         expect(lookOf(w)).toBe("community");
@@ -3733,6 +3782,7 @@ describe("the thread drawer", () => {
             await w.get("[data-testid='frame-main'] [data-testid='thread-summary']").trigger("click");
             await afterOpen();
 
+            expect(w.get("[data-testid='frame-panel']").find("[data-testid='later-clock']").exists()).toBe(false);
             expect(document.activeElement).toBe(w.get("[data-testid='frame-panel'] [data-testid='composer-input']").element);
         });
 
@@ -6359,7 +6409,8 @@ describe("message search", () => {
             expect(field.attributes("aria-label")).toBe("Search all conversations");
             expect(searchOf().begin).toHaveBeenLastCalledWith({ scope: "all", channelId: null });
             const order = w.findAll("[data-testid='frame-panel'] [data-testid='activity-search-field'], [data-testid='frame-panel'] [data-testid='activity-tab']").map(e => e.attributes("data-testid"));
-            expect(order).toEqual(["activity-search-field", "activity-tab", "activity-tab"]);
+            expect(order).toEqual(["activity-search-field", "activity-tab", "activity-tab", "activity-tab"]);
+            expect(w.findAll("[data-testid='activity-tab']").map(tab => tab.text())).toEqual(["Mentions", "Threads", "Scheduled"]);
             expect(document.activeElement).toBe(w.get("[data-testid='activity-tab'][data-value='mentions']").element);
 
             wrapper?.unmount();

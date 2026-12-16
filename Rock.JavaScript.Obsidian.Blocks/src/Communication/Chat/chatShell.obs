@@ -58,7 +58,7 @@
                                 :isStatusRetrying="isStatusRetrying"
                                 :isActivityInert="shell.state.phase !== 'ready'"
                                 :isActivityOpen="panelKind === 'activity'"
-                                :hasMentionDot="shell.mentions.state.hasDot"
+                                :hasMentionDot="shell.mentions.state.hasDot" :hasScheduleDot="shell.scheduled.state.hasDot"
                                 :isOver="sidebarFold === 'over'"
                                 :isMarkAllAsked="shell.markAll.state.isAsking"
                                 :isUnreadFirst="shell.channels.isUnreadFirst"
@@ -226,6 +226,10 @@
                               :maxLength="activeRow?.max_length ?? 0"
                               :text="conversationDraft?.text ?? ''"
                               :mentions="conversationDraft?.mentions ?? []"
+                              :later="later"
+                              :isDisabled="scheduleChoice.saving"
+                              @update:laterAt="shell.scheduled.choose(activeChannelId, $event)"
+                              @schedule="(body, at) => shell.scheduled.schedule(activeChannelId!, body, at)"
                               :quote="conversationQuote"
                               :isQuoteOwn="isOwnQuote(conversationQuote)"
                               :quoteRoom="shell.messageActions.state.crossings[conversationQuoteKey ?? '']?.quoted.room_name ?? null"
@@ -242,14 +246,24 @@
                               @focus="onComposerFocus(activeRow, 'conversation')"
                               @blur="onComposerBlur"
                               @send="onSend"
-                              @update:text="onDraftText(conversationQuoteKey, $event)"
+                              @update:text="onConversationText"
                               @mention="onDraftMention(conversationQuoteKey, $event)"
                               @editLast="onEditLast"
                               @cancelQuote="onCancelQuote(conversationQuoteKey)"
                               @emojiPickerOpen="onEmojiPickerOpen"
                               @emojiChosen="onEmojiChosen"
                               @overLimit="onOverLimit"
-                              @animationend="onComposerAnimationEnd" />
+                              @animationend="onComposerAnimationEnd">
+                        <template v-if="line" #scheduleNotice>
+                            <InlineNotice class="chat-composer-note" data-testid="scheduled-line"
+                                          :note="{ kind: line.kind, text: line.lead + line.when + line.tail, icon: line.kind === 'info' ? 'clock' : 'alert' }">
+                                <span>{{ line.lead }}<b>{{ line.when }}</b>{{ line.tail }}</span>
+                                <template #end>
+                                    <Button kind="ghost" size="sm" @click="openScheduled">View</Button>
+                                </template>
+                            </InlineNotice>
+                        </template>
+                    </Composer>
                 </div>
 
                 <!-- A full view in the conversation's place, rising in as a conversation switch does. -->
@@ -386,7 +400,11 @@
                                      :isAutofocus="isActivitySearch && !isPhone"
                                      @query="onActivityQuery"
                                      @run="shell.search.run" />
-                        <Segmented v-if="!isActivitySearch" :options="activityTabs" :modelValue="activityTab" optionTestId="activity-tab" hasAutofocus aria-label="Activity" @update:modelValue="onActivityTab($event as ActivityTab)" />
+                        <Segmented v-if="!isActivitySearch" :options="activityTabs" :modelValue="activityTab" optionTestId="activity-tab" hasAutofocus aria-label="Activity" @update:modelValue="onActivityTab($event as ActivityTab)">
+                            <template #after="{ option }">
+                                <Dot v-if="option.value === 'scheduled' && shell.scheduled.state.hasDot" data-testid="scheduled-dot" />
+                            </template>
+                        </Segmented>
                     </div>
 
                     <!--
@@ -435,6 +453,14 @@
                                 <div class="chat-frame-activity-place" aria-hidden="true"></div>
                             </template>
                         </MentionsPanel>
+
+                        <ScheduledPanel v-else-if="shownList === 'scheduled'"
+                                        :queue="shell.scheduled" :now="scheduleNow" :roomTitles="roomTitles" :publicRooms="publicRooms"
+                                        @open="onSelect" @close="closePanel">
+                            <template #top>
+                                <div class="chat-frame-activity-place" aria-hidden="true"></div>
+                            </template>
+                        </ScheduledPanel>
 
                         <PinsPanel v-else-if="shownList === 'pins'"
                                    :rows="shell.pins.state.rows"
@@ -1118,6 +1144,12 @@
     import ConnectionState from "./ChatShell/components/connectionState.partial.obs";
     import ChatHeader from "./ChatShell/components/chatHeader.partial.obs";
     import ChatSettings from "./ChatShell/components/chatSettings.partial.obs";
+    import ScheduledPanel from "./ChatShell/components/scheduledPanel.partial.obs";
+    import InlineNotice from "./ChatShell/ui/inlineNotice.partial.obs";
+    import Button from "./ChatShell/ui/button.partial.obs";
+    import Dot from "./ChatShell/ui/dot.partial.obs";
+    import { useLaterClock } from "./ChatShell/sendLater.partial";
+    import { scheduleBlock, scheduledLine } from "./ChatShell/composables/useScheduled.partial";
     import Composer from "./ChatShell/components/composer.partial.obs";
     import ConversationDetails from "./ChatShell/components/conversationDetails.partial.obs";
     import { DirectMessageDraft, recentPeople } from "./ChatShell/composables/useDirectMessage.partial";
@@ -1316,7 +1348,7 @@
     const {
         isPhone, isCompact, paneOrder, paneMove, pane, stepBack, askFocus, isSidebarInert, isMainInert, isPanelHidden, isPanelInert, isSidebarGone, isConversationGone, isPanelGone, goneStyle,
         panelKind, shownPanel, shownList, isActivitySearch, activityTab, sidebarFold, isPanelOver, isShadeShown, onShade, isMembersOffered, panelElement, sidebarElement, mainElement, mainViewElement, drawnThread, threadOrigin, personOrigin,
-        onResize, onFocusIn, onFocusOut, onSelect, onListPanel, onActivityTab, onPanelLeave, onSidebarOver, onSidebarAway, onThreadsTab, openThreadFromList, onOpenThread, onThreadBack, onPersonBack, onMentionOpen,
+        onResize, onFocusIn, onFocusOut, onSelect, onListPanel, openScheduled, onActivityTab, onPanelLeave, onSidebarOver, onSidebarAway, onThreadsTab, openThreadFromList, onOpenThread, onThreadBack, onPersonBack, onMentionOpen,
         openThreadFromMentions, openPlace, onFrameClick, closeThreadDrawer, closePanel, closePersonPanel,
         mainView, openMainView, closeMainView, openFromMainView, previewId, onPreview, onPreviewJoin, openAddPeople,
         landingReplyId, landingMessageId, onJump, landInConversation, landOnUnread, isLandingUnread, leaveWindow, isNewestFocused,
@@ -1352,8 +1384,8 @@
         return panelAt >= 0 && (conversationAt < 0 || conversationAt > panelAt);
     });
 
-    /** Activity's two lists, in the Segmented over whichever is shown. */
-    const activityTabs: SegmentedOption[] = [{ value: "mentions", label: "Mentions" }, { value: "threads", label: "Threads" }];
+    /** Activity's lists, in the Segmented over whichever is shown. */
+    const activityTabs: SegmentedOption[] = [{ value: "mentions", label: "Mentions" }, { value: "threads", label: "Threads" }, { value: "scheduled", label: "Scheduled" }];
 
     // One computed per fact of the open room, handed to every composable below that reads it.
     const {
@@ -1456,7 +1488,62 @@
     /** The church's campuses by name, in lower case, which name a person's campus wherever people are listed. */
     const campusNames = computed((): Record<string, string> => Object.fromEntries(campuses.map(campus => [campus.guid.toLowerCase(), campus.name ?? ""])));
 
+    const scheduleNow = useLaterClock(() => {
+        if (shell.value.reveal.state.isMainRevealed) {
+            void shell.value.scheduled.refresh();
+        }
+    });
+    const scheduleChoice = computed(() => shell.value.scheduled.choice(activeChannelId.value ?? ""));
+    const later = computed(() => {
+        const room = activeRow.value;
+        if (!room || room.can_post === false || room.channel_type === "livestream") {
+            return null;
+        }
+        const tray = conversationTray.value;
+        return {
+            label: "Send later", lead: "Sends", inAddMenu: true, now: scheduleNow,
+            at: scheduleChoice.value.at, error: scheduleChoice.value.error,
+            unavailable: scheduleBlock(!!tray?.files.length, !!tray?.gif, !!conversationQuote.value)
+        };
+    });
+    const line = computed(() => {
+        const state = shell.value.scheduled.state;
+        return scheduledLine(state.rows, activeChannelId.value ?? "", scheduleNow(), scheduleChoice.value.at);
+    });
+
+    watch(() => scheduleChoice.value.error, reason => {
+        if (reason) {
+            announcer?.announce(reason);
+        }
+    });
+
+    function onConversationText(text: string): void {
+        if (text !== conversationDraft.value?.text && activeChannelId.value) {
+            shell.value.scheduled.edited(activeChannelId.value);
+        }
+        onDraftText(conversationQuoteKey.value, text);
+    }
+
+    watch([shownList, () => shell.value.scheduled.state.hasDot], ([list, dot]) => {
+        if (list === "scheduled" && dot) {
+            shell.value.scheduled.markSeen();
+        }
+    });
+
+    // Wait until the first frame has painted. Returning from another tab picks up its changes.
+    watch(() => shell.value.reveal.state.isMainRevealed, (shown, _, cleanup) => {
+        if (!shown) {
+            return;
+        }
+        const queue = shell.value.scheduled;
+        let frameId = requestAnimationFrame(() => {
+            frameId = requestAnimationFrame(() => void queue.refresh());
+        });
+        cleanup(() => cancelAnimationFrame(frameId));
+    }, { immediate: true });
+
     provideChatSession({
+        isScheduling: computed(() => !!scheduleChoice.value.at),
         isPhone,
         // the header's fold into More, a tablet's width or narrower
         isCompact,

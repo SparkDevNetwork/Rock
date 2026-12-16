@@ -210,6 +210,7 @@ export const finalRefusals = {
         "rpc.bad_reaction",
         "rpc.channel_not_found",
         "rpc.message_not_found",
+        "rpc.message_changed",
         "rpc.message_deleted",
         "rpc.message_hidden",
         "rpc.not_editable",

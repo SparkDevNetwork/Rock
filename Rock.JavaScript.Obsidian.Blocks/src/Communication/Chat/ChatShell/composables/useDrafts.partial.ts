@@ -42,6 +42,9 @@ export type ComposerDraft = {
     /** The wire text, a mention written as its token, <@guid> or <@all>. */
     text: string;
 
+    /** The pending schedule belongs to these words, including while its answer is unknown. */
+    later?: { id: string, sendAt: string };
+
     /** A mention piece for each chip drawn in the box, which the box draws its token with. */
     mentions: DisplayPiece[];
 
@@ -85,6 +88,9 @@ export type DraftsDependencies = {
 export type Drafts = {
     /** The draft of a place, read from the device the first time the place is asked for. */
     of: (place: string) => ComposerDraft;
+
+    /** Keep the choice with the draft before a request can leave the page. */
+    setLater: (place: string, later: ComposerDraft["later"]) => void;
 
     /** The box's text changed: kept at once, written to the device once typing pauses. */
     write: (place: string, text: string) => void;
@@ -198,7 +204,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             return empty;
         }
 
-        return { text: draft.text, mentions: draft.mentions, isAlsoSent: false };
+        return { text: draft.text, mentions: draft.mentions, later: draft.later, isAlsoSent: false };
     }
 
     /** A stored draft, or null for anything else under its key. */
@@ -209,7 +215,12 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
                 return null;
             }
 
-            return { text: draft.text, mentions: Array.isArray(draft.mentions) ? draft.mentions : [], at: draft.at };
+            const later = draft.later;
+            if (later && (typeof later.id !== "string" || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(later.id)
+                || typeof later.sendAt !== "string" || !Number.isFinite(Date.parse(later.sendAt)))) {
+                return null;
+            }
+            return { text: draft.text, later, mentions: Array.isArray(draft.mentions) ? draft.mentions : [], at: draft.at };
         }
         catch {
             return null;
@@ -250,7 +261,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             }
 
             const at = now();
-            const value: StoredDraft = { text: draft.text, mentions: mentionsIn(draft), at };
+            const value: StoredDraft = { text: draft.text, mentions: mentionsIn(draft), later: draft.later, at };
             try {
                 storage.setItem(key, JSON.stringify(value));
                 kept.set(key, at);
@@ -324,6 +335,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
 
             draft.text = fresh?.text ?? "";
             draft.mentions = fresh?.mentions ?? [];
+            draft.later = fresh?.later;
         }
     }
 
@@ -357,6 +369,12 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
 
     return {
         of: draftOf,
+
+        setLater: (place, later) => {
+            draftOf(place).later = later;
+            scheduleWrite(place);
+            writeWaiting();
+        },
 
         write: (place: string, text: string): void => {
             const draft = draftOf(place);

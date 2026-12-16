@@ -247,6 +247,7 @@ export type Frame = MembersPanelViews & ThreadsPanelWiring & PinsPanelWiring & S
     openActivitySearch: (query: string) => Promise<void>;
 
     /** Activity's Segmented chose its other tab. */
+    openScheduled: () => Promise<void>;
     onActivityTab: (tab: ActivityTab) => void;
 
     /**
@@ -1763,6 +1764,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         onListPanel,
         openSearch,
         openActivitySearch,
+        openScheduled: () => openPanel("activity", "scheduled"),
         onActivityTab,
         onPanelLeave,
         onSidebarOver,

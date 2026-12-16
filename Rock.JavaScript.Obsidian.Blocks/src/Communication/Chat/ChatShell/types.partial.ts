@@ -117,6 +117,17 @@ export type FaceStatus = {
     revision: number;
 };
 
+/** A scheduled message as the server lists it, identified by its author's attempt. */
+export type ScheduledRow = {
+    id: string;
+    revision: number;
+    channel: { channel_id: string, name: string | null, icon_url: string | null } | null;
+    body: string;
+    pieces: DisplayPiece[] | null;
+    send_at: string;
+    not_posted_reason: string | null;
+};
+
 /** One row of the sidebar, as chat_get_bootstrap returns it. */
 export type SidebarRow = {
     channel_id: string;

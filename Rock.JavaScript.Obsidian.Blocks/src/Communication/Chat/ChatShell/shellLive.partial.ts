@@ -65,6 +65,8 @@ type JournaledChange = { event: string, payload: unknown } | { channelId: string
 export type ShellLiveDependencies = {
     state: ShellState;
 
+    onScheduledArrival?: (channel: string) => void;
+
     /** The shell's modules, each made before this. */
     modules: Pick<ChatShell, "reveal" | "channels" | "timelines" | "threads" | "messageActions" | "pins" | "reactions" | "mentions" | "search" | "rooms" | "roomKindOf" | "members" | "prefs" | "blocks" | "sender" | "directMessages" | "problems" | "presence">;
 
@@ -615,6 +617,11 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             // a message ends its sender's typing in its place
             if (event === "message.created" && created) {
                 presence.messageArrived(channelId, created);
+                // The scheduler posts without a client key. Let the server identify the row,
+                // even when two messages have the same words and time.
+                if (!created.client_key && created.person_alias_guid?.toLowerCase() === personAliasGuid.toLowerCase()) {
+                    dependencies.onScheduledArrival?.(channelId);
+                }
             }
             if (event === "message.created" && typeof created?.id === "number" && created.client_key
                 && (timelines.state(channelId).isLoaded || !isTimelineMessage(created))) {

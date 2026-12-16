@@ -26,13 +26,13 @@
                 -->
                 <IconButton icon="inbox"
                             :inert="isActivityInert || undefined"
-                            :label="hasMentionDot ? 'Activity, new mentions' : 'Activity'"
+                            :label="hasScheduleDot ? 'Activity, message did not send' : hasMentionDot ? 'Activity, new mentions' : 'Activity'"
                             tooltip="Activity"
                             data-testid="sidebar-activity"
                             data-focus-stop="activity-button"
                             :aria-expanded="isActivityOpen ? 'true' : 'false'"
                             @click="emit('activity')">
-                    <Dot v-if="hasMentionDot" class="chat-side-dot" ringed data-testid="sidebar-activity-dot" />
+                    <Dot v-if="hasMentionDot || hasScheduleDot" class="chat-side-dot" ringed data-testid="sidebar-activity-dot" />
                 </IconButton>
                 <IconButton v-if="isNewMessageShown"
                             isOutlined
@@ -732,6 +732,7 @@
         },
 
         /** Whether a mention, by name or with @all, is newer than the person's last look at Activity. */
+        hasScheduleDot: { type: Boolean, default: false },
         hasMentionDot: {
             type: Boolean,
             default: false

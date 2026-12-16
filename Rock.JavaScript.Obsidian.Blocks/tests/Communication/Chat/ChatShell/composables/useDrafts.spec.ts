@@ -446,3 +446,22 @@ describe("without the device's storage", () => {
         expect(drafts(null).of(team).text).toBe("");
     });
 });
+
+test("the room draft keeps its choice and words together only for this sign-in", () => {
+    const storage = memoryStorage();
+    const options = { storage, tenantId: tenant, personAliasGuid: jordan, signInMark: mark() };
+    const first = createDrafts(options);
+    first.write(team, "private words");
+    first.stop();
+    expect(storage.items.size).toBe(1);
+    const drafts = createDrafts(options);
+    expect(drafts.of(team).text).toBe("private words");
+    const later = { id: "332485ea-bbed-4784-9aaf-a3ce8bcc23d3", sendAt: "2027-01-03T09:00:00.000Z" };
+    drafts.setLater(team, later);
+    drafts.write(team, "changed private words");
+    drafts.stop();
+    expect(storage.items.size).toBe(1);
+    expect(createDrafts(options).of(team)).toMatchObject({ text: "changed private words", later });
+    expect(createDrafts({ ...options, signInMark: mark(false) }).of(team).later).toBeUndefined();
+    expect(storage.items.size).toBe(0);
+});

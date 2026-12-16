@@ -829,7 +829,7 @@ img.chat-sheet-glyph {
             list.push({ key: "reply", label: "Reply in thread", icon: "thread" });
         }
 
-        list.push({ key: "quote", label: "Quote", icon: "quote" });
+        list.push({ key: "quote", label: "Quote", icon: "quote", isDisabled: !props.isInThread && session.isScheduling?.value });
 
         const entries = messageMenu(message, menuContext.value);
         entries.forEach((entry, index) => {

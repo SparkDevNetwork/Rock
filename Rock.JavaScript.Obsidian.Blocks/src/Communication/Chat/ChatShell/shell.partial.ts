@@ -46,6 +46,7 @@ import { createThreads, Threads, ThreadsDependencies } from "./composables/useTh
 import { createDrafts, DraftStorage, Drafts, DraftsDependencies } from "./composables/useDrafts.partial";
 import { ActionNotice, createMessageActions, MessageActions, quoteKey } from "./composables/useMessageActions.partial";
 import { createReactions, Reactions } from "./composables/useReactions.partial";
+import { createScheduled, Scheduled } from "./composables/useScheduled.partial";
 import { createMentions, Mentions, MentionsDependencies } from "./composables/useMentions.partial";
 import { createSearch, Search } from "./composables/useSearch.partial";
 import { ChannelFactsResult, createRooms, DirectoryPageResult, DirectoryRequest, Rooms } from "./composables/useRooms.partial";
@@ -293,6 +294,7 @@ export type ChatShell = {
 
     /** The @ picker's search, the mentions inbox and the header's dot. */
     mentions: Mentions;
+    scheduled: Scheduled;
 
     /** Message search: its query, filters and pages, which outlive a room switch. */
     search: Search;
@@ -632,6 +634,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         pins.stop();
         reactions.stop();
         mentions.stop();
+        scheduled.stop();
         search.stop();
         rooms.stop();
         profile.stop();
@@ -1390,7 +1393,14 @@ export function createChatShell(options: ShellOptions): ChatShell {
         isStopped: () => isStopped
     });
 
+    const scheduled = createScheduled(call, drafts);
+
     const live = createShellLive({
+        onScheduledArrival: channel => {
+            if (scheduled.state.rows.some(row => row.channel?.channel_id === channel && !row.not_posted_reason)) {
+                void scheduled.refresh();
+            }
+        },
         state,
         modules: { reveal, channels, timelines, threads, messageActions, pins, reactions, mentions, search, rooms, roomKindOf, members, prefs, blocks, sender, directMessages, problems, presence },
         call,
@@ -1510,6 +1520,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         messageActions,
         reactions,
         mentions,
+        scheduled,
         search,
         rooms,
         profile,
@@ -1782,6 +1793,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             pins.stop();
             reactions.stop();
             mentions.stop();
+            scheduled.stop();
             search.stop();
             rooms.stop();
             profile.stop();

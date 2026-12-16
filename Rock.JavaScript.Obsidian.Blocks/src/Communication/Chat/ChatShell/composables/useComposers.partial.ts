@@ -230,7 +230,9 @@ export function useComposers(dependencies: ComposersDependencies) {
         }
 
         event.preventDefault();
-        conversationTray.value.add(Array.from(files));
+        if (!shell.value.scheduled.choice(activeChannelId.value ?? "").at) {
+            conversationTray.value.add(Array.from(files));
+        }
     }
 
     /** The reply composer's send: to the thread alone unless its switch also sends it to the conversation. */
