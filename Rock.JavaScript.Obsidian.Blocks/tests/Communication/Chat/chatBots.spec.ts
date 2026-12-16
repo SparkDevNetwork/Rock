@@ -22,11 +22,10 @@
 /* eslint-disable @typescript-eslint/naming-convention */
 import { flushPromises, mount, VueWrapper } from "@vue/test-utils";
 import BotBox from "../../../src/Communication/Chat/ChatBots/botBox.partial.obs";
-import { BotDetail, BotPost, ChatBot } from "../../../src/Communication/Chat/ChatBots/types.partial";
 import Composer from "../../../src/Communication/Chat/ChatShell/components/composer.partial.obs";
 import EmojiPicker from "../../../src/Communication/Chat/ChatShell/components/emojiPicker.partial.obs";
 import Icon from "../../../src/Communication/Chat/ChatShell/ui/icon.partial.obs";
-import { pageRow } from "./ChatShell/messageShapes";
+import { bot, detail, ok, post, prayer } from "./ChatBots/botShapes";
 import { chatSheet, styleRules } from "./ChatShell/statusStore";
 import { readFileSync } from "fs";
 import { join } from "path";
@@ -50,28 +49,7 @@ jest.mock("@Obsidian/Utility/dialogs", () => ({
 
 import ChatBots from "../../../src/Communication/Chat/chatBots.obs";
 
-const chipAlias = "b0000001-0000-4000-8000-000000000000";
-const prayer = { channel_id: "ch-prayer", name: "Prayer Requests", is_public: true, icon_url: null };
-
-function bot(idKey: string, name: string, extra: Partial<ChatBot> = {}): ChatBot {
-    return { idKey, name, photoUrl: null, description: `${name}'s description`, isActive: true, canPost: true, canEdit: true, lastPostAt: null, lastPostPreview: null, ...extra };
-}
-
-function post(id: number, body: string): BotPost {
-    return {
-        message: pageRow({ id, sender: chipAlias, body, createdAt: new Date().toISOString() }, { is_own: false, sender_nick_name: "", sender_last_name: "Chip" }),
-        channel: prayer,
-        poster: { kind: "person", name: "Ted Decker" }
-    };
-}
-
-function detail(theBot: ChatBot, posts: BotPost[] = []): BotDetail {
-    return { bot: theBot, posts, posterNames: ["Staff", "Chat Administrators"], securityEntityTypeIdKey: "et1", workflows: [] };
-}
-
 type Answers = Record<string, (payload: Record<string, unknown>) => unknown>;
-
-const ok = (data: unknown): unknown => ({ isSuccess: true, data, errorMessage: null });
 
 function answer(answers: Answers): void {
     mockInvoke.mockImplementation(async (action: string, payload: Record<string, unknown>) => {
@@ -160,7 +138,7 @@ describe("the Chat Bots page", () => {
 
         expect(mockInvoke.mock.calls[0]).toEqual(["OpenBot", { botIdKey: "b1" }]);
         expect(wrapper.get("[data-testid='header-title']").text()).toBe("Chip");
-        expect(wrapper.get("[data-testid='header-subtitle']").text()).toBe("What Chip has posted, in every channel you can read");
+        expect(wrapper.get("[data-testid='header-subtitle']").text()).toBe("What Chip has posted and what is coming up, in every channel you can read");
         expect(wrapper.get("[data-testid='bot-feed']").text()).toContain("Serve Day is this Saturday!");
         expect(wrapper.get("[data-testid='bot-card-name']").text()).toBe("Chip");
         expect(wrapper.findAll("[data-testid='bot-row']")[0].attributes("aria-current")).toBe("true");
@@ -450,7 +428,7 @@ describe("the Chat Bots page", () => {
         expect(wrapper.get("[data-testid='bot-feed'] [data-testid='message-body']").text()).toBe("Newer news");
     });
 
-    test("holds Send while a post is out, so a second Enter never posts it twice", async () => {
+    test("locks the box while a post is out, so a second Enter never posts it twice", async () => {
         const chip = bot("b1", "Chip");
         let release: () => void = () => undefined;
         answer({
@@ -464,11 +442,11 @@ describe("the Chat Bots page", () => {
         const composer = wrapper.findComponent(Composer);
         composer.vm.$emit("update:text", "Hello");
         await flushPromises();
-        expect(composer.props("isSendHeld")).toBe(false);
+        expect(composer.props("isDisabled")).toBe(false);
 
         composer.vm.$emit("send", "Hello");
         await flushPromises();
-        expect(composer.props("isSendHeld")).toBe(true);
+        expect(composer.props("isDisabled")).toBe(true);
 
         // The box keeps the words until the answer, so a second Enter would send them again.
         composer.vm.$emit("send", "Hello");
@@ -477,7 +455,7 @@ describe("the Chat Bots page", () => {
 
         release();
         await flushPromises();
-        expect(composer.props("isSendHeld")).toBe(false);
+        expect(composer.props("isDisabled")).toBe(false);
         expect(wrapper.findAll("[data-testid='bot-post']")).toHaveLength(1);
     });
 
@@ -872,8 +850,8 @@ describe("the Chat Bots page", () => {
         expect(wrapper.find("[data-testid='bots-load-error']").exists()).toBe(false);
     });
 
-    // A post out is its own bot's: another bot's Send, words and sidebar line are not held by it.
-    test("holds Send only for the bot whose post is out", async () => {
+    // A post out is its own bot's: another bot's box, words and sidebar line are not held by it.
+    test("locks the box only for the bot whose post is out", async () => {
         const chip = bot("b1", "Chip");
         const github = bot("b2", "GitHub");
         answer({
@@ -887,18 +865,18 @@ describe("the Chat Bots page", () => {
         wrapper.findComponent(Composer).vm.$emit("update:text", "Hello");
         wrapper.findComponent(Composer).vm.$emit("send", "Hello");
         await flushPromises();
-        expect(wrapper.findComponent(Composer).props("isSendHeld")).toBe(true);
+        expect(wrapper.findComponent(Composer).props("isDisabled")).toBe(true);
 
         await wrapper.findAll("[data-testid='bot-row']")[1].trigger("click");
         await flushPromises();
         await pickPrayer(wrapper);
         wrapper.findComponent(Composer).vm.$emit("update:text", "GitHub's words");
         await flushPromises();
-        expect(wrapper.findComponent(Composer).props("isSendHeld")).toBe(false);
+        expect(wrapper.findComponent(Composer).props("isDisabled")).toBe(false);
 
         await wrapper.findAll("[data-testid='bot-row']")[0].trigger("click");
         await flushPromises();
-        expect(wrapper.findComponent(Composer).props("isSendHeld")).toBe(true);
+        expect(wrapper.findComponent(Composer).props("isDisabled")).toBe(true);
     });
 
     test("gives the sidebar the post of a bot no longer open when it lands", async () => {

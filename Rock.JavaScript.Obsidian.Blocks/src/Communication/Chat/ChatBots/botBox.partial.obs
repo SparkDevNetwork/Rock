@@ -4,6 +4,7 @@
         <div v-if="isOpen" class="chat-bots-box-to">
             <PeoplePicker ref="picker"
                           :chosen="[]"
+                          :isDisabled="isPosting"
                           :query="query"
                           :results="[]"
                           :max="1"
@@ -27,7 +28,7 @@
         </div>
 
         <InlineNotice v-if="isOpen && refusal" class="chat-bots-box-refusal" :note="refusalNote" data-testid="bot-refusal">
-            <b>{{ bot.name }} didn't post.</b> {{ refusal }} Your message is still here.
+            <b v-if="lead">{{ lead }}</b> {{ refusal }} Your message is still here.
         </InlineNotice>
 
         <Composer :text="text"
@@ -37,14 +38,18 @@
                   isChannel
                   isTextKeptOnSend
                   :placeholder="`Posting as ${bot.name}`"
-                  :isSendHeld="!channel || isPosting"
+                  :isSendHeld="!channel"
+                  :isDisabled="isPosting"
                   :mentionSource="mentionSource"
                   :emojiSource="emojiSource"
+                  :later="later"
                   @mentionQuery="emit('mentionQuery', $event)"
                   @emojiPickerOpen="emit('emojiPickerOpen')"
                   @mention="emit('mention', $event)"
                   @update:text="onText"
                   @send="onSend"
+                  @schedule="onSchedule"
+                  @update:laterAt="onTime"
                   @sendHeld="onSendHeld">
             <template #lead>
                 <span class="chat-bots-box-face" data-testid="bot-box-face"><Avatar :people="[{ name: bot.name, photoUrl: bot.photoUrl }]" :size="24" /></span>
@@ -89,6 +94,7 @@
     import Composer from "../ChatShell/components/composer.partial.obs";
     import type { PickerSource } from "../ChatShell/components/emojiPicker.partial.obs";
     import type { MentionPickerSource } from "../ChatShell/components/mentionPicker.partial.obs";
+    import { ComposerLater, WallTime } from "../ChatShell/sendLater.partial";
     import { DisplayPiece, RoomPick } from "../ChatShell/types.partial";
     import { useAnnouncer } from "../ChatShell/ui/announcer.partial";
     import Avatar from "../ChatShell/ui/avatar.partial.obs";
@@ -113,7 +119,7 @@
             default: null
         },
 
-        /** Whether a post from this box is out, which holds Send until its answer: the box keeps its words until then, so another Enter would post them again. */
+        /** Whether a post from this box is out, which locks the box until its answer: it keeps its words until then, so what is cleared is only ever what was sent. */
         isPosting: {
             type: Boolean,
             default: false
@@ -137,6 +143,30 @@
             default: null
         },
 
+        /** What the red notice leads with, when it is not that the bot didn't post; empty for a request nobody can call refused. */
+        refusalLead: {
+            type: String as PropType<string | null>,
+            default: null
+        },
+
+        /** The time chosen for the words, on the church's wall clock; null while they post at once. */
+        at: {
+            type: String as PropType<WallTime | null>,
+            default: null
+        },
+
+        /** The church's time now, read as it is needed. */
+        now: {
+            type: Function as PropType<() => WallTime>,
+            required: true
+        },
+
+        /** The line that names the church's time zone under the date and time. */
+        zoneNote: {
+            type: String,
+            default: ""
+        },
+
         /** Who may post as the bot, by Rock security's names, for a reader who may not; empty when not told. */
         posterNames: {
             type: Array as PropType<string[]>,
@@ -158,6 +188,8 @@
 
     const emit = defineEmits<{
         (e: "post", channelId: string, body: string): void;
+        (e: "schedule", channelId: string, body: string, at: WallTime): void;
+        (e: "update:at", at: WallTime | null): void;
         /** What follows an @ the caret is in, or null once it is in none, for the page to ask who may be mentioned. */
         (e: "mentionQuery", query: string | null): void;
         /** The emoji picker opened, for the page to read the catalog it draws. */
@@ -166,7 +198,7 @@
         (e: "mention", piece: DisplayPiece): void;
         (e: "update:channel", channel: RoomPick | null): void;
         (e: "update:text", text: string): void;
-        /** The words changed after a refusal, so its notice has done its job. */
+        /** The words or the time changed after a refusal, so its notice has done its job. */
         (e: "clearRefusal"): void;
     }>();
 
@@ -204,6 +236,18 @@
         const typed = query.value.trim().toLocaleLowerCase();
         return typed ? props.channels.filter(room => room.name.toLocaleLowerCase().includes(typed)) : props.channels;
     });
+
+    /** The clock beside Send, its times the church's, and where the post goes once To has a channel. */
+    const later = computed((): ComposerLater => ({
+        label: "Post later",
+        at: props.at,
+        now: props.now,
+        zoneNote: props.zoneNote || undefined,
+        lead: "Posts",
+        tail: props.channel ? `in ${props.channel.name}` : undefined
+    }));
+
+    const lead = computed((): string => props.refusalLead ?? `${props.bot.name} didn't post.`);
 
     const refusalNote = computed((): Note => ({ kind: "error", text: props.refusal ?? "" }));
 
@@ -245,12 +289,27 @@
         emit("post", props.channel.channel_id, body);
     }
 
-    /** Enter held for want of a channel says so under To and takes the person there; held while a post is out, it waits. */
-    function onSendHeld(): void {
+    /** Schedules for the picked channel; the box keeps the words and the time until the server has them. */
+    function onSchedule(body: string, at: WallTime): void {
         if (!props.channel) {
-            isChannelAsked.value = true;
-            picker.value?.focus();
+            onSendHeld();
+            return;
         }
+
+        emit("schedule", props.channel.channel_id, body, at);
+    }
+
+    function onTime(at: WallTime | null): void {
+        emit("update:at", at);
+        if (props.refusal) {
+            emit("clearRefusal");
+        }
+    }
+
+    /** Enter held for want of a channel says so under To and takes the person there. */
+    function onSendHeld(): void {
+        isChannelAsked.value = true;
+        picker.value?.focus();
     }
 
     // Another bot's box has not been asked anything yet.
@@ -261,7 +320,7 @@
     // A refusal is said once as it happens, by the chat's one announcer.
     watch(() => props.refusal, refusal => {
         if (refusal) {
-            announce(`${props.bot.name} didn't post. ${refusal}`);
+            announce(`${lead.value} ${refusal}`.trim());
         }
     });
 </script>

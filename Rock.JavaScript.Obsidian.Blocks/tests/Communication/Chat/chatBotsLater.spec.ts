@@ -1,0 +1,902 @@
+// <copyright>
+// Copyright by the Spark Development Network
+//
+// Licensed under the Rock Community License (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.rockrms.com/license
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+// </copyright>
+//
+// The Chat Bots page posting later: a post scheduled, changed, canceled, and seen to go out at its
+// minute. The server keeps the queue, so every answer is followed by what the server then has: a
+// refusal keeps the words and the time, and an answer that was lost is said as lost, looked for
+// under Coming up, and asked again only by the person, under the id the post was first given. A
+// change or a cancel names the version of the post the person saw.
+import { flushPromises, mount, VueWrapper } from "@vue/test-utils";
+import BotBox from "../../../src/Communication/Chat/ChatBots/botBox.partial.obs";
+import BotFeed from "../../../src/Communication/Chat/ChatBots/botFeed.partial.obs";
+import { BotDetail, BotPost, QueuedPost } from "../../../src/Communication/Chat/ChatBots/types.partial";
+import Composer from "../../../src/Communication/Chat/ChatShell/components/composer.partial.obs";
+import QueuedRow from "../../../src/Communication/Chat/ChatShell/components/queuedRow.partial.obs";
+import PeoplePicker from "../../../src/Communication/Chat/ChatShell/ui/peoplePicker.partial.obs";
+import { bot, detail, ok, post, prayer, queued, refused } from "./ChatBots/botShapes";
+
+const mockConfig: Record<string, unknown> = {};
+const mockInvoke = jest.fn();
+
+jest.mock("@Obsidian/Utility/block", () => ({
+    useConfigurationValues: () => mockConfig,
+    useInvokeBlockAction: () => mockInvoke
+}));
+
+jest.mock("@Obsidian/Utility/http", () => ({
+    uploadBinaryFile: jest.fn()
+}));
+
+jest.mock("@Obsidian/Utility/dialogs", () => ({
+    showSecurity: jest.fn()
+}));
+
+import ChatBots from "../../../src/Communication/Chat/chatBots.obs";
+
+type Payload = Record<string, unknown>;
+
+/** What the server holds for one bot, which a write changes and every reading answers with. */
+type Held = { posts: BotPost[], comingUp: QueuedPost[], extra: Partial<BotDetail> };
+
+const at = "2026-12-16T09:00";
+const chip = bot("b1", "Chip");
+const github = bot("b2", "GitHub");
+const lost = (): never => {
+    throw new Error("network");
+};
+
+describe("the Chat Bots page, posting later", () => {
+    let held: Record<string, Held>;
+    let answers: Record<string, (payload: Payload) => unknown>;
+    let wrapper: VueWrapper;
+
+    beforeEach(() => {
+        held = {
+            b1: { posts: [post(1, "Serve Day is this Saturday!")], comingUp: [], extra: {} },
+            b2: { posts: [], comingUp: [], extra: {} }
+        };
+        answers = {
+            OpenBot: payload => {
+                const key = payload.botIdKey as string;
+                return ok(detail(key === "b1" ? chip : github, held[key].posts, { comingUp: held[key].comingUp, churchNow: "2026-12-15T10:00:00", churchZoneNote: "Times are in Mountain Time.", ...held[key].extra }));
+            },
+            GetChannels: () => ok([prayer])
+        };
+        mockInvoke.mockReset();
+        mockInvoke.mockImplementation(async (action: string, payload: Payload) => answers[action]?.(payload) ?? refused(`no answer for ${action}`));
+    });
+
+    afterEach(() => {
+        wrapper.unmount();
+        document.body.innerHTML = "";
+        jest.useRealTimers();
+    });
+
+    async function draw(): Promise<void> {
+        Object.assign(mockConfig, { canCreate: true, bots: [chip, github], personAliasGuid: "me", personName: "Ted Decker" });
+        wrapper = mount(ChatBots, { attachTo: document.body });
+        await flushPromises();
+    }
+
+    const callsOf = (action: string): Payload[] => mockInvoke.mock.calls.filter(call => call[0] === action).map(call => call[1] as Payload);
+    const readsOf = (botIdKey: string): number => callsOf("OpenBot").filter(payload => payload.botIdKey === botIdKey).length;
+    const box = (): ReturnType<VueWrapper["findComponent"]> => wrapper.findComponent(BotBox);
+    const composer = (): ReturnType<VueWrapper["findComponent"]> => wrapper.findComponent(Composer);
+    const rowIds = (): string[] => wrapper.findAll("[data-testid='bot-queued']").map(row => row.attributes("data-bot-queued-id") ?? "");
+    const row = (id: string): ReturnType<VueWrapper["get"]> => wrapper.get(`[data-bot-queued-id='${id}']`);
+    const isEditing = (id: string): boolean => row(id).find("[data-testid='edit-input']").exists();
+
+    async function choose(botIndex: number): Promise<void> {
+        await wrapper.findAll("[data-testid='bot-row']")[botIndex].trigger("click");
+        await flushPromises();
+    }
+
+    /** Picks the channel, types the words and chooses the time, as a person would before Schedule. */
+    async function write(words: string, time: string | null = at): Promise<void> {
+        box().vm.$emit("update:channel", prayer);
+        composer().vm.$emit("update:text", words);
+        composer().vm.$emit("update:laterAt", time);
+        await flushPromises();
+    }
+
+    async function schedule(words: string): Promise<void> {
+        composer().vm.$emit("schedule", words, at);
+        await flushPromises();
+    }
+
+    /** The id each ask to schedule carried. */
+    const idsAsked = (): string[] => callsOf("SchedulePost").map(call => call.scheduledId as string);
+
+    async function edit(id: string): Promise<void> {
+        await row(id).get("[aria-label='Edit']").trigger("click");
+        await flushPromises();
+    }
+
+    async function save(id: string, words: string, time?: string): Promise<void> {
+        wrapper.findAllComponents(QueuedRow).find(one => one.props("queued").id === id)?.vm.$emit("saveEdit", words, time);
+        await flushPromises();
+    }
+
+    /** Cancel post on the row, then Cancel post in the question it asks. */
+    async function cancel(id: string): Promise<void> {
+        await row(id).get("[aria-label='Cancel post']").trigger("click");
+        await flushPromises();
+        document.querySelector<HTMLElement>("[data-testid='cancel-post-confirm']")?.click();
+        await flushPromises();
+    }
+
+    describe("scheduling", () => {
+        test("keeps the words for the channel and the time chosen: the row joins Coming up in view, and only To stays in the box", async () => {
+            answers.SchedulePost = payload => {
+                held.b1.comingUp = [queued(payload.scheduledId as string, payload.at as string, { body: payload.body as string })];
+                return ok(payload.scheduledId);
+            };
+            await draw();
+            await write("Good morning");
+            expect(composer().props("later")).toMatchObject({ at, zoneNote: "Times are in Mountain Time.", tail: "in Prayer Requests" });
+            expect((composer().props("later") as { now: () => string }).now()).toBe("2026-12-15T10:00");
+
+            await schedule("Good morning");
+
+            const id = idsAsked()[0];
+            expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+            expect(callsOf("SchedulePost")).toEqual([{ botIdKey: "b1", scheduledId: id, channelId: "ch-prayer", body: "Good morning", at }]);
+            expect(callsOf("PostNow")).toHaveLength(0);
+            expect(box().props()).toMatchObject({ text: "", at: null, channel: prayer, refusal: null });
+            expect(rowIds()).toEqual([id]);
+            expect(row(id).text()).toContain("Good morning");
+            expect(wrapper.findComponent(BotFeed).props("reveal")).toEqual({ kind: "queued", id });
+        });
+
+        test("keeps the words and the time on a refusal, says why, and reads what the server now has", async () => {
+            answers.SchedulePost = () => refused("That time has passed.");
+            await draw();
+            await write("Good morning");
+            await schedule("Good morning");
+
+            expect(wrapper.get("[data-testid='bot-refusal']").text()).toBe("Not scheduled. That time has passed. Your message is still here.");
+            expect(box().props()).toMatchObject({ text: "Good morning", at, channel: prayer });
+            expect(readsOf("b1")).toBe(2);
+
+            composer().vm.$emit("update:laterAt", "2026-12-17T09:00");
+            await flushPromises();
+            expect(wrapper.find("[data-testid='bot-refusal']").exists()).toBe(false);
+        });
+
+        test("asks once when the answer is lost: it is not called refused, and the server's queue is read to look for it", async () => {
+            answers.SchedulePost = () => {
+                held.b1.comingUp = [queued("7", at, { body: "Good morning" })];
+                return lost();
+            };
+            await draw();
+            await write("Good morning");
+            await schedule("Good morning");
+
+            expect(callsOf("SchedulePost")).toHaveLength(1);
+            expect(wrapper.get("[data-testid='bot-refusal']").text()).toBe("We could not tell whether it was scheduled. Look under Coming up before trying again. Your message is still here.");
+            expect(box().props()).toMatchObject({ text: "Good morning", at });
+            expect(rowIds()).toEqual(["7"]);
+        });
+
+        // Said only while that bot was open, the words would wait on return with nothing to say they may be out.
+        test("still says an answer was lost on coming back to the bot it was lost for, and never on another", async () => {
+            let fail: (reason: Error) => void = () => undefined;
+            answers.SchedulePost = () => new Promise((_resolve, reject) => fail = reject);
+            await draw();
+            await write("Good morning");
+            await schedule("Good morning");
+            await choose(1);
+            fail(new Error("network"));
+            await flushPromises();
+            expect(wrapper.find("[data-testid='bot-refusal']").exists()).toBe(false);
+
+            await choose(0);
+            expect(wrapper.get("[data-testid='bot-refusal']").text()).toContain("We could not tell whether it was scheduled.");
+            expect(box().props()).toMatchObject({ text: "Good morning", at });
+        });
+
+        test("holds the box while one is out, so a second Enter schedules nothing twice", async () => {
+            let release: (value: unknown) => void = () => undefined;
+            answers.SchedulePost = () => new Promise(resolve => release = resolve);
+            await draw();
+            await write("Good morning");
+            await schedule("Good morning");
+            expect(box().props("isPosting")).toBe(true);
+            await schedule("Good morning");
+            composer().vm.$emit("send", "Good morning");
+            await flushPromises();
+
+            expect(callsOf("SchedulePost")).toHaveLength(1);
+            expect(callsOf("PostNow")).toHaveLength(0);
+            release(ok("7"));
+            await flushPromises();
+            expect(box().props("isPosting")).toBe(false);
+        });
+
+        test("gives each post an id of its own, the same words twice included", async () => {
+            answers.SchedulePost = payload => ok(payload.scheduledId);
+            await draw();
+            await write("Good morning");
+            await schedule("Good morning");
+            await write("Good morning");
+            await schedule("Good morning");
+
+            expect(new Set(idsAsked()).size).toBe(2);
+        });
+
+        describe("pressed again after a lost answer", () => {
+            /** A server that keeps what it is asked and answers an id it has taken with that first post. */
+            function keepOnceEach(isLost: () => boolean): void {
+                const taken = new Set<string>();
+                answers.SchedulePost = payload => {
+                    const id = payload.scheduledId as string;
+                    if (!taken.has(id)) {
+                        taken.add(id);
+                        held.b1.comingUp = [...held.b1.comingUp, queued(id, payload.at as string, { body: payload.body as string })];
+                    }
+                    return isLost() ? lost() : ok(id);
+                };
+            }
+
+            test("asks under the same id, so a post already scheduled is found and never made twice", async () => {
+                let isLost = true;
+                keepOnceEach(() => isLost);
+                await draw();
+                await write("Good morning");
+                await schedule("Good morning");
+                isLost = false;
+                await schedule("Good morning");
+
+                const [first, second] = idsAsked();
+                expect(second).toBe(first);
+                expect(rowIds()).toEqual([first]);
+                expect(box().props()).toMatchObject({ text: "", at: null, refusal: null });
+                expect(wrapper.findComponent(BotFeed).props("reveal")).toEqual({ kind: "queued", id: first });
+
+                await write("Good night");
+                await schedule("Good night");
+                expect(idsAsked()[2]).not.toBe(first);
+            });
+
+            // The repeat is answered as the first was, however long ago that one went out.
+            test("empties the box for one that has since been posted", async () => {
+                answers.SchedulePost = lost;
+                await draw();
+                await write("Good morning");
+                await schedule("Good morning");
+                answers.SchedulePost = payload => ok(payload.scheduledId);
+                await schedule("Good morning");
+
+                expect(box().props()).toMatchObject({ text: "", at: null, refusal: null });
+                expect(rowIds()).toEqual([]);
+            });
+
+            test("keeps the id through a refusal, which says nothing of the post whose answer was lost", async () => {
+                answers.SchedulePost = lost;
+                await draw();
+                await write("Good morning");
+                await schedule("Good morning");
+                answers.SchedulePost = () => refused("Chat could not be reached.");
+                await schedule("Good morning");
+                answers.SchedulePost = payload => ok(payload.scheduledId);
+                await schedule("Good morning");
+
+                expect(new Set(idsAsked()).size).toBe(1);
+            });
+
+            test("schedules the words as they now are where the first never arrived", async () => {
+                answers.SchedulePost = lost;
+                await draw();
+                await write("Good morning");
+                await schedule("Good morning");
+                keepOnceEach(() => false);
+                await write("Good morning, all");
+                await schedule("Good morning, all");
+
+                expect(new Set(idsAsked()).size).toBe(1);
+                expect(row(idsAsked()[0]).text()).toContain("Good morning, all");
+                expect(box().props()).toMatchObject({ text: "", at: null, refusal: null });
+            });
+
+            // The server answers for the first post, so calling the new words scheduled would lose them.
+            test("keeps words changed since where the first had been scheduled, says so, and schedules them as another post when asked", async () => {
+                let isLost = true;
+                keepOnceEach(() => isLost);
+                await draw();
+                await write("Good morning");
+                await schedule("Good morning");
+                isLost = false;
+                await write("Good evening");
+                await schedule("Good evening");
+
+                const first = idsAsked()[0];
+                expect(wrapper.get("[data-testid='bot-refusal']").text()).toBe("Not scheduled. The post you tried before this one was scheduled. Look under Coming up, then try again to schedule this one too. Your message is still here.");
+                expect(box().props()).toMatchObject({ text: "Good evening", at });
+                expect(rowIds()).toEqual([first]);
+                expect(row(first).text()).toContain("Good morning");
+
+                await schedule("Good evening");
+                expect(idsAsked()[2]).not.toBe(first);
+                expect(rowIds()).toHaveLength(2);
+                expect(box().props("text")).toBe("");
+            });
+
+            test("stays unsure of changed words where the queue cannot be read to tell", async () => {
+                answers.SchedulePost = lost;
+                await draw();
+                await write("Good morning");
+                await schedule("Good morning");
+                answers.SchedulePost = payload => ok(payload.scheduledId);
+                answers.OpenBot = () => refused("Chat could not be reached.");
+                await write("Good evening");
+                await schedule("Good evening");
+
+                expect(wrapper.get("[data-testid='bot-refusal']").text()).toContain("We could not tell whether it was scheduled.");
+                expect(box().props("text")).toBe("Good evening");
+                await schedule("Good evening");
+                expect(new Set(idsAsked()).size).toBe(1);
+            });
+        });
+
+        test("locks the whole box while one is out, and empties it only of what was sent", async () => {
+            let release: (value: unknown) => void = () => undefined;
+            answers.SchedulePost = () => new Promise(resolve => release = resolve);
+            await draw();
+            await write("Good morning");
+            await schedule("Good morning");
+
+            expect(composer().props("isDisabled")).toBe(true);
+            expect(wrapper.get("[data-testid='composer-input']").attributes("contenteditable")).toBe("false");
+            expect(wrapper.get("[data-testid='later-clock']").attributes("disabled")).toBeDefined();
+            expect(wrapper.findComponent(PeoplePicker).props("isDisabled")).toBe(true);
+
+            composer().vm.$emit("update:text", "Good morning and more");
+            release(ok("7"));
+            await flushPromises();
+            expect(composer().props("isDisabled")).toBe(false);
+            expect(box().props()).toMatchObject({ text: "Good morning and more", channel: prayer });
+        });
+
+        test("says the post was scheduled where the queue could not be read to show it", async () => {
+            await draw();
+            answers.SchedulePost = () => {
+                answers.OpenBot = () => refused("Chat could not be reached.");
+                return ok("7");
+            };
+            await write("Good morning");
+            await schedule("Good morning");
+
+            expect(wrapper.get("[data-testid='bots-error']").text()).toBe("Your post was scheduled. Reload the page to see it.");
+            expect(box().props()).toMatchObject({ text: "", at: null });
+        });
+
+        test("keeps the time chosen with its own bot's words, never on another bot's", async () => {
+            await draw();
+            await write("Good morning");
+
+            await choose(1);
+            expect(box().props()).toMatchObject({ text: "", at: null });
+
+            await choose(0);
+            expect(box().props()).toMatchObject({ text: "Good morning", at });
+        });
+    });
+
+    describe("changing one", () => {
+        beforeEach(() => {
+            held.b1.comingUp = [queued("7", at), queued("8", "2026-12-17T09:00")];
+        });
+
+        test("saves its words and its time, and closes on what the server then has", async () => {
+            answers.EditScheduledPost = payload => {
+                held.b1.comingUp = [queued("8", "2026-12-17T09:00"), queued("7", payload.at as string, { body: payload.body as string })];
+                return ok("7");
+            };
+            await draw();
+            await edit("7");
+            await save("7", "New words", "2026-12-18T09:00");
+
+            expect(callsOf("EditScheduledPost")).toEqual([{ botIdKey: "b1", scheduledId: "7", revision: 1, body: "New words", at: "2026-12-18T09:00" }]);
+            expect(rowIds()).toEqual(["8", "7"]);
+            expect(isEditing("7")).toBe(false);
+            expect(row("7").text()).toContain("New words");
+            expect(wrapper.findComponent(BotFeed).props("reveal")).toEqual({ kind: "queued", id: "7" });
+        });
+
+        test("keeps the editor open on a refusal, with the reason under the words", async () => {
+            answers.EditScheduledPost = () => refused("It has a word that isn't allowed in chat.");
+            await draw();
+            await edit("7");
+            await save("7", "New words", at);
+
+            expect(row("7").get("[data-testid='edit-error']").text()).toContain("It has a word that isn't allowed in chat.");
+            expect(wrapper.findAllComponents(QueuedRow)[0].props("isEditSaving")).toBe(false);
+        });
+
+        test("keeps unsaved words to copy even when the post has already gone out", async () => {
+            answers.EditScheduledPost = () => {
+                held.b1 = { posts: [...held.b1.posts, post(2, "Scheduled 7")], comingUp: [queued("8", "2026-12-17T09:00")], extra: {} };
+                return refused("Already posted.");
+            };
+            await draw();
+            await edit("7");
+            await save("7", "New words", at);
+
+            expect(row("7").text()).toContain("This message was already sent or canceled.");
+            expect(row("7").get("[data-testid='edit-copy']").text()).toBe("Copy text");
+            await row("7").get("[data-testid='edit-close']").trigger("click");
+            expect(rowIds()).toEqual(["8"]);
+            expect(wrapper.findAll("[data-testid='bot-post']")).toHaveLength(2);
+        });
+
+        test("closes after a lost answer where the server has the change, and otherwise says it could not tell; asked once either way", async () => {
+            answers.EditScheduledPost = payload => {
+                held.b1.comingUp = [queued("7", payload.at as string, { body: payload.body as string, revision: 2 })];
+                return lost();
+            };
+            await draw();
+            await edit("7");
+            await save("7", "New words", at);
+            expect(isEditing("7")).toBe(false);
+            expect(wrapper.find("[data-testid='bots-error']").exists()).toBe(false);
+
+            answers.EditScheduledPost = lost;
+            await edit("7");
+            await save("7", "Newer words", at);
+            expect(row("7").get("[data-testid='edit-error']").text()).toContain("We could not tell whether it was changed.");
+            expect(callsOf("EditScheduledPost")).toHaveLength(2);
+        });
+
+        test("names no time where only the words changed, and finds them saved at the time the post had", async () => {
+            answers.EditScheduledPost = payload => {
+                held.b1.comingUp = [queued("7", at, { body: payload.body as string, revision: 2 })];
+                return lost();
+            };
+            await draw();
+            await edit("7");
+            await save("7", "New words");
+
+            expect(callsOf("EditScheduledPost")).toEqual([{ botIdKey: "b1", scheduledId: "7", revision: 1, body: "New words" }]);
+            expect(Object.keys(callsOf("EditScheduledPost")[0])).not.toContain("at");
+            expect(isEditing("7")).toBe(false);
+        });
+
+        describe("that has changed since it was opened", () => {
+            const changed = "This message was changed since you opened it.";
+
+            /** A server that takes a save of the row's newest version alone. */
+            function keepRevisions(): void {
+                answers.EditScheduledPost = payload => {
+                    const now = held.b1.comingUp.find(one => one.id === payload.scheduledId);
+                    if (!now || now.revision !== payload.revision) {
+                        return refused(changed);
+                    }
+                    held.b1.comingUp = held.b1.comingUp.map(one => one === now
+                        ? { ...now, body: payload.body as string, at: payload.at as string | undefined ?? now.at, revision: now.revision + 1 }
+                        : one);
+                    return ok(now.id);
+                };
+            }
+
+            test("keeps the words, says it changed, and once told saves them over what it now is", async () => {
+                keepRevisions();
+                await draw();
+                await edit("7");
+                held.b1.comingUp = [queued("7", at, { body: "Somebody else's words", revision: 2 }), queued("8", "2026-12-17T09:00")];
+                await save("7", "My words");
+
+                expect(row("7").get("[data-testid='edit-error']").text()).toContain(changed);
+                expect(isEditing("7")).toBe(true);
+                expect(held.b1.comingUp[0].body).toBe("Somebody else's words");
+
+                await save("7", "My words");
+                expect(callsOf("EditScheduledPost").map(call => call.revision)).toEqual([1, 2]);
+                expect(held.b1.comingUp[0].body).toBe("My words");
+                expect(isEditing("7")).toBe(false);
+            });
+
+            // A reading at some post's minute brings the new version in under the editor, which says nothing of it.
+            test("names the version it was opened at, though a newer one has been read since", async () => {
+                keepRevisions();
+                await draw();
+                await edit("7");
+                held.b1.comingUp = [queued("7", at, { body: "Somebody else's words", revision: 2 })];
+                document.dispatchEvent(new Event("visibilitychange"));
+                await flushPromises();
+                await save("7", "My words");
+
+                expect(callsOf("EditScheduledPost")[0].revision).toBe(1);
+                expect(row("7").get("[data-testid='edit-error']").text()).toContain(changed);
+            });
+
+            test("closes quietly where it already holds these words and this time, the first save having worked", async () => {
+                keepRevisions();
+                await draw();
+                await edit("7");
+                const save1 = answers.EditScheduledPost;
+                const openBot = answers.OpenBot;
+                answers.EditScheduledPost = payload => {
+                    save1(payload);
+                    return lost();
+                };
+                answers.OpenBot = () => refused("Chat could not be reached.");
+                await save("7", "My words", "2026-12-18T09:00");
+                expect(row("7").get("[data-testid='edit-error']").text()).toContain("We could not tell whether it was changed.");
+
+                answers.EditScheduledPost = save1;
+                answers.OpenBot = openBot;
+                await save("7", "My words", "2026-12-18T09:00");
+                expect(callsOf("EditScheduledPost").map(call => call.revision)).toEqual([1, 1]);
+                expect(isEditing("7")).toBe(false);
+                expect(wrapper.find("[data-testid='bots-error']").exists()).toBe(false);
+            });
+
+            test("is not taken for saved by a refusal of the words it already had", async () => {
+                answers.EditScheduledPost = () => refused("It has a word that isn't allowed in chat.");
+                await draw();
+                await edit("7");
+                await save("7", "Scheduled 7", at);
+                expect(row("7").get("[data-testid='edit-error']").text()).toContain("It has a word that isn't allowed in chat.");
+            });
+
+            // A lost answer says nothing of another person's change, so nobody has been told to save over it.
+            test("is not saved over after a lost answer until the person has been told", async () => {
+                keepRevisions();
+                const keep = answers.EditScheduledPost;
+                await draw();
+                await edit("7");
+                held.b1.comingUp = [queued("7", at, { body: "Somebody else's words", revision: 2 })];
+                answers.EditScheduledPost = lost;
+                await save("7", "My words");
+                answers.EditScheduledPost = keep;
+                await save("7", "My words");
+
+                expect(callsOf("EditScheduledPost").map(call => call.revision)).toEqual([1, 1]);
+                expect(held.b1.comingUp[0].body).toBe("Somebody else's words");
+                expect(row("7").get("[data-testid='edit-error']").text()).toContain(changed);
+            });
+        });
+
+        test("opens one editor at a time, a post's and a scheduled one's counted together", async () => {
+            await draw();
+            await edit("7");
+            await edit("8");
+            expect([isEditing("7"), isEditing("8")]).toEqual([false, true]);
+
+            await wrapper.get("[aria-label='Edit post']").trigger("click");
+            expect(wrapper.findAll("[data-testid='edit-input']")).toHaveLength(1);
+            expect(isEditing("8")).toBe(false);
+
+            await edit("7");
+            expect(wrapper.findAll("[data-testid='edit-input']")).toHaveLength(1);
+            expect(isEditing("7")).toBe(true);
+        });
+
+        test("says a refusal of a change on coming back to the bot it was for, and never on another", async () => {
+            let release: (value: unknown) => void = () => undefined;
+            answers.EditScheduledPost = () => new Promise(resolve => release = resolve);
+            await draw();
+            await edit("7");
+            await save("7", "New words", at);
+            await choose(1);
+            release(refused("It has a word that isn't allowed in chat."));
+            await flushPromises();
+            expect(wrapper.find("[data-testid='bots-error']").exists()).toBe(false);
+
+            await choose(0);
+            expect(wrapper.get("[data-testid='bots-error']").text()).toBe("It has a word that isn't allowed in chat.");
+            expect(isEditing("7")).toBe(false);
+        });
+    });
+
+    describe("canceling one", () => {
+        beforeEach(() => {
+            held.b1.comingUp = [queued("7", at), queued("8", "2026-12-17T09:00", { channel: null })];
+        });
+
+        const question = (): string => document.querySelector(".chat-dialog")?.textContent ?? "";
+
+        test("asks first, with the post's words and where it would have gone, and Keep it asks nothing of the server", async () => {
+            await draw();
+            await row("7").get("[aria-label='Cancel post']").trigger("click");
+            await flushPromises();
+            expect(question()).toContain("Cancel this post?");
+            expect(question()).toContain("It won't be posted in Prayer Requests.");
+            expect(question()).toContain("Scheduled 7");
+
+            document.querySelector<HTMLElement>("[data-testid='cancel-post-keep']")?.click();
+            await flushPromises();
+            expect(callsOf("CancelScheduledPost")).toHaveLength(0);
+            expect(rowIds()).toEqual(["7", "8"]);
+
+            // A room its scheduler can no longer read is named nowhere.
+            await row("8").get("[aria-label='Cancel post']").trigger("click");
+            await flushPromises();
+            expect(question()).toContain("It won't be posted.");
+        });
+
+        test("takes the row away once the server has canceled it", async () => {
+            answers.CancelScheduledPost = () => ok("7");
+            await draw();
+            await cancel("7");
+
+            expect(callsOf("CancelScheduledPost")).toEqual([{ botIdKey: "b1", scheduledId: "7", revision: 1 }]);
+            expect(rowIds()).toEqual(["8"]);
+            expect(wrapper.find("[data-testid='bots-error']").exists()).toBe(false);
+        });
+
+        test("names the version asked about, and once told it changed asks about the one there now", async () => {
+            answers.CancelScheduledPost = payload => {
+                if (payload.revision === 1) {
+                    held.b1.comingUp = [queued("7", at, { body: "Somebody else's words", revision: 2 })];
+                    return refused("This message was changed since you opened it.");
+                }
+                return ok("7");
+            };
+            await draw();
+            await cancel("7");
+            expect(wrapper.get("[data-testid='bots-error']").text()).toBe("This message was changed since you opened it.");
+            expect(row("7").text()).toContain("Somebody else's words");
+
+            await cancel("7");
+            expect(callsOf("CancelScheduledPost").map(call => call.revision)).toEqual([1, 2]);
+            expect(rowIds()).toEqual([]);
+        });
+
+        test("says why it was refused and shows what became of it", async () => {
+            answers.CancelScheduledPost = () => {
+                held.b1 = { posts: [...held.b1.posts, post(2, "Scheduled 7")], comingUp: [], extra: {} };
+                return refused("Already posted.");
+            };
+            await draw();
+            await cancel("7");
+
+            expect(wrapper.get("[data-testid='bots-error']").text()).toBe("Already posted.");
+            expect(rowIds()).toEqual([]);
+            expect(wrapper.findAll("[data-testid='bot-post']")).toHaveLength(2);
+        });
+
+        test("asks once when the answer is lost, says so, and shows what the server has", async () => {
+            answers.CancelScheduledPost = lost;
+            await draw();
+            await cancel("7");
+
+            expect(callsOf("CancelScheduledPost")).toHaveLength(1);
+            expect(wrapper.get("[data-testid='bots-error']").text()).toContain("We could not tell whether it was canceled.");
+            expect(rowIds()).toEqual(["7", "8"]);
+        });
+
+        // Unsaid, the person would leave sure that a post was canceled which then goes out.
+        test("says a late refusal on coming back to the bot it was for, and never on another", async () => {
+            let release: (value: unknown) => void = () => undefined;
+            answers.CancelScheduledPost = () => new Promise(resolve => release = resolve);
+            await draw();
+            await cancel("7");
+            await choose(1);
+            release(refused("Chat could not be reached."));
+            await flushPromises();
+            expect(wrapper.find("[data-testid='bots-error']").exists()).toBe(false);
+
+            await choose(0);
+            expect(wrapper.get("[data-testid='bots-error']").text()).toBe("Chat could not be reached.");
+
+            await choose(1);
+            await choose(0);
+            expect(wrapper.find("[data-testid='bots-error']").exists()).toBe(false);
+        });
+
+        test("keeps a late refusal for a bot that then failed to open, until it is seen", async () => {
+            let release: (value: unknown) => void = () => undefined;
+            answers.CancelScheduledPost = () => new Promise(resolve => release = resolve);
+            await draw();
+            await cancel("7");
+            await choose(1);
+            release(refused("Already posted."));
+            await flushPromises();
+
+            const openBot = answers.OpenBot;
+            answers.OpenBot = () => refused("Chat could not be reached.");
+            await choose(0);
+            answers.OpenBot = openBot;
+            await choose(1);
+            await choose(0);
+            expect(wrapper.get("[data-testid='bots-error']").text()).toBe("Already posted.");
+        });
+    });
+
+    test("shows someone who may only view the bot their own scheduled posts with Cancel post, and nothing else to change", async () => {
+        const viewed = bot("b1", "Chip", { canPost: false, canEdit: false });
+        held.b1 = { posts: [{ ...post(1, "Hello"), poster: null }], comingUp: [queued("7", at, { canEdit: false })], extra: { bot: viewed } };
+        answers.CancelScheduledPost = () => ok("7");
+        await draw();
+
+        expect(rowIds()).toEqual(["7"]);
+        expect(row("7").findAll("button").map(button => button.attributes("aria-label"))).toEqual(["Cancel post"]);
+        expect(wrapper.find("[data-testid='bot-post-tools']").exists()).toBe(false);
+        expect(wrapper.find("[data-testid='bot-to-input']").exists()).toBe(false);
+        expect(wrapper.find("[data-testid='bot-post-poster']").exists()).toBe(false);
+        expect(mockInvoke.mock.calls.map(call => call[0])).toEqual(["OpenBot"]);
+
+        await cancel("7");
+        expect(rowIds()).toEqual([]);
+    });
+
+    test("looks for a post now whose answer was lost, and never posts it again", async () => {
+        answers.PostNow = () => {
+            held.b1.posts = [...held.b1.posts, post(2, "Hello")];
+            return lost();
+        };
+        await draw();
+        await write("Hello", null);
+        composer().vm.$emit("send", "Hello");
+        await flushPromises();
+
+        expect(callsOf("PostNow")).toHaveLength(1);
+        expect(wrapper.get("[data-testid='bot-refusal']").text()).toBe("We could not tell whether that went through. Look at the posts above before trying again. Your message is still here.");
+        expect(box().props("text")).toBe("Hello");
+        expect(wrapper.findAll("[data-testid='bot-post']")).toHaveLength(2);
+    });
+
+    test("brings a post just made into view, one Rock could not read back included", async () => {
+        answers.PostNow = () => ok(post(2, "Hello"));
+        await draw();
+        await write("Hello", null);
+        composer().vm.$emit("send", "Hello");
+        await flushPromises();
+        expect(wrapper.findComponent(BotFeed).props("reveal")).toEqual({ kind: "post", id: 2 });
+
+        answers.PostNow = () => {
+            held.b1.posts = [...held.b1.posts, post(2, "Hello"), post(3, "Hello again")];
+            return ok(null);
+        };
+        await write("Hello again", null);
+        composer().vm.$emit("send", "Hello again");
+        await flushPromises();
+        expect(wrapper.findComponent(BotFeed).props("reveal")).toEqual({ kind: "post", id: 3 });
+    });
+
+    describe("as a post's minute comes", () => {
+        /** The server posting what is due: the row leaves the queue and its post joins the feed. */
+        function goOut(): void {
+            held.b1 = { posts: [...held.b1.posts, post(held.b1.posts.length + 1, "Scheduled 7")], comingUp: [], extra: { churchNow: "2026-12-15T10:01:15" } };
+        }
+
+        beforeEach(() => {
+            jest.useFakeTimers();
+            held.b1.comingUp = [queued("7", "2026-12-15T10:01")];
+        });
+
+        async function pass(seconds: number): Promise<void> {
+            await jest.advanceTimersByTimeAsync(seconds * 1000);
+            await flushPromises();
+        }
+
+        test("reads the church clock at midnight with an empty queue and again on return", async () => {
+            held.b1 = { posts: [], comingUp: [], extra: { churchNow: "2026-12-15T23:59:58" } };
+            await draw();
+            await write("Hello");
+            const label = (): string => wrapper.get("[data-testid='composer-later-words']").text();
+            expect(label()).toContain("tomorrow");
+            held.b1.extra.churchNow = "2026-12-16T00:00:01";
+            await pass(3);
+            expect(label()).toContain("today");
+            held.b1.extra.churchNow = "2026-12-17T01:00:00";
+            document.dispatchEvent(new Event("visibilitychange"));
+            await flushPromises();
+            expect(label()).toContain("yesterday");
+        });
+
+        test("moves it to the feed and the sidebar's line, then reads no more", async () => {
+            await draw();
+            await pass(65);
+            expect(rowIds()).toEqual(["7"]);
+
+            goOut();
+            await pass(15);
+            expect(rowIds()).toEqual([]);
+            expect(wrapper.findAll("[data-testid='bot-post']")).toHaveLength(2);
+            expect(wrapper.findAll("[data-testid='row-preview']")[0].text()).toBe("Scheduled 7");
+
+            const reads = readsOf("b1");
+            await pass(3600);
+            expect(readsOf("b1")).toBe(reads);
+        });
+
+        test("keeps the one open in the editor, words and all, until it is saved or closed", async () => {
+            await draw();
+            await edit("7");
+            const input = row("7").get("[data-testid='edit-input']").element;
+            input.replaceChildren(document.createTextNode("Half a thought"));
+            goOut();
+            await pass(80);
+
+            expect(wrapper.findAll("[data-testid='bot-post']")).toHaveLength(2);
+            expect(row("7").get("[data-testid='edit-input']").element).toBe(input);
+            expect(input.textContent).toBe("Half a thought");
+            expect(row("7").text()).toContain("This message was already sent or canceled.");
+
+            wrapper.findComponent(QueuedRow).vm.$emit("cancelEdit");
+            await flushPromises();
+            expect(rowIds()).toEqual([]);
+        });
+
+        test("reads it no more once another bot is chosen, or the page is gone", async () => {
+            await draw();
+            await choose(1);
+            const reads = readsOf("b1");
+            await pass(600);
+            expect(readsOf("b1")).toBe(reads);
+
+            await choose(0);
+            const total = callsOf("OpenBot").length;
+            wrapper.unmount();
+            await pass(600);
+            expect(callsOf("OpenBot")).toHaveLength(total);
+        });
+
+        test("says nothing of a reading that failed, and looks again", async () => {
+            await draw();
+            const openBot = answers.OpenBot;
+            answers.OpenBot = () => refused("Chat could not be reached.");
+            await pass(80);
+            expect(wrapper.find("[data-testid='bots-error']").exists()).toBe(false);
+            expect(rowIds()).toEqual(["7"]);
+
+            answers.OpenBot = openBot;
+            goOut();
+            await pass(20);
+            expect(rowIds()).toEqual([]);
+        });
+
+        test("leaves a refused older page to its own Try again", async () => {
+            held.b1.extra = { nextCursor: 1 };
+            await draw();
+            const openBot = answers.OpenBot;
+            answers.OpenBot = payload => payload.cursor === undefined ? openBot(payload) : refused("Older posts could not be read.");
+            await (wrapper.findComponent(BotFeed).props("loadOlder") as () => Promise<void>)();
+            await flushPromises();
+            await pass(80);
+
+            expect(wrapper.findComponent(BotFeed).props("olderError")).toBe("Older posts could not be read.");
+        });
+
+        test("offers To its channels once the bot is found turned on again", async () => {
+            held.b1.extra = { bot: { ...chip, isActive: false } };
+            await draw();
+            expect(callsOf("GetChannels")).toHaveLength(0);
+
+            held.b1.extra = {};
+            await pass(80);
+            expect(box().props("channels")).toEqual([prayer]);
+        });
+
+        // The reading saw the post before the answer that made it came back.
+        test("shows once a post made here that a reading already brought", async () => {
+            let release: (value: unknown) => void = () => undefined;
+            answers.PostNow = () => new Promise(resolve => release = resolve);
+            await draw();
+            await write("Hello", null);
+            composer().vm.$emit("send", "Hello");
+            held.b1.posts = [...held.b1.posts, post(2, "Hello")];
+            await pass(80);
+            expect(wrapper.findAll("[data-testid='bot-post']")).toHaveLength(2);
+
+            release(ok(post(2, "Hello")));
+            await flushPromises();
+            expect(wrapper.findAll("[data-testid='bot-post']")).toHaveLength(2);
+        });
+    });
+});

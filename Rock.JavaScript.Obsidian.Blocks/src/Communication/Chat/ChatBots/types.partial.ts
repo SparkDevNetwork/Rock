@@ -16,9 +16,11 @@
 //
 // What the Chat Bots page reads and sends, in the shapes its block answers with. A bot is only an
 // identity: a name, a face, a description, who may post as it, and on or off. The page shows what
-// it posted, in every channel the reader can read, and lets the people allowed post as it now.
+// it posted and what is coming up, in every channel the reader can read, and lets the people allowed
+// post as it now or at one later time.
 
-import { RoomPick, TimelineMessage } from "../ChatShell/types.partial";
+import { WallTime } from "../ChatShell/sendLater.partial";
+import { DisplayPiece, RoomPick, TimelineMessage } from "../ChatShell/types.partial";
 
 /** One bot as the page lists it, with what the reader may do with it. */
 export type ChatBot = {
@@ -67,6 +69,39 @@ export type BotPost = {
     poster: BotPoster | null;
 };
 
+/** Why a scheduled post did not go out at its time. */
+export type NotPostedReason = "off" | "cannot_post" | "listed_word" | "late";
+
+/** One post scheduled as the bot: waiting for its time, or one that did not post. */
+export type QueuedPost = {
+    /** The scheduled post's own id, made by the page that scheduled it; no message's. */
+    id: string;
+
+    /** Which version of it this is, which a change or a cancel of it names. */
+    revision: number;
+
+    /** Where it goes; null for a room its scheduler can no longer read, which is then named nowhere. */
+    channel: RoomPick | null;
+
+    /** Its words as typed. */
+    body: string;
+
+    /** Its words as chat draws them; null for plain words. */
+    pieces: DisplayPiece[] | null;
+
+    /** When it posts, on the church's wall clock. */
+    at: WallTime;
+
+    /** The full name of who scheduled it, or last edited it. */
+    scheduledBy: string;
+
+    /** Why it did not post; null while it waits. */
+    notPostedReason: NotPostedReason | null;
+
+    /** Whether the reader may change it; anyone shown it may cancel it. */
+    canEdit: boolean;
+};
+
 /** One workflow type whose send action posts as the bot, and when it last did. */
 export type BotWorkflow = {
     name: string;
@@ -85,6 +120,19 @@ export type BotDetail = {
     /** Its posts, oldest first. */
     posts: BotPost[];
 
+    /**
+     * What is scheduled as it, what did not post first, then by time: the queue in every channel the
+     * reader can read for someone who may post as it, and only what they scheduled for anyone else.
+     * None on an older page of posts.
+     */
+    comingUp?: QueuedPost[] | null;
+
+    /** The time now on the church's wall clock, to the second. */
+    churchNow?: string | null;
+
+    /** The line that names the church's time zone. */
+    churchZoneNote?: string | null;
+
     /** Where the next older page of its posts is read from; none once no older posts are left. */
     nextCursor?: number | null;
 
@@ -97,6 +145,25 @@ export type BotDetail = {
     /** The workflows posting as it; empty for a reader who may not post as it. */
     workflows: BotWorkflow[];
 };
+
+/**
+ * Why the box's words did not go, kept with them until they or the time change. It leads with what
+ * did not happen: null for the bot's own "didn't post", empty where nobody can tell.
+ */
+export type Refusal = { lead: string | null, reason: string };
+
+/** A post as it was asked to be scheduled. */
+export type PlannedPost = { channelId: string, body: string, at: WallTime };
+
+/**
+ * The one post the box's words are meant as, from when it is first asked for until the server says
+ * what became of it: its id, under which the server never makes it twice, and what was asked for
+ * under that id and never answered.
+ */
+export type ScheduleAttempt = { id: string, unanswered: PlannedPost[] };
+
+/** A row the feed brings into view: a post, or a scheduled one. */
+export type FeedReveal = { kind: "post", id: number } | { kind: "queued", id: string };
 
 /** A bot's three facts as the New bot and Edit dialogs save them. */
 export type BotFacts = {
@@ -144,6 +211,7 @@ export type BotsPageConfig = {
 
 /**
  * What a request to the block came to: its answer, or the reason it was refused in the server's
- * own words, which the page shows as given.
+ * own words, which the page shows as given. A write whose answer was lost is unsure: it may have
+ * been done, so the page reads again and never calls it refused.
  */
-export type BotAnswer<T> = { isOk: true, value: T } | { isOk: false, reason: string };
+export type BotAnswer<T> = { isOk: true, value: T } | { isOk: false, reason: string, isUnsure?: true };

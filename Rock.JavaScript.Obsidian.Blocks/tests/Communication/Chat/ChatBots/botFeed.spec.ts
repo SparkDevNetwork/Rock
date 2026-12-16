@@ -26,6 +26,7 @@ import MessageRow from "../../../../src/Communication/Chat/ChatShell/components/
 import { chatSessionKey, SessionContext } from "../../../../src/Communication/Chat/ChatShell/chatSession.partial";
 import { noBackStack } from "../../../../src/Communication/Chat/ChatShell/composables/useBackStack.partial";
 import { dayLabel } from "../../../../src/Communication/Chat/ChatShell/feedLayout.partial";
+import { queued } from "./botShapes";
 import { pageRow } from "../ChatShell/messageShapes";
 
 const chipAlias = "b0000001-0000-4000-8000-000000000000";
@@ -52,8 +53,11 @@ const posts: BotPost[] = [
     post(3, "Serve Day is this Saturday!", todayAt(9), church, { kind: "person", name: "Ted Decker" })
 ];
 
+/** The church's clock, which the rows of what is scheduled read. */
+const later = { label: "Change the time", at: null, now: (): string => "2026-12-15T10:00" };
+
 function draw(props: Record<string, unknown> = {}): VueWrapper {
-    return mount(BotFeed, { props: { posts, botName: "Chip", canPost: true, ...props } });
+    return mount(BotFeed, { props: { posts, botName: "Chip", canPost: true, later, ...props } });
 }
 
 describe("the bot's feed", () => {
@@ -239,7 +243,7 @@ describe("the bot's feed, scrolled", () => {
     const page = (from: number, to: number): BotPost[] => Array.from({ length: to - from + 1 }, (_, i) => post(from + i, `Post ${from + i}`, todayAt(9), church, null));
 
     test("keeps the post on screen where it stands as an older page goes in above it", async () => {
-        const wrapper = mount(BotFeed, { props: { posts: page(3, 6), botName: "Chip" }, attachTo: document.body });
+        const wrapper = mount(BotFeed, { props: { posts: page(3, 6), botName: "Chip", later }, attachTo: document.body });
         await flushPromises();
         expect(feedOf(wrapper).scrollTop).toBe(4 * rowPx - clientPx);
 
@@ -253,7 +257,7 @@ describe("the bot's feed, scrolled", () => {
     });
 
     test("shows the newest post of another bot's feed, though it holds as many posts", async () => {
-        const wrapper = mount(BotFeed, { props: { posts: page(3, 6), botName: "Chip" }, attachTo: document.body });
+        const wrapper = mount(BotFeed, { props: { posts: page(3, 6), botName: "Chip", later }, attachTo: document.body });
         await flushPromises();
 
         scrollTo(wrapper, 0);
@@ -282,7 +286,7 @@ describe("a post's Edit and Delete on a phone", () => {
     };
 
     function drawOnPhone(props: Record<string, unknown> = {}): VueWrapper {
-        return mount(BotFeed, { props: { posts, botName: "Chip", canPost: true, ...props }, global: { provide: { [chatSessionKey as symbol]: phone } }, attachTo: document.body });
+        return mount(BotFeed, { props: { posts, botName: "Chip", canPost: true, later, ...props }, global: { provide: { [chatSessionKey as symbol]: phone } }, attachTo: document.body });
     }
 
     /** A finger's pointer event; jsdom has no PointerEvent, so a mouse event carries the pointer's fields. */
@@ -412,5 +416,25 @@ describe("a post's Edit and Delete on a phone", () => {
         expect(menu.defaultPrevented).toBe(false);
         expect(tap.defaultPrevented).toBe(false);
         expect(sheetItems()).toEqual([]);
+    });
+
+    test("opens a scheduled post's own sheet by a hold or Enter: Edit post and Cancel post, or Cancel post alone for someone who may not change it", async () => {
+        const waiting = queued("7", "2026-12-16T09:00");
+        const wrapper = drawOnPhone({ comingUp: [waiting] });
+
+        await hold(wrapper.get("[data-testid='bot-queued'] [data-testid='queued-row']").element);
+        expect(sheetItems()).toEqual(["Edit post", "Cancel post"]);
+
+        const edit = document.querySelectorAll<HTMLElement>(".chat-sheet-item")[0];
+        edit.dispatchEvent(touch("pointerdown"));
+        window.dispatchEvent(touch("pointerup"));
+        edit.click();
+        await flushPromises();
+        expect(wrapper.emitted("editQueued")).toEqual([[waiting]]);
+        wrapper.unmount();
+
+        const viewer = drawOnPhone({ canPost: false, comingUp: [{ ...waiting, canEdit: false }] });
+        await viewer.get("[data-testid='bot-queued']").trigger("keydown", { key: "Enter" });
+        expect(sheetItems()).toEqual(["Cancel post"]);
     });
 });

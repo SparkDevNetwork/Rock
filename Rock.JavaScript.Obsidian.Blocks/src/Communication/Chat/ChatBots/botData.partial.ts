@@ -23,8 +23,9 @@
 import { InvokeBlockActionFunc } from "@Obsidian/Types/Utility/block";
 import { ListItemBag } from "@Obsidian/ViewModels/Utility/listItemBag";
 import type { PickerEmoji } from "../ChatShell/components/emojiPicker.partial.obs";
-import { MentionPerson, RoomPick } from "../ChatShell/types.partial";
-import { BotAnswer, BotDetail, BotFacts, BotPost, ChatBot } from "./types.partial";
+import { WallTime } from "../ChatShell/sendLater.partial";
+import { ChatError, MentionPerson, RoomPick } from "../ChatShell/types.partial";
+import { BotAnswer, BotDetail, BotFacts, BotPost, ChatBot, PlannedPost } from "./types.partial";
 
 /** Uploads one file as Rock's binary file of the type named, as Rock's own uploader does. */
 export type PhotoUpload = (file: File, binaryFileTypeGuid: string) => Promise<ListItemBag>;
@@ -57,6 +58,21 @@ export type BotData = {
 
     removePost(botIdKey: string, messageId: number): Promise<BotAnswer<null>>;
 
+    /**
+     * Schedules a post as the bot, at a time on the church's wall clock, under the id the page made
+     * for it. An id already taken is answered as the first was, whatever the words then.
+     */
+    schedule(botIdKey: string, scheduledId: string, planned: PlannedPost): Promise<BotAnswer<string>>;
+
+    /**
+     * Changes a scheduled post's words, and its time where one is given, unless it has changed since
+     * the revision named; the reader becomes the one it posts for.
+     */
+    editScheduled(botIdKey: string, scheduledId: string, revision: number, body: string, at?: WallTime): Promise<BotAnswer<string>>;
+
+    /** Takes a scheduled post out of the queue, unless it has changed since the revision named. */
+    cancelScheduled(botIdKey: string, scheduledId: string, revision: number): Promise<BotAnswer<string>>;
+
     /** Makes a bot when no key is given, otherwise saves the bot's three facts. */
     saveBot(botIdKey: string | null, facts: BotFacts): Promise<BotAnswer<ChatBot>>;
 
@@ -68,6 +84,26 @@ export type BotData = {
 
 /** What the page says when a request has no reason of the server's to show. */
 const unreachable = "Chat could not be reached. Try again in a few minutes.";
+
+/** What the page says of a post or an edit that went out and was never answered, as the server says it. */
+const postLost = "We could not tell whether that went through. Look at the posts above before trying again.";
+
+/** The same of a scheduled post, for what the request would have done to it. */
+const queueLost = (done: string): string => `We could not tell whether it was ${done}. Look under Coming up before trying again.`;
+
+/** What the page says where nobody can tell whether a post was scheduled. */
+export const scheduleLost = queueLost("scheduled");
+
+/**
+ * A refusal as chat's editor shows one, in the server's own words.
+ *
+ * @param reason Why the save was refused.
+ *
+ * @returns The refusal.
+ */
+export function editorRefusal(reason: string): ChatError {
+    return { code: "bot.refused", severity: "permission", text: reason };
+}
 
 /**
  * Builds the page's requests over the block's actions.
@@ -94,14 +130,40 @@ export function createBotData(invoke: InvokeBlockActionFunc, upload: PhotoUpload
         }
     }
 
+    /**
+     * A write the person is told of where its answer was lost. No status, or a server's own failure,
+     * says nothing of what was done, so it is unsure; the block's own word that chat's answer was
+     * lost is a gateway's timeout, with its sentence. It is never asked again here.
+     */
+    async function askOnce<T>(action: string, payload: Record<string, unknown>, lost: string): Promise<BotAnswer<T>> {
+        try {
+            const result = await invoke<T>(action, payload);
+            if (result.isSuccess) {
+                return { isOk: true, value: result.data as T };
+            }
+
+            if (result.statusCode === 0 || result.statusCode >= 500) {
+                return { isOk: false, reason: result.statusCode === 504 && result.errorMessage || lost, isUnsure: true };
+            }
+
+            return { isOk: false, reason: result.errorMessage || unreachable };
+        }
+        catch {
+            return { isOk: false, reason: lost, isUnsure: true };
+        }
+    }
+
     return {
         openBot: (botIdKey, cursor) => ask<BotDetail>("OpenBot", cursor === undefined ? { botIdKey } : { botIdKey, cursor }),
         channels: botIdKey => ask<RoomPick[]>("GetChannels", { botIdKey }),
         mentionable: (botIdKey, channelId, query) => ask<MentionPerson[]>("GetMentionable", { botIdKey, channelId, query }),
         emojis: botIdKey => ask<PickerEmoji[]>("GetEmojis", { botIdKey }),
-        postNow: (botIdKey, channelId, body) => ask<BotPost | null>("PostNow", { botIdKey, channelId, body }),
-        editPost: (botIdKey, messageId, body) => ask<BotPost | null>("EditPost", { botIdKey, messageId, body }),
+        postNow: (botIdKey, channelId, body) => askOnce<BotPost | null>("PostNow", { botIdKey, channelId, body }, postLost),
+        editPost: (botIdKey, messageId, body) => askOnce<BotPost | null>("EditPost", { botIdKey, messageId, body }, postLost),
         removePost: (botIdKey, messageId) => ask<null>("RemovePost", { botIdKey, messageId }),
+        schedule: (botIdKey, scheduledId, planned) => askOnce<string>("SchedulePost", { botIdKey, scheduledId, ...planned }, scheduleLost),
+        editScheduled: (botIdKey, scheduledId, revision, body, at) => askOnce<string>("EditScheduledPost", at === undefined ? { botIdKey, scheduledId, revision, body } : { botIdKey, scheduledId, revision, body, at }, queueLost("changed")),
+        cancelScheduled: (botIdKey, scheduledId, revision) => askOnce<string>("CancelScheduledPost", { botIdKey, scheduledId, revision }, queueLost("canceled")),
         saveBot: (botIdKey, facts) => ask<ChatBot>("SaveBot", { botIdKey, name: facts.name, description: facts.description, isPhotoChanged: facts.isPhotoChanged, photoFileGuid: facts.photoFileGuid }),
         setActive: (botIdKey, isActive) => ask<ChatBot>("SetActive", { botIdKey, isActive }),
 

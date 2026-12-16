@@ -31,7 +31,7 @@ const staff = { channel_id: "ch-staff", name: "Staff", is_public: false, icon_ur
 
 function draw(props: Record<string, unknown> = {}): VueWrapper {
     return mount(BotBox, {
-        props: { bot: chip, channels: [prayer, prayerTeam, staff], channel: null, text: "", refusal: null, posterNames: ["Staff", "Chat Administrators"], ...props },
+        props: { bot: chip, channels: [prayer, prayerTeam, staff], channel: null, text: "", refusal: null, now: () => "2026-12-15T10:00", posterNames: ["Staff", "Chat Administrators"], ...props },
         attachTo: document.body
     });
 }
@@ -207,5 +207,64 @@ describe("the bot's message box", () => {
 
         await wrapper.setProps({ channel: prayer });
         expect(wrapper.findComponent(Composer).props("isSendHeld")).toBe(false);
+    });
+});
+
+/*
+    The clock beside Send posts the words at one later time, on the church's own clock. The page
+    keeps the time with the bot's words, so the box only says what was chosen and asks.
+*/
+describe("posting later from the bot's box", () => {
+    const at = "2026-12-16T09:00";
+
+    afterEach(() => {
+        document.body.innerHTML = "";
+    });
+
+    function schedule(wrapper: VueWrapper): void {
+        wrapper.findComponent(Composer).vm.$emit("schedule", "Hello", at);
+    }
+
+    test("gives chat's box the clock, in the church's time, saying where the post goes once a channel is picked", async () => {
+        const now = (): string => "2026-12-15T10:00";
+        const wrapper = draw({ at, now, zoneNote: "Times are in Mountain Time." });
+        expect(wrapper.findComponent(Composer).props("later")).toEqual({ label: "Post later", at, now, zoneNote: "Times are in Mountain Time.", lead: "Posts", tail: undefined });
+
+        await wrapper.setProps({ channel: prayer });
+        expect(wrapper.get("[data-testid='composer-later-words']").text()).toMatch(/^Posts .*9:00.* in Prayer Requests$/);
+    });
+
+    test("asks to schedule the words for the picked channel at the time chosen, and keeps both", () => {
+        const wrapper = draw({ channel: prayer, text: "Hello", at });
+        schedule(wrapper);
+
+        expect(wrapper.emitted("schedule")).toEqual([["ch-prayer", "Hello", at]]);
+        expect(wrapper.emitted("post")).toBeUndefined();
+        expect(wrapper.emitted("update:text")).toBeUndefined();
+        expect(wrapper.emitted("update:at")).toBeUndefined();
+    });
+
+    test("schedules nothing before a channel is picked, and takes the person to To", () => {
+        const wrapper = draw({ text: "Hello", at });
+        schedule(wrapper);
+
+        expect(wrapper.emitted("schedule")).toBeUndefined();
+        expect(document.activeElement).toBe(wrapper.get("[data-testid='bot-to-input']").element);
+    });
+
+    test("hands a time chosen or cleared to the page, which answers the last refusal", () => {
+        const wrapper = draw({ channel: prayer, text: "Hello", at, refusal: "That time has passed." });
+        wrapper.findComponent(Composer).vm.$emit("update:laterAt", null);
+
+        expect(wrapper.emitted("update:at")).toEqual([[null]]);
+        expect(wrapper.emitted("clearRefusal")).toHaveLength(1);
+    });
+
+    test("leads a refused schedule with its own words, and an answer nobody can call refused with none", async () => {
+        const wrapper = draw({ channel: prayer, text: "Hello", at, refusal: "That time has passed.", refusalLead: "Not scheduled." });
+        expect(wrapper.get("[data-testid='bot-refusal']").text()).toBe("Not scheduled. That time has passed. Your message is still here.");
+
+        await wrapper.setProps({ refusal: "We could not tell.", refusalLead: "" });
+        expect(wrapper.get("[data-testid='bot-refusal']").text()).toBe("We could not tell. Your message is still here.");
     });
 });

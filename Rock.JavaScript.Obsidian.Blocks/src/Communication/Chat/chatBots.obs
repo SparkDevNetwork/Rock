@@ -31,7 +31,7 @@
                 <!-- The header stays when a bot fails to open, so a phone's Back still returns to the list. -->
                 <ChatHeader :title="shownBot.name"
                             tag="Bot"
-                            :subtitle="`What ${shownBot.name} has posted, in every channel you can read`"
+                            :subtitle="`What ${shownBot.name} has posted and what is coming up, in every channel you can read`"
                             :isAboutOffered="!!detail"
                             :isAboutOpen="isPanelShown"
                             @about="onAbout"
@@ -45,19 +45,33 @@
                              :editingId="editing?.id ?? null"
                              :editError="editing?.error ?? null"
                              :isEditSaving="!!editing?.isSaving"
+                             :comingUp="comingUp"
+                             :botPhotoUrl="detail.bot.photoUrl"
+                             :isBotOff="!detail.bot.isActive"
+                             :later="rowLater"
+                             :queuedEdit="queuedEdit"
+                             :reveal="reveal"
                              :hasOlder="typeof detail.nextCursor === 'number'"
                              :loadOlder="onLoadOlder"
                              :olderError="olderError"
                              @edit="onEdit"
                              @saveEdit="onSaveEdit"
                              @cancelEdit="editing = null"
-                             @delete="deleting = $event" />
+                             @delete="deleting = $event"
+                             @editQueued="onEditQueued"
+                             @saveQueued="queue.saveEdit"
+                             @closeQueued="queue.closeEdit"
+                             @cancelQueued="queue.askCancel" />
                     <BotBox v-model:channel="channel"
                             v-model:text="text"
+                            v-model:at="postAt"
+                            :now="scheduleNow"
+                            :zoneNote="detail.churchZoneNote ?? ''"
                             :mentions="draft.mentions"
                             :bot="detail.bot"
                             :channels="channels"
-                            :refusal="refusal"
+                            :refusal="draft.refusal?.reason ?? null"
+                            :refusalLead="draft.refusal?.lead ?? null"
                             :isPosting="isPosting"
                             :posterNames="detail.posterNames"
                             :mentionSource="mentionSource"
@@ -66,7 +80,8 @@
                             @emojiPickerOpen="onEmojiPickerOpen"
                             @mention="onMention"
                             @post="onPost"
-                            @clearRefusal="refusal = null" />
+                            @schedule="onSchedule"
+                            @clearRefusal="onClearRefusal" />
                 </template>
             </template>
         </div>
@@ -101,6 +116,20 @@
                 @confirm="onConfirmDelete">
             <template v-if="deleting" #preview>
                 <MessageBody :text="deleting.message.body ?? ''" :pieces="deleting.message.pieces ?? null" />
+            </template>
+        </Dialog>
+
+        <!-- Canceling a scheduled post, asked once the same way. Its way out is not called Cancel, beside Cancel post. -->
+        <Dialog :isOpen="!!canceling"
+                title="Cancel this post?"
+                :body="canceling?.notPostedReason ? 'It will be removed from Coming up.' : `It won't be posted${canceling?.channel ? ` in ${canceling.channel.name}` : ''}.`"
+                @close="queue.keep">
+            <template v-if="canceling" #preview>
+                <MessageBody :text="canceling.body" :pieces="canceling.pieces" />
+            </template>
+            <template #actions>
+                <Button kind="line" size="lg" data-autofocus data-testid="cancel-post-keep" @click="queue.keep">Keep it</Button>
+                <Button kind="danger" size="lg" data-testid="cancel-post-confirm" @click="queue.confirmCancel">Cancel post</Button>
             </template>
         </Dialog>
     </div>
@@ -185,15 +214,19 @@
     import { computed, ComponentPublicInstance, nextTick, onBeforeUnmount, ref, watch } from "vue";
     import { useConfigurationValues, useInvokeBlockAction } from "@Obsidian/Utility/block";
     import { showSecurity } from "@Obsidian/Utility/dialogs";
+    import { newGuid } from "@Obsidian/Utility/guid";
     import { uploadBinaryFile } from "@Obsidian/Utility/http";
     import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
     import BotBox from "./ChatBots/botBox.partial.obs";
-    import { createBotData } from "./ChatBots/botData.partial";
+    import { createBotData, editorRefusal, scheduleLost } from "./ChatBots/botData.partial";
     import BotDialog from "./ChatBots/botDialog.partial.obs";
     import BotFeed from "./ChatBots/botFeed.partial.obs";
     import BotList from "./ChatBots/botList.partial.obs";
     import BotPanel from "./ChatBots/botPanel.partial.obs";
-    import { BotDetail, BotFacts, BotPost, BotsPageConfig, ChatBot } from "./ChatBots/types.partial";
+    import { isSamePlan, isWaitingWith, withNewest, withPost } from "./ChatBots/botQueue.partial";
+    import { BotAnswer, BotFacts, BotPost, BotsPageConfig, ChatBot, FeedReveal, PlannedPost, QueuedPost, Refusal, ScheduleAttempt } from "./ChatBots/types.partial";
+    import { useBotQueue } from "./ChatBots/useBotQueue.partial";
+    import { useBotReading } from "./ChatBots/useBotReading.partial";
     import { ChatMe, provideChatSession } from "./ChatShell/chatSession.partial";
     import ChatHeader from "./ChatShell/components/chatHeader.partial.obs";
     import type { PickerEmoji, PickerSource } from "./ChatShell/components/emojiPicker.partial.obs";
@@ -203,8 +236,10 @@
     import { phoneWidthOf } from "./ChatShell/composables/useFrameView.partial";
     import { messageText } from "./ChatShell/composables/useMessageActions.partial";
     import { messageDisplay } from "./ChatShell/heldMessage.partial";
+    import { SendLater, useLaterClock, WallTime } from "./ChatShell/sendLater.partial";
     import { ChatError, DisplayPiece, MentionPerson, RoomPick } from "./ChatShell/types.partial";
     import { applyChatTheme } from "./ChatShell/ui/brand.partial";
+    import Button from "./ChatShell/ui/button.partial.obs";
     import Dialog from "./ChatShell/ui/dialog.partial.obs";
     import EmptyState from "./ChatShell/ui/emptyState.partial.obs";
     import InlineNotice from "./ChatShell/ui/inlineNotice.partial.obs";
@@ -218,10 +253,12 @@
     type MentionState = { people: MentionPerson[], isAwaiting: boolean, hasAnswered: boolean };
 
     /**
-     * What the box holds for one bot: its words, a mention piece for each chip drawn in them, and
-     * the channel picked in To, which the words were written for.
+     * What the box holds for one bot: its words, a mention piece for each chip drawn in them, the
+     * channel picked in To and the time chosen, which the words were written for, why they last did
+     * not go, so words that may already be out never wait in the box with nothing to say so, and the
+     * post they were last asked to be scheduled as, until the server has answered for it.
      */
-    type BotDraft = { text: string, mentions: DisplayPiece[], channel: RoomPick | null };
+    type BotDraft = { text: string, mentions: DisplayPiece[], channel: RoomPick | null, at: WallTime | null, refusal: Refusal | null, attempt: ScheduleAttempt | null };
 
     /** The line under a bot's name in the sidebar: its last post's time and words. */
     type BotLine = Pick<ChatBot, "lastPostAt" | "lastPostPreview">;
@@ -231,10 +268,16 @@
 
     const noMention: MentionState = { people: [], isAwaiting: false, hasAnswered: false };
 
-    const noDraft: BotDraft = { text: "", mentions: [], channel: null };
+    const noDraft: BotDraft = { text: "", mentions: [], channel: null, at: null, refusal: null, attempt: null };
 
     /** Said where Rock made a post or an edit but neither it nor a second read could show it. */
     const madeUnreadMessage = "Your post was made. Reload the page to see it.";
+
+    /** The same of a post Rock scheduled. */
+    const scheduledUnreadMessage = "Your post was scheduled. Reload the page to see it.";
+
+    /** Said where a post whose answer was lost turns out to have been scheduled, and the box's words have changed since. */
+    const earlierScheduledMessage = "The post you tried before this one was scheduled. Look under Coming up, then try again to schedule this one too.";
 
     const config = useConfigurationValues<BotsPageConfig>();
     const data = createBotData(useInvokeBlockAction(), uploadBinaryFile, config.photoFileTypeGuid ?? "");
@@ -279,8 +322,17 @@
 
     const bots = ref<ChatBot[]>(config.bots ?? []);
     const selectedIdKey = ref<string | null>(null);
-    const detail = ref<BotDetail | null>(null);
     const loadError = ref("");
+
+    /** The open bot, read again as a scheduled post's minute passes. */
+    const reading = useBotReading(data.openBot, readNewest);
+    const { detail, clock } = reading;
+    const scheduleNow = useLaterClock(() => {
+        const id = detail.value?.bot.idKey;
+        if (id && isOpen(id)) {
+            void readNewest(id);
+        }
+    }, clock);
 
     /** The channels the reader could post in themselves, which To offers. */
     const channels = ref<RoomPick[]>([]);
@@ -292,13 +344,14 @@
      */
     const drafts = ref<Record<string, BotDraft>>({});
 
-    const refusal = ref<string | null>(null);
-
-    /** The bots with a post out, each holding its own box's Send until its post is answered. */
+    /** The bots with a post or a schedule out, each locking its own box until it is answered. */
     const postingIdKeys = ref<string[]>([]);
 
-    /** A change the server refused that has no place of its own, such as turning a bot off. */
-    const pageError = ref("");
+    /**
+     * What is said over each bot's feed: a change the server refused that has no place of its own,
+     * such as turning the bot off. One that lands while another bot is open waits for its own.
+     */
+    const pageErrors = ref<Record<string, string>>({});
 
     /** Why the last older page of the open bot's posts was refused, beside the feed's Try again. */
     const olderError = ref<string | null>(null);
@@ -308,6 +361,13 @@
 
     /** The post whose delete is being asked about. */
     const deleting = ref<BotPost | null>(null);
+
+    /** The post just made or scheduled here, which the feed brings into view. */
+    const reveal = ref<FeedReveal | null>(null);
+
+    /** What is scheduled as the open bot, and the changing and canceling of it. */
+    const queue = useBotQueue({ data, reading, isOpen, readNewest, say, reveal: id => reveal.value = { kind: "queued", id } });
+    const { comingUp, queuedEdit, canceling } = queue;
 
     const isPanelClosed = ref(false);
     const dialog = ref<DialogKind | null>(null);
@@ -359,7 +419,23 @@
         }
     });
 
-    /** Whether the open bot's post is out, which holds its Send. */
+    /** The time chosen for the open bot's words, on the church's clock; null while they post at once. */
+    const postAt = computed({
+        get: (): WallTime | null => draft.value.at,
+        set: (value: WallTime | null) => {
+            if (detail.value) {
+                writeDraft(detail.value.bot.idKey, { at: value });
+            }
+        }
+    });
+
+    /** The church's clock as a scheduled post's row reads it, and its editor changes the time with it. */
+    const rowLater = computed((): SendLater => ({ label: "Post later", at: null, now: scheduleNow, zoneNote: detail.value?.churchZoneNote || undefined }));
+
+    /** What is said over the open bot's feed, if anything. */
+    const pageError = computed((): string => detail.value ? pageErrors.value[detail.value.bot.idKey] ?? "" : "");
+
+    /** Whether the open bot's post is out, which locks its box. */
     const isPosting = computed((): boolean => !!detail.value && postingIdKeys.value.includes(detail.value.bot.idKey));
 
     /** The panel beside the feed until closed; on a phone, only while it is the pane shown. */
@@ -405,6 +481,16 @@
         }
     }
 
+    /** Whether the bot is the one on screen, with no other being opened. */
+    function isOpen(idKey: string): boolean {
+        return selectedIdKey.value === idKey && detail.value?.bot.idKey === idKey;
+    }
+
+    /** Says a sentence over a bot's feed, now or once it is opened again; an empty one clears it. */
+    function say(idKey: string, sentence: string): void {
+        pageErrors.value = { ...pageErrors.value, [idKey]: sentence };
+    }
+
     function writeDraft(idKey: string, change: Partial<BotDraft>): void {
         drafts.value = { ...drafts.value, [idKey]: { ...(drafts.value[idKey] ?? noDraft), ...change } };
     }
@@ -434,17 +520,23 @@
      * who may post as it, the channels To offers. Neither request makes the reader a chat person.
      */
     async function openBot(idKey: string): Promise<void> {
+        // What was said over the bot on screen has been read; what waits over one not yet shown has not.
+        if (detail.value) {
+            say(detail.value.bot.idKey, "");
+        }
+
         selectedIdKey.value = idKey;
-        refusal.value = null;
+        reading.close();
+        queue.close();
         editing.value = null;
         deleting.value = null;
-        pageError.value = "";
+        reveal.value = null;
         olderError.value = null;
         // The last bot's failure is its own, so it never shows under this bot's header.
         loadError.value = "";
         isPanelClosed.value = false;
 
-        const answer = await data.openBot(idKey);
+        const answer = await reading.read(idKey);
         if (selectedIdKey.value !== idKey) {
             return;
         }
@@ -455,17 +547,26 @@
             return;
         }
 
-        detail.value = answer.value;
+        reading.show(answer.value);
         loadError.value = "";
         channels.value = [];
+        await offerChannels(answer.value.bot);
+    }
 
-        const bot = answer.value.bot;
-        if (bot.canPost && bot.isActive) {
-            const offered = await data.channels(idKey);
-            if (selectedIdKey.value === idKey && offered.isOk) {
-                channels.value = offered.value;
-            }
+    /** Gives To the open bot's channels, for someone who may post as it while it is on. */
+    async function offerChannels(bot: ChatBot): Promise<void> {
+        if (!canPostAs(bot)) {
+            return;
         }
+
+        const offered = await data.channels(bot.idKey);
+        if (isOpen(bot.idKey) && offered.isOk) {
+            channels.value = offered.value;
+        }
+    }
+
+    function canPostAs(bot: ChatBot): boolean {
+        return bot.canPost && bot.isActive;
     }
 
     /**
@@ -496,28 +597,113 @@
     }
 
     /**
-     * Reads a bot's newest page again, after Rock made a post or an edit but could not read it
-     * back: the feed then shows it as members do, and the sidebar its line. The bot's box and To
-     * stay as they are; a read that fails says the post was made.
+     * Reads a bot's newest page again, where only the server knows what became of something: a post
+     * Rock made but could not read back, an answer that was lost, a scheduled post's minute. The
+     * feed shows it under the older pages already loaded, and the sidebar its line; the bot's box
+     * and To stay as they are.
+     *
+     * @returns Whether it could be read, for the caller to say what that leaves unseen.
      */
-    async function readNewest(idKey: string): Promise<void> {
-        const answer = await data.openBot(idKey);
-        const isOpen = detail.value?.bot.idKey === idKey;
+    async function readNewest(idKey: string): Promise<boolean> {
+        const answer = await reading.read(idKey);
         if (!answer.isOk) {
-            if (isOpen) {
-                pageError.value = madeUnreadMessage;
-            }
-
-            return;
+            return false;
         }
 
-        if (isOpen) {
-            olderError.value = null;
-            detail.value = answer.value;
+        const shown = detail.value;
+        if (shown && isOpen(idKey)) {
+            const next = withNewest(shown, answer.value);
+
+            // A refused older page is asked for again by its own press alone, unless it is no longer the next one.
+            if (next.nextCursor !== shown.nextCursor) {
+                olderError.value = null;
+            }
+
+            reading.show(next);
+            if (canPostAs(next.bot) && !canPostAs(shown.bot)) {
+                offerChannels(next.bot);
+            }
         }
 
         keepBot(answer.value.bot);
         keepLine(idKey, newestLine(answer.value.posts));
+        return true;
+    }
+
+    /** Reads the newest page to show a post or an edit Rock made and could not read back. */
+    async function showUnread(idKey: string): Promise<void> {
+        if (!await readNewest(idKey) && isOpen(idKey)) {
+            say(idKey, madeUnreadMessage);
+        }
+    }
+
+    /**
+     * Sends the open bot's words once, to post now or later: its box is locked while they are out,
+     * and a send that reaches here anyway is dropped. The answer is the bot's wherever the reader
+     * is now. Kept, its box empties of what was sent but for To. Otherwise the words and the time
+     * stay with why, and the bot is read again, since a lost answer may have been a post made; it is
+     * never sent again unasked.
+     *
+     * @param request The request, for the bot's key.
+     * @param refusedLead What a refusal leads with; null for the bot's own "didn't post".
+     *
+     * @returns The bot and what the server answered, or null where the words are not known to be kept.
+     */
+    async function sendOnce<T>(request: (idKey: string) => Promise<BotAnswer<T>>, refusedLead: string | null): Promise<{ idKey: string, value: T } | null> {
+        const idKey = detail.value?.bot.idKey;
+        if (!idKey || postingIdKeys.value.includes(idKey)) {
+            return null;
+        }
+
+        const sentText = draft.value.text;
+        postingIdKeys.value = [...postingIdKeys.value, idKey];
+        const answer = await reading.write(idKey, request(idKey)).finally(() => postingIdKeys.value = postingIdKeys.value.filter(one => one !== idKey));
+        if (!answer.isOk) {
+            writeDraft(idKey, { refusal: { lead: answer.isUnsure ? "" : refusedLead, reason: answer.reason } });
+            await readNewest(idKey);
+            return null;
+        }
+
+        const isOnlyWhatWasSent = drafts.value[idKey]?.text === sentText;
+        writeDraft(idKey, { ...(isOnlyWhatWasSent ? { text: "", mentions: [], at: null } : {}), refusal: null, attempt: null });
+        return { idKey, value: answer.value };
+    }
+
+    /**
+     * Asks for the bot's words to be scheduled, under the one id they keep until the server has
+     * answered: pressed again after a lost answer, they are never scheduled twice. Words changed
+     * since that lost answer may meet the first ones already scheduled, which answer in their place;
+     * the queue tells which it holds, and the new words then stay in the box, unsent, as another post.
+     */
+    async function scheduleOnce(idKey: string, planned: PlannedPost): Promise<BotAnswer<string>> {
+        const attempt = drafts.value[idKey]?.attempt ?? { id: newGuid(), unanswered: [] };
+        const unsure = (reason: string): BotAnswer<string> => {
+            writeDraft(idKey, { attempt: { ...attempt, unanswered: [...attempt.unanswered, planned] } });
+            return { isOk: false, reason, isUnsure: true };
+        };
+
+        writeDraft(idKey, { attempt });
+        const answer = await data.schedule(idKey, attempt.id, planned);
+        if (!answer.isOk) {
+            return answer.isUnsure ? unsure(answer.reason) : answer;
+        }
+
+        if (attempt.unanswered.every(one => isSamePlan(one, planned))) {
+            return answer;
+        }
+
+        const read = await data.openBot(idKey);
+        if (!read.isOk) {
+            return unsure(scheduleLost);
+        }
+
+        const held = read.value.comingUp?.find(one => one.id === attempt.id);
+        if (held?.channel?.channel_id === planned.channelId && isWaitingWith(held, planned.body, planned.at)) {
+            return answer;
+        }
+
+        writeDraft(idKey, { attempt: null });
+        return { isOk: false, reason: earlierScheduledMessage };
     }
 
     function closeDialog(): void {
@@ -571,47 +757,55 @@
         find()?.focus({ preventScroll: true });
     }
 
-    /**
-     * Posts once: the bot's Send is held while its post is out, and a send that reaches here
-     * anyway is dropped. The answer is the bot's wherever the reader is now: its box empties and
-     * its sidebar line moves; the feed and a refusal only while it is open.
-     */
+    /** Posts the words now: the post joins the bot's feed, in view, and its sidebar line moves. */
     async function onPost(channelId: string, body: string): Promise<void> {
-        const opened = detail.value;
-        const idKey = opened?.bot.idKey;
-        if (!idKey || postingIdKeys.value.includes(idKey)) {
+        const sent = await sendOnce(idKey => data.postNow(idKey, channelId, body), null);
+        if (!sent) {
             return;
         }
 
-        postingIdKeys.value = [...postingIdKeys.value, idKey];
-        const answer = await data.postNow(idKey, channelId, body).finally(() => postingIdKeys.value = postingIdKeys.value.filter(one => one !== idKey));
-        const isOpen = detail.value?.bot.idKey === idKey;
-
-        if (!answer.isOk) {
-            if (isOpen) {
-                refusal.value = answer.reason;
-            }
-
-            return;
-        }
-
-        // The words went out as this bot, so they are never offered again; To stays for the next.
-        writeDraft(idKey, { text: "", mentions: [] });
-        if (isOpen) {
-            refusal.value = null;
-        }
-
-        const made = answer.value;
+        const { idKey, value: made } = sent;
         if (!made) {
-            await readNewest(idKey);
+            await showUnread(idKey);
+        }
+        else {
+            keepLine(idKey, lineOf(made));
+            if (isOpen(idKey) && detail.value) {
+                detail.value = { ...detail.value, posts: withPost(detail.value.posts, made) };
+            }
+        }
+
+        // A post Rock could not read back has no id here, so the newest read is taken for it.
+        const shown = made ?? detail.value?.posts[detail.value.posts.length - 1];
+        if (shown && isOpen(idKey)) {
+            reveal.value = { kind: "post", id: shown.message.id };
+        }
+    }
+
+    /** Schedules the words for the time chosen; the queue is then read to show the post in its place, in view. */
+    async function onSchedule(channelId: string, body: string, at: WallTime): Promise<void> {
+        const sent = await sendOnce(idKey => scheduleOnce(idKey, { channelId, body, at }), "Not scheduled.");
+        if (!sent) {
             return;
         }
 
-        if (isOpen && detail.value) {
-            detail.value = { ...detail.value, posts: [...detail.value.posts, made] };
+        const isRead = await readNewest(sent.idKey);
+        if (!isOpen(sent.idKey)) {
+            return;
         }
 
-        keepLine(idKey, lineOf(made));
+        if (isRead) {
+            reveal.value = { kind: "queued", id: sent.value };
+        }
+        else {
+            say(sent.idKey, scheduledUnreadMessage);
+        }
+    }
+
+    function onClearRefusal(): void {
+        if (detail.value) {
+            writeDraft(detail.value.bot.idKey, { refusal: null });
+        }
     }
 
     /**
@@ -641,8 +835,18 @@
         detail.value = { ...now, posts: [...answer.value.posts, ...now.posts], nextCursor: answer.value.nextCursor };
     }
 
+    /** One editor is open at a time, a post's or a scheduled one's. */
     function onEdit(post: BotPost): void {
+        if (queuedEdit.value?.isSaving) {
+            return;
+        }
+        queue.closeEdit();
         editing.value = { id: post.message.id, isSaving: false, error: null };
+    }
+
+    function onEditQueued(post: QueuedPost): void {
+        editing.value = null;
+        queue.edit(post);
     }
 
     /**
@@ -656,13 +860,13 @@
         }
 
         editing.value = { ...editing.value, isSaving: true, error: null };
-        const answer = await data.editPost(opened.bot.idKey, post.message.id, body);
+        const answer = await reading.write(opened.bot.idKey, data.editPost(opened.bot.idKey, post.message.id, body));
         if (detail.value?.bot.idKey !== opened.bot.idKey || editing.value?.id !== post.message.id) {
             return;
         }
 
         if (!answer.isOk) {
-            editing.value = { ...editing.value, isSaving: false, error: { code: "bot.refused", severity: "permission", text: answer.reason } };
+            editing.value = { ...editing.value, isSaving: false, error: editorRefusal(answer.reason) };
             return;
         }
 
@@ -671,7 +875,7 @@
             keepPost(answer.value);
         }
         else {
-            await readNewest(opened.bot.idKey);
+            await showUnread(opened.bot.idKey);
         }
     }
 
@@ -684,14 +888,14 @@
             return;
         }
 
-        pageError.value = "";
-        const answer = await data.removePost(opened.bot.idKey, post.message.id);
+        say(opened.bot.idKey, "");
+        const answer = await reading.write(opened.bot.idKey, data.removePost(opened.bot.idKey, post.message.id));
         if (detail.value?.bot.idKey !== opened.bot.idKey) {
             return;
         }
 
         if (!answer.isOk) {
-            pageError.value = answer.reason;
+            say(opened.bot.idKey, answer.reason);
             return;
         }
 
@@ -751,8 +955,8 @@
             return;
         }
 
-        pageError.value = "";
-        const answer = await data.setActive(opened.bot.idKey, isActive);
+        say(opened.bot.idKey, "");
+        const answer = await reading.write(opened.bot.idKey, data.setActive(opened.bot.idKey, isActive));
         if (answer.isOk) {
             keepBot(answer.value);
         }
@@ -762,15 +966,12 @@
         }
 
         if (!answer.isOk) {
-            pageError.value = answer.reason;
+            say(opened.bot.idKey, answer.reason);
             return;
         }
 
-        if (isActive && answer.value.canPost && channels.value.length === 0) {
-            const offered = await data.channels(opened.bot.idKey);
-            if (offered.isOk && detail.value?.bot.idKey === opened.bot.idKey) {
-                channels.value = offered.value;
-            }
+        if (channels.value.length === 0) {
+            await offerChannels(answer.value);
         }
     }
 
@@ -784,7 +985,8 @@
         dialogError.value = null;
 
         isSaving.value = true;
-        const answer = await data.saveBot(editing?.idKey ?? null, facts).finally(() => isSaving.value = false);
+        const request = data.saveBot(editing?.idKey ?? null, facts);
+        const answer = await (editing ? reading.write(editing.idKey, request) : request).finally(() => isSaving.value = false);
         if (!answer.isOk) {
             dialogError.value = answer.reason;
             return;

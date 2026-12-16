@@ -1,0 +1,193 @@
+// <copyright>
+// Copyright by the Spark Development Network
+//
+// Licensed under the Rock Community License (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.rockrms.com/license
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+// </copyright>
+//
+// Changing and canceling what is scheduled as the open bot. The server keeps the queue, so an
+// answer is followed by reading what it then has: only that says whether a lost answer was a
+// change made, and whether a refused one has anything left to change. Nothing is asked twice.
+
+import { ComputedRef, ShallowRef, shallowRef } from "vue";
+import { BotData, editorRefusal } from "./botData.partial";
+import { isWaitingWith } from "./botQueue.partial";
+import { QueuedEdit, useQueuedEdit } from "../ChatShell/composables/useQueuedEdit.partial";
+import { QueuedPost } from "./types.partial";
+import { BotReading } from "./useBotReading.partial";
+import { WallTime } from "../ChatShell/sendLater.partial";
+
+/** What the page gives its queue. */
+export type BotQueueOptions = {
+    data: BotData;
+
+    reading: BotReading;
+
+    /** Whether the bot is the one on screen. */
+    isOpen: (botIdKey: string) => boolean;
+
+    /** Reads the bot's newest page and shows it where the bot is open; whether it could be read. */
+    readNewest: (botIdKey: string) => Promise<boolean>;
+
+    /** Says a sentence over the bot's feed, now or once the bot is opened again. */
+    say: (botIdKey: string, sentence: string) => void;
+
+    /** Brings a scheduled post into view. */
+    reveal: (scheduledId: string) => void;
+};
+
+/** The open bot's queue as the page draws it, and what a person may do to a post in it. */
+export type BotQueue = {
+    /** What is coming up, the post open in the editor kept in its place. */
+    comingUp: ComputedRef<QueuedPost[]>;
+
+    /** The scheduled post open in the editor, if any. */
+    queuedEdit: ComputedRef<QueuedEdit<QueuedPost> | null>;
+
+    /** The scheduled post whose cancel is being asked about, if any. */
+    canceling: ShallowRef<QueuedPost | null>;
+
+    edit(post: QueuedPost): void;
+
+    closeEdit(): void;
+
+    /** Saves the words of the post open in the editor, and its time where another was chosen. */
+    saveEdit(post: QueuedPost, body: string, at?: WallTime): Promise<void>;
+
+    /** Asks the person whether to cancel a scheduled post. */
+    askCancel(post: QueuedPost): void;
+
+    /** Keeps the post asked about. */
+    keep(): void;
+
+    /** Cancels the post asked about. */
+    confirmCancel(): Promise<void>;
+
+    /** Closes the editor and the question, as another bot is being opened. */
+    close(): void;
+};
+
+/** Said where a change was made but the queue could not be read to show it. */
+const changedUnreadMessage = "Your change was saved. Reload the page to see it.";
+
+/**
+ * The open bot's queue.
+ *
+ * @param options What the page gives it.
+ *
+ * @returns The queue.
+ */
+export function useBotQueue({ data, reading, isOpen, readNewest, say, reveal }: BotQueueOptions): BotQueue {
+    const { detail } = reading;
+    const { comingUp, queuedEdit, edit: openEditor, closeEdit, beginSave } = useQueuedEdit(
+        () => detail.value?.comingUp ?? [], post => post.notPostedReason ? null : post.at);
+    const canceling = shallowRef<QueuedPost | null>(null);
+
+    /** The scheduled posts whose cancel is out, so one pressed again meanwhile is not then said to be gone. */
+    const cancelsOut = new Set<string>();
+
+    /** The post in the editor as the person last knew it, whose revision and time their save is of. */
+    let known: QueuedPost | null = null;
+
+    function edit(post: QueuedPost): void {
+        openEditor(post);
+        if (queuedEdit.value?.post === post) {
+            known = post;
+        }
+    }
+
+    function askCancel(post: QueuedPost): void {
+        if (!cancelsOut.has(post.id)) {
+            canceling.value = post;
+        }
+    }
+
+    function keep(): void {
+        canceling.value = null;
+    }
+
+    function close(): void {
+        closeEdit();
+        keep();
+    }
+
+    /**
+     * A refusal belongs to this editor, or to the bot if the person has moved on. Where the post has
+     * changed since the revision named and now holds exactly what was saved, an earlier save whose
+     * answer was lost had worked, so the editor closes as for one that was answered.
+     */
+    async function saveEdit(post: QueuedPost, body: string, at?: WallTime): Promise<void> {
+        const botIdKey = detail.value?.bot.idKey;
+        const named = known;
+        const finish = botIdKey && named && beginSave(post.id);
+        if (!botIdKey || !named || !finish) {
+            return;
+        }
+
+        const answer = await reading.write(botIdKey, data.editScheduled(botIdKey, post.id, named.revision, body, at));
+        const isShown = await readNewest(botIdKey) && isOpen(botIdKey);
+        const current = isShown ? detail.value?.comingUp?.find(one => one.id === post.id) : undefined;
+        const changed = current && current.revision !== named.revision ? current : null;
+
+        const isFoundSaved = !answer.isOk && !!changed && isWaitingWith(changed, body, at ?? named.at);
+
+        if (answer.isOk || isFoundSaved) {
+            finish(null);
+
+            if (isShown) {
+                reveal(post.id);
+            }
+            else if (isOpen(botIdKey)) {
+                say(botIdKey, changedUnreadMessage);
+            }
+
+            return;
+        }
+
+        if (!finish(editorRefusal(answer.reason))) {
+            say(botIdKey, answer.reason);
+        }
+        else if (changed && !answer.isUnsure) {
+            // Told that it changed, the person may save their words over it. A lost answer told them nothing of it.
+            known = changed;
+        }
+    }
+
+    /** Cancels the post asked about; a refusal, or an answer that was lost, is said beside what the server then has. */
+    async function confirmCancel(): Promise<void> {
+        const botIdKey = detail.value?.bot.idKey;
+        const post = canceling.value;
+        keep();
+        if (!botIdKey || !post) {
+            return;
+        }
+
+        say(botIdKey, "");
+        cancelsOut.add(post.id);
+        const answer = await reading.write(botIdKey, data.cancelScheduled(botIdKey, post.id, post.revision)).finally(() => cancelsOut.delete(post.id));
+        if (!answer.isOk) {
+            await readNewest(botIdKey);
+            say(botIdKey, answer.reason);
+            return;
+        }
+
+        if (queuedEdit.value?.post.id === post.id) {
+            closeEdit();
+        }
+
+        if (isOpen(botIdKey) && detail.value) {
+            detail.value = { ...detail.value, comingUp: detail.value.comingUp?.filter(one => one.id !== post.id) };
+        }
+    }
+
+    return { comingUp, queuedEdit, canceling, edit, closeEdit, saveEdit, askCancel, keep, confirmCancel, close };
+}

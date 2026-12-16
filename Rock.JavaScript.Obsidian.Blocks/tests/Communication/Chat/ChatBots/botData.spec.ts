@@ -88,3 +88,54 @@ describe("the bots page's requests", () => {
         expect(await data.uploadPhoto(new File(["x"], "chip.png"))).toEqual({ isOk: false, reason: "The photo could not be uploaded. Try another one." });
     });
 });
+
+/*
+    A post or a schedule whose answer was lost may have been made: asked again it would go out
+    twice. So it is asked once, and said as unsure, apart from a refusal, which did nothing.
+*/
+describe("the bots page's requests that must never be made twice", () => {
+    type Data = ReturnType<typeof createBotData>;
+    const at = "2026-12-16T09:00";
+    const postLost = "We could not tell whether that went through. Look at the posts above before trying again.";
+    const queueLost = (done: string): string => `We could not tell whether it was ${done}. Look under Coming up before trying again.`;
+    const writes: Array<[string, (data: Data) => Promise<unknown>, string, Record<string, unknown>, string]> = [
+        ["postNow", d => d.postNow("b1", "ch1", "Hello"), "PostNow", { botIdKey: "b1", channelId: "ch1", body: "Hello" }, postLost],
+        ["editPost", d => d.editPost("b1", 42, "Hi"), "EditPost", { botIdKey: "b1", messageId: 42, body: "Hi" }, postLost],
+        ["schedule", d => d.schedule("b1", "s7", { channelId: "ch1", body: "Hello", at }), "SchedulePost", { botIdKey: "b1", scheduledId: "s7", channelId: "ch1", body: "Hello", at }, queueLost("scheduled")],
+        ["editScheduled", d => d.editScheduled("b1", "s7", 3, "Hi", at), "EditScheduledPost", { botIdKey: "b1", scheduledId: "s7", revision: 3, body: "Hi", at }, queueLost("changed")],
+        ["editScheduled, its words alone", d => d.editScheduled("b1", "s7", 3, "Hi"), "EditScheduledPost", { botIdKey: "b1", scheduledId: "s7", revision: 3, body: "Hi" }, queueLost("changed")],
+        ["cancelScheduled", d => d.cancelScheduled("b1", "s7", 3), "CancelScheduledPost", { botIdKey: "b1", scheduledId: "s7", revision: 3 }, queueLost("canceled")]
+    ];
+
+    const failed = (statusCode: number, errorMessage: string | null): unknown => ({ isSuccess: false, data: null, errorMessage, statusCode });
+
+    test.each(writes)("%s is one block action, its answer the value given", async (_name, request, action, payload) => {
+        const { invoke, calls } = fakeInvoke(ok(7));
+        expect(await request(createBotData(invoke, jest.fn()))).toEqual({ isOk: true, value: 7 });
+        expect(calls()).toEqual([[action, payload]]);
+    });
+
+    test.each(writes)("%s, its answer lost, is unsure and is never asked again", async (_name, request, _action, _payload, lost) => {
+        const thrown = jest.fn(async () => {
+            throw new Error("network");
+        });
+        expect(await request(createBotData(thrown, jest.fn()))).toEqual({ isOk: false, reason: lost, isUnsure: true });
+        expect(thrown).toHaveBeenCalledTimes(1);
+
+        for (const statusCode of [0, 500, 502]) {
+            const { invoke } = fakeInvoke(failed(statusCode, "An error has occurred."));
+            expect(await request(createBotData(invoke, jest.fn()))).toEqual({ isOk: false, reason: lost, isUnsure: true });
+            expect(invoke).toHaveBeenCalledTimes(1);
+        }
+    });
+
+    test.each(writes)("%s says the block's own words where chat's answer to it was lost, still unsure", async (_name, request) => {
+        const { invoke } = fakeInvoke(failed(504, "We could not tell whether Chat did that."));
+        expect(await request(createBotData(invoke, jest.fn()))).toEqual({ isOk: false, reason: "We could not tell whether Chat did that.", isUnsure: true });
+    });
+
+    test.each(writes)("%s refused is not unsure", async (_name, request) => {
+        const { invoke } = fakeInvoke(failed(400, "It has a word that isn't allowed in chat."));
+        expect(await request(createBotData(invoke, jest.fn()))).toEqual({ isOk: false, reason: "It has a word that isn't allowed in chat." });
+    });
+});

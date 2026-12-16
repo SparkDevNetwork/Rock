@@ -9,7 +9,7 @@
          @scroll="reader.read">
         <!-- Everything the feed draws, in one box the reader's place is kept against as it grows. -->
         <div ref="contentElement" data-testid="bot-feed-content">
-            <EmptyState v-if="posts.length === 0"
+            <EmptyState v-if="posts.length === 0 && comingUp.length === 0"
                         class="chat-bots-feed-empty"
                         icon="message"
                         title="Nothing posted yet"
@@ -48,6 +48,46 @@
                     </MessageRow>
                 </div>
             </section>
+            <!-- What is scheduled comes after what was said, as it will: what did not post first, with its reason, then by time. -->
+            <section v-if="comingUp.length > 0" class="chat-bots-day" aria-label="Coming up" data-testid="bot-coming-up">
+                <div class="chat-bots-day-pill" role="separator" data-testid="coming-up-pill"><span>Coming up</span></div>
+                <div v-for="post in comingUp"
+                     :key="post.id"
+                     class="chat-bots-post"
+                     :data-bot-queued-id="post.id"
+                     data-long-press
+                     :tabindex="isTouchLayout && post.id !== queuedEdit?.post.id ? 0 : undefined"
+                     data-testid="bot-queued"
+                     @keydown.enter.self="queuedSheet = offeringQueuedOf(post.id)">
+                    <QueuedRow :queued="rowOf(post)"
+                               :face="{ name: botName, photoUrl: botPhotoUrl }"
+                               isBot
+                               :later="later"
+                               failedLead="Didn't post."
+                               cancelLabel="Cancel post"
+                               :isCancelOnly="!isQueuedEditOffered(post)"
+                               :isEditing="post.id === queuedEdit?.post.id"
+                               :isGone="post.id === queuedEdit?.post.id && queuedEdit.isGone"
+                               :editError="post.id === queuedEdit?.post.id ? queuedEdit.error : null"
+                               :isEditSaving="post.id === queuedEdit?.post.id && queuedEdit.isSaving"
+                               @edit="emit('editQueued', post)"
+                               @cancel="emit('cancelQueued', post)"
+                               @saveEdit="(body, at) => emit('saveQueued', post, body, at)"
+                               @cancelEdit="emit('closeQueued')">
+                        <template #foot>
+                            <div class="chat-bots-post-line" data-testid="bot-queued-line">
+                                <ChannelPill v-if="post.channel" :room="post.channel" />
+                                <span data-testid="bot-queued-by">Scheduled by {{ post.scheduledBy }}</span>
+                                <span v-if="copied?.id === post.id" data-testid="queued-copy-status">{{ copied.status }}</span>
+                            </div>
+                        </template>
+                        <!-- Nobody can save an edit of a post whose channel is gone to them, so its words are offered instead. -->
+                        <template v-if="!post.channel" #fix>
+                            <Button size="sm" data-testid="queued-copy" @click="copyPost(post)">Copy text</Button>
+                        </template>
+                    </QueuedRow>
+                </div>
+            </section>
         </div>
 
         <!-- A phone has no hover, so a long press on a post, or Enter on it, opens its two tools as a sheet, as a message's actions open in chat. -->
@@ -59,6 +99,16 @@
             <button type="button" class="chat-sheet-item is-danger" @click="chooseFromSheet('delete')">
                 <Icon name="trash" />
                 <span class="chat-sheet-label">Delete post</span>
+            </button>
+        </Sheet>
+        <Sheet v-if="isTouchLayout" :isOpen="!!queuedSheet" :label="`${botName}'s scheduled post`" @dismiss="queuedSheet = null">
+            <button v-if="queuedSheet && isQueuedEditOffered(queuedSheet)" type="button" class="chat-sheet-item" @click="chooseFromQueuedSheet('edit')">
+                <Icon name="pencil" />
+                <span class="chat-sheet-label">Edit post</span>
+            </button>
+            <button type="button" class="chat-sheet-item is-danger" @click="chooseFromQueuedSheet('cancel')">
+                <Icon name="x" />
+                <span class="chat-sheet-label">Cancel post</span>
             </button>
         </Sheet>
     </div>
@@ -150,16 +200,22 @@
 
 <script setup lang="ts">
     import { computed, nextTick, onMounted, PropType, ref, watch } from "vue";
-    import { BotPost, BotPoster } from "./types.partial";
+    import { notPostedWords } from "./botQueue.partial";
+    import { copyWords, QueuedEdit } from "../ChatShell/composables/useQueuedEdit.partial";
+    import { BotPost, BotPoster, FeedReveal, QueuedPost } from "./types.partial";
     import { useChatSession } from "../ChatShell/chatSession.partial";
     import MessageRow from "../ChatShell/components/messageRow.partial.obs";
+    import QueuedRow, { QueuedMessage } from "../ChatShell/components/queuedRow.partial.obs";
     import { MessageActionRequest } from "../ChatShell/composables/useMessageActions.partial";
     import { provideRowKeys, useListKeys } from "../ChatShell/composables/useListKeys.partial";
     import { useLongPress } from "../ChatShell/composables/useLongPress.partial";
-    import { useNewestEnd } from "../ChatShell/composables/useNewestEnd.partial";
+    import { topIn, useNewestEnd } from "../ChatShell/composables/useNewestEnd.partial";
     import { dayLabel, startOfDay } from "../ChatShell/feedLayout.partial";
     import { messageDisplay } from "../ChatShell/heldMessage.partial";
+    import { SendLater, WallTime } from "../ChatShell/sendLater.partial";
     import { ChatError } from "../ChatShell/types.partial";
+    import { useAnnouncer } from "../ChatShell/ui/announcer.partial";
+    import Button from "../ChatShell/ui/button.partial.obs";
     import ChannelPill from "../ChatShell/ui/channelPill.partial.obs";
     import EmptyState from "../ChatShell/ui/emptyState.partial.obs";
     import Icon from "../ChatShell/ui/icon.partial.obs";
@@ -204,6 +260,42 @@
             default: false
         },
 
+        /** What is scheduled as the bot, in the order it is shown. */
+        comingUp: {
+            type: Array as PropType<QueuedPost[]>,
+            default: () => []
+        },
+
+        /** The bot's face, for a post that is no message yet and so carries none. */
+        botPhotoUrl: {
+            type: String as PropType<string | null>,
+            default: null
+        },
+
+        /** Whether the bot is off, when a scheduled post can be canceled and not changed. */
+        isBotOff: {
+            type: Boolean,
+            default: false
+        },
+
+        /** The clock a scheduled post's time is read against and changed with. */
+        later: {
+            type: Object as PropType<SendLater>,
+            required: true
+        },
+
+        /** The scheduled post open in the editor; the page owns the edit. */
+        queuedEdit: {
+            type: Object as PropType<QueuedEdit<QueuedPost> | null>,
+            default: null
+        },
+
+        /** The post just made or scheduled here, which is brought into view; a new one each time. */
+        reveal: {
+            type: Object as PropType<FeedReveal | null>,
+            default: null
+        },
+
         /** Whether older posts are left to read, which draws the load-more row at the top. */
         hasOlder: {
             type: Boolean,
@@ -227,7 +319,12 @@
         (e: "edit", post: BotPost): void,
         (e: "delete", post: BotPost): void,
         (e: "saveEdit", post: BotPost, body: string): void,
-        (e: "cancelEdit"): void
+        (e: "cancelEdit"): void,
+        (e: "editQueued", post: QueuedPost): void,
+        (e: "cancelQueued", post: QueuedPost): void,
+        /** The words, and the time only where another was chosen. */
+        (e: "saveQueued", post: QueuedPost, body: string, at?: WallTime): void,
+        (e: "closeQueued"): void
     }>();
 
     const scrollElement = ref<HTMLElement | null>(null);
@@ -244,6 +341,14 @@
     /** The post a long press or Enter opened the sheet on; null while it is closed. */
     const sheetPost = ref<BotPost | null>(null);
 
+    /** The same for a scheduled post, whose sheet holds its own two. */
+    const queuedSheet = ref<QueuedPost | null>(null);
+
+    /** What came of copying a scheduled post's words, said on its own row. */
+    const copied = ref<{ id: string, status: string } | null>(null);
+
+    const { announce } = useAnnouncer();
+
     /** The posts' keys in the column's list, oldest first: each post's message id. */
     const postKeys = computed((): string[] => props.posts.map(post => String(post.message.id)));
 
@@ -257,16 +362,23 @@
         return post && isToolOffered(post) ? post : null;
     }
 
+    /** The scheduled post a press or a key is on, unless it is open in the editor; anyone shown one may cancel it. */
+    function offeringQueuedOf(id: string | undefined): QueuedPost | null {
+        return isTouchLayout.value ? props.comingUp.find(one => one.id === id && one.id !== props.queuedEdit?.post.id) ?? null : null;
+    }
+
     // One long press for the whole feed, on the post under the finger; a post that offers no
     // tools holds nothing, so a press in the editor selects and pastes as in any box.
     useLongPress(scrollElement, {
-        isOn: () => isTouchLayout.value && props.canPost,
+        isOn: () => isTouchLayout.value && (props.canPost || props.comingUp.length > 0),
         heldOf: target => {
-            const held = target.closest<HTMLElement>("[data-bot-post-id]");
-            return held && offeringPostOf(held.dataset.botPostId) ? held : null;
+            const held = target.closest<HTMLElement>("[data-bot-post-id], [data-bot-queued-id]");
+            return held && (offeringPostOf(held.dataset.botPostId) || offeringQueuedOf(held.dataset.botQueuedId)) ? held : null;
         },
         onPress: target => {
-            sheetPost.value = offeringPostOf(target.closest<HTMLElement>("[data-bot-post-id]")?.dataset.botPostId);
+            const held = target.closest<HTMLElement>("[data-bot-post-id], [data-bot-queued-id]");
+            sheetPost.value = offeringPostOf(held?.dataset.botPostId);
+            queuedSheet.value = offeringQueuedOf(held?.dataset.botQueuedId);
         }
     });
 
@@ -323,6 +435,33 @@
         }
     }
 
+    async function copyPost(post: QueuedPost): Promise<void> {
+        const { status } = await copyWords(post.body);
+        copied.value = { id: post.id, status };
+        announce(status);
+    }
+
+    /** A scheduled post as chat's own row draws it. */
+    function rowOf(post: QueuedPost): QueuedMessage {
+        return { id: post.id, body: post.body, pieces: post.pieces, at: post.at, reason: notPostedWords(post, props.botName) };
+    }
+
+    /** A scheduled post can be changed by someone who may post as the bot, where it goes to a room they read, while the bot is on. */
+    function isQueuedEditOffered(post: QueuedPost): boolean {
+        return post.canEdit && !props.isBotOff;
+    }
+
+    function chooseFromQueuedSheet(tool: "edit" | "cancel"): void {
+        const post = queuedSheet.value;
+        queuedSheet.value = null;
+        if (post && tool === "edit") {
+            emit("editQueued", post);
+        }
+        else if (post) {
+            emit("cancelQueued", post);
+        }
+    }
+
     /** The editor's Save and Cancel, which chat's row hands up as requests about its message. */
     function onMessageAction(post: BotPost, request: MessageActionRequest): void {
         if (request.kind === "saveEdit") {
@@ -337,19 +476,40 @@
         return poster.kind === "workflow" ? `Posted by the ${poster.name} workflow` : `Posted by ${poster.name}`;
     }
 
-    // Where the newest and oldest posts are: an older page changes only the oldest, while another
-    // bot's feed, or a post just made, changes the newest.
-    watch([() => props.posts[0]?.message.id, () => props.posts[props.posts.length - 1]?.message.id], async ([firstId, newestId], [oldFirstId, oldNewestId]) => {
+    /** Brings a row into view, held where it is put until the person scrolls; one already whole on screen is left. */
+    function show(row: FeedReveal): void {
+        const scroller = scrollElement.value;
+        const name = row.kind === "post" ? `[data-bot-post-id='${row.id}']` : `[data-bot-queued-id='${row.id}']`;
+        const element = scroller?.querySelector<HTMLElement>(name);
+        if (!scroller || !element) {
+            return;
+        }
+
+        const top = topIn(scroller, element) - scroller.scrollTop;
+        const room = Math.max(0, scroller.clientHeight - element.offsetHeight);
+        if (top < 0 || top > room) {
+            reader.hold(name, top < 0 ? 0 : room);
+        }
+    }
+
+    // Where the newest and oldest posts are: an older page changes only the oldest, another bot's
+    // feed changes both, and a post going out at its minute changes the newest under a reader who
+    // may be anywhere, so only one at the end is kept there. What the reader just made is shown to them.
+    watch([() => props.posts[0]?.message.id, () => props.posts[props.posts.length - 1]?.message.id, () => props.reveal], async ([firstId, newestId, reveal], [oldFirstId, oldNewestId, oldReveal]) => {
         // An older page going in above leaves the post the reader is on where it stands, and
         // through what settles above it after, until they scroll, as chat's conversation keeps it.
         const isOlderAbove = oldFirstId !== undefined && firstId !== oldFirstId && newestId === oldNewestId;
         const keepTop = isOlderAbove ? reader.keepTop("data-message-id") : null;
+        const isArrival = oldNewestId !== undefined && props.posts.some(post => post.message.id === oldNewestId);
 
         await nextTick();
         if (isOlderAbove) {
             keepTop?.();
         }
-        else if (newestId !== oldNewestId) {
+        else if (reveal && reveal !== oldReveal) {
+            show(reveal);
+        }
+        else if (newestId !== oldNewestId && (!isArrival || reader.isAtNewest.value)) {
             reader.toNewest();
         }
     });
