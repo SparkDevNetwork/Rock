@@ -46,14 +46,16 @@ function editorOf(wrapper: VueWrapper): HTMLElement {
     return wrapper.get("[data-testid='composer-input']").element as HTMLElement;
 }
 
-/** Supplies the box's own line separators. A browser placeholder break carries no text. */
-async function type(wrapper: VueWrapper, text: string): Promise<void> {
+/** Supply either the box's separators or the browser's native breaks. */
+async function type(wrapper: VueWrapper, text: string, nativeBreaks = false): Promise<void> {
     const editor = editorOf(wrapper);
     const nodes: Node[] = [];
     text.split("\n").forEach((line, index) => {
         if (index > 0) {
             const br = document.createElement("br");
-            br.dataset.marker = "\n";
+            if (!nativeBreaks) {
+                br.dataset.marker = "\n";
+            }
             nodes.push(br);
         }
         if (line) {
@@ -456,10 +458,10 @@ describe("the composer's send button", () => {
 // cap, past which it scrolls; jsdom lays nothing out, so a cell reads what decides that height:
 // the lines drawn, and no fixed height set over them.
 describe("the composer's text box", () => {
-    test("grows to the height of what is typed, which the sheet caps before it scrolls", async () => {
+    test.each([false, true])("grows to the height of what is typed, which the sheet caps before it scrolls (native breaks %s)", async native => {
         const wrapper = mountComposer({ attachTo: document.body });
 
-        await type(wrapper, "one\ntwo\nthree\nfour");
+        await type(wrapper, "one\ntwo\nthree\nfour", native);
 
         const editor = editorOf(wrapper);
         expect(boxText(wrapper)).toBe("one\ntwo\nthree\nfour");

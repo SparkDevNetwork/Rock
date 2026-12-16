@@ -1534,6 +1534,70 @@ test("typed link syntax cannot point a web address at another site", () => {
     expect(textOf(w)).toBe("https://good.example end");
 });
 
+test("a native backspace between repeated letters keeps the keyboard's caret", () => {
+    const w = draw("book", null);
+    selectRange(w, 2);
+    const root = editor(w);
+    const node = root.firstChild as Text;
+    node.deleteData(1, 1);
+    caretAt(range => range.setStart(node, 1));
+    root.dispatchEvent(new InputEvent("input", { inputType: "deleteContentBackward" }));
+    typeKeys(w, "x");
+    expect(textOf(w)).toBe("bxok");
+});
+
+test.each([
+    ["hi ", "hi"],
+    ["hi\n", "hi"]
+])("backspacing out of empty bold after %j leaves no markers", (start, expected) => {
+    const w = draw(start, null);
+    caretAtEnd(w);
+    inputType(w, "formatBold");
+    inputType(w, "deleteContentBackward");
+    expect(textOf(w)).toBe(expected);
+    typeKeys(w, "x");
+    expect(textOf(w)).toBe(expected + "x");
+});
+
+test.each(["div", "br"])("a keyboard's own %s separates composed lines", tag => {
+    const w = draw("", null);
+    const root = editor(w);
+    caretAtEnd(w);
+    root.dispatchEvent(new CompositionEvent("compositionstart"));
+    const line = document.createElement(tag);
+    root.append("ab", line);
+    if (tag === "br") {
+        root.append("cd");
+    }
+    else {
+        line.append("cd");
+    }
+    caretAtEnd(w);
+    root.dispatchEvent(new CompositionEvent("compositionend"));
+    expect(textOf(w)).toBe("ab\ncd");
+});
+
+test.each(["insert", "compose"])("a selection to the next row's start includes its break on %s", how => {
+    const w = draw("ab\ncd", null);
+    const root = editor(w);
+    const [first, second] = Array.from(root.querySelectorAll("[data-line]"));
+    select(range => {
+        range.setStart(first.firstChild!, 1);
+        range.setEnd(second, 0);
+    });
+    if (how === "compose") {
+        root.dispatchEvent(new CompositionEvent("compositionstart"));
+        const range = window.getSelection()!.getRangeAt(0);
+        range.deleteContents();
+        range.insertNode(document.createTextNode("x"));
+        root.dispatchEvent(new CompositionEvent("compositionend"));
+    }
+    else {
+        inputType(w, "insertText", "x");
+    }
+    expect(textOf(w)).toBe("axcd");
+});
+
 // This oracle knows words, line breaks and one atomic mention, never parser
 // offsets. A second box reads the sendable text as a restored draft would.
 test.each([73129, 5, 3])("seeded mixed edits agree with plain words and a fresh load after every step (%i)", initialSeed => {
@@ -1613,6 +1677,41 @@ test.each([73129, 5, 3])("seeded mixed edits agree with plain words and a fresh 
             .toEqual({ step, action, words: plain, loaded: plain, text });
     }
     expect(operations.size).toBe(9);
+
+    // Pick both ends independently, including repeated letters and the
+    // break between two marked or unmarked lines. Follow each edit with
+    // one more letter so a misplaced caret also fails the word oracle.
+    for (let step = 0; step < 96; step++) {
+        const marked = step % 2 === 1;
+        const line = (): string => "a" + Array.from({ length: 5 }, () => "ab "[pick(3)]).join("") + "b";
+        const lines = [line(), line()];
+        const words = lines.join("\n");
+        const source = marked ? lines.map(value => "*" + value + "*").join("\n") : words;
+        box(w).setText(source);
+        const offset = (at: number): number => marked ? at + (at > lines[0].length ? 3 : 1) : at;
+        const a = pick(words.length + 1);
+        const b = pick(2) ? a : pick(words.length + 1);
+        let from = Math.min(a, b);
+        const to = Math.max(a, b);
+        const insert = ["a", "b", " ", "\n", ""][pick(5)];
+        if (!insert && from === to && from > 0) {
+            from--;
+        }
+        selectRange(w, offset(from), offset(to));
+        const range = window.getSelection()!.getRangeAt(0).cloneRange();
+        if (range.startContainer === range.endContainer && range.startContainer instanceof Text && insert !== "\n") {
+            keyboardEdit(w, range, insert || null);
+        }
+        else {
+            inputType(w, insert ? "insertText" : "deleteContentBackward", insert || null);
+        }
+        typeKeys(w, "b");
+        const expected = words.slice(0, from) + insert + "b" + words.slice(to);
+        box(restored).setText(textOf(w));
+        expect({ step, source, from, to, insert, words: visible(w), loaded: visible(restored) })
+            .toEqual({ step, source, from, to, insert, words: expected, loaded: expected });
+    }
+
     w.unmount();
     restored.unmount();
 });
