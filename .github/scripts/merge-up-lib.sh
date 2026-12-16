@@ -493,9 +493,15 @@ mu_deletion_info() {
 # merged into deleted when a recorded kept deletion (MU_DELETIONS) covers that
 # exact change, and lists them in $1/kept-deleted (mu_deletion_info lines).
 mu_keep_recorded_deletions() {
-  local dir=$1 f stages info
+  local dir=$1 f stages info conflicted
   : > "$dir/kept-deleted"
-  git diff --name-only --diff-filter=U | while IFS= read -r f; do
+  # The list is read before the loop on purpose. Piped straight into the
+  # loop, git diff is still running while the loop changes the index, and it
+  # can hold index.lock while it refreshes the index on its way out, so the
+  # git commands in the loop fail now and then on big merges.
+  conflicted=$(git diff --name-only --diff-filter=U)
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
     stages=$(git ls-files -u -- "$f" | awk '{print $3}' | sort -u | tr -d '\n')
     [ "$stages" = "13" ] || continue
     info=$(mu_deletion_info "$f")
@@ -503,7 +509,7 @@ mu_keep_recorded_deletions() {
     git rm -q --cached -- "$f" > /dev/null
     rm -f -- "$f"
     printf '%s\n' "$info" >> "$dir/kept-deleted"
-  done
+  done <<< "$conflicted"
 }
 
 # Says where the kept deletion with id $1 came from.
@@ -1296,7 +1302,7 @@ mu_render_check_comment() {
 # Re-runs merge commit $1 and records how each conflict in it was resolved.
 # Works like git's contrib/rerere-train.sh.
 mu_train() {
-  local m=$1 recording pr now
+  local m=$1 recording pr now conflicted f
   # Skip clean merges cheaply, without touching the working files.
   if git merge-tree --write-tree --no-messages "$m^1" "$m^2" > /dev/null 2>&1; then
     return 0
@@ -1306,7 +1312,10 @@ mu_train() {
   git clean -fdq
   git merge --no-ff --no-commit "$m^2" > /dev/null 2>&1 || true
 
-  git diff --name-only --diff-filter=U | while IFS= read -r f; do
+  # Read before the loop, not piped into it: see mu_keep_recorded_deletions.
+  conflicted=$(git diff --name-only --diff-filter=U)
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
     # Deleted as the resolution: rerere can't record that. When the branch
     # merged into had deleted it, that's a kept deletion (see the top of this
     # file), recorded in MU_DELETIONS instead.
@@ -1325,7 +1334,7 @@ mu_train() {
       git rerere forget -- "$f"
     fi
     git checkout -q "$m" -- "$f"
-  done
+  done <<< "$conflicted"
 
   # MERGE_RR lists "<recording id><TAB><path>" for each conflict rerere is
   # about to record.
