@@ -25,6 +25,7 @@ using System.Web.UI.WebControls;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
+using Rock.Security;
 using Rock.Web.Cache;
 
 namespace Rock.Web.UI.Controls
@@ -428,6 +429,14 @@ namespace Rock.Web.UI.Controls
         /// <param name="e">The <see cref="EventArgs"/> instance containing the event data.</param>
         protected void btnSave_Click( object sender, EventArgs e )
         {
+            var definedType = DefinedTypeCache.Get( DefinedTypeId );
+            var currentPerson = ( Page as RockPage )?.CurrentPerson;
+
+            if ( definedType == null || !definedType.IsAuthorized( Authorization.EDIT, currentPerson ) )
+            {
+                return;
+            }
+
             DefinedValue definedValue;
             var rockContext = RockApp.Current.CreateRockContext();
             DefinedValueService definedValueService = new DefinedValueService( rockContext );
