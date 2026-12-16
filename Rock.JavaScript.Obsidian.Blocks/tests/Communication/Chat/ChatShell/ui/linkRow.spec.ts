@@ -1,0 +1,45 @@
+// <copyright>
+// Copyright by the Spark Development Network
+//
+// Licensed under the Rock Community License (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.rockrms.com/license
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+// </copyright>
+
+import { mount } from "@vue/test-utils";
+import LinkRow from "../../../../../src/Communication/Chat/ChatShell/ui/linkRow.partial.obs";
+
+const link = { from: 0, to: 24, url: "https://example.org" };
+
+test.each(["javascript:bad", "https://", "https://x.org) words", "ftp://example.org"])("rejects %s on blur and Enter", async url => {
+    const row = mount(LinkRow, { props: { link } });
+    const field = row.get("input");
+    await field.setValue(url);
+    await field.trigger("blur");
+    await field.trigger("keydown", { key: "Enter" });
+    expect(field.attributes("aria-invalid")).toBe("true");
+    expect(row.emitted("write")).toBeUndefined();
+    await field.setValue("http://example.net");
+    await field.trigger("keydown", { key: "Enter" });
+    expect(row.emitted("write")).toEqual([["http://example.net"]]);
+    row.unmount();
+});
+
+test("moving to a different link resets the field and clears the error", async () => {
+    const row = mount(LinkRow, { props: { link } });
+    const field = row.get<HTMLInputElement>("input");
+    await field.setValue("ftp://example.org");
+    await field.trigger("blur");
+    await row.setProps({ link: { ...link, from: 30, to: 54 } });
+    expect(field.element.value).toBe(link.url);
+    expect(field.attributes("aria-invalid")).toBeUndefined();
+    row.unmount();
+});

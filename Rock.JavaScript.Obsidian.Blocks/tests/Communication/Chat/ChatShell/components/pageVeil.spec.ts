@@ -191,6 +191,17 @@ describe("the column's stand-in box", () => {
         expect(editor.attributes("data-testid")).toBe("veil-draft");
     });
 
+    test("the formatted stand-in has the same lines as the live box, including its hidden fences", () => {
+        const text = "*one*\n- two\n```\nthree\n```";
+        const draft = drawStandIn({ draft: { text, mentions: [], isAlsoSent: false } }).getComponent(ChipEditor);
+        const live = mount(ChipEditor, { props: { text } });
+        expect(draft.get("strong").text()).toBe("one");
+        expect(draft.get("[data-line=bullet]").text()).toBe("two");
+        expect(draft.get(".chat-ed-block").text()).toBe("three");
+        expect(draft.element.childNodes[0].isEqualNode(live.element.childNodes[0])).toBe(true);
+        live.unmount();
+    });
+
     test("with no draft, holds the empty editor, so it stands one line tall as the box at rest", () => {
         const editor = drawStandIn({ draft: null }).get(".chat-veil-composer").getComponent(ChipEditor);
 

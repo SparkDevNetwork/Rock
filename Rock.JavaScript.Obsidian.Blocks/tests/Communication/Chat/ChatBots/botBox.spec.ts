@@ -119,6 +119,17 @@ describe("the bot's message box", () => {
         expect(chosen.emitted("update:channel")).toEqual([[null]]);
     });
 
+    test("Enter posts a formatted message with its original markers", async () => {
+        const text = "*Tonight* [plan](https://example.org)";
+        const wrapper = draw({ channel: prayer, text });
+        const input = wrapper.get("[data-testid='composer-input']");
+        expect(input.get("strong").text()).toBe("Tonight");
+        expect(input.get(".chat-lnk").text()).toBe("plan");
+        await input.trigger("keydown", { key: "Enter" });
+        expect(wrapper.emitted("post")).toEqual([["ch-prayer", text]]);
+        wrapper.unmount();
+    });
+
     test("posts the words to the picked channel", () => {
         const wrapper = draw({ channel: prayer, text: "Prayer meeting tonight" });
         send(wrapper, "Prayer meeting tonight");

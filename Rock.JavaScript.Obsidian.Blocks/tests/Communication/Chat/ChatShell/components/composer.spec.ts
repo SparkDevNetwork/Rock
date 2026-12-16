@@ -2236,3 +2236,70 @@ describe("while chat cannot reach its server", () => {
         expect(back.emitted("retryFailed")).toHaveLength(1);
     });
 });
+
+describe("formatting at the caret", () => {
+    async function at(selector: string): Promise<VueWrapper> {
+        const w = mountComposer({ attachTo: document.body, props: { text: "*word* [plan](https://example.org) https://example.net" } });
+        editorOf(w).focus();
+        window.getSelection()!.collapse(editorOf(w).querySelectorAll(selector)[selector === ".chat-lnk" ? 1 : 0].firstChild!, 2);
+        document.dispatchEvent(new Event("selectionchange"));
+        await nextTick();
+        return w;
+    }
+
+    test("the open button and current tool stay pressed until the mark comes off", async () => {
+        const w = await at("strong");
+        const toggle = w.get("[data-testid='composer-format']");
+        await toggle.trigger("click");
+        expect(toggle.classes()).toContain("is-open");
+        expect(toggle.attributes("aria-pressed")).toBe("true");
+        const [bold, italic] = formatButtons(w);
+        expect(bold.classList.contains("is-open")).toBe(true);
+        expect(bold.getAttribute("aria-pressed")).toBe("true");
+        expect(italic.getAttribute("aria-pressed")).toBe("false");
+        bold.click();
+        await nextTick();
+        expect(boxText(w)).toBe("word [plan](https://example.org) https://example.net");
+        expect(bold.getAttribute("aria-pressed")).toBe("false");
+        await toggle.trigger("click");
+        expect(toggle.classes()).not.toContain("is-open");
+        w.unmount();
+    });
+
+    test("a bare link has no row", async () => {
+        const w = await at(".chat-lnk");
+        expect(w.find("[data-testid='link-address']").exists()).toBe(false);
+        w.unmount();
+    });
+
+    test.each(["Enter", "Escape", "invalid", "remove", "blur"])("a labelled address handles %s without sending or cancelling", async action => {
+        const w = await at("[data-host='example.org'] .chat-lnk");
+        const input = w.get<HTMLInputElement>("[data-testid='link-address']");
+        input.element.focus();
+        expect(input.element.value).toBe("https://example.org");
+        await input.setValue(action === "invalid" ? "ftp://example.net" : "https://rockchat.app/page/3");
+        if (action === "remove") {
+            await w.get("[aria-label='Remove link']").trigger("click");
+        }
+        else if (action === "blur") {
+            input.element.blur();
+            await nextTick();
+        }
+        else {
+            await input.trigger("keydown", { key: action === "Escape" ? action : "Enter" });
+        }
+        if (action === "invalid") {
+            expect(input.attributes("aria-invalid")).toBe("true");
+            expect(w.text()).toContain("Use an address that starts with https://");
+        }
+        const expected = action === "remove" ? "plan" : action === "Enter" || action === "blur"
+            ? "[plan](https://rockchat.app/page/3)" : "[plan](https://example.org)";
+        expect(boxText(w)).toBe("*word* " + expected + " https://example.net");
+        expect(w.emitted("send")).toBeUndefined();
+        expect(w.emitted("cancelQuote")).toBeUndefined();
+        if (action !== "invalid") {
+            expect(document.activeElement).toBe(editorOf(w));
+        }
+        w.unmount();
+    });
+});

@@ -1262,3 +1262,12 @@ test("a mention can start just after the space in a line prefix", () => {
     typeKeys(w, "@an");
     expect(w.emitted("mentionQuery")?.slice(-1)).toEqual([["an"]]);
 });
+
+test("loading new text clears the previous room's link and active formats even without a selection", () => {
+    const w = draw("*[plan](https://example.org)*", null);
+    selectRange(w, 3);
+    document.dispatchEvent(new Event("selectionchange"));
+    window.getSelection()!.removeAllRanges();
+    box(w).setText("");
+    expect(w.emitted("formats")?.slice(-1)).toEqual([[[], null]]);
+});

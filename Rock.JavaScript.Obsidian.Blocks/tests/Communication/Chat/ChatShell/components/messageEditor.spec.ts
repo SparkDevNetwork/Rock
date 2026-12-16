@@ -218,3 +218,25 @@ describe("the editor's width", () => {
         expect(draw(false).get("[data-testid='message-editor']").classes()).not.toContain("is-phone");
     });
 });
+
+test("the edit keeps its marks and only the edit's own Enter saves the changed link", async () => {
+    const w = draw(false, keeping({ 42: "*Sunday* [plan](https://example.org)" }));
+    await nextTick();
+    expect(w.get("strong").text()).toBe("Sunday");
+    expect(w.find("[role=toolbar]").exists()).toBe(false);
+    window.getSelection()!.collapse(w.get(".chat-lnk").element.firstChild!, 2);
+    document.dispatchEvent(new Event("selectionchange"));
+    await nextTick();
+    const field = w.get<HTMLInputElement>("[data-testid='link-address']");
+    field.element.focus();
+    await field.setValue("https://other.org");
+    await field.trigger("keydown", { key: "Escape" });
+    expect(w.emitted("cancel")).toBeUndefined();
+    expect(field.element.value).toBe("https://example.org");
+    field.element.focus();
+    await field.setValue("https://new.org");
+    await field.trigger("keydown", { key: "Enter" });
+    expect(w.emitted("save")).toBeUndefined();
+    await enter(w);
+    expect(w.emitted("save")).toEqual([["*Sunday* [plan](https://new.org)"]]);
+});
