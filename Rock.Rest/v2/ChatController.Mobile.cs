@@ -27,7 +27,7 @@ using Rock.Security;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatShell;
 using Rock.ViewModels.Rest.Chat;
 
-#if WEBFORMS
+#if NETFRAMEWORK
 using HttpPostAttribute = System.Web.Http.HttpPostAttribute;
 using IActionResult = System.Web.Http.IHttpActionResult;
 using RouteAttribute = System.Web.Http.RouteAttribute;
