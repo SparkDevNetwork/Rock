@@ -51,67 +51,61 @@ export function wrapped(text: string, from: number, to: number, markers: readonl
         return { text: text.slice(0, from) + marker + marker + text.slice(to), start: from + marker.length, end: from + marker.length };
     }
 
-    let start = from;
-    let end = to;
-    while (start < end && /\s/.test(text[start])) {
-        start++;
+    const doc = parseFormat(text);
+    const pairs = markerPairs(text, doc);
+    // A selection can start on either side of an invisible marker. Expand
+    // intersected labels as units so a tool never edits their address.
+    for (const { open, close } of pairs) {
+        if (from < close.from && to > open.to && (text[open.from] === "[" || markers.includes(text.slice(open.from, open.to)))) {
+            from = Math.min(from, open.from);
+            to = Math.max(to, close.to);
+        }
     }
-    while (end > start && /\s/.test(text[end - 1])) {
-        end--;
+    const units = text.split("");
+    const marked = new Set<number>();
+    for (const { open, close } of pairs) {
+        if (open.from >= from && close.to <= to && markers.includes(text.slice(open.from, open.to))) {
+            units.fill("", open.from, open.to);
+            units.fill("", close.from, close.to);
+            for (let i = open.to; i < close.from; i++) {
+                marked.add(i);
+            }
+        }
     }
-    if (start === end) {
+    const spans: Span[] = [];
+    let remove = true;
+    for (const line of doc.lines) {
+        let start = Math.max(from, line.markerTo ?? line.from);
+        let end = Math.min(to, line.to);
+        while (start < end && !units[start].trim()) {
+            start++;
+        }
+        while (end > start && !units[end - 1].trim()) {
+            end--;
+        }
+        if (start < end) {
+            spans.push({ from: start, to: end });
+            for (let i = start; i < end; i++) {
+                if (units[i].trim() && !marked.has(i)) {
+                    remove = false;
+                }
+            }
+        }
+    }
+    if (!spans.length) {
         return null;
     }
-
-    const lines = text.slice(start, end).split("\n");
-    const longestFirst = [...markers].sort((a, b) => b.length - a.length);
-    // wrapped whole: "*a* and *b*" is two marked words, not one run wrapped from the outside in
-    const wrapperOf = (words: string): string | undefined => longestFirst.find(each => words.length > each.length * 2 && words.startsWith(each) && words.endsWith(each) && !words.slice(each.length, -each.length).includes(each));
-    const unmarked = (words: string): string => longestFirst.reduce((made, each) => {
-        const marker = each.replace(/[*~`_]/g, "\\$&");
-        return made.replace(new RegExp(`(^|\\W)${marker}(\\S|\\S.*?\\S)${marker}(?=$|\\W)`, "g"), "$1$2");
-    }, words);
-
-    // a line's list or quote mark, where the line starts in the selection
-    const lineMarkOf = (line: string, index: number): string => index > 0 || start === 0 || text[start - 1] === "\n" ? anyLinePattern.exec(line)?.[0] ?? "" : "";
-
-    // wrapped just outside the selection, on one line
-    const outside = lines.length === 1 ? longestFirst.find(each => text.slice(start - each.length, start) === each && text.slice(end, end + each.length) === each) : undefined;
-    if (outside && !wrapperOf(lines[0])) {
-        return { text: text.slice(0, start - outside.length) + lines[0] + text.slice(end + outside.length), start: start - outside.length, end: end - outside.length };
+    if (!remove) {
+        for (const span of spans) {
+            units[span.from] = marker + units[span.from];
+            units[span.to - 1] += marker;
+        }
     }
-
-    const isUnwrapping = lines.every((line, index) => !line.slice(lineMarkOf(line, index).length).trim() || !!wrapperOf(line.slice(lineMarkOf(line, index).length).trim()));
-    let isFirstWrapped = false;
-    let isLastWrapped = false;
-    const out = lines.map((whole, index) => {
-        const lineMark = lineMarkOf(whole, index);
-        const line = whole.slice(lineMark.length);
-        const words = line.trim();
-        if (!words) {
-            return whole;
-        }
-
-        const lead = lineMark + line.slice(0, line.length - line.trimStart().length);
-        const tail = whole.slice(lead.length + words.length);
-        const wrapper = wrapperOf(words);
-        let made = words;
-        if (isUnwrapping && wrapper) {
-            made = words.slice(wrapper.length, -wrapper.length);
-        }
-        else if (!wrapper) {
-            made = marker + unmarked(words) + marker;
-            isFirstWrapped = isFirstWrapped || (index === 0 && !lineMark);
-            isLastWrapped = index === lines.length - 1;
-        }
-
-        return lead + made + tail;
-    }).join("\n");
-
+    const width = remove ? 0 : marker.length;
     return {
-        text: text.slice(0, start) + out + text.slice(end),
-        start: start + (isFirstWrapped ? marker.length : 0),
-        end: start + out.length - (isLastWrapped ? marker.length : 0)
+        text: units.join(""),
+        start: units.slice(0, spans[0].from).join("").length + width,
+        end: units.slice(0, spans[spans.length - 1].to).join("").length - width
     };
 }
 

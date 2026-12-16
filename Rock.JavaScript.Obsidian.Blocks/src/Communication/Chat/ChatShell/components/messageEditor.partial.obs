@@ -5,7 +5,7 @@
          :class="{ 'is-community': isCommunity, 'is-phone': isPhone }"
          data-testid="message-editor"
          @keydown="onKeydown">
-        <LinkRow v-if="link" :link="link" @write="editor?.setLink(link.from, $event)" @dismiss="editor?.focus()" />
+        <LinkRow v-if="link" :link="link" @write="editor?.setLink(link.from, $event)" @leave="editor?.setLink(link.from, $event, false)" @dismiss="editor?.focus()" />
         <ChipEditor ref="editor"
                     class="chat-editor-input"
                     :text="initialText"

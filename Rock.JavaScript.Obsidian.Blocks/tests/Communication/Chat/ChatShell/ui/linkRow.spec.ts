@@ -53,7 +53,8 @@ test("tabbing through Remove link to a different row applies the address exactly
     row.get<HTMLButtonElement>("button").element.focus();
     expect(row.emitted("write")).toBeUndefined();
     other.get<HTMLInputElement>("input").element.focus();
-    expect(row.emitted("write")).toEqual([["https://elsewhere.net"]]);
+    expect(row.emitted("leave")).toEqual([["https://elsewhere.net"]]);
+    expect(row.emitted("write")).toBeUndefined();
     row.unmount();
     other.unmount();
 });

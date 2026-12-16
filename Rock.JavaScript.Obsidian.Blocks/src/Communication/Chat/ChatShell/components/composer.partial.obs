@@ -117,7 +117,7 @@
                 </div>
             </Transition>
 
-            <LinkRow v-if="link" :link="link" @write="editor?.setLink(link.from, $event)" @dismiss="editor?.focus()" />
+            <LinkRow v-if="link" :link="link" @write="editor?.setLink(link.from, $event)" @leave="editor?.setLink(link.from, $event, false)" @dismiss="editor?.focus()" />
             <form ref="boxElement" class="chat-composer-box" @submit.prevent="onSubmit" @focusin="onBoxFocusIn" @focusout="onBoxFocusOut" @paste.capture="onPaste">
                 <!-- What the owner leads the box with, such as the face a post will go as. -->
                 <slot name="lead" />

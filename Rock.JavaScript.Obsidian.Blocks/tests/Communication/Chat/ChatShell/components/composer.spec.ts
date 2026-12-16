@@ -2316,7 +2316,10 @@ describe("formatting at the caret", () => {
         expect(boxText(w)).toBe("*word* " + expected + " https://example.net");
         expect(w.emitted("send")).toBeUndefined();
         expect(w.emitted("cancelQuote")).toBeUndefined();
-        if (action !== "invalid") {
+        if (action === "blur") {
+            expect(document.activeElement).toBe(document.body);
+        }
+        else if (action !== "invalid") {
             expect(document.activeElement).toBe(editorOf(w));
         }
         w.unmount();
