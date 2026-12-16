@@ -2538,6 +2538,12 @@ test.each(["", "Hello "])("a composing word after %s enables Send and reaches th
     expect(w.emitted("update:text")?.at(-1)).toEqual([prefix + "there"]);
     expect(w.get("[data-testid='composer-send']").attributes("disabled")).toBeUndefined();
     await w.get("form").trigger("submit");
+    expect(w.emitted("send")).toBeUndefined();
+    el.dispatchEvent(new CompositionEvent("compositionend"));
+    await w.get("form").trigger("submit");
+    expect(w.emitted("send")).toBeUndefined();
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    await w.get("form").trigger("submit");
     expect(w.emitted("send")).toEqual([[prefix + "there"]]);
     w.unmount();
 });

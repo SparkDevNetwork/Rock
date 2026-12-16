@@ -1113,7 +1113,10 @@
      * that cannot make a send key makes no row, so the box keeps the text instead.
      */
     function onSubmit(): void {
-        editor.value?.finishComposition();
+        if (editor.value?.isConfirming()) {
+            return;
+        }
+
         // Words the owner holds are a send asked for, so the owner is told, to say what it still needs.
         if (props.isSendHeld && isReady.value) {
             emit("sendHeld");
