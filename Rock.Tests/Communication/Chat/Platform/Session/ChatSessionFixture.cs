@@ -184,6 +184,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
                 GroupMemberStatus = status,
                 IsArchived = isArchived
             } );
+            rockContext.SaveChanges();
         }
 
         /// <summary>
@@ -202,6 +203,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
                 GroupMemberStatus = status,
                 IsArchived = isArchived
             } );
+            rockContext.SaveChanges();
         }
 
         /// <summary>
