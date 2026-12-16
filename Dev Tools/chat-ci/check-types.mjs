@@ -74,6 +74,7 @@ const PROBES = [
     kind: 'templates',
     file: 'templateProbe.obs',
     code: 'TS2339',
+    member: 'notDeclaredOnTheProbe',
     text: '<template>\n    <div>{{ box.notDeclaredOnTheProbe }}</div>\n</template>\n\n'
       + '<script setup lang="ts">\n    defineProps<{ box: { title: string } }>();\n</script>\n',
   },
@@ -156,8 +157,11 @@ function checkTypes(project, chat, probe, checker) {
 
   const run = runChecker(checker, tsconfig);
 
-  // A probe error is found by its file and code; any other error in a probe file is reported.
-  const isProbe = (error, { file, code }) => error.file !== null && error.code === code && pathKey(resolve(blocksPackage, error.file)) === pathKey(join(probe, file));
+  // Without Vue the template can report TS2339 for the prop itself. Only a diagnostic
+  // about its missing member proves that the checker resolved the prop's type.
+  const isProbe = (error, { file, code, member }) => error.file !== null && error.code === code
+    && (!member || error.text.includes(member))
+    && pathKey(resolve(blocksPackage, error.file)) === pathKey(join(probe, file));
   const missing = PROBES.filter((expected) => !run.errors.some((error) => isProbe(error, expected)));
   if (missing.length > 0) {
     const kinds = missing.map(({ kind }) => kind).join(' and ');
