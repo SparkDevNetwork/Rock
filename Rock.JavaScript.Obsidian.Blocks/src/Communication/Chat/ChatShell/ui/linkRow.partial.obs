@@ -2,7 +2,6 @@
 <template>
     <div class="chat-composer-quote" data-testid="link-row" @blur.capture="onBlur">
         <span class="chat-composer-quote-mark"><Icon name="link" size="sm" /></span>
-        <span class="chat-sr-only" role="status">Link address available</span>
         <Field v-model="address"
                class="chat-link-field"
                aria-label="Link address"
@@ -25,8 +24,9 @@
 </style>
 
 <script setup lang="ts">
-    import { computed, PropType, ref, watch } from "vue";
+    import { computed, onMounted, PropType, ref, watch } from "vue";
     import { labelledLink } from "../formatGrammar.partial";
+    import { useAnnouncer } from "./announcer.partial";
     import Field from "./field.partial.obs";
     import Icon from "./icon.partial.obs";
     import IconButton from "./iconButton.partial.obs";
@@ -42,6 +42,8 @@
         (e: "dismiss"): void;
     }>();
 
+    const { announce } = useAnnouncer();
+    onMounted(() => announce("Link address available"));
     const address = ref(props.link.url);
     const invalid = ref(false);
     const reason = computed(() => /^https?:\/\//i.test(address.value)
