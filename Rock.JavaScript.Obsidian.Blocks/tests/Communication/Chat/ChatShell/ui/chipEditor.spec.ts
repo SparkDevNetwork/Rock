@@ -1419,13 +1419,128 @@ describe("editing at a parsed boundary", () => {
     });
 });
 
+/** Chrome may still delete at the original offsets in a reused text node after cancellation. */
+function keyboardEdit(w: VueWrapper, target: Range, data: string | null): boolean {
+    const root = editor(w);
+    const inputType = data === null ? "deleteContentBackward" : "insertText";
+    const event = new InputEvent("beforeinput", { inputType, data, cancelable: true });
+    const node = target.startContainer;
+    const start = target.startOffset;
+    const end = target.endOffset;
+    Object.defineProperty(event, "getTargetRanges", { value: () => [target] });
+    root.dispatchEvent(event);
+    if (!event.defaultPrevented || data === null) {
+        if (node instanceof Text && root.contains(node) && start <= node.length) {
+            node.replaceData(start, end - start, data ?? "");
+            caretAt(range => range.setStart(node, start + (data?.length ?? 0)));
+        }
+        root.dispatchEvent(new InputEvent("input", { inputType, data }));
+    }
+    return !event.defaultPrevented;
+}
+
+describe.each([
+    ["plain", "", ""],
+    ["after bold", "*Hello* ", ""],
+    ["after a mention", "<@all> ", ""],
+    ["second line", "Hello\n", ""],
+    ["bold", "*", "*"],
+    ["list", "- ", ""],
+    ["link", "[", "](https://x.org)"]
+])("recorded keyboard in %s", (_place, prefix, suffix) => {
+    test.each(["mid-back", "mid-hold", "mid-correct", "mid-suggest", "mid-spaces", "old-word"])("%s", file => {
+        const log = readFileSync(join(__dirname, "keyboard", file + ".txt"), "utf8").replace(/·/g, " ").replace(/⏎/g, "\n");
+        const [, initial, at] = /text "(.+)"  caret (\d+)/.exec(log)!;
+        const expected = prefix + JSON.parse(/^BOX (".*") published/m.exec(log)![1]) + suffix;
+        const w = draw(prefix + initial + suffix, [mentionAll]);
+        selectRange(w, prefix.length + Number(at));
+        const canceled: string[] = [];
+        for (const line of log.split("\n").filter(item => item.includes(" beforeinput "))) {
+            const [, data, over] = /(?:insertText, "(.*)"|deleteContentBackward, no data, over "(.*)")$/.exec(line)!;
+            const range = window.getSelection()!.getRangeAt(0).cloneRange();
+            if (over) {
+                range.setStart(range.endContainer, range.endOffset - over.length);
+                expect(range.toString()).toBe(over);
+                select(selection => {
+                    selection.setStart(range.startContainer, range.startOffset);
+                    selection.setEnd(range.endContainer, range.endOffset);
+                });
+            }
+            if (!keyboardEdit(w, range, data ?? null)) {
+                canceled.push(line);
+            }
+        }
+        expect(w.emitted("update:text")?.slice(-1)).toEqual([[expected]]);
+        expect(textOf(w)).toBe(expected);
+        expect(canceled).toEqual([]);
+    });
+});
+
+test.each([
+    ["*abc*def", 2, 6, "aef"],
+    ["abc<@all>def", 2, 10, "abef"],
+    ["abc\ndef", 2, 5, "abef"]
+] as const)("a canceled keyboard range across %s survives a late deletion", (text, from, to, expected) => {
+    const w = draw(text, [mentionAll]);
+    selectRange(w, from, to);
+    const target = window.getSelection()!.getRangeAt(0).cloneRange();
+    selectRange(w, to);
+    expect(keyboardEdit(w, target, null)).toBe(false);
+    expect(textOf(w)).toBe(expected);
+    typeKeys(w, "X");
+    expect(textOf(w)).toBe(expected.slice(0, -2) + "Xef");
+});
+
+test("the keyboard replaces its target even when the selection stays at the end", () => {
+    const w = draw("*A* dont come", null);
+    selectRange(w, 4, 8);
+    const target = window.getSelection()!.getRangeAt(0).cloneRange();
+    caretAtEnd(w);
+    expect(keyboardEdit(w, target, "don't")).toBe(true);
+    expect(textOf(w)).toBe("*A* don't come");
+    typeKeys(w, "!");
+    expect(textOf(w)).toBe("*A* don't! come");
+});
+
+test("editing an address label drops the old destination only on the edited link", () => {
+    const loaded = "[https://a.org](https://b.org) ";
+    const w = draw(loaded + "[https://x.org](https://x.org)", null);
+    selectRange(w, loaded.length + 9, loaded.length + 10);
+    typeKeys(w, "y");
+    expect(textOf(w)).toBe(loaded + "https://y.org");
+    typeKeys(w, "z");
+    expect(textOf(w)).toBe(loaded + "https://yz.org");
+});
+
+test("pasting a complete address and newline over a label keeps the address and line break", () => {
+    const w = draw("see [site](https://x.org) now", null);
+    selectRange(w, 5, 9);
+    editor(w).dispatchEvent(clipboardEvent("paste", { "text/plain": "https://y.org\n" }));
+    expect(textOf(w)).toBe("see https://y.org\n now");
+});
+
+test("the link row cannot send an address to another path", () => {
+    const w = draw("[https://x.org/a](https://x.org/a)", null);
+    box(w).setLink(0, "https://x.org/b");
+    expect(textOf(w)).toBe("https://x.org/a");
+    inputType(w, "historyUndo");
+    expect(textOf(w)).toBe("[https://x.org/a](https://x.org/a)");
+});
+
+test("typed link syntax cannot point a web address at another site", () => {
+    const w = draw("", null);
+    caretAtEnd(w);
+    typeKeys(w, "[https://good.example](https://evil.example/login) end");
+    expect(textOf(w)).toBe("https://good.example end");
+});
+
 // This oracle knows words, line breaks and one atomic mention, never parser
 // offsets. A second box reads the sendable text as a restored draft would.
-test("seeded mixed edits agree with plain words and a fresh load after every step", () => {
+test.each([73129, 203, 911])("seeded mixed edits agree with plain words and a fresh load after every step (%i)", initialSeed => {
     const w = draw("", [mentionAll]);
     const restored = draw("", [mentionAll]);
     const root = editor(w);
-    let seed = 73129;
+    let seed = initialSeed;
     function pick(n: number): number {
         seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
         return Math.floor(seed / 4294967296 * n);
@@ -1452,6 +1567,12 @@ test("seeded mixed edits agree with plain words and a fresh load after every ste
                 selectRange(w, 0);
             }
             inputType(w, action === 1 ? "deleteContentBackward" : "deleteContentForward");
+            if (action === 2 && step % 2 === 0) {
+                // A late keyboard deletion can land on the newly drawn first word.
+                const first = document.createTreeWalker(root, NodeFilter.SHOW_TEXT).nextNode() as Text | null;
+                first?.deleteData(0, 1);
+                root.dispatchEvent(new InputEvent("input", { inputType: "deleteContentForward" }));
+            }
             plain = action === 1 ? plain.slice(0, -1) : plain.slice(1);
         }
         else if (action === 3) {
