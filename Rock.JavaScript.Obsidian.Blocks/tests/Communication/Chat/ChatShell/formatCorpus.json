@@ -2217,7 +2217,7 @@
     {"body":"*a*¡","pieces":[{"text":"a","type":"text","marks":["bold"]},{"text":"¡","type":"text"}]},
     {"body":"*a*¢","pieces":null},
     {"body":"*a*¦","pieces":null},
-    {"body":"*a*§","pieces":[{"text":"a","type":"text","marks":["bold"]},{"text":"§","type":"text"}]},
+    {"body":"*a*\u00a7","pieces":[{"text":"a","type":"text","marks":["bold"]},{"text":"\u00a7","type":"text"}]},
     {"body":"*a*¨","pieces":null},
     {"body":"*a*ª","pieces":null},
     {"body":"*a*«","pieces":[{"text":"a","type":"text","marks":["bold"]},{"text":"«","type":"text"}]},
