@@ -107,9 +107,9 @@
     import { Annotation, Compartment, Decoration, DecorationSet, EditorState, EditorView, Extension, history, isolateHistory, KeyBinding, keymap, Prec, Range, RangeSet, redo, StateEffect, StateField, Transaction, TransactionSpec, undo, ViewUpdate } from "@Obsidian/Libs/codemirror";
     import { useChatSession } from "../chatSession.partial";
     import { DisplayPiece, MentionPerson } from "../types.partial";
-    import { bareHost, FormatDoc, formatPieces, labelledLink, labelHost, parseFormat, pieceCap } from "../formatGrammar.partial";
+    import { bareHost, FormatDoc, formatPieces, labelledLink, labelHost, pieceCap } from "../formatGrammar.partial";
     import { MentionChip } from "./mentionChip.partial";
-    import { addressLabels, Change, deleted, editAtCaret, fenced, FormatEdit, lineTools, markerPairs, OpenRun, prefixed, resolved, TextEdit, wrapped } from "./textEdits.partial";
+    import { addressLabels, Change, deleted, editAtCaret, fenced, FormatEdit, lineTools, markerPairs, OpenRun, parseHeld, prefixed, resolved, TextEdit, wrapped } from "./textEdits.partial";
 
     // What the host gives the box goes on the element a person types in, not on the one around it.
     defineOptions({ inheritAttrs: false });
@@ -302,7 +302,7 @@
      * place, each line its own kind. Past the builder's piece limit they are plain, as it leaves them.
      */
     function draw(text: string, run: OpenRun | null): Drawing {
-        const doc = parseDrawing(text, run);
+        const doc = parseHeld(text, run);
         const pairs = markerPairs(text, doc);
         const limit = styledLength(text, doc);
         const marks: Range<Decoration>[] = [];
@@ -373,36 +373,6 @@
         }
 
         return { text, doc, pairs, run, marks: Decoration.set(marks, true), hidden: RangeSet.of(hidden, true) };
-    }
-
-    // Give the grammar a non-space at the two unfinished edges only. The
-    // ranges still read the original wire text. An empty pair needs one
-    // temporary character, removed from every offset before drawing.
-    function parseDrawing(text: string, run: OpenRun | null): FormatDoc {
-        if (!run) {
-            return parseFormat(text);
-        }
-        const start = run.from + run.marker.length;
-        const end = run.to - run.marker.length;
-        const empty = start === end;
-        const middle = empty ? "x" : text.slice(start, end).replace(/^[\s\u0085]|[\s\u0085]$/g, "x");
-        const doc = parseFormat(text.slice(0, start) + middle + text.slice(end));
-        if (empty) {
-            for (const part of [...doc.lines, ...doc.ranges]) {
-                if (part.from > start) {
-                    part.from--;
-                }
-                if (part.to > start) {
-                    part.to--;
-                }
-            }
-            for (const line of doc.lines) {
-                if (line.markerTo && line.markerTo > start) {
-                    line.markerTo--;
-                }
-            }
-        }
-        return doc;
     }
 
     /** Where the words turn plain, after the builder's piece limit. Its pieces hold words without their markers, so

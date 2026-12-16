@@ -193,6 +193,38 @@ function isSpace(character: string): boolean {
 }
 
 /**
+ * Reads the words with a held run in them. The grammar gets a non-space at the run's two
+ * unfinished edges only, and the ranges still read the original wire text. An empty pair needs
+ * one temporary character, removed from every offset after it.
+ */
+export function parseHeld(text: string, run: OpenRun | null): FormatDoc {
+    if (!run) {
+        return parseFormat(text);
+    }
+    const start = run.from + run.marker.length;
+    const end = run.to - run.marker.length;
+    const empty = start === end;
+    const middle = empty ? "x" : text.slice(start, end).replace(/^[\s\u0085]|[\s\u0085]$/g, "x");
+    const doc = parseFormat(text.slice(0, start) + middle + text.slice(end));
+    if (empty) {
+        for (const part of [...doc.lines, ...doc.ranges]) {
+            if (part.from > start) {
+                part.from--;
+            }
+            if (part.to > start) {
+                part.to--;
+            }
+        }
+        for (const line of doc.lines) {
+            if (line.markerTo && line.markerTo > start) {
+                line.markerTo--;
+            }
+        }
+    }
+    return doc;
+}
+
+/**
  * The box supplies the whole held run, both markers included. Its edges can be
  * spaces or the pair can be empty, so the grammar cannot locate it for us.
  */
@@ -211,6 +243,12 @@ export function resolved(edit: TextEdit, run: (Span & { marker?: string }) | nul
 
     const units = text.split("");
     settlePair(units, { from, to: from + marker.length }, { from: to - marker.length, to });
+    if (!units[from]) {
+        // The marks around a run that goes may have held nothing else.
+        markerPairs(text, parseHeld(text, { from, to, marker }))
+            .filter(({ open, close }) => open.from < from && close.to > to)
+            .forEach(({ open, close }) => settlePair(units, open, close));
+    }
     return {
         text: units.join(""),
         from: units.slice(0, edit.from).join("").length,
@@ -393,17 +431,21 @@ export function deleteSpan(edit: TextEdit, kind: DeleteKind, doc: FormatDoc): Sp
         return edit;
     }
 
+    const line = doc.lines.find(each => each.to >= from)!;
     if (kind === "lineBackward") {
-        const line = doc.lines.find(each => each.to >= from)!;
         return { from: line.from === from ? Math.max(0, from - 1) : line.from, to };
     }
 
+    const backward = kind === "backward" || kind === "wordBackward";
+    if (!backward && line.to === from && line.markerTo === from) {
+        // With no words left on its line, the line's mark is what there is to delete.
+        return { from: line.from, to };
+    }
+
     if (kind === "lineForward") {
-        const line = doc.lines.find(each => each.to >= from)!;
         return { from, to: line.to === from ? Math.min(text.length, from + 1) : line.to };
     }
 
-    const backward = kind === "backward" || kind === "wordBackward";
     const beside = backward ? from - 1 : from;
     let at = beside;
     const byWord = kind === "wordBackward" || kind === "wordForward";
@@ -557,7 +599,7 @@ export function editAtCaret(before: TextEdit, action: Change, doc: FormatDoc, he
             const marks = markerPairs(before.text, doc);
             const left = marks.find(pair => pair.close.to === lineBreak);
             const right = marks.find(pair => pair.open.from === lineBreak + 1);
-            if (left && right && span.from >= left.close.from && span.to <= right.open.to) {
+            if (left && right && !(held && held.from > right.open.from) && span.from >= left.close.from && span.to <= right.open.to) {
                 const marker = before.text.slice(left.close.from, left.close.to);
                 if (marker === before.text.slice(right.open.from, right.open.to)) {
                     const text = before.text.slice(0, left.close.from) + before.text.slice(right.open.to);
@@ -591,6 +633,11 @@ export function editAtCaret(before: TextEdit, action: Change, doc: FormatDoc, he
     const link = pairs.find(p => text[p.open.from] === "[" && p.close.from === from && from === to);
     if (link) {
         from = to = link.close.to;
+    }
+    if (held && pairs.some(({ open, close }) => open.from >= held!.from + held!.marker.length && open.to <= from && close.from >= to && text[open.from] !== "[")) {
+        // The edit is in a mark inside the run, which is the one to hold from here on.
+        before = resolved(before, held);
+        return editAtCaret(before, action, parseFormat(before.text), null);
     }
     const inside = pairs.filter(({ open, close }) => open.to <= from && close.from >= to && !text.slice(open.from, open.to).includes("\n"));
     const pair = inside[0];

@@ -17,7 +17,7 @@
 import { readFileSync } from "fs";
 import { join } from "path";
 import { parseFormat } from "../../../../../src/Communication/Chat/ChatShell/formatGrammar.partial";
-import { continued, deleted, fenced, prefixed, resolved, TextEdit, wrapped } from "../../../../../src/Communication/Chat/ChatShell/ui/textEdits.partial";
+import { continued, deleted, editAtCaret, fenced, OpenRun, parseHeld, prefixed, resolved, TextEdit, wrapped } from "../../../../../src/Communication/Chat/ChatShell/ui/textEdits.partial";
 
 describe("formatting the selection", () => {
     test.each(["*", "_", "~", "`"])("%s keeps the selected words inside, spaces outside", marker => {
@@ -174,6 +174,22 @@ describe("deleting and cutting", () => {
         ["word|", "forward", "word|"]
     ] as const)("%s with %s", (before, kind, after) => {
         expect(deleted(edit(before), kind)).toEqual(edit(after));
+    });
+
+    // Each press starts from what the last one left, the run held open included.
+    test.each([
+        ["- |one\n- *two*", "forward"],
+        ["1. |one", "forward"],
+        ["|one *two _three_*", "forward"],
+        ["|~*_x_*~", "forward"],
+        ["one *two _three|_*", "backward"],
+        ["*_x_*\n*_y|_*", "backward"]
+    ] as const)("holding the key from %s, %s, leaves nothing, not even a mark", (before, erase) => {
+        let held: { edit: TextEdit, run: OpenRun | null } = { edit: edit(before), run: null };
+        for (let press = 0; press < 30; press++) {
+            held = editAtCaret(held.edit, { erase }, parseHeld(held.edit.text, held.run), held.run);
+        }
+        expect(held.edit).toEqual(edit("|"));
     });
 });
 
