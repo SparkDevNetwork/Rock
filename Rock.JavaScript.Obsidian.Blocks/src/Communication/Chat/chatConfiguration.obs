@@ -42,7 +42,7 @@
                         <CheckBox :modelValue="form.arePointsEnabled === true"
                                   label="Chat Points Are Enabled"
                                   help="Whether people can give each other points in channels. Each person's total is also kept in the Person attribute &quot;Chat Points&quot; for reports."
-                                  :disabled="isSaving || form.arePointsEnabled === null"
+                                  :disabled="isSaving || !isEditable || form.arePointsEnabled === null"
                                   @update:modelValue="form.arePointsEnabled = $event" />
                         <p v-if="form.arePointsEnabled === null" class="text-muted">
                             {{ config.configuration?.pointsUnavailableReason ?? "Rock could not reach the chat platform or it does not support Chat Points yet." }}

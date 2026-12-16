@@ -51,8 +51,8 @@ describe("chat configuration access", () => {
     });
 });
 
-function draw(arePointsEnabled: boolean | null): ReturnType<typeof mount> {
-    mockConfig.isEditable = true;
+function draw(arePointsEnabled: boolean | null, isEditable = true): ReturnType<typeof mount> {
+    mockConfig.isEditable = isEditable;
     mockConfig.configuration = { ...bag(), arePointsEnabled };
     const slot = { template: "<div><slot /></div>" };
 
@@ -76,6 +76,12 @@ function pointsCheckBox(wrapper: ReturnType<typeof draw>): ReturnType<typeof wra
 }
 
 describe("Chat Points", () => {
+    it("keeps the switch from someone who may only view the settings", () => {
+        const wrapper = draw(true, false);
+        expect(pointsCheckBox(wrapper).attributes("disabled")).toBeDefined();
+        wrapper.unmount();
+    });
+
     it("disables a switch that could not be read and lets other settings save", async () => {
         const wrapper = draw(null);
         expect(pointsCheckBox(wrapper).attributes("disabled")).toBeDefined();
