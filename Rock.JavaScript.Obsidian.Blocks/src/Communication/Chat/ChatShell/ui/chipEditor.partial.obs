@@ -827,6 +827,7 @@
 
             const isWordStart = !previous
                 || previous.nodeName === "BR"
+                || (previous instanceof HTMLElement && /\s$/.test(previous.dataset.marker ?? ""))
                 || (previous.nodeType === Node.TEXT_NODE && /\s$/.test((previous as Text).data));
             if (!isWordStart) {
                 return null;
@@ -941,11 +942,13 @@
     }
 
     function hidden(marker: string): HTMLElement {
-        const span = document.createElement("span");
-        span.dataset.marker = marker;
-        span.hidden = true;
-        span.contentEditable = "false";
-        return span;
+        // A line still starts with a break for selection and mention queries.
+        // The row already sets the height, so the break itself stays hidden.
+        const node = document.createElement(marker === "\n" ? "br" : "span");
+        node.dataset.marker = marker;
+        node.hidden = true;
+        node.contentEditable = "false";
+        return node;
     }
 
     function drawnRange(range: FormatRange, names: Map<string, string>): Node {
