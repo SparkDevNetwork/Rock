@@ -157,6 +157,53 @@ async function settle(): Promise<void> {
     }
 }
 
+describe("the Rock page completing a sign-out", () => {
+    const origin = "https://church.example";
+    const scope = origin + "/Scripts/Rock/Chat/";
+    const scriptURL = scope + "chatPushWorker.js?page=%2Fchat";
+
+    function page(cookie: string, serviceWorker: unknown) {
+        const document = { cookie };
+        const script = readFileSync(resolve(workerPath, "../chatPushDismiss.js"), "utf8");
+        // eslint-disable-next-line @typescript-eslint/no-implied-eval
+        const run = new Function("navigator", "document", "location", script);
+        return { document, load: () => run({ serviceWorker }, document, { origin }) };
+    }
+
+    test("a landing page outside chat consumes the marker once and sends without awaiting the worker", async () => {
+        const postMessage = jest.fn();
+        const getRegistration = jest.fn().mockResolvedValue({ scope, active: { scriptURL, postMessage } });
+        const landing = page("other=1; rock_chat_dismiss=1; more=2", { getRegistration });
+        expect(landing.load()).toBeUndefined();
+        expect(landing.document.cookie).toMatch(/^rock_chat_dismiss=;.*max-age=0.*path=\//i);
+        landing.load();
+        await settle();
+        expect(getRegistration).toHaveBeenCalledTimes(1);
+        expect(getRegistration).toHaveBeenCalledWith("/Scripts/Rock/Chat/");
+        expect(postMessage).toHaveBeenCalledTimes(1);
+        expect(postMessage).toHaveBeenCalledWith({ type: "chat.push.dismiss" });
+    });
+
+    test("no marker, missing or blocked workers and unrelated registrations cause no message", async () => {
+        const postMessage = jest.fn();
+        const getRegistration = jest.fn()
+            .mockResolvedValueOnce(undefined)
+            .mockResolvedValueOnce({ scope, active: null })
+            .mockResolvedValueOnce({ scope: origin + "/", active: { scriptURL, postMessage } })
+            .mockResolvedValueOnce({ scope, active: { scriptURL: scope + "other.js", postMessage } })
+            .mockRejectedValueOnce(new Error("blocked"));
+        page("other_rock_chat_dismiss=1", { getRegistration }).load();
+        expect(getRegistration).not.toHaveBeenCalled();
+        page("rock_chat_dismiss=1", undefined).load();
+        for (let i = 0; i < 5; i++) {
+            page("rock_chat_dismiss=1", { getRegistration }).load();
+        }
+        await settle();
+        expect(getRegistration).toHaveBeenCalledTimes(5);
+        expect(postMessage).not.toHaveBeenCalled();
+    });
+});
+
 describe("the push worker", () => {
     test("sign-out closes this registration’s history and stops a pending push", async () => {
         const worker = loadWorker();

@@ -72,6 +72,11 @@ namespace Rock.Communication.Chat.Platform.Session
         public const string PushCookieName = "rock_chat_push";
 
         /// <summary>
+        /// The next rendered page consumes this flag to dismiss existing chat alerts.
+        /// </summary>
+        internal const string DismissCookieName = "rock_chat_dismiss";
+
+        /// <summary>
         /// The cookie the Chat block sets while nobody has signed out on this browser. Sign-out
         /// expires it, and a Chat block that finds it gone forgets the unsent drafts the browser
         /// keeps, so the next person on a shared computer never sees the last one's words.
@@ -800,15 +805,34 @@ namespace Rock.Communication.Chat.Platform.Session
         /// </summary>
         internal static void SignOut( RockRequestContext request, int? personId, Action<int, string> start )
         {
-            if ( request.GetCookieValue( SignedInCookieName ) != null )
+            var hasDraftMark = request.GetCookieValue( SignedInCookieName ) != null;
+            var pushCookie = request.GetCookieValue( PushCookieName );
+            if ( !hasDraftMark && pushCookie.IsNullOrWhiteSpace() )
+            {
+                return;
+            }
+
+            if ( hasDraftMark )
             {
                 request.RemoveCookie( new BrowserCookie { Name = SignedInCookieName, Path = "/" } );
             }
 
-            if ( UnregisterPushDeviceAtSignOut( personId, request.GetCookieValue( PushCookieName ), start ?? UnregisterPushDeviceInBackground ) )
+            if ( UnregisterPushDeviceAtSignOut( personId, pushCookie, start ?? UnregisterPushDeviceInBackground ) )
             {
                 request.RemoveCookie( new BrowserCookie { Name = PushCookieName, Path = "/" } );
             }
+
+            // A redirect has no page to run a script. Carry only a flag to the
+            // next page on this host, never a device token or person identifier.
+            request.Response.AddCookie( new BrowserCookie
+            {
+                Name = DismissCookieName,
+                Value = "1",
+                Path = "/",
+                Expires = DateTime.UtcNow.AddMinutes( 5 ),
+                SameSite = Enums.Net.CookieSameSiteMode.Lax,
+                IsEssential = true
+            } );
         }
 
         /// <summary>

@@ -1011,6 +1011,7 @@ public class PersonSessionServiceTests
 
         PersonSessionService.ImpersonatePerson( requestContext, targetPersonAliasId );
 
+        Assert.IsTrue( response.AddedCookies.Any( c => c.Name == "rock_chat_dismiss" ) );
         Assert.AreEqual( 1, response.RemovedCookies.Count( c => c.Name == ChatSessionHelper.SignedInCookieName ) );
         var newSessions = rockContext.Set<PersonSession>()
             .Where( s => s.CreationSource == PersonSessionCreationSource.Impersonation )
@@ -3421,6 +3422,7 @@ public class PersonSessionServiceTests
 
         Assert.HasCount( 1, started );
         Assert.AreEqual( (42, "fcm:device"), started.Single() );
+        Assert.AreEqual( 1, response.AddedCookies.Count( c => c.Name == "rock_chat_dismiss" && c.Value == "1" && c.Path == "/" ) );
         Assert.AreEqual( 1, response.RemovedCookies.Count( c => c.Name == ChatSessionHelper.PushCookieName && c.Path == "/" ) );
         Assert.AreEqual( 1, response.RemovedCookies.Count( c => c.Name == ChatSessionHelper.SignedInCookieName && c.Path == "/" ) );
     }

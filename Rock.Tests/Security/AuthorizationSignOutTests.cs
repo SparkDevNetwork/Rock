@@ -82,6 +82,35 @@ namespace Rock.Tests.Security
             Authorization.SignOut();
 
             Assert.IsFalse( HttpContext.Current.Response.Cookies.AllKeys.Contains( ChatSessionHelper.SignedInCookieName ) );
+            Assert.IsFalse( HttpContext.Current.Response.Cookies.AllKeys.Contains( "rock_chat_dismiss" ) );
+        }
+
+        /// <summary>
+        /// A server redirect cannot run page scripts. Only a browser with a
+        /// chat cookie should carry the dismissal marker to the next page.
+        /// </summary>
+        [TestMethod]
+        [DataRow( "rock_chat_signed_in=1" )]
+        [DataRow( "rock_chat_push=device" )]
+        public void SignOut_WithEitherChatCookie_CarriesDismissalAcrossRedirect( string cookie )
+        {
+            SignInWithCookies( cookie );
+
+            Authorization.SignOut();
+            var response = HttpContext.Current.Response;
+            response.StatusCode = 302;
+            response.RedirectLocation = "/login";
+
+            var marker = Rock.Utility.WebRequestHelper.GetCookieFromContext( HttpContext.Current, "rock_chat_dismiss" );
+            Assert.IsNotNull( marker );
+            Assert.AreEqual( "1", marker.Value );
+            Assert.AreEqual( "/", marker.Path );
+            Assert.IsNull( marker.Domain );
+            Assert.IsFalse( marker.HttpOnly );
+            Assert.IsTrue( marker.Expires.ToUniversalTime() > DateTime.UtcNow && marker.Expires.ToUniversalTime() <= DateTime.UtcNow.AddMinutes( 5 ) );
+
+            var landing = new HttpContext( new CookieRequest( $"{marker.Name}={marker.Value}" ) );
+            Assert.AreEqual( "1", Rock.Utility.WebRequestHelper.GetCookieFromContext( landing, marker.Name )?.Value );
         }
 
         /// <summary>

@@ -35,6 +35,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Rock.Attribute;
 using Rock.Blocks;
 using Rock.Cms.Utm;
+using Rock.Communication.Chat.Platform.Session;
 using Rock.Configuration;
 using Rock.Crm.RecordSource;
 using Rock.Data;
@@ -1958,6 +1959,12 @@ namespace Rock.Web.UI
         protected override void OnLoadComplete( EventArgs e )
         {
             base.OnLoadComplete( e );
+
+            // Sign-out can finish on a page without a chat block, including after a redirect.
+            if ( GetCookie( ChatSessionHelper.DismissCookieName )?.Value == "1" )
+            {
+                AddScriptLink( "~/Scripts/Rock/Chat/chatPushDismiss.js" );
+            }
 
             // Make the last breadcrumb on this page the only one active. This
             // takes care of any late additions to the breadcrumbs by Lava or
