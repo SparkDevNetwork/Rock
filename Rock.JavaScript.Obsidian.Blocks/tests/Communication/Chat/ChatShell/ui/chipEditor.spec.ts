@@ -34,7 +34,7 @@
 // not editable itself.
 import { readFileSync } from "fs";
 import { join } from "path";
-import { EditorView, redo } from "@Obsidian/Libs/codemirror";
+import { EditorView, redo, undo } from "@Obsidian/Libs/codemirror";
 import { mount, VueWrapper } from "@vue/test-utils";
 import { nextTick } from "vue";
 import ChipEditor from "../../../../../src/Communication/Chat/ChatShell/ui/chipEditor.partial.obs";
@@ -376,6 +376,56 @@ describe("the keys", () => {
         expect(selectedText(el)).toBe("these ");
         redo(EditorView.findFromDOM(el)!);
         expect(textOf(w)).toBe("Keep these words" + suffix);
+    });
+
+    test.each(["z", "Z"])("the Shift modifier distinguishes Redo from Undo when the keyboard reports %j", async letter => {
+        const w = draw("", null);
+        editor(w).dispatchEvent(clipboardEvent("paste", { "text/plain": "Keep these words" }));
+        typeKeys(w, "!");
+        inputType(w, "historyUndo");
+        expect(textOf(w)).toBe("Keep these words");
+
+        const event = await key(w, letter, { ctrlKey: true, shiftKey: true, keyCode: 90 });
+
+        expect(event.defaultPrevented).toBe(true);
+        expect(textOf(w)).toBe("Keep these words!");
+    });
+
+    test("a keyless edit immediately after cancellation replaces the selection in one undo step", () => {
+        const w = draw("Keep these words", null);
+        selectRange(w, 5, 11);
+        const el = editor(w);
+        el.dispatchEvent(new CompositionEvent("compositionstart"));
+        el.dispatchEvent(new CompositionEvent("compositionend", { data: "" }));
+        el.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: "my ", bubbles: true }));
+        typeKeys(w, "my ");
+        expect(textOf(w)).toBe("Keep my words");
+
+        expect(undo(EditorView.findFromDOM(el)!)).toBe(true);
+        expect(textOf(w)).toBe("Keep these words");
+    });
+
+    test("a canceled composition across a line break keeps the selected words in the draft", () => {
+        const w = draw("Keep these\nwords", null);
+        selectRange(w, 5, 11);
+        const el = editor(w);
+        el.dispatchEvent(new CompositionEvent("compositionstart"));
+        el.dispatchEvent(new CompositionEvent("compositionend", { data: "" }));
+
+        expect(textOf(w)).toBe("Keep these\nwords");
+        expect(w.emitted("update:text")).toBeUndefined();
+    });
+
+    test("a menu Undo immediately after cancellation undoes the preceding edit", () => {
+        const w = draw("Keep these words", null);
+        typeKeys(w, "!");
+        selectRange(w, 5, 11);
+        const el = editor(w);
+        el.dispatchEvent(new CompositionEvent("compositionstart"));
+        el.dispatchEvent(new CompositionEvent("compositionend", { data: "" }));
+        el.dispatchEvent(new InputEvent("beforeinput", { inputType: "historyUndo", bubbles: true, cancelable: true }));
+
+        expect(textOf(w)).toBe("Keep these words");
     });
 
     test("Escape is told to the host and left to the page too", async () => {

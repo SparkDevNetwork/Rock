@@ -781,9 +781,6 @@
         { key: "Ctrl-Delete", mac: "Alt-Delete", run: erase("wordForward") },
         { mac: "Cmd-Backspace", run: erase("lineBackward") },
         { mac: "Ctrl-k", run: erase("lineForward") },
-        // With nothing to take back the key still ends here, or the browser would take back words of its own.
-        { key: "Mod-z", run: undo, shift: redo, preventDefault: true },
-        { key: "Mod-y", run: redo, preventDefault: true },
         // The browser's underline would show what never sends.
         { key: "Mod-u", run: () => true }
     ];
@@ -792,13 +789,35 @@
     function typingFor(isDisabled: boolean): Extension {
         return isDisabled ? EditorView.editable.of(false) : [
             Prec.high(keymap.of(keys)),
-            EditorView.domEventObservers({ keydown: endComposedIfDone }),
+            // Finish the previous word before any handler sees the next selection or edit.
+            // A menu or dictation can edit without a key, and history handles beforeinput too.
+            EditorView.domEventObservers({
+                keydown: endComposedIfDone,
+                pointerdown: endComposedIfDone,
+                beforeinput: event => {
+                    if (!event.isComposing && !event.inputType.includes("Composition")) {
+                        endComposedIfDone();
+                    }
+                },
+                // CodeMirror itself removes a selection spanning multiple lines on start.
+                compositionstart: onCompositionStart
+            }),
             EditorView.domEventHandlers({
                 keydown: event => {
                     if (event.key === "Enter") {
                         return enter(event);
                     }
-                    const kind = (event.ctrlKey || event.metaKey) && !event.altKey ? formatForKey(event) : null;
+                    if (!(event.ctrlKey || event.metaKey) || event.altKey) {
+                        return false;
+                    }
+
+                    const command = historyForKey(event);
+                    if (command) {
+                        // Keep the browser out of history even when the stack is empty.
+                        command(view!);
+                        return true;
+                    }
+                    const kind = formatForKey(event);
                     if (kind) {
                         applyFormat(kind);
                     }
@@ -806,6 +825,23 @@
                 }
             })
         ];
+    }
+
+    /**
+     * CodeMirror tries printable letters without Shift first. A keyboard reporting lowercase z
+     * with Shift held would undo the preceding edit. Read Shift independently of the letter's
+     * case, retaining the key code fallback for layouts that report a non-Latin letter.
+     */
+    function historyForKey(event: KeyboardEvent): typeof undo | null {
+        const isMac = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
+        if (event.ctrlKey === event.metaKey || event.metaKey !== isMac) {
+            return null;
+        }
+        const letter = /^[a-z]$/i.test(event.key) ? event.key.toUpperCase() : String.fromCharCode(event.keyCode);
+        if (letter === "Z") {
+            return event.shiftKey ? redo : undo;
+        }
+        return letter === "Y" && !event.shiftKey ? redo : null;
     }
 
     /** The format a shortcut asks for: a letter as typed, a line format by the key's place, so every layout works. */
@@ -948,6 +984,7 @@
      * words. To the host nothing is gone until the first letter takes its place.
      */
     function onCompositionStart(): void {
+        endComposedIfDone();
         const before = readEdit();
         if (before.from !== before.to && !props.isDisabled) {
             const { doc, run } = view!.state.field(drawing);
@@ -979,12 +1016,13 @@
         reportFormats();
         emit("mentionQuery", mentionQuery());
 
-        if (!update.state.field(composed)) {
+        const making = update.state.field(composed);
+        if (!making) {
             if (update.docChanged && update.transactions.some(tr => tr.isUserEvent("input.type"))) {
                 swapCode();
             }
         }
-        else if (update.view.compositionStarted) {
+        else if (making.original || update.view.compositionStarted) {
             // Android's keyboard talks to an object beside the page, which hears the end in the page's place.
             (keyboardCopy() ?? update.view.contentDOM).addEventListener("compositionend", onCompositionEnd, { once: true });
         }
@@ -1062,7 +1100,6 @@
                     EditorView.contentAttributes.of(attributesOf),
                     EditorView.domEventHandlers({
                         beforeinput: onBeforeInput,
-                        compositionstart: onCompositionStart,
                         paste: onPaste,
                         copy: event => onCopy(event, false),
                         cut: event => onCopy(event, true),
