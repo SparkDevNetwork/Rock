@@ -3711,10 +3711,10 @@ describe("a send that carries a message across rooms", () => {
 
     // The row left in the room holds the words first sent, so a changed note never goes out as that
     // row, nor leaves it there for the room's own Try again.
-    test.each([["rewritten", "Please pray"], ["cleared", ""]])("a forward's note %s after the connection failed its send goes as a new message, and the row with the old words is gone", async (_how, changed) => {
+    test.each([["rewritten", "Please pray"], ["cleared", ""]])("a forward's note %s after a read-only refusal goes as a new message, and the row with the old words is gone", async (_how, changed) => {
         const h = await started();
         const shell = h.shell as unknown as CrossingShell;
-        h.sendRefusals.value = [{ status: 503, body: { code: "PT503", message: "rpc.unavailable" } }];
+        h.sendRefusals.value = [{ status: 503, body: { code: "PT503", message: "rpc.read_only" } }];
         shell.forwards.ask(channelA, page(10).messages[0]);
         shell.forwards.chooseRoom({ channel_id: channelB, name: "Facilities", is_public: true, icon_url: null });
         shell.forwards.state.note = "Don't tell Ben";

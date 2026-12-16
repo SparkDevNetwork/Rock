@@ -340,6 +340,8 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
     // Resolve by room, and keep the other person's alias so a DM is also excluded by name.
     const delivered = new Map<string, { name: string, alias: string | null }>();
 
+    const count = (): number => state.chosen.length + state.chosenRooms.length;
+
     // A person can acquire a direct message while the dialog is open, including on a failed send.
     function isTaken(id: string | null, alias: string | null): boolean {
         if (id && (delivered.has(id) || state.chosenRooms.some(room => room.channel_id === id))) {
@@ -350,12 +352,38 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
             || Array.from(delivered.values()).some(room => room.alias === alias));
     }
 
+    function targetAlias(target: Target): string | null {
+        return target.room ? dmPersonOf(target.room) : target.person?.person_alias_guid.toLowerCase() ?? null;
+    }
+
+    // Removing a chip cannot recall a send. Its unconfirmed key still occupies one place,
+    // which the same destination can use again.
+    function canChoose(id: string | null, alias: string | null): boolean {
+        if (isTaken(id, alias)) {
+            return false;
+        }
+        let used = delivered.size + count();
+        for (const [channelId, row] of waiting) {
+            if (!row.isUnconfirmed) {
+                continue;
+            }
+            const other = targetAlias(row.target);
+            if (id === channelId || (alias && alias === other)) {
+                return true;
+            }
+            if (!isTaken(channelId, other)) {
+                used++;
+            }
+        }
+        return used < forwardMax;
+    }
+
     // What To offers, worked out as the name typed changes and as its search answers, and held
     // between. The sidebar's rows change with every message anywhere, and a list that followed them
     // would be a new answer each time: the mark would move, and a waiting Enter would pick from it.
     const offered = shallowRef<{ rooms: RoomPick[], people: PersonRow[] | null }>({ rooms: [], people: null });
 
-    const offeredRooms = computed(() => offered.value.rooms.filter(room => !isTaken(room.channel_id, dmPersonOf(room))));
+    const offeredRooms = computed(() => offered.value.rooms.filter(room => canChoose(room.channel_id, dmPersonOf(room))));
 
     const search = useLatestSearch(async query => {
         const answer = await dependencies.searchPeople(query);
@@ -368,8 +396,6 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
         isSearchable: query => query.trim() !== "",
         onAnswer: people => offer(people)
     });
-
-    const count = (): number => state.chosen.length + state.chosenRooms.length;
 
     /**
      * Works out what To offers for the name typed: the conversations the sidebar's own search
@@ -403,7 +429,7 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
         offered.value = {
             rooms: kindOrder.flatMap(kind => matched.filter(row => row.room_kind === kind)).map(pickOf),
             people: people?.filter(person => !withDm.has(person.person_alias_guid.toLowerCase())
-                && !isTaken(null, person.person_alias_guid.toLowerCase())) ?? offered.value.people
+                && canChoose(null, person.person_alias_guid.toLowerCase())) ?? offered.value.people
         };
     }
 
@@ -439,8 +465,7 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
 
     function recordDelivery(channelId: string, target: Target): void {
         waiting.delete(channelId);
-        const alias = target.room ? dmPersonOf(target.room) : target.person?.person_alias_guid.toLowerCase() ?? null;
-        delivered.set(channelId, { name: target.name, alias });
+        delivered.set(channelId, { name: target.name, alias: targetAlias(target) });
     }
 
     function announceDelivery(total: number): void {
@@ -521,8 +546,8 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
                 }
                 attempted.add(reached.channelId);
             }
-            const key = reached.ok ? waiting.get(reached.channelId)?.key : undefined;
-            const answer = reached.ok ? await dependencies.send(reached.channelId, note, message, crossing, key) : reached;
+            const previous = reached.ok ? waiting.get(reached.channelId) : undefined;
+            const answer = reached.ok ? await dependencies.send(reached.channelId, note, message, crossing, previous?.key) : reached;
             if (isStopped) {
                 return;
             }
@@ -534,22 +559,23 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
                 forwarded++;
                 continue;
             }
-            // The platform can explicitly refuse a send as unavailable. A lost answer or
-            // unclassified gateway failure leaves the original delivery in doubt.
-            const isConnectionFailure = !!answer.error && isConnectionCause(answer.error);
-            const isUnconfirmed = reached.ok && "key" in answer && !!answer.key
-                && (!answer.error || answer.error.code === "rpc.unknown" || (isConnectionFailure && answer.error.code !== "rpc.unavailable"));
-            if (reached.ok && "key" in answer && answer.key && isStillAsked()) {
-                waiting.set(reached.channelId, { key: answer.key, note, target, isUnconfirmed, isConfirmed: answer.isConfirmed });
+            // A refusal can precede the server's lookup of the original key. Only a stored
+            // copy or a successful send can settle an earlier unanswered try.
+            const key = previous?.key ?? ("key" in answer ? answer.key : undefined);
+            const error = answer.error ?? (key ? { code: "rpc.unknown", severity: "unknown" } as const : undefined);
+            const isConnectionFailure = !!error && isConnectionCause(error);
+            const isUnconfirmed = previous?.isUnconfirmed || isConnectionFailure || error?.code === "rpc.unknown" || error?.severity === "unknown";
+            if (reached.ok && key && isStillAsked()) {
+                const isConfirmed = "isConfirmed" in answer ? answer.isConfirmed : previous?.isConfirmed;
+                waiting.set(reached.channelId, { key, note, target, isUnconfirmed, isConfirmed });
             }
-            const failure: Refused = { name: target.name, reason: answer.text ?? messageForError(answer.error ?? { code: "rpc.transport", severity: "failed" }), error: answer.error };
-            if (!isConnectionFailure && !isUnconfirmed) {
+            const failure: Refused = { name: target.name, reason: answer.text ?? messageForError(error ?? { code: "rpc.transport", severity: "failed" }), error };
+            if (!isUnconfirmed) {
                 refused.push(failure);
                 continue;
             }
-            // The connection failed it, so the forward stops here, as at a drop met between sends.
-            if (isStillAsked() && "key" in answer) {
-                stoppedKey = answer.key;
+            if (isStillAsked()) {
+                stoppedKey = key;
             }
             unsent.push(failure);
             isDropped = isStillAsked();
@@ -623,7 +649,7 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
         setQuery,
 
         choose: (person: PersonRow): void => {
-            if (!state.isSending && delivered.size + count() < forwardMax && !isTaken(null, person.person_alias_guid.toLowerCase())) {
+            if (!state.isSending && canChoose(null, person.person_alias_guid.toLowerCase())) {
                 state.chosen.push(person);
                 clearFailure();
                 clearQuery();
@@ -636,7 +662,7 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
         },
 
         chooseRoom: (room: RoomPick): void => {
-            if (!state.isSending && delivered.size + count() < forwardMax && !isTaken(room.channel_id, dmPersonOf(room))) {
+            if (!state.isSending && canChoose(room.channel_id, dmPersonOf(room))) {
                 state.chosenRooms.push(room);
                 clearFailure();
                 clearQuery();

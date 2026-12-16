@@ -597,17 +597,20 @@ describe("a connection drop partway through a forward", () => {
         expect(notices.map(notice => notice.text)).toEqual(["Forwarded to 1 conversation", "Forwarded to 2 conversations"]);
     });
 
-    // The platform explicitly refused these sends, so the words can safely change.
-    const unavailable = { code: "rpc.unavailable", severity: "failed" } as const;
+    // A refusal before the connection drops between rooms leaves the words safe to change.
+    const readOnly = { code: "rpc.read_only", severity: "failed" } as const;
     test.each([
         ["rewritten", "Please pray"],
         ["cleared", ""]
     ])("a note %s after the platform refused a forward is what every conversation not sent gets, as a new message", async (_how, changed) => {
         const failing = new Set([elders]);
+        let isDown = false;
         const { forwards, sent, discarded } = setup({
+            isConnectionDown: () => isDown,
             send: async (channelId, note, message, crossing, key?: string) => {
                 sent.push({ channelId, note, sourceId: message.id, crossing, ...(key ? { key } : {}) });
-                return failing.delete(channelId) ? { ok: false, text: null, error: unavailable, key: "try-elders" } : { ok: true };
+                isDown = failing.delete(channelId);
+                return isDown ? { ok: false, text: null, error: readOnly, key: "try-elders" } : { ok: true };
             }
         });
         forwards.ask(prayer, source);
@@ -618,6 +621,8 @@ describe("a connection drop partway through a forward", () => {
         await forwards.confirm();
         expect(discarded).toEqual([]);
 
+        expect(forwards.state.isNoteLocked).toBe(false);
+        isDown = false;
         forwards.state.note = changed;
         await forwards.confirm();
 
@@ -629,12 +634,15 @@ describe("a connection drop partway through a forward", () => {
     // pressed, though this forward stops again before it reaches them.
     test("a changed note lets go of every refused row, and the new one's own row is sent again under its key", async () => {
         const failing = [elders, facilities, facilities];
+        let isDown = false;
         const { forwards, sent, discarded } = setup({
+            isConnectionDown: () => isDown,
             send: async (channelId, note, message, crossing, key?: string) => {
                 sent.push({ channelId, note, sourceId: message.id, crossing, ...(key ? { key } : {}) });
                 if (failing[0] === channelId) {
                     failing.shift();
-                    return { ok: false, text: null, error: unavailable, key: `try-${sent.length}` };
+                    isDown = true;
+                    return { ok: false, text: null, error: readOnly, key: `try-${sent.length}` };
                 }
                 return { ok: true };
             }
@@ -643,15 +651,18 @@ describe("a connection drop partway through a forward", () => {
         forwards.chooseRoom(pick(elders));
         forwards.state.note = "First words";
         await forwards.confirm();
+        isDown = false;
         forwards.unchooseRoom(pick(elders));
         forwards.chooseRoom(pick(facilities));
         forwards.chooseRoom(pick(elders));
         await forwards.confirm();
 
+        isDown = false;
         forwards.state.note = "Second words";
         await forwards.confirm();
         expect(discarded).toEqual(["try-1", "try-2"]);
 
+        isDown = false;
         await forwards.confirm();
         expect(discarded).toEqual(["try-1", "try-2"]);
         expect(sent.slice(2).map(s => [s.channelId, s.note, s.key])).toEqual([
@@ -1001,6 +1012,62 @@ describe("one forward per destination", () => {
         await settle();
         expect(forwards.roomResults()).toEqual([]);
         expect(calls).toEqual(["search Foster", "search Cal", "search Cal Reed", "search Reed", "search Ann"]);
+    });
+
+    test.each([
+        ["rpc.transport", "rpc.read_only"],
+        ["rpc.unavailable", null]
+    ] as const)("a stored forward stays locked after %s and a possible refusal (%s)", async (first, refusal) => {
+        const stored = new Map<string, string>();
+        const attempts: string[] = [];
+        const { forwards, discarded } = setup({
+            send: async (_room, note, _original, _crossing, key = `try-${attempts.length + 1}`) => {
+                attempts.push(key);
+                // A write restriction can refuse the retry before checking the original key.
+                if (attempts.length === 2 && refusal) {
+                    return { ok: false, key, text: "Read only", error: { code: refusal, severity: "failed" } };
+                }
+                if (!stored.has(key)) {
+                    stored.set(key, note);
+                }
+                return attempts.length === 1 ? { ok: false, key, text: null, error: { code: first, severity: "failed" } } : { ok: true };
+            }
+        });
+        forwards.ask(prayer, source);
+        forwards.chooseRoom(pick(elders));
+        forwards.state.note = "Original";
+        await forwards.confirm();
+        if (refusal) {
+            await forwards.confirm();
+        }
+        const locked = forwards.state.isNoteLocked;
+        forwards.state.note = "Changed";
+        await forwards.confirm();
+
+        expect([...stored]).toEqual([["try-1", "Original"]]);
+        expect(locked).toBe(true);
+        expect(attempts).toEqual(refusal ? ["try-1", "try-1", "try-1"] : ["try-1", "try-1"]);
+        expect(discarded).toEqual([]);
+        expect(forwards.state.message).toBeNull();
+    });
+
+    test("an unconfirmed fifth destination can be chosen again but cannot be replaced", async () => {
+        const { forwards } = setup({
+            send: async room => room === petesGroup ? { ok: false, key: "lost", text: null, error: { code: "rpc.transport", severity: "failed" } } : { ok: true }
+        });
+        forwards.ask(prayer, source);
+        [prayer, elders, facilities, deckerDm, petesGroup].forEach(id => forwards.chooseRoom(pick(id)));
+        await forwards.confirm();
+        forwards.unchooseRoom(pick(petesGroup));
+        forwards.setQuery("Pe");
+        await settle();
+        expect(forwards.results()).toEqual([]);
+        expect(forwards.roomResults().map(room => room.channel_id)).toEqual([petesGroup]);
+        forwards.choose(peggy);
+        forwards.chooseRoom({ ...pick(prayer), channel_id: "another" });
+        forwards.chooseRoom(pick(petesGroup));
+        expect(forwards.state.chosen).toEqual([]);
+        expect(forwards.state.chosenRooms).toEqual([pick(petesGroup)]);
     });
 
     test("an unanswered send keeps its words and key even if the note model changes", async () => {
