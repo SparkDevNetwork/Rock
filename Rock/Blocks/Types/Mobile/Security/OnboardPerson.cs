@@ -1909,6 +1909,12 @@ namespace Rock.Blocks.Types.Mobile.Security
 
                 bool isCodeValid = identityVerificationService.VerifyIdentityVerificationCode( state.IdentityVerificationId, VerificationTimeLimit, request.Code, ValidationCodeAttempts );
 
+                // Retire the code so it can't be used again; only the request that retires it may continue.
+                if ( isCodeValid )
+                {
+                    isCodeValid = identityVerificationService.TryConsumeIdentityVerification( state.IdentityVerificationId );
+                }
+
                 if ( !isCodeValid )
                 {
                     var errorMessage = "Unable to verify your code.";
