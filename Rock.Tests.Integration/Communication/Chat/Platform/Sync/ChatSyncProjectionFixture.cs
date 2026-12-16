@@ -498,6 +498,23 @@ DROP TABLE #Seeded;",
         }
 
         /// <summary>
+        /// Builds a signed-in request for a block test without writing a real login or cookie.
+        /// </summary>
+        public static Rock.Net.RockRequestContext RequestFor( Person person )
+        {
+            var request = new Rock.Net.RockRequestContext();
+            var login = new UserLogin { Id = 1, UserName = "chat.test", Person = person, PersonId = person.Id, IsConfirmed = true };
+            request.SetPersonSession( new PersonSession
+            {
+                CreationSource = Rock.Enums.Security.PersonSessionCreationSource.Component,
+                UserLoginId = login.Id,
+                UserLogin = login,
+                PersonAlias = new PersonAlias { PersonId = person.Id, Person = person }
+            } );
+            return request;
+        }
+
+        /// <summary>
         /// Makes the code that follows run as though inside a web request, as a save from a block
         /// or the API does, until the result is disposed.
         /// </summary>

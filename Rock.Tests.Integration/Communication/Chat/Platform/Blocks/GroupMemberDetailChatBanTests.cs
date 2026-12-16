@@ -29,7 +29,6 @@ using Rock.Communication.Chat;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Data;
 using Rock.Model;
-using Rock.Net;
 using Rock.Tests.Integration.Communication.Chat.Platform.Sync;
 using Rock.Tests.Integration.TestFramework.Database;
 using Rock.ViewModels.Blocks;
@@ -323,10 +322,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                     .Select( m => m.Person )
                     .First();
 
-            var requestContext = new RockRequestContext
-            {
-                CurrentUser = new UserLogin { Person = viewer, PersonId = viewer.Id }
-            };
+            var requestContext = ChatSyncProjectionFixture.RequestFor( viewer );
             requestContext.SetPageParameters( pageParameters );
 
             return new GroupMemberDetail

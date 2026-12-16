@@ -30,7 +30,6 @@ using Rock.Communication.Chat.Platform.Doors;
 using Rock.Communication.Chat.Platform.Session;
 using Rock.Data;
 using Rock.Model;
-using Rock.Net;
 using Rock.Security;
 using Rock.Tests.Integration.Communication.Chat.Platform.Sync;
 using Rock.Tests.Integration.TestFramework.Database;
@@ -775,7 +774,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                     return action( new ChatBots
                     {
                         RockContext = rockContext,
-                        RequestContext = new RockRequestContext { CurrentUser = new UserLogin { Id = 1, Person = person, PersonId = person.Id, IsConfirmed = true } }
+                        RequestContext = ChatSyncProjectionFixture.RequestFor( person )
                     } );
                 }
             }

@@ -27,7 +27,6 @@ using Rock.Blocks.Group;
 using Rock.Communication.Chat;
 using Rock.Data;
 using Rock.Model;
-using Rock.Net;
 using Rock.Tests.Integration.Communication.Chat.Platform.Sync;
 using Rock.Tests.Integration.TestFramework.Database;
 using Rock.ViewModels.Blocks;
@@ -234,10 +233,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 .Select( m => m.Person )
                 .First();
 
-            var requestContext = new RockRequestContext
-            {
-                CurrentUser = new UserLogin { Person = administrator, PersonId = administrator.Id }
-            };
+            var requestContext = ChatSyncProjectionFixture.RequestFor( administrator );
             requestContext.SetPageParameters( new Dictionary<string, string> { ["GroupTypeId"] = groupTypeId.ToString() } );
 
             return new GroupTypeDetail

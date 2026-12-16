@@ -26,7 +26,6 @@ using Rock.Blocks.Communication.Chat;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Data;
 using Rock.Model;
-using Rock.Net;
 using Rock.Tests.Integration.Communication.Chat.Platform.Sync;
 using Rock.Tests.Integration.TestFramework.Database;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration;
@@ -134,10 +133,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
             return new ChatConfiguration
             {
                 RockContext = rockContext,
-                RequestContext = new RockRequestContext
-                {
-                    CurrentUser = new UserLogin { Person = administrator, PersonId = administrator.Id }
-                },
+                RequestContext = ChatSyncProjectionFixture.RequestFor( administrator ),
                 BlockCache = blockCache,
                 PageCache = blockCache.Page
             };

@@ -35,7 +35,6 @@ using Rock.Communication.Chat.Platform.Sync;
 using Rock.Data;
 using Rock.Jobs;
 using Rock.Model;
-using Rock.Net;
 using Rock.Security;
 using Rock.Tests.Integration.Communication.Chat.Platform.Sync;
 using Rock.Tests.Integration.TestFramework.Database;
@@ -717,7 +716,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 return new ChatAdministratorReads
                 {
                     RockContext = rockContext,
-                    RequestContext = new RockRequestContext { CurrentUser = new UserLogin { Person = person, PersonId = person.Id } },
+                    RequestContext = ChatSyncProjectionFixture.RequestFor( person ),
                     BlockCache = block ?? ReadsBlock,
                     PageCache = page ?? ( block ?? ReadsBlock ).Page
                 };
@@ -767,7 +766,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 var block = new ChatConfiguration
                 {
                     RockContext = rockContext,
-                    RequestContext = new RockRequestContext { CurrentUser = new UserLogin { Person = person, PersonId = person.Id } },
+                    RequestContext = ChatSyncProjectionFixture.RequestFor( person ),
                     BlockCache = blockCache,
                     PageCache = blockCache.Page
                 };
