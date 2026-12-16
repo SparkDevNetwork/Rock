@@ -127,9 +127,10 @@ namespace Rock.Security.Authentication
         */
         /// <summary>
         /// Limits the number of wrong codes that can be entered for a single
-        /// passwordless code request.
+        /// passwordless code request, or for a single confirmation code emailed
+        /// by the Account Entry block to an existing person.
         /// </summary>
-        private static class AttemptLimiter
+        internal static class AttemptLimiter
         {
             /// <summary>
             /// The rate limiter key shared by every passwordless code request.
@@ -146,54 +147,76 @@ namespace Rock.Security.Authentication
             /// and, if it is, counts it as a wrong code in the same step. Call this
             /// before comparing the code.
             /// </summary>
-            /// <param name="state">The passwordless authentication state.</param>
+            /// <param name="challengeKey">The key from <see cref="GetChallengeKey(PasswordlessAuthenticationState)"/> or <see cref="GetConfirmationChallengeKey(PasswordlessAuthenticationState)"/>.</param>
+            /// <param name="codeLifetime">How long the code is valid, which is how long its count is kept.</param>
             /// <returns><c>true</c> if the attempt is allowed; <c>false</c> if too many wrong codes have been entered.</returns>
-            internal static bool TryReserveAttempt( PasswordlessAuthenticationState state )
+            internal static bool TryReserveAttempt( string challengeKey, TimeSpan codeLifetime )
             {
-                return RateLimiterCache.TryRecordAction( Key, GetChallengeKey( state ), state.CodeLifetime, MaxFailuresPerChallenge );
+                return RateLimiterCache.TryRecordAction( Key, challengeKey, codeLifetime, MaxFailuresPerChallenge );
             }
 
             /// <summary>
-            /// Gives back an attempt counted by <see cref="TryReserveAttempt(PasswordlessAuthenticationState)"/>
+            /// Gives back an attempt counted by <see cref="TryReserveAttempt(string, TimeSpan)"/>
             /// for a code that was correct.
             /// </summary>
-            /// <param name="state">The passwordless authentication state.</param>
-            internal static void ReleaseAttempt( PasswordlessAuthenticationState state )
+            /// <param name="challengeKey">The key the attempt was counted under.</param>
+            internal static void ReleaseAttempt( string challengeKey )
             {
-                RateLimiterCache.ReleaseAction( Key, GetChallengeKey( state ) );
+                RateLimiterCache.ReleaseAction( Key, challengeKey );
             }
 
             /// <summary>
             /// Determines whether the code request has used up all of its allowed wrong codes.
             /// </summary>
-            /// <param name="state">The passwordless authentication state.</param>
+            /// <param name="challengeKey">The key the attempts were counted under.</param>
             /// <returns><c>true</c> if no more code attempts are allowed; otherwise <c>false</c>.</returns>
-            internal static bool IsLimitReached( PasswordlessAuthenticationState state )
+            internal static bool IsLimitReached( string challengeKey )
             {
-                return RateLimiterCache.IsActionLimitReached( Key, GetChallengeKey( state ) );
+                return RateLimiterCache.IsActionLimitReached( Key, challengeKey );
             }
 
             /// <summary>
             /// Clears the wrong codes counted for the code request. Call this after
             /// a successful sign in.
             /// </summary>
-            /// <param name="state">The passwordless authentication state.</param>
-            internal static void Reset( PasswordlessAuthenticationState state )
+            /// <param name="challengeKey">The key the attempts were counted under.</param>
+            internal static void Reset( string challengeKey )
             {
-                RateLimiterCache.ResetAction( Key, GetChallengeKey( state ) );
+                RateLimiterCache.ResetAction( Key, challengeKey );
             }
 
             /// <summary>
-            /// Gets the key that identifies the code request. It is a hash, so the
-            /// email address or phone number is never used as a cache key.
+            /// Gets the key that identifies the passwordless code request. It is a
+            /// hash, so the email address or phone number is never used as a cache key.
             /// </summary>
             /// <param name="state">The passwordless authentication state.</param>
             /// <returns>The key to count attempts under.</returns>
-            private static string GetChallengeKey( PasswordlessAuthenticationState state )
+            internal static string GetChallengeKey( PasswordlessAuthenticationState state )
+            {
+                return GetHash( $"{state.UniqueIdentifier}|{state.CodeIssueDate.Ticks}" );
+            }
+
+            /// <summary>
+            /// Gets the key that identifies the confirmation code emailed to an
+            /// existing person by the Account Entry block.
+            /// </summary>
+            /// <param name="state">The passwordless authentication state that holds the confirmation code.</param>
+            /// <returns>The key to count attempts under.</returns>
+            internal static string GetConfirmationChallengeKey( PasswordlessAuthenticationState state )
+            {
+                return GetHash( $"confirmation|{state.ConfirmationPersonId}|{state.ConfirmationCodeIssueDate?.Ticks}" );
+            }
+
+            /// <summary>
+            /// Gets the SHA-256 hash of the value as a hexadecimal string.
+            /// </summary>
+            /// <param name="value">The value to hash.</param>
+            /// <returns>The hash.</returns>
+            private static string GetHash( string value )
             {
                 using ( var sha256 = System.Security.Cryptography.SHA256.Create() )
                 {
-                    var bytes = sha256.ComputeHash( System.Text.Encoding.UTF8.GetBytes( $"{state.UniqueIdentifier}|{state.CodeIssueDate.Ticks}" ) );
+                    var bytes = sha256.ComputeHash( System.Text.Encoding.UTF8.GetBytes( value ) );
 
                     return BitConverter.ToString( bytes ).Replace( "-", string.Empty );
                 }
@@ -272,7 +295,9 @@ namespace Rock.Security.Authentication
                 };
             }
 
-            if ( !AttemptLimiter.TryReserveAttempt( state ) )
+            var challengeKey = AttemptLimiter.GetChallengeKey( state );
+
+            if ( !AttemptLimiter.TryReserveAttempt( challengeKey, state.CodeLifetime ) )
             {
                 // Ends it again in case ending it on the last allowed wrong code failed.
                 EndRemoteAuthenticationSession( state );
@@ -288,7 +313,7 @@ namespace Rock.Security.Authentication
             if ( !IsRequestValid( options, out _ ) )
             {
                 // The last allowed wrong code ends the code request, so every web node refuses it from now on.
-                if ( AttemptLimiter.IsLimitReached( state ) )
+                if ( AttemptLimiter.IsLimitReached( challengeKey ) )
                 {
                     EndRemoteAuthenticationSession( state );
                 }
@@ -314,7 +339,7 @@ namespace Rock.Security.Authentication
                 }
 
                 // A correct code is not a wrong guess, so it gives its attempt back.
-                AttemptLimiter.ReleaseAttempt( state );
+                AttemptLimiter.ReleaseAttempt( challengeKey );
 
                 var user = GetExistingPasswordlessUser( rockContext, state.UniqueIdentifier );
 
@@ -331,7 +356,7 @@ namespace Rock.Security.Authentication
 
                 if ( result.IsAuthenticated )
                 {
-                    AttemptLimiter.Reset( state );
+                    AttemptLimiter.Reset( challengeKey );
                 }
 
                 // Append the attempted unique identifier to all results so failures properly identify the individual.
