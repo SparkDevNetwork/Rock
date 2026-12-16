@@ -187,10 +187,15 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
                 await ProviderFor( handler ).EnableChatAsync( CancellationToken.None );
 
                 RockCache.ClearAllCachedItems( false );
-                var stored = SystemSettings.GetValue( SystemSetting.CONNECTED_SERVICES_CONFIGURATION );
+                Assert.IsTrue( SystemSettings.GetValue( SystemSetting.CONNECTED_SERVICES_CONFIGURATION ).IsNullOrWhiteSpace(), "the old plain text setting was not cleared" );
+                var encrypted = SystemSettings.GetValue( SystemSetting.CONNECTED_SERVICES_CONFIGURATION_ENCRYPTED );
+                Assert.IsTrue( encrypted.IsNotNullOrWhiteSpace() );
+                Assert.IsFalse( encrypted.Contains( GatewayKey ), "the gateway key was stored in plain text" );
+                var stored = Rock.Security.Encryption.DecryptString( encrypted );
+                Assert.IsTrue( stored.Contains( GatewayKey ), "the gateway link was lost" );
 
                 Assert.IsFalse( stored.Contains( "secret-part" ), "the connected services settings carry the church signing key" );
-                Assert.IsFalse( stored.IndexOf( "chat", StringComparison.OrdinalIgnoreCase ) >= 0, "the connected services settings carry a chat entry: " + stored );
+                Assert.IsFalse( stored.IndexOf( "chat", StringComparison.OrdinalIgnoreCase ) >= 0, "the connected services settings carry a chat entry" );
             }
         }
 
@@ -273,8 +278,8 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
         }
 
         /// <summary>
-        /// Writes the gateway key where the provider reads it from, which is the same
-        /// value a completed organization link leaves behind.
+        /// Starts with an existing link so enabling chat also exercises the
+        /// move from the legacy setting to encrypted storage.
         /// </summary>
         private static void SeedGatewayKey( string key )
         {
@@ -296,7 +301,14 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
             var attributes = rockContext.Set<Rock.Model.Attribute>();
             var nextId = 1;
 
-            foreach ( var key in new[] { SystemSetting.CONNECTED_SERVICES_CONFIGURATION, SystemSetting.CONNECTED_SERVICES_MANIFEST, SystemSetting.CHAT_PLATFORM_CONFIGURATION } )
+            foreach ( var key in new[]
+            {
+                SystemSetting.CONNECTED_SERVICES_CONFIGURATION,
+                SystemSetting.CONNECTED_SERVICES_CONFIGURATION_ENCRYPTED,
+                SystemSetting.CONNECTED_SERVICES_MANIFEST,
+                SystemSetting.CONNECTED_SERVICES_MANIFEST_ENCRYPTED,
+                SystemSetting.CHAT_PLATFORM_CONFIGURATION
+            } )
             {
                 attributes.Add( new Rock.Model.Attribute
                 {
