@@ -31,3 +31,4 @@ A squash deletes the migrations the new baseline includes. A migration that uses
 | Migration that holds the code | Migrations that use it |
 |---|---|
 | `20261116204133_EscapeLavaChartShortcodeData` (`EscapeChartMarkupSql`) | `20261116214405_ReapplyEscapeLavaChartShortcodeData`, `20261118233201_Rollup_20261118` |
+| `20260923171042_ShowInactiveGroupPlacementMembers` | `20261216180000_AddChatPeopleGroup` |
