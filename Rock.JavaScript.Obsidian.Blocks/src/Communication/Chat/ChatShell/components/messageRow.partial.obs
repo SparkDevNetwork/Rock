@@ -1044,7 +1044,14 @@ img.chat-sheet-glyph {
         const anchor = document.createElement("a");
         anchor.href = link.downloadUrl;
         anchor.rel = "noopener";
-        anchor.click();
+        // The desktop handles downloads from a click that reaches the document.
+        document.body.appendChild(anchor);
+        try {
+            anchor.click();
+        }
+        finally {
+            anchor.remove();
+        }
     }
 
     /** Focus comes back to the message, unless the choice made moves it on, as a quote or an edit does. */

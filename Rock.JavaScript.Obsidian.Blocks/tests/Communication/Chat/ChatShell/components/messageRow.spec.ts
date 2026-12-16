@@ -1657,7 +1657,9 @@ describe("the phone's action sheet", () => {
             const fresh = jest.fn(async () => ({ url: "https://files/b", downloadUrl: "https://files/b?download=b.jpg", isUnavailable: false }));
             const views = { localCopyOf: () => null, links: { subscribe: () => () => undefined, linkOf: () => null, isFresh: () => true, fresh } };
             const clicked: string[] = [];
+            let connected = false;
             const anchorClick = jest.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+                connected = this.isConnected;
                 clicked.push(this.href);
             });
             try {
@@ -1678,6 +1680,7 @@ describe("the phone's action sheet", () => {
 
                 expect(fresh).toHaveBeenCalledWith(expect.objectContaining({ id: photoB.id }));
                 expect(clicked).toEqual(["https://files/b?download=b.jpg"]);
+                expect(connected).toBe(true);
             }
             finally {
                 anchorClick.mockRestore();

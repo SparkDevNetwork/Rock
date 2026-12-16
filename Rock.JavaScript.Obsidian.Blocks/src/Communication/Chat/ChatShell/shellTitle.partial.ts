@@ -17,7 +17,7 @@
 // What waits for the person, counted: the app icon's count, and the tab's title while the page is
 // hidden. It has its own state (Rock's title kept aside) and its own listener on the page, so it
 // lives beside the shell rather than inside it.
-import { watch } from "vue";
+import { ref, watch } from "vue";
 import type { PageEventTargets } from "./composables/useMarkRead.partial";
 import type { ChannelStore } from "./stores/channelStore.partial";
 import type { ShellState } from "./shell.partial";
@@ -58,6 +58,7 @@ export type ShellTitle = {
  */
 export function createShellTitle(dependencies: ShellTitleDependencies): ShellTitle {
     const { state, channels, isStopped } = dependencies;
+    const isHidden = ref(dependencies.document.visibilityState === "hidden");
 
     /**
      * The open room while nothing covers it, which is being read: the frame's word on its panes,
@@ -65,7 +66,7 @@ export function createShellTitle(dependencies: ShellTitleDependencies): ShellTit
      * list or thread counts by what it holds, as any room not open does.
      */
     function isReadHere(channelId: string | null): boolean {
-        return channelId !== null && channelId === state.activeChannelId && !state.hiddenPanes.conversation;
+        return !isHidden.value && channelId !== null && channelId === state.activeChannelId && !state.hiddenPanes.conversation;
     }
 
     /**
@@ -86,16 +87,6 @@ export function createShellTitle(dependencies: ShellTitleDependencies): ShellTit
         return channels.rows.reduce((sum, row) => sum + (isReadHere(row.channel_id) ? 0 : waitingIn(row)), 0);
     }
 
-    /**
-     * What waits in the room being read, which nobody reads while the page is hidden. Its row holds
-     * every arrival this tab heard there until it is seen, so it counts by the same rule as the rest.
-     */
-    function waitingInOpen(): number {
-        const openId = state.activeChannelId;
-        const row = openId !== null && isReadHere(openId) ? channels.rowOf(openId) : undefined;
-        return row ? waitingIn(row) : 0;
-    }
-
     // The tab's title counts what waits while the page is hidden, "(3) Chat", so a person in
     // another tab sees it; Rock's icon is never touched. Rock's own title is kept from the first
     // count drawn and given back when the page is seen or the person signs out.
@@ -112,7 +103,7 @@ export function createShellTitle(dependencies: ShellTitleDependencies): ShellTit
             return;
         }
 
-        const count = waiting() + waitingInOpen();
+        const count = waiting();
         if (count === 0 && rockTitle === null) {
             return;
         }
@@ -123,11 +114,16 @@ export function createShellTitle(dependencies: ShellTitleDependencies): ShellTit
     /** Keeps the tab's title drawn from sign-in to sign-out. Returns what stops it. */
     function attachTitle(): () => void {
         const page = dependencies.document;
-        const stopWatch = watch(() => waiting() + waitingInOpen(), drawTitle);
-        page.addEventListener("visibilitychange", drawTitle);
+        function visibilityChanged(): void {
+            isHidden.value = page.visibilityState === "hidden";
+            drawTitle();
+        }
+        visibilityChanged();
+        const stopWatch = watch(waiting, drawTitle);
+        page.addEventListener("visibilitychange", visibilityChanged);
         return () => {
             stopWatch();
-            page.removeEventListener("visibilitychange", drawTitle);
+            page.removeEventListener("visibilitychange", visibilityChanged);
         };
     }
 
