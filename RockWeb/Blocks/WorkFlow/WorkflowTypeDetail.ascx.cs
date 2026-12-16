@@ -425,7 +425,7 @@ This {{ Workflow.WorkflowType.WorkTerm }} does not currently require your attent
                         newQualifier.Id = 0;
                         newQualifier.Guid = Guid.NewGuid();
                         newQualifier.IsSystem = false;
-                        newAttribute.AttributeQualifiers.Add( qualifier );
+                        newAttribute.AttributeQualifiers.Add( newQualifier );
 
                         guidXref.Add( qualifier.Guid, newQualifier.Guid );
                     }
@@ -462,7 +462,7 @@ This {{ Workflow.WorkflowType.WorkTerm }} does not currently require your attent
                             newQualifier.Id = 0;
                             newQualifier.Guid = Guid.NewGuid();
                             newQualifier.IsSystem = false;
-                            newAttribute.AttributeQualifiers.Add( qualifier );
+                            newAttribute.AttributeQualifiers.Add( newQualifier );
 
                             guidXref.Add( qualifier.Guid, newQualifier.Guid );
                         }
@@ -661,6 +661,23 @@ This {{ Workflow.WorkflowType.WorkTerm }} does not currently require your attent
         /// <param name="sender">The source of the event.</param>
         /// <param name="e">The <see cref="EventArgs" /> instance containing the event data.</param>
         protected void btnSave_Click( object sender, EventArgs e )
+        {
+            try
+            {
+                SaveWorkflowType();
+            }
+            catch ( PropertyValidationException ex )
+            {
+                // Nothing was saved, so leave the edits on screen.
+                nbValidationError.Text = ex.Message.EncodeHtml();
+                nbValidationError.Visible = true;
+            }
+        }
+
+        /// <summary>
+        /// Saves the workflow type that is being edited.
+        /// </summary>
+        private void SaveWorkflowType()
         {
             ParseControls( true );
 
