@@ -46,6 +46,31 @@
     .panel.panel-flex > .panel-header .panel-header-actions > .action {
         padding-right: 0;
     }
+
+    .check-ins-help {
+        color:       var(--color-interface-medium);
+        padding-top: var(--spacing-medium);
+    }
+}
+
+.check-ins-related {
+    .check-ins-related-title {
+        display:     flex;
+        align-items: center;
+        height:      56px;
+    }
+
+    .check-ins-related-sections {
+        display:        flex;
+        flex-direction: column;
+        gap:            var(--spacing-small);
+    }
+
+    .check-ins-related-section .section-header {
+        color:       var(--color-interface-medium);
+        font-size:   var(--font-size-small);
+        line-height: var(--line-height-tight);
+    }
 }
 // =================== END CHECKIN CONFIGURATION LIST ===================
 
