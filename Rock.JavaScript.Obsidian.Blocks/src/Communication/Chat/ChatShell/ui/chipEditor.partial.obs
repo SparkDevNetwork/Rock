@@ -90,64 +90,6 @@
 .chat-ed :deep(.chat-mn.is-selected) {
     box-shadow: 0 0 0 2px var(--chat-brand-ring);
 }
-
-.chat-ed :deep([data-marker]:not(br)),
-.chat-ed :deep([data-line=fence]) {
-    display: none;
-}
-
-.chat-ed :deep([data-line=quote]) {
-    padding-left: 10px;
-    color: var(--chat-text-2);
-    border-left: 3px solid var(--chat-quote-bar);
-}
-
-.chat-ed :deep([data-line=bullet]),
-.chat-ed :deep([data-line=ordered]) {
-    display: list-item;
-    margin-left: 22px;
-    list-style-type: disc;
-}
-
-.chat-ed :deep([data-number]::marker) {
-    content: attr(data-number) ". ";
-}
-
-.chat-ed :deep(.chat-code),
-.chat-ed :deep(.chat-ed-block),
-.chat-ed :deep([data-line=code]) {
-    padding: 1px 4px;
-    font-family: var(--chat-font-mono);
-    font-size: var(--chat-fs-ui);
-    color: inherit;
-    white-space: pre-wrap;
-    background: var(--chat-code-fill);
-    border-radius: var(--chat-r-inline);
-}
-
-.chat-ed :deep(.chat-ed-block) {
-    display: block;
-}
-
-.chat-ed :deep(.chat-lnk-pair) {
-    unicode-bidi: isolate;
-}
-
-.chat-ed :deep(.chat-lnk) {
-    color: var(--chat-brand-ink);
-    text-decoration: underline;
-    text-underline-offset: 2px;
-    unicode-bidi: isolate;
-}
-
-.chat-ed :deep([data-host]::after) {
-    margin-inline-start: 0.25em;
-    font-size: var(--chat-fs-ui);
-    color: var(--chat-text-2);
-    overflow-wrap: anywhere;
-    unicode-bidi: isolate;
-    content: "(" attr(data-host) ")";
-}
 </style>
 
 <script setup lang="ts">

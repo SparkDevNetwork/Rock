@@ -1642,3 +1642,62 @@ body:has(#cms-admin-footer) .chat-shell {
 .chat-shell .chat-ls-text .chat-mn {
     line-height: inherit;
 }
+
+/* The editor builds these elements directly, outside the component template. */
+.chat-shell .chat-ed [data-marker]:not(br),
+.chat-shell .chat-ed [data-line=fence] {
+    display: none;
+}
+
+.chat-shell .chat-ed [data-line=quote] {
+    padding-left: 10px;
+    color: var(--chat-text-2);
+    border-left: 3px solid var(--chat-quote-bar);
+}
+
+.chat-shell .chat-ed [data-line=bullet],
+.chat-shell .chat-ed [data-line=ordered] {
+    display: list-item;
+    margin-left: 22px;
+    list-style-type: disc;
+}
+
+.chat-shell .chat-ed [data-number]::marker {
+    content: attr(data-number) ". ";
+}
+
+.chat-shell .chat-ed .chat-code,
+.chat-shell .chat-ed .chat-ed-block,
+.chat-shell .chat-ed [data-line=code] {
+    padding: 1px 4px;
+    font-family: var(--chat-font-mono);
+    font-size: var(--chat-fs-ui);
+    color: inherit;
+    white-space: pre-wrap;
+    background: var(--chat-code-fill);
+    border-radius: var(--chat-r-inline);
+}
+
+.chat-shell .chat-ed .chat-ed-block {
+    display: block;
+}
+
+.chat-shell .chat-ed .chat-lnk-pair {
+    unicode-bidi: isolate;
+}
+
+.chat-shell .chat-ed .chat-lnk {
+    color: var(--chat-brand-ink);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    unicode-bidi: isolate;
+}
+
+.chat-shell .chat-ed [data-host]::after {
+    margin-inline-start: 0.25em;
+    font-size: var(--chat-fs-ui);
+    color: var(--chat-text-2);
+    overflow-wrap: anywhere;
+    unicode-bidi: isolate;
+    content: "(" attr(data-host) ")";
+}
