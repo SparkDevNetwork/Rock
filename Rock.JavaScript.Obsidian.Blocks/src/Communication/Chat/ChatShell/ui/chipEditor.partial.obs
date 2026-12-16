@@ -207,7 +207,7 @@
      * does not zoom the page. A phone's keyboard is told besides that Enter sends, so its key
      * reads Send, and that each sentence starts with a capital.
      */
-    const { isPhone } = useChatSession();
+    const { isPhone, emojiSource } = useChatSession();
 
 
     /**
@@ -548,7 +548,29 @@
         const run = heldRun ?? (pair ? { from: pair.open.from, to: pair.close.to, marker: wire.slice(pair.open.from, pair.open.to) } : null);
         const next = run && from > run.from && to < run.to && !normalized.includes("\n")
             ? { ...run, to: run.to + at - to } : null;
-        commit(before, { text: made, from: at, to: at }, burst, next, names);
+        const edit = { text: made, from: at, to: at };
+        commit(before, edit, burst, next, names);
+        if (burst && normalized === ":") {
+            swapCode(edit);
+        }
+    }
+
+    /** The grammar already excludes code spans and fences. Keep the typed
+     * spelling as a separate undo entry, just before the picker character. */
+    function swapCode(edit: TextEdit): void {
+        const range = drawing.ranges.find(each => each.role === "shortcode" && each.to === edit.from - 1);
+        if (!range) {
+            return;
+        }
+        const code = edit.text.slice(range.from + 1, range.to);
+        const source = emojiSource?.value;
+        const glyph = (source?.catalog ?? source?.favorites)?.find(each => each.code === code);
+        if (glyph?.emoji) {
+            const text = edit.text.slice(0, range.from) + glyph.emoji + edit.text.slice(edit.to);
+            const at = range.from + glyph.emoji.length;
+            const run = heldRun && { ...heldRun, to: heldRun.to + at - edit.to };
+            commit(edit, { text, from: at, to: at }, false, run);
+        }
     }
 
     /**
