@@ -239,3 +239,23 @@ test("the edit keeps its marks and only the edit's own Enter saves the changed l
     await enter(w);
     expect(w.emitted("save")).toEqual([["*Sunday* [plan](https://new.org)"]]);
 });
+
+test("Save checks an unfinished address and saves the correction directly from the field", async () => {
+    const w = draw(false, keeping({ 42: "[plan](https://example.org/old)" }));
+    await nextTick();
+    selectText(box(w), 3);
+    await nextTick();
+    const field = w.get<HTMLInputElement>("[data-testid='link-address']");
+    const save = w.get("[data-testid='edit-save']");
+    field.element.focus();
+
+    await field.setValue("https://");
+    await save.trigger("click");
+    expect(field.attributes("aria-invalid")).toBe("true");
+    expect(w.emitted("save")).toBeUndefined();
+    expect(w.emitted("cancel")).toBeUndefined();
+
+    await field.setValue("https://example.org/new");
+    await save.trigger("click");
+    expect(w.emitted("save")).toEqual([["[plan](https://example.org/new)"]]);
+});
