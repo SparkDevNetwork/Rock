@@ -52,7 +52,7 @@ internal sealed partial class CoreAdministrationSkill
     /// </summary>
     /// <remarks>
     /// This mirrors Rock's own Exception List: only outermost exceptions are
-    /// counted, and those sharing an exception type and the first 95 characters of
+    /// counted, and those sharing an exception type and the first 255 characters of
     /// their description are grouped into one row with a count. The grouping is
     /// done in memory, following the core block, because a description-prefix
     /// grouping does not translate cleanly to SQL.
@@ -67,6 +67,8 @@ internal sealed partial class CoreAdministrationSkill
         string partialExceptionType = null,
         string siteIdKey = null,
         string pageIdKey = null,
+        [Description( "Narrows to errors logged while this person was signed in. Errors logged while nobody was signed in have no person, so this filter leaves them out." )]
+        string personIdKey = null,
         int pageNumber = 1 )
     {
         var helper = new AgentToolHelper( AgentRequestContext, _logger );
@@ -99,6 +101,13 @@ internal sealed partial class CoreAdministrationSkill
         if ( pageId.HasValue )
         {
             query = query.Where( e => e.PageId == pageId.Value );
+        }
+
+        query = helper.WhereOptionalIdKey( query, e => e.CreatedByPersonAlias.PersonId, personIdKey );
+
+        if ( helper.HasErrors )
+        {
+            return helper.ErrorResult;
         }
 
         if ( partialExceptionType.IsNotNullOrWhiteSpace() )
