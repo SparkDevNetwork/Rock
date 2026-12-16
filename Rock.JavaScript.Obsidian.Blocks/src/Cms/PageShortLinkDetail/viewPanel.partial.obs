@@ -55,7 +55,7 @@
                 <AttributeValuesContainer v-if="hasAttributes" :modelValue="attributeValues" :attributes="attributes" :numberOfColumns="2" />
             </ContentSection>
 
-            <ContentSection :disableCollapse="true" title="Usage Analytics" icon="ti ti-settings">
+            <ContentSection :disableCollapse="true" title="Usage Analytics" icon="ti ti-chart-line">
                 <ContentStack>
 
                     <ViewAnalytics
