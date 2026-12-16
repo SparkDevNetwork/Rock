@@ -100,7 +100,7 @@
     import Icon from "./icon.partial.obs";
     import { avatarHue } from "./brand.partial";
     import { bareHost, FormatDoc, formatPieces, FormatRange, labelledLink, labelHost, parseFormat, pieceCap } from "../formatGrammar.partial";
-    import { Change, deleted, editAtCaret, fenced, FormatEdit, linePatterns, markerPairs, OpenRun, prefixed, resolved, TextEdit, UndoStack, wrapped } from "./textEdits.partial";
+    import { Change, deleted, editAtCaret, fenced, FormatEdit, lineTools, markerPairs, OpenRun, prefixed, resolved, TextEdit, UndoStack, wrapped } from "./textEdits.partial";
 
     // #region Types
 
@@ -690,7 +690,7 @@
     function applyFormat(kind: FormatKind): void {
         const element = editorElement.value;
         finishComposition();
-        if (!element || props.isDisabled || !(kind in markMarkers || kind in linePatterns || kind === "codeBlock")) {
+        if (!element || props.isDisabled || !(kind in markMarkers || lineTools.includes(kind) || kind === "codeBlock")) {
             return;
         }
 

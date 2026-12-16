@@ -337,3 +337,13 @@ test("the box still loads and deletes whole characters without the browser's seg
         Object.defineProperty(Intl, "Segmenter", descriptor);
     }
 });
+
+test("line tools leave literal prefixes inside a parsed code block alone", () => {
+    const text = "\x60\x60\x60\n- example\n\x60\x60\x60";
+    expect(prefixed(text, 7, 7, "bullet").text).toBe(text);
+});
+
+test("the fence tool opens the whole parsed block from a middle line", () => {
+    const text = "\x60\x60\x60js\na\nb\nc\n\x60\x60\x60";
+    expect(fenced(text, 8, 8).text).toBe("a\nb\nc");
+});

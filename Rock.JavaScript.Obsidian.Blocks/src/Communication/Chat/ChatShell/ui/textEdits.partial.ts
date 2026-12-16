@@ -26,17 +26,10 @@ export type FormatEdit = {
     end: number;
 };
 
-/** A line already formatted, by its kind's marker, and any line format's marker. */
-export const linePatterns: Readonly<Record<string, RegExp>> = {
-    quote: /^> /,
-    bullet: /^[-*] /,
-    numbered: /^\d{1,9}\. /
-};
-const anyLinePattern = /^(?:> |[-*] |\d{1,9}\. )/;
+export const lineTools = ["quote", "bullet", "numbered"];
 
-/** A fence line: three backticks and a language, or three alone to close. */
+/** Shift and Enter after an unfinished fence has no parsed block yet. */
 const openingFence = /^```[a-z0-9+#-]*\s*$/i;
-const closingFence = /^```\s*$/;
 
 /**
  * A mark around the selection, each line's words wrapped on their own, since the server reads a
@@ -124,29 +117,31 @@ function lineBounds(text: string, start: number, end: number): [number, number] 
  */
 export function prefixed(text: string, start: number, end: number, kind: FormatKind): FormatEdit {
     const [lineStart, lineEnd] = lineBounds(text, start, end);
-    const lines = text.slice(lineStart, lineEnd).split("\n");
-    const pattern = linePatterns[kind];
-    const hasWords = lines.some(line => line.trim() !== "");
-    const isRemoving = lines.every(line => (hasWords && !line.trim()) || pattern.test(line));
-
+    const lines = parseFormat(text).lines.filter(line => line.from >= lineStart && line.to <= lineEnd);
+    const target = kind === "numbered" ? "ordered" : kind;
+    const words = lines.filter(line => text.slice(line.from, line.to).trim());
+    const remove = (words.length ? words : lines).every(line => line.kind === target);
     let number = 0;
     const out = lines.map(line => {
-        if (isRemoving) {
-            return line.replace(pattern, "");
+        const original = text.slice(line.from, line.to);
+        if (line.kind === "code" || line.kind === "fence" || (words.length && !original.trim())) {
+            return original;
         }
-
-        if ((hasWords && !line.trim()) || pattern.test(line)) {
-            return line;
+        const body = text.slice(line.markerTo ?? line.from, line.to);
+        if (remove) {
+            return body;
         }
-
+        if (line.kind === target) {
+            return original;
+        }
         number++;
-        const marker = kind === "quote" ? "> " : kind === "bullet" ? "- " : `${number}. `;
-        return marker + line.replace(anyLinePattern, "");
+        const marker = kind === "quote" ? "> " : kind === "bullet" ? "- " : String(number) + ". ";
+        return marker + body;
     });
 
     const made = out.join("\n");
     if (start === end) {
-        const caret = Math.max(lineStart, start + out[0].length - lines[0].length);
+        const caret = Math.max(lineStart, start + out[0].length - (lines[0].to - lines[0].from));
         return { text: text.slice(0, lineStart) + made + text.slice(lineEnd), start: caret, end: caret };
     }
 
@@ -161,20 +156,12 @@ export function prefixed(text: string, start: number, end: number, kind: FormatK
 export function fenced(text: string, start: number, end: number): FormatEdit {
     const [lineStart, lineEnd] = lineBounds(text, start, end);
     const region = text.slice(lineStart, lineEnd);
-    const lines = region.split("\n");
-
-    const previousStart = lineStart > 0 ? text.lastIndexOf("\n", lineStart - 2) + 1 : -1;
-    const previous = lineStart > 0 ? text.slice(previousStart, lineStart - 1) : null;
-    const nextEnd = lineEnd < text.length ? (text.indexOf("\n", lineEnd + 1) < 0 ? text.length : text.indexOf("\n", lineEnd + 1)) : -1;
-    const next = lineEnd < text.length ? text.slice(lineEnd + 1, nextEnd) : null;
-
-    if (previous !== null && next !== null && openingFence.test(previous) && closingFence.test(next)) {
-        return { text: text.slice(0, previousStart) + region + text.slice(nextEnd), start: previousStart, end: previousStart + region.length };
-    }
-
-    if (lines.length >= 2 && openingFence.test(lines[0]) && closingFence.test(lines[lines.length - 1])) {
-        const inner = lines.slice(1, -1).join("\n");
-        return { text: text.slice(0, lineStart) + inner + text.slice(lineEnd), start: lineStart, end: lineStart + inner.length };
+    const block = markerPairs(text, parseFormat(text)).find(({ open, close }) =>
+        open.from <= start && close.to >= end && text.startsWith("```", open.from));
+    if (block) {
+        const { open, close } = block;
+        const inner = text.slice(open.to, close.from);
+        return { text: text.slice(0, open.from) + inner + text.slice(close.to), start: open.from, end: open.from + inner.length };
     }
 
     return { text: `${text.slice(0, lineStart)}\`\`\`\n${region}\n\`\`\`${text.slice(lineEnd)}`, start: lineStart + 4, end: lineStart + 4 + region.length };
