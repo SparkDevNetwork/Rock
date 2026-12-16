@@ -642,10 +642,11 @@
         if (focusAfter) {
             selectEdit(after);
         }
-        history.push(resolved(after, heldRun), burst);
+        const sent = resolved(after, heldRun);
+        history.push(sent, burst);
         typingAt = burst ? after.to : -1;
         typedAt = now;
-        changed();
+        changed(after, sent.text);
     }
 
     function insertText(text: string, names?: Map<string, string>, burst = false): void {
@@ -809,7 +810,9 @@
     function pointAt(element: HTMLElement, offset: number): [Node, number] {
         let left = offset;
         let last: Node | null = null;
-        for (const node of Array.from(leaves(element))) {
+        const nodes = leaves(element);
+        for (let item = nodes.next(); !item.done; item = nodes.next()) {
+            const node = item.value;
             const size = valueOfLeaf(node).length;
             if (node instanceof Text && left <= size) {
                 return [node, left];
@@ -987,12 +990,11 @@
     }
 
     /** Hand-made edits fire no input event, so the host is told here. */
-    function changed(): void {
-        const text = getText();
+    function changed(edit = readEdit(), text = resolved(edit, heldRun).text): void {
         if (published !== text) {
             emit("update:text", text);
         }
-        reportFormats(readEdit());
+        reportFormats(edit);
         emit("mentionQuery", mentionQueryAtCaret()?.query ?? null);
     }
 
@@ -1020,8 +1022,9 @@
 
     function serialize(root: Node): string {
         let text = "";
-        for (const node of Array.from(leaves(root))) {
-            text += valueOfLeaf(node);
+        const nodes = leaves(root);
+        for (let item = nodes.next(); !item.done; item = nodes.next()) {
+            text += valueOfLeaf(item.value);
         }
         return clean(text);
     }

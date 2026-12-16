@@ -1545,3 +1545,21 @@ test("a room switch hands off a composing draft and immediately shows the next r
     expect(await sent(w)).toBe("new");
     w.unmount();
 });
+
+test.each(["*word*  ".repeat(610), "[x](https://a.org/xx) ".repeat(220), "- a list item\n".repeat(340)])("a dense draft reads its selection only once per typed edit %#", text => {
+    const w = draw(text, null);
+    caretAtEnd(w);
+    const root = editor(w);
+    const first = root.firstElementChild;
+    const reads = jest.spyOn(Range.prototype, "cloneContents");
+    try {
+        typeKeys(w, "x");
+        expect(reads.mock.calls.length).toBeLessThanOrEqual(1);
+        expect(root.firstElementChild).toBe(first);
+        expect(textOf(w)).toBe(text + "x");
+    }
+    finally {
+        reads.mockRestore();
+        w.unmount();
+    }
+});
