@@ -433,7 +433,8 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     const isSidebarGone = ref(false);
     const isConversationGone = ref(false);
     const isPanelGone = ref(true);
-    const goneStyle: StyleValue = { visibility: "hidden" };
+    // Only the keyboard fallback needs inherited visibility. A moving feed can retain it after the pane returns.
+    const goneStyle: StyleValue = "inert" in HTMLElement.prototype ? { opacity: 0 } : { visibility: "hidden" };
 
     let paneGoneTimer: number | undefined;
 

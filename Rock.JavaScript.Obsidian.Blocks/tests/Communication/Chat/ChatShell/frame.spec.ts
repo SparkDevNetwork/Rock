@@ -2342,6 +2342,37 @@ describe("a phone pane out of view", () => {
         delete (window as { matchMedia?: unknown }).matchMedia;
     });
 
+    test("with native inert a phone keeps the covered room out of reach without hiding its feed by inheritance", async () => {
+        const previous = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "inert");
+        Object.defineProperty(HTMLElement.prototype, "inert", { configurable: true, writable: true, value: false });
+        try {
+            const w = await mountBlock(390);
+            await openRow(w, team.channel_id);
+            await w.get("[data-testid='header-back']").trigger("click");
+            await afterSlide();
+            await w.get("[data-testid='sidebar-activity']").trigger("click");
+            await afterSlide();
+            const main = w.get("[data-testid='frame-main']").element as HTMLElement;
+            expect(main.inert).toBe(true);
+            expect(main.style.visibility).toBe("");
+            expect(main.style.opacity).toBe("0");
+
+            await w.get("[data-testid='frame-panel'] [aria-label='Back']").trigger("click");
+            await settle();
+            await openRow(w, team.channel_id);
+            expect(main.inert).toBeFalsy();
+            expect(main.style.opacity).toBe("");
+        }
+        finally {
+            if (previous) {
+                Object.defineProperty(HTMLElement.prototype, "inert", previous);
+            }
+            else {
+                Reflect.deleteProperty(HTMLElement.prototype, "inert");
+            }
+        }
+    });
+
     test("is out of reach once the conversation has slid over the list, and not before", async () => {
         const w = await mountBlock(390);
         await openRow(w, team.channel_id);
