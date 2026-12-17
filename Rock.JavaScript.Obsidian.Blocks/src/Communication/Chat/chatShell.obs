@@ -1,6 +1,6 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <div v-if="isFailed" class="chat-shell chat-page" ref="failure" tabindex="-1" :aria-label="`Couldn't load chat. ${failureText}`">
+    <div v-if="isFailed" class="chat-shell chat-viewport" ref="failure" tabindex="-1" :aria-label="`Couldn't load chat. ${failureText}`">
         <EmptyState tone="error" title="Couldn't load chat" :text="failureText" actionLabel="Reload" @action="reload" />
     </div>
     <ChatFrame v-else ref="frame">

@@ -1,0 +1,8 @@
+{
+    "$schema": "https://community.rockrms.com/schema/2024-10-01/theme.schema.json",
+    "name": "Chat",
+    "description": "Full-window chat and sign-in.",
+    "purpose": "web",
+    "availableIconSets": ["tabler"],
+    "fields": []
+}

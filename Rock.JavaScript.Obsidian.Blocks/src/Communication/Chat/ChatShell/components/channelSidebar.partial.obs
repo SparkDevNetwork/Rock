@@ -249,7 +249,7 @@
 <style scoped>
 /*
     The sidebar column, ported from the design: the search and compose in one head, then the rooms.
-    Its colour and rule run to the window's foot; its foot sits above the admin footer's room.
+    Its colour and rule run to the window's foot; its foot sits above the home indicator.
 */
 .chat-side {
     display: flex;

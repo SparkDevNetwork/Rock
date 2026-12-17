@@ -80,7 +80,7 @@
 <style scoped>
 /*
     Over the chat's frame, not the page: the host places the dialog inside the frame. The shade
-    runs to the window's foot; the dialog stays above the admin footer's room, as the columns do.
+    runs to the window's foot; the dialog stays above the home indicator, as the columns do.
 */
 .chat-modal {
     position: absolute;

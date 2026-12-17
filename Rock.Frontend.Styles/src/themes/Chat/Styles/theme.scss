@@ -1,0 +1,29 @@
+// Copyright by the Spark Development Network; Licensed under the Rock Community License
+@import "../../../Styles/styles-v2/core.css";
+
+body {
+    margin: 0;
+}
+
+.chat-login {
+    display: grid;
+    place-items: center;
+    min-height: 100dvh;
+    padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+        max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    background: var(--color-interface-softer);
+}
+
+.chat-login-card {
+    width: min(100%, 400px);
+    padding: var(--spacing-large);
+    background: var(--color-interface-softest);
+    border-radius: var(--rounded-large);
+}
+
+.chat-login-logo {
+    display: block;
+    max-width: 100%;
+    max-height: 80px;
+    margin: 0 auto var(--spacing-large);
+}

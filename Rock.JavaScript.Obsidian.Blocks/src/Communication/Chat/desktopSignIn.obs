@@ -1,6 +1,6 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <div class="chat-shell chat-page text-center">
+    <div class="chat-shell chat-viewport text-center">
         <form v-if="account && token" action="/api/v2/chat/desktop/open" method="post" @submit.stop>
             <input type="hidden" name="RequestToken" :value="token">
             <h2>Continue as {{ account }}</h2>

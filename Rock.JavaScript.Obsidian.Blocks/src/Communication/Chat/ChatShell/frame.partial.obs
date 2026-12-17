@@ -1,7 +1,7 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
     <div ref="rootElement"
-         class="chat-shell chat-page"
+         class="chat-shell chat-viewport"
          data-testid="chat-shell"
          :data-text-size="computer.textSize.value"
          :data-phase="shell.state.phase"
@@ -805,7 +805,6 @@
 </template>
 
 <style scoped>
-/* The frame's height and place are the sheet's page frame, which the Chat Bots page wears too. */
 .chat-shell {
     display: flex;
     flex-direction: column;
@@ -1099,7 +1098,7 @@
     display: contents;
 }
 
-/* On the composer's top edge, which already stands above the admin footer's room. */
+/* On the composer's top edge, which already stands above the home indicator. */
 .chat-notice-place {
     --chat-page-foot: 0px;
     --chat-feed-foot: v-bind(noticeLift);

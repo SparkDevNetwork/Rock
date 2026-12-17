@@ -190,20 +190,14 @@ describe("the Chat Bots page", () => {
         expect(document.activeElement).toBe(wrapper.get("[data-testid='header-about']").element);
     });
 
-    /*
-        One frame for every chat page on a Full Worksurface: the window less Rock's header and the
-        context slicer, said once in the token sheet on the page's root, which both chat and this
-        page wear, so the page and a dialog's scrim reach the window's foot. Positioned, so the
-        scrim covers the page; each column pads its own foot above Rock's admin footer, as chat's do.
-    */
-    test("fills chat's one page frame, said once in the sheet, its columns padding the admin footer's room", () => {
+    test("Chat Bots stays on Rock's Full Worksurface while chat occupies its own viewport", () => {
         const chatFolder = join(__dirname, "../../../src/Communication/Chat");
         const frame = styleRules(chatSheet, /^\.chat-page$/).join(";");
 
         expect(frame).toMatch(/height:\s*calc\(100vh - var\(--top-header-height, 80px\) - var\(--context-slicer-height, 0px\)\)/);
         expect(frame).toMatch(/position:\s*relative/);
         expect(readFileSync(join(chatFolder, "chatBots.obs"), "utf8")).toMatch(/class="chat-shell chat-page chat-bots"/);
-        expect(readFileSync(join(chatFolder, "chatShell.obs"), "utf8")).toMatch(/class="chat-shell chat-page"/);
+        expect(readFileSync(join(chatFolder, "chatShell.obs"), "utf8")).toMatch(/class="chat-shell chat-viewport"/);
         ["chatShell.obs", "ChatShell/frame.partial.obs", "chatBots.obs"].forEach(page => expect(readFileSync(join(chatFolder, page), "utf8")).not.toMatch(/100vh/));
         expect(styleRules(chatSheet, /^\.full-work-surface:has\(\.chat-page\)$/)).toHaveLength(1);
 

@@ -87,7 +87,7 @@
 
 <style scoped>
 /*
-    Over the whole column, its foot included, so it pads the admin footer's room as the column
+    Over the whole column, its foot included, so it pads the safe area as the column
     does: its stand-in composer stands where the real one will, and nothing moves as it lifts.
 */
 .chat-veil {

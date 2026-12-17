@@ -1016,33 +1016,37 @@ describe("the components' own styles", () => {
         expect(declarationOf(resolve(components, "../ui/dot.partial.obs"), ".chat-dot.is-ringed", "box-shadow")).toBe(normalize("0 0 0 2px var(--chat-av-ring, var(--chat-surface))"));
     });
 
-    // The Full Worksurface page pads its zone, keeps an empty Feature row and shows a margined
-    // main content area under the block, which left a gap and a scrolling page. The chat's sheet
-    // takes them off pages that hold a chat page frame, so the frame's height, said once in the
-    // sheet for every chat page, subtracts only the header and the slicer; the shell itself draws
-    // no card. It runs to the window's foot even under Rock's admin footer, so no strip of the page
-    // shows below it.
-    test("a page holding the chat gives up its padding, empty row and main content area, and the frame subtracts only the header and the slicer", () => {
-        const holder = ".full-work-surface:has(.chat-page)";
-        expect(declarationOf(sheetPath, holder, "padding")).toBe("0");
-        expect(declarationOf(sheetPath, `${holder} > .row:not(:has(.block-instance))`, "display")).toBe("none");
-        expect(declarationOf(sheetPath, `#content-wrapper ${holder} > .main-content`, "display")).toBe("none");
-        expect(declarationOf(sheetPath, ".chat-page", "height")).toBe(normalize("calc(100vh - var(--top-header-height, 80px) - var(--context-slicer-height, 0px))"));
-
+    test("chat fills the dynamic viewport, including on failure, without relying on the host page", () => {
         const shellPath = resolve(components, "../frame.partial.obs");
-        expect(readFileSync(shellPath, "utf8")).toMatch(/class="chat-shell chat-page"/);
+        for (const path of [shellPath, resolve(components, "../../chatShell.obs")]) {
+            expect(readFileSync(path, "utf8")).toMatch(/class="chat-shell chat-viewport"/);
+        }
+        expect(declarationOf(sheetPath, ".chat-viewport", "height")).toBe("100dvh");
+        expect(declarationOf(sheetPath, ".chat-viewport", "position")).toBe("relative");
+        for (const edge of ["left", "right", "top"]) {
+            expect(declarationOf(sheetPath, ".chat-viewport", `padding-${edge}`)).toBe(normalize(`env(safe-area-inset-${edge}, 0px)`));
+        }
+        expect(declarationOf(sheetPath, ".chat-viewport", "--chat-page-foot")).toBe(normalize("env(safe-area-inset-bottom, 0px)"));
+        expect(readSheet().rules.filter(r => r.selector.includes(".chat-viewport") && r.selector !== ".chat-viewport")).toEqual([]);
         expect(declarationOf(shellPath, ".chat-shell", "height")).toBe("");
         expect(declarationOf(shellPath, ".chat-shell", "border-radius")).toBe("");
         expect(declarationOf(shellPath, ".chat-shell", "box-shadow")).toBe("");
         expect(readFileSync(shellPath, "utf8")).not.toContain(":global(.full-work-surface");
     });
 
-    // Rock's admin footer lies over the window's foot, see-through on a wide screen, and takes the
-    // presses there. Each surface that reaches the foot paints down to it and keeps its content
-    // above the footer's room: the columns, the full view over the conversation, the sheet and the
-    // dialog's shade, and a notice standing at a foot. A notice on the composer's edge is already
-    // above it.
-    test("each surface reaching the window's foot paints to it and keeps its content above the admin footer's room", () => {
+    test("only embedded pages adjust for Rock's containers and admin footer", () => {
+        const sheet = readSheet();
+        const holder = ".full-work-surface:has(.chat-page)";
+        const declarations = (selector: string) => selectorsOf(sheet).find(s => s.selector === selector)?.rule.declarations;
+        expect(declarations(holder)?.get("padding")).toBe("0");
+        expect(declarations(`${holder} > .row:not(:has(.block-instance))`)?.get("display")).toBe("none");
+        expect(declarations(`#content-wrapper ${holder} > .main-content`)?.get("display")).toBe("none");
+        expect(valuesOf(sheet, "--chat-page-foot", r => r.selector === ".chat-shell")).toEqual(["0px"]);
+        expect(valuesOf(sheet, "--chat-page-foot", r => r.selector === "body:has(#cms-admin-footer) .chat-page")).toEqual(["36px"]);
+        expect(sheet.rules.filter(r => r.selector.includes("#cms-admin-footer") && !r.selector.endsWith(".chat-page"))).toEqual([]);
+    });
+
+    test("each surface keeps its content above the home indicator exactly once", () => {
         const foot = "var(--chat-page-foot, 0px)";
         const shellPath = resolve(components, "../frame.partial.obs");
         const ui = resolve(components, "../ui");
@@ -1051,7 +1055,7 @@ describe("the components' own styles", () => {
         expect(declarationOf(shellPath, ".chat-frame-main", "padding-bottom")).toBe(normalize(foot));
         expect(declarationOf(shellPath, ".chat-main-view", "padding-bottom")).toBe(normalize(foot));
         expect(declarationOf(shellPath, ".chat-frame-panel", "padding-bottom")).toBe(normalize(foot));
-        expect(declarationOf(resolve(ui, "sheet.partial.obs"), ".chat-sheet-panel", "padding")).toBe(normalize(`8px 12px calc(14px + env(safe-area-inset-bottom, 0px) + ${foot})`));
+        expect(declarationOf(resolve(ui, "sheet.partial.obs"), ".chat-sheet-panel", "padding")).toBe(normalize(`8px 12px calc(14px + env(safe-area-inset-bottom, 0px))`));
         expect(declarationOf(resolve(ui, "dialog.partial.obs"), ".chat-modal", "padding")).toBe(normalize(`16px 16px calc(16px + ${foot})`));
         expect(declarationOf(resolve(ui, "dialog.partial.obs"), ".chat-modal.is-sheet", "padding")).toBe(normalize(`0 0 ${foot}`));
         expect(declarationOf(resolve(ui, "notice.partial.obs"), ".chat-notices", "bottom")).toBe(normalize(`calc(14px + ${foot})`));
@@ -1591,23 +1595,6 @@ describe("the composer's resting place", () => {
     function declarationOf(selector: string, property: string): string {
         return valuesOf(readSheet(), property, r => r.media === "" && r.selector === selector)[0] ?? "";
     }
-});
-
-// #endregion
-
-// #region Rock's admin footer
-
-// Rock draws its admin footer for a person who can edit the page: fixed to the window's foot, 36px
-// tall, and see-through until hovered on a wide screen, so it took the presses meant for the
-// sidebar's foot and the drawer's "Also send to". The chat keeps its content above it, never restyles it.
-describe("Rock's admin footer", () => {
-    test("the sheet gives the chat's foot room for the footer only where Rock draws it", () => {
-        const sheet = readSheet();
-
-        expect(valuesOf(sheet, "--chat-page-foot", rule => rule.media === "" && rule.selector === ".chat-shell")).toEqual(["0px"]);
-        expect(valuesOf(sheet, "--chat-page-foot", rule => rule.selector === "body:has(#cms-admin-footer) .chat-shell")).toEqual(["36px"]);
-        expect(sheet.rules.filter(r => r.selector.includes("#cms-admin-footer") && !r.selector.endsWith(".chat-shell"))).toEqual([]);
-    });
 });
 
 // #endregion

@@ -1,0 +1,17 @@
+<%@ Master Language="C#" AutoEventWireup="true" Inherits="Rock.Web.UI.RockMasterPage" %>
+<%-- Copyright by the Spark Development Network; Licensed under the Rock Community License --%>
+<!DOCTYPE html>
+<html lang="en">
+<head runat="server">
+    <meta charset="utf-8" />
+    <title></title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <script src="<%# System.Web.Optimization.Scripts.Url("~/Scripts/Bundles/RockJQueryLatest") %>"></script>
+    <link rel="stylesheet" href="<%# ResolveRockUrl("~~/Styles/theme.css", true) %>" />
+</head>
+<body runat="server" id="body">
+    <form id="form1" runat="server">
+        <asp:ContentPlaceHolder ID="main" runat="server" />
+    </form>
+</body>
+</html>
