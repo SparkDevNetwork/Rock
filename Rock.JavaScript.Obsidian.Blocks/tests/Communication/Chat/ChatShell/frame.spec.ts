@@ -1121,6 +1121,31 @@ describe("drafts", () => {
         await settle();
     }
 
+    test.each(["frame-main", "frame-panel"])("leaving %s before typing pauses saves before the next tab takes over", async pane => {
+        const w = await mountBlock(1200);
+        await openRow(w, team.channel_id);
+        if (pane === "frame-panel") {
+            timelineOf(team.channel_id).messages.push(storedMessage(40, { reply_count: 2 }));
+            await settle();
+            await openThread(w);
+        }
+        const input = w.get(`[data-testid='${pane}'] [data-testid='composer-input']`).element as HTMLElement;
+        input.focus();
+        await typeInto(w, pane, "plan");
+        input.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+
+        const place = pane === "frame-panel" ? `${team.channel_id}/40` : team.channel_id;
+        const key = Array.from(mockStorage.keys()).find(k => k.endsWith(place))!;
+        expect(JSON.parse(mockStorage.get(key) ?? "null")?.text).toBe("plan");
+        const next = JSON.stringify({ text: "plan for Saturday", mentions: [], at: Date.now() });
+        mockStorage.set(key, next);
+        window.dispatchEvent(new StorageEvent("storage", { key, newValue: next }));
+        (mockShell!.drafts as ReturnType<typeof createDrafts>).flush();
+        await settle();
+        expect(boxText(w, pane)).toBe("plan for Saturday");
+        expect(mockStorage.get(key)).toBe(next);
+    });
+
     test("a focused box with no unsaved typing follows a send in another tab, even after reopening", async () => {
         const w = await mountBlock(1200);
         await openRow(w, team.channel_id);

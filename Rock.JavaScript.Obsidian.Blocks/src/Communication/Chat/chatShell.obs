@@ -246,6 +246,7 @@
                               @discardFailed="onDiscardFailed(conversationSends)"
                               @mentionQuery="onMentionQuery(activeRow, $event)"
                               @focus="onComposerFocus(activeRow)"
+                              @blur="shell.drafts.flush()"
                               @send="onSend"
                               @update:text="onConversationText"
                               @mention="onDraftMention(conversationQuoteKey, $event)"
@@ -584,6 +585,7 @@
                                           @emojiChosen="onEmojiChosen"
                                           @mentionQuery="onMentionQuery(threadRow, $event)"
                                           @focus="onComposerFocus(threadRow)"
+                                          @blur="shell.drafts.flush()"
                                           @overLimit="onOverLimit" />
                             </template>
                         </ThreadDrawer>
