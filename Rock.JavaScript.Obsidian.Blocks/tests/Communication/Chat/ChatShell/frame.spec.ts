@@ -2391,6 +2391,33 @@ describe("the conversation's failed sends", () => {
             region.disconnect();
         });
 
+        test("a reply refused before the thread history arrives is announced once by its composer", async () => {
+            const w = await mountBlock(1200);
+            await openThreadWith(w);
+            const thread = (mockShell!.threads as { state: { thread: { root: TimelineMessage | null, isLoading: boolean } } }).state.thread;
+            const root = thread.root;
+            thread.root = null;
+            thread.isLoading = true;
+            await settle();
+
+            const sentence = "This message has a word that isn't allowed in chat.";
+            const refused = { ...reply, isShownInChannel: false, errorCode: "rpc.word_not_allowed", refusal: { code: "rpc.word_not_allowed", severity: "failed", text: sentence }, reason: { alone: sentence, besideRetry: sentence, canRetry: false } };
+            (mockShell!.sender as { pending: () => unknown[] }).pending = () => [refused];
+            mockFailureNews.last = { localId: "r1", count: 1, reason: sentence, isRefused: true };
+            await settle();
+            expect(saidAloud(w)).toEqual([`Your message wasn't sent. ${sentence}`]);
+
+            const repeated = jest.fn();
+            const observer = new MutationObserver(repeated);
+            observer.observe(w.get("[data-testid='announcer-assertive']").element, { childList: true, characterData: true, subtree: true });
+            thread.root = root;
+            thread.isLoading = false;
+            await settle();
+            observer.disconnect();
+            expect(repeated).not.toHaveBeenCalled();
+            expect(w.get("[data-testid='frame-panel'] [data-testid='message-refusal']").text()).toBe(sentence);
+        });
+
         // Refused for good with its thread open: the line under it in both feeds, no strip in
         // either, said once, by the drawer, and its Delete there leaves focus in the drawer's box.
         test("refused for good with its thread open has its line in both feeds, no strip, and is said once by the drawer", async () => {

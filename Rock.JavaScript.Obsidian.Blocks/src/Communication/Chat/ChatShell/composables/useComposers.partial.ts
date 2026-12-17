@@ -112,14 +112,10 @@ export function useComposers(dependencies: ComposersDependencies) {
 
     const conversationFailure = computed((): SendFailure | null => sendFailure(conversationSends.value));
 
-    /**
-     * The sends whose failure the reply composer's strip speaks for: the open thread's replies,
-     * once its root is drawn, as the drawer draws them.
-     */
+    // A reply can fail before history supplies the root. Its composer already has the thread id.
     const threadSends = computed((): PendingMessage[] => {
         const thread = drawnThread.value;
-        const rootId = thread?.root?.id;
-        return thread && rootId !== undefined ? shell.value.sender.pending(thread.channelId).filter(row => row.parentId === rootId) : [];
+        return thread ? shell.value.sender.pending(thread.channelId).filter(row => row.parentId === thread.rootId) : [];
     });
 
     const threadFailure = computed((): SendFailure | null => sendFailure(threadSends.value));
