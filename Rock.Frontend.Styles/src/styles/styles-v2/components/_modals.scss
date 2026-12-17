@@ -483,6 +483,23 @@ body.rock-modal {
 		padding:  0 !important;
 	}
 
+	/*
+	    12/17/26 - CLAUDE
+
+	    The Rock modal frame (Obsidian and WebForms) is both .modal and .modal-content, and the later
+	    .modal-content rule makes it position: relative. On a relative box, left only shifts it and right
+	    is ignored, so the full width modal was pushed 1% past the right edge of the screen. Margins give
+	    the same 1% gutter on both sides. Full screen modals set their own edge to edge position inline.
+
+	    Reason: Keep small screen modals inside the viewport.
+	*/
+	.modal.modal-content:not(.rock-modal-fullscreen) {
+		right:         auto;
+		left:          auto;
+		margin-right:  1% !important;
+		margin-left:   1% !important;
+	}
+
 	.modal.fade.in,
 	.modal.container.fade.in,
 	.modal.modal-overflow.fade.in {
