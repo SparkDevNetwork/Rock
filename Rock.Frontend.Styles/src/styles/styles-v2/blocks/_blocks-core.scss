@@ -18,6 +18,7 @@
 //  + Exception Occurrence List
 //  + Campus Detail
 //  + Tags By Letter
+//  + Entity Type Header Filter - shared by Tags By Letter and Category List
 //  + Category List
 // =============================================================
 
@@ -1500,23 +1501,36 @@ body.hide-block-role-secondary .block-instance.block-role-secondary:not(.block-r
 
 // ======================== TAGS BY LETTER ========================
 
-.tags-by-letter-entity-type-picker {
-  .form-control {
-    width: 250px;
-  }
-
-  .form-group label {
-    margin-right: var(--spacing-xsmall);
-  }
+.tags-by-letter-entity-type-picker .form-control {
+  width: 250px;
 }
 
 // ====================== END TAGS BY LETTER ======================
 
+// ================== ENTITY TYPE HEADER FILTER ==================
+
+// Shared by tagsByLetter.obs (panel header) and categoryList.obs (grid header): the gap
+// between an inline Entity Type picker's label and its control.
+.entity-type-header-filter .form-group label {
+  margin-right: var(--spacing-xsmall);
+}
+
+// ================ END ENTITY TYPE HEADER FILTER ================
+
 // ======================== CATEGORY LIST ========================
 
-// From categoryList.obs
-.category-list-entity-type-filter .control-label {
-  margin-right: var(--spacing-small);
+// From categoryList.obs: the Entity Type filter row in the grid header, aligned to the right.
+// The grid selectors outrank the grid's own .grid-header-prepend > * padding. 14px is the panel
+// spacing step and has no spacing token (12px and 16px would both move the filter).
+.grid-obsidian .grid-header-prepend > .category-list-entity-type-filter {
+  display: flex;
+  justify-content: flex-end;
+  padding: 14px;
+
+  // A minimum rather than a fixed width, so a long entity type name can still widen the picker.
+  .form-control {
+    min-width: 250px;
+  }
 }
 
 // ====================== END CATEGORY LIST ======================

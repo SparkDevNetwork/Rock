@@ -2,7 +2,7 @@
 <template>
     <Block title="Tag List">
         <template v-if="config.options?.isEntityTypePickerVisible" #headerActions>
-            <div class="form-inline panel-labels tags-by-letter-entity-type-picker">
+            <div class="form-inline panel-labels tags-by-letter-entity-type-picker entity-type-header-filter">
                 <EntityTypePicker v-model="selectedEntityType"
                                   label="Type"
                                   :showBlankItem="true"

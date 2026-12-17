@@ -19,14 +19,13 @@
           @selectItem="onSelectItem">
 
         <template v-if="!config.options?.isEntityTypeContextFixed" #gridHeaderPrepend>
-            <div class="form-inline d-flex justify-content-end p-3 category-list-entity-type-filter">
+            <div class="form-inline entity-type-header-filter category-list-entity-type-filter">
                 <EntityTypePicker v-model="entityTypeFilter"
                                   label="Entity Type"
                                   :includeGlobalOption="false"
                                   :showBlankItem="true"
                                   :excludeEntityTypeGuids="excludedEntityTypeGuids"
-                                  enhanceForLongLists
-                                  style="min-width: 250px;" />
+                                  enhanceForLongLists />
             </div>
         </template>
 
