@@ -22,8 +22,9 @@
                 </span>
             </button>
         </template>
-        <template #lead>
-            <StatusBadge v-if="status" :status="status" :hasTip="false" />
+        <template #lead="{ item }">
+            <PointMark v-if="item.key === 'points'" />
+            <StatusBadge v-else-if="status" :status="status" :hasTip="false" />
         </template>
         <template v-if="isPhone && isStatusShown" #pages>
             <SurfacePage :isOpen="isStatusOpen" title="Status" @back="isStatusOpen = false">
@@ -114,6 +115,7 @@
     import Menu, { MenuItem } from "../ui/menu.partial.obs";
     import StatusBadge from "../ui/statusBadge.partial.obs";
     import SurfacePage from "../ui/surfacePage.partial.obs";
+    import PointMark from "./pointMark.partial.obs";
     import StatusMenu from "./statusMenu.partial.obs";
 
     // The person's own menu, at the sidebar's foot: their face and name open it, and each row is a
@@ -162,7 +164,7 @@
 
     // #region Values
 
-    const { me, isPhone } = useChatSession();
+    const { me, isPhone, pointPage } = useChatSession();
 
     const menu = ref<InstanceType<typeof Menu>>();
     const statusMenu = ref<InstanceType<typeof StatusMenu>>();
@@ -198,6 +200,7 @@
 
     const items = computed((): MenuItem[] => [
         ...(props.isStatusShown ? [{ key: "status", label: "Status", value: statusWords.value, hasMark: true, hasMore: true, isOpen: isStatusOpen.value }] : []),
+        ...(pointPage?.value ? [{ key: "points", label: pointPage.value.title, hasMark: true }] : []),
         { key: "settings", label: "Settings", icon: "settings" }
     ]);
 
@@ -220,6 +223,9 @@
     function onSelect(key: string): void {
         if (key === "settings") {
             emit("settings");
+        }
+        else if (key === "points") {
+            pointPage?.value?.open();
         }
     }
 

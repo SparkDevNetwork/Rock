@@ -23,7 +23,7 @@ import { nextTick } from "vue";
 import OwnMenu from "../../../../../src/Communication/Chat/ChatShell/components/ownMenu.partial.obs";
 import { presenceStatusKey } from "../../../../../src/Communication/Chat/ChatShell/composables/usePresenceStatus.partial";
 import { FaceStatus } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
-import { providedSession } from "../sessionShapes";
+import { providedSession, SessionShape } from "../sessionShapes";
 
 // #region Helpers
 
@@ -34,12 +34,12 @@ const busy: FaceStatus = { state: "busy", label: ", busy", tip: "Busy, notificat
 
 let wrapper: VueWrapper | null = null;
 
-function mountOwn(status: FaceStatus | null = online, { isPhone = false, ...props }: Record<string, unknown> = {}): VueWrapper {
+function mountOwn(status: FaceStatus | null = online, { isPhone = false, pointPage, ...props }: Record<string, unknown> & { pointPage?: SessionShape["pointPage"] } = {}): VueWrapper {
     wrapper = mount(OwnMenu, {
         props: { campusName: "Downtown Campus", isStatusShown: true, ...props },
         global: {
             provide: {
-                ...providedSession({ isPhone: isPhone === true, me: { personAliasGuid: self, name: "Jordan Lee" } }),
+                ...providedSession({ isPhone: isPhone === true, points: !!pointPage, pointPage, pointImage: { smallUrl: "/small.svg", largeUrl: "/large.svg" }, me: { personAliasGuid: self, name: "Jordan Lee" } }),
                 [presenceStatusKey as symbol]: { statusOf: (guid: string) => guid === self ? status : null, register: () => () => undefined, now: () => Date.now() }
             }
         },
@@ -165,6 +165,20 @@ describe("the menu", () => {
 
         await press(item("settings"));
         expect(w.emitted("settings")).toHaveLength(1);
+        expect(menus()).toEqual([]);
+    });
+
+    test("holds the page about points where a plugin supplies one, by its own title and the church's sign", async () => {
+        const open = jest.fn();
+        mountOwn(online, { pointPage: { title: "Thanks", open } });
+        await press(button());
+
+        expect(Array.from(document.querySelectorAll<HTMLElement>("[role='menuitem']")).map(row => row.dataset.key)).toEqual(["status", "points", "settings"]);
+        expect(item("points").textContent?.trim()).toBe("Thanks");
+        expect(item("points").querySelector("img")?.getAttribute("src")).toBe("/small.svg");
+
+        await press(item("points"));
+        expect(open).toHaveBeenCalledTimes(1);
         expect(menus()).toEqual([]);
     });
 
