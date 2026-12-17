@@ -469,6 +469,9 @@ namespace Rock.Communication.Chat.Platform.Doors
             var chosen = new PersonAliasService( rockContext ).Queryable()
                 .Where( a => requested.Contains( a.Guid ) )
                 .Select( a => new { a.Guid, a.PersonId } )
+                .ToList()
+                // In the order asked, which the database does not keep and the line posted follows.
+                .OrderBy( a => requested.IndexOf( a.Guid ) )
                 .ToList();
             if ( chosen.Count != requested.Count )
             {
