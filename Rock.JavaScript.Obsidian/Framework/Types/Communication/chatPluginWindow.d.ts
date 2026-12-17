@@ -78,6 +78,9 @@ export type ChatPluginWindow = ChatPluginWindowCalls & {
     parts: ChatPluginWindowParts;
     isPhone: Readonly<Ref<boolean>>;
 
-    /** The reader, with the name they go by apart. */
-    me: Readonly<Ref<{ name: string, nickName: string, photoUrl: string | null }>>;
+    /**
+     * The reader, with the name they go by apart, and the alias chat is open for, so a window can refuse to
+     * send what one person began as another who signed in since.
+     */
+    me: Readonly<Ref<{ name: string, nickName: string, photoUrl: string | null, personAliasGuid: string }>>;
 };

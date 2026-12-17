@@ -9922,7 +9922,7 @@ jest.mock("/Plugins/Test/window.obs.js?v=1", () => {
 }, { virtual: true });
 
 describe("a window a plugin supplies", () => {
-    type Chat = { close: () => void, notify: (notice: { text: string, isFailure?: boolean, actionLabel?: string }) => void, me: { value: { name: string, nickName: string } } };
+    type Chat = { close: () => void, notify: (notice: { text: string, isFailure?: boolean, actionLabel?: string }) => void, me: { value: { name: string, nickName: string, personAliasGuid: string } } };
 
     function chat(): Chat {
         return mockPluginWindow.props.chat as Chat;
@@ -9968,7 +9968,8 @@ describe("a window a plugin supplies", () => {
         expect(button.getAttribute("aria-label")).toBe("Ask the team");
         const dialog = shown()!.closest("[role='dialog']")!;
         expect(document.getElementById(dialog.getAttribute("aria-labelledby") ?? "")?.textContent).toContain("Ask the team");
-        expect(chat().me.value).toMatchObject({ name: "Jordan Ellis", nickName: "Jordan" });
+        // who it is open for, so a plugin can refuse to send what one person began as another
+        expect(chat().me.value).toMatchObject({ name: "Jordan Ellis", nickName: "Jordan", personAliasGuid: "a0000001-0000-4000-8000-000000000000" });
         // its control came after the window had opened, with focus on the window's own head
         expect(document.activeElement).toBe(shown());
 

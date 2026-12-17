@@ -45,7 +45,7 @@
     const chat: ChatPluginWindow = markRaw({
         ...props.calls,
         isPhone,
-        me: computed(() => ({ name: me.value.name, nickName: props.nickName, photoUrl: me.value.photoUrl })),
+        me: computed(() => ({ name: me.value.name, nickName: props.nickName, photoUrl: me.value.photoUrl, personAliasGuid: me.value.personAliasGuid })),
         parts: { avatar: Avatar, button: Button, field: Field, icon: Icon, iconButton: IconButton, pictureViewer: PictureViewer }
     });
 
