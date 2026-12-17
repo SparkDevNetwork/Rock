@@ -458,6 +458,23 @@ describe("the picker's search", () => {
             expect(h.mentions.state.picker.people).toEqual([]);
         });
 
+        test("keeps recent order from a full opening and still asks for the longer name", async () => {
+            const h = setup();
+            const people = Array.from({ length: 20 }, (_, i) => ({
+                person_alias_guid: String(i), nick_name: "Luke", last_name: String.fromCharCode(90 - i)
+            }));
+            h.answers.chat_search_mentionable = [peopleAnswer(people), peopleAnswer(people)];
+            h.mentions.search(room, "");
+            await settle();
+            h.mentions.closeSearch();
+            h.mentions.search(room, "");
+            h.mentions.search(room, "luke");
+            expect(h.mentions.state.picker.people).toEqual(people);
+            jest.advanceTimersByTime(mentionSearchPause);
+            await settle();
+            expect(h.callsTo("chat_search_mentionable").map(call => [call.args.p_query, call.args.p_limit])).toEqual([["", 20], ["luke", 20]]);
+        });
+
         test("narrows the people it holds to each keystroke at once, by the platform's rule, so the first row always matches what was typed", async () => {
             const h = setup();
             h.answers.chat_search_mentionable = [peopleAnswer([annaKim, benPerson, priyaPerson])];

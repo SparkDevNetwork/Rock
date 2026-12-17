@@ -19,7 +19,7 @@
                 -->
                 <template v-if="drawnRows.length > 0">
                     <div v-if="hasPeopleDrawn" class="chat-mention-head chat-section-label" aria-hidden="true">People in this {{ place }}</div>
-                    <div :id="listId" role="listbox" aria-label="People to mention">
+                    <div :id="listId" class="chat-mention-list" role="listbox" aria-label="People to mention">
                         <button v-for="(row, index) in drawnRows"
                                 :id="`${listId}-${index}`"
                                 :key="row.token"
@@ -79,8 +79,17 @@
     padding: 6px 10px 4px;
 }
 
+/* Six whole rows, including when a campus takes the second line. */
+.chat-mention-list {
+    --chat-mention-row: 44px;
+    max-height: min(calc(6 * var(--chat-mention-row)), 50vh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
 .chat-mention-item {
     display: flex;
+    height: var(--chat-mention-row);
     gap: 10px;
     align-items: center;
     width: 100%;
@@ -188,7 +197,7 @@
             default: null
         },
 
-        /** The people the search found; the picker draws the first six, as the design does. */
+        /** The people the search found, in the order the platform supplied. */
         people: {
             type: Array as PropType<MentionPerson[]>,
             default: () => []
@@ -230,9 +239,6 @@
 
     // The session names each person's campus, from the church's campus names.
     const session = useChatSession();
-
-    /** The rows drawn at most, as the design draws them. */
-    const drawnRowLimit = 6;
 
     /** A row's face, and the @all row's group mark in its place, so every name lines up. */
     const faceSize = 28;
@@ -280,8 +286,6 @@
 
     // #region Computed Values
 
-    const drawnPeople = computed((): MentionPerson[] => props.people.slice(0, drawnRowLimit));
-
     /** What the room is called in the picker's words, by its kind. */
     const place = computed((): string => props.isConversation ? "conversation" : "channel");
 
@@ -290,7 +294,7 @@
     const campusNames = computed((): Readonly<Record<string, string>> => session.campusNames?.value ?? {});
 
     const rows = computed((): PickerRow[] => {
-        const people = drawnPeople.value.map(person => ({
+        const people = props.people.map(person => ({
             token: `<@${person.person_alias_guid}>`,
             name: personName(person),
             photoUrl: person.avatar_url ?? null,
@@ -454,6 +458,9 @@
     watch([activeIndex, drawnRows, () => props.target, () => props.isAwaitingFirstAnswer], async () => {
         await nextTick();
         markTarget();
+        if (isShown) {
+            popElement.value?.querySelector<HTMLElement>(".chat-mention-item.is-active")?.scrollIntoView({ block: "nearest" });
+        }
     });
 
     // After the render, so an opening marks the editor with the listbox it now draws.

@@ -35,12 +35,12 @@ import { LandingCheck } from "./useLandings.partial";
 import { useLatestSearch } from "./useLatestSearch.partial";
 import { PlatformLimits } from "./useSession.partial";
 
-/** How many people the picker asks for: the six rows it draws. */
-export const mentionPickerSize = 6;
+/** How many people the picker asks for: one page, in the room's recent speaker order. */
+export const mentionPickerSize = 20;
 
 /**
  * How many conversations' bare-@ answers are held for the page, the one used longest ago dropped
- * first. An estimate: more rooms than a person types in at one sitting, at six people each.
+ * first. An estimate: more rooms than a person types in at one sitting, at twenty people each.
  */
 export const mentionHeldConversations = 20;
 
@@ -589,7 +589,7 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
             // A bare @ opens on the conversation's last bare-@ answer, the same list its own answer
             // will be unless the room changed, so the picker shows at once and its rows stay put.
             // A query typed at the opening is not drawn from it: the people held are only the
-            // first by name, and the rows would grow as the answer came. Only a member's room
+            // first page, and the rows would grow as the answer came. Only a member's room
             // draws it, since the people held are the ones they could see while one, and only a
             // young one, since a fast letter cancels the refresh and no event says someone else
             // was banned or the roster hidden.

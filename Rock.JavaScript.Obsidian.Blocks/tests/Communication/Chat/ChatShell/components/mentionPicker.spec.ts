@@ -26,7 +26,7 @@
 // The component these tests are written to, components/mentionPicker.partial.obs:
 //
 //   props: target: HTMLElement | null      the editor it lists for: its keys and its combobox attributes
-//          people: MentionPerson[]         chat_search_mentionable's people, at most six drawn
+//          people: MentionPerson[]         chat_search_mentionable's people, six in view, up to twenty offered
 //          isAllOffered: boolean           the @all row leads the list
 //   emits: choose(token: string, name: string), the row's token (<@guid> or <@all>) and its chip's name
 //          close                            Escape
@@ -53,8 +53,8 @@ const ben = "a0000003-0000-4000-8000-000000000000";
 const annaPerson = { person_alias_guid: anna, nick_name: "Anna", last_name: "Reyes", avatar_url: null };
 const benPerson = { person_alias_guid: ben, nick_name: "Ben", last_name: "Okafor", avatar_url: null };
 
-/** Eight people, more than the picker draws. */
-const many = Array.from({ length: 8 }, (_, index) => ({
+/** Twenty people, more than the picker shows at once. */
+const many = Array.from({ length: 20 }, (_, index) => ({
     person_alias_guid: `a00000${10 + index}-0000-4000-8000-000000000000`,
     nick_name: `Person${index}`,
     last_name: "Lee"
@@ -165,10 +165,16 @@ describe("the picker's rows", () => {
         expect(options()[0].querySelector("[data-testid='avatar']")).not.toBeNull();
     });
 
-    test("are at most six", () => {
-        drawPicker({ people: many });
-
-        expect(options()).toHaveLength(6);
+    test("keep six in view and let the arrows reach the twentieth person", async () => {
+        const { target } = drawPicker({ people: many });
+        expect(options()).toHaveLength(20);
+        const scroll = jest.spyOn(options()[19], "scrollIntoView");
+        await press(target, "ArrowUp");
+        await nextTick();
+        expect(activeOption()).toBe(options()[19]);
+        expect(scroll).toHaveBeenCalledWith({ block: "nearest" });
+        await press(target, "ArrowDown");
+        expect(activeOption()).toBe(options()[0]);
     });
 
     test("start with the first row active, the only one selected", () => {
