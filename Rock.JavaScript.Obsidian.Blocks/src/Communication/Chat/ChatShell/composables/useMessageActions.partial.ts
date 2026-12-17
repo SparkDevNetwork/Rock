@@ -752,10 +752,9 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
         }
     }
 
-    /** Lays an answer over every copy the client holds: the timeline's, and the open thread's. */
+    /** A room and its drawer share one writer, including for a reply only the drawer holds. */
     function applyAnswer(channelId: string, event: string, payload: Record<string, unknown>): void {
-        dependencies.timelines.applyEvent(channelId, event, payload);
-        dependencies.threads?.applyEvent(channelId, event, payload);
+        (dependencies.threads ?? dependencies.timelines).applyEvent(channelId, event, payload);
     }
 
     /** Opens the editor on a message, overtaking any save still out. */
@@ -992,8 +991,7 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
             // read of it now would not hold the pin yet.
             const before = message.pinned_at ?? null;
             const pinOf = (pinnedAt: string | null): MessagePinnedEvent => ({ id: message.id, channel_id: channelId, pinned_at: pinnedAt });
-            dependencies.timelines.applyEvent(channelId, "message.pinned", pinOf(isPinned ? new Date().toISOString() : null));
-            dependencies.threads?.applyEvent(channelId, "message.pinned", pinOf(isPinned ? new Date().toISOString() : null));
+            applyAnswer(channelId, "message.pinned", pinOf(isPinned ? new Date().toISOString() : null));
 
             // The answer carries no revision, so a live pin change heard while the call is out,
             // another person's unpin for one, is newer than it and already laid where it belongs.

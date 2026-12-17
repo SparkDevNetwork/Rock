@@ -2058,6 +2058,50 @@ describe("the room's revision, as the open thread holds it", () => {
         return { id, channel_id: channel, body, pieces: null, edited_at: `2026-09-23T11:00:${String(id % 60).padStart(2, "0")}Z`, rev };
     }
 
+    test("withdrawn words leave quotes in the room and the open thread on the same live deletion", async () => {
+        const original = root(1, { body: "private words" });
+        const quote = () => ({ quoted_message_id: 1, quoted: { ...original, pieces: [{ type: "text", text: original.body }] } });
+        const { threads, timelines, answers } = await setup({
+            messages: [root(2, quote()), original], read_cursor: null, unread_count: 0, has_more: false, rev: 5
+        });
+        answers.chat_get_thread_history = [threadAnswer(root(2, quote()), [reply(3, 2, quote())], { rev: 5 })];
+        await threads.openThread(channel, 2);
+        const quotes = () => [timelines.state(channel).messages[1], threads.state.thread!.root!, threads.state.thread!.replies[0]].map(m => m.quoted);
+        expect(quotes().map(q => q?.body)).toEqual(Array(3).fill("private words"));
+
+        const forwarded = root(4, { quoted_message_id: 1, quoted: { ...original, kind: "forward" } });
+        timelines.upsert(otherChannel, forwarded);
+        timelines.applyEvent(channel, "message.edited", edited(1, "changed", 6));
+        expect(quotes().map(q => q?.body)).toEqual(Array(3).fill("changed"));
+        expect(timelines.state(otherChannel).messages[0].quoted?.body).toBe("private words");
+
+        const deleted = { channel_id: channel, id: 1, deleted_at: "2026-12-17T10:00:00Z", rev: 7 };
+        timelines.applyEvent(channel, "message.deleted", deleted);
+        expect(timelines.state(channel).messages[0].body).toBeNull();
+        expect(quotes().map(q => q?.body)).toEqual([null, null, null]);
+        expect(quotes().every(q => q?.deleted_at && !q.pieces)).toBe(true);
+        expect(timelines.state(otherChannel).messages[0].quoted?.body).toBeNull();
+    });
+
+    test("a reply hidden while the last page of a repair is out stays hidden", async () => {
+        const { threads, answers, callsTo } = await setup();
+        const newest = () => reply(4, 1, { visibility: "visible", body: "withdrawn" });
+        const last = deferred<CallResult>();
+        answers.chat_get_thread_history = [
+            threadAnswer(root(1), [newest(), reply(3, 1), reply(2, 1)], { rev: 5 }),
+            threadAnswer(root(1), [newest(), reply(3, 1)], { rev: 5, has_more: true }),
+            last
+        ];
+        await threads.openThread(channel, 1);
+        threads.repair(channel);
+        await settle();
+        expect(callsTo("chat_get_thread_history").at(-1)?.args.p_before_id).toBe(3);
+        threads.applyEvent(channel, "message.visibility", { id: 4, state: "hidden", notice: "Hidden", rev: 6 });
+        last.resolve(threadAnswer(root(1), [reply(2, 1)], { rev: 6 }));
+        await settle();
+        expect(threads.state.thread?.replies.at(-1)).toMatchObject({ visibility: "hidden", body: null });
+    });
+
     test("a repair of the room reads the open thread's newest page again; a repair of another room reads nothing", async () => {
         const h = await setup();
         h.answers["chat_get_thread_history"] = [threadAnswer(root(1), [reply(2, 1)], { rev: 5 })];

@@ -599,22 +599,26 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
                 }
                 return;
             }
-            // The threads go first: they set the root's marks, which the timeline then records with
-            // the counts so a page read earlier cannot undo them. A reaction reaches the open
-            // thread's copies at once; only the conversation's copy waits for the conversation's page.
-            threads.applyEvent(channelId, event, payload);
+            // Thread counts depend on the reader's marks. All message changes go through
+            // the timeline's shared revisions, including changes to replies only in a drawer.
+            if (event === "thread.updated" || event === "message.created") {
+                threads.applyEvent(channelId, event, payload);
+            }
             if (channels.pointsEnabled) {
-                mentions.applyMessageEvent(channelId, event, payload);
                 profile.applyMessageEvent(event, payload);
             }
             if (event === "reaction.added" || event === "reaction.removed") {
                 reactions.applyThreadEvent(channelId, event, payload);
             }
-            timelines.applyEvent(channelId, event, payload);
-            // the Pinned panel's list, open on this room or not, takes what changes its rows
-            pins.applyEvent(channelId, event, payload);
-            // and Search's files list of this room, a file sent joining it and a deleted one leaving
-            search.applyEvent(channelId, event, payload);
+            if (event !== "thread.updated") {
+                timelines.applyEvent(channelId, event, payload);
+            }
+            if (event === "message.pinned") {
+                pins.applyEvent(channelId, event, payload);
+            }
+            if (event === "message.created") {
+                search.applyEvent(channelId, event, payload);
+            }
 
             // Any copy settles the send, after the views have taken theirs: a reply kept to a thread
             // that is not open is kept by no view. A message of a channel still loading settles at

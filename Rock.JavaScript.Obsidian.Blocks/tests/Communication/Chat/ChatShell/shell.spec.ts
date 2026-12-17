@@ -7546,6 +7546,54 @@ describe("the room's revision", () => {
         jest.restoreAllMocks();
     });
 
+    test.each(["before", "after", "history first"])("withdrawn words leave every list with points off (%s)", async when => {
+        const h = await startedAt(5);
+        const waiting = deferred<void>();
+        const message = () => ({ ...page(10).messages[0], visibility: "visible", pieces: [{ type: "text", text: "m10" }] });
+        const item = () => ({ channel_id: channelA, parent_id: null, message: message() });
+        h.listAnswers.chat_list_pins = async () => {
+            await waiting.promise;
+            return { pins: [{ ...message(), pinned_at: "t", pinned_by: {} }], rev: 5 };
+        };
+        h.listAnswers.chat_list_mentions = async () => {
+            await waiting.promise;
+            return { mentions: [item()], has_more: false };
+        };
+        h.listAnswers.chat_search_messages = async () => {
+            await waiting.promise;
+            return { results: [{ ...item(), highlights: ["m10"] }], cursor: null };
+        };
+        h.listAnswers.chat_list_threads = async () => {
+            await waiting.promise;
+            return { threads: [{ channel_id: channelA, root: message(), reply_count: 1, following: true, rev: 5 }], has_more: false };
+        };
+        const { pins, search, mentions, threads, timelines } = h.shell;
+        const loading = Promise.all([pins.open(channelA), search.begin({ scope: "conversation", channelId: channelA, query: "m10" }), mentions.openInbox(), threads.openList(channelA)]);
+        await settle();
+        const copies = () => [timelines.state(channelA).messages[0], threads.state.list.rows[0].root, mentions.state.inbox.rows[0].message, search.state.rows[0].message];
+        const withdraw = () => channelEvent(h, "message.deleted", { id: 10, channel_id: channelA, rev: 6, deleted_at: "2026-09-23T10:02:00Z" });
+        if (when === "before") {
+            withdraw();
+        }
+        waiting.resolve();
+        await loading;
+        if (when !== "before") {
+            expect([...copies(), pins.state.rows[0]].map(m => m.body)).toEqual(Array(5).fill("m10"));
+            if (when === "history first") {
+                const reading = timelines.loadNewest(channelA);
+                await settle();
+                const deleted = { ...message(), body: null, pieces: null, deleted_at: "2026-09-23T10:02:00Z" };
+                h.history[channelA].shift()?.resolve(fakeResponse(200, { ...page(10), messages: [deleted], rev: 6 }));
+                await reading;
+                expect(copies().map(m => m.body)).toEqual([null, null, null, null]);
+            }
+            withdraw();
+        }
+        expect(copies().map(m => m.body)).toEqual([null, null, null, null]);
+        expect(copies().every(m => m.deleted_at && !m.pieces)).toBe(true);
+        expect(pins.state.rows).toEqual([]);
+    });
+
     test("an event name this client does not know and a blocked sender's collapsed message each advance the room with no gap, and a signal with none moves nothing", async () => {
         const h = await startedAt(5, [sam]);
 

@@ -883,6 +883,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
     // The Pinned panel's list unpins through the message's actions, made just below, so a row's
     // Unpin marks every copy and toasts as the menu's does; the actions tell the list each answer.
     const pins = createPins({
+        revisions: timelines.revisions,
         call,
         mask: message => blocks.mask(message),
         isBlocked: personAliasGuid => blocks.isBlocked(personAliasGuid),
@@ -970,6 +971,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
     });
 
     const mentions = createMentions({
+        revisions: timelines.revisions,
         call,
         tenantId,
         personAliasGuid,
@@ -991,6 +993,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
     });
 
     const search = createSearch({
+        revisions: timelines.revisions,
         call,
         mask: message => blocks.mask(message)
     });

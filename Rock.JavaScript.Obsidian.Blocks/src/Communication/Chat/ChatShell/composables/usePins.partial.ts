@@ -25,9 +25,9 @@
 // pinner or an author the reader blocks while the list is open is unnamed here in place.
 
 import { reactive } from "vue";
-import { maskHeld, MessageMask, applyMessageChange, isMessageChange } from "../heldMessage.partial";
+import { maskHeld, MessageMask } from "../heldMessage.partial";
 import { CallResult } from "../platformCall.partial";
-import { revOf } from "../revisions.partial";
+import { MessageRevisions, revOf } from "../revisions.partial";
 import { ChatError, MessagePinnedEvent, PinListPage, PinRow, TimelineMessage } from "../types.partial";
 
 /** What the list holds, for the panel to draw. */
@@ -53,6 +53,7 @@ export type PinsState = {
 
 /** What the list reaches outside itself. */
 export type PinsDependencies = {
+    revisions?: MessageRevisions;
     /** The shell's one call path. */
     call: (name: string, args: Record<string, unknown>) => Promise<CallResult>;
 
@@ -102,6 +103,18 @@ export type Pins = {
 export function createPins(dependencies: PinsDependencies): Pins {
     const state = reactive<PinsState>({ channelId: null, rows: [], unpinnedIds: [], isLoading: false, error: null, rev: null }) as PinsState;
 
+    const revisions = dependencies.revisions ?? new MessageRevisions();
+    const retained = (row: PinRow): boolean => !row.deleted_at && (row.visibility ?? "visible") === "visible";
+    revisions.register(dependencies.mask, (channelId, id, update) => {
+        if (state.channelId === channelId) {
+            const row = state.rows.find(pin => pin.id === id);
+            update(row);
+            if (row && !retained(row)) {
+                drop(id);
+            }
+        }
+    });
+
     let isStopped = false;
 
     // Each read takes the next number, and only the newest lands: a read for a room the panel has
@@ -123,6 +136,7 @@ export function createPins(dependencies: PinsDependencies): Pins {
      */
     async function read(channelId: string, isFresh: boolean): Promise<void> {
         const turn = ++readTurn;
+        const asked = revisions.sequence;
         if (isFresh) {
             state.rows = [];
             state.unpinnedIds = [];
@@ -143,7 +157,7 @@ export function createPins(dependencies: PinsDependencies): Pins {
         }
 
         const page = (result.data ?? {}) as Partial<PinListPage>;
-        const pins = (page.pins ?? []).map(row => dependencies.mask(row));
+        const pins = (page.pins ?? []).map(row => dependencies.mask(revisions.read(channelId, row, revOf(page), asked))).filter(retained);
         pins.forEach(maskPinner);
         const fetched = new Set(pins.map(row => row.id));
         const kept = state.rows.filter(row => state.unpinnedIds.includes(row.id) && !fetched.has(row.id));
@@ -215,17 +229,7 @@ export function createPins(dependencies: PinsDependencies): Pins {
                 return;
             }
 
-            const row = state.rows.find(r => r.id === id);
-            if (!row || !isMessageChange(event)) {
-                return;
-            }
-
-            applyMessageChange(row, event, payload);
-            if (row.deleted_at || (row.visibility ?? "visible") !== "visible") {
-                drop(id);
-                return;
-            }
-            maskHeld([row], dependencies.mask);
+            revisions.apply(channelId, event, payload);
         },
 
         unpin: async (messageId: number): Promise<void> => {

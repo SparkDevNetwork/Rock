@@ -42,9 +42,9 @@ import { reactive, toRaw } from "vue";
 import { classifyPlatformError, isConnectionCause } from "../errors.partial";
 import { computeBackoff } from "../platformCall.partial";
 import { ChatError, HistoryPage, MessageCreatedEvent, Reaction, ThreadUpdatedEvent, TimelineMessage } from "../types.partial";
-import { applyMessageChange, countsOf, holdMessage, isMessageChange, isTimelineMessage, MessageChangeEvent, MessageMask, maskHeld } from "../heldMessage.partial";
+import { countsOf, holdMessage, isMessageChange, isTimelineMessage, MessageMask, maskHeld } from "../heldMessage.partial";
 import { defaultLimits, PlatformLimits } from "./useSession.partial";
-import { changedFields, FieldGroup, fieldGroupOf, heldRevision, isNewerChange, layNewer, revOf, RevisionLedger, takeChange } from "../revisions.partial";
+import { FieldGroup, heldRevision, layNewer, MessageRevisions, revOf, takeChange } from "../revisions.partial";
 import type { MessageMotion } from "../messageMotion.partial";
 import type { Presence } from "./usePresence.partial";
 import { quoteKey } from "./useMessageActions.partial";
@@ -285,8 +285,7 @@ export type Timelines = {
      */
     noteSidebar: (channelId: string, rev: number, heldAtAsk: number | null, isOpen: boolean) => void;
 
-    /** Whether a change at this revision to a group of a message is newer than the conversation's copy. */
-    isNewer: (messageId: number, group: FieldGroup, rev: number | null) => boolean;
+    revisions: MessageRevisions;
 
     /** The revision a group of a message is held at, 0 when none is; it only rises. */
     heldRev: (messageId: number, group: FieldGroup) => number;
@@ -501,11 +500,9 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
 
     // One counter for every page read and every live change, across channels, so each can be told
     // apart in time: a page read before a change, or before another page, must not undo it.
-    let seq = 0;
+    const revisions = new MessageRevisions(dependencies.motion);
+    const { ledger } = revisions;
     let isStopped = false;
-
-    // Each message's groups by revision, so a page read before a live change does not undo it.
-    const ledger: RevisionLedger = new Map();
 
     // What no revision orders: a reaction and the reader's own thread marks, by arrival, so a page
     // read before one that lands after it gets it laid over it rather than undoing it.
@@ -537,7 +534,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
     /** Records a change no revision orders to a message, whether or not it is held yet. */
     function recordLive(id: number, fields: Partial<TimelineMessage>): void {
         const previous = liveChanges.get(id);
-        liveChanges.set(id, { seq: ++seq, fields: { ...previous?.fields, ...fields } });
+        liveChanges.set(id, { seq: ++revisions.sequence, fields: { ...previous?.fields, ...fields } });
     }
 
     /** The timeline of a channel, created empty on first ask. */
@@ -572,6 +569,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
      * is combined, so a field the newer copy does not carry, kept from what is held, is masked too.
      */
     function upsert(channelId: string, message: TimelineMessage): void {
+        revisions.indexQuote(channelId, message);
         putIn(state(channelId).messages, message);
 
         // Every way a message comes in passes here, so whichever copy of a send lands first is
@@ -603,7 +601,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
     function mergePage(channelId: string, page: HistoryPage, readAt: number, askedAt: number): void {
         // in the same pass as the typists it names, so a view draws the read and its typist as one change
         state(channelId).pagesRead++;
-        for (const incoming of rowsOf(page, readAt, pageReadAt, id => !!find(channelId, id))) {
+        for (const incoming of rowsOf(channelId, page, readAt, pageReadAt, id => !!find(channelId, id))) {
             upsert(channelId, incoming);
             dependencies.typing?.heldThrough(channelId, incoming.parent_id ?? null, incoming.person_alias_guid, incoming.id);
         }
@@ -621,7 +619,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
      * @param readAtOf When the page that last set each row of that list was read, moved here.
      * @param isHeld Whether that list holds a row.
      */
-    function rowsOf(page: HistoryPage, readAt: number, readAtOf: Map<number, number>, isHeld: (id: number) => boolean): TimelineMessage[] {
+    function rowsOf(channelId: string, page: HistoryPage, readAt: number, readAtOf: Map<number, number>, isHeld: (id: number) => boolean): TimelineMessage[] {
         const rev = revOf(page);
         const rows: TimelineMessage[] = [];
         for (const message of page.messages) {
@@ -630,7 +628,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
             }
             readAtOf.set(message.id, readAt);
 
-            let incoming = layNewer(ledger, message, rev);
+            let incoming = revisions.read(channelId, message, rev, readAt);
             const change = liveChanges.get(message.id);
             if (change && change.seq > readAt) {
                 incoming = { ...incoming, ...change.fields };
@@ -638,10 +636,6 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
                 if (change.fields.reactions) {
                     incoming.reactions = change.fields.reactions.map(reaction => ({ ...reaction }));
                 }
-            }
-            // a live edit laid over a page the platform withheld is withheld again by upsert's mask
-            if (incoming.deleted_at || (incoming.visibility !== undefined && incoming.visibility !== "visible")) {
-                incoming = { ...incoming, body: null, pieces: null, blocks: null, attachments: null, metadata: null };
             }
             if (incoming.id === openThreadRootId && incoming.thread_unread === true) {
                 incoming = { ...incoming, thread_unread: false };
@@ -693,7 +687,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
      */
     function applyThreadCounts(channelId: string, update: ThreadUpdatedEvent, rev: number | null): void {
         const fields = countsOf(update);
-        const newer = takeChange(ledger, update.root_id, "thread", rev, fields);
+        const newer = takeChange(ledger, update.root_id, "thread", rev, fields, ++revisions.sequence);
         if (!newer) {
             return;
         }
@@ -741,7 +735,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
         if (event === "message.created") {
             const created = payload as MessageCreatedEvent;
             // a copy a page already read at or past this revision holds is newer than this one
-            const isRepeat = !!find(channelId, created.id) && !isNewerChange(ledger, created.id, "message", rev);
+            const isRepeat = rev !== null && !!find(channelId, created.id) && heldRevision(ledger, created.id, "message") >= rev;
             if (isTimelineMessage(created) && !isRepeat) {
                 // The live copy names its sender; one from a platform that does not takes the
                 // name and photo from the sender's newest message already held.
@@ -769,43 +763,16 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
                 }
             }
         }
-        else if (isMessageChange(event) || event === "message.pinned") {
-            const fields = changedFields(event, payload);
-            if (fields) {
-                changeMessage(channelId, event, payload, rev, fields, isLive);
-            }
-        }
     }
 
-    /**
-     * Lays an edit, a delete, a change of visibility or a pin over the message held, when it is
-     * newer than what is held of its group, and records it, held or not, for a page read before
-     * it. A pin changes only its marker: it names no one to mask and plays none of an edit's motion.
-     */
-    function changeMessage(channelId: string, event: MessageChangeEvent | "message.pinned", payload: { id: number }, rev: number | null, fields: Partial<TimelineMessage>, isLive: boolean): void {
-        const newer = takeChange(ledger, payload.id, fieldGroupOf(event), rev, fields);
-        if (!newer) {
+    revisions.register(dependencies.mask, (channelId, id, update) => {
+        if (!states.has(channelId) && !windows.has(channelId)) {
             return;
         }
-        // the live timeline's copy and the window's, each changed in place
-        const held = copies(channelId, payload.id);
-        if (held.length === 0) {
-            return;
+        for (const message of copies(channelId, id)) {
+            update(message, true);
         }
-        if (event === "message.pinned") {
-            held.forEach(message => Object.assign(message, fields, newer));
-            return;
-        }
-        for (const message of held) {
-            applyMessageChange(message, event, payload, newer);
-            // a change in place is a write like any other: its pieces may name someone blocked
-            maskHeld([message], mask);
-        }
-        // the motion is the message's, by its key, whichever list draws it
-        if (isLive) {
-            dependencies.motion.changed(held[0], event);
-        }
-    }
+    });
 
     /**
      * Takes a newest page read when the live counter stood at readAt. When it joins what is held
@@ -861,7 +828,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
      */
     async function fetchCurrent(channelId: string, options: { limit: number, beforeId?: number, afterId?: number }): Promise<Fetched | null> {
         const epoch = sync(channelId).epoch;
-        const readAt = ++seq;
+        const readAt = ++revisions.sequence;
         // the clock as it is asked, before the request goes, so a typing signal heard while it is
         // out is known to be newer than the answer
         const askedAt = Date.now();
@@ -1320,8 +1287,8 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
     }
 
     /** Lays a page's rows into the window, as mergePage lays one into the live timeline, with no count of pages and no typing: a window is never the newest end. */
-    function layInWindow(window: FeedWindow, page: HistoryPage, readAt: number, readAtOf: Map<number, number>): void {
-        for (const row of rowsOf(page, readAt, readAtOf, id => !!findIn(window.messages, id))) {
+    function layInWindow(channelId: string, window: FeedWindow, page: HistoryPage, readAt: number, readAtOf: Map<number, number>): void {
+        for (const row of rowsOf(channelId, page, readAt, readAtOf, id => !!findIn(window.messages, id))) {
             putIn(window.messages, row);
         }
     }
@@ -1389,7 +1356,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
 
         const found = windowSync(channelId);
         const turn = ++found.openTurn;
-        const readAt = ++seq;
+        const readAt = ++revisions.sequence;
         let pages: [HistoryPage, HistoryPage];
         try {
             pages = await Promise.all([
@@ -1413,8 +1380,8 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
 
         const window = reactive<FeedWindow>({ messages: [], hasMore: before.has_more, hasNewer: after.has_more, isLoaded: true }) as FeedWindow;
         const readAtOf = new Map<number, number>();
-        layInWindow(window, before, readAt, readAtOf);
-        layInWindow(window, after, readAt, readAtOf);
+        layInWindow(channelId, window, before, readAt, readAtOf);
+        layInWindow(channelId, window, after, readAt, readAtOf);
 
         // the window held before, if any, is replaced: its pages on their way land nothing
         const isReplacing = windows.has(channelId);
@@ -1450,7 +1417,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
         const edge = (held: FeedWindow): number | undefined => end === "older" ? held.messages[0]?.id : held.messages[held.messages.length - 1]?.id;
         load.done = (async (): Promise<void> => {
             try {
-                const readAt = ++seq;
+                const readAt = ++revisions.sequence;
                 const limit = dependencies.limits().history_page_size;
                 const page = await dependencies.fetchPage(channelId, end === "older" ? { limit, beforeId: from.id } : { limit, afterId: from.id });
                 const held = windows.get(channelId);
@@ -1458,7 +1425,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
                     return;
                 }
 
-                layInWindow(held, page, readAt, found.readAt);
+                layInWindow(channelId, held, page, readAt, found.readAt);
                 if (end === "older") {
                     held.hasMore = page.has_more;
                 }
@@ -1504,7 +1471,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
         const { page: pageSize } = dependencies.catchUp?.() ?? defaultCatchUp;
         let afterId = window.messages[0].id - 1;
         while (afterId < newest) {
-            const readAt = ++seq;
+            const readAt = ++revisions.sequence;
             let page: HistoryPage;
             try {
                 page = await dependencies.fetchPage(channelId, { limit: pageSize, afterId });
@@ -1517,7 +1484,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
             if (!held || found.epoch !== epoch) {
                 return;
             }
-            layInWindow(held, { ...page, messages: page.messages.filter(m => m.id <= newest) }, readAt, found.readAt);
+            layInWindow(channelId, held, { ...page, messages: page.messages.filter(m => m.id <= newest) }, readAt, found.readAt);
             const reached = bounds(page)?.newest;
             if (reached === undefined || !page.has_more) {
                 return;
@@ -1696,7 +1663,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
                 return;
             }
             if (!channelSync.above.has(rev)) {
-                channelSync.above.set(rev, ++seq);
+                channelSync.above.set(rev, ++revisions.sequence);
             }
             // until a page says where the room stands, what arrived waits for it
             if (timeline.rev !== null) {
@@ -1729,14 +1696,18 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
             }
         },
 
-        isNewer: (messageId: number, group: FieldGroup, rev: number | null): boolean => isNewerChange(ledger, messageId, group, rev),
+        revisions,
 
         heldRev: (messageId: number, group: FieldGroup): number => heldRevision(ledger, messageId, group),
 
         applyEvent: (channelId: string, event: string, payload: unknown): void => {
+            if (isMessageChange(event) || event === "message.pinned") {
+                revisions.apply(channelId, event, payload);
+                return;
+            }
             if (!state(channelId).isLoaded) {
                 const waiting = held.get(channelId) ?? [];
-                waiting.push({ event, payload, heldAt: ++seq });
+                waiting.push({ event, payload, heldAt: ++revisions.sequence });
                 held.set(channelId, waiting);
                 return;
             }
@@ -1751,7 +1722,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
                 recordLive(id, { helped });
                 return true;
             }
-            if (!takeChange(ledger, id, "message", rev, { helped })) {
+            if (!takeChange(ledger, id, "message", rev, { helped }, ++revisions.sequence)) {
                 return false;
             }
             const local = liveChanges.get(id);
@@ -1820,7 +1791,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
 
         release: (aliases: readonly string[]): void => {
             // one moment for all of them: a row read before it is out of date, one read after it is not
-            const at = ++seq;
+            const at = ++revisions.sequence;
             const letGo = new Set(aliases.map(alias => alias.toLowerCase()));
             for (const alias of letGo) {
                 released.set(alias, at);

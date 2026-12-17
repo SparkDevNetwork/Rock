@@ -36,10 +36,11 @@
 // them asks nothing; From and Date are one choice for both, and Files has its own Type. Files lists
 // at once with no words, and its field filters by a name's letters as they are typed, a pause after
 // the last keystroke, since a name matches part of a word where a message search needs whole ones.
-// Unlike results, the files listed follow the room live: a new file joins the top and a deleted,
-// hidden or moderated message's files leave, as the Pinned list follows its room.
+// A new file joins the top. Message results keep their order as their words change, and
+// when the message is withdrawn its files leave the list too.
 import { reactive } from "vue";
 import { isConnectionCause } from "../errors.partial";
+import { MessageRevisions } from "../revisions.partial";
 import { MessageMask, maskHeld } from "../heldMessage.partial";
 import { CallResult } from "../platformCall.partial";
 import { ChatError, FileRow, isFileItem, MessageCreatedEvent, PersonRow, SearchResult, SearchRoom, TimelineMessage } from "../types.partial";
@@ -136,6 +137,7 @@ export type SearchState = {
 
 /** What the search reaches outside itself. */
 export type SearchDependencies = {
+    revisions?: MessageRevisions;
     call: (name: string, args: Record<string, unknown>) => Promise<CallResult>;
 
     /** What the reader may see of a message, applied to every row as it is written. Required, so a holder wired without the people blocked does not compile. */
@@ -356,6 +358,7 @@ function noFiles(): FilesState {
  */
 export function createSearch(dependencies: SearchDependencies): Search {
     const { call, mask } = dependencies;
+    const revisions = dependencies.revisions ?? new MessageRevisions();
     const now = dependencies.now ?? Date.now;
 
     const state = reactive<SearchState>({
@@ -405,11 +408,14 @@ export function createSearch(dependencies: SearchDependencies): Search {
     const typing = useLatestSearch<void>(() => readFiles(false));
 
     /** Writes a page's rows through the mask, a blocked sender's rows dropped. */
-    function shown(values: unknown[]): SearchResult[] {
+    function shown(values: unknown[], asked: number): SearchResult[] {
         return values
             .map(readRow)
             .filter((row): row is SearchResult => row !== null)
-            .map(row => ({ ...row, message: mask(row.message) }))
+            .map(row => {
+                const message = mask(revisions.read(row.channel_id, row.message, null, asked));
+                return { ...row, message, highlights: message.body === row.message.body ? row.highlights : [] };
+            })
             .filter(row => !row.message.blocked);
     }
 
@@ -468,6 +474,7 @@ export function createSearch(dependencies: SearchDependencies): Search {
         state.currentId = null;
 
         const searchAsk = askFor(query);
+        const asked = revisions.sequence;
         const result = await send(searchAsk, null);
         if (isStopped || thisAsk !== generation) {
             return;
@@ -495,7 +502,7 @@ export function createSearch(dependencies: SearchDependencies): Search {
         const values = Array.isArray(page.results) ? page.results : [];
         shownAsk = searchAsk;
         state.rooms = {};
-        state.rows = shown(values);
+        state.rows = shown(values, asked);
         takePage(page, values.length);
     }
 
@@ -722,6 +729,7 @@ export function createSearch(dependencies: SearchDependencies): Search {
         const thisAsk = generation;
         state.isLoadingMore = true;
         state.moreError = null;
+        const asked = revisions.sequence;
         const result = await send(searchAsk, cursor);
         if (isStopped || thisAsk !== generation) {
             return;
@@ -737,9 +745,23 @@ export function createSearch(dependencies: SearchDependencies): Search {
         const page = (result.data && typeof result.data === "object" ? result.data : {}) as Record<string, unknown>;
         const values = Array.isArray(page.results) ? page.results : [];
         const held = new Set(state.rows.map(row => row.message.id));
-        state.rows = [...state.rows, ...shown(values).filter(row => !held.has(row.message.id))];
+        state.rows = [...state.rows, ...shown(values, asked).filter(row => !held.has(row.message.id))];
         takePage(page, values.length);
     }
+
+    revisions.register(dependencies.mask, (channelId, id, update, withdrawn) => {
+        if (withdrawn && state.files.channelId === channelId) {
+            state.files.rows = state.files.rows.filter(file => file.message_id !== id);
+        }
+        const row = state.rows.find(item => item.channel_id === channelId && item.message.id === id);
+        if (row) {
+            const before = row.message.body;
+            update(row.message);
+            if (before !== row.message.body) {
+                row.highlights = [];
+            }
+        }
+    });
 
     return {
         state,
@@ -869,17 +891,16 @@ export function createSearch(dependencies: SearchDependencies): Search {
 
         // A deleted, hidden or moderated message's files leave; an edit changes no file.
         applyEvent: (channelId, event, payload): void => {
-            const message = payload as Partial<MessageCreatedEvent & TimelineMessage> | null;
-            if (isStopped || state.scope !== "conversation" || state.files.channelId === null || channelId !== state.files.channelId || typeof message?.id !== "number") {
+            if (isStopped) {
                 return;
             }
-
-            const messageId = message.id;
-            if (event === "message.created") {
-                addSent(message, messageId);
+            if (event !== "message.created") {
+                revisions.apply(channelId, event, payload);
+                return;
             }
-            else if (event === "message.deleted" || (event === "message.visibility" && (payload as { state?: unknown }).state !== "visible")) {
-                state.files.rows = state.files.rows.filter(row => row.message_id !== messageId);
+            const message = payload as Partial<MessageCreatedEvent & TimelineMessage> | null;
+            if (state.scope === "conversation" && channelId === state.files.channelId && typeof message?.id === "number") {
+                addSent(message, message.id);
             }
         },
 

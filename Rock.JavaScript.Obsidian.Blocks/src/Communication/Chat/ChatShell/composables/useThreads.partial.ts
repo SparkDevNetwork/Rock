@@ -52,11 +52,11 @@ import {
     TimelineMessage
 } from "../types.partial";
 import { defaultCatchUp, Timelines } from "./useHistory.partial";
-import { applyMessageChange, countsOf, ThreadCounts, holdMessage, isMessageChange, maskHeld, MessageMask } from "../heldMessage.partial";
+import { countsOf, ThreadCounts, holdMessage, isMessageChange, maskHeld, MessageMask } from "../heldMessage.partial";
 import type { MessageMotion } from "../messageMotion.partial";
 import type { Presence } from "./usePresence.partial";
 import { ActionNotice, quoteKey } from "./useMessageActions.partial";
-import { updateListedMessage, changedFields, fieldGroupOf, heldRevisions, isNewerChange, layNewer, revOf, RevisionLedger, takeChange } from "../revisions.partial";
+import { heldRevision, layNewer, revOf } from "../revisions.partial";
 import { createReadTracker, PageEventTargets } from "./useMarkRead.partial";
 import { PlatformLimits } from "./useSession.partial";
 import { createSaveRule, SaveOutcome } from "./saveRule.partial";
@@ -154,7 +154,7 @@ export type ThreadsDependencies = {
     call: (name: string, args: Record<string, unknown>, options?: { keepalive?: boolean }) => Promise<CallResult>;
 
     /** The channel timelines, whose roots a thread's changes move, in a window far back too. */
-    timelines: Pick<Timelines, "state" | "keepThreadRead" | "isNewer" | "copies" | "recordHelped">;
+    timelines: Pick<Timelines, "state" | "keepThreadRead" | "revisions" | "applyEvent" | "copies" | "recordHelped">;
 
     /** The reader, so their own reply does not mark a thread unread. */
     personAliasGuid: string;
@@ -301,14 +301,8 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
     // The one stopped state every resumed await checks before it touches anything.
     let isStopped = false;
 
-    // The open thread's copies by revision, per group, so a page read before a live change does not
-    // undo it; begun again with each thread opened.
-    let ledger: RevisionLedger = new Map();
-
-    // The list's copies by revision, so a page read before a live change does not undo it and a
-    // repeat or an older change moves nothing back. Kept for the threads' life, as a page lands into
-    // it whichever fetch asked for it.
-    const listLedger: RevisionLedger = new Map();
+    const { revisions } = dependencies.timelines;
+    const { ledger } = revisions;
 
     // Where the next page starts, held from the page as read: a row's time changes live, and a
     // cursor read off the rows would then skip or repeat the rows between.
@@ -470,7 +464,6 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         pendingRootUpdate = null;
         helpChanges.clear();
         whileLoading = [];
-        ledger = new Map();
 
         // Opening the thread is reading it, so its mark goes from the conversation and the list
         // at once rather than at the next save, and stays gone from a conversation whose
@@ -487,6 +480,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
 
         // the clock as the read is asked, before it goes, for the typing it answers
         const askedAt = Date.now();
+        const asked = revisions.sequence;
         const result = await dependencies.call("chat_get_thread_history", { p_root_id: rootId, p_limit: dependencies.limits().history_page_size });
         if (isStopped || thisOpen !== threadOpen || !state.thread) {
             return;
@@ -503,7 +497,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
 
         const page = body<ThreadPage>(result);
         const pageRev = revOf(page);
-        const pageRoot = page.root ? layNewer(ledger, page.root, pageRev) : null;
+        const pageRoot = page.root ? revisions.read(channelId, page.root, pageRev, asked) : null;
         // counts that arrived while the page was out move its root, unless the page was read after them
         const pendingRev = revOf(pendingRootUpdate);
         if (pageRoot && pendingRootUpdate && (pendingRev === null || pageRev === null || pendingRev > pageRev)) {
@@ -517,7 +511,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         // so what is held joins the page by id rather than being replaced by it; a change that
         // arrived above the page's revision is laid over its copy.
         const live = thread.replies;
-        thread.replies = (page.messages ?? []).map(message => holdMessage(undefined, layNewer(ledger, message, pageRev), mask)).sort((a, b) => a.id - b.id);
+        thread.replies = (page.messages ?? []).map(message => holdMessage(undefined, revisions.read(channelId, message, pageRev, asked), mask)).sort((a, b) => a.id - b.id);
         if (awaitingHelp.size) {
             for (const reply of thread.replies) {
                 if (!helpedRule.isOut(String(reply.id))) {
@@ -565,11 +559,12 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
 
         const { page: pageSize, max } = dependencies.catchUp?.() ?? defaultCatchUp;
         const oldestHeld = open.replies[0]?.id ?? null;
-        const read: TimelineMessage[] = [];
-        let root: TimelineMessage | null = null;
+        const pages: Partial<ThreadPage>[] = [];
+        let count = 0;
         let typing: unknown = undefined;
         // the clock as the first page is asked, before it goes, for the typing it answers
         const askedAt = Date.now();
+        const asked = revisions.sequence;
         let hasMore = false;
         let beforeId: number | null = null;
         do {
@@ -582,17 +577,19 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
             }
 
             const page = body<ThreadPage>(result);
-            const pageRev = revOf(page);
             const messages = (page.messages ?? []).filter(message => beforeId === null || message.id < (beforeId as number));
-            root = root ?? (page.root ? layNewer(ledger, page.root, pageRev) : null);
+            pages.push({ ...page, messages });
+            count += messages.length;
             // only the first page reaches the newest reply, and only it says who is typing one
             typing = beforeId === null ? page.typing : typing;
-            read.push(...messages.map(message => layNewer(ledger, message, pageRev)));
             hasMore = page.has_more === true;
             beforeId = messages.length > 0 ? Math.min(...messages.map(message => message.id)) : null;
-        } while (hasMore && beforeId !== null && oldestHeld !== null && beforeId > oldestHeld && read.length < max);
+        } while (hasMore && beforeId !== null && oldestHeld !== null && beforeId > oldestHeld && count < max);
 
-        // masked as the set stands once every page is in, not as each was read
+        // Every page is still subject to changes while the older pages are on their way.
+        const first = pages.find(page => page.root);
+        const root = first?.root && revisions.read(open.channelId, first.root, revOf(first), asked);
+        const read = pages.flatMap(page => (page.messages ?? []).map(message => revisions.read(open.channelId, message, revOf(page), asked)));
         if (root && open.root) {
             open.root = holdMessage(open.root, root, mask);
         }
@@ -628,9 +625,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
             listCursor = null;
         }
         const cursor = mode === "more" ? listCursor : null;
-        // A change heard before the ask was committed before the page is read, so the page shows
-        // it or something newer; only what is heard while the page is on its way is laid over it.
-        const heardBefore = heldRevisions(listLedger, "thread");
+        const asked = revisions.sequence;
         if (mode === "more") {
             isLoadingMore = true;
         }
@@ -684,7 +679,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         // above the cursor again below it; the row held stays.
         const held = new Set(mode === "more" ? list.rows.map(rowKey) : []);
         const landed = rows.filter(row => !held.has(rowKey(row)))
-            .map(row => landRow(row, revOf(row) ?? heardBefore.get(row.root.id) ?? null))
+            .map(row => landRow(row, asked))
             .filter(isListed);
         list.error = null;
         list.rows = mode === "more" ? [...list.rows, ...landed] : landed;
@@ -708,9 +703,9 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
      * Takes a row as a page lists it, read at a revision: masked, its follow as the person last
      * chose it, and the counts heard since laid over it with the marks they make.
      */
-    function landRow(row: ThreadListRow, readAt: number | null): ThreadListRow {
+    function landRow(row: ThreadListRow, asked: number): ThreadListRow {
         const read = { ...row.root, reply_count: row.reply_count, last_reply_at: row.last_reply_at, participant_count: row.participant_count };
-        const root = holdMessage(undefined, layNewer(listLedger, read, readAt), mask);
+        const root = holdMessage(undefined, revisions.read(row.channel_id, read, revOf(row), asked), mask);
         const counts = countsOf(root);
         const held = { count: row.reply_count, isFollowing: landedFollowing(root.id, row.following), isUnread: row.has_unread };
         const marks = marksAfter(counts, held, isReading(row.channel_id, root.id));
@@ -816,25 +811,14 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         return state.thread?.channelId === channelId && state.thread.rootId === rootId;
     }
 
-    /**
-     * Takes a thread.updated into the list's record, and changes the thread's row in its place:
-     * its counts, faces and marks, never its position, which settles at the next fetch. A thread
-     * with no live reply leaves the list, as the platform lists it, which moves no other row.
-     */
-    function moveRow(channelId: string, rootId: number, counts: ThreadCounts, rev: number | null, isOpen: boolean): void {
-        // taken whether or not the row is held, for a page on its way to have laid over it
-        const newer = takeChange(listLedger, rootId, "thread", rev, counts);
-        if (newer === null) {
-            // a repeat, or older than what the list holds
-            return;
-        }
+    /** Change counts and marks in place. Only a fetch changes the list order. */
+    function moveRow(channelId: string, rootId: number, now: ThreadCounts, isOpen: boolean): void {
         const list = state.list;
         const row = list.rows.find(r => r.channel_id === channelId && r.root.id === rootId);
         if (!row) {
             return;
         }
 
-        const now = { ...counts, ...newer } as ThreadCounts;
         const marks = marksAfter(now, { count: row.reply_count, isFollowing: row.following, isUnread: row.has_unread }, isOpen);
         setRowCounts(row, now);
         markRow(row, marks);
@@ -854,16 +838,8 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         if (expected !== undefined && expected !== helped) {
             return;
         }
-        // Check both holders before recording anything. Otherwise an event a
-        // newer page rejected could still be laid over a page in flight.
-        if (isOpen && !isNewerChange(ledger, id, "message", rev, "helped")) {
-            return;
-        }
         if (!dependencies.timelines.recordHelped(id, helped, rev)) {
             return;
-        }
-        if (isOpen) {
-            takeChange(ledger, id, "message", rev, { helped });
         }
         awaitingHelp.delete(id);
         helpChanges.delete(id);
@@ -900,11 +876,11 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         }
         const counts = countsOf(update);
 
-        // The conversation's root moves only when the counts are newer than what the conversation
-        // holds, which the timelines record after the threads have taken the change; the list's
-        // row by the list's own record.
+        if (rev !== null && heldRevision(ledger, update.root_id, "thread") >= rev) {
+            return;
+        }
         const roots = timelineRoots(channelId, update.root_id);
-        if (roots.length > 0 && dependencies.timelines.isNewer(update.root_id, "thread", rev)) {
+        if (roots.length > 0) {
             // the conversation's root is the copy whose pill a first reply brings; the motion is
             // the message's, recorded once for whichever copy the feed draws
             const isStarting = (roots[0].reply_count ?? 0) === 0 && update.reply_count > 0;
@@ -915,14 +891,15 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
                 dependencies.motion.threadStarted(roots[0]);
             }
         }
-        moveRow(channelId, update.root_id, counts, rev, isOpen);
-        const isNewerHere = isOpen && takeChange(ledger, update.root_id, "thread", rev, counts) !== null;
-        if (isNewerHere && state.thread?.root) {
+        moveRow(channelId, update.root_id, counts, isOpen);
+        if (isOpen && state.thread?.root) {
             moveRoot(state.thread.root, update, true);
         }
-        else if (isNewerHere) {
+        else if (isOpen) {
             pendingRootUpdate = update;
         }
+        // Record the counts together with the marks chosen above.
+        dependencies.timelines.applyEvent(channelId, "thread.updated", update);
 
         // a reply that arrived before this, from someone nothing held named, is named now
         if (isOpen && state.thread) {
@@ -991,11 +968,13 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
     function insertReply(arrived: TimelineMessage): void {
         // held in the case the sender and the drawer compare keys in, in the one shape every copy has
         const message = holdMessage(undefined, arrived, mask);
-        const replies = state.thread?.replies;
-        if (!replies) {
+        const thread = state.thread;
+        if (!thread) {
             return;
         }
 
+        revisions.indexQuote(thread.channelId, message);
+        const { replies } = thread;
         const index = replies.findIndex(r => r.id >= message.id);
         if (index < 0 || replies[index].id !== message.id) {
             replies.splice(index < 0 ? replies.length : index, 0, message);
@@ -1003,7 +982,6 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         reportLanded([message]);
     }
 
-    /** Tells the sender of each reply here sent under a key. */
     /**
      * Tells typing what a page of the open thread says: a reply of someone's held now ends the
      * typing a signal before it named, and the platform's answer of who is typing a reply is drawn.
@@ -1024,6 +1002,16 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
             }
         }
     }
+
+    revisions.register(dependencies.mask, (channelId, id, update) => {
+        const thread = state.thread;
+        if (thread?.channelId === channelId) {
+            update(thread.root?.id === id ? thread.root : thread.replies.find(row => row.id === id), true);
+        }
+        if (isListShown) {
+            update(state.list.rows.find(row => row.channel_id === channelId && row.root.id === id)?.root);
+        }
+    });
 
     return {
         state,
@@ -1221,6 +1209,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
             olderLoad = load;
             load.done = (async (): Promise<void> => {
                 try {
+                    const asked = revisions.sequence;
                     const result = await dependencies.call("chat_get_thread_history", { p_root_id: thread.rootId, p_before_id: oldest.id, p_limit: dependencies.limits().history_page_size });
                     // dropped when the thread was left, another older page got there first, or the thread was
                     // read again since the ask: the reread is the newer say about what is held, so the next
@@ -1235,7 +1224,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
 
                     const page = body<ThreadPage>(result);
                     state.thread.olderError = null;
-                    const older = (page.messages ?? []).filter(m => m.id < oldest.id).map(message => holdMessage(undefined, layNewer(ledger, message, revOf(page)), mask)).sort((a, b) => a.id - b.id);
+                    const older = (page.messages ?? []).filter(m => m.id < oldest.id).map(message => holdMessage(undefined, revisions.read(thread.channelId, message, revOf(page), asked), mask)).sort((a, b) => a.id - b.id);
                     state.thread.replies.unshift(...older);
                     reportLanded(older);
                     state.thread.hasMore = page.has_more === true;
@@ -1268,50 +1257,15 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
                 return;
             }
 
-            if (isListShown && isMessageChange(event) && dependencies.pointsEnabled?.() && hasId(payload)) {
-                const row = state.list.rows.find(item => item.channel_id === channelId && item.root.id === payload.id);
-                if (row) {
-                    updateListedMessage(listLedger, row.root, event, payload, mask);
-                }
-            }
-
-            const thread = state.thread;
-            if (!thread || thread.channelId !== channelId || !hasId(payload)) {
-                return;
-            }
-
-            if (event === "message.created") {
+            if (event === "message.created" && state.thread?.channelId === channelId && hasId(payload)) {
                 const created = payload as MessageCreatedEvent;
-                if (created.parent_id === thread.rootId) {
+                if (created.parent_id === state.thread.rootId) {
                     applyReply(created);
                 }
-                return;
             }
-
-            if (!isMessageChange(event) && event !== "message.pinned") {
-                return;
+            else if (isMessageChange(event) || event === "message.pinned") {
+                revisions.apply(channelId, event, payload);
             }
-
-            // an edit, a delete, a hide or a pin reaches the root and the replies the drawer holds,
-            // when newer than the copy, and waits in the ledger for a page still on its way
-            const fields = changedFields(event, payload);
-            const newer = fields ? takeChange(ledger, payload.id, fieldGroupOf(event), revOf(payload), fields) : null;
-            if (!newer) {
-                return;
-            }
-            const held = thread.root?.id === payload.id ? thread.root : thread.replies.find(r => r.id === payload.id);
-            if (!held) {
-                return;
-            }
-            // a pin changes only its marker: no one to mask, and none of an edit's motion
-            if (event === "message.pinned") {
-                Object.assign(held, fields, newer);
-                return;
-            }
-            applyMessageChange(held, event, payload, newer);
-            // a change in place is a write like any other: its pieces may name someone blocked
-            maskHeld([held], mask);
-            dependencies.motion.changed(held, event);
         },
 
         upsertReply: (channelId: string, message: TimelineMessage): void => {

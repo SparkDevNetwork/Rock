@@ -29,8 +29,8 @@
 import { reactive } from "vue";
 import { CallResult } from "../platformCall.partial";
 import { ChannelMentionEvent, ChatError, MentionListPage, MentionPerson, MentionRow, MentionSearchAnswer, RoomRangEvent, SidebarRow, UnreadMention } from "../types.partial";
-import { RevisionLedger, updateListedMessage } from "../revisions.partial";
-import { isMessageChange, maskHeld, MessageMask } from "../heldMessage.partial";
+import { MessageRevisions } from "../revisions.partial";
+import { maskHeld, MessageMask } from "../heldMessage.partial";
 import { LandingCheck } from "./useLandings.partial";
 import { useLatestSearch } from "./useLatestSearch.partial";
 import { PlatformLimits } from "./useSession.partial";
@@ -112,6 +112,7 @@ export type MentionNotice = {
 
 /** What the mentions reach outside themselves. */
 export type MentionsDependencies = {
+    revisions?: MessageRevisions;
     call: (name: string, args: Record<string, unknown>) => Promise<CallResult>;
     tenantId: string;
     personAliasGuid: string;
@@ -269,16 +270,17 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
     const visitKey = `rock-chat:mentions-visit:${dependencies.tenantId.toLowerCase()}:${dependencies.personAliasGuid.toLowerCase()}`;
 
     const mask = dependencies.mask;
+    const revisions = dependencies.revisions ?? new MessageRevisions();
 
     /**
      * The rows of a page as the reader may see them now: a mention by someone blocked is no row,
      * as the platform never lists one, and the rest are masked. A page read before a block lands
      * after it this way.
      */
-    function shown(rows: MentionRow[]): MentionRow[] {
+    function shown(rows: MentionRow[], asked: number): MentionRow[] {
         return rows
             .map(row => {
-                const message = mask(row.message);
+                const message = mask(revisions.read(row.channel_id, row.message, null, asked));
                 return message === row.message ? row : { ...row, message };
             })
             .filter(row => !row.message.blocked);
@@ -288,7 +290,11 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
 
     // Whether the inbox is on screen, from its open to its close, which a resync reads again.
     let isInboxShown = false;
-    const inboxLedger: RevisionLedger = new Map();
+    revisions.register(dependencies.mask, (channelId, id, update) => {
+        if (isInboxShown) {
+            update(state.inbox.rows.find(row => row.channel_id === channelId && row.message.id === id)?.message);
+        }
+    });
 
     // Each conversation's latest bare-@ answer and when it was asked, the one used longest ago
     // first. Drawn at an open only while young and only until that open's own answer replaces it,
@@ -496,6 +502,7 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
      * back; a page meant for an inbox since replaced is dropped.
      */
     async function loadFirstPage(generation: number): Promise<ChatError | null> {
+        const asked = revisions.sequence;
         const result = await fetchInboxPage(null);
         if (isStopped || generation !== inboxGeneration) {
             return null;
@@ -506,7 +513,7 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
         }
 
         const page = result.data as Partial<MentionListPage> | null;
-        state.inbox.rows = shown(page?.mentions ?? []);
+        state.inbox.rows = shown(page?.mentions ?? [], asked);
         state.inbox.hasMore = page?.has_more === true;
         state.inbox.olderError = null;
         markNew();
@@ -533,7 +540,6 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
     /** Empties the inbox and drops any page still on its way, as an opening starts from nothing. */
     function resetInbox(): void {
         closeInbox();
-        inboxLedger.clear();
         Object.assign(state.inbox, { rows: [], hasMore: false, isLoading: false, isRefreshing: false, isLoadingOlder: false, error: null, olderError: null, newIds: [], currentId: null });
     }
 
@@ -660,6 +666,7 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
             const generation = inboxGeneration;
             state.inbox.isLoadingOlder = true;
             state.inbox.olderError = null;
+            const asked = revisions.sequence;
             const result = await fetchInboxPage(last);
             if (isStopped || generation !== inboxGeneration) {
                 return;
@@ -674,7 +681,7 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
             // A mention written between pages can shift the keyset by a row; never draw it twice.
             const page = result.data as Partial<MentionListPage> | null;
             const held = new Set(state.inbox.rows.map(row => row.message.id));
-            state.inbox.rows = [...state.inbox.rows, ...shown(page?.mentions ?? []).filter(row => !held.has(row.message.id))];
+            state.inbox.rows = [...state.inbox.rows, ...shown(page?.mentions ?? [], asked).filter(row => !held.has(row.message.id))];
             state.inbox.hasMore = page?.has_more === true;
             markNew();
         },
@@ -688,16 +695,7 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
             }
         },
 
-        applyMessageEvent: (channelId, event, payload) => {
-            if (!isInboxShown || !isMessageChange(event)) {
-                return;
-            }
-            const id = (payload as { id?: number } | null)?.id;
-            const row = state.inbox.rows.find(item => item.channel_id === channelId && item.message.id === id);
-            if (row) {
-                updateListedMessage(inboxLedger, row.message, event, payload, mask);
-            }
-        },
+        applyMessageEvent: revisions.apply,
 
         remask: (): void => {
             maskHeld(state.inbox.rows.map(row => row.message), mask);

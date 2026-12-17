@@ -18,7 +18,7 @@
 // one form, masked as the people blocked now stand, and what its row draws.
 import { reactive, toRaw } from "vue";
 import { formatPieces, parseFormat } from "./formatGrammar.partial";
-import { DisplayPiece, EmojiGlyph, LinkPreview, MessageDeletedEvent, MessageEditedEvent, MessagePreviewEvent, MessageVisibilityEvent, QuotedMessage, ThreadUpdatedEvent, TimelineMessage } from "./types.partial";
+import { DisplayPiece, EmojiGlyph, LinkPreview, MessageDeletedEvent, MessageEditedEvent, MessagePinnedEvent, MessagePreviewEvent, MessageVisibilityEvent, QuotedMessage, ThreadUpdatedEvent, TimelineMessage } from "./types.partial";
 
 /** Only a matching sign in the next piece can give way to the server's mark. */
 export function pointSuffix(point: 1 | -1, text: string): { words: string, length: number } | null {
@@ -455,78 +455,47 @@ export function isMessageChange(event: string): event is MessageChangeEvent {
     return event === "message.edited" || event === "message.deleted" || event === "message.visibility" || event === "message.preview";
 }
 
-/**
- * Lays an edit, a delete, a change of visibility or a link's preview over a message held on screen, wherever it is
- * held: the conversation's timeline or an open thread. A deleted message keeps no edit, and a
- * hidden or removed body never stays on screen. A change that arrived after a newer one of the
- * same message has the newer one's fields laid back over it, as a page read before a change does.
- *
- * @param message The message held, changed in place.
- * @param event The live event's name.
- * @param payload The live event's payload, about this message.
- * @param newer What newer changes to the message set, laid over this one.
- */
-export function applyMessageChange(message: TimelineMessage, event: MessageChangeEvent, payload: unknown, newer: Partial<TimelineMessage> = {}): void {
+/** The fields stated by each change, for held messages and pages still on the way. */
+export function changedFields(event: string, payload: unknown): Partial<TimelineMessage> | null {
     if (event === "message.edited") {
         const edited = payload as MessageEditedEvent;
-        // an edit by someone the reader blocked moves its time and says nothing of its words
-        if (message.blocked) {
-            message.edited_at = edited.edited_at;
-        }
-        else if (!message.deleted_at) {
-            message.body = edited.body;
-            message.pieces = edited.pieces ?? null;
-            message.edited_at = edited.edited_at;
-        }
+        return { body: edited.body, pieces: edited.pieces ?? null, edited_at: edited.edited_at };
     }
-    else if (event === "message.deleted") {
-        message.deleted_at = (payload as MessageDeletedEvent).deleted_at;
-        message.body = null;
-        message.pieces = null;
-        message.blocks = null;
-        message.attachments = null;
-        message.metadata = null;
+    if (event === "message.preview") {
+        return { metadata: (payload as MessagePreviewEvent).metadata ?? null };
     }
-    else if (event === "message.preview") {
-        // a preview is what the message says, so it never reaches one withheld for a block
-        if (!message.blocked) {
-            message.metadata = (payload as MessagePreviewEvent).metadata ?? null;
-        }
+    if (event === "message.deleted") {
+        return { deleted_at: (payload as MessageDeletedEvent).deleted_at, body: null, pieces: null, blocks: null, attachments: null, metadata: null };
     }
-    else if (event === "message.visibility") {
+    if (event === "message.pinned") {
+        return { pinned_at: (payload as MessagePinnedEvent).pinned_at ?? null };
+    }
+    if (event === "message.visibility") {
         const changed = payload as MessageVisibilityEvent;
-        message.visibility = changed.state;
-        message.visibility_notice = changed.notice;
-
-        // A hidden or removed body must not stay on screen. One shown again carries its body
-        // back, so the row draws it without waiting for a page.
-        if (changed.state !== "visible") {
-            message.body = null;
-            message.pieces = null;
-            message.blocks = null;
-            message.attachments = null;
-            message.metadata = null;
-        }
-        else if (changed.body !== undefined && !message.deleted_at && !message.blocked) {
-            // a message of files alone comes back with its body null and its files
-            if (changed.helped !== undefined) {
-                message.helped = changed.helped;
-            }
-            message.body = changed.body;
-            message.pieces = changed.pieces ?? null;
-            message.blocks = changed.blocks ?? null;
-            message.attachments = changed.attachments ?? null;
-        }
+        const withBody = changed.body !== undefined
+            ? { ...(changed.helped !== undefined ? { helped: changed.helped } : {}), body: changed.body, pieces: changed.pieces ?? null, blocks: changed.blocks ?? null, attachments: changed.attachments ?? null }
+            : {};
+        return {
+            visibility: changed.state,
+            visibility_notice: changed.notice,
+            ...(changed.state === "visible" ? withBody : { body: null, pieces: null, blocks: null, attachments: null, metadata: null })
+        };
     }
+    return null;
+}
 
-    Object.assign(message, newer);
+/** A withdrawal always wins over words from a different field or an older copy. */
+export function withoutWithdrawnWords<T extends TimelineMessage>(message: T): T {
     if (message.deleted_at || (message.visibility !== undefined && message.visibility !== "visible")) {
-        message.body = null;
-        message.pieces = null;
-        message.blocks = null;
-        message.attachments = null;
-        message.metadata = null;
+        Object.assign(message, { body: null, pieces: null, blocks: null, attachments: null, metadata: null });
     }
+    return message;
+}
+
+/** Change the held object in place so an open sheet or quote follows it too. */
+export function applyMessageChange(message: TimelineMessage, event: MessageChangeEvent, payload: unknown, fields = changedFields(event, payload), mask = platformMask): void {
+    withoutWithdrawnWords(Object.assign(message, fields));
+    maskHeld([message], mask);
 }
 
 /**
@@ -578,28 +547,11 @@ export function combine(held: TimelineMessage, incoming: TimelineMessage): Timel
         result.edited_at = held.edited_at;
     }
 
-    if (held.deleted_at && !incoming.deleted_at) {
+    if (held.deleted_at) {
         result.deleted_at = held.deleted_at;
-        result.body = null;
-        result.pieces = null;
-        result.blocks = null;
-        result.attachments = null;
-        result.metadata = null;
     }
-
-    // The person's own send is confirmed with the text they typed, and that answer can arrive after
-    // the platform hid the message, so a hide held is undone only by a copy that says so itself.
-    const isHiddenHeld = held.visibility === "hidden" || held.visibility === "removed";
-    if (isHiddenHeld && incoming.visibility === undefined) {
-        result.visibility = held.visibility;
-        result.visibility_notice = held.visibility_notice;
-        result.body = null;
-        result.pieces = null;
-        result.blocks = null;
-        result.attachments = null;
-        result.metadata = null;
-    }
-
+    // A send answer leaves visibility out, so the merge above keeps a hide already heard.
+    withoutWithdrawnWords(result);
     return result;
 }
 
