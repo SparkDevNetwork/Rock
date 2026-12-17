@@ -209,6 +209,18 @@ describe("editing the person's own message", () => {
         expect(held(timelines, 42).edited_at).toBeNull();
     });
 
+    test.each(["2026-10-15T09:05:00Z", null])("a late edit receipt closes the editor without replacing newer words (%s)", async edited_at => {
+        const answer = deferred<CallResult>();
+        const { actions, timelines } = await setup([own(42)], [answer]);
+        actions.startEdit(channel, 42);
+        const saving = actions.saveEdit("two");
+        timelines.applyEvent(channel, "message.edited", { id: 42, body: "three", rev: 8, edited_at: "2026-10-15T09:06:00Z" });
+        answer.resolve(ok({ id: 42, edited_at }));
+        expect(await saving).toBe(true);
+        expect(actions.state.editing).toBeNull();
+        expect(held(timelines, 42).body).toBe("three");
+    });
+
     test("is saving while the call is out", async () => {
         const answer = deferred<CallResult>();
         const { actions } = await setup([own(42)], [answer]);

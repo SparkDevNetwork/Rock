@@ -98,7 +98,7 @@ export type MessageActionsDependencies = {
     call: (name: string, args: Record<string, unknown>) => Promise<CallResult>;
 
     /** Where an answer is laid over the message it changed, and whether a live change outran it. */
-    timelines: Pick<Timelines, "state" | "applyEvent" | "heldRev">;
+    timelines: Pick<Timelines, "state" | "applyEvent" | "heldRev" | "revisions">;
 
     /** The session's alias, for the own check of a live copy, which carries no is_own. */
     personAliasGuid: string;
@@ -815,6 +815,7 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
             editing.isSaving = true;
             editing.error = null;
 
+            const asked = dependencies.timelines.revisions.sequence;
             const result = await dependencies.call("chat_edit_message", { p_message_id: editing.messageId, p_body: body });
             if (isStopped) {
                 return false;
@@ -847,15 +848,14 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
             // Laid over the message as its live edit would be, with the pieces the server built, so
             // a mention typed in the editor is drawn as a name at once and never as its token.
             const answer = (result.data ?? {}) as { edited_at?: string | null, pieces?: DisplayPiece[] | null };
-            applyAnswer(editing.channelId, "message.edited", {
-                id: editing.messageId,
-                channel_id: editing.channelId,
-                body,
-                pieces: answer.pieces ?? null,
-                edited_at: answer.edited_at ?? new Date().toISOString()
-            });
+            const latest = dependencies.timelines.revisions.ledger.get(editing.messageId)?.message?.changes.edited_at;
             editTexts.delete(editing.messageId);
             state.editing = null;
+            const newer = answer.edited_at && typeof latest?.value === "string"
+                ? Date.parse(answer.edited_at) > Date.parse(latest.value) : !latest || latest.at <= asked;
+            if (newer) {
+                applyAnswer(editing.channelId, "message.edited", { id: editing.messageId, channel_id: editing.channelId, body, pieces: answer.pieces ?? null, edited_at: answer.edited_at });
+            }
             return true;
         },
 
