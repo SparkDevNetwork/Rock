@@ -1017,6 +1017,13 @@ describe("the components' own styles", () => {
         expect(declarationOf(resolve(components, "../ui/dot.partial.obs"), ".chat-dot.is-ringed", "box-shadow")).toBe(normalize("0 0 0 2px var(--chat-av-ring, var(--chat-surface))"));
     });
 
+    test("the Chat theme lets a church set the primary color with Rock's existing default", () => {
+        const theme = JSON.parse(readFileSync(resolve(themePath, "theme.json"), "utf8"));
+        expect(theme.fields).toContainEqual(expect.objectContaining({
+            type: "color", name: "Primary Color", variable: "base-primary", default: "#FF791D"
+        }));
+    });
+
     test("the Chat layout supplies the full dynamic height and safe areas, including on failure", () => {
         const shellPath = resolve(components, "../frame.partial.obs");
         const theme = resolve(themePath, "Styles/theme.scss");
