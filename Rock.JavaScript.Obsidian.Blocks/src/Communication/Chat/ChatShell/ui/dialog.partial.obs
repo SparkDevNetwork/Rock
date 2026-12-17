@@ -30,7 +30,7 @@
                     -->
                     <div class="chat-dialog-head" :class="{ 'is-turned': pages.isTurned.value }">
                         <IconButton v-if="pages.isTurned.value || isFull" icon="left" label="Back" :data-testid="pages.isTurned.value ? 'page-back' : 'dialog-back'" @click="stepBack" />
-                        <h3 :id="hasRail ? undefined : titleId" class="chat-dialog-title" :data-testid="pages.isTurned.value ? 'page-title' : undefined">{{ pages.isTurned.value ? pages.title.value : heading || title }}<template v-if="tag && !pages.isTurned.value">{{ " " }}<Badge tone="tag" :label="tag" isSpoken /></template></h3>
+                        <h3 :id="hasRail ? undefined : titleId" class="chat-dialog-title" :class="{ 'has-tag': isTagShown }" :data-testid="pages.isTurned.value ? 'page-title' : undefined">{{ pages.isTurned.value ? pages.title.value : heading || title }}<template v-if="isTagShown">{{ " " }}<Badge tone="tag" :label="tag" isSpoken /></template></h3>
                         <slot v-if="!isFull" name="tools" />
                     </div>
                     <!-- A panel whose rows lead to other pages draws its own body as the first of them. -->
@@ -164,9 +164,10 @@
 }
 
 /* A tag stands beside the words it belongs to. */
-.chat-dialog-title .chat-badge {
-    margin-left: 8px;
-    vertical-align: middle;
+.chat-dialog-title.has-tag {
+    display: flex;
+    gap: 8px;
+    align-items: center;
 }
 
 /* The body never scrolls sideways while a page slides through it. */
@@ -520,6 +521,9 @@
         // Only a sheet, held at the frame's bottom, follows its content; a desktop panel keeps its title in place.
         content: () => isSheet.value ? contentElement.value : undefined
     });
+
+    /** A page turned to has a title of its own, which the tag does not belong to. */
+    const isTagShown = computed((): boolean => props.tag !== "" && !pages.isTurned.value);
 
     /** Whether the press that ends in a click began on the scrim, so a drag out of the dialog does not close it. */
     let isScrimPress = false;
