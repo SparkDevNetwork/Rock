@@ -8,14 +8,11 @@ $ErrorActionPreference = 'Stop'
 $project = 'Rock.Tests.Integration'
 $database = 'RockChatIntegration'
 
-# The LocalDB path reads the sample data from a file, not from the assembly as the container path
-# does. The reset name matching the connection string's database is what permits the harness to
-# replace it, and the creator key must be set before the harness will delete a database it left
-# behind, so one failed class would otherwise fail every class after it.
-$sample = (Resolve-Path "$project\TestData\SampleData\sampledata_1_14_1.xml").Path
+# The reset name matching the connection string's database is what permits the harness to replace
+# it, and the creator key must be set before the harness will delete a database it left behind, so
+# one failed class would otherwise fail every class after it.
 (Get-Content "$project\app.TestSettings.config.example") `
     -replace '"DatabaseHost" value="docker"', '"DatabaseHost" value="localdb"' `
-    -replace '"SampleDataUrl" value="embedded"', "`"SampleDataUrl`" value=`"$sample`"" `
     -replace '</appSettings>', "  <add key=`"LocalDbResetDatabaseName`" value=`"$database`" />`n  <add key=`"DatabaseCreatorKey`" value=`"RockIntegrationTestProject`" />`n</appSettings>" |
     Set-Content "$project\app.TestSettings.config"
 
@@ -27,10 +24,10 @@ $sample = (Resolve-Path "$project\TestData\SampleData\sampledata_1_14_1.xml").Pa
 </connectionStrings>
 "@ | Set-Content "$project\app.ConnectionStrings.config"
 
-# Each replace above must have matched, or the run would quietly use the container or the
-# embedded sample data and fail somewhere far from here.
+# Each replace above must have matched, or the run would quietly use the container and fail
+# somewhere far from here.
 $settings = Get-Content "$project\app.TestSettings.config" -Raw
-foreach ($expected in '"DatabaseHost" value="localdb"', "`"SampleDataUrl`" value=`"$sample`"", "<add key=`"LocalDbResetDatabaseName`" value=`"$database`" />", '<add key="DatabaseCreatorKey" value="RockIntegrationTestProject" />') {
+foreach ($expected in '"DatabaseHost" value="localdb"', "<add key=`"LocalDbResetDatabaseName`" value=`"$database`" />", '<add key="DatabaseCreatorKey" value="RockIntegrationTestProject" />') {
     if (-not $settings.Contains($expected)) {
         throw "The test settings did not take $expected; the example file has changed shape."
     }
