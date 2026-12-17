@@ -1066,7 +1066,8 @@ describe("a first message whose conversation cannot be shown yet", () => {
         h.dm.close();
         h.dm.choose(person(1));
         await h.dm.open();
-        expect(h.dm.draft?.body).toBe("hello, edited");
+        expect(h.dm.boxText).toBe("hello, edited");
+        expect(h.dm.draft?.body).toBe("hello");
 
         gate.letThrough();
         expect(await h.dm.sendFirst("hello, edited")).toBe(true);
@@ -1086,14 +1087,13 @@ describe("a first message whose conversation cannot be shown yet", () => {
         h.dm.choose(person(1));
         await h.dm.open();
 
-        expect(h.dm.draft?.body).toBe("hello, edited");
+        expect(h.dm.boxText).toBe("hello, edited");
+        expect(h.dm.draft?.body).toBe("hello");
         expect(sends(calls).length).toBe(5);
     });
 
-    test("two first messages to the same people that both fail after the person left are both kept, and each is retried as itself, oldest first, under its own row", async () => {
-        const calls: string[] = [];
-        const gate = gatedSend(calls);
-        const h = await pendingWith(calls, { send: gate.send });
+    async function twoFailedMessages(calls: string[], overrides: Partial<DirectMessageDependencies>): Promise<ReturnType<typeof createDirectMessages>> {
+        const h = await pendingWith(calls, overrides);
         h.dm.close();
         h.dm.choose(person(1));
         await h.dm.open();
@@ -1109,23 +1109,78 @@ describe("a first message whose conversation cannot be shown yet", () => {
         }
 
         expect(h.reports.length).toBe(2);
-        const [firstRow, secondRow] = [...new Set(gate.rows)];
-
-        // Either may have reached the platform before its confirmation was lost, so neither is
-        // folded into the other's key: the newest is the draft's retry, the older goes first.
         h.dm.choose(person(1));
         await h.dm.open();
         expect(h.dm.draft?.body).toBe("second");
         expect(h.dm.draft?.channelGuid).toBe(created);
+        return h.dm;
+    }
+
+    test("two first messages to the same people that both fail after the person left are both kept, and each is retried as itself, oldest first, under its own row", async () => {
+        const calls: string[] = [];
+        const gate = gatedSend(calls);
+        const dm = await twoFailedMessages(calls, { send: gate.send });
+        const [firstRow, secondRow] = [...new Set(gate.rows)];
+
+        // Either may have reached the platform before its confirmation was lost, so neither is
+        // folded into the other's key: the newest is the draft's retry, the older goes first.
         const triesBefore = gate.rows.length;
 
         gate.letThrough();
-        expect(await h.dm.sendFirst("second")).toBe(true);
+        expect(await dm.sendFirst("second")).toBe(true);
 
         expect(firstRow).not.toBe(secondRow);
         expect(sends(calls).slice(triesBefore)).toEqual([`send ${created} hello`, `send ${created} second`]);
         expect(gate.rows.slice(triesBefore)).toEqual([firstRow, secondRow]);
         expect(starts(calls)).toEqual(["start 1", "start 1"]);
+    });
+
+    test.each([
+        ["Replacement", "Other words"],
+        ["Replacement", "Replacement"],
+        ["second", "second"]
+    ])("an older retry before sending '%s' cannot clear '%s' typed to someone else", async (body, text) => {
+        const older = deferred<boolean>();
+        const posted: string[] = [];
+        let ready = false;
+        const dm = await twoFailedMessages([], {
+            send: async (_channel, body) => {
+                if (!ready) {
+                    return false;
+                }
+                posted.push(body);
+                return body === "hello" ? older.promise : true;
+            }
+        });
+        ready = true;
+        dm.edit(body);
+        const sending = dm.sendFirst(dm.boxText);
+        expect(posted).toEqual(["hello"]);
+        dm.begin([person(2)]);
+        await settle();
+        dm.edit(text);
+        older.resolve(true);
+        await sending;
+
+        expect(posted).toEqual(["hello", body]);
+        expect(dm.draft?.people).toEqual([person(2)]);
+        expect(dm.boxText).toBe(text);
+    });
+
+    test("Try again after an older failure keeps words edited beside the waiting message", async () => {
+        const calls: string[] = [];
+        const gate = gatedSend(calls);
+        const holdText = jest.fn();
+        const dm = await twoFailedMessages(calls, { send: gate.send, holdText });
+        dm.edit("Replacement");
+        expect(await dm.sendFirst(dm.boxText)).toBe(false);
+        expect(dm.draft?.phase).toBe("failed");
+
+        dm.edit("Keep this");
+        gate.letThrough();
+        expect(await dm.sendFirst(dm.draft!.body)).toBe(true);
+        expect(sends(calls).slice(-2)).toEqual([`send ${created} hello`, `send ${created} Replacement`]);
+        expect(holdText.mock.calls).toEqual([[created, "Keep this"]]);
     });
 
     test("a refused text and a failed message kept for the same people: only the refused text is in the box, and the failed one is retried as itself under its own row", async () => {

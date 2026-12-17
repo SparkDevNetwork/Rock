@@ -279,6 +279,7 @@ function fakeShell(): Record<string, unknown> {
         sender: reactive({ pending: (): unknown[] => [], retryAll: jest.fn(async () => true), discard: jest.fn(), lastFailure: () => mockFailureNews.last }),
         drafts,
         directMessages: reactive({
+            boxText: "",
             draft: null,
             chosen: [],
             error: null,
@@ -288,7 +289,7 @@ function fakeShell(): Record<string, unknown> {
             search: jest.fn(async () => []),
             choose: jest.fn(),
             unchoose: jest.fn(),
-            edit: jest.fn(),
+            edit: jest.fn((body: string) => { directMessagesOf().boxText = body; }),
             begin: jest.fn(),
             close: jest.fn(),
             sendFirst: jest.fn(async () => true),

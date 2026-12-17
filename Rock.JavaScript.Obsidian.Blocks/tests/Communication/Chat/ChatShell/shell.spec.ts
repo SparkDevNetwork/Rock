@@ -3215,6 +3215,57 @@ describe("a direct message's first message", () => {
         await h.shell.stop();
     });
 
+    test.each(["opens", "history fails", "another room chosen"])("retrying keeps unsent words in the intended conversation (%s)", async outcome => {
+        jest.useFakeTimers();
+        const h = await started({
+            signInMark: () => ({ owner: person, kept: true }),
+            startDirectMessage: async () => ({ code: "ok", channelGuid: created, isPending: true, message: null, personAliasGuid: null })
+        });
+        const { host, frame } = mountFrame(h);
+        const dm = h.shell.directMessages;
+        try {
+            // Rock made the conversation but the platform refuses all five attempts.
+            h.sendRefusals.value = Array.from({ length: 5 }, () => ({ status: 403, body: { code: "42501", message: "authz.not_a_member" } }));
+            await frame.openMainView("newdm", [other]);
+            await settle();
+            await dm.sendFirst("Old words");
+            for (let attempt = 0; attempt < 5; attempt++) {
+                await jest.advanceTimersByTimeAsync(40000);
+            }
+            h.history[created].shift()!.resolve(fakeResponse(403, { code: "42501", message: "authz.not_readable" }));
+            await settle();
+
+            await frame.openMainView("newdm", [other]);
+            await settle();
+            expect(dm.draft).toMatchObject({ body: "Old words", phase: "failed" });
+            dm.edit("New words");
+            const before = h.sent.length;
+            const retry = dm.sendFirst(dm.draft!.body);
+            await settle();
+            if (outcome === "another room chosen") {
+                void h.shell.selectChannel(channelB);
+                await settle();
+            }
+            if (outcome === "history fails") {
+                h.history[created].shift()!.resolve(fakeResponse(503, { code: "PT503", message: "rpc.unavailable" }));
+            }
+            else {
+                answerHistory(h, created, 10);
+            }
+            await retry;
+            await settle();
+
+            expect(h.sent.slice(before).map(s => s.body)).toEqual(["Old words"]);
+            expect(h.shell.drafts.of(quoteKey(created)).text).toBe("New words");
+            expect(h.shell.drafts.of(quoteKey(channelB)).text).toBe("");
+        }
+        finally {
+            host.unmount();
+            await h.shell.stop();
+            jest.useRealTimers();
+        }
+    });
+
     test("a draft nothing was sent from is dropped when another channel is chosen", async () => {
         const starts: string[][] = [];
         const h = await started({

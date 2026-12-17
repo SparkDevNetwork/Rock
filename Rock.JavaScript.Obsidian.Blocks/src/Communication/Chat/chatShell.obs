@@ -320,6 +320,7 @@
                                 :foundTitle="foundTitle"
                                 :recent="shell.directMessages.recent"
                                 :campuses="campuses"
+                                :boxText="shell.directMessages.boxText"
                                 :draft="draft"
                                 :error="shell.directMessages.error"
                                 :refused="shell.directMessages.refused"

@@ -27,11 +27,12 @@
 // The view draws the people, the lookup and the draft in the exact shapes useDirectMessage keeps,
 // and reads what it asks for from its events.
 /* eslint-disable @typescript-eslint/naming-convention */
-import { DOMWrapper, mount, VueWrapper } from "@vue/test-utils";
-import { nextTick, reactive } from "vue";
+import { DOMWrapper, flushPromises, mount, VueWrapper } from "@vue/test-utils";
+import { defineComponent, h, nextTick, reactive } from "vue";
 import Composer from "../../../../../src/Communication/Chat/ChatShell/components/composer.partial.obs";
 import NewMessage from "../../../../../src/Communication/Chat/ChatShell/components/newMessage.partial.obs";
-import { DirectMessageDraft, DirectMessageLookup, PersonRow } from "../../../../../src/Communication/Chat/ChatShell/composables/useDirectMessage.partial";
+import { createDirectMessages, DirectMessageDependencies, DirectMessageDraft, DirectMessageLookup, PersonRow } from "../../../../../src/Communication/Chat/ChatShell/composables/useDirectMessage.partial";
+import { platformMask } from "../../../../../src/Communication/Chat/ChatShell/heldMessage.partial";
 import { TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 import Avatar from "../../../../../src/Communication/Chat/ChatShell/ui/avatar.partial.obs";
 import EmptyState from "../../../../../src/Communication/Chat/ChatShell/ui/emptyState.partial.obs";
@@ -75,6 +76,7 @@ let wrapper: VueWrapper | null = null;
 /** Mounts the view; a phone's width comes from the session, as the shell provides it. */
 function mountView(props: Record<string, unknown> = {}): VueWrapper {
     const { isPhone = false, connection = "ok", provide, ...rest } = props;
+    const draft = rest.draft as DirectMessageDraft | undefined;
     wrapper = mount(NewMessage, {
         props: {
             maxOthers: 8,
@@ -83,6 +85,8 @@ function mountView(props: Record<string, unknown> = {}): VueWrapper {
             lookup: idle,
             foundTitle: null,
             draft: null,
+            boxText: draft?.phase ? "" : draft?.body ?? "",
+            onEdit: (boxText: string) => wrapper?.setProps({ boxText }),
             error: null,
             refused: null,
             ...rest
@@ -169,6 +173,230 @@ afterEach(() => {
     wrapper = null;
     jest.useRealTimers();
     document.body.innerHTML = "";
+});
+
+/** Connects the real box and lookup as the shell does. */
+function mountDirectMessages(dm: ReturnType<typeof createDirectMessages>, opened = jest.fn()): VueWrapper {
+    const host = defineComponent({
+        setup: () => () => h(NewMessage, {
+            maxOthers: 8, chosen: dm.chosen, search: dm.search, lookup: dm.lookup, foundTitle: "Anna",
+            draft: dm.draft, boxText: dm.boxText, error: dm.error, refused: dm.refused,
+            onEdit: dm.edit, onSend: dm.sendFirst, onOpen: opened, onRetryLookup: dm.retryLookup,
+            onRetry: () => dm.sendFirst(dm.draft?.body ?? ""), onDiscard: dm.discardFailed,
+            onChoose: dm.choose, onUnchoose: dm.unchoose
+        })
+    });
+    const w = mount(host, { global: { provide: providedSession({ isPhone: false, connection: "ok" }) }, attachTo: document.body });
+    wrapper = w;
+    return w;
+}
+
+describe("changing the people in New message", () => {
+    test.each(["chip", "refusal", "no one left", "failed lookup", "addition"])("keeps the words for Open (%s)", async change => {
+        const opened = jest.fn();
+        const send = jest.fn(async () => true);
+        let failNext = false;
+        const dm = createDirectMessages({
+            mask: platformMask,
+            search: async () => ({ ok: true, people: [anna, caleb] }),
+            findConversation: async people => {
+                if (failNext) {
+                    failNext = false;
+                    return { ok: false, error: { code: "rpc.transport", severity: "failed" } };
+                }
+                return { ok: true, channelId: people.length === (change === "addition" ? 2 : 1) ? existing : null };
+            },
+            startConversation: async () => ({
+                code: "door.target_not_eligible", channelGuid: null, isPending: false,
+                message: "Caleb isn't taking new conversations.", personAliasGuid: caleb.person_alias_guid
+            }),
+            openChannel: () => true,
+            send,
+            limits: () => ({ dm_max_others: 8 })
+        });
+        const w = mountDirectMessages(dm, opened);
+        dm.begin(change === "addition" ? [anna] : [anna, caleb]);
+        await settle();
+        expect(dm.lookup.status).toBe("new");
+        await typeMessage(w, "See you soon");
+        expect(dm.boxText).toBe("See you soon");
+        expect(editor(w).textContent).toBe("See you soon");
+
+        if (change === "refusal") {
+            await w.get("form").trigger("submit");
+            await settle();
+            expect(editor(w).textContent).toBe("See you soon");
+            await w.get("[data-testid='nd-refused-remove']").trigger("click");
+        }
+        else if (change === "addition") {
+            dm.choose(caleb);
+        }
+        else {
+            failNext = change === "failed lookup";
+            await w.findAll("[data-testid='nd-chip-remove']")[1].trigger("click");
+            await settle();
+            if (change === "no one left") {
+                await w.get("[data-testid='nd-chip-remove']").trigger("click");
+                expect(w.find("[data-testid='nd-empty']").exists()).toBe(true);
+                dm.choose(anna);
+            }
+            if (change === "failed lookup") {
+                await w.get("[data-testid='note-retry']").trigger("click");
+            }
+        }
+        await settle();
+        expect(dm.lookup.status).toBe("found");
+        expect(editor(w).textContent).toBe("See you soon");
+        await w.get("[data-testid='nd-open']").trigger("click");
+        expect(opened).toHaveBeenCalledWith(existing, "See you soon");
+        expect(send).not.toHaveBeenCalled();
+        dm.close();
+        dm.begin([anna]);
+        await settle();
+        expect(editor(w).textContent).toBe("");
+    });
+});
+
+describe("the box after a first message", () => {
+    async function start(overrides: Partial<DirectMessageDependencies> = {}) {
+        const tries: { body: string, key?: string }[] = [];
+        const dm = createDirectMessages({
+            mask: platformMask,
+            search: async () => ({ ok: true, people: [anna, caleb] }),
+            findConversation: async () => ({ ok: true, channelId: null }),
+            startConversation: async () => ({ code: "ok", channelGuid: existing, isPending: false, message: null, personAliasGuid: null }),
+            openChannel: () => false,
+            send: async (_channelId, body, attempt) => {
+                tries.push({ body, key: attempt?.localId });
+                return false;
+            },
+            sleep: async () => undefined,
+            limits: () => ({ dm_max_others: 8 }),
+            ...overrides
+        });
+        const w = mountDirectMessages(dm);
+        dm.begin([anna]);
+        await settle();
+        await typeMessage(w, "Old words");
+        await w.get("form").trigger("submit");
+        await flushPromises();
+        if (dm.draft?.phase === "failed") {
+            expect(w.get(".chat-nd-bubble").text()).toBe("Old words");
+            expect(editor(w).textContent).toBe("");
+        }
+        return { w, dm, tries };
+    }
+
+    test.each(["new", "found"])("adding a person takes a failed message into the empty box for a %s conversation", async kind => {
+        const { w, dm } = await start({
+            findConversation: async people => ({ ok: true, channelId: people.length === 2 && kind === "found" ? existing : null })
+        });
+        expect(dm.draft?.phase).toBe("failed");
+        dm.choose(caleb);
+        await settle();
+        expect(dm.lookup.status).toBe(kind);
+        expect(editor(w).textContent).toBe("Old words");
+    });
+
+    test("Delete drops the failed message and leaves the new words in the box", async () => {
+        const { w } = await start();
+        await typeMessage(w, "New words");
+        await w.get("[data-testid='composer-failed-discard']").trigger("click");
+        expect(w.find("[data-testid='nd-pending']").exists()).toBe(false);
+        expect(editor(w).textContent).toBe("New words");
+    });
+
+    test("Try again sends only the failed words with their original key and keeps the new words", async () => {
+        const { w, tries } = await start();
+        await typeMessage(w, "New words");
+        const before = tries.length;
+        expect(tries[0].key).toBeTruthy();
+        await w.get("[data-testid='composer-failed-retry']").trigger("click");
+        await flushPromises();
+        expect(tries.slice(before)).toEqual([{ body: "Old words", key: tries[0].key }]);
+        expect(w.get(".chat-nd-bubble").text()).toBe("Old words");
+        expect(editor(w).textContent).toBe("New words");
+    });
+
+    test("the conversation that opens on retry receives the unsent words", async () => {
+        const holdText = jest.fn();
+        let ready = false;
+        const { w } = await start({ holdText, send: async () => ready, openChannel: () => ready });
+        await typeMessage(w, "New words");
+        ready = true;
+        await w.get("[data-testid='composer-failed-retry']").trigger("click");
+        await flushPromises();
+        expect(holdText).toHaveBeenCalledTimes(1);
+        expect(holdText).toHaveBeenCalledWith(existing, "New words");
+    });
+
+    test("submitting the same words again leaves no sent text in the room draft", async () => {
+        const holdText = jest.fn();
+        let ready = false;
+        const openChannel = jest.fn(() => ready);
+        const { w } = await start({ holdText, send: async () => ready, openChannel });
+        await typeMessage(w, "Old words");
+        ready = true;
+        await w.get("form").trigger("submit");
+        await flushPromises();
+        expect(openChannel).toHaveLastReturnedWith(true);
+        expect(holdText).not.toHaveBeenCalled();
+    });
+
+    test.each(["Old words", "For both", "Old words edited"])("retry after changing people keeps only unsent text (%s)", async text => {
+        const holdText = jest.fn();
+        let ready = false;
+        const openChannel = jest.fn(() => ready);
+        const { w, dm } = await start({ holdText, send: async () => ready, openChannel });
+        dm.choose(caleb);
+        await settle();
+        await typeMessage(w, text);
+        dm.unchoose(caleb.person_alias_guid);
+        await settle();
+        expect(w.get(".chat-nd-bubble").text()).toBe("Old words");
+        const unsent = text === "Old words" ? "" : text;
+        expect(editor(w).textContent).toBe(unsent);
+        ready = true;
+        await w.get("[data-testid='composer-failed-retry']").trigger("click");
+        await flushPromises();
+        expect(openChannel).toHaveLastReturnedWith(true);
+        expect(holdText.mock.calls).toEqual(unsent ? [[existing, unsent]] : []);
+    });
+
+    test.each(["failed", "refused"])("returning to a %s message keeps both sets of words in order", async outcome => {
+        let refuse!: () => void;
+        const answer = new Promise<void>(resolve => refuse = resolve);
+        const { w, dm } = await start(outcome === "failed" ? {} : {
+            startConversation: async () => {
+                await answer;
+                return { code: "door.unavailable", channelGuid: null, isPending: false, message: "Try again.", personAliasGuid: null };
+            }
+        });
+        if (outcome === "refused") {
+            dm.close();
+            refuse();
+            await settle();
+            dm.begin([anna, caleb]);
+        }
+        else {
+            dm.choose(caleb);
+        }
+        await settle();
+        await typeMessage(w, "For both");
+        dm.unchoose(caleb.person_alias_guid);
+        await settle();
+        const lines = outcome === "failed" ? ["For both"] : ["Old words", "", "For both"];
+        expect(dm.boxText).toBe(lines.join("\n"));
+        expect(w.findAll(".cm-line").map(line => line.text())).toEqual(lines);
+        if (outcome === "failed") {
+            expect(w.get(".chat-nd-bubble").text()).toBe("Old words");
+        }
+        dm.choose(caleb);
+        await settle();
+        dm.unchoose(caleb.person_alias_guid);
+        await settle();
+        expect(dm.boxText).toBe(lines.join("\n"));
+    });
 });
 
 describe("the header", () => {
@@ -897,7 +1125,7 @@ describe("the conversation found", () => {
 
     test("shows its last messages under the strip, out of reach, as the history slot draws them", () => {
         const w = mount(NewMessage, {
-            props: { maxOthers: 8, chosen: [anna], search: jest.fn(async () => []), lookup: found, foundTitle: "Anna Reyes", recent: [said(1), said(2)] },
+            props: { maxOthers: 8, boxText: "", chosen: [anna], search: jest.fn(async () => []), lookup: found, foundTitle: "Anna Reyes", recent: [said(1), said(2)] },
             slots: { history: "<p data-testid='drawn-history'>the feed</p>" },
             attachTo: document.body
         });
@@ -1010,16 +1238,30 @@ describe("a people search that fails", () => {
 
 describe("a refused start", () => {
     test("puts the typed text back in the box, as the box handed it over and the door said no", async () => {
-        const draft = reactive(draftFor([luis]));
-        const w = mountView({ chosen: [luis], lookup: fresh, draft, onEdit: (body: string) => draft.body = body });
+        let refuse!: () => void;
+        const answer = new Promise<void>(resolve => refuse = resolve);
+        const dm = createDirectMessages({
+            mask: platformMask,
+            search: async () => ({ ok: true, people: [] }),
+            findConversation: async () => ({ ok: true, channelId: null }),
+            startConversation: async () => {
+                await answer;
+                return { code: "door.unavailable", channelGuid: null, isPending: false, message: "Try again.", personAliasGuid: null };
+            },
+            openChannel: () => true,
+            send: async () => true,
+            limits: () => ({ dm_max_others: 8 })
+        });
+        const w = mountDirectMessages(dm);
+        dm.begin([luis]);
         await settle();
 
         await typeMessage(w, "Want to help Saturday?");
         await w.get("[data-testid='new-message-view'] form").trigger("submit");
-        // as the shell's sendFirst does: the draft takes the text and starts, then Rock refuses
-        Object.assign(draft, { body: "Want to help Saturday?", status: "starting", phase: "asking" });
         await settle();
-        Object.assign(draft, { status: "draft", phase: null });
+        expect(editor(w).textContent).toBe("");
+        expect(w.get("[data-testid='nd-pending']").text()).toContain("Want to help Saturday?");
+        refuse();
         await settle();
 
         expect(editor(w).textContent).toBe("Want to help Saturday?");

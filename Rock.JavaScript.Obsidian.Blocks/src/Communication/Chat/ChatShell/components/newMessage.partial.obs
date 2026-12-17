@@ -540,6 +540,8 @@
             default: null
         },
 
+        boxText: { type: String, required: true },
+
         /** The draft for new people, holding the box's text and the first message's phase. */
         draft: {
             type: Object as PropType<DirectMessageDraft | null>,
@@ -612,12 +614,6 @@
 
     /** The text of the message sent, which the pending message draws while the box moves on. */
     const sentText = ref<string | null>(null);
-
-    /**
-     * The box's text. It takes the draft's text whenever the draft or its text changes, so a new
-     * empty draft does not show what was typed for other people, and keeps what is typed between.
-     */
-    const boxText = ref("");
 
     /** The chat's one voice, which says what changed out of sight. */
     const announcer = useAnnouncer();
@@ -748,9 +744,6 @@
 
     const pendingText = computed((): string => sentText.value ?? props.draft?.body ?? "");
 
-    /** While the first message is out or failed its text is on the pending message, so the box is empty. */
-    const heldText = computed((): string => pendingPhase.value ? "" : props.draft?.body ?? "");
-
     const refusedText = computed((): string | null => props.refused?.text ?? props.error);
 
     /**
@@ -822,7 +815,6 @@
      * as one, it would empty the draft and a refusal would have no text to put back.
      */
     function onText(body: string): void {
-        boxText.value = body;
         if (!isLocked.value) {
             emit("edit", body);
         }
@@ -878,10 +870,6 @@
     // #endregion Functions
 
     // #region Watchers
-
-    watch([heldText, () => props.draft], () => {
-        boxText.value = heldText.value;
-    }, { immediate: true });
 
     // A first message that is over, sent or refused, takes its text off the pending message; a
     // refusal puts it back in the box through the draft.
