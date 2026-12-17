@@ -190,14 +190,14 @@ describe("the Chat Bots page", () => {
         expect(document.activeElement).toBe(wrapper.get("[data-testid='header-about']").element);
     });
 
-    test("Chat Bots stays on Rock's Full Worksurface while chat occupies its own viewport", () => {
+    test("Chat Bots and chat share the same frame on a Full Worksurface", () => {
         const chatFolder = join(__dirname, "../../../src/Communication/Chat");
         const frame = styleRules(chatSheet, /^\.chat-page$/).join(";");
 
-        expect(frame).toMatch(/height:\s*calc\(100vh - var\(--top-header-height, 80px\) - var\(--context-slicer-height, 0px\)\)/);
+        expect(frame).toMatch(/height:\s*var\(--chat-page-height, calc\(100vh - var\(--top-header-height, 80px\) - var\(--context-slicer-height, 0px\)\)\)/);
         expect(frame).toMatch(/position:\s*relative/);
         expect(readFileSync(join(chatFolder, "chatBots.obs"), "utf8")).toMatch(/class="chat-shell chat-page chat-bots"/);
-        expect(readFileSync(join(chatFolder, "chatShell.obs"), "utf8")).toMatch(/class="chat-shell chat-viewport"/);
+        expect(readFileSync(join(chatFolder, "chatShell.obs"), "utf8")).toMatch(/class="chat-shell chat-page"/);
         ["chatShell.obs", "ChatShell/frame.partial.obs", "chatBots.obs"].forEach(page => expect(readFileSync(join(chatFolder, page), "utf8")).not.toMatch(/100vh/));
         expect(styleRules(chatSheet, /^\.full-work-surface:has\(\.chat-page\)$/)).toHaveLength(1);
 

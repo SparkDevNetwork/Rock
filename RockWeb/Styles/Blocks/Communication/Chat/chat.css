@@ -850,20 +850,10 @@
     }
 }
 
-/* Chat owns its viewport. The columns paint down to the home indicator. */
-.chat-viewport {
-    position: relative;
-    height: 100dvh;
-    padding-top: env(safe-area-inset-top, 0px);
-    padding-right: env(safe-area-inset-right, 0px);
-    padding-left: env(safe-area-inset-left, 0px);
-    --chat-page-foot: env(safe-area-inset-bottom, 0px);
-}
-
-/* Chat Bots still lives on Rock's Full Worksurface. */
+/* The Chat layout supplies the full height. Embedded pages share Rock's window. */
 .chat-page {
     position: relative;
-    height: calc(100vh - var(--top-header-height, 80px) - var(--context-slicer-height, 0px));
+    height: var(--chat-page-height, calc(100vh - var(--top-header-height, 80px) - var(--context-slicer-height, 0px)));
 }
 
 .full-work-surface:has(.chat-page) {
@@ -871,7 +861,8 @@
 }
 
 body:has(#cms-admin-footer) .chat-page {
-    --chat-page-foot: 36px;
+    --chat-admin-footer: 36px;
+    --chat-page-foot: var(--chat-admin-footer);
 }
 
 .full-work-surface:has(.chat-page) > .row:not(:has(.block-instance)),

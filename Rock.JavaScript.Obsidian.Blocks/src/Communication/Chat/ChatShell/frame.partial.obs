@@ -1,7 +1,7 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
     <div ref="rootElement"
-         class="chat-shell chat-viewport"
+         class="chat-shell chat-page"
          data-testid="chat-shell"
          :data-text-size="computer.textSize.value"
          :data-phase="shell.state.phase"

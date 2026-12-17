@@ -12,7 +12,7 @@ describe("desktop sign-in", () => {
         const wrapper = mount(DesktopSignIn);
         expect(storage).not.toHaveBeenCalled();
         storage.mockRestore();
-        expect(wrapper.classes()).toContain("chat-viewport");
+        expect(wrapper.classes()).toContain("chat-page");
         expect(wrapper.text()).toContain("Continue as Ada <Test> (ada)");
         expect(wrapper.text()).toContain("Use a different account");
         const form = wrapper.get("form").element as HTMLFormElement;

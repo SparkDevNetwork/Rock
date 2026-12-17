@@ -28,6 +28,7 @@ import { styleRules } from "../statusStore";
 
 // A plain stylesheet the block links from RockWeb, so it loads with the page rather than with the script.
 const sheetPath = resolve(__dirname, "../../../../../../RockWeb/Styles/Blocks/Communication/Chat/chat.css");
+const themePath = resolve(__dirname, "../../../../../../Rock.Frontend.Styles/src/themes/Chat");
 const blockPath = resolve(__dirname, "../../../../../../Rock.Blocks/Communication/Chat/ChatShell.cs");
 const badgePath = resolve(__dirname, "../../../../../src/Communication/Chat/ChatShell/ui/statusBadge.partial.obs");
 
@@ -123,7 +124,7 @@ function readSheet(path = sheetPath): Sheet {
     let match: RegExpExecArray | null;
 
     // A stylesheet is one unscoped block of its own, read whole.
-    if (path.endsWith(".css")) {
+    if (path.endsWith(".css") || path.endsWith(".scss")) {
         sheet.styleTags.push("");
         walk(source.replace(/\/\*[\s\S]*?\*\//g, ""), "", sheet);
         return sheet;
@@ -1016,25 +1017,27 @@ describe("the components' own styles", () => {
         expect(declarationOf(resolve(components, "../ui/dot.partial.obs"), ".chat-dot.is-ringed", "box-shadow")).toBe(normalize("0 0 0 2px var(--chat-av-ring, var(--chat-surface))"));
     });
 
-    test("chat fills the dynamic viewport, including on failure, without relying on the host page", () => {
+    test("the Chat layout supplies the full dynamic height and safe areas, including on failure", () => {
         const shellPath = resolve(components, "../frame.partial.obs");
-        for (const path of [shellPath, resolve(components, "../../chatShell.obs")]) {
-            expect(readFileSync(path, "utf8")).toMatch(/class="chat-shell chat-viewport"/);
-        }
-        expect(declarationOf(sheetPath, ".chat-viewport", "height")).toBe("100dvh");
-        expect(declarationOf(sheetPath, ".chat-viewport", "position")).toBe("relative");
+        const theme = resolve(themePath, "Styles/theme.scss");
+        expect(declarationOf(theme, ".chat-shell.chat-page", "--chat-page-height")).toBe("100dvh");
         for (const edge of ["left", "right", "top"]) {
-            expect(declarationOf(sheetPath, ".chat-viewport", `padding-${edge}`)).toBe(normalize(`env(safe-area-inset-${edge}, 0px)`));
+            expect(declarationOf(theme, ".chat-shell.chat-page", `padding-${edge}`)).toBe(normalize(`env(safe-area-inset-${edge}, 0px)`));
         }
-        expect(declarationOf(sheetPath, ".chat-viewport", "--chat-page-foot")).toBe(normalize("env(safe-area-inset-bottom, 0px)"));
-        expect(readSheet().rules.filter(r => r.selector.includes(".chat-viewport") && r.selector !== ".chat-viewport")).toEqual([]);
+        expect(declarationOf(theme, ".chat-shell.chat-page", "--chat-page-foot")).toBe(normalize("env(safe-area-inset-bottom, 0px)"));
+        expect(readSheet().rules.filter(r => r.declarations.has("--chat-page-height"))).toEqual([]);
+        for (const path of [shellPath, resolve(components, "../../chatShell.obs")]) {
+            expect(readFileSync(path, "utf8")).toMatch(/class="chat-shell chat-page"/);
+        }
+        expect(declarationOf(sheetPath, ".chat-page", "position")).toBe("relative");
         expect(declarationOf(shellPath, ".chat-shell", "height")).toBe("");
         expect(declarationOf(shellPath, ".chat-shell", "border-radius")).toBe("");
         expect(declarationOf(shellPath, ".chat-shell", "box-shadow")).toBe("");
         expect(readFileSync(shellPath, "utf8")).not.toContain(":global(.full-work-surface");
     });
 
-    test("only embedded pages adjust for Rock's containers and admin footer", () => {
+    test("other layouts keep room for Rock's header, slicer and admin footer", () => {
+        expect(declarationOf(sheetPath, ".chat-page", "height")).toBe(normalize("var(--chat-page-height, calc(100vh - var(--top-header-height, 80px) - var(--context-slicer-height, 0px)))"));
         const sheet = readSheet();
         const holder = ".full-work-surface:has(.chat-page)";
         const declarations = (selector: string) => selectorsOf(sheet).find(s => s.selector === selector)?.rule.declarations;
@@ -1042,7 +1045,8 @@ describe("the components' own styles", () => {
         expect(declarations(`${holder} > .row:not(:has(.block-instance))`)?.get("display")).toBe("none");
         expect(declarations(`#content-wrapper ${holder} > .main-content`)?.get("display")).toBe("none");
         expect(valuesOf(sheet, "--chat-page-foot", r => r.selector === ".chat-shell")).toEqual(["0px"]);
-        expect(valuesOf(sheet, "--chat-page-foot", r => r.selector === "body:has(#cms-admin-footer) .chat-page")).toEqual(["36px"]);
+        expect(valuesOf(sheet, "--chat-admin-footer", r => r.selector === "body:has(#cms-admin-footer) .chat-page")).toEqual(["36px"]);
+        expect(valuesOf(sheet, "--chat-page-foot", r => r.selector === "body:has(#cms-admin-footer) .chat-page")).toEqual(["var(--chat-admin-footer)"]);
         expect(sheet.rules.filter(r => r.selector.includes("#cms-admin-footer") && !r.selector.endsWith(".chat-page"))).toEqual([]);
     });
 
@@ -1055,7 +1059,7 @@ describe("the components' own styles", () => {
         expect(declarationOf(shellPath, ".chat-frame-main", "padding-bottom")).toBe(normalize(foot));
         expect(declarationOf(shellPath, ".chat-main-view", "padding-bottom")).toBe(normalize(foot));
         expect(declarationOf(shellPath, ".chat-frame-panel", "padding-bottom")).toBe(normalize(foot));
-        expect(declarationOf(resolve(ui, "sheet.partial.obs"), ".chat-sheet-panel", "padding")).toBe(normalize(`8px 12px calc(14px + env(safe-area-inset-bottom, 0px))`));
+        expect(declarationOf(resolve(ui, "sheet.partial.obs"), ".chat-sheet-panel", "padding")).toBe(normalize(`8px 12px calc(14px + env(safe-area-inset-bottom, 0px) + var(--chat-admin-footer, 0px))`));
         expect(declarationOf(resolve(ui, "dialog.partial.obs"), ".chat-modal", "padding")).toBe(normalize(`16px 16px calc(16px + ${foot})`));
         expect(declarationOf(resolve(ui, "dialog.partial.obs"), ".chat-modal.is-sheet", "padding")).toBe(normalize(`0 0 ${foot}`));
         expect(declarationOf(resolve(ui, "notice.partial.obs"), ".chat-notices", "bottom")).toBe(normalize(`calc(14px + ${foot})`));
