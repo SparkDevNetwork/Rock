@@ -6821,8 +6821,8 @@ describe("a send refused in a conversation", () => {
         } as unknown as SidebarRow;
     }
 
-    async function startedIn(row: SidebarRow, signInMark?: ShellOptions["signInMark"]): Promise<ReturnType<typeof build>> {
-        const h = build({ signInMark });
+    async function startedIn(row: SidebarRow, signInMark?: ShellOptions["signInMark"], announce?: ShellOptions["announce"]): Promise<ReturnType<typeof build>> {
+        const h = build({ signInMark, announce });
         h.bootstrap.value = { channels: [row], reactions: [], me: { unread_mentions: [] } };
         const starting = h.shell.start();
         await settle();
@@ -6837,9 +6837,27 @@ describe("a send refused in a conversation", () => {
 
     const rowOf = (h: ReturnType<typeof build>): SidebarRow => h.shell.channels.rows.find(r => r.channel_id === channelA) as SidebarRow;
 
+    test("a refused edit is announced once as its words return to the draft", async () => {
+        const announce = jest.fn();
+        const h = await startedIn(memberFacts(channelA) as SidebarRow, undefined, announce);
+        const closed = refusal("authz.leaders_only", "Only leaders and chat admins can post here.");
+        const message = h.shell.timelines.state(channelA).messages[0];
+        h.shell.messageActions.startEdit(channelA, message.id);
+        announce.mockClear();
+        const pending = h.shell.messageActions.saveEdit("My edit");
+        await settle();
+        const edit = h.saves.find(s => s.channelId === undefined && s.messageId === message.id);
+        edit!.answer.resolve(fakeResponse(closed.status, closed.body));
+        await pending;
+
+        expect(h.shell.drafts.of(quoteKey(channelA)).text).toBe("My edit");
+        expect(announce.mock.calls).toEqual([["Only leaders and chat admins can post here.", "assertive"]]);
+    });
+
     test.each(["send", "edit"])("a late %s refusal cannot restore a previous sign-in's words", async action => {
         let owner = person;
-        const h = await startedIn(memberFacts(channelA) as SidebarRow, () => ({ owner, kept: true }));
+        const announce = jest.fn();
+        const h = await startedIn(memberFacts(channelA) as SidebarRow, () => ({ owner, kept: true }), announce);
         const closed = refusal("authz.leaders_only", "Only leaders and chat admins can post here.");
         const message = h.shell.timelines.state(channelA).messages[0];
         h.sendRefusals.value = [closed];
@@ -6850,6 +6868,7 @@ describe("a send refused in a conversation", () => {
         const pending = action === "edit" ? h.shell.messageActions.saveEdit("Private edit") : h.shell.send("Private send");
         await settle();
 
+        announce.mockClear();
         owner = "b0000002-0000-4000-8000-000000000000";
         if (action === "edit") {
             const edit = h.saves.find(s => s.channelId === undefined && s.messageId === message.id);
@@ -6861,6 +6880,7 @@ describe("a send refused in a conversation", () => {
         await pending;
         await settle();
 
+        expect(announce).not.toHaveBeenCalled();
         expect(h.shell.sender.pending(channelA)).toEqual([]);
         expect(h.shell.drafts.of(quoteKey(channelA)).text).toBe("");
         expect(JSON.stringify(h.stored)).not.toContain("Private");

@@ -898,7 +898,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         });
     }
 
-    function returnWords(place: string, body: string, pieces?: DisplayPiece[]): boolean {
+    function returnWords(place: string, body: string, notice: string, pieces?: DisplayPiece[]): boolean {
         // An answer can outlive its login. A stale page must not redisplay words even in memory.
         const owner = options.signInMark?.()?.owner;
         if (owner !== login?.owner || (owner && owner !== personAliasGuid.toLowerCase())) {
@@ -910,12 +910,13 @@ export function createChatShell(options: ShellOptions): ChatShell {
         drafts.append(place, body);
         pieces?.filter(piece => piece.type === "mention").forEach(piece => drafts.addMention(place, piece));
         drafts.flush();
+        options.announce?.(notice, "assertive");
         return true;
     }
 
     const messageActions = createMessageActions({
         onPostingClosed: (channelId, place, body, pieces, error) => {
-            returnWords(place, body, pieces);
+            returnWords(place, body, messageForError(error), pieces);
             refusePosting(channelId, error);
         },
         call,
@@ -1282,7 +1283,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         onGifsOff: () => gifs.turnOff(),
         onHandBack: (row, notice) => {
             const place = quoteKey(row.channelId, row.parentId);
-            if (!returnWords(place, row.body, row.mentions)) {
+            if (!returnWords(place, row.body, notice, row.mentions)) {
                 sender.discard(row.localId);
                 return;
             }
@@ -1297,9 +1298,6 @@ export function createChatShell(options: ShellOptions): ChatShell {
             if (row.errorCode !== "authz.leaders_only") {
                 attachments.trayFor(place, row.channelId).notice = notice;
             }
-            // A hand-back is a failed send, so it is said at once and assertively, as a failed row
-            // is; the tray's notice is drawn, not spoken, and the box keeps focus.
-            options.announce?.(notice, "assertive");
             sender.discard(row.localId);
         }
     });
