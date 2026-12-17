@@ -274,7 +274,7 @@ export function isComposerOpen(serviceState: string): boolean {
  *
  * @returns The sentence, or null.
  */
-export function lockedReason(row: SidebarRow | null, service?: ChatSettings["service"]): string | null {
+export function lockedReason(row: Pick<SidebarRow, "can_post" | "can_post_code" | "can_post_reason"> | null, service?: ChatSettings["service"]): string | null {
     const code = row?.can_post_code ?? null;
     if (row?.can_post === false && code !== "authz.join_required" && code !== "rpc.maintenance") {
         return row.can_post_reason?.trim() || (code === "rpc.read_only" ? readOnlySentence : "You can't post in this conversation.");

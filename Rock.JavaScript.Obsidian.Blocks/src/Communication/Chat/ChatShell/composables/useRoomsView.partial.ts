@@ -66,11 +66,14 @@ export function useRoomsView(dependencies: RoomsViewDependencies) {
         return channelId ? shell.value.channels.roomKindOf(channelId) : null;
     });
 
+    /** A room opened by a link can have facts before it has a sidebar row. */
+    const posting = computed(() => activeRow.value ?? activeFacts.value);
+
     /**
      * Whether the open channel is one the person is not in, where the join bar stands in the
      * composer's place. A join stays here while pending, until the sidebar shows them a member.
      */
-    const isJoinBarShown = computed((): boolean => activeKind.value === "channel" && !!activeRow.value && !activeRow.value.is_member);
+    const isJoinBarShown = computed((): boolean => activeKind.value === "channel" && posting.value?.is_member === false);
 
     /**
      * The kind the feed is drawn as. The feed never waits for the kind: on a reload the history
@@ -225,15 +228,9 @@ export function useRoomsView(dependencies: RoomsViewDependencies) {
         return { messages, isLoaded: true, loadError: null, pagesRead: 0, hasMore: false, readCursor: null, unreadCount: 0, firstUnreadId: null, isBehind: false, verifiedThrough: messages[messages.length - 1].id, rev: null };
     });
 
-    /** Whether the person is reading a channel they have not joined, where they cannot act on its messages. */
-    function isPreviewingRoom(channelId: string): boolean {
-        const row = shell.value.channels.rowOf(channelId);
-        return !!row && !row.is_member;
-    }
-
     return {
         activeRow, activeFacts, activeKind, isJoinBarShown, isActiveDirectMessage, activePeople, activePair, activeTitle, look, activeSubtitle, isActiveBehind,
-        roomTitles, roomKinds, publicRooms, threadRow, threadKind, threadPair, foundTitle, foundRow, foundTimeline, isPreviewingRoom
+        roomTitles, roomKinds, publicRooms, threadRow, threadKind, threadPair, foundTitle, foundRow, foundTimeline, posting
     };
 }
 

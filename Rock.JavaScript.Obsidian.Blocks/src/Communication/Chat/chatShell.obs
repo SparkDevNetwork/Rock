@@ -169,7 +169,7 @@
                                  :isEntering="isFeedEntering"
                                  :isCovered="!!mainView"
                                  :isHidden="shell.state.hiddenPanes.conversation"
-                                 :isPreviewing="!!activeRow && !activeRow.is_member"
+                                 :isPreviewing="isJoinBarShown"
                                  :isJoinRefused="shell.rooms.joinOf(activeChannelId).kind === 'refused'"
                                  :facts="activeKind === 'channel' ? activeFacts : null"
                                  :campuses="campuses"
@@ -209,22 +209,14 @@
                     </div>
 
                     <!-- A channel the person is previewing has the join bar in the composer's place. -->
-                    <JoinBar v-if="isJoinBarShown && activeChannelId"
-                             ref="joinBar"
-                             :name="activeTitle"
-                             :state="shell.rooms.joinOf(activeChannelId)"
-                             :isReadOnly="activeRow?.is_read_only || activeFacts?.is_read_only"
-                             :isPrivate="isActiveAdminRead"
-                             @join="onJoin"
-                             @browse="openMainView('directory')" />
+                    <JoinBar v-if="roomBar" ref="joinBar" v-bind="roomBar" />
 
                     <Composer v-else-if="activeChannelId"
                               :class="{ 'is-entering': isComposerEntering }"
                               :title="activeKind ? activeTitle : null"
                               :isChannel="activeKind === 'channel'"
-                              :isLocked="!shell.state.isComposerOpen"
+                              v-bind="composerAccess"
                               :isLeadersOnly="activeRow?.is_read_only || isPostingLocked(false)"
-                              :lockedReason="lockedReason(activeRow, shell.state.service)"
                               :maxLength="activeRow?.max_length ?? 0"
                               :text="conversationDraft?.text ?? ''"
                               :mentions="conversationDraft?.mentions ?? []"
@@ -539,7 +531,7 @@
                                       :loadOlder="shell.threads.loadOlderReplies"
                                       :landOnId="landingReplyId"
                                       :isPersonLeader="threadRow?.is_leader ?? false"
-                                      :isPreviewing="isPreviewingRoom(drawnThread.channelId)"
+                                      :isPreviewing="isJoinBarShown"
                                       :editingId="editingIdIn(drawnThread.channelId)"
                                       :editError="editErrorIn(drawnThread.channelId)"
                                       :isEditSaving="isEditSavingIn(drawnThread.channelId)"
@@ -555,12 +547,13 @@
                                       @jump="onJump($event, true)"
                                       @messageAction="onMessageAction($event, drawnThread.rootId)">
                             <template #composer>
-                                <Composer isThread
+                                <JoinBar v-if="roomBar" ref="threadJoinBar" v-bind="roomBar" />
+                                <Composer v-else
+                                          isThread
                                           :title="roomTitles[drawnThread.channelId] ?? ''"
                                           :isChannel="threadKind === 'channel'"
-                                          :isLocked="!shell.state.isComposerOpen"
-                                          :isLeadersOnly="isPostingLocked(true)"
-                                          :lockedReason="lockedReason(threadRow, shell.state.service)"
+                                          v-bind="composerAccess"
+                                          :isLeadersOnly="threadRow?.is_read_only || isPostingLocked(true)"
                                           :maxLength="threadRow?.max_length ?? 0"
                                           :text="threadDraft?.text ?? ''"
                                           :mentions="threadDraft?.mentions ?? []"
@@ -1301,8 +1294,9 @@
     /** Whether the composer is rising into the join bar's place after a join settled. */
     const isComposerEntering = ref(false);
 
-    /** The join bar in the composer's place, whose focus goes to the composer once a join settles. */
+    /** Focus follows the Join button to the composer in the same column. */
     const joinBar = ref<InstanceType<typeof JoinBar>>();
+    const threadJoinBar = ref<InstanceType<typeof JoinBar>>();
 
     /** The open conversation's feed, which says how far what stands at its foot reaches. */
     const mainFeed = ref<InstanceType<typeof MessageFeed>>();
@@ -1400,7 +1394,7 @@
     // One computed per fact of the open room, handed to every composable below that reads it.
     const {
         activeRow, activeFacts, activeKind, isJoinBarShown, isActiveDirectMessage, activePeople, activePair, activeTitle, look, activeSubtitle, isActiveBehind,
-        roomTitles, roomKinds, publicRooms, threadRow, threadKind, threadPair, foundTitle, foundRow, foundTimeline, isPreviewingRoom
+        roomTitles, roomKinds, publicRooms, threadRow, threadKind, threadPair, foundTitle, foundRow, foundTimeline, posting
     } = frame.rooms;
 
     /**
@@ -1861,33 +1855,34 @@
         }
     });
 
-    // A private channel the person is not in, open in the conversation: one a Chat Administrator
-    // reads, reached from a mention or a followed thread, so its bar says so rather than offer a
-    // Join. Its facts say it, since they carry no first read; a public room keeps the join bar.
-    // Until they land, the row says it: a channel's row the person is not in and that is not public
-    // is only ever a search result's stand-in for a room they have Read, so the footer is right from
-    // the first frame rather than offering a Join the platform would refuse.
-    const isActiveAdminRead = computed((): boolean => {
-        const facts = activeFacts.value;
-        if (facts) {
-            return !facts.is_member && !facts.is_public && facts.can_post_code === "authz.not_member";
-        }
+    // A hidden conversation may never get a sidebar row. Only a known preview replaces the boxes.
+    const composerAccess = computed(() => ({
+        isLocked: !shell.value.state.isComposerOpen,
+        lockedReason: lockedReason(posting.value, shell.value.state.service)
+    }));
+    const roomBar = computed(() => isJoinBarShown.value && activeChannelId.value ? {
+        name: activeTitle.value,
+        state: shell.value.rooms.joinOf(activeChannelId.value),
+        isReadOnly: activeRow.value?.is_read_only || activeFacts.value?.is_read_only,
+        // A private channel read from outside is an administrator's read, never a Join.
+        isPrivate: posting.value?.is_public === false,
+        onJoin,
+        onBrowse: () => openMainView("directory")
+    } : null);
 
-        const row = activeRow.value;
-        return !!row && row.room_kind === "channel" && !row.is_member && !row.is_public;
-    });
     // The join bar gives way to the composer in the same channel once the join settles, and the
-    // composer rises into its place; one opened another way is simply there. Focus in the bar
-    // goes with it to the composer, or on a phone, where a focused composer would raise the
-    // keyboard unasked, to the conversation's title; focus anywhere else is the person's and stays.
+    // composer rises into its place. On a phone the column's header takes focus instead, so the
+    // keyboard stays down. Focus anywhere outside the bars stays where the person put it.
     watch([isJoinBarShown, activeChannelId], ([isShown, channelId], [wasShown, wasChannelId]) => {
         isComposerEntering.value = wasShown && !isShown && channelId === wasChannelId;
-        const bar: Element | undefined = joinBar.value?.$el;
-        if (!isComposerEntering.value || !bar?.contains(document.activeElement)) {
+        if (!isComposerEntering.value) {
             return;
         }
 
-        void askFocus(["composer", "header"], { within: "main" });
+        const inThread = threadJoinBar.value?.$el.contains(document.activeElement);
+        if (inThread || joinBar.value?.$el.contains(document.activeElement)) {
+            void askFocus(["composer", inThread ? "panel-start" : "header"], { within: inThread ? "panel" : "main" });
+        }
     });
 
     // The push worker's asks and taps, a press that lets a chime play, and the app icon's count,

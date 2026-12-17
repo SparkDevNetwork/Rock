@@ -221,6 +221,31 @@ afterEach(() => {
     animations.restore();
 });
 
+test("a thread preview reports visible replies as seen only once the reader joins", async () => {
+    const original = window.IntersectionObserver;
+    window.IntersectionObserver = class extends original {
+        constructor(private report: IntersectionObserverCallback) {
+            super(report);
+        }
+        observe(target: Element): void {
+            if (target.hasAttribute("data-reply-id")) {
+                this.report([{ target, isIntersecting: true } as IntersectionObserverEntry], this);
+            }
+        }
+    };
+
+    try {
+        const w = draw({ isPreviewing: true, replies: replies(1) });
+        await afterOpen();
+        expect(w.emitted("seen")).toBeUndefined();
+        await w.setProps({ isPreviewing: false });
+        expect(w.emitted("seen")).toEqual([[41]]);
+    }
+    finally {
+        window.IntersectionObserver = original;
+    }
+});
+
 /**
  * The panel host's scroller laid out at the sizes given, as a browser would, its scroll clamped
  * to them; the thread's body fills it from its top, so the newest end read from layout is where

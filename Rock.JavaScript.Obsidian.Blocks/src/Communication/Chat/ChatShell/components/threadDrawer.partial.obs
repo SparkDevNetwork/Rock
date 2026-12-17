@@ -9,7 +9,7 @@
                @close="emit('close')"
                @back="emit('back')">
         <template #actions>
-            <template v-if="!isLoading && root && !error">
+            <template v-if="!isPreviewing && !isLoading && root && !error">
                 <!-- Whether the reader follows arrives with the first page, so until it has answered there is nothing true to offer. -->
                 <Pill ref="followPill"
                       :selected="isFollowing"
@@ -54,7 +54,7 @@
                          data-testid="thread-error" />
 
             <!-- A refused follow change, beside the bell it put back; said at once. -->
-            <InlineNotice v-if="followNote"
+            <InlineNotice v-if="!isPreviewing && followNote"
                          class="chat-th-err"
                          :note="followNote"
                          data-testid="thread-follow-error"
@@ -471,8 +471,8 @@
      */
     const reader = useNewestEnd(scroller, bodyElement);
 
-    // A reply counts as seen once any of it is on screen, the same rule as the conversation's.
-    const seen = useSeenObserver(scroller, row => emit("seen", Number(row.dataset.replyId)));
+    // Only members have a read position. Joining reports the replies already on screen.
+    const seen = useSeenObserver(scroller, row => emit("seen", Number(row.dataset.replyId)), () => props.isPreviewing);
 
     /**
      * What this drawer has drawn new since it opened: a reply sent here or heard arriving live

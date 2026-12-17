@@ -39,6 +39,7 @@ import ProfileCardComponent from "../../../../src/Communication/Chat/ChatShell/c
 import SearchPanelComponent from "../../../../src/Communication/Chat/ChatShell/components/searchPanel.partial.obs";
 import ThreadDrawerComponent from "../../../../src/Communication/Chat/ChatShell/components/threadDrawer.partial.obs";
 import ThreadsPanelComponent from "../../../../src/Communication/Chat/ChatShell/components/threadsPanel.partial.obs";
+import { createRooms } from "../../../../src/Communication/Chat/ChatShell/composables/useRooms.partial";
 import { createScheduled } from "../../../../src/Communication/Chat/ChatShell/composables/useScheduled.partial";
 import { createDrafts } from "../../../../src/Communication/Chat/ChatShell/composables/useDrafts.partial";
 import { createMarkAll } from "../../../../src/Communication/Chat/ChatShell/composables/useMarkRead.partial";
@@ -3504,6 +3505,39 @@ describe("the thread drawer", () => {
         await settle();
     }
 
+    test("a hidden conversation keeps both boxes without a sidebar row, even when its facts fail", async () => {
+        const hidden = "c0000099-0000-4000-8000-000000000000";
+        const w = await mountBlock(1200);
+        const getChannel = jest.fn().mockResolvedValue({ ok: false, error: { code: "rpc.transport", severity: "failed" } });
+        const rooms = createRooms({
+            getChannel,
+            channels: mockShell!.channels as ReturnType<typeof createChannelStore>,
+            activeChannelId: () => hidden,
+            listDirectory: jest.fn(), openChannel: jest.fn(), reloadSidebar: jest.fn(),
+            limits: () => ({ directory_page_size: 20 }), isCampusLimited: false,
+            notify: jest.fn(), announce: jest.fn()
+        });
+        Object.assign(roomsOf(), rooms);
+        timelineOf(hidden).messages.push(storedMessage(40, { reply_count: 1 }));
+        await (mockShell!.selectChannel as jest.Mock)(hidden);
+        await settle();
+        await w.get("[data-testid='thread-summary']").trigger("click");
+        await settle();
+
+        function expectBothBoxes(): void {
+            expect(w.find("[data-testid='frame-main'] [data-testid='composer-input']").exists()).toBe(true);
+            expect(w.find("[data-testid='frame-panel'] [data-testid='composer-input']").exists()).toBe(true);
+            expect(w.find("[data-testid='thread-follow']").exists()).toBe(true);
+        }
+
+        expectBothBoxes();
+        await rooms.channelOpened(hidden);
+        await settle();
+        expect(getChannel).toHaveBeenCalledWith(hidden);
+        expect(rooms.factsOf(hidden)).toBeNull();
+        expectBothBoxes();
+    });
+
     test("opens from a thread pill at its root, titled by the conversation, and closes back to the pill", async () => {
         const w = await mountBlock(1200);
         await openWithRoot(w);
@@ -4257,7 +4291,7 @@ describe("mentions", () => {
 // Following shows as the bell itself, so nothing more is said; an unfollow that lands says what it
 // means, as a notify mode's toast does, and a refusal is drawn beside the drawer's bell.
 describe("following a thread", () => {
-    const threadsOf = (): { follow: jest.Mock, state: { followError: unknown } } => mockShell!.threads as unknown as { follow: jest.Mock, state: { followError: unknown } };
+    const threadsOf = () => mockShell!.threads as { follow: jest.Mock, state: { followError: unknown, thread: { following: boolean } } };
 
     async function openDrawer(): Promise<VueWrapper> {
         const w = await mountBlock(1200);
@@ -4279,6 +4313,23 @@ describe("following a thread", () => {
         const asked = loadOlder!();
         expect(threadsOf().loadOlderReplies).toHaveBeenCalledTimes(1);
         expect(asked).toBeInstanceOf(Promise);
+    });
+
+    test.each(["authz.leaders_only", "rpc.read_only"])("a member can follow and unfollow while posting is closed by %s", async code => {
+        const w = await openDrawer();
+        const rows = (mockShell!.channels as { rows: SidebarRow[] }).rows;
+        rows.splice(0, 1, { ...team, can_post: false, can_post_code: code });
+        await settle();
+
+        const panel = w.get("[data-testid='frame-panel']");
+        expect(panel.find("[data-testid='composer-locked']").exists()).toBe(true);
+        expect(panel.find("[data-testid='thread-follow']").exists()).toBe(true);
+        await panel.get("[data-testid='thread-follow']").trigger("click");
+        expect(threadsOf().follow).toHaveBeenCalledWith(40, true);
+        threadsOf().state.thread.following = true;
+        await settle();
+        await panel.get("[data-testid='thread-follow']").trigger("click");
+        expect(threadsOf().follow).toHaveBeenLastCalledWith(40, false);
     });
 
     test("a follow that lands shows no toast, and an unfollow that lands says what it means", async () => {
@@ -6378,13 +6429,75 @@ describe("Browse channels", () => {
 describe("a channel the person has not joined", () => {
     const volunteers: SidebarRow = sidebarRow({ channel_id: "c0000011-0000-4000-8000-000000000000", name: "Volunteers", is_public: true, is_member: false });
 
-    async function openVolunteers(): Promise<VueWrapper> {
-        const w = await mountBlock(1200);
+    async function openVolunteers(width = 1200): Promise<VueWrapper> {
+        const w = await mountBlock(width);
         (mockShell!.channels as { rows: SidebarRow[] }).rows.push(volunteers);
         await settle();
         await openRow(w, volunteers.channel_id);
         return w;
     }
+
+    async function openVolunteerThread(width = 1200): Promise<VueWrapper> {
+        const w = await openVolunteers(width);
+        timelineOf(volunteers.channel_id).messages.push(storedMessage(40, { reply_count: 1 }));
+        await settle();
+        await w.get("[data-testid='thread-summary']").trigger("click");
+        await settle();
+        return w;
+    }
+
+    test.each([1200, 390])("joining from the thread keeps focus in the thread at width %i", async width => {
+        const w = await openVolunteerThread(width);
+        const panel = w.get("[data-testid='frame-panel']");
+        const button = panel.get("[data-testid='join-channel']");
+        (button.element as HTMLElement).focus();
+        await button.trigger("click");
+
+        const rows = (mockShell!.channels as { rows: SidebarRow[] }).rows;
+        rows.splice(rows.findIndex(r => r.channel_id === volunteers.channel_id), 1, { ...volunteers, is_member: true });
+        await settle();
+
+        const target = width === 390 ? "panel-back" : "composer-input";
+        expect(document.activeElement).toBe(panel.get(`[data-testid='${target}']`).element);
+    });
+
+    test("the thread shares the room's Join, reading notice and posting rights as they arrive", async () => {
+        const w = await openVolunteerThread();
+        const panel = w.get("[data-testid='frame-panel']");
+        const main = w.get("[data-testid='frame-main']");
+        const rows = (mockShell!.channels as { rows: SidebarRow[] }).rows;
+        const index = rows.findIndex(row => row.channel_id === volunteers.channel_id);
+        function expectReading(): void {
+            expect(panel.find("[data-testid='thread-follow']").exists()).toBe(false);
+            expect(panel.find("[data-testid='composer-input']").exists()).toBe(false);
+        }
+
+        expectReading();
+        await panel.get("[data-testid='join-channel']").trigger("click");
+        expect(roomsOf().join).toHaveBeenCalledWith(volunteers.channel_id);
+
+        rows.splice(index, 1);
+        await settle();
+        expect(main.find("[data-testid='composer-input']").exists()).toBe(true);
+        expect(panel.find("[data-testid='composer-input']").exists()).toBe(true);
+
+        roomsOf().state.facts[volunteers.channel_id] = roomFacts({ channel_id: volunteers.channel_id, room_kind: "channel", is_public: false, is_member: false, can_post: false, can_post_code: "authz.not_member" });
+        await settle();
+        expectReading();
+        expect(panel.get("[data-testid='join-bar']").attributes("data-state")).toBe("adminReading");
+        expect(panel.get("[data-testid='join-bar-text']").text()).toBe(main.get("[data-testid='join-bar-text']").text());
+
+        rows.push({ ...volunteers, is_member: true, can_post: false, can_post_code: "authz.leaders_only", can_post_reason: "Only leaders can post." });
+        await settle();
+        expect(panel.find("[data-testid='thread-follow']").exists()).toBe(true);
+        expect(panel.find("[data-testid='composer-input']").exists()).toBe(false);
+        expect(panel.get("[data-testid='composer-locked']").text()).toBe("Only leaders can post.");
+
+        rows.splice(index, 1, { ...volunteers, is_member: true, can_post: true });
+        await settle();
+        expect(panel.find("[data-testid='thread-follow']").exists()).toBe(true);
+        expect(panel.find("[data-testid='composer-input']").exists()).toBe(true);
+    });
 
     test("shows the join bar in the composer's place, which joins through the rooms", async () => {
         const w = await openVolunteers();
