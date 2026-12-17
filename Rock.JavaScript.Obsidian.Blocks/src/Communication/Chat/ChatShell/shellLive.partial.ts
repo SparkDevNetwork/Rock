@@ -383,6 +383,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         // what each timeline held as the read was asked, so a row that live events have since
         // passed is not taken for a room whose history went backwards
         const heldAtAsk = timelines.revsHeld();
+        const leaves = { ...rooms.state.leaves };
         const saved = prefs.savedThrough();
         const asksStatus = !isStatusRead;
         const result = await call("chat_get_bootstrap", { p_campus_only: dependencies.isCampusLimited, p_status: asksStatus });
@@ -473,7 +474,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             .map(row => row.channel_id));
 
         // a join still settling is settled by the reload that shows the room as the person's
-        rooms.sidebarLoaded();
+        rooms.sidebarLoaded(leaves);
         reveal.sidebarAnswered();
         return channels.rows;
     }

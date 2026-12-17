@@ -329,7 +329,7 @@ export type Rooms = {
     channelUpdated: (channelId: string | null) => void;
 
     /** A sidebar reload landed: a pending join it shows as a member is joined, and a saved name the platform has not yet stays. */
-    sidebarLoaded: () => void;
+    sidebarLoaded: (leaves?: RoomsState["leaves"]) => void;
 
     /** Chat is back: Browse channels reads again a first page the connection failed, as its waiting line promised. */
     resync: () => void;
@@ -448,6 +448,8 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
         adminReads: {}
     }) as RoomsState;
 
+    // The membership signal may confirm a leave before Rock's answer returns.
+    const absent = new WeakSet<LeaveState>();
     let isStopped = false;
 
     // The directory's search and its pages: the shared pause after typing, a filter or an open
@@ -945,7 +947,8 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
 
             // Pending is left as well: Rock has removed the membership, and the platform's
             // signal takes the room out of the sidebar when it follows.
-            state.leaves[channelId] = { kind: "left" };
+            const leave = state.leaves[channelId];
+            Object.assign(leave, { kind: absent.has(leave) ? "idle" : "left" });
             endMembership(channelId);
             dependencies.notify({ code: "room.left", text: `You left ${title}`, icon: "door" });
 
@@ -1084,11 +1087,19 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
 
         roomChanged: readChangedRoom,
 
-        sidebarLoaded: (): void => {
+        sidebarLoaded: (leaves = state.leaves): void => {
             if (isStopped) {
                 return;
             }
 
+            for (const [id, leave] of Object.entries(leaves)) {
+                if (leave === state.leaves[id] && !channels.rowOf(id)?.is_member) {
+                    absent.add(leave);
+                    if (leave.kind === "left") {
+                        delete state.leaves[id];
+                    }
+                }
+            }
             for (const [channelId, join] of Object.entries(state.joins)) {
                 const row = channels.rowOf(channelId);
                 if (join.kind === "pending" && row && row.is_member && channels.previewChannelId !== channelId) {

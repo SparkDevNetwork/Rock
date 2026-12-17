@@ -1032,6 +1032,32 @@ function sidebarOfThree(s: Setup): void {
 }
 
 describe("Leave", () => {
+    test("the sidebar can confirm a leave while its answer is still on the way", async () => {
+        const s = setup();
+        sidebarOfThree(s);
+        const leaving = s.rooms.leave(volunteers);
+        s.channels.setSidebar([sidebarRow(team)]);
+        s.rooms.sidebarLoaded({ ...s.rooms.state.leaves });
+        s.leaveCalls[0].answer.resolve(door("ok"));
+        await leaving;
+        expect(s.rooms.leaveOf(volunteers).kind).toBe("idle");
+    });
+
+    test("only a sidebar asked after leaving can retire the leave for a later rejoin", async () => {
+        const s = setup();
+        sidebarOfThree(s);
+        const earlier = { ...s.rooms.state.leaves };
+        const leaving = s.rooms.leave(volunteers);
+        s.leaveCalls[0].answer.resolve(door("ok"));
+        await leaving;
+        s.channels.setSidebar([sidebarRow(team)]);
+        s.rooms.sidebarLoaded(earlier);
+        expect(s.rooms.leaveOf(volunteers).kind).toBe("left");
+        s.rooms.sidebarLoaded({ ...s.rooms.state.leaves });
+        sidebarOfThree(s);
+        expect(s.rooms.leaveOf(volunteers).kind).toBe("idle");
+    });
+
     test("leaving, then left: the toast names the room, said once by the notice alone, and the next conversation opens", async () => {
         const s = setup();
         sidebarOfThree(s);
