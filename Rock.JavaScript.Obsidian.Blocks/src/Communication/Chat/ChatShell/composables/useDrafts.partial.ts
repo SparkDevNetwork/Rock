@@ -521,9 +521,6 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             }
             const place = quoteKey(row.channelId, row.parentId);
             persist({ place, row, action });
-            if (action === "submit") {
-                draftOf(place).text = "";
-            }
         },
         of: draftOf,
         flush: writeWaiting,
@@ -543,7 +540,10 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             const draft = draftOf(place);
             if (draft.text !== text) {
                 draft.text = text;
-                scheduleWrite(place);
+                // Send normally cleared storage already. A delayed second clear could erase another tab's next draft.
+                if (text || waiting.has(place) || read(place).text) {
+                    scheduleWrite(place);
+                }
             }
         },
 

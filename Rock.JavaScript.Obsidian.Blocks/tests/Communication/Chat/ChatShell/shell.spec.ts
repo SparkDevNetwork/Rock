@@ -3378,6 +3378,20 @@ describe("a thread's live counts", () => {
 describe("unsent messages on this device", () => {
     const signInMark = () => ({ owner: person, kept: true });
 
+    test("a send refused as the sign-in ends comes back for the same person without sending again", async () => {
+        const h = await started({ signInMark });
+        h.mintGate.value = "sign_in_required";
+        h.sendRefusals.value = [{ status: 401, body: { message: "auth.expired" } }];
+        await h.shell.send("Please keep this");
+        const key = h.sent[0].args.p_client_key;
+        await h.shell.stop();
+
+        const fresh = await started({ signInMark, stored: h.stored });
+        expect(fresh.sent).toHaveLength(0);
+        expect(fresh.shell.sender.pending(channelA)).toMatchObject([{ status: "failed", localId: key, body: "Please keep this" }]);
+        await fresh.shell.stop();
+    });
+
     test("a closed room keeps every failed message beside the draft, in order, until confirmed or deleted", async () => {
         const h = await started({ signInMark });
         const words = ["Lavender day", "Copper star", "Amber meadow"];

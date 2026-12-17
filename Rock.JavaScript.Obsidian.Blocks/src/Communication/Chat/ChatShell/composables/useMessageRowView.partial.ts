@@ -435,7 +435,7 @@ export function useMessageRowView(props: Readonly<MessageRowViewSource>) {
 
         const pending = props.pending;
         return pending && typeof pending.quotedMessageId === "number"
-            ? { id: 0, quoted_message_id: pending.quotedMessageId, quoted: pending.quoted ?? null, person_alias_guid: personAliasGuid.value, message_type: "text", body: pending.body, created_at: at.value.toISOString() }
+            ? { id: 0, quoted_message_id: pending.quotedMessageId, quoted: pending.quoted, person_alias_guid: personAliasGuid.value, message_type: "text", body: pending.body, created_at: at.value.toISOString() }
             : null;
     });
 
@@ -452,8 +452,9 @@ export function useMessageRowView(props: Readonly<MessageRowViewSource>) {
         return quoted?.kind === "forward" && isQuoteDrawn.value ? quoted : null;
     });
 
-    /** A message that quotes another draws the quote above it, unless it is a tombstone itself or a forward, which draws its card. */
-    const isQuoteShown = computed((): boolean => !!quoting.value?.quoted_message_id && isQuoteDrawn.value && quoting.value.quoted?.kind !== "forward");
+    // A restored send has only the original's id until its preview arrives. Only the server can say it is gone.
+    const isQuoteShown = computed((): boolean => !!quoting.value?.quoted_message_id && quoting.value.quoted !== undefined
+        && isQuoteDrawn.value && quoting.value.quoted?.kind !== "forward");
 
     const help = computed(() => {
         const root = props.threadRoot;

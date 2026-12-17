@@ -415,14 +415,46 @@ describe("a send kept beside the draft", () => {
         expect(drafts(storage).of(team).text).toBe("");
     });
 
+    test.each([true, false])("full storage clears the submitted draft with an earlier unsent message: %s", earlier => {
+        const storage = memoryStorage();
+        const d = drafts(storage);
+        if (earlier) {
+            d.updateSend({ ...row, localId: "332485ea-bbed-4784-9aaf-a3ce8bcc23d4", body: "Earlier" }, "submit");
+        }
+        d.write(team, earlier ? row.body : "On the");
+        d.flush();
+        const write = storage.setItem;
+        storage.setItem = (key, value) => {
+            if (value.length > (storage.getItem(key)?.length ?? 0)) {
+                throw new Error("Full");
+            }
+            write(key, value);
+        };
+        d.write(team, row.body);
+        d.flush();
+        d.updateSend(row, "submit");
+        d.write(team, "");
+        d.flush();
+        d.updateSend(row, "remove");
+
+        const fresh = drafts(storage);
+        expect(fresh.of(team).text).toBe("");
+        expect(fresh.unsent().map(send => send.body)).toEqual(earlier ? ["Earlier"] : []);
+    });
+
     test("a confirmation removes just its key, leaving another tab's new draft", () => {
         const storage = memoryStorage();
         const first = drafts(storage);
+        first.write(team, row.body);
+        first.flush();
         first.updateSend(row, "submit");
+        first.write(team, "");
         const second = drafts(storage);
         second.write(team, "Next");
         second.flush();
         expect(drafts(storage).unsent()).toMatchObject([{ localId: row.localId }]);
+        first.flush();
+        expect(drafts(storage).of(team).text).toBe("Next");
         first.updateSend(row, "remove");
         expect(drafts(storage).unsent()).toEqual([]);
         expect(drafts(storage).of(team).text).toBe("Next");

@@ -773,7 +773,9 @@ export function createSender(dependencies: SenderDependencies): Sender {
             const isFinal = isFinalRefusal(error, row.isFirstMessage === true);
             if (isFinal) {
                 row.refusal = error;
-                dependencies.drafts?.updateSend(row, "remove");
+                if (error.severity !== "session") {
+                    dependencies.drafts?.updateSend(row, "remove");
+                }
                 // It can never go, so it keeps its place in time from here on; a row that can
                 // still go stays last, so no message landing mid-try or Try again moves it.
                 if (dependencies.newestHeldAt) {

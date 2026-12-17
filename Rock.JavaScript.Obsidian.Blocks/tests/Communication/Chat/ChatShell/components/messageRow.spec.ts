@@ -1298,6 +1298,15 @@ describe("a message that quotes another", () => {
         expect(wrapper.find(".chat-cm-gutter [data-testid='message-quote']").exists()).toBe(false);
     });
 
+    test("a restored quote waits for its preview through retry without saying the original was deleted", async () => {
+        const wrapper = draw({ pending: pendingRow({ status: "failed", quotedMessageId: 40 }) });
+        expect(wrapper.findComponent(MessageQuote).exists()).toBe(false);
+        await wrapper.setProps({ pending: null, message: message({ quoted_message_id: 40 }) });
+        expect(wrapper.findComponent(MessageQuote).exists()).toBe(false);
+        await wrapper.setProps({ message: message({ quoted_message_id: 40, quoted }) });
+        expect(wrapper.findComponent(MessageQuote).exists()).toBe(true);
+    });
+
     test("passes on a jump to the original", async () => {
         const wrapper = draw({ message: message({ quoted_message_id: 40, quoted } as Partial<TimelineMessage>), position: "single" });
         expect(wrapper.findComponent(MessageQuote).exists()).toBe(true);
