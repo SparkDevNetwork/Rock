@@ -510,6 +510,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
 
     // When the page that last set each message was read on the client's own clock: an older page
     // does not overwrite what no revision orders, and an unblock knows which rows predate it.
+    const arrivedAt = new WeakMap<TimelineMessage, number>();
     const pageReadAt = new Map<number, number>();
 
     // When each alias was let go, on the same clock a page's read is taken from, so a row withheld
@@ -568,9 +569,12 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
      * Puts one message in place by id, masked as the people blocked now stand. The mask reads what
      * is combined, so a field the newer copy does not carry, kept from what is held, is masked too.
      */
-    function upsert(channelId: string, message: TimelineMessage): void {
+    function upsert(channelId: string, message: TimelineMessage, fromPage = false): void {
         revisions.indexQuote(channelId, message);
-        putIn(state(channelId).messages, message);
+        const held = putIn(state(channelId).messages, message);
+        if (!fromPage) {
+            arrivedAt.set(held, ++revisions.sequence);
+        }
 
         // Every way a message comes in passes here, so whichever copy of a send lands first is
         // the one the sender hears of.
@@ -580,7 +584,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
     }
 
     /** Puts one message in place by id in a list ordered by id, masked as the people blocked now stand. */
-    function putIn(messages: TimelineMessage[], message: TimelineMessage): void {
+    function putIn(messages: TimelineMessage[], message: TimelineMessage): TimelineMessage {
         const index = positionOf(messages, message.id);
 
         if (index < messages.length && messages[index].id === message.id) {
@@ -589,6 +593,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
         else {
             messages.splice(index, 0, holdMessage(undefined, message, mask));
         }
+        return messages[index];
     }
 
     /**
@@ -602,7 +607,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
         // in the same pass as the typists it names, so a view draws the read and its typist as one change
         state(channelId).pagesRead++;
         for (const incoming of rowsOf(channelId, page, readAt, pageReadAt, id => !!find(channelId, id))) {
-            upsert(channelId, incoming);
+            upsert(channelId, incoming, true);
             dependencies.typing?.heldThrough(channelId, incoming.parent_id ?? null, incoming.person_alias_guid, incoming.id);
         }
         // read in the same statement as the page, so a typist its messages overtook is left out
@@ -796,17 +801,12 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
             mergePage(channelId, page, readAt, askedAt);
         }
         else {
-            // an empty page replaces nothing: the channel has no messages yet, only what landed live
-            const above = range === null ? [...timeline.messages] : timeline.messages.filter(m => m.id > range.newest);
-            const previous = new Map(timeline.messages.map(m => [m.id, m]));
-            timeline.messages.splice(0, timeline.messages.length, ...above);
-            for (const message of page.messages) {
-                const old = previous.get(message.id);
-                if (old) {
-                    // keep what a live change set on a message the page also carries
-                    timeline.messages.splice(positionOf(timeline.messages, message.id), 0, old);
-                }
-            }
+            // IDs can commit out of order. Keep arrivals inside the page too, but never
+            // bridge the gap to an older run. mergePage combines matching rows by id.
+            const listed = new Set(page.messages.map(message => message.id));
+            const keep = timeline.messages.filter(row => !range || row.id > range.newest || listed.has(row.id)
+                || (row.id >= range.oldest && (arrivedAt.get(row) ?? 0) > readAt));
+            timeline.messages.splice(0, timeline.messages.length, ...keep);
             mergePage(channelId, page, readAt, askedAt);
             channelSync.epoch++;
             timeline.verifiedThrough = null;

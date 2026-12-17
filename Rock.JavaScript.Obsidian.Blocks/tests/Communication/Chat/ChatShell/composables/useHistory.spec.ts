@@ -2706,6 +2706,24 @@ describe("the room's revision", () => {
         }
     }
 
+    test.each(["live", "send", "both"])("a late commit inside a replacement page survives once (%s)", async source => {
+        const newest = deferred<HistoryPage>();
+        const { timelines } = setup([revPage([10], 10), newest]);
+        await timelines.loadNewest(channel);
+        const opening = timelines.loadNewest(channel);
+        await settle();
+        const row = { ...message(14), client_key: "mine" };
+        if (source !== "send") {
+            deliver(timelines, "message.created", { ...row, rev: 15 });
+        }
+        if (source !== "live") {
+            timelines.upsert(channel, row);
+        }
+        newest.resolve(revPage([12, 13, 15], 14, { has_more: true }));
+        await opening;
+        expect(ids(timelines.state(channel).messages)).toEqual([12, 13, 14, 15]);
+    });
+
     test("an event one above what is applied is applied and advances the room's revision", async () => {
         const { timelines, clock } = setup([revPage([1, 2, 3], 5)]);
         await timelines.loadNewest(channel);
