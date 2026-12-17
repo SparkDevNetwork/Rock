@@ -786,7 +786,7 @@ describe("a read position marked unread", () => {
         s.applyPersonalEvent("channel.read", { channel_id: two, ...marked, id: "5e000025-0000-4000-8000-000000000000" });
         s.applyPersonalEvent("channel.read", { channel_id: one, read_cursor: 12, last_message_id: 12, is_marked_unread: false, id: "5e000026-0000-4000-8000-000000000000" });
 
-        expect(marks).toEqual([[one, 9, 8, 4]]);
+        expect(marks).toEqual([[one, 9, 8, 4, 12]]);
     });
 
     test("a read that is not a mark never takes the position back, a marked one included", () => {

@@ -778,7 +778,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         // A room opened from outside the list is known by its facts, asked only once a room has none.
         factsKindOf: channelId => rooms.factsOf(channelId)?.room_kind ?? null,
         // a room marked unread while not open here takes the platform's line on the page it holds
-        markHeldTimeline: (channelId, firstUnreadId, cursor, unreadCount) => void timelines.markUnread(channelId, firstUnreadId, cursor, unreadCount),
+        markHeldTimeline: (...args) => void timelines.markUnread(...args),
         // a big room's ring names its writers, by which the row bolds as a small room's signal does
         personAliasGuid,
         isBlocked: alias => blocks.isBlocked(alias)
@@ -951,7 +951,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 applySave(channelId, answer, undefined);
                 live.noteSave(channelId, answer, undefined);
                 if (channelId === state.activeChannelId && answer.first_unread_id !== null && answer.read_cursor !== null) {
-                    timelines.markUnread(channelId, answer.first_unread_id, answer.read_cursor, answer.unread_count);
+                    timelines.markUnread(channelId, answer.first_unread_id, answer.read_cursor, answer.unread_count, answer.last_message_id);
                 }
             }
         }

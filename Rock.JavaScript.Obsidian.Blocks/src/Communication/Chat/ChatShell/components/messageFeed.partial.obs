@@ -670,7 +670,8 @@
     import { ThreadPlace } from "../composables/useThreads.partial";
     import { ReactionHost } from "../composables/useReactions.partial";
     import { isInConversation, useSentHold, useSlowSend } from "../composables/useSend.partial";
-    import { FeedLayout, FeedLayoutResult, FeedSection, jumpLabel, layoutFeed, newMessagesText, timeLabel, unreadStripText, useLayoutAgain } from "../feedLayout.partial";
+    import { FeedLayout, FeedLayoutResult, FeedSection, isOwnMessage, jumpLabel, layoutFeed, newMessagesText, timeLabel, unreadStripText, useLayoutAgain } from "../feedLayout.partial";
+    import { messageDisplay } from "../heldMessage.partial";
     import { ChannelFacts, ChatError, PendingMessage, TimelineMessage } from "../types.partial";
 
     const props = defineProps({
@@ -1260,7 +1261,18 @@
         return isJumpShown.value ? 34 + 8 : 0;
     });
 
-    const unreadCountText = computed((): string => newMessagesText(props.timeline.unreadCount));
+    function newsAfter(cursor: number): TimelineMessage[] {
+        const me = session.me.value.personAliasGuid;
+        return props.timeline.messages.filter(m => m.id > cursor && messageDisplay(m).kind === "message" && !isOwnMessage(m, me));
+    }
+
+    const unreadCount = computed(() => {
+        const { firstUnreadId, unreadCount, unreadThrough } = props.timeline;
+        const extra = firstUnreadId !== null && unreadThrough != null && (liveNewestId() ?? 0) > unreadThrough ? newsAfter(unreadThrough).length : 0;
+        return unreadCount + extra;
+    });
+
+    const unreadCountText = computed((): string => newMessagesText(unreadCount.value));
 
     const unreadSince = computed((): string => {
         const first = drawnMessages.value.find(m => m.id === dividerBeforeId.value);
@@ -1269,7 +1281,7 @@
 
     const stripText = computed((): string => {
         const first = drawnMessages.value.find(m => m.id === dividerBeforeId.value);
-        return first ? unreadStripText(props.timeline.unreadCount, new Date(first.created_at)) : unreadCountText.value;
+        return first ? unreadStripText(unreadCount.value, new Date(first.created_at)) : unreadCountText.value;
     });
 
     const jumpText = computed((): string => jumpLabel(newCount.value));
@@ -1558,17 +1570,8 @@
     function noteArrivals(isReaderUp: boolean): void {
         const previous = newestSeenInTimeline;
         newestSeenInTimeline = liveNewestId();
-        if (previous === null) {
-            return;
-        }
-
-        const me = session.me.value.personAliasGuid.toLowerCase();
-        // a message by someone the reader blocked is not news to them
-        const arrived = props.timeline.messages.filter(m => m.id > previous && !m.blocked);
-        const own = arrived.filter(m => (m.person_alias_guid ?? "").toLowerCase() === me);
-
-        if (isReaderUp) {
-            newCount.value += arrived.length - own.length;
+        if (isReaderUp && previous !== null) {
+            newCount.value += newsAfter(previous).length;
         }
     }
 

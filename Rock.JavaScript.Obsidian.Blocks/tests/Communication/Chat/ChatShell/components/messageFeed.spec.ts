@@ -4233,6 +4233,35 @@ describe("Mark unread in the open conversation", () => {
         return wrapper.get("[data-testid='unread-divider']");
     }
 
+    test("above a mark the strip counts new arrivals once while Jump is hidden, even across the mark answer", async () => {
+        const { wrapper, timelines } = await opened(3, null);
+        timelines.markUnread("c1", 2, 1);
+        await wrapper.setProps({ isReadHeld: true, readCursor: 1 });
+        placeScroll(wrapper, 0);
+        FakeIntersectionObserver.report(divider(wrapper).element, false, 800);
+        const send = (id: number, extra: Partial<TimelineMessage> = {}): void =>
+            timelines.applyEvent("c1", "message.created", message(id, anna, at(12, id), extra));
+        send(4);
+        send(5);
+        // The server counted through 4. Live delivery has already passed the answer.
+        timelines.markUnread("c1", 2, 1, 3, 4);
+        await nextTick();
+        expect(wrapper.get(".chat-strip-jump").text()).toContain("4 new messages");
+        send(5);
+        send(6, { blocked: true });
+        send(7, { message_type: "system" });
+        send(8, { person_alias_guid: me });
+        send(9);
+        send(10);
+        await nextTick();
+        expect(isShown(wrapper, "[data-testid='jump-latest']")).toBe(false);
+        expect(isShown(wrapper, "[data-testid='unread-strip']")).toBe(true);
+        expect(wrapper.get(".chat-strip-jump").attributes("aria-label")).toBe("6 new messages since 11:30 AM. Jump to the first");
+        FakeIntersectionObserver.report(divider(wrapper).element, true);
+        await nextTick();
+        expect(isShown(wrapper, "[data-testid='jump-latest']")).toBe(true);
+    });
+
     test("after Mark as read, Mark unread on an older message draws the line unfaded, with its strip", async () => {
         const { wrapper, timelines } = await opened(1, 2);
         await wrapper.get("[data-testid='mark-read']").trigger("click");

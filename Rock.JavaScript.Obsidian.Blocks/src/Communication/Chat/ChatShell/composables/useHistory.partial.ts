@@ -87,6 +87,9 @@ export type TimelineState = {
     /** How many messages past that position are news to the reader, as the platform counted them for the unread strip. */
     unreadCount: number;
 
+    /** The newest id included in that count, before any further live arrivals. */
+    unreadThrough?: number | null;
+
     /** The first of them, which the New divider stands above, as the platform found it; null for none. */
     firstUnreadId: number | null;
 
@@ -311,7 +314,7 @@ export type Timelines = {
      * no loaded timeline is left to its own page. Answers what puts the line back as it stood, for
      * a refused mark.
      */
-    markUnread: (channelId: string, firstUnreadId: number, cursor: number, unreadCount?: number) => () => void;
+    markUnread: (channelId: string, firstUnreadId: number, cursor: number, unreadCount?: number, through?: number | null) => () => void;
 
     /**
      * The people blocked gained these aliases: every row of every room held is masked again, in
@@ -817,6 +820,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
         timeline.hasMore = page.has_more;
         timeline.readCursor = page.read_cursor;
         timeline.unreadCount = page.unread_count;
+        timeline.unreadThrough = range?.newest ?? 0;
         timeline.firstUnreadId = page.first_unread_id ?? null;
         timeline.isLoaded = true;
         return !isJoined;
@@ -1750,18 +1754,19 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
             recordLive(messageId, { reactions: reactions.map(reaction => ({ ...reaction })) });
         },
 
-        markUnread: (channelId: string, firstUnreadId: number, cursor: number, unreadCount?: number): (() => void) => {
+        markUnread: (channelId: string, firstUnreadId: number, cursor: number, unreadCount?: number, through?: number | null): (() => void) => {
             const timeline = states.get(channelId);
             if (!timeline?.isLoaded) {
                 return () => undefined;
             }
 
-            const before = { firstUnreadId: timeline.firstUnreadId, readCursor: timeline.readCursor, unreadCount: timeline.unreadCount };
+            const before = { firstUnreadId: timeline.firstUnreadId, readCursor: timeline.readCursor, unreadCount: timeline.unreadCount, unreadThrough: timeline.unreadThrough };
             const isMoved = before.firstUnreadId !== firstUnreadId || before.readCursor !== cursor;
             timeline.firstUnreadId = firstUnreadId;
             timeline.readCursor = cursor;
             if (unreadCount !== undefined) {
                 timeline.unreadCount = unreadCount;
+                timeline.unreadThrough = through ?? timeline.messages[timeline.messages.length - 1]?.id;
             }
 
             // The answer restating the press's line says only how many: a second record would
@@ -1779,9 +1784,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
                     return;
                 }
 
-                timeline.firstUnreadId = before.firstUnreadId;
-                timeline.readCursor = before.readCursor;
-                timeline.unreadCount = before.unreadCount;
+                Object.assign(timeline, before);
                 timeline.unreadMark = { at: ++markTurn, cursor: before.readCursor, undoes: mark.at };
             };
         },

@@ -72,7 +72,7 @@ export type ChannelStoreDependencies = {
      * A room not open here was marked unread, on this device or another: the timeline held for it,
      * if any, takes the platform's line, position and count now, so its next open does not step.
      */
-    markHeldTimeline?: (channelId: string, firstUnreadId: number, cursor: number, unreadCount: number) => void;
+    markHeldTimeline?: (channelId: string, firstUnreadId: number, cursor: number, unreadCount: number, through: number | null) => void;
 
     /** The reader's primary alias, which a ring's writers are named by; without it no writer is the reader. */
     personAliasGuid?: string;
@@ -745,7 +745,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
 
         // A room held but not open here takes the platform's line now; one open keeps its visit.
         if (isMark && channelId !== store.activeChannelId && typeof result.first_unread_id === "number" && result.read_cursor !== null) {
-            dependencies.markHeldTimeline?.(channelId, result.first_unread_id, result.read_cursor, result.unread_count ?? 0);
+            dependencies.markHeldTimeline?.(channelId, result.first_unread_id, result.read_cursor, result.unread_count ?? 0, result.last_message_id);
         }
     }
 
