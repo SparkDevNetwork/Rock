@@ -204,7 +204,7 @@ describe("the Chat Bots page", () => {
         expect(frame).toMatch(/position:\s*relative/);
         expect(readFileSync(join(chatFolder, "chatBots.obs"), "utf8")).toMatch(/class="chat-shell chat-page chat-bots"/);
         expect(readFileSync(join(chatFolder, "chatShell.obs"), "utf8")).toMatch(/class="chat-shell chat-page"/);
-        ["chatShell.obs", "chatBots.obs"].forEach(page => expect(readFileSync(join(chatFolder, page), "utf8")).not.toMatch(/100vh/));
+        ["chatShell.obs", "ChatShell/frame.partial.obs", "chatBots.obs"].forEach(page => expect(readFileSync(join(chatFolder, page), "utf8")).not.toMatch(/100vh/));
         expect(styleRules(chatSheet, /^\.full-work-surface:has\(\.chat-page\)$/)).toHaveLength(1);
 
         expect(styleRules(join(chatFolder, "chatBots.obs"), /^\.chat-bots-main$/).join(";")).toMatch(/padding-bottom:\s*var\(--chat-page-foot, 0px\)/);

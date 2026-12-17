@@ -1,0 +1,1974 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <div ref="rootElement"
+         class="chat-shell chat-page"
+         data-testid="chat-shell"
+         :data-phase="shell.state.phase"
+         :data-phone="isPhone ? 'true' : 'false'">
+        <BirthdatePrompt v-if="isPromptShown"
+                         :message="birthdateMessage"
+                         :isSaving="isSavingBirthdate"
+                         @save="onSaveBirthdate" />
+
+        <NotificationBox v-else-if="isRefused" :alertType="AlertType.Warning">
+            {{ refusal }}
+        </NotificationBox>
+
+        <!-- The whole chat's connection state, across the top of the chat once it has loaded, opening by its row. -->
+        <Transition name="chat-conn">
+            <ConnectionState v-if="isConnectionStrip"
+                             :state="shell.state.connection"
+                             @retry="shell.connection.retry" />
+        </Transition>
+
+        <div v-if="!isPromptShown && !isRefused"
+             :key="shellBuild"
+             class="chat-frame"
+             :class="{ 'is-pane-motion-on': paneMove === 'slide' }"
+             data-testid="chat-frame"
+             :data-pane="pane"
+             :data-under="paneUnder"
+             :data-main-over="isMainOverPanel ? 'true' : undefined"
+             :data-panel-open="panelKind ? 'true' : 'false'"
+             :data-sidebar="sidebarFold ?? undefined"
+             :data-panel-over="isPanelOver ? 'true' : undefined"
+             @focusin="onFrameFocusIn"
+             @focusout="onFrameFocusOut"
+             @click="onFrameClick">
+            <div ref="sidebarElement"
+                 class="chat-frame-side"
+                 data-testid="frame-sidebar"
+                 :aria-hidden="isSidebarInert ? 'true' : undefined"
+                 :inert="isSidebarInert || undefined"
+                 :style="isSidebarGone ? goneStyle : undefined">
+                <ChannelSidebar :rows="shell.channels.listed"
+                                :activeChannelId="shell.state.activeChannelId"
+                                :isActiveHeld="shell.isReadHeld(shell.state.activeChannelId)"
+                                :isActiveHidden="shell.state.hiddenPanes.conversation"
+                                :isNewMessageShown="shell.isNewMessageShown"
+                                :isNewMessageInert="shell.state.phase !== 'ready'"
+                                :loadState="shell.channels.loadState"
+                                :isBrowseOpen="mainView === 'directory'"
+                                :isNewMessageOpen="mainView === 'newdm'"
+                                :isVeiled="!shell.reveal.state.isSidebarRevealed"
+                                :personCampusName="personCampusName"
+                                :isStatusShown="shell.state.isStatusShown"
+                                :statusChoice="statusChoice"
+                                :statusClosedReason="statusClosedReason"
+                                :isStatusRetrying="isStatusRetrying"
+                                :isActivityInert="shell.state.phase !== 'ready'"
+                                :isActivityOpen="panelKind === 'activity'"
+                                :hasMentionDot="shell.mentions.state.hasDot" :hasScheduleDot="shell.scheduled.state.hasDot"
+                                :isOver="sidebarFold === 'over'"
+                                :isMarkAllAsked="shell.markAll.state.isAsking"
+                                :isUnreadFirst="shell.channels.isUnreadFirst"
+                                :heldUnreadId="shell.channels.heldUnreadId"
+                                :isCompact="shell.prefs.state.sidebar.sidebar_density === 'compact'"
+                                @activity="onListPanel('activity')"
+                                @hide="onSidebarAway"
+                                @select="onSelect"
+                                @status="onStatusChoice"
+                                @newMessage="openMainView('newdm')"
+                                @browse="openMainView('directory')"
+                                @settings="isSettingsOpen = true"
+                                @retry="shell.channels.retryLoad"
+                                @markAll="shell.markAll.ask"
+                                @markAllConfirm="shell.markAll.confirm"
+                                @markAllCancel="shell.markAll.cancel">
+                    <template #veil>
+                        <PageVeil region="sidebar"
+                                  :isRevealed="shell.reveal.state.isSidebarRevealed"
+                                  :isMarksShown="shell.reveal.state.isSkeletonShown"
+                                  :kind="shell.reveal.state.kind"
+                                  :statusLine="isPhone ? startStatus : null" />
+                    </template>
+                </ChannelSidebar>
+            </div>
+
+            <section ref="mainElement"
+                     class="chat-frame-main"
+                     data-testid="frame-main"
+                     aria-label="Conversation"
+                     :data-look="look ?? undefined"
+                     :aria-hidden="isMainInert ? 'true' : undefined"
+                     :inert="isMainInert || undefined"
+                     :aria-busy="shell.reveal.state.isMainRevealed ? undefined : 'true'"
+                     :style="isConversationGone ? goneStyle : undefined">
+                <!-- The first load's veil: the column's frame from mount, until the first screen is ready. -->
+                <PageVeil region="main"
+                          :isRevealed="shell.reveal.state.isMainRevealed"
+                          :isMarksShown="shell.reveal.state.isSkeletonShown"
+                          :kind="shell.reveal.state.kind"
+                          :statusLine="isPhone ? null : startStatus"
+                          :draft="openingDraft"
+                          :isAttachOffered="isAttachOffered" />
+                <!--
+                    The conversation stays laid out under a full view, so its place in the feed
+                    survives, and is out of reach until the view closes. Drawn as no box of its own,
+                    so the column lays its parts out as before.
+                -->
+                <div class="chat-frame-under"
+                     :class="{ 'is-revealing': isRevealing }"
+                     data-testid="frame-conversation"
+                     @animationend="onRevealAnimationEnd"
+                     @animationcancel="onRevealAnimationEnd"
+                     @dragover="onConversationDragOver"
+                     @drop="onConversationDrop"
+                     :aria-hidden="mainView ? 'true' : undefined"
+                     :inert="!!mainView || !shell.reveal.state.isMainRevealed || undefined">
+                    <ChatHeader :title="activeTitle"
+                                :subtitle="activeSubtitle"
+                                :facts="activeFacts"
+                                :kind="activeKind"
+                                :isPublic="activeRow?.is_public ?? false"
+                                :iconUrl="activeRow?.icon_url ?? activeFacts?.icon_url ?? null"
+                                :people="activePeople"
+                                :otherCount="activeRow?.dm_other_count ?? null"
+                                :banner="shell.state.banner"
+                                :isUpdateRequired="shell.state.isUpdateRequired"
+                                :isBehind="isActiveBehind"
+                                :isPushOffered="shell.state.isPushOffered"
+                                :isPrefsOffered="!!activeRow?.is_member"
+                                :notifyMode="activeRow?.notify_mode ?? null"
+                                :isStarred="!!activeRow?.is_favorite"
+                                :isEmpty="!activeChannelId"
+                                :isSearchOffered="!!activeChannelId"
+                                :isSearchOpen="panelKind === 'search'"
+                                :isThreadsOffered="!!activeChannelId"
+                                :isMembersOffered="isMembersOffered"
+                                :isMembersOpen="panelKind === 'members'"
+                                :isThreadsOpen="panelKind === 'threads'"
+                                :isPinsOffered="!!activeChannelId"
+                                :isPinsOpen="panelKind === 'pins'"
+                                :isSidebarFolded="sidebarFold === 'folded'"
+                                @search="openSearch"
+                                @threads="onListPanel('threads')"
+                                @pins="onListPanel('pins')"
+                                @members="onListPanel('members')"
+                                @sidebar="onSidebarOver"
+                                @membersIntent="activeChannelId && shell.members.readAhead(activeChannelId)"
+                                @turnOnPush="onTurnOnPush"
+                                @notify="onRoomChoice({ kind: 'notify', mode: $event })"
+                                @star="onRoomChoice({ kind: 'star' })"
+                                @back="stepBack"
+                                @details="openDetails" />
+
+                    <MessageFeed v-if="activeChannelId"
+                                 ref="mainFeed"
+                                 :key="`${activeChannelId}:${visits}:${shell.timelines.windowCount(activeChannelId)}`"
+                                 :timeline="shell.timelines.state(activeChannelId)"
+                                 :feedWindow="shell.timelines.windowOf(activeChannelId)"
+                                 :loadNewer="shell.loadNewer"
+                                 :pending="shell.sender.pending(activeChannelId)"
+                                 :isPersonLeader="activeRow?.is_leader ?? false"
+                                 :readCursor="activeRow?.read_cursor ?? null"
+                                 :sidebarRow="activeRow"
+                                 :isReadHeld="shell.isReadHeld(activeChannelId)"
+                                 :isChannel="look === 'community'"
+                                 :isDirectMessage="isActiveDirectMessage"
+                                 :isEntering="isFeedEntering"
+                                 :isCovered="!!mainView"
+                                 :isHidden="shell.state.hiddenPanes.conversation"
+                                 :isPreviewing="isJoinBarShown"
+                                 :isJoinRefused="shell.rooms.joinOf(activeChannelId).kind === 'refused'"
+                                 :facts="activeKind === 'channel' ? activeFacts : null"
+                                 :campuses="campuses"
+                                 :notifyMode="activeRow?.notify_mode ?? null"
+                                 :editingId="editingIdIn(activeChannelId)"
+                                 :editError="editErrorIn(activeChannelId)"
+                                 :isEditSaving="isEditSavingIn(activeChannelId)"
+                                 :landOnId="landingMessageId"
+                                 :isLandingUnread="isLandingUnread"
+                                 :isNewestFocused="isNewestFocused"
+                                 :reactionHost="reactionHost"
+                                 :typing="conversationTyping"
+                                 :typingPlace="conversationQuoteKey"
+                                 :loadOlder="shell.loadOlder"
+                                 @seen="shell.seen"
+                                 @markRead="shell.markRead"
+                                 @firstShown="shell.firstMessageShown"
+                                 @openThread="onOpenThread"
+                                 @jump="onJump($event, false)"
+                                 @messageAction="onMessageAction($event, null)"
+                                 @retry="onRetry"
+                                 @discard="onDiscardRow($event, 'main')"
+                                 @leaveWindow="leaveWindow(activeChannelId, $event)"
+                                 @jumpToUnread="landOnUnread(activeChannelId, $event)"
+                                 @reload="shell.reloadChannel(activeChannelId)" />
+                    <!-- With the first sidebar failed there is nothing to choose; the sidebar says why. -->
+                    <div v-else class="chat-shell-empty" data-testid="main-empty" :aria-busy="shell.state.isOpening ? 'true' : undefined">
+                        {{ shell.state.isOpening || shell.channels.loadState === "failed" ? "" : "Choose a conversation." }}
+                    </div>
+
+                    <!--
+                        The notices' place: a line of no height on the composer's top edge, which
+                        they stand 14px above, so nothing covers the conversation's first lines.
+                    -->
+                    <div ref="roomNoticePlace" class="chat-notice-place"></div>
+
+                    <!-- A channel the person is previewing has the join bar in the composer's place. -->
+                    <JoinBar v-if="roomBar" ref="joinBar" v-bind="roomBar" />
+
+                    <Composer v-else-if="activeChannelId"
+                              :class="{ 'is-entering': isComposerEntering }"
+                              :title="activeKind ? activeTitle : null"
+                              :isChannel="activeKind === 'channel'"
+                              v-bind="composerAccess"
+                              :isLeadersOnly="activeRow?.is_read_only || isPostingLocked(false)"
+                              :maxLength="activeRow?.max_length ?? 0"
+                              :text="conversationDraft?.text ?? ''"
+                              :mentions="conversationDraft?.mentions ?? []"
+                              :later="later"
+                              :isDisabled="!!scheduleChoice.asked"
+                              @update:laterAt="shell.scheduled.choose(activeChannelId, $event)"
+                              @schedule="shell.scheduled.schedule(activeChannelId!)"
+                              :quote="conversationQuote"
+                              :isQuoteOwn="isOwnQuote(conversationQuote)"
+                              :quoteRoom="shell.messageActions.state.crossings[conversationQuoteKey ?? '']?.quoted.room_name ?? null"
+                              :emojiSource="emojiSource"
+                              :mentionSource="mentionSourceFor(activeRow)"
+                              :conversationKey="activeChannelId"
+                              :sendFailure="conversationFailure"
+                              :lastFailure="shell.sender.lastFailure()"
+                              :tray="conversationTray"
+                              :busyPerson="activePair"
+                              @retryFailed="onRetryFailed(conversationSends)"
+                              @discardFailed="onDiscardFailed(conversationSends)"
+                              @mentionQuery="onMentionQuery(activeRow, $event)"
+                              @focus="onComposerFocus(activeRow)"
+                              @blur="shell.drafts.flush()"
+                              @send="onSend"
+                              @update:text="onConversationText"
+                              @mention="onDraftMention(conversationQuoteKey, $event)"
+                              @editLast="onEditLast"
+                              @cancelQuote="onCancelQuote(conversationQuoteKey)"
+                              @emojiPickerOpen="onEmojiPickerOpen"
+                              @emojiChosen="onEmojiChosen"
+                              @overLimit="onOverLimit"
+                              @animationend="onComposerAnimationEnd">
+                        <template v-if="line" #scheduleNotice>
+                            <InlineNotice class="chat-composer-note" data-testid="scheduled-line"
+                                          :note="{ kind: line.kind, text: line.lead + line.when + line.tail, icon: line.kind === 'info' ? 'clock' : 'alert' }">
+                                <span>{{ line.lead }}<b>{{ line.when }}</b>{{ line.tail }}</span>
+                                <template #end>
+                                    <Button kind="ghost" size="sm" @click="openScheduled">View</Button>
+                                </template>
+                            </InlineNotice>
+                        </template>
+                    </Composer>
+                </div>
+
+                <!-- A full view in the conversation's place, rising in as a conversation switch does. -->
+                <div v-if="mainView" ref="mainViewElement" class="chat-main-view" data-testid="main-view" :data-kind="mainView">
+                    <ChannelDirectory v-if="mainView === 'directory'"
+                                      :directory="shell.rooms.state.directory"
+                                      :joins="shell.rooms.state.joins"
+                                      :leaves="shell.rooms.state.leaves"
+                                      :previewId="previewId"
+                                      :campuses="campuses"
+                                      :personCampusGuid="personCampusGuid"
+                                      @back="stepBack"
+                                      @close="closeMainView"
+                                      @query="shell.rooms.setQuery"
+                                      @clearQuery="shell.rooms.clearQuery"
+                                      @campus="shell.rooms.setCampus"
+                                      @show="shell.rooms.setShow"
+                                      @clearFilters="shell.rooms.clearFilters"
+                                      @loadMore="shell.rooms.loadMore"
+                                      @retry="shell.rooms.retry"
+                                      @join="onPreviewJoin"
+                                      @leave="shell.rooms.leave"
+                                      @preview="onPreview"
+                                      @open="openFromMainView">
+                        <!-- The chosen room's own feed, read only: it is not the room on screen, so nothing in it is read or marked. -->
+                        <template #feed="{ channelId }">
+                            <EmptyState v-if="shell.state.preview.channelId === channelId && shell.state.preview.error"
+                                        tone="error"
+                                        :title="previewFailure"
+                                        actionLabel="Try again"
+                                        :actionAttrs="{ 'data-testid': 'preview-retry' }"
+                                        data-testid="preview-error"
+                                        @action="shell.readPreview(channelId)" />
+                            <MessageFeed v-else
+                                         :key="channelId"
+                                         :timeline="shell.timelines.state(channelId)"
+                                         :pending="[]"
+                                         :readCursor="null"
+                                         :isChannel="true"
+                                         :facts="shell.rooms.factsOf(channelId)"
+                                         :campuses="campuses"
+                                         :loadOlder="() => shell.loadOlder(channelId)"
+                                         isPreviewing
+                                         @openThread="openPreviewThread(channelId, $event)" />
+                            <div ref="viewNoticePlace" class="chat-notice-place"></div>
+                        </template>
+                    </ChannelDirectory>
+
+                    <!-- Its first message is drawn as a direct message is, whatever the conversation under it. -->
+                    <NewMessage v-else-if="mainView === 'newdm'"
+                                data-look="conversational"
+                                :maxOthers="shell.state.limits.dm_max_others"
+                                :chosen="shell.directMessages.chosen"
+                                :search="shell.directMessages.search"
+                                :suggestedPeople="recentPeopleShown"
+                                :lookup="shell.directMessages.lookup"
+                                :foundTitle="foundTitle"
+                                :recent="shell.directMessages.recent"
+                                :campuses="campuses"
+                                :boxText="shell.directMessages.boxText"
+                                :draft="draft"
+                                :error="shell.directMessages.error"
+                                :refused="shell.directMessages.refused"
+                                :isServiceLocked="!shell.state.isComposerOpen"
+                                :lockedReason="lockedReason(null, shell.state.service)"
+                                :emojiSource="emojiSource"
+                                @back="stepBack"
+                                @close="closeMainView"
+                                @choose="shell.directMessages.choose"
+                                @unchoose="shell.directMessages.unchoose"
+                                @open="openFromMainView"
+                                @send="onSendFirst"
+                                @edit="shell.directMessages.edit"
+                                @retryLookup="shell.directMessages.retryLookup"
+                                @retry="onSendFirst(draft?.body ?? '')"
+                                @discard="shell.directMessages.discardFailed"
+                                @emojiPickerOpen="onEmojiPickerOpen"
+                                @emojiChosen="onEmojiChosen">
+                        <template #notice>
+                            <div ref="viewNoticePlace" class="chat-notice-place"></div>
+                        </template>
+                        <!-- The conversation found, drawn as its own feed draws it, with nothing to act on, under the view's To and notice rather than a header. -->
+                        <template #history>
+                            <MessageFeed v-if="foundTimeline"
+                                         :key="shell.directMessages.lookup.channelId ?? ''"
+                                         :timeline="foundTimeline"
+                                         :readCursor="foundRow?.read_cursor ?? null"
+                                         :pending="[]"
+                                         :isDirectMessage="foundRow ? foundRow.room_kind === 'person' : shell.directMessages.chosen.length === 1"
+                                         isPreviewing
+                                         areThreadLinksHidden
+                                         isTopOpen />
+                        </template>
+                    </NewMessage>
+                </div>
+            </section>
+
+            <!-- Under the sidebar or the panel laid over the conversation, the shade that puts it away, as a sheet's does. -->
+            <Scrim :isShown="isShadeShown" @dismiss="onShade" />
+
+            <!--
+                The panel column, closed until a thread or a list opens in it. It holds one panel
+                at a time, each drawn in the shared panel host; what it held stays while it closes,
+                so the column narrows over its content rather than over nothing.
+            -->
+            <aside ref="panelElement"
+                   class="chat-frame-panel"
+                   data-testid="frame-panel"
+                   :aria-hidden="isPanelInert ? 'true' : undefined"
+                   :inert="isPanelInert || undefined"
+                   :style="isPanelGone ? goneStyle : undefined">
+                <div class="chat-frame-panel-inner" :style="activityHeadHeight > 0 ? { '--chat-activity-top': `${activityHeadHeight}px` } : undefined">
+                    <!--
+                        Activity's head, its search across conversations and its tabs, Mentions and
+                        Threads, is the column's: one field and one Segmented under the one head each
+                        of its lists draws, Activity, over the place each keeps for it, so the pill
+                        slides from one list to the next, and focus stays on the tab chosen or in the
+                        field as the results take the tabs' place. Its height, which the field's note
+                        and the tabs' going change, is the places' height.
+                        Drawn for the column's life and out of reach while Activity is not shown, so
+                        the crossfade below is the one place a panel leaves. Drawn first, as where
+                        the keyboard starts: on the tab, or in the field once it holds a search,
+                        except on a phone, where the keyboard it raises would cover the results.
+                    -->
+                    <div ref="activityHead"
+                         class="chat-frame-activity"
+                         :class="{ 'is-shown': shownPanel === 'activity' }"
+                         @keydown="onActivityKeydown"
+                         :aria-hidden="shownPanel === 'activity' ? undefined : 'true'"
+                         :inert="shownPanel !== 'activity' || undefined">
+                        <SearchField data-testid="activity-search-field"
+                                     :query="shell.search.state.scope === 'all' ? shell.search.state.query : ''"
+                                     :note="shell.search.state.scope === 'all' ? shell.search.state.fieldNote : null"
+                                     label="Search all conversations"
+                                     :isAutofocus="isActivitySearch && !isPhone"
+                                     @query="onActivityQuery"
+                                     @run="shell.search.run" />
+                        <Segmented v-if="!isActivitySearch" :options="activityTabs" :modelValue="activityTab" optionTestId="activity-tab" hasAutofocus aria-label="Activity" @update:modelValue="onActivityTab($event as ActivityTab)">
+                            <template #after="{ option }">
+                                <Dot v-if="option.value === 'scheduled' && shell.scheduled.state.hasDot" data-testid="scheduled-dot" />
+                            </template>
+                        </Segmented>
+                    </div>
+
+                    <!--
+                        One panel gives way to the next in one crossfade, the old laid over the new and out of reach; a profile is the card's, opened in full.
+                        A phone opens the profile before its person is read, drawing its way back and a skeleton where the head will be.
+                    -->
+                    <Transition name="chat-panel-swap" @beforeLeave="onPanelLeave">
+                        <ThreadsPanel v-if="shownList === 'threads'"
+                                      :key="shownPanel ?? undefined"
+                                      :heading="shownPanel === 'activity' ? 'Activity' : ''"
+                                      :tab="threadList.tab"
+                                      :rows="threadList.rows"
+                                      :hasMore="threadList.hasMore"
+                                      :isLoading="threadList.isLoading"
+                                      :isRefreshing="threadList.isRefreshing"
+                                      :error="threadList.error"
+                                      :followError="listFollowError"
+                                      :channelId="threadList.channelId ?? activeChannelId ?? ''"
+                                      :kind="activeKind ?? 'channel'"
+                                      :roomTitles="roomTitles"
+                                      :roomKinds="roomKinds"
+                                      :publicRooms="publicRooms"
+                                      :loadMore="loadMoreThreads"
+                                      @open="openThreadFromList"
+                                      @tab="onThreadsTab"
+                                      @refresh="onThreadsRefresh"
+                                      @follow="onFollowFromList"
+                                      @close="closePanel">
+                            <template v-if="shownPanel === 'activity'" #top>
+                                <div class="chat-frame-activity-place" aria-hidden="true"></div>
+                            </template>
+                        </ThreadsPanel>
+
+                        <MentionsPanel v-else-if="shownList === 'mentions'"
+                                       heading="Activity"
+                                       v-bind="shell.mentions.state.inbox"
+                                       :roomTitles="roomTitles"
+                                       :roomKinds="roomKinds"
+                                       :publicRooms="publicRooms"
+                                       @jump="onMentionOpen"
+                                       @openThread="(_rootId, _channelId, messageId) => onMentionOpen(messageId)"
+                                       @refresh="shell.mentions.refreshInbox"
+                                       @loadOlder="shell.mentions.loadOlder"
+                                       @close="closePanel">
+                            <template #top>
+                                <div class="chat-frame-activity-place" aria-hidden="true"></div>
+                            </template>
+                        </MentionsPanel>
+
+                        <ScheduledPanel v-else-if="shownList === 'scheduled'"
+                                        :isPostingLocked="id => shell.channels.rowOf(id)?.can_post_code === 'authz.leaders_only'"
+                                        :queue="shell.scheduled" :now="scheduleNow" :roomTitles="roomTitles" :publicRooms="publicRooms"
+                                        @open="onSelect($event, 'activity')" @close="closePanel">
+                            <template #top>
+                                <div class="chat-frame-activity-place" aria-hidden="true"></div>
+                            </template>
+                        </ScheduledPanel>
+
+                        <PinsPanel v-else-if="shownList === 'pins'"
+                                   :rows="shell.pins.state.rows"
+                                   :unpinnedIds="shell.pins.state.unpinnedIds"
+                                   :isLoading="shell.pins.state.isLoading"
+                                   :error="shell.pins.state.error"
+                                   :channelId="shell.pins.state.channelId ?? activeChannelId ?? ''"
+                                   :kind="activeKind ?? 'channel'"
+                                   :roomTitles="roomTitles"
+                                   :canPin="canPinHere"
+                                   @jump="onPinOpen"
+                                   @unpin="onPinUnpin"
+                                   @refresh="activeChannelId && shell.pins.open(activeChannelId)"
+                                   @close="closePanel" />
+
+                        <MembersPanel v-else-if="shownList === 'members'"
+                                      v-bind="membersView"
+                                      @query="shell.members.setQuery"
+                                      :loadMore="shell.members.loadMore"
+                                      @retry="shell.members.retry"
+                                      @retrySearch="shell.members.retrySearch"
+                                      @message="onMemberMessage"
+                                      @person="onMemberPerson"
+                                      @addPeople="openAddPeople(shell.members.state.channelId ?? '')"
+                                      @remove="shell.members.askRemove"
+                                      @dismissRemoval="shell.members.dismissRemoval"
+                                      @close="closePanel" />
+
+                        <SearchPanel v-else-if="shownList === 'search'"
+                                     :key="shownPanel ?? undefined"
+                                     :search="shell.search.state"
+                                     :conversationTitle="activeTitle"
+                                     :roomTitles="roomTitles"
+                                     :roomKinds="roomKinds"
+                                     :searchPeople="shell.directMessages.search"
+                                     :fromPeople="fromPeople"
+                                     @query="shell.search.setQuery"
+                                     @run="shell.search.run"
+                                     @from="shell.search.setFrom"
+                                     @date="shell.search.setDate"
+                                     @open="onSearchOpen"
+                                     @subject="shell.search.setSubject"
+                                     @fileQuery="shell.search.setFileQuery"
+                                     @type="shell.search.setType"
+                                     @openFile="onFileOpen"
+                                     @loadMore="shell.search.loadMore"
+                                     @widen="openActivitySearch(shell.search.state.ranQuery ?? '')"
+                                     @refresh="shell.search.refresh"
+                                     @close="closePanel">
+                            <template v-if="isActivitySearch" #field>
+                                <div class="chat-frame-activity-place" aria-hidden="true"></div>
+                            </template>
+                        </SearchPanel>
+
+                        <ThreadDrawer v-else-if="shownList === 'thread' && drawnThread"
+                                      :key="drawnThread.rootId"
+                                      :root="drawnThread.root"
+                                      :replies="drawnThread.replies"
+                                      :pending="shell.sender.pending(drawnThread.channelId)"
+                                      :isFollowing="drawnThread.following"
+                                      :followError="drawerFollowError"
+                                      :conversationTitle="roomTitles[drawnThread.channelId] ?? ''"
+                                      :isChannel="threadKind === 'channel'"
+                                      :isDirectMessage="threadKind === 'person'"
+                                      :isFromList="threadOrigin !== null"
+                                      :listTitle="threadOrigin === 'search' || (threadOrigin === 'activity' && isActivitySearch) ? 'Search' : threadOrigin === 'activity' ? 'Activity' : 'Threads'"
+                                      :hasMore="drawnThread.hasMore"
+                                      :isLoading="drawnThread.isLoading"
+                                      :error="drawnThread.error"
+                                      :olderError="drawnThread.olderError"
+                                      :loadOlder="shell.threads.loadOlderReplies"
+                                      :landOnId="landingReplyId"
+                                      :isPersonLeader="threadRow?.is_leader ?? false"
+                                      :isPreviewing="isJoinBarShown"
+                                      :editingId="editingIdIn(drawnThread.channelId)"
+                                      :editError="editErrorIn(drawnThread.channelId)"
+                                      :isEditSaving="isEditSavingIn(drawnThread.channelId)"
+                                      :reactionHost="reactionHost"
+                                      :typing="threadTyping"
+                                      :typingPlace="threadQuoteKey"
+                                      @close="closeThreadDrawer"
+                                      @back="onThreadBack"
+                                      @follow="onFollowThread"
+                                      @seen="shell.threads.seen"
+                                      @retry="onRetry"
+                                      @discard="onDiscardRow($event, 'panel')"
+                                      @jump="onJump($event, true)"
+                                      @messageAction="onMessageAction($event, drawnThread.rootId)">
+                            <template #composer>
+                                <div ref="threadNoticePlace" class="chat-notice-place"></div>
+                                <JoinBar v-if="roomBar" ref="threadJoinBar" v-bind="roomBar" />
+                                <Composer v-else
+                                          isThread
+                                          :title="roomTitles[drawnThread.channelId] ?? ''"
+                                          :isChannel="threadKind === 'channel'"
+                                          v-bind="composerAccess"
+                                          :isLeadersOnly="threadRow?.is_read_only || isPostingLocked(true)"
+                                          :maxLength="threadRow?.max_length ?? 0"
+                                          :text="threadDraft?.text ?? ''"
+                                          :mentions="threadDraft?.mentions ?? []"
+                                          :isAlsoSent="threadDraft?.isAlsoSent ?? false"
+                                          :quote="threadQuote"
+                                          :isQuoteOwn="isOwnQuote(threadQuote)"
+                                          :emojiSource="emojiSource"
+                                          :mentionSource="mentionSourceFor(threadRow)"
+                                          :conversationKey="threadComposerKey"
+                                          :sendFailure="threadFailure"
+                                          :lastFailure="shell.sender.lastFailure()"
+                                          :tray="threadTray"
+                                          :busyPerson="threadPair"
+                                          @send="onSendReply"
+                                          @retryFailed="onRetryFailed(threadSends)"
+                                          @discardFailed="onDiscardFailed(threadSends)"
+                                          @update:text="onDraftText(threadQuoteKey, $event)"
+                                          @update:isAlsoSent="onDraftAlsoSent(threadQuoteKey, $event)"
+                                          @mention="onDraftMention(threadQuoteKey, $event)"
+                                          @editLast="onEditLastReply"
+                                          @cancelQuote="onCancelQuote(threadQuoteKey)"
+                                          @emojiPickerOpen="onEmojiPickerOpen"
+                                          @emojiChosen="onEmojiChosen"
+                                          @mentionQuery="onMentionQuery(threadRow, $event)"
+                                          @focus="onComposerFocus(threadRow)"
+                                          @blur="shell.drafts.flush()"
+                                          @overLimit="onOverLimit" />
+                            </template>
+                        </ThreadDrawer>
+
+                        <ProfilePanel v-else-if="shownList === 'person' && shell.profile.state.card?.person"
+                                      :key="shell.profile.state.card.person.person_alias_guid"
+                                      :person="shell.profile.state.card.person"
+                                      :campuses="campuses"
+                                      :badges="shell.channels.badges"
+                                      :detailsCheck="shell.profile.state.card.detailsCheck"
+                                      :rock="shell.profile.state.card.rock"
+                                      :isLavaConfigured="isProfileLavaConfigured"
+                                      :mayViewProfile="config.mayViewProfile === true"
+                                      :isBlockBusy="!!shell.blocks.state.busy[shell.profile.state.card.person.person_alias_guid.toLowerCase()]"
+                                      :backLabel="personOrigin === 'members' ? 'Members' : null"
+                                      :botDescription="cardBotAnswer?.botDescription ?? null"
+                                      :botPageUrl="cardBotAnswer?.botPageUrl ?? null"
+                                      @close="closePersonPanel"
+                                      @back="onPersonBack"
+                                      @message="onCardMessage"
+                                      @settings="onPanelSettings"
+                                      @block="onPanelBlock"
+                                      @unblock="onPanelUnblock"
+                                      @report="onPanelReport"
+                                      @openRoom="onPanelOpenRoom" />
+
+                        <PanelHost v-else-if="shownList === 'person' && shell.profile.state.card"
+                                   title="Profile"
+                                   :backLabel="personOrigin === 'members' ? 'Members' : null"
+                                   @close="closePersonPanel"
+                                   @back="onPersonBack">
+                            <span class="chat-sr-only">Loading profile</span>
+                            <Skeleton shape="person" data-testid="profile-skeleton" />
+                        </PanelHost>
+                    </Transition>
+                </div>
+            </aside>
+
+            <Dialog :isOpen="!!confirmingDelete"
+                    :title="deleteTitle"
+                    :body="deleteBody"
+                    :confirmLabel="deleteConfirmLabel"
+                    :returnFocus="deleteReturnTarget"
+                    isDestructive
+                    @close="onCancelDelete"
+                    @confirm="onConfirmDelete">
+                <template v-if="confirmingDelete" #preview>
+                    <MessageBody :text="confirmingDelete.message.body ?? ''"
+                                 :pieces="confirmingDelete.message.pieces ?? null" />
+                </template>
+            </Dialog>
+
+            <!-- Blocking a person, asked from their card or one of their messages; unblocking needs no confirmation. -->
+            <Dialog :isOpen="!!shell.blocks.state.confirming"
+                    :title="blockTitle"
+                    :body="blockSentence"
+                    confirmLabel="Block"
+                    isDestructive
+                    :returnFocus="blockReturnTarget"
+                    @close="onCancelBlock"
+                    @confirm="onConfirmBlock" />
+
+            <!-- Reporting a message or a person to the church's chat moderators, asked from a message's menu, a card or a profile. -->
+            <ReportDialog :subject="shell.reports.state.subject"
+                          :reasons="shell.reports.reasons()"
+                          :noteLimit="shell.reports.noteLimit()"
+                          :reason="shell.reports.state.reason"
+                          :note="shell.reports.state.note"
+                          :isAlsoBlocking="shell.reports.state.isAlsoBlocking"
+                          :canAlsoBlock="canReportAlsoBlock"
+                          :isSending="shell.reports.state.isSending"
+                          :error="shell.reports.state.error"
+                          :returnFocus="reportReturnTarget"
+                          @update:reason="shell.reports.state.reason = $event"
+                          @update:note="shell.reports.state.note = $event"
+                          @update:isAlsoBlocking="shell.reports.state.isAlsoBlocking = $event"
+                          @close="onCancelReport"
+                          @confirm="onConfirmReport" />
+
+            <!-- Forwarding a message to up to five conversations, asked from a message's menu. -->
+            <ForwardDialog :message="shell.forwards.state.message"
+                           :chosen="shell.forwards.state.chosen"
+                           :chosenRooms="shell.forwards.state.chosenRooms"
+                           :query="shell.forwards.state.query"
+                           :results="shell.forwards.results()"
+                           :roomResults="shell.forwards.roomResults()"
+                           :isSearching="shell.forwards.isSearching()"
+                           :searchFailure="shell.forwards.searchFailure()"
+                           :retry="shell.forwards.retry"
+                           :note="shell.forwards.state.note"
+                           :noteLimit="shell.forwards.noteLimit()"
+                           :isSending="shell.forwards.state.isSending"
+                           :isNoteLocked="shell.forwards.state.isNoteLocked"
+                           :sentNames="shell.forwards.state.sentNames"
+                           :refusal="shell.forwards.state.refusal"
+                           :stopped="shell.forwards.state.stopped"
+                           :max="forwardMax"
+                           :campusNames="campusNames"
+                           :returnFocus="forwardReturnTarget"
+                           @close="shell.forwards.close"
+                           @confirm="shell.forwards.confirm"
+                           @dismissStopped="shell.forwards.state.stopped = null"
+                           @query="shell.forwards.setQuery"
+                           @choose="shell.forwards.choose"
+                           @unchoose="shell.forwards.unchoose"
+                           @chooseRoom="shell.forwards.chooseRoom"
+                           @unchooseRoom="shell.forwards.unchooseRoom"
+                           @update:note="shell.forwards.state.note = $event" />
+
+            <!-- Changing who is in the room, asked from the members panel and drawn over the frame. -->
+            <RemoveMember v-bind="removeView" @close="shell.members.cancelRemove" @confirm="shell.members.remove" @query="shell.members.setSuccessorQuery" />
+            <AddPeople v-bind="addView" @close="shell.members.closeAdd" @query="shell.members.setAddQuery" @retry="shell.members.retryAdd" @add="shell.members.add" />
+
+            <!--
+                The profile card, one at a time, beside the author or chip that asked, once its person
+                is read; while the profile is open in the panel column the card has given way to it.
+            -->
+            <ProfileCard v-if="shell.profile.state.card?.person && panelKind !== 'person'"
+                         :key="cardOpenCount"
+                         :person="shell.profile.state.card.person"
+                         :badges="shell.channels.badges"
+                         :campuses="campuses"
+                         :anchor="cardAnchor"
+                         :place="cardPlace"
+                         :face="cardFace"
+                         :botDescription="cardBotAnswer?.botDescription ?? null"
+                         :botPageUrl="cardBotAnswer?.botPageUrl ?? null"
+                         :isBlockBusy="!!shell.blocks.state.busy[shell.profile.state.card.person.person_alias_guid.toLowerCase()]"
+                         @close="shell.profile.closeCard"
+                         @message="onCardMessage"
+                         @settings="onCardSettings"
+                         @details="onCardDetails"
+                         @block="onCardBlock"
+                         @unblock="onCardUnblock"
+                         @report="onCardReport" />
+
+            <!-- Kept mounted while the room's facts are held, so closing plays the dialog's exit. -->
+            <ConversationDetails v-if="activeChannelId && activeFacts && activeKind"
+                                 :key="activeChannelId"
+                                 :isOpen="isDetailsOpen"
+                                 :returnFocus="detailsReturnTarget"
+                                 :kind="activeKind"
+                                 :title="activeTitle"
+                                 :facts="activeFacts"
+                                 :groupName="activeRow?.name ?? null"
+                                 :canRename="shell.rooms.canRenameOf(activeChannelId)"
+                                 :nameMaxLength="shell.state.limits.dm_name_max_length"
+                                 :campuses="campuses"
+                                 :leave="shell.rooms.leaveOf(activeChannelId)"
+                                 :rename="shell.rooms.renameOf(activeChannelId)"
+                                 :isMembersOffered="isMembersOffered"
+                                 :notifyMode="activeRow?.notify_mode ?? null"
+                                 :isStarred="!!activeRow?.is_favorite"
+                                 :isHidden="!!activeRow?.hidden"
+                                 :prefsNotes="shell.prefs.roomOf(activeChannelId).notes"
+                                 @close="closeDetails"
+                                 @members="onDetailsMembers"
+                                 @leave="onLeave"
+                                 @rename="onRename"
+                                 @notify="onRoomChoice({ kind: 'notify', mode: $event, isFromMenu: false })"
+                                 @star="onRoomChoice({ kind: 'star', isStarred: $event, isFromMenu: false })"
+                                 @hide="onRoomChoice({ kind: 'hide', isHidden: $event })" />
+
+            <!-- The person's own settings, kept mounted so closing plays the dialog's exit. -->
+            <ChatSettings :isOpen="isSettingsOpen"
+                          :section="settingsSection"
+                          :campusName="personCampusName"
+                          :me="shell.prefs.state.me"
+                          :statusChoice="statusChoice"
+                          :statusClosedReason="statusClosedReason"
+                          :isStatusRetrying="isStatusRetrying"
+                          :notes="shell.prefs.state.meNotes"
+                          :notify="shell.prefs.state.notify"
+                          :notifyNotes="shell.prefs.state.notifyNotes"
+                          :sidebar="shell.prefs.state.sidebar"
+                          :sidebarNotes="shell.prefs.state.sidebarNotes"
+                          :isChurchEmailOn="shell.state.isChurchEmailOn"
+                          :isOnlineStatusOn="shell.state.isStatusShown"
+                          :push="shell.state.push"
+                          :limits="shell.state.limits"
+                          :blocked="shell.blocks.state"
+                          @close="closeSettings"
+                          @unblock="onSettingsUnblock"
+                          @retryBlocked="shell.blocks.load"
+                          @toggle="shell.prefs.setSwitch"
+                          @notify="onNotifySetting"
+                          @sidebar="onSidebarChoice"
+                          @play="shell.previewSound"
+                          @status="onStatusChoice"
+                          @pushOn="onTurnOnPush"
+                          @pushOff="shell.turnOffPush" />
+        </div>
+
+        <!-- A chat that never loaded shows the connection state centred over its frame, in its place. -->
+        <ConnectionState v-if="isConnectionCentred"
+                         class="chat-conn-over"
+                         :state="shell.state.connection"
+                         @retry="shell.connection.retry" />
+
+        <ErrorToast :place="noticePlace" :errors="shell.state.errors" :notices="notices" @dismiss="shell.dismissError" @dismissNotice="onDismissNotice" />
+    </div>
+</template>
+
+<style scoped>
+/* The frame's height and place are the sheet's page frame, which the Chat Bots page wears too. */
+.chat-shell {
+    display: flex;
+    flex-direction: column;
+}
+
+/*
+    Over the whole frame, on its surface, in the place of a chat that never loaded: a full view of
+    the whole chat, so over the first load's veil, which stays under it until sign-in, and drawn
+    after the frame, so over any view of the frame's own.
+*/
+.chat-conn-over {
+    position: absolute;
+    inset: 0;
+    z-index: var(--chat-z-view);
+    background: var(--chat-surface);
+}
+
+.chat-frame {
+    position: relative;
+    display: grid;
+    flex: 1;
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: var(--chat-w-side) minmax(0, 1fr) 0px;
+    /*
+        Each pane is placed in its own column by name, never by the order the panes are drawn in:
+        the folded sidebar below is laid out off the grid, and placed by order the conversation
+        would then take the sidebar's closed column and the panel the conversation's.
+    */
+    grid-template-areas: "side main panel";
+    min-height: 0;
+    overflow: hidden;
+    background: var(--chat-surface);
+    transition: grid-template-columns var(--chat-t-panel) var(--chat-ease-in);
+}
+
+/* Clipped where the browser can, so a scroll into view never moves the frame itself sideways. */
+@supports (overflow: clip) {
+    .chat-frame {
+        overflow: clip;
+    }
+}
+
+/* Folded and laid out off the grid, it is still placed against its own closed column, at the frame's left edge. */
+.chat-frame-side {
+    display: grid;
+    grid-area: side;
+    grid-template-rows: minmax(0, 1fr);
+    min-width: 0;
+    min-height: 0;
+}
+
+/* The sidebar draws its own look, so it pads its own foot; this column and the panel pad theirs. */
+.chat-frame-main {
+    position: relative;
+    display: flex;
+    grid-area: main;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    padding-bottom: var(--chat-page-foot, 0px);
+    background: var(--chat-surface);
+}
+
+.chat-frame[data-panel-open="true"] {
+    grid-template-columns: var(--chat-w-side) minmax(0, 1fr) var(--chat-w-panel);
+}
+
+/*
+    A window too narrow for three columns folds the sidebar away while a panel is open: its column
+    closes and the sidebar waits off to the left, faded, laid over the conversation when the
+    header's sidebar button opens it. It slides by the sheet's whole-size distance, which reduced
+    motion takes to nothing, so there it only fades.
+*/
+.chat-frame[data-sidebar] {
+    grid-template-columns: 0px minmax(0, 1fr) var(--chat-w-panel);
+}
+
+.chat-frame[data-sidebar] .chat-frame-side {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: var(--chat-z-panel);
+    width: var(--chat-w-side);
+    background: var(--chat-sidebar);
+    opacity: 0;
+    transform: translateX(calc(-1 * var(--chat-rise-sheet)));
+    transition: transform var(--chat-t-panel) var(--chat-ease-in), opacity var(--chat-t-base) var(--chat-ease-state);
+}
+
+/* Over the shade that sets it apart from the conversation, as a sheet stands over its own. */
+.chat-frame[data-sidebar="over"] .chat-frame-side {
+    z-index: var(--chat-z-sheet);
+    box-shadow: var(--chat-shadow-pop);
+    opacity: 1;
+    transform: none;
+}
+
+/*
+    A tablet's block too narrow for the conversation beside a panel, even with the sidebar folded,
+    lays the panel over the conversation as the sidebar is a step wider, mirrored: the conversation
+    keeps its column beside the sidebar, and the panel waits off the right edge, faded, coming in
+    over the shade with the sheet's shadow. Placed against its own closed column, the frame's
+    right edge. It slides by the sheet's whole-size distance, which reduced motion takes to
+    nothing, so there it only fades.
+*/
+.chat-frame[data-panel-over="true"][data-panel-open="true"] {
+    grid-template-columns: var(--chat-w-side) minmax(0, 1fr) 0px;
+}
+
+.chat-frame[data-panel-over="true"] .chat-frame-panel {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: var(--chat-z-sheet);
+    width: var(--chat-w-panel);
+    opacity: 0;
+    transform: translateX(var(--chat-rise-sheet));
+    transition: transform var(--chat-t-panel) var(--chat-ease-in), opacity var(--chat-t-base) var(--chat-ease-state);
+}
+
+.chat-frame[data-panel-over="true"][data-panel-open="true"] .chat-frame-panel {
+    box-shadow: var(--chat-shadow-pop);
+    opacity: 1;
+    transform: none;
+}
+
+/*
+    Activity's head under its lists' title, its field over its tabs: laid over the place each list
+    keeps for it, under the panel's 64px header, and over the crossfade, so it stays put as the
+    list under it changes.
+*/
+.chat-frame-activity {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 10px 14px 4px;
+}
+
+/*
+    The place is the head's height as measured; until it is, the field and the tabs with the head's
+    padding, a phone's tabs being taller.
+*/
+.chat-frame-activity-place {
+    flex: none;
+    height: var(--chat-activity-top, 98px);
+}
+
+.chat-shell[data-phone="true"] .chat-frame-activity-place {
+    height: var(--chat-activity-top, 106px);
+}
+
+/* Placed by its own sides, and faded in and out over the swap, as the lists under it crossfade. */
+.chat-frame-panel-inner > .chat-frame-activity {
+    position: absolute;
+    top: 64px;
+    right: 0;
+    left: 0;
+    z-index: var(--chat-z-raised);
+    opacity: 0;
+    transition: opacity var(--chat-d-swap) var(--chat-ease-state);
+}
+
+.chat-frame-panel-inner > .chat-frame-activity.is-shown {
+    opacity: 1;
+}
+
+/* One panel gives way to the next: the old fades out laid over the new as it fades in. */
+.chat-panel-swap-enter-active,
+.chat-panel-swap-leave-active {
+    transition: opacity var(--chat-d-swap) var(--chat-ease-state);
+}
+
+.chat-panel-swap-leave-active {
+    position: absolute;
+    inset: 0;
+}
+
+.chat-panel-swap-enter-from,
+.chat-panel-swap-leave-to {
+    opacity: 0;
+}
+
+.chat-frame-panel {
+    grid-area: panel;
+    min-width: 0;
+    min-height: 0;
+    padding-bottom: var(--chat-page-foot, 0px);
+    overflow: hidden;
+    background: var(--chat-surface);
+}
+
+/* Clipped where the browser can, so focus put inside the column as it opens from 0px never scrolls it. */
+@supports (overflow: clip) {
+    .chat-frame-panel {
+        overflow: clip;
+    }
+}
+
+/* Its dividing line only while open, so the closed column is 0px wide and not a 1px sliver. */
+.chat-frame[data-panel-open="true"] .chat-frame-panel {
+    border-left: 1px solid var(--chat-line);
+}
+
+/* The content keeps its full width while the column opens around it, fading in as it slides home. */
+.chat-frame-panel-inner {
+    position: relative;
+    width: var(--chat-w-panel);
+    height: 100%;
+    opacity: 0;
+    transform: translateX(var(--chat-rise));
+    transition: opacity var(--chat-t-base) var(--chat-ease-state), transform var(--chat-t-panel) var(--chat-ease-in);
+}
+
+.chat-frame[data-panel-open="true"] .chat-frame-panel-inner {
+    opacity: 1;
+    transform: none;
+}
+
+/*
+    A phone: one pane fills the frame and the other waits beside it, faded, the list a quarter of
+    the way to the left. Each moves by the shared sheet distance, as a sheet's pages do, which
+    reduced motion takes to nothing, so the panes then fade in place.
+*/
+.chat-shell[data-phone="true"] .chat-frame {
+    display: block;
+}
+
+.chat-shell[data-phone="true"] .chat-frame-side,
+.chat-shell[data-phone="true"] .chat-frame-main,
+.chat-shell[data-phone="true"] .chat-frame-panel {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+}
+
+/* Only a move the person made slides; the conversation a link opens is simply there. */
+.chat-shell[data-phone="true"] .chat-frame.is-pane-motion-on .chat-frame-side,
+.chat-shell[data-phone="true"] .chat-frame.is-pane-motion-on .chat-frame-main,
+.chat-shell[data-phone="true"] .chat-frame.is-pane-motion-on .chat-frame-panel {
+    transition: transform var(--chat-t-panel) var(--chat-ease-in), opacity var(--chat-t-base) var(--chat-ease-state);
+}
+
+/* The panel is a third pane over the conversation, waiting off to the right until it opens. */
+.chat-shell[data-phone="true"] .chat-frame-panel {
+    z-index: var(--chat-z-panel);
+    border-left: 0;
+    opacity: 0;
+    transform: translateX(var(--chat-rise-sheet));
+}
+
+.chat-shell[data-phone="true"] .chat-frame[data-pane="panel"] .chat-frame-panel {
+    opacity: 1;
+    transform: none;
+}
+
+.chat-shell[data-phone="true"] .chat-frame-panel-inner {
+    width: 100%;
+}
+
+.chat-shell[data-phone="true"] .chat-frame[data-pane="conversation"] .chat-frame-side,
+.chat-shell[data-phone="true"] .chat-frame[data-pane="panel"] .chat-frame-side {
+    pointer-events: none;
+    opacity: 0;
+    transform: translateX(calc(var(--chat-rise-sheet) / -4));
+}
+
+/* Activity under a conversation opened from it waits a quarter left, as the list does under a pane. */
+.chat-shell[data-phone="true"] .chat-frame[data-under="panel"] .chat-frame-panel {
+    pointer-events: none;
+    opacity: 0;
+    transform: translateX(calc(var(--chat-rise-sheet) / -4));
+}
+
+/* The conversation is drawn over the panel when it lies over it, or slides away from over it. */
+.chat-shell[data-phone="true"] .chat-frame[data-main-over="true"] .chat-frame-main {
+    z-index: var(--chat-z-over-panel);
+}
+
+.chat-shell[data-phone="true"] .chat-frame[data-pane="list"] .chat-frame-main {
+    pointer-events: none;
+    opacity: 0;
+    transform: translateX(var(--chat-rise-sheet));
+}
+
+/* No box of its own: the header, the feed and the composer stay the column's own flex items. */
+.chat-frame-under {
+    display: contents;
+}
+
+/* On the composer's top edge, which already stands above the admin footer's room. */
+.chat-notice-place {
+    --chat-page-foot: 0px;
+    --chat-feed-foot: v-bind(noticeLift);
+    position: relative;
+    flex: none;
+    height: 0;
+    z-index: var(--chat-z-notice);
+    /* Above whatever the feed says stands at its foot, Jump to latest or a row it pages from, never over it. */
+    transform: translateY(calc(-1 * var(--chat-feed-foot, 0px)));
+    transition: transform var(--chat-d-move) var(--chat-ease-in);
+}
+
+/*
+    The first screen's reveal: the column's parts fade in as the veil fades out. The feed's rise
+    is the feed's own, played when the column is revealed, so nothing here animates the feed
+    itself: a second animation on it would restart its own when this one ended.
+*/
+.chat-frame-under.is-revealing > * {
+    animation: chat-reveal-in var(--chat-d-reveal) var(--chat-ease-in) both;
+}
+
+/* A full view over the conversation, which stays laid out and inert underneath; it pads the foot it reaches, as the column does. */
+.chat-main-view {
+    position: absolute;
+    inset: 0;
+    z-index: var(--chat-z-view);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding-bottom: var(--chat-page-foot, 0px);
+    background: var(--chat-surface);
+    animation: chat-enter var(--chat-d-view) var(--chat-ease-in);
+}
+
+/* After a join settles, the composer takes the join bar's place, rising in as a message does. */
+.chat-composer.is-entering {
+    animation: chat-enter var(--chat-t-msg) var(--chat-ease-in);
+}
+
+.chat-shell-empty {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    color: var(--chat-muted);
+}
+</style>
+
+<script setup lang="ts">
+    import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
+    import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
+    import { AlertType } from "@Obsidian/Enums/Controls/alertType";
+    import { useConfigurationValues, useInvokeBlockAction } from "@Obsidian/Utility/block";
+    import { ChatBirthdateResultBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatBirthdateResultBag";
+    import { ChatShellInitializationBox } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatShellInitializationBox";
+    import { ChatShellSessionBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatShellSessionBag";
+    import { DatePartsPickerValueBag } from "@Obsidian/ViewModels/Controls/datePartsPickerValueBag";
+    import { birthdateOutcome, isBirthdatePromptShown } from "./birthdate.partial";
+    import { createBrowserShellBuilder } from "./browserShell.partial";
+    import BirthdatePrompt from "./components/birthdatePrompt.partial.obs";
+    import ChannelDirectory from "./components/channelDirectory.partial.obs";
+    import ChannelSidebar from "./components/channelSidebar.partial.obs";
+    import PageVeil from "./components/pageVeil.partial.obs";
+    import ConnectionState from "./components/connectionState.partial.obs";
+    import ChatHeader from "./components/chatHeader.partial.obs";
+    import ChatSettings from "./components/chatSettings.partial.obs";
+    import ScheduledPanel from "./components/scheduledPanel.partial.obs";
+    import InlineNotice from "./ui/inlineNotice.partial.obs";
+    import Button from "./ui/button.partial.obs";
+    import Dot from "./ui/dot.partial.obs";
+    import { useLaterClock } from "./sendLater.partial";
+    import { scheduleBlock, scheduledLine } from "./composables/useScheduled.partial";
+    import Composer from "./components/composer.partial.obs";
+    import ConversationDetails from "./components/conversationDetails.partial.obs";
+    import { DirectMessageDraft, recentPeople } from "./composables/useDirectMessage.partial";
+    import MentionsPanel from "./components/mentionsPanel.partial.obs";
+    import PinsPanel from "./components/pinsPanel.partial.obs";
+    import { canPinIn } from "./composables/useMessageActions.partial";
+    import MembersPanel from "./components/membersPanel.partial.obs";
+    import SearchField from "./components/searchField.partial.obs";
+    import SearchPanel from "./components/searchPanel.partial.obs";
+    import { NotifyKey, NotifySettings, SidebarKey, SidebarSettings, StatusChoice } from "./composables/usePrefs.partial";
+    import AddPeople from "./components/addPeople.partial.obs";
+    import RemoveMember from "./components/removeMember.partial.obs";
+    import ReportDialog from "./components/reportDialog.partial.obs";
+    import ForwardDialog from "./components/forwardDialog.partial.obs";
+    import { forwardMax } from "./composables/useForward.partial";
+    import ErrorToast, { ToastNotice } from "./components/errorToast.partial.obs";
+    import JoinBar from "./components/joinBar.partial.obs";
+    import MessageBody from "./components/messageBody.partial.obs";
+    import MessageFeed from "./components/messageFeed.partial.obs";
+    import NewMessage from "./components/newMessage.partial.obs";
+    import ProfileCard from "./components/profileCard.partial.obs";
+    import ProfilePanel from "./components/profilePanel.partial.obs";
+    import ThreadDrawer from "./components/threadDrawer.partial.obs";
+    import ThreadsPanel from "./components/threadsPanel.partial.obs";
+    import { provideShellReaders } from "./shellReaders.partial";
+    import type { FocusStopOptions } from "./composables/useFrameFocus.partial";
+    import { useFrameView } from "./composables/useFrameView.partial";
+    import { ActivityTab } from "./composables/usePanelsView.partial";
+    import { provideActionBars } from "./composables/useActionBar.partial";
+    import { useComposers } from "./composables/useComposers.partial";
+    import { usePushPage } from "./composables/usePushPage.partial";
+    import { useOverlaysView } from "./composables/useOverlaysView.partial";
+    import type { ThreadPlace } from "./composables/useThreads.partial";
+    import { lockedReason } from "./composables/useSend.partial";
+    import { refusalMessage, startWaitMessage } from "./shellSession.partial";
+    import { blockSentence } from "./composables/useBlocks.partial";
+    import { placeSentence } from "./errors.partial";
+    import { ChatCampusBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatCampusBag";
+    import { applyChatTheme } from "./ui/brand.partial";
+    import { provideChatSession } from "./chatSession.partial";
+    import { createBackStack } from "./composables/useBackStack.partial";
+    import { unlinkedAddressOf } from "./messageLink.partial";
+    import { Announcer, provideAnnouncer } from "./ui/announcer.partial";
+    import Dialog from "./ui/dialog.partial.obs";
+    import EmptyState from "./ui/emptyState.partial.obs";
+    import PanelHost from "./ui/panelHost.partial.obs";
+    import Scrim from "./ui/scrim.partial.obs";
+    import Segmented, { SegmentedOption } from "./ui/segmented.partial.obs";
+    import Skeleton from "./ui/skeleton.partial.obs";
+
+    const config = useConfigurationValues<ChatShellInitializationBox>();
+    const invokeBlockAction = useInvokeBlockAction();
+
+    // #region Values
+
+    const personAliasGuid = ref(config.session?.personAliasGuid ?? "");
+
+    /** The reader's own name and photo, for their messages the platform has sent no name with yet. */
+    const personName = ref(fullName(config.session));
+    const personPhotoUrl = ref(config.session?.personPhotoUrl ?? null);
+
+    const organizationName = config.organizationName ?? "";
+
+    /** The church's campuses, which name every campus a room or a person carries. */
+    const campuses: ChatCampusBag[] = config.campuses ?? [];
+
+    /** The person's own campus, which the church's campus note in Browse channels names. */
+    const personCampusGuid = ref(config.session?.personCampusGuid ?? null);
+
+    /**
+     * The part of Chat settings a link to this page named, which the dialog opens at once chat is
+     * ready: only Notifications, where a missed-message email is turned off. Only that opening is
+     * at it; closed and opened again, the dialog opens at its top.
+     */
+    const settingsSection = ref<"notifications" | null>(config.chatSettingsSection === "notifications" ? "notifications" : null);
+
+    /** Whether the church has a profile card template, whose lines a card reserves while Rock renders it. */
+    const isProfileLavaConfigured = ref(config.session?.isProfileLavaConfigured === true);
+
+    /** The chat's one voice, once provided below; the shell's rooms and settings speak in it. */
+    let announcer: Announcer | null = null;
+
+    const buildShell = createBrowserShellBuilder({
+        linkedChannelId: config.channelGuid ?? null,
+        areSharedChannelsFilteredByCampus: config.areSharedChannelsFilteredByCampus ?? false,
+        notify: showNotice,
+        // Provided below with the chat's root; nothing is said before the shell has started.
+        announce: (text, politeness) => announcer?.announce(text, politeness),
+        invokeBlockAction,
+        // Called only after the frame below is set up, so the landings they reach are there.
+        mentionViews: {
+            landInConversation: (channelId, messageId) => landInConversation(channelId, messageId),
+            openThread: (channelId, rootId, messageId) => openThreadFromMentions(channelId, rootId, messageId)
+        }
+    });
+
+    // Replaced, not reloaded, when a birthdate lets the person in: the save answers with the
+    // session a fresh page load would have had.
+    const shell = shallowRef(buildShell(config.session ?? {}));
+
+    // Which build of the shell the frame is drawn from. A new session draws a new frame, so every
+    // row and view takes its place in the new record of what happened, never the stopped one's.
+    const shellBuild = ref(0);
+
+    // Every part however deep reads the shell's records through the one current shell, which a
+    // birthdate answer builds again.
+    provideShellReaders(shell);
+
+    const birthdateMessage = ref<string | null>(null);
+    const isSavingBirthdate = ref(false);
+
+    /** Focus that went with a room closing under it, owed to the next conversation that opens. */
+    let isFocusOwed = false;
+
+    /**
+     * The notices the shell's parts raise, one per code, beside the shell's own failures: being back
+     * online after an outage, something done, or something asked that did not happen, which is told
+     * as a failure and stays until let go.
+     */
+    const notices = ref<ToastNotice[]>([]);
+
+    const rootElement = ref<HTMLElement>();
+
+    // The block's own width, not the window's or a container query's, since the oldest Safari Rock
+    // supports has no container queries and a narrow zone of a wide window is still narrow.
+    let resizeObserver: ResizeObserver | null = null;
+
+    /** Activity's head over its lists, whose height the place each list keeps for it takes. */
+    const activityHead = ref<HTMLElement>();
+    const activityHeadHeight = ref(0);
+    let activityHeadObserver: ResizeObserver | null = null;
+
+    /**
+     * Whether the open conversation replaced another, so its feed rises into view. The first one
+     * the page draws rises only as its first page is drawn, which the feed decides.
+     */
+    const isFeedEntering = ref(false);
+
+    /** Whether the composer is rising into the join bar's place after a join settled. */
+    const isComposerEntering = ref(false);
+
+    /** Focus follows the Join button to the composer in the same column. */
+    const joinBar = ref<InstanceType<typeof JoinBar>>();
+    const threadJoinBar = ref<InstanceType<typeof JoinBar>>();
+
+    /** The open conversation's feed, which says how far what stands at its foot reaches. */
+    const mainFeed = ref<InstanceType<typeof MessageFeed>>();
+
+    /**
+     * The message boxes of the conversation and the thread drawer, one grown past its bar at a time,
+     * and what every message row and emoji picker reads of the reactions. The thread's column is the
+     * one drawn in the panel.
+     */
+    const { held: heldPicker, reactionHost, emojiSource, openReactionPicker, closeReactionPicker } = provideActionBars(shell, organizationName, () => panelElement.value);
+
+    // #endregion Values
+
+    // #region Computed Values
+
+    const activeChannelId = computed((): string | null => shell.value.state.activeChannelId);
+
+    /**
+     * The notices' place rises by how far the open conversation's feed says its foot reaches, Jump to
+     * latest or the row that pages newer messages, so the notices beside the feed stand clear of what
+     * stands there. The feed publishes that value and the place, the shell's own, reads it, so neither
+     * styles the other; with no conversation open nothing stands there.
+     *
+     * Only the place's style reads it, through v-bind, never the template: the pill shows and goes as
+     * the reader scrolls, a landing included, and a value the template read would draw the whole shell
+     * again each time, handing the feed fresh lists in the middle of its scroll.
+     */
+    const noticeLift = computed((): string => noticePlace.value === roomNoticePlace.value ? `${mainFeed.value?.footReach ?? 0}px` : "0px");
+
+    const draft = computed((): DirectMessageDraft | null => shell.value.directMessages.draft);
+
+    /** The reply a link to this page named, which the frame opens over its conversation. */
+    const linkedReply = config.channelGuid && config.threadRootId
+        ? { channelId: config.channelGuid.toLowerCase(), rootId: config.threadRootId, messageId: config.messageId ?? null }
+        : null;
+
+    /** The message a link to this page named in its conversation, which the frame lands on. */
+    const linkedMessage = config.channelGuid && !config.threadRootId && config.messageId
+        ? { channelId: config.channelGuid.toLowerCase(), messageId: config.messageId }
+        : null;
+
+    // Created here rather than with the values, since it reads the open conversation above.
+    const frame = useFrameView({
+        shell,
+        activeChannelId,
+        rootElement,
+        linkedReply,
+        linkedMessage,
+        campuses,
+        showNotice
+    });
+
+    const {
+        isPhone, isCompact, paneOrder, paneMove, pane, stepBack, askFocus, isSidebarInert, isMainInert, isPanelHidden, isPanelInert, isSidebarGone, isConversationGone, isPanelGone, goneStyle, visits,
+        panelKind, shownPanel, shownList, isActivitySearch, activityTab, sidebarFold, isPanelOver, isShadeShown, onShade, isMembersOffered, panelElement, sidebarElement, mainElement, mainViewElement, drawnThread, threadOrigin, personOrigin,
+        onResize, onFocusIn, onFocusOut, onSelect, onListPanel, openScheduled, onActivityTab, onPanelLeave, onSidebarOver, onSidebarAway, onThreadsTab, openThreadFromList, onOpenThread, onThreadBack, onPersonBack, onMentionOpen,
+        openThreadFromMentions, openPlace, onFrameClick, closeThreadDrawer, closePanel, closePersonPanel,
+        mainView, openMainView, closeMainView, openFromMainView, previewId, onPreview, onPreviewJoin, openAddPeople,
+        landingReplyId, landingMessageId, onJump, landInConversation, landOnUnread, isLandingUnread, leaveWindow, isNewestFocused,
+        openSearch, openActivitySearch, onSearchOpen, onFileOpen, onActivityQuery, fromPeople,
+        membersView, removeView, addView,
+        threadList, drawerFollowError, listFollowError, onThreadsRefresh, loadMoreThreads, onFollowFromList, onFollowThread,
+        onPinOpen, onPinUnpin
+    } = frame;
+
+    const roomNoticePlace = ref<HTMLElement>();
+    const viewNoticePlace = ref<HTMLElement>();
+    const threadNoticePlace = ref<HTMLElement>();
+    const noticePlace = computed(() => {
+        if ((isPhone.value || isPanelOver.value) && !isPanelHidden.value && panelKind.value === "thread") {
+            return threadNoticePlace.value;
+        }
+        if (isPhone.value && pane.value !== "conversation") {
+            return undefined;
+        }
+        return mainView.value ? viewNoticePlace.value ?? mainElement.value : roomNoticePlace.value;
+    });
+
+    // The phone's history entries, one per step deep: every layer opened over the frame holds one
+    // through the session, so the system Back takes one step.
+    const backStack = createBackStack(() => isPhone.value);
+    backStack.screens(frame.screenCount, frame.backScreens);
+
+    // The frame holds the link now, so the address lets it go at once: a reload opens chat as the
+    // person left it rather than landing again. At once, before a phone's first step of Back is
+    // pushed over the page's own entry, so no entry Back returns to still names the link.
+    const unlinkedAddress = linkedReply || linkedMessage ? unlinkedAddressOf(window.location.href) : null;
+    if (unlinkedAddress) {
+        backStack.rewriteAddress(unlinkedAddress);
+    }
+
+    /** The pane under the one in front, which a phone draws a quarter left, out of reach. */
+    const paneUnder = computed((): string | undefined => paneOrder.value[paneOrder.value.length - 2]);
+
+    /**
+     * Whether the conversation is drawn over the panel: while it lies over it, and while it slides
+     * away, out of the stack; the panel is over it while it lies over the conversation or slides away.
+     */
+    const isMainOverPanel = computed((): boolean => {
+        const conversationAt = paneOrder.value.indexOf("conversation");
+        const panelAt = paneOrder.value.indexOf("panel");
+        return panelAt >= 0 && (conversationAt < 0 || conversationAt > panelAt);
+    });
+
+    /** Activity's lists, in the Segmented over whichever is shown. */
+    const activityTabs: SegmentedOption[] = [{ value: "mentions", label: "Mentions" }, { value: "threads", label: "Threads" }, { value: "scheduled", label: "Scheduled" }];
+
+    // One computed per fact of the open room, handed to every composable below that reads it.
+    const {
+        activeRow, activeFacts, activeKind, isJoinBarShown, isActiveDirectMessage, activePeople, activePair, activeTitle, look, activeSubtitle, isActiveBehind,
+        roomTitles, roomKinds, publicRooms, threadRow, threadKind, threadPair, foundTitle, foundRow, foundTimeline, posting
+    } = frame.rooms;
+
+    /**
+     * Why her status cannot be set now, in the banner's words, while the church is read only and a
+     * choice could only be refused; null under maintenance, where a choice waits and is sent again.
+     */
+    const statusClosedReason = computed((): string | null => lockedReason(null, shell.value.state.service));
+
+    /**
+     * Her status as her settings show it, held as one value that moves only when they do, since the
+     * sidebar and Chat settings take it as a prop and a new value on every render of the block
+     * would draw the whole sidebar again with each send, notice and thread change.
+     */
+    const statusChoice = computed((): StatusChoice => shell.value.prefs.shownStatus());
+
+    /** Why Browse's preview could not read its room's messages, in the words its feed's place says. */
+    const previewFailure = computed((): string => shell.value.state.preview.error ? placeSentence(shell.value.state.preview.error, "Couldn't load messages.") : "");
+
+    /** Whether her status choice keeps failing to save, which the menus she chooses it from and the Status line say. */
+    const isStatusRetrying = computed((): boolean => shell.value.prefs.isStatusRetrying());
+
+    const isPromptShown = computed((): boolean => isBirthdatePromptShown(shell.value.state.phase, shell.value.state.gate));
+
+    const isRefused = computed((): boolean => shell.value.state.phase === "refused" || shell.value.state.phase === "failed");
+
+    const refusal = computed((): string => refusalMessage(shell.value.state.phase, shell.value.state.gate));
+
+    /**
+     * What a start still waiting says, drawn on the one veil in view: the column's on a wide block,
+     * the list's on a phone, whose column is not on screen at first.
+     */
+    const startStatus = computed((): string | null => {
+        const stage = shell.value.state.startWait;
+        return stage ? startWaitMessage(stage) : null;
+    });
+
+    /**
+     * What the page says to a screen reader about its start: each stage once while it waits, a
+     * refusal's sentence once, and nothing once chat is ready, as a load that lands says nothing.
+     */
+    const startAnnouncement = computed((): string => {
+        if (shell.value.state.phase === "starting") {
+            return startStatus.value ?? "";
+        }
+        return isRefused.value && !isPromptShown.value ? refusal.value : "";
+    });
+
+    /** The person's own campus by its name, for the sidebar's foot and Chat settings. */
+    const personCampusName = computed((): string | null => {
+        const id = personCampusGuid.value?.toLowerCase();
+        return id ? campuses.find(campus => campus.guid.toLowerCase() === id)?.name ?? null : null;
+    });
+
+    /**
+     * Rock's half of the open profile once it answers, which gives a bot's card and panel its
+     * description and, for someone Rock lets edit the bot, its Chat Bots page; null until then.
+     */
+    const cardBotAnswer = computed(() => {
+        const rock = shell.value.profile.state.card?.rock;
+        return rock?.kind === "answered" ? rock.details : null;
+    });
+
+    /**
+     * Everything drawn over the frame: the dialogs, the card, and the message actions' quotes,
+     * editor and confirms, with where a message's bar and menu send their actions.
+     */
+    const {
+        isDetailsOpen, isSettingsOpen, cardAnchor, cardPlace, cardFace, cardOpenCount, onCardMessage, onLeave, onRename, openDetails, detailsReturnTarget, closeDetails, onRoomChoice,
+        onCardDetails, onPanelBlock, onPanelUnblock, onPanelReport, onPanelSettings, onPanelOpenRoom, onCardBlock, onCardUnblock, onCardReport, onSettingsUnblock, onCardSettings, closeSettings, onMemberMessage, onMemberPerson, onDetailsMembers,
+        conversationQuoteKey, threadQuoteKey, conversationQuote, threadQuote, confirmingDelete, deleteTitle, deleteBody, deleteConfirmLabel, isOwnQuote,
+        editingIdIn, editErrorIn, isEditSavingIn, onEditLast: editNewestOwn, onEditLastReply, onCancelQuote, onMessageAction, onCancelDelete, onConfirmDelete, deleteReturnTarget,
+        blockTitle, blockReturnTarget, onCancelBlock, onConfirmBlock,
+        canReportAlsoBlock, reportReturnTarget, onCancelReport, onConfirmReport,
+        forwardReturnTarget
+    } = useOverlaysView({ shell, activeChannelId, personAliasGuid, rootElement, frame, openReactionPicker, closeReactionPicker });
+
+    const {
+        conversationTray, threadTray, conversationDraft, threadDraft, openingDraft, isAttachOffered, conversationSends, conversationFailure, threadSends, threadFailure, threadComposerKey, conversationTyping, threadTyping,
+        onMentionQuery, onComposerFocus, onDraftText, onDraftAlsoSent, onDraftMention, onConversationDragOver, onConversationDrop,
+        onSendReply, onEmojiPickerOpen, onEmojiChosen, onRetry, onRetryFailed, onDiscardFailed, mentionSourceFor
+    } = useComposers({ shell, activeChannelId, activeRow, isJoinBarShown, drawnThread, panelKind, isPanelHidden, conversationQuoteKey, threadQuoteKey });
+
+    // What the whole session shares, read by any part however deep: whether the chat is at a
+    // phone's width, who is signed in (replaced when a birthdate answer lets a new session in), the
+    // church, and the emoji and mention sources.
+    /**
+     * New message's Recent, read from the sidebar's rows as they change, so a block or a person
+     * chosen takes them out at once.
+     */
+    const recentPeopleShown = computed(() => recentPeople(
+        shell.value.channels.rows,
+        guid => shell.value.blocks.isBlocked(guid),
+        shell.value.directMessages.chosen.map(person => person.person_alias_guid)));
+
+    /** The church's campuses by name, in lower case, which name a person's campus wherever people are listed. */
+    const campusNames = computed((): Record<string, string> => Object.fromEntries(campuses.map(campus => [campus.guid.toLowerCase(), campus.name ?? ""])));
+
+    const scheduleNow = useLaterClock(() => {
+        if (shell.value.reveal.state.isMainRevealed) {
+            void shell.value.scheduled.refresh();
+        }
+    });
+    const scheduleChoice = computed(() => {
+        scheduleNow();
+        return shell.value.scheduled.choice(activeChannelId.value ?? "");
+    });
+    const later = computed(() => {
+        const room = activeRow.value;
+        if (!room || room.can_post === false || room.channel_type === "livestream") {
+            return null;
+        }
+        const tray = conversationTray.value;
+        return {
+            label: "Send later", lead: "Sends", inAddMenu: true, now: scheduleNow,
+            at: scheduleChoice.value.at, error: scheduleChoice.value.error,
+            retry: scheduleChoice.value.asked && !scheduleChoice.value.saving
+                ? { again: () => shell.value.scheduled.schedule(activeChannelId.value!), stop: () => shell.value.scheduled.stopChecking(activeChannelId.value!) }
+                : undefined,
+            unavailable: scheduleBlock(!!tray?.files.length, !!tray?.gif, !!conversationQuote.value)
+        };
+    });
+    const line = computed(() => {
+        const state = shell.value.scheduled.state;
+        return scheduledLine(state.rows, activeChannelId.value ?? "", scheduleNow(), scheduleChoice.value.at);
+    });
+
+    watch(() => scheduleChoice.value.error, reason => {
+        if (reason) {
+            announcer?.announce(reason);
+        }
+    });
+
+    function onConversationText(text: string): void {
+        if (text !== conversationDraft.value?.text && activeChannelId.value) {
+            shell.value.scheduled.edited(activeChannelId.value);
+        }
+        onDraftText(conversationQuoteKey.value, text);
+    }
+
+    watch([shownList, () => shell.value.scheduled.state.hasDot], ([list, dot]) => {
+        if (list === "scheduled" && dot) {
+            shell.value.scheduled.markSeen();
+        }
+    });
+
+    // Wait until the first frame has painted. Returning from another tab picks up its changes.
+    watch(() => shell.value.reveal.state.isMainRevealed, (shown, _, cleanup) => {
+        if (!shown) {
+            return;
+        }
+        const queue = shell.value.scheduled;
+        let frameId = requestAnimationFrame(() => {
+            frameId = requestAnimationFrame(() => void queue.refresh());
+        });
+        cleanup(() => cancelAnimationFrame(frameId));
+    }, { immediate: true });
+
+    function isPostingLocked(isInThread: boolean): boolean {
+        return (isInThread ? threadRow : activeRow).value?.can_post_code === "authz.leaders_only";
+    }
+
+    // Either box can close independently while a storage write is still waiting.
+    watch([() => isPostingLocked(false), () => isPostingLocked(true)], ([channel, thread]) => {
+        if (channel || thread) {
+            shell.value.drafts.flush();
+        }
+    });
+
+    provideChatSession({
+        pointsEnabled: computed(() => shell.value.channels.pointsEnabled),
+        pointImage: config.pointImage,
+        openQuestion: computed(() => drawnThread.value?.root ?? null),
+        setHelped: (id, helped) => shell.value.threads.setHelped(id, helped),
+        isPostingLocked,
+        isScheduling: computed(() => !!scheduleChoice.value.at),
+        isPhone,
+        // the header's fold into More, a tablet's width or narrower
+        isCompact,
+        me: computed(() => ({ personAliasGuid: personAliasGuid.value, name: personName.value, photoUrl: personPhotoUrl.value })),
+        church: { name: organizationName },
+        emojiSource,
+        mentionSource: mentionSourceFor,
+        backStack,
+        // her highlight words, which the feed marks and the notify choices name
+        highlightWords: computed(() => shell.value.prefs.state.notify.highlight_words),
+        // who may pin in any channel they have joined, which a message's menu offers
+        isChatAdministrator: computed(() => shell.value.members.state.isChatAdministrator),
+        // the church's campuses by name, which name a person's campus wherever people are listed
+        campusNames,
+        // whether chat reaches its server, which pauses sending and keeps each place quiet while it shows
+        connection: computed(() => shell.value.state.connection),
+        // DM Access, which a message's Forward and Reply in direct message reach as New message does
+        canDirectMessage: computed(() => shell.value.isNewMessageShown)
+    });
+
+    /**
+     * Whether the reader may pin in the open room, which the Pinned panel's Unpin and empty words
+     * follow, as a message's menu does: a member, by the room's kind and their standing in it.
+     */
+    const canPinHere = computed((): boolean => !!activeRow.value?.is_member
+        && canPinIn(activeKind.value, !!activeRow.value.is_leader, shell.value.members.state.isChatAdministrator));
+
+    // The chat's one voice for a screen reader, speaking from its root; the shell's rooms and
+    // settings speak in it too.
+    announcer = provideAnnouncer(rootElement);
+
+    // #endregion Computed Values
+
+    // #region Event Handlers
+
+    /** New message's send: to the conversation found, or the first message of a new one. */
+    function onSendFirst(body: string): void {
+        void shell.value.directMessages.sendFirst(body);
+    }
+
+    /**
+     * The conversation composer acts at the newest end, which a window far back does not draw: a
+     * send and Up's edit of the person's newest message both leave the window first, so the feed
+     * drawn at the newest is open as the row they act on goes up or opens.
+     */
+    function toNewest(): void {
+        if (activeChannelId.value) {
+            leaveWindow(activeChannelId.value);
+        }
+    }
+
+    /** The composer's send, seen arriving at the newest. */
+    function onSend(body: string): Promise<void> {
+        toNewest();
+        return shell.value.send(body);
+    }
+
+    /** Up in the empty conversation composer: the person's newest message opens in place, at the newest. */
+    function onEditLast(): void {
+        toNewest();
+        editNewestOwn();
+    }
+
+    /** Leave Browse through its room door before opening the thread in the conversation. */
+    async function openPreviewThread(channelId: string, place: ThreadPlace): Promise<void> {
+        await openFromMainView(channelId);
+        if (activeChannelId.value === channelId) {
+            onOpenThread(place);
+        }
+    }
+
+    function onJoin(): void {
+        if (activeChannelId.value) {
+            void shell.value.rooms.join(activeChannelId.value);
+        }
+    }
+
+    /**
+     * A failed row's own Delete: the send goes, and focus, which was on the row's marker and goes
+     * with it, is put in the box of the column the row was deleted from, or on the line saying why
+     * that box is locked. A reply also sent to the conversation can be deleted from either feed, so
+     * its copy in the conversation's feed hands focus to the conversation's box, not the thread's.
+     * The frame's focus owner skips the box on a phone, so no keyboard rises unasked, and focus
+     * goes on to the conversation's title, or the drawer's back chevron, rather than to the body.
+     *
+     * @param localId The failed send's key.
+     * @param within The column the row was in: the conversation's, or the thread drawer's panel.
+     */
+    function onDiscardRow(localId: string, within: NonNullable<FocusStopOptions["within"]>): void {
+        shell.value.sender.discard(localId);
+        void askFocus(["composer", "composer-locked", within === "panel" ? "panel-back" : "header"], { within });
+    }
+
+    /**
+     * The column's reveal is under way until its fade ends or is cancelled. It also ends with the
+     * room it revealed, so no later room's parts take the reveal's fade in place of their own
+     * rise, whatever the browser fired.
+     */
+    const isRevealing = ref(false);
+
+    watch(() => shell.value.reveal.state.isMainRevealed, isRevealed => {
+        if (isRevealed) {
+            isRevealing.value = true;
+        }
+    });
+
+    watch(activeChannelId, () => {
+        isRevealing.value = false;
+    });
+
+    /** A reveal animation has ended or been cancelled; a row's own animation ending inside the column says nothing about it. */
+    function onRevealAnimationEnd(event: AnimationEvent): void {
+        if (event.animationName === "chat-reveal-in") {
+            isRevealing.value = false;
+        }
+    }
+
+    /** The composer's own rise has ended; a strip inside it ending says nothing about the composer. */
+    function onComposerAnimationEnd(event: AnimationEvent): void {
+        if (event.target === event.currentTarget) {
+            isComposerEntering.value = false;
+        }
+    }
+
+    /**
+     * Focus that leaves New message or a room's details for nowhere, as a control that locks or
+     * goes away drops it, is owed to the next conversation that opens; focus the person puts
+     * anywhere in the chat pays it.
+     */
+    function onFrameFocusOut(event: FocusEvent): void {
+        const target = event.target as Element | null;
+        if (event.relatedTarget === null && target && isInViewOrDetails(target)) {
+            isFocusOwed = true;
+        }
+
+        onFocusOut(event);
+    }
+
+    /** Focus the person puts anywhere in the chat pays what is owed, and the frame notes the column it is in. */
+    function onFrameFocusIn(event: FocusEvent): void {
+        isFocusOwed = false;
+        onFocusIn(event);
+    }
+
+    /**
+     * Escape in Activity's field or on its tabs closes Activity, as it closes any panel from
+     * inside it: the head sits outside each list's panel, so the panel never hears the key.
+     */
+    function onActivityKeydown(event: KeyboardEvent): void {
+        if (event.key === "Escape" && !event.defaultPrevented) {
+            event.preventDefault();
+            closePanel();
+        }
+    }
+
+    /** Whether the connection state shows as a strip over a chat that has loaded. */
+    const isConnectionStrip = computed((): boolean => !isPromptShown.value && !isRefused.value && shell.value.state.connection.cause !== "ok" && !shell.value.state.connection.isFirstLoad);
+
+    /** Whether the connection state shows centred, in place of a chat that never loaded. */
+    const isConnectionCentred = computed((): boolean => !isPromptShown.value && !isRefused.value && shell.value.state.connection.cause !== "ok" && shell.value.state.connection.isFirstLoad);
+
+    // Says the outage is over once, politely, as the state closes over a chat that had loaded; a
+    // first load that opens says nothing, as any load that lands says nothing.
+    watch(() => [shell.value.state.connection.cause, shell.value.state.connection.isFirstLoad] as const, ([cause], [wasCause, wasFirstLoad]) => {
+        if (cause === "ok" && wasCause !== "ok" && !wasFirstLoad) {
+            showNotice({ code: "back-online", text: "Chat is back online.", icon: "check" });
+            announcer?.announce("Chat is back online.");
+        }
+    });
+
+    /** Shows a toast, one per code, the newest kept, so a second copy or delete restarts its toast. */
+    function showNotice(notice: ToastNotice): void {
+        notices.value = [...notices.value.filter(n => n.code !== notice.code), notice];
+    }
+
+    function onDismissNotice(notice: ToastNotice): void {
+        notices.value = notices.value.filter(n => n.code !== notice.code);
+    }
+
+    function onTurnOnPush(): void {
+        void shell.value.turnOnPush();
+    }
+
+    /** One of her notification settings, from Chat settings, for her settings to save. */
+    function onNotifySetting(key: NotifyKey, value: NotifySettings[NotifyKey]): void {
+        void shell.value.prefs.setNotify(key, value);
+    }
+
+    /** One of her sidebar choices, from Chat settings, for her settings to save. */
+    function onSidebarChoice(key: SidebarKey, value: SidebarSettings[SidebarKey]): void {
+        void shell.value.prefs.setSidebarChoice(key, value);
+    }
+
+    /** A choice in her status menu, from the sidebar's foot or the Chat settings group. */
+    function onStatusChoice(choice: StatusChoice): void {
+        void shell.value.prefs.setStatus(choice);
+    }
+
+    /** A send over the room's limit was held back: the toast names the limit. */
+    function onOverLimit(maxLength: number): void {
+        showNotice({ code: "over-limit", text: `This message is over the ${maxLength.toLocaleString()} character limit.`, icon: "alert" });
+    }
+
+    async function onSaveBirthdate(birthDate: DatePartsPickerValueBag): Promise<void> {
+        isSavingBirthdate.value = true;
+        const result = await invokeBlockAction<ChatBirthdateResultBag>("SaveBirthdate", { birthDate });
+        isSavingBirthdate.value = false;
+
+        const outcome = birthdateOutcome({ isSuccess: result.isSuccess, statusCode: result.statusCode, data: result.data });
+
+        if (outcome.kind === "retry") {
+            birthdateMessage.value = outcome.message;
+            return;
+        }
+
+        birthdateMessage.value = null;
+
+        if (outcome.kind === "refused") {
+            shell.value.state.gate = outcome.gate;
+            return;
+        }
+
+        await shell.value.stop();
+        personAliasGuid.value = outcome.session.personAliasGuid ?? "";
+        personName.value = fullName(outcome.session);
+        personPhotoUrl.value = outcome.session.personPhotoUrl ?? null;
+        personCampusGuid.value = outcome.session.personCampusGuid ?? null;
+        isProfileLavaConfigured.value = outcome.session.isProfileLavaConfigured === true;
+        shell.value = buildShell(outcome.session);
+        shellBuild.value++;
+        void shell.value.start();
+    }
+
+    // #endregion Event Handlers
+
+    // #region Functions
+
+    /** Whether an element is inside a full view in the conversation's place or the room's details. */
+    function isInViewOrDetails(element: Element): boolean {
+        return !!mainViewElement.value?.contains(element) || !!element.closest("[role='dialog']")?.querySelector("[data-focus-stop='details-identity']");
+    }
+
+    /** The person's name as the chat shows it, from the session Rock opened. */
+    function fullName(session: ChatShellSessionBag | null | undefined): string {
+        return [session?.personNickName, session?.personLastName].filter(part => !!part).join(" ");
+    }
+
+    // #endregion Functions
+
+    // #region Watchers
+
+    // A link to Chat settings opens it once chat is ready, so her settings have been read; a page
+    // refused, or asking a birthdate first, never opens it.
+    watch(() => shell.value.state.phase, phase => {
+        if (phase === "ready" && settingsSection.value) {
+            isSettingsOpen.value = true;
+        }
+    }, { immediate: true });
+
+    watch(isSettingsOpen, isOpen => {
+        if (!isOpen) {
+            settingsSection.value = null;
+        }
+    });
+
+    // The start speaks through the chat's one voice, whose regions sit at the root: outside the
+    // frame, so they outlive its swap for a refusal's notice, and outside every veil, inert and busy
+    // part, which a screen reader would not read or would hold back. Each change is said once.
+    watch(startAnnouncement, words => {
+        if (words) {
+            announcer?.announce(words);
+        }
+    });
+
+    // Before the new feed mounts, which reads it once. A window far back opening or closing in
+    // the same conversation draws the feed afresh, and enters as a switch does.
+    watch(activeChannelId, (now, before) => {
+        isFeedEntering.value = !!now && !!before && now !== before;
+    });
+    watch(() => activeChannelId.value ? shell.value.timelines.windowCount(activeChannelId.value) : null, (now, before) => {
+        if (now !== null && before !== null && now !== before) {
+            isFeedEntering.value = true;
+        }
+    });
+
+    // A hidden conversation may never get a sidebar row. Only a known preview replaces the boxes.
+    const composerAccess = computed(() => ({
+        isLocked: !shell.value.state.isComposerOpen,
+        lockedReason: lockedReason(posting.value, shell.value.state.service)
+    }));
+    const roomBar = computed(() => isJoinBarShown.value && activeChannelId.value ? {
+        name: activeTitle.value,
+        state: shell.value.rooms.joinOf(activeChannelId.value),
+        isReadOnly: activeRow.value?.is_read_only || activeFacts.value?.is_read_only,
+        onJoin,
+        onBrowse: () => openMainView("directory")
+    } : null);
+
+    // The join bar gives way to the composer in the same channel once the join settles, and the
+    // composer rises into its place. On a phone the column's header takes focus instead, so the
+    // keyboard stays down. Focus anywhere outside the bars stays where the person put it.
+    watch([isJoinBarShown, activeChannelId], ([isShown, channelId], [wasShown, wasChannelId]) => {
+        isComposerEntering.value = wasShown && !isShown && channelId === wasChannelId;
+        if (!isComposerEntering.value) {
+            return;
+        }
+
+        const inThread = threadJoinBar.value?.$el.contains(document.activeElement);
+        if (inThread || joinBar.value?.$el.contains(document.activeElement)) {
+            void askFocus(["composer", inThread ? "panel-start" : "header"], { within: inThread ? "panel" : "main" });
+        }
+    });
+
+    // The push worker's asks and taps, a press that lets a chime play, and the app icon's count,
+    // made here so the count's watch keeps its place among the block's.
+    const pushPage = usePushPage({ shell, openPlace });
+
+    // A conversation that opens in place of what had focus, New message after its first message
+    // or the details of a room just left, would leave focus on the page as those go: it moves to
+    // the composer of what opened, or on a phone, where that would raise the keyboard, its title.
+    // Read before the screen changes, while what had focus is still there. A leave's own sync can
+    // close the room before its door answers and opens the next, so focus that went with the
+    // closing is owed to the next conversation that opens, unless the person has put it somewhere.
+    watch([activeChannelId, () => shell.value.state.conversationChoice], ([now]) => {
+        const active = document.activeElement;
+        const root = rootElement.value;
+        const isFocusGoing = !!active && !!root?.contains(active) && isInViewOrDetails(active);
+        if (!now) {
+            isFocusOwed = isFocusOwed || isFocusGoing;
+            return;
+        }
+
+        const isFocusLost = !active || active === document.body;
+        const isOwed = isFocusOwed && isFocusLost;
+        isFocusOwed = false;
+        if (!isFocusGoing && !isOwed) {
+            return;
+        }
+
+        void askFocus(["composer", "header"], { within: "main" });
+    });
+
+    // The details go with the room's row when a reload no longer lists it, which a leave's own
+    // sync can bring before its door answers; focus they held is owed to what opens next.
+    watch(() => !!(activeChannelId.value && activeFacts.value && activeKind.value), (isShown, wasShown) => {
+        const active = document.activeElement;
+        if (wasShown && !isShown && !!active && isInViewOrDetails(active)) {
+            isFocusOwed = true;
+        }
+    });
+
+    // The panel column keeps drawing a closing drawer while it narrows, so a picker opened in the
+    // drawer would float over it, beside a message going away; the drawer's closing closes it.
+    watch(panelKind, () => {
+        if (heldPicker.value?.column === "thread") {
+            closeReactionPicker();
+        }
+    });
+
+    // #endregion Watchers
+
+    // #region Lifecycle Hooks
+
+    onMounted(() => {
+        // Once per load: the church color and whether the page's Rock theme can follow the system into dark.
+        if (rootElement.value) {
+            applyChatTheme(rootElement.value);
+
+            if (typeof ResizeObserver !== "undefined") {
+                resizeObserver = new ResizeObserver(onResize);
+                resizeObserver.observe(rootElement.value);
+                activityHeadObserver = new ResizeObserver(() => {
+                    activityHeadHeight.value = activityHead.value?.offsetHeight ?? 0;
+                });
+                if (activityHead.value) {
+                    activityHeadObserver.observe(activityHead.value);
+                }
+            }
+        }
+
+        pushPage.attach();
+        void shell.value.start();
+    });
+
+    onBeforeUnmount(() => {
+        resizeObserver?.disconnect();
+        activityHeadObserver?.disconnect();
+        pushPage.detach();
+        void shell.value.stop();
+    });
+
+    // #endregion Lifecycle Hooks
+</script>

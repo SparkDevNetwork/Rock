@@ -26,7 +26,7 @@
 import { readFileSync } from "fs";
 import { join } from "path";
 import { mount, VueWrapper } from "@vue/test-utils";
-import { nextTick, reactive } from "vue";
+import { defineComponent, h, nextTick, onErrorCaptured, reactive } from "vue";
 import { ChannelFacts, MentionRow, SidebarRow, TimelineMessage } from "../../../../src/Communication/Chat/ChatShell/types.partial";
 import { ShellOptions } from "../../../../src/Communication/Chat/ChatShell/shell.partial";
 import ChannelDirectoryComponent from "../../../../src/Communication/Chat/ChatShell/components/channelDirectory.partial.obs";
@@ -891,7 +891,7 @@ async function fadeOut(): Promise<void> {
  */
 async function mountBlock(width: number, isTransitionKept = false): Promise<VueWrapper> {
     blockWidth = width;
-    const ChatShell = (await import("../../../../src/Communication/Chat/chatShell.obs")).default;
+    const ChatShell = (await import("../../../../src/Communication/Chat/ChatShell/frame.partial.obs")).default;
     wrapper = mount(ChatShell, { attachTo: document.body, global: isTransitionKept ? { stubs: { transition: false } } : {} });
     await settle();
     return wrapper;
@@ -984,6 +984,85 @@ afterEach(() => {
     resetConfig();
     FakeResizeObserver.all = [];
     document.body.innerHTML = "";
+});
+
+describe("chat's error boundary", () => {
+    const problem = new Error("test failure");
+    const rock = jest.fn();
+
+    async function mountInRock(): Promise<VueWrapper> {
+        const block = (await import("../../../../src/Communication/Chat/chatShell.obs")).default;
+        wrapper = mount(defineComponent({
+            setup() {
+                onErrorCaptured(error => {
+                    rock(error);
+                    return false;
+                });
+                return () => h(block);
+            }
+        }), { attachTo: document.body });
+        await settle();
+        return wrapper;
+    }
+
+    beforeEach(() => {
+        rock.mockClear();
+        jest.spyOn(console, "error").mockImplementation(() => undefined);
+    });
+
+    afterEach(() => { jest.restoreAllMocks(); });
+
+    test("logs a child error with its stack and leaves the working conversation in place", async () => {
+        const w = await mountInRock();
+        await openRow(w, team.channel_id);
+        const input = w.get("[data-testid='composer-input']").element;
+        typeText(input, "Keep this draft");
+        await settle();
+        (mockShell!.mentions as { search: jest.Mock }).search.mockImplementationOnce(() => { throw problem; });
+        w.getComponent(ComposerComponent).vm.$emit("mentionQuery", "kyle");
+        await settle();
+        expect(rock).not.toHaveBeenCalled();
+        expect(console.error).toHaveBeenCalledWith(expect.any(String), problem);
+        expect(w.get("[data-testid='composer-input']").element).toBe(input);
+        expect(input.textContent).toContain("Keep this draft");
+    });
+
+    test("offers reload when chat's frame itself can no longer draw", async () => {
+        const w = await mountInRock();
+        mockShell!.isReadHeld = () => { throw problem; };
+        (mockShell!.state as { banner: string }).banner = "Changed";
+        await settle();
+        expect(rock).not.toHaveBeenCalled();
+        expect(console.error).toHaveBeenCalledWith(expect.any(String), problem);
+        expect(w.find("[data-testid='chat-frame']").exists()).toBe(false);
+        expect(w.text()).toContain("Couldn't load chat");
+        expect(document.activeElement).toBe(w.get(".chat-shell").element);
+        expect(w.get("button").text()).toBe("Reload");
+        expect(mockShell!.stop).toHaveBeenCalled();
+    });
+});
+
+test("switches from members through a direct room with no other people and back to typing a mention", async () => {
+    const w = await mountBlock(1200, true);
+    const alone = { ...dmAnna, dm_people: [], dm_other_count: 0, title: "" };
+    (mockShell!.channels as { rows: SidebarRow[] }).rows.splice(1, 1, alone);
+    timelineOf(alone.channel_id).messages.push(storedMessage(71, { pieces: [] }));
+    roomsOf().state.facts[team.channel_id] = roomFacts({ channel_id: team.channel_id, member_count: 120 });
+    await openRow(w, team.channel_id);
+    await w.get("[data-testid='frame-main'] [data-testid='header-members']").trigger("click");
+    await settle();
+    await openRow(w, alone.channel_id);
+    expect(w.get("[data-testid='frame-main']").text()).toContain("message 71");
+    await openRow(w, team.channel_id);
+    const input = w.get("[data-testid='composer-input']").element;
+    typeText(input, "@kyle");
+    await settle();
+    typeText(input, "henn");
+    await settle();
+    expect(input.textContent).toContain("@kylehenn");
+    await openRow(w, alone.channel_id);
+    await fadeOut();
+    expect(w.get("[data-testid='frame-main']").text()).toContain("message 71");
 });
 
 describe("the frame on a wide block", () => {
@@ -1291,7 +1370,7 @@ describe("the phone panes", () => {
     // Reduced motion takes the shared distances to nothing, so panes moved by them are left a
     // fade, as the folded sidebar and a sheet's pages are; a pane waiting aside is faded out too.
     test("a waiting pane moves by the shared sheet distance and fades, so reduced motion leaves a fade", () => {
-        const block = join(shellFolder, "../chatShell.obs");
+        const block = join(shellFolder, "frame.partial.obs");
         const waiting = [
             /\[data-phone="true"\] \.chat-frame\[data-pane="list"\] \.chat-frame-main$/,
             /\[data-phone="true"\] \.chat-frame\[data-pane="conversation"\] \.chat-frame-side$/,
@@ -1865,7 +1944,7 @@ describe("the phone's Back, one screen at a time", () => {
     // The pane under the front one waits a quarter left; Activity under a conversation opened
     // from it is drawn under the conversation, which slides over it.
     test("Activity under a conversation waits a quarter left, under the conversation", () => {
-        const block = join(shellFolder, "../chatShell.obs");
+        const block = join(shellFolder, "frame.partial.obs");
 
         const under = styleRules(block, /\[data-phone="true"\] \.chat-frame\[data-under="panel"\] \.chat-frame-panel$/).join(";");
         expect(under).toMatch(/opacity:\s*0;/);
@@ -1884,7 +1963,7 @@ describe("focus moved late, through the frame's one settle", () => {
     // A move made after the patch, as a join landing or a room opening in focus's place, asks the
     // frame, so the last ask of a tick wins and none lands on a part going away.
     test("the shell and the frame ask the one settle for focus, never put it themselves a tick late", () => {
-        const shellSource = readFileSync(join(shellFolder, "../chatShell.obs"), "utf8");
+        const shellSource = readFileSync(join(shellFolder, "frame.partial.obs"), "utf8");
         const frameSource = readFileSync(join(shellFolder, "composables/useFrameView.partial.ts"), "utf8");
 
         expect(shellSource).not.toMatch(/nextTick\(\(\) => focusStop\(/);
@@ -2800,7 +2879,7 @@ describe("the panel column", () => {
 
     /** The frame's own style rules, selector and body, read from the block's source. */
     function frameRules(): Array<{ selector: string, body: string }> {
-        const source = readFileSync(join(__dirname, "../../../../src/Communication/Chat/chatShell.obs"), "utf8");
+        const source = readFileSync(join(__dirname, "../../../../src/Communication/Chat/ChatShell/frame.partial.obs"), "utf8");
         const style = source.slice(source.indexOf("<style"), source.indexOf("</style>")).replace(/\/\*[\s\S]*?\*\//g, "");
         return Array.from(style.matchAll(/([^{}]+)\{([^{}]*)\}/g)).map(m => ({ selector: m[1].trim(), body: m[2] }));
     }
@@ -3056,7 +3135,7 @@ describe("the panel column", () => {
     // over the sheet's swap as the new come in, the old one laid over so nothing jumps.
     test("crossfades from one panel to the next through one transition on the column's slot", () => {
         const rules = frameRules();
-        const source = readFileSync(join(__dirname, "../../../../src/Communication/Chat/chatShell.obs"), "utf8");
+        const source = readFileSync(join(__dirname, "../../../../src/Communication/Chat/ChatShell/frame.partial.obs"), "utf8");
 
         expect(source).toMatch(/<Transition name="chat-panel-swap" @beforeLeave="onPanelLeave">/);
         expect(rules.some(r => r.selector.includes(".chat-panel-swap-leave-active") && /position:\s*absolute/.test(r.body))).toBe(true);
@@ -3068,7 +3147,7 @@ describe("the panel column", () => {
     // reach while Activity is not shown, and fade by a rule on the same swap duration.
     test("holds one transition in the panel column, Activity's tabs fading by a rule of their own", () => {
         const rules = frameRules();
-        const source = readFileSync(join(__dirname, "../../../../src/Communication/Chat/chatShell.obs"), "utf8");
+        const source = readFileSync(join(__dirname, "../../../../src/Communication/Chat/ChatShell/frame.partial.obs"), "utf8");
         const aside = source.slice(source.indexOf("<aside ref=\"panelElement\""), source.indexOf("</aside>"));
 
         expect(aside.match(/<Transition\b/g)).toHaveLength(1);
@@ -5517,7 +5596,7 @@ describe("the toasts", () => {
     // Only the place's style reads it, so the pill coming and going, as it does while a landing
     // scrolls, draws nothing of the shell again and hands the feed no fresh lists mid-scroll.
     test("rise by how far the feed's foot reaches, and stand on their own place while nothing stands there", async () => {
-        const source = readFileSync(join(__dirname, "../../../../src/Communication/Chat/chatShell.obs"), "utf8");
+        const source = readFileSync(join(__dirname, "../../../../src/Communication/Chat/ChatShell/frame.partial.obs"), "utf8");
         const style = source.slice(source.indexOf("<style"), source.indexOf("</style>")).replace(/\/\*[\s\S]*?\*\//g, "");
         const placeRules = Array.from(style.matchAll(/([^{}]+)\{([^{}]*)\}/g))
             .map(m => ({ selector: m[1].trim(), body: m[2] }))
@@ -6829,12 +6908,12 @@ describe("a channel the person has not joined", () => {
     test("the composer's re-entry only fades in under reduced motion", () => {
         // It rises by the sheet's rise, which is nothing under reduced motion, so the one
         // enter motion is a fade there and the composer keeps no reduced rule of its own.
-        const source = readFileSync(join(__dirname, "../../../../src/Communication/Chat/chatShell.obs"), "utf8");
+        const source = readFileSync(join(__dirname, "../../../../src/Communication/Chat/ChatShell/frame.partial.obs"), "utf8");
         const rule = /\.chat-composer\.is-entering\s*\{([^}]*)\}/.exec(source)?.[1] ?? "";
 
         expect(rule).not.toMatch(/--chat-rise:/);
         expect(rule).toMatch(/animation:\s*chat-enter /);
-        expect(reducedMotionRules("../../../../src/Communication/Chat/chatShell.obs").some(r => /\.chat-composer\.is-entering/.test(r.selector))).toBe(false);
+        expect(reducedMotionRules("../../../../src/Communication/Chat/ChatShell/frame.partial.obs").some(r => /\.chat-composer\.is-entering/.test(r.selector))).toBe(false);
     });
 
     test("never shows the join bar in a channel the person is in, whose composer is simply there", async () => {
@@ -9152,7 +9231,7 @@ describe("her own status", () => {
     }
 
     test("is closed in the tab that has learned the church is read only, the other tab's left open, and opens again after", async () => {
-        const block = (await import("../../../../src/Communication/Chat/chatShell.obs")).default;
+        const block = (await import("../../../../src/Communication/Chat/ChatShell/frame.partial.obs")).default;
         const tabA = mount(block, { attachTo: document.body });
         await settle();
         const shellA = mockShell!;
@@ -9249,7 +9328,7 @@ describe("her own status", () => {
                 }
             }
         };
-        const block = (await import("../../../../src/Communication/Chat/chatShell.obs")).default;
+        const block = (await import("../../../../src/Communication/Chat/ChatShell/frame.partial.obs")).default;
         wrapper = mount(block, { attachTo: document.body, global: { mixins: [counter] } });
         await settle();
         shellState(mockShell!).isStatusShown = true;

@@ -27,10 +27,7 @@
     "Rock.JavaScript.Obsidian.Blocks/src/Communication/Chat/ChatShell/components/attachments.partial.obs": 1
   },
   "P8": {},
-  "P9": {
-    "Rock.JavaScript.Obsidian.Blocks/src/Communication/Chat/ChatShell/components/chatSettings.partial.obs": 1,
-    "Rock.JavaScript.Obsidian.Blocks/src/Communication/Chat/chatShell.obs": 1
-  },
+  "P9": {},
   "P10": {},
   "P15": {
     "Rock.JavaScript.Obsidian.Blocks/src/Communication/Chat/ChatShell/shell.partial.ts": 5

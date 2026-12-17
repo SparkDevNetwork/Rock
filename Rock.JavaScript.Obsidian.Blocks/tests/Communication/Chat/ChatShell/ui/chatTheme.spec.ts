@@ -1027,7 +1027,7 @@ describe("the components' own styles", () => {
         expect(declarationOf(sheetPath, `#content-wrapper ${holder} > .main-content`, "display")).toBe("none");
         expect(declarationOf(sheetPath, ".chat-page", "height")).toBe(normalize("calc(100vh - var(--top-header-height, 80px) - var(--context-slicer-height, 0px))"));
 
-        const shellPath = resolve(components, "../../chatShell.obs");
+        const shellPath = resolve(components, "../frame.partial.obs");
         expect(readFileSync(shellPath, "utf8")).toMatch(/class="chat-shell chat-page"/);
         expect(declarationOf(shellPath, ".chat-shell", "height")).toBe("");
         expect(declarationOf(shellPath, ".chat-shell", "border-radius")).toBe("");
@@ -1042,7 +1042,7 @@ describe("the components' own styles", () => {
     // above it.
     test("each surface reaching the window's foot paints to it and keeps its content above the admin footer's room", () => {
         const foot = "var(--chat-page-foot, 0px)";
-        const shellPath = resolve(components, "../../chatShell.obs");
+        const shellPath = resolve(components, "../frame.partial.obs");
         const ui = resolve(components, "../ui");
 
         expect(declarationOf(resolve(components, "channelSidebar.partial.obs"), ".chat-side", "padding-bottom")).toBe(normalize(foot));
@@ -1067,7 +1067,7 @@ describe("the components' own styles", () => {
     // reaction card is a popover and pops as one.
     test("no part changes the sheet's rise; a part that enters by less names the entrance's own distance", () => {
         const shell = resolve(components, "..");
-        const parts = [...readdirSync(components).map(n => resolve(components, n)), ...readdirSync(resolve(shell, "ui")).map(n => resolve(shell, "ui", n)), resolve(shell, "../chatShell.obs")]
+        const parts = [...readdirSync(components).map(n => resolve(components, n)), ...readdirSync(resolve(shell, "ui")).map(n => resolve(shell, "ui", n)), resolve(shell, "../chatShell.obs"), resolve(shell, "frame.partial.obs")]
             .filter(path => path.endsWith(".obs"));
         for (const path of parts) {
             expect({ part: basename(path), setsRise: /--chat-rise:/.test(readFileSync(path, "utf8")) }).toEqual({ part: basename(path), setsRise: false });
@@ -1104,7 +1104,7 @@ describe("the components' own styles", () => {
     // find on the page, which would drag the panel in from the column's edge instead of sliding it.
     // The oldest Safari Rock supports has no clip and keeps hidden.
     test("the panel column and the frame around it clip their overflow where the browser can, so nothing scrolls them", () => {
-        const shellPath = resolve(components, "../../chatShell.obs");
+        const shellPath = resolve(components, "../frame.partial.obs");
         const isClipSupported = (rule: Rule): boolean => rule.media === normalize("@supports (overflow: clip)");
         const selectors = selectorsOf(readSheet(shellPath));
 
@@ -1425,7 +1425,7 @@ describe("the components' own styles", () => {
     // The feed owns its rise (it plays when the column is revealed), so the reveal only fades the
     // column's parts: a second, lifting animation on the feed would restart its own when it ended.
     test("the first load's reveal only fades the column's parts and leaves the feed's rise to the feed", () => {
-        const shellPath = resolve(components, "../../chatShell.obs");
+        const shellPath = resolve(components, "../frame.partial.obs");
 
         expect(declarationOf(shellPath, ".chat-frame-under.is-revealing > *", "animation")).toBe(normalize("chat-reveal-in var(--chat-d-reveal) var(--chat-ease-in) both"));
         expect(declarationOf(shellPath, ".chat-frame-under.is-revealing :deep(.chat-feed)", "animation")).toBe("");

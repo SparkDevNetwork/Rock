@@ -152,7 +152,7 @@ describe("the connection strip's motion", () => {
     const file = "ChatShell/components/connectionState.partial.obs";
 
     test("the frame plays the strip's coming and going", () => {
-        expect(source("chatShell.obs")).toMatch(/<Transition name="chat-conn">\s*<ConnectionState v-if="isConnectionStrip"/);
+        expect(source("ChatShell/frame.partial.obs")).toMatch(/<Transition name="chat-conn">\s*<ConnectionState v-if="isConnectionStrip"/);
     });
 
     test("opens from no row height and fades in, then closes back to none and fades out", () => {

@@ -10,9 +10,9 @@
         </template>
 
         <div class="chat-ms-id">
-            <Avatar :people="[{ name: personName, photoUrl: personPhotoUrl }]" :size="44" :status="ownStatus" own />
+            <Avatar :people="[{ name: viewer.name, photoUrl: viewer.photoUrl }]" :size="44" :status="ownStatus" own />
             <span class="chat-ms-main">
-                <b class="chat-ms-name" data-testid="settings-name">{{ personName }}</b>
+                <b class="chat-ms-name" data-testid="settings-name">{{ viewer.name }}</b>
                 <span v-if="campusName" class="chat-ms-meta" data-testid="settings-meta">{{ campusName }}</span>
             </span>
         </div>
@@ -388,22 +388,6 @@
             default: null
         },
 
-        /** The person's primary alias, whose own face the identity draws. */
-        personAliasGuid: {
-            type: String,
-            default: ""
-        },
-
-        personName: {
-            type: String,
-            default: ""
-        },
-
-        personPhotoUrl: {
-            type: String as PropType<string | null>,
-            default: null
-        },
-
         /** The person's campus by its name, or null where they have none the church lists. */
         campusName: {
             type: String as PropType<string | null>,
@@ -598,7 +582,8 @@
     /** The chat's one voice, which speaks from inside the dialog while it is open. */
     const { announce } = useAnnouncer();
 
-    const statusOf = useFaceStatus(() => props.personAliasGuid ? [props.personAliasGuid] : [], 0);
+    const { me: viewer, connection } = useChatSession();
+    const statusOf = useFaceStatus(() => viewer.value.personAliasGuid ? [viewer.value.personAliasGuid] : [], 0);
 
     /** The server's time, which her Busy's end is read by, as her face reads it. */
     const serverNow = useStatusClock();
@@ -610,7 +595,7 @@
 
     // #region Computed Values
 
-    const ownStatus = computed(() => props.personAliasGuid ? statusOf(props.personAliasGuid) : null);
+    const ownStatus = computed(() => viewer.value.personAliasGuid ? statusOf(viewer.value.personAliasGuid) : null);
 
     /**
      * Whether no missed chat email can go now: the church's are off, or its online status is, since
@@ -742,9 +727,6 @@
 
     /** At the limit the field is held, so no word is typed only to be refused. */
     const isWordsFull = computed((): boolean => props.notify.highlight_words.length >= wordMaxCount.value);
-
-    /** The whole chat's connection state, which speaks for a failure the connection caused while it shows. */
-    const connection = useChatSession().connection;
 
     /**
      * Nothing listed while the state shows: the list on its way, or failed for the connection. It

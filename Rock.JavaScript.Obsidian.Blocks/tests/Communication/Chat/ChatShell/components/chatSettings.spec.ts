@@ -48,11 +48,9 @@ const me = { show_profile_details: true, is_open_dm_allowed: false, reaction_pus
  */
 function mountSettings(props: Record<string, unknown> = {}, isPhone = false, connection?: "ok" | "offline" | "ourSide"): VueWrapper {
     wrapper = mount(ChatSettings, {
-        global: { stubs: { "transition-group": false }, ...(isPhone || connection ? { provide: providedSession({ isPhone, connection }) } : {}) },
+        global: { stubs: { "transition-group": false }, provide: providedSession({ isPhone, connection, me: { personAliasGuid: viewer, name: "Jordan Lee", photoUrl: null } }) },
         props: {
             isOpen: true,
-            personName: "Jordan Lee",
-            personPhotoUrl: null,
             campusName: "Downtown Campus",
             organizationName: "Cedar Hill",
             me,
@@ -794,14 +792,14 @@ describe("online status", () => {
     }
 
     test("the identity draws her own face, its words said by the Status group's line rather than after her name", () => {
-        const w = mountSettings({ personAliasGuid: viewer });
+        const w = mountSettings();
 
         expect(badgesIn(identity(w))).toEqual([{ state: "online", isMoving: false }]);
         expect(w.get("[data-testid='settings-name']").text()).toBe("Jordan Lee");
     });
 
     test("the identity draws her hollow ring under Appear offline, since it is her own face", async () => {
-        const w = mountSettings({ personAliasGuid: viewer });
+        const w = mountSettings();
 
         status.mine.value = { busy_until: null, appear_offline: true };
         await nextTick();
@@ -817,12 +815,12 @@ describe("online status", () => {
         try {
             const end = new Date(2026, 10, 10, 14, 5).toISOString();
             status.store.clockFrom(Date.now() / 1000 + 600);
-            const ahead = mountSettings({ personAliasGuid: viewer, statusChoice: { busy_until: end, appear_offline: false } });
+            const ahead = mountSettings({ statusChoice: { busy_until: end, appear_offline: false } });
             expect(plain(ahead.get("[data-testid='status-row'] .chat-sg-title").text())).toBe("Automatic");
             ahead.unmount();
 
             status.store.clockFrom(Date.now() / 1000 - 600);
-            const behind = mountSettings({ personAliasGuid: viewer, statusChoice: { busy_until: end, appear_offline: false } });
+            const behind = mountSettings({ statusChoice: { busy_until: end, appear_offline: false } });
             expect(plain(behind.get("[data-testid='status-row'] .chat-sg-title").text())).toMatch(/^Busy, notifications paused until 2:05\sPM$/u);
             jest.advanceTimersByTime(5 * 60_000 + 1000);
             await nextTick();

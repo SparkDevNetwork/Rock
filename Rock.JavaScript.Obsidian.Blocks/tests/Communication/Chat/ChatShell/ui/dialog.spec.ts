@@ -84,7 +84,7 @@ describe("the dialog's footer", () => {
     });
 
     test("is handed large buttons by every screen that fills it", () => {
-        const files = [...readdirSync(join(shellFolder, "components")).map(file => join(shellFolder, "components", file)), join(shellFolder, "../chatShell.obs")]
+        const files = [...readdirSync(join(shellFolder, "components")).map(file => join(shellFolder, "components", file)), join(shellFolder, "../chatShell.obs"), join(shellFolder, "frame.partial.obs")]
             .filter(path => path.endsWith(".obs"));
         const footers = files.flatMap(path => {
             const text = readFileSync(path, "utf8");
