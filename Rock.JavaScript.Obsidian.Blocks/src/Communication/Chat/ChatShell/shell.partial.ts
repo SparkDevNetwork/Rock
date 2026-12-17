@@ -897,11 +897,19 @@ export function createChatShell(options: ShellOptions): ChatShell {
         });
     }
 
-    function returnWords(place: string, body: string, pieces?: DisplayPiece[]): void {
+    function returnWords(place: string, body: string, pieces?: DisplayPiece[]): boolean {
+        // An answer can outlive its login. A stale page must not redisplay words even in memory.
+        const owner = options.signInMark?.()?.owner;
+        if (owner !== login?.owner || (owner && owner !== personAliasGuid.toLowerCase())) {
+            drafts.checkOwner();
+            return false;
+        }
+
         // The next draft may already be under way by the time the answer arrives.
         drafts.append(place, body);
         pieces?.filter(piece => piece.type === "mention").forEach(piece => drafts.addMention(place, piece));
         drafts.flush();
+        return true;
     }
 
     const messageActions = createMessageActions({
@@ -1262,7 +1270,10 @@ export function createChatShell(options: ShellOptions): ChatShell {
         onGifsOff: () => gifs.turnOff(),
         onHandBack: (row, notice) => {
             const place = quoteKey(row.channelId, row.parentId);
-            returnWords(place, row.body, row.mentions);
+            if (!returnWords(place, row.body, row.mentions)) {
+                sender.discard(row.localId);
+                return;
+            }
             if (row.errorCode === "authz.leaders_only" && row.attachments) {
                 attachments.restore(place, row.attachments);
             }

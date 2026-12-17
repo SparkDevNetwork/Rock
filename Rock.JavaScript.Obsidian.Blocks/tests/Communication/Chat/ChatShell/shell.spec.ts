@@ -6712,8 +6712,8 @@ describe("a send refused in a conversation", () => {
         } as unknown as SidebarRow;
     }
 
-    async function startedIn(row: SidebarRow): Promise<ReturnType<typeof build>> {
-        const h = build();
+    async function startedIn(row: SidebarRow, signInMark?: ShellOptions["signInMark"]): Promise<ReturnType<typeof build>> {
+        const h = build({ signInMark });
         h.bootstrap.value = { channels: [row], reactions: [], me: { unread_mentions: [] } };
         const starting = h.shell.start();
         await settle();
@@ -6727,6 +6727,35 @@ describe("a send refused in a conversation", () => {
     }
 
     const rowOf = (h: ReturnType<typeof build>): SidebarRow => h.shell.channels.rows.find(r => r.channel_id === channelA) as SidebarRow;
+
+    test.each(["send", "edit"])("a late %s refusal cannot restore a previous sign-in's words", async action => {
+        let owner = person;
+        const h = await startedIn(memberFacts(channelA) as SidebarRow, () => ({ owner, kept: true }));
+        const closed = refusal("authz.leaders_only", "Only leaders and chat admins can post here.");
+        const message = h.shell.timelines.state(channelA).messages[0];
+        h.sendRefusals.value = [closed];
+        h.heldSends.value = [];
+        if (action === "edit") {
+            h.shell.messageActions.startEdit(channelA, message.id);
+        }
+        const pending = action === "edit" ? h.shell.messageActions.saveEdit("Private edit") : h.shell.send("Private send");
+        await settle();
+
+        owner = "b0000002-0000-4000-8000-000000000000";
+        if (action === "edit") {
+            const edit = h.saves.find(s => s.channelId === undefined && s.messageId === message.id);
+            edit!.answer.resolve(fakeResponse(closed.status, closed.body));
+        }
+        else {
+            h.heldSends.value[0].resolve();
+        }
+        await pending;
+        await settle();
+
+        expect(h.shell.sender.pending(channelA)).toEqual([]);
+        expect(h.shell.drafts.of(quoteKey(channelA)).text).toBe("");
+        expect(JSON.stringify(h.stored)).not.toContain("Private");
+    });
 
     test("a leaders-only refusal returns the quote and file and keeps words typed during the send", async () => {
         const h = await startedIn(memberFacts(channelA) as SidebarRow);
