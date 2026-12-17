@@ -1324,6 +1324,18 @@ describe("the Highlight words page", () => {
         expect(w.emitted("notify")).toEqual([["highlight_words", ["pushpay", "sound board"]]]);
     });
 
+    test("Add treats repeated spaces in a highlight phrase as one", async () => {
+        const w = mountSettings({ notify });
+        await openNotifyPage(w, "words-row");
+        await w.get("[data-testid='word-field'] input").setValue("  Sound   Board ");
+        await w.get("[data-testid='word-add']").trigger("click");
+        expect(w.emitted("notify")).toBeUndefined();
+
+        await w.get("[data-testid='word-field'] input").setValue("  North   Gate ");
+        await w.get("[data-testid='word-add']").trigger("click");
+        expect(w.emitted("notify")).toEqual([["highlight_words", ["pushpay", "my well", "sound board", "north gate"]]]);
+    });
+
     test("Enter adds a word trimmed and in lower case, once; one too short or already listed adds nothing", async () => {
         const w = mountSettings({ notify });
         await openNotifyPage(w, "words-row");

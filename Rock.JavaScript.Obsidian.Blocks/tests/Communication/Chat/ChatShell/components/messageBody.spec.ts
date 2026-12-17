@@ -463,6 +463,11 @@ describe("the reader's highlight words", () => {
         expect(body.text()).toBe("Giving moved to Pushpay, so the Sound Board crew knows.");
     });
 
+    test("spaces in a message are matched literally", () => {
+        expect(marks(marked(["north gate"], { text: "meet at North Gate" }))).toEqual(["North Gate"]);
+        expect(marks(marked(["north gate"], { text: "meet at North  Gate" }))).toEqual([]);
+    });
+
     test("her own message is never marked", () => {
         const body = marked(["pushpay"], { text: "I will ask about Pushpay too." }, false);
 

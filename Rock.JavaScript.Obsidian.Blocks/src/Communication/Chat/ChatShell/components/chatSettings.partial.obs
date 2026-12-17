@@ -859,11 +859,10 @@
     }
 
     /**
-     * Adds the typed word, trimmed and in lower case as the platform keeps it. One too short, or
-     * one she already keeps, adds nothing; the field empties either way, as the word is had.
+     * Use the same spacing and case as the platform before checking length and duplicates.
      */
     function onAddWord(): void {
-        const word = wordDraft.value.trim().toLowerCase();
+        const word = wordDraft.value.trim().replace(/\s+/g, " ").toLowerCase();
 
         // Counted in characters as the platform counts them, not in UTF-16 units, in which one
         // emoji is two.
