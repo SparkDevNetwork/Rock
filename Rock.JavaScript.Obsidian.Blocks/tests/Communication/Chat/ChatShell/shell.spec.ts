@@ -819,12 +819,6 @@ describe("createChatShell", () => {
             return { h, opening };
         }
 
-        async function holdWindow(h: ReturnType<typeof build>, opening: Promise<string>): Promise<void> {
-            h.history[channelA].shift()?.resolve(fakeResponse(200, { ...page(5), has_more: true }));
-            h.history[channelA].shift()?.resolve(fakeResponse(200, { ...page(6), has_more: true }));
-            expect(await opening).toBe("held");
-        }
-
         async function leaveForB(h: ReturnType<typeof build>): Promise<void> {
             const toB = h.shell.selectChannel(channelB);
             await settle();
@@ -877,6 +871,22 @@ describe("createChatShell", () => {
             expect(h.shell.channels.rowOf(channelA)).toEqual(expect.objectContaining({ mention_count: 0 }));
         });
 
+        test("a link to the room beneath a full view uncovers its message, while a background read leaves the view alone", async () => {
+            const h = await started();
+            const { host, frame } = mountFrame(h);
+            void frame.openMainView("newdm");
+            await h.shell.reloadChannel(channelA);
+            await settle();
+            expect(frame.mainView.value).toBe("newdm");
+
+            frame.openPlace(channelA, null, 10);
+            await settle();
+            expect(frame.mainView.value).toBeNull();
+            expect(frame.landingMessageId.value).toBe(10);
+            host.unmount();
+            await h.shell.stop();
+        });
+
         // A landing opens its conversation with the feed held blank until the window holds the
         // message, so the newest page read first is never on screen, nor what arrives meanwhile.
         test("a landing from another room keeps what arrives while the room's newest page is read, bold with its badge after leaving", async () => {
@@ -888,14 +898,7 @@ describe("createChatShell", () => {
             await starting;
             await settle();
 
-            let frame!: Frame;
-            const activeChannelId = computed(() => h.shell.state.activeChannelId);
-            const host = mount(defineComponent({
-                setup() {
-                    frame = useFrameView({ shell: shallowRef(h.shell), activeChannelId, rootElement: ref(), linkedReply: null, linkedMessage: null, campuses: [], showNotice: () => undefined });
-                    return () => vueH("div");
-                }
-            }));
+            const { host, frame } = mountFrame(h);
 
             const landing = frame.landInConversation(channelA, 5);
             await settle();
@@ -1243,6 +1246,24 @@ function topicOf(h: ReturnType<typeof build>, topic: string): LiveTopic {
         throw new Error(`${topic} was never joined`);
     }
     return found;
+}
+
+async function holdWindow(h: ReturnType<typeof build>, opening: Promise<string>): Promise<void> {
+    h.history[channelA].shift()?.resolve(fakeResponse(200, { ...page(5), has_more: true }));
+    h.history[channelA].shift()?.resolve(fakeResponse(200, { ...page(6), has_more: true }));
+    expect(await opening).toBe("held");
+}
+
+function mountFrame(h: ReturnType<typeof build>): { host: VueWrapper, frame: Frame } {
+    let frame!: Frame;
+    const activeChannelId = computed(() => h.shell.state.activeChannelId);
+    const host = mount(defineComponent({
+        setup() {
+            frame = useFrameView({ shell: shallowRef(h.shell), activeChannelId, rootElement: ref(), linkedReply: null, linkedMessage: null, campuses: [], showNotice: () => undefined });
+            return () => vueH("div");
+        }
+    }));
+    return { host, frame };
 }
 
 /** Starts the shell with channel A open and joined. */
@@ -6955,6 +6976,69 @@ describe("a send refused in a conversation", () => {
         await settle();
 
         expect(h.shell.sender.pending(channelA)[0].reason?.alone).toBe("You can't mention everyone in this conversation.");
+    });
+
+    test.each(["allowed", "refused", "retryable"])("New message uncovers the conversation already open behind it when the send is %s", async outcome => {
+        const signInMark = () => ({ owner: person, kept: true });
+        const h = await startedIn(dmRow(), signInMark);
+        answerHistory(h, channelA, 10); // Catch up after joining the live topic.
+        await settle();
+        const { host, frame } = mountFrame(h);
+        // A past search can have left the conversation showing only an older page.
+        if (outcome === "retryable") {
+            const landing = frame.landInConversation(channelA, 5);
+            await settle();
+            await holdWindow(h, landing);
+            expect(h.shell.timelines.windowOf(channelA)).toBeTruthy();
+        }
+        h.foundDm.value = channelA;
+        void frame.openMainView("newdm", [{ person_alias_guid: "a0000002-0000-4000-8000-000000000000", nick_name: "Ben", last_name: "Okafor", avatar_url: null }]);
+        await settle();
+        answerHistory(h, channelA, 10);
+        await settle();
+        expect(frame.mainView.value).toBe("newdm");
+        expect(h.shell.state.hiddenPanes.conversation).toBe(true);
+
+        const reason = "This person isn't available in chat.";
+        if (outcome === "refused") {
+            h.sendRefusals.value = [refusal("authz.dm_unavailable", reason)];
+        }
+        else if (outcome === "retryable") {
+            h.sendRefusals.value = [{ status: 503, body: { code: "PT503", message: "rpc.unavailable" } }];
+        }
+        const sending = h.shell.directMessages.sendFirst("Hello Ben");
+        await settle();
+        answerHistory(h, channelA, 10);
+        expect(await sending).toBe(outcome === "allowed");
+        await settle();
+
+        expect(h.sent).toMatchObject([{ channelId: channelA, body: "Hello Ben" }]);
+        expect(h.shell.state.activeChannelId).toBe(channelA);
+        expect(frame.mainView.value).toBeNull();
+        expect(h.shell.state.hiddenPanes.conversation).toBe(false);
+        expect(h.shell.timelines.windowOf(channelA)).toBeNull();
+        expect(frame.landingMessageId.value).toBeNull();
+        if (outcome === "allowed") {
+            expect(h.shell.timelines.state(channelA).messages.map(m => m.body)).toContain("Hello Ben");
+        }
+        else if (outcome === "refused") {
+            expect(h.shell.sender.pending(channelA)).toMatchObject([{ status: "failed", body: "Hello Ben", reason: { alone: reason } }]);
+        }
+        host.unmount();
+        await h.shell.stop();
+
+        // A final refusal lasts until Delete or reload. Only a retryable failure is saved.
+        if (outcome !== "allowed") {
+            const fresh = await started({ signInMark, stored: h.stored });
+            expect(fresh.sent).toHaveLength(0);
+            if (outcome === "retryable") {
+                expect(fresh.shell.sender.pending(channelA)).toMatchObject([{ status: "failed", body: "Hello Ben", localId: h.sent[0].args.p_client_key }]);
+            }
+            else {
+                expect(fresh.shell.sender.pending(channelA)).toEqual([]);
+            }
+            await fresh.shell.stop();
+        }
     });
 
     test("the other person being unavailable closes the composer at once, in the row's own posting fields", async () => {

@@ -211,6 +211,9 @@ export type ShellState = {
     /** Failures worth telling the person about, newest last, one per code. */
     errors: ChatError[];
 
+    /** Each explicit choice, even when the conversation is already open beneath a full view. */
+    conversationChoice: { channelId: string, position: "newest" | "resume" } | null;
+
     /** The channel on screen. */
     activeChannelId: string | null;
 
@@ -502,6 +505,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         connection: { cause: "ok", isFirstLoad: false, isTrying: false },
         errors: [],
         activeChannelId: null,
+        conversationChoice: null,
         banner: null,
         service: { state: "normal", banner: null },
         isUpdateRequired: false,

@@ -7037,6 +7037,40 @@ describe("New message", () => {
         expect(document.activeElement).toBe(w.get(target).element);
     });
 
+    test.each([
+        [1200, "composer-input"],
+        [390, "header-details"]
+    ] as const)("at %i pixels, sending to the conversation already underneath moves focus to its %s", async (width, target) => {
+        const w = await mountBlock(width);
+        await openRow(w, dmAnna.channel_id);
+        if (width === 390) {
+            await w.get("[data-testid='header-back']").trigger("click");
+            await settle();
+        }
+        await openNewMessage(w);
+        Object.assign(directMessagesOf(), {
+            chosen: [annaPerson],
+            lookup: { status: "found", channelId: dmAnna.channel_id, isSlow: false },
+            recent: []
+        });
+        await settle();
+        const editor = w.get("[data-testid='new-message-view'] [data-testid='composer-input']").element as HTMLElement;
+        editor.focus();
+        typeText(editor, "hello");
+        await settle();
+
+        // The send chooses the newest messages without changing the active room.
+        directMessagesOf().sendFirst.mockImplementationOnce(async () => {
+            Object.assign(mockShell!.state as Record<string, unknown>, { conversationChoice: { channelId: dmAnna.channel_id, position: "newest" } });
+            return true;
+        });
+        await w.get("[data-testid='new-message-view'] form").trigger("submit");
+        await settle();
+
+        expect(w.find("[data-testid='main-view']").exists()).toBe(false);
+        expect(document.activeElement).toBe(w.get(`[data-testid='frame-main'] [data-testid='${target}']`).element);
+    });
+
     test("the first message's conversation takes the focus its locked composer dropped while it started", async () => {
         const w = await mountBlock(1200);
         await openNewMessage(w);

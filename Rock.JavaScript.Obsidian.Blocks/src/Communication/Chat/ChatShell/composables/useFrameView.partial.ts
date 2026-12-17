@@ -1520,7 +1520,10 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     // comes forward on a phone, and takes the place of a full view; its own thread opened with it
     // stays in front. None left takes the conversation's pane away. A New message draft is drawn
     // inside its view, so it coming or going changes nothing here.
-    watch(activeChannelId, channelId => {
+    watch([activeChannelId, () => shell.value.state.conversationChoice], ([channelId, choice], [, previous]) => {
+        if (choice !== previous && choice?.position === "newest") {
+            landings.leaveWindow(choice.channelId);
+        }
         leaveMainView();
         if (!channelId) {
             dropConversation();

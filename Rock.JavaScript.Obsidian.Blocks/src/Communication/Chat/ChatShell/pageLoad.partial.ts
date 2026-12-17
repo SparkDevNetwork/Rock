@@ -809,8 +809,8 @@ export type RoomOpenerDependencies = {
 
 /** Every room put on screen: the page load's first, the person's choices, and closing the one open. */
 export type RoomOpener = {
-    /** Opens a channel, kept as the last open asked for. */
-    open: (channelId: string, isPageLoad?: boolean) => Promise<OpenOutcome>;
+    /** Brings a conversation forward and reads it afresh. */
+    open: (channelId: string) => Promise<OpenOutcome>;
 
     /** Opens a channel the person chose, as ensureOpen does, closing a new conversation's draft. */
     select: (channelId: string) => Promise<OpenOutcome>;
@@ -1039,12 +1039,20 @@ export function createRoomOpener(dependencies: RoomOpenerDependencies): RoomOpen
         return open(channelId);
     }
 
+    // A choice brings the conversation forward even when its id stays put. A background
+    // refresh only reads it and must leave the person's current view alone.
+    function choose(choice: NonNullable<ShellState["conversationChoice"]>): Promise<OpenOutcome> {
+        state.conversationChoice = choice;
+        if (choice.position === "newest") {
+            return open(choice.channelId);
+        }
+        directMessages.close();
+        return ensureOpen(choice.channelId);
+    }
+
     return {
-        open,
-        select: (channelId: string): Promise<OpenOutcome> => {
-            directMessages.close();
-            return ensureOpen(channelId);
-        },
+        open: channelId => choose({ channelId, position: "newest" }),
+        select: channelId => choose({ channelId, position: "resume" }),
         ensureOpen,
         closeActive,
         runPageLoad,

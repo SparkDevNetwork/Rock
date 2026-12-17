@@ -1890,10 +1890,10 @@
     // Read before the screen changes, while what had focus is still there. A leave's own sync can
     // close the room before its door answers and opens the next, so focus that went with the
     // closing is owed to the next conversation that opens, unless the person has put it somewhere.
-    watch(activeChannelId, (now, before) => {
+    watch([activeChannelId, () => shell.value.state.conversationChoice], ([now]) => {
         const active = document.activeElement;
         const root = rootElement.value;
-        const isFocusGoing = now !== before && !!active && !!root?.contains(active) && isInViewOrDetails(active);
+        const isFocusGoing = !!active && !!root?.contains(active) && isInViewOrDetails(active);
         if (!now) {
             isFocusOwed = isFocusOwed || isFocusGoing;
             return;
