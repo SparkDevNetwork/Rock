@@ -199,6 +199,12 @@
             default: ""
         },
 
+        /** The filter the rows answer when a search keeps its previous results on screen while loading. */
+        loadedQuery: {
+            type: String as PropType<string | null>,
+            default: null
+        },
+
         /** What it hears once a refresh ends. */
         upToDateSentence: {
             type: String as PropType<string>,
@@ -274,8 +280,9 @@
 
     // #region Watchers
 
-    watch(() => props.isLoading, (isLoading, wasLoading) => {
-        if (wasLoading && !isLoading && !props.error && !isWaiting.value && props.loadedSentence) {
+    watch([() => props.isLoading, () => props.loadedQuery], ([isLoading, query], [wasLoading, previousQuery]) => {
+        const isNewAnswer = wasLoading || (query !== null && previousQuery !== null && query !== previousQuery);
+        if (isNewAnswer && !isLoading && !props.error && !isWaiting.value && props.loadedSentence) {
             announce(props.loadedSentence);
         }
     });

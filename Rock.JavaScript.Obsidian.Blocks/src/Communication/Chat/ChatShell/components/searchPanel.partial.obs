@@ -15,6 +15,7 @@
                :emptyText="empty.text"
                :emptyActionLabel="empty.action"
                :loadedSentence="loadedSentence"
+               :loadedQuery="isFiles ? files.shownQuery : null"
                upToDateSentence="Search results are up to date"
                :bodyAttrs="{ 'data-testid': 'search-panel' }"
                @emptyAction="onEmptyAction"

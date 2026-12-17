@@ -553,6 +553,25 @@ describe("the files list's top", () => {
         expect(w.emitted("query")).toBeUndefined();
     });
 
+    test("the spoken count follows completed file name searches, including no matches and clearing the field", async () => {
+        const rows = [fileRow("plot", today), photoRow("photo", today)];
+        const w = drawFiles({ isLoading: true });
+        const said = (): string | null | undefined => document.querySelector("[data-testid='announcer-polite']")?.textContent;
+        const show = (files: Partial<FilesState>): Promise<void> => w.setProps({ search: state({ subject: "files", files: filesState(files) }) });
+
+        await show({ rows });
+        expect(said()).toBe("2 files");
+        // A live arrival while typing is not the answer to the search.
+        await show({ rows: [...rows, fileRow("new", today)], query: "missing" });
+        expect(said()).toBe("2 files");
+        await show({ query: "missing", shownQuery: "missing" });
+        expect(said()).toBe("No files");
+        await show({ query: "plot", shownQuery: "plot", rows: [rows[0]] });
+        expect(said()).toBe("1 file");
+        await show({ rows });
+        expect(said()).toBe("2 files");
+    });
+
     test("Enter in the field asks for the name at once", async () => {
         const w = drawFiles({ query: "plan" });
 
