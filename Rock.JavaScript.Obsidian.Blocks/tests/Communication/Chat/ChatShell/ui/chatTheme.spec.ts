@@ -566,26 +566,22 @@ describe("the chat token sheet", () => {
         expect(valuesOf(sheet, "--chat-r-inset", isLight).some(v => v.includes("6px"))).toBe(true);
     });
 
-    // A mention of the reader is the church's: its wash the church color at 12% (20% in dark),
-    // worked out per church and theme, and its chip's ring the church's stronger line (55%, the
-    // line an own reaction wears), so no amber is left to read as a warning.
-    test("draws a mention's wash and ring from the church color, never amber", () => {
-        const modes = [["light", isLight], ["dark", isDarkExplicit], ["dark", isDarkUnthemed], ["dark", isDarkFollowingSystem]] as const;
-        for (const [theme, isMode] of modes) {
-            const washes = valuesOf(sheet, "--chat-row-mention", isMode);
-            expect(washes).toHaveLength(1);
-            expect(washes[0]).toBe(normalize(`var(--chat-row-mention-${theme}, rgba(255, 121, 29, .${theme === "light" ? "12" : "20"}))`));
-            for (const value of valuesOf(sheet, "--chat-mention-ring", isMode)) {
-                expect(value).toBe(normalize("var(--chat-reaction-mine-line)"));
-            }
+    // The words that reached the reader, her name, an @all and her highlight words, are one mark:
+    // solid in the church's fill, whose own text the brand's script keeps at 4.5 to 1 for any church.
+    // One rule draws all three, and nothing tints the row they stand in.
+    test("draws every word that reached the reader by one rule, in the church's fill", () => {
+        for (const selector of [".chat-mn.is-reached", ".chat-hl.is-reached"]) {
+            const rules = sheet.rules.filter(r => splitTopLevel(r.selector, ",").map(s => s.trim()).includes(selector) && r.declarations.has("background"));
+            expect(rules).toHaveLength(1);
+            expect(normalize(rules[0].declarations.get("background")!)).toBe(normalize("var(--chat-brand-fill)"));
+            expect(normalize(rules[0].declarations.get("color")!)).toBe(normalize("var(--chat-on-brand)"));
+            expect(normalize(rules[0].declarations.get("box-shadow")!)).toBe("none");
         }
-        expect(valuesOf(sheet, "--chat-mention-ring", isLight)).toHaveLength(1);
-        expect(readFileSync(sheetPath, "utf8")).not.toMatch(/--chat-mn-me-bg/);
+        expect(readFileSync(sheetPath, "utf8")).not.toMatch(/--chat-(row-mention|mention-ring|mn-ring|mn-me-bg)/);
     });
 
-    // A channel's row pads its content the same above and below, so a hover, a mention's wash or a
-    // jump's flash covers equal air on both sides; the space between two people is outside the
-    // rows, where no highlight reaches. The channel's rhythm is the tight one it always had: 4px
+    // A channel's row pads its content the same above and below, so a hover covers equal air on
+    // both sides; the space between two people is outside the rows, where no hover reaches. The channel's rhythm is the tight one it always had: 4px
     // between one person's messages and 8px between two people's.
 
     test("names a channel row's equal padding, 2px, and the space between people, 4px", () => {
@@ -1169,15 +1165,10 @@ describe("the components' own styles", () => {
         expect(declared(".chat-all-mark", "--chat-ic-size")).toBe(normalize("calc(var(--chat-all-mark-s, 18px) * 11 / 18)"));
 
         // The @all chip is a person's chip with the mark for a face: no color of its own.
-        expect(declared(".chat-mn.is-all", "color")).toBe("");
-        expect(declared(".chat-mn.is-all", "background")).toBe("");
-
-        // The reader's own chip is the church's chip too, its tint and ink, ringed 1px in the
-        // church's stronger line wherever it stands, a bubble or a channel row, washed or not:
-        // an amber chip read as a warning, and as another church's color.
-        expect(declared(".chat-mn.is-you", "color")).toBe("");
-        expect(declared(".chat-mn.is-you", "background")).toBe("");
-        expect(declared(".chat-mn.is-you", "box-shadow")).toBe(normalize("inset 0 0 0 1px var(--chat-mention-ring)"));
+        for (const property of ["color", "background", "box-shadow"]) {
+            expect(declared(".chat-mn.is-all", property)).toBe("");
+            expect(declared(".chat-mn.is-you", property)).toBe("");
+        }
     });
 
     // A chip that is a button must take the sheet's line, not its parent's, or the pill grows
@@ -1373,38 +1364,36 @@ describe("the components' own styles", () => {
 
     // One rule for what rides the text's line in a Community row: its words alone set the baseline
     // and its icon is centred on them by the box. A flex box left to its first item takes the icon's
-    // bottom edge for a baseline, which sat the mention tag and the Not sent marker above the text.
+    // bottom edge for a baseline, which sat the Pinned tag and the Not sent marker above the text.
     describe("what rides the text's line in a row", () => {
         const rowPath = resolve(components, "messageRow.partial.obs");
         const communityPath = resolve(components, "messageRowCommunity.partial.obs");
         const failedPath = resolve(components, "failedMarker.partial.obs");
         const iconButtonPath = resolve(components, "../ui/iconButton.partial.obs");
 
-        test("the mention tag's words set its baseline and its icon is centred on them, on a head row and a continuation row alike", () => {
+        test("the Pinned tag's words set its baseline and its icon is centred on them, on a head row and a continuation row alike", () => {
             const source = readFileSync(communityPath, "utf8");
-            expect([...source.matchAll(/class="chat-cm-mention"/g)]).toHaveLength(2);
-            expect(source.split('<Icon name="at" size="xs" /><span class="chat-cm-mention-words">')).toHaveLength(3);
-            expect(declarationOf(communityPath, ".chat-cm-mention", "display")).toBe("inline-flex");
-            expect(declarationOf(communityPath, ".chat-cm-mention", "align-items")).toBe("center");
-            expect(declarationOf(communityPath, ".chat-cm-mention-words", "align-self")).toBe("baseline");
+            expect([...source.matchAll(/class="chat-cm-pin"/g)]).toHaveLength(2);
+            expect(source.split('<Icon name="pushpin" size="xs" /><span class="chat-cm-pin-words">')).toHaveLength(3);
+            expect(declarationOf(communityPath, ".chat-cm-pin", "display")).toBe("inline-flex");
+            expect(declarationOf(communityPath, ".chat-cm-pin", "align-items")).toBe("center");
+            expect(declarationOf(communityPath, ".chat-cm-pin-words", "align-self")).toBe("baseline");
             // The words are as tall as the 13px icon, so their centre and the icon's are one.
-            expect(declarationOf(communityPath, ".chat-cm-mention-words", "line-height")).toBe("13px");
+            expect(declarationOf(communityPath, ".chat-cm-pin-words", "line-height")).toBe("13px");
         });
 
         test("the tag is never lifted a set number of pixels or centred against the head's baseline", () => {
             // In the head row (a baseline flex) a centred tag sat 1 to 2px above the time.
-            expect(declarationOf(communityPath, ".chat-cm-mention", "align-self")).toBe("");
-            expect(declarationOf(communityPath, ".chat-cm-mention", "vertical-align")).toBe("");
-            expect(declarationOf(communityPath, ".chat-cm-mention.is-inline", "vertical-align")).toBe("");
+            expect(declarationOf(communityPath, ".chat-cm-pin", "align-self")).toBe("");
+            expect(declarationOf(communityPath, ".chat-cm-pin", "vertical-align")).toBe("");
         });
 
         test("a continuation row's tag is set off by a collapsible space, so a wrap starts it flush with the text", () => {
             const source = readFileSync(communityPath, "utf8");
-            expect(source).toContain('<span v-if="view.readerMention && !view.isHead" class="chat-cm-gap">{{ " " }}</span><span v-if="view.readerMention && !view.isHead" class="chat-cm-mention"');
+            expect(source).toContain('<span v-if="isPinShown && !view.isHead" class="chat-cm-gap">{{ " " }}</span><span v-if="isPinShown && !view.isHead" class="chat-cm-pin"');
             expect(declarationOf(communityPath, ".chat-cm-gap", "word-spacing")).toBe("4px");
             // A margin would survive the wrap and indent the tag from the text.
-            expect(declarationOf(communityPath, ".chat-cm-mention", "margin-left")).toBe("");
-            expect(declarationOf(communityPath, ".chat-cm-mention.is-inline", "margin-left")).toBe("");
+            expect(declarationOf(communityPath, ".chat-cm-pin", "margin-left")).toBe("");
         });
 
         test("the Not sent marker's words set its baseline, with its 24px target centred on its line", () => {

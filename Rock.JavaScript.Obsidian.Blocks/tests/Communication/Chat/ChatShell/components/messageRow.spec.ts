@@ -647,48 +647,44 @@ describe("Community, in a channel", () => {
         expect(deleted.get("[data-testid='message-body']").text()).toBe("This message was deleted.");
     });
 
-    test("a mention of the reader by name washes the row and says so", () => {
-        const byName = draw({ message: message({ body: `hi <@${me}>`, pieces: [{ type: "text", text: "hi " }, mentionMe] }), isChannel: true });
+    /** The chips that reached the reader, by whom each names. */
+    function reached(w: VueWrapper): (string | undefined)[] {
+        return w.findAll(".chat-mn.is-reached").map(chip => chip.attributes("data-mention"));
+    }
 
-        expect(root(byName).classList.contains("is-mention-me")).toBe(true);
+    // The words that reached the reader are the one signal: the row is not tinted and carries no
+    // label of its own, while a screen reader still hears it in the row's label.
+    test("a mention of the reader by name marks the name alone and says so", () => {
+        const byName = draw({ message: message({ body: `hi <@${me}>`, pieces: [{ type: "text", text: "hi " }, mentionMe, mentionLee] }), isChannel: true, position: "first" });
+
+        expect(reached(byName)).toEqual(["you"]);
+        expect(byName.find("[data-testid='mention-tag']").exists()).toBe(false);
+        expect(byName.text()).not.toContain("Mentioned");
         expect(plain(root(byName).getAttribute("aria-label") ?? "")).toBe("Anna Reyes, 9:02 AM, mentions you");
     });
 
-    // @all reaches the reader as surely as their name, so it takes the same wash; the words and
-    // the label say everyone rather than you, so the reader knows which it was.
-    test("a mention of everyone washes the row and says Mentioned everyone, after the time", () => {
-        const w = draw({ message: message({ body: "hi <@all>", pieces: [{ type: "text", text: "hi " }, mentionAll] }), isChannel: true, position: "first" });
+    // @all reaches the reader as surely as their name, so its chip is marked as theirs is; the
+    // label says everyone rather than you, so the reader knows which it was.
+    test.each(["first", "middle"] as const)("a mention of everyone marks the @all chip and says so, on a %s row", position => {
+        const w = draw({ message: message({ body: "hi <@all>", pieces: [{ type: "text", text: "hi " }, mentionAll] }), isChannel: true, position });
 
-        expect(root(w).classList.contains("is-mention-me")).toBe(true);
-        const head = w.get("[data-testid='message-head']");
-        const parts = Array.from(head.element.children).map(c => (c as HTMLElement).dataset.testid);
-        expect(head.get("[data-testid='mention-tag']").text()).toBe("Mentioned everyone");
-        expect(parts.indexOf("mention-tag")).toBe(parts.indexOf("message-time") + 1);
-        expect(head.get("[data-testid='mention-tag']").attributes("aria-hidden")).toBe("true");
+        expect(reached(w)).toEqual(["all"]);
+        expect(w.text()).not.toContain("Mentioned");
         expect(plain(root(w).getAttribute("aria-label") ?? "")).toBe("Anna Reyes, 9:02 AM, mentions everyone");
     });
 
-    test("a row without a head says Mentioned everyone at the end of its text", () => {
-        const w = draw({ message: message({ body: "hi <@all>", pieces: [{ type: "text", text: "hi " }, mentionAll] }), isChannel: true, position: "middle" });
-
-        const tag = w.get(".chat-cm-text").get("[data-testid='mention-tag']");
-        expect(tag.text()).toBe("Mentioned everyone");
-        expect(root(w).classList.contains("is-mention-me")).toBe(true);
-    });
-
     // Naming the reader is the nearer of the two, so a row that does both says you.
-    test("a row naming the reader and everyone says Mentioned you", () => {
+    test("a row naming the reader and everyone marks both and says you", () => {
         const w = draw({ message: message({ body: "x", pieces: [mentionMe, { type: "text", text: " " }, mentionAll] }), isChannel: true, position: "first" });
 
-        expect(w.get("[data-testid='mention-tag']").text()).toBe("Mentioned you");
+        expect(reached(w)).toEqual(["you", "all"]);
         expect(plain(root(w).getAttribute("aria-label") ?? "")).toBe("Anna Reyes, 9:02 AM, mentions you");
     });
 
     test("the reader's own @all is not a mention of them", () => {
         const w = draw({ message: ownConfirmed({ body: "hi <@all>", pieces: [{ type: "text", text: "hi " }, mentionAll] }), isOwn: true, isChannel: true, position: "first" });
 
-        expect(root(w).classList.contains("is-mention-me")).toBe(false);
-        expect(w.find("[data-testid='mention-tag']").exists()).toBe(false);
+        expect(reached(w)).toEqual([]);
         expect(root(w).getAttribute("aria-label") ?? "").not.toContain("mentions");
     });
 
@@ -696,58 +692,28 @@ describe("Community, in a channel", () => {
     test("a room the reader is only previewing does not mention them by @all", () => {
         const w = draw({ message: message({ body: "hi <@all>", pieces: [{ type: "text", text: "hi " }, mentionAll] }), isChannel: true, position: "first", isPreviewing: true });
 
-        expect(root(w).classList.contains("is-mention-me")).toBe(false);
-        expect(w.find("[data-testid='mention-tag']").exists()).toBe(false);
+        expect(reached(w)).toEqual([]);
         expect(root(w).getAttribute("aria-label") ?? "").not.toContain("mentions");
         expect(w.find("[data-mention='all']").exists()).toBe(true);
     });
 
     // The platform marks the room's mention as such; a piece without that mark names no room,
-    // whatever its text says, so the wash and the chip read the one mark alike.
+    // whatever its text says, so the label and the chip read the one mark alike.
     test("a mention piece only says all, without the room's mark, is not a mention of everyone", () => {
         const w = draw({ message: message({ body: "hi", pieces: [{ type: "text", text: "hi " }, { type: "mention", text: "@all" }] }), isChannel: true, position: "first" });
 
-        expect(root(w).classList.contains("is-mention-me")).toBe(false);
+        expect(reached(w)).toEqual([]);
         expect(w.find("[data-mention='all']").exists()).toBe(false);
     });
 
     test("a deleted @all leaves no mention treatment", () => {
         const w = draw({ message: message({ body: "hi <@all>", pieces: [mentionAll], deleted_at: nineOhTwo }), isChannel: true, position: "first" });
 
-        expect(root(w).classList.contains("is-mention-me")).toBe(false);
-        expect(w.find("[data-testid='mention-tag']").exists()).toBe(false);
-    });
-
-    // The wash is color alone, so the words carry the same signal for anyone who cannot see it.
-    test("a head row says Mentioned you in its head, after the time", () => {
-        const w = draw({ message: message({ body: `hi <@${me}>`, pieces: [{ type: "text", text: "hi " }, mentionMe] }), isChannel: true, position: "first" });
-
-        const head = w.get("[data-testid='message-head']");
-        const parts = Array.from(head.element.children).map(c => (c as HTMLElement).dataset.testid);
-        expect(head.get("[data-testid='mention-tag']").text()).toBe("Mentioned you");
-        expect(parts.indexOf("mention-tag")).toBe(parts.indexOf("message-time") + 1);
-        expect(head.get("[data-testid='mention-tag']").findComponent(Icon).props("name")).toBe("at");
-        // The row's label already says ", mentions you", so the words are not read a second time.
-        expect(head.get("[data-testid='mention-tag']").attributes("aria-hidden")).toBe("true");
-    });
-
-    // A row under its group's head has no name line, so the words ride at the end of the text,
-    // where (edited) rides, and never add a line.
-    test("a row without a head says Mentioned you at the end of its text", () => {
-        const w = draw({ message: message({ body: `hi <@${me}>`, pieces: [{ type: "text", text: "hi " }, mentionMe] }), isChannel: true, position: "middle" });
-
-        expect(w.find("[data-testid='message-head']").exists()).toBe(false);
-        const text = w.get(".chat-cm-text");
-        const tag = text.get("[data-testid='mention-tag']");
-        expect(tag.text()).toBe("Mentioned you");
-        expect(text.element.lastElementChild).toBe(tag.element);
-        expect(tag.attributes("aria-hidden")).toBe("true");
-        expect(root(w).classList.contains("is-mention-me")).toBe(true);
-        expect(plain(root(w).getAttribute("aria-label") ?? "")).toBe("Anna Reyes, 9:02 AM, mentions you");
+        expect(reached(w)).toEqual([]);
     });
 
     // A system line is a quiet note of what happened and a card a post from the church; neither is
-    // a message to the reader, so neither takes the wash, the words or the label's suffix.
+    // a message to the reader, so neither marks an @all nor takes the label's suffix.
     test.each([
         ["a system line", { message_type: "system", person_alias_guid: null, system_kind: "added" }],
         ["a block card", { message_type: "system", blocks: [{ type: "text", text: "hi", pieces: null, fallback: { type: "text", text: "hi" } }] }]
@@ -759,57 +725,23 @@ describe("Community, in a channel", () => {
         });
 
         expect(["system", "card"]).toContain(root(w).getAttribute("data-state"));
-        expect(root(w).classList.contains("is-mention-me")).toBe(false);
-        expect(w.find("[data-testid='mention-tag']").exists()).toBe(false);
+        expect(reached(w)).not.toContain("all");
         expect(root(w).getAttribute("aria-label") ?? "").not.toContain("mentions you");
     });
 
     test("the reader's own message naming themselves is not a mention of them", () => {
         const w = draw({ message: ownConfirmed({ body: `me <@${me}>`, pieces: [{ type: "text", text: "me " }, mentionMe] }), isOwn: true, isChannel: true, position: "first" });
 
-        expect(root(w).classList.contains("is-mention-me")).toBe(false);
-        expect(w.find("[data-testid='mention-tag']").exists()).toBe(false);
+        expect(root(w).getAttribute("aria-label") ?? "").not.toContain("mentions");
     });
 
-    test("the wash is a rounded card inset from the row's edges, with no edge bar", () => {
-        const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/messageRow.partial.obs"), "utf8");
-        const style = source.slice(source.indexOf("<style"), source.indexOf("</style>"));
-        const rule = /\.chat-msg\.is-community\.is-mention-me\s*\{([^}]*)\}/.exec(style)?.[1] ?? "";
+    // Nothing lies on the row of a message that reached the reader: no tint, inset or edge, so it
+    // stands as every other row does, its action bar in the same place.
+    test("a row that mentions the reader is drawn as any other", () => {
+        const w = draw({ message: message({ body: `hi <@${me}>`, pieces: [mentionMe] }), isChannel: true, position: "first" });
+        const quiet = draw({ message: message(), isChannel: true, position: "first" });
 
-        expect(rule).toMatch(/background-color:\s*var\(--chat-row-mention\)/);
-        expect(rule).toMatch(/border-radius:\s*var\(--chat-r-row\)/);
-        expect(rule).toMatch(/margin-inline:\s*var\(--chat-cm-inset\)/);
-        expect(rule).not.toMatch(/(^|[\s;])margin(-top|-bottom|-block)?:/);
-        // The text column stays where every other row has it: the inset comes out of the padding.
-        expect(rule).toMatch(/padding-inline:\s*calc\(var\(--chat-cm-pad\)\s*-\s*var\(--chat-cm-inset\)\)/);
-        expect(rule).not.toMatch(/box-shadow/);
-    });
-
-    // Rows sit in a flex group, where margins never collapse, so a margin around the wash would add
-    // space. A clear 1px edge above and below, taken from the padding, keeps every row's height and
-    // still parts two washed rows in a row; the wash is drawn inside it.
-    test("a washed row is exactly as tall as an unwashed one, and two washed rows stand apart", () => {
-        const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/messageRow.partial.obs"), "utf8");
-        const style = source.slice(source.indexOf("<style"), source.indexOf("</style>"));
-        /** The declarations of the rule written for exactly this selector. */
-        const block = (selector: string): string => {
-            const at = style.search(new RegExp(selector.split(".").join("\\.") + "\\s*\\{"));
-            return at < 0 ? "" : style.slice(style.indexOf("{", at) + 1, style.indexOf("}", at));
-        };
-        /** A declaration's pixel value, read from the start of a line so a longer property never matches. */
-        const px = (rule: string, property: string): number => parseFloat(new RegExp("(?:^|[\\s;])" + property + ":\\s*([\\d.]+)px").exec(rule)?.[1] ?? "NaN");
-
-        const washed = block(".chat-msg.is-community.is-mention-me");
-        expect(washed).toMatch(/border-block:\s*1px solid transparent/);
-        expect(washed).toMatch(/background-clip:\s*padding-box/);
-
-        // Every row, a head too, pads its content by the one equal padding; the washed row gives
-        // its clear 1px edge out of it, above and below alike.
-        const row = block(".chat-msg.is-community");
-        expect(row).toMatch(/(^|[\s;])padding:\s*var\(--chat-cm-row-pad\) var\(--chat-cm-pad\)/);
-        expect(washed).toMatch(/padding-block:\s*calc\(var\(--chat-cm-row-pad\) - 1px\)/);
-        expect(px(block(".chat-msg.is-community.is-head"), "padding-top")).toBeNaN();
-        expect(block(".chat-msg.is-community.is-mention-me.is-head")).toBe("");
+        expect(root(w).className).toBe(root(quiet).className);
     });
 
     // A column narrower than the feed, the thread drawer, pads its community rows less. The row
@@ -830,7 +762,7 @@ describe("Community, in a channel", () => {
     });
 
     // The space between two people is a margin over the new person's head row, outside its box, so
-    // no hover, wash or flash covers it; a same-person run takes none.
+    // no hover covers it; a same-person run takes none.
     test("a new person's head row stands the space between people above it, outside the row", () => {
         const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/messageRow.partial.obs"), "utf8");
         const style = source.slice(source.indexOf("<style"), source.indexOf("</style>"));
@@ -848,30 +780,9 @@ describe("Community, in a channel", () => {
         expect(rule).toMatch(/margin-top:\s*4px/);
     });
 
-    // The chip that reached the reader takes a thin ring, so it stands off a wash: the reader's own
-    // chip in every row, the @all chip in a washed row. The ring is the church's line, as the wash
-    // is the church's tint.
-    test("the reader's chip is ringed everywhere and the @all chip in a washed row, in the mention ring", () => {
-        const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/messageRow.partial.obs"), "utf8");
-        const style = source.slice(source.indexOf("<style"), source.indexOf("</style>"));
-        const washed = /\.chat-msg\.is-community\.is-mention-me\s*\{([^}]*)\}/.exec(style)?.[1] ?? "";
-        const sheet = readFileSync(join(__dirname, "../../../../../../RockWeb/Styles/Blocks/Communication/Chat/chat.css"), "utf8");
-        const chip = /(?:^|\n)\.chat-mn\.is-all\s*\{([^}]*)\}/.exec(sheet)?.[1] ?? "";
-        const own = /(?:^|\n)\.chat-mn\.is-you\s*\{([^}]*)\}/.exec(sheet)?.[1] ?? "";
-
-        // The row hands the @all ring to the chip, which draws it itself: the row reaches into no part.
-        expect(washed).toMatch(/--chat-mn-ring:\s*inset 0 0 0 1px var\(--chat-mention-ring\)/);
-        expect(chip).toMatch(/box-shadow:\s*var\(--chat-mn-ring,\s*none\)/);
-        expect(own).toMatch(/box-shadow:\s*inset 0 0 0 1px var\(--chat-mention-ring\)/);
-        expect(own).not.toMatch(/background|color/);
-        expect(style).not.toMatch(/:deep\(\.chat-mn/);
-        expect(style).not.toMatch(/amber|--chat-warning/i);
-    });
-
-    // A mention and a jump are one idea, "this is for you, here": the jump flashes the wash's own
-    // inset, rounded shape at the flash's strength, under the words, held and then let go back to
-    // whatever the row is at rest, a wash or nothing.
-    test("a jump flashes the wash's shape under the words, held and let go", () => {
+    // The jump flashes an inset, rounded shape at the flash's strength, under the words, held and then let go back to
+    // whatever the row is at rest.
+    test("a jump flashes an inset shape under the words, held and let go", () => {
         const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/messageRow.partial.obs"), "utf8");
         const style = source.slice(source.indexOf("<style"), source.indexOf("</style>"));
         const block = (selector: string): string => {
@@ -886,8 +797,6 @@ describe("Community, in a channel", () => {
         expect(flash).toMatch(/animation:\s*chat-flash var\(--chat-d-flash\)/);
         expect(flash).toMatch(/z-index:\s*-1/);
         expect(block(".chat-msg.is-community.is-flashing")).toMatch(/isolation:\s*isolate/);
-        // A washed row already stands in by the inset, so its flash fills it.
-        expect(block(".chat-msg.is-community.is-mention-me.is-flashing::before")).toMatch(/inset:\s*0/);
         expect(style).not.toMatch(/chat-cm-flash/);
     });
 
@@ -909,46 +818,20 @@ describe("Community, in a channel", () => {
         expect(style).not.toMatch(/\.chat-bubble\.is-flashing/);
     });
 
-    test("the wash's words, Mentioned you, are in the church's ink", () => {
-        const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/messageRowCommunity.partial.obs"), "utf8");
-        const rule = /\.chat-cm-mention\s*\{([^}]*)\}/.exec(source.slice(source.indexOf("<style")))?.[1] ?? "";
-
-        expect(rule).toMatch(/color:\s*var\(--chat-brand-ink\)/);
-    });
-
-    // The row stands in from the feed's edge, and its bar, docked to the row, would follow it in;
-    // it is pushed back out by the same inset, so the bar holds its place against the feed.
-    test("a washed row's action bar keeps its place against the feed", () => {
-        const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/messageRowCommunity.partial.obs"), "utf8");
-        const style = source.slice(source.indexOf("<style"), source.indexOf("</style>"));
-        const block = (selector: string): string => {
-            const at = style.search(new RegExp("(^|\\n)" + selector.replace(/[.()>*]/g, "\\$&") + "\\s*\\{"));
-            return at < 0 ? "" : style.slice(style.indexOf("{", at) + 1, style.indexOf("}", at));
-        };
-
-        // The dock is a box along the row's top edge, which the bar is placed against.
-        const dock = block(".chat-tools-dock");
+    test("the dock is a box along the row's top edge, which the bar is placed against", () => {
+        const dock = /\n\.chat-tools-dock\s*\{([^}]*)\}/.exec(readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/messageRowCommunity.partial.obs"), "utf8"))?.[1] ?? "";
         expect(dock).toMatch(/position:\s*absolute/);
         expect(dock).toMatch(/(^|[\s;])top:\s*0/);
         expect(dock).toMatch(/(^|[\s;])right:\s*0/);
         expect(dock).toMatch(/(^|[\s;])left:\s*0/);
-        const washed = block(".is-mention-me > .chat-tools-dock");
-        expect(washed).toMatch(/right:\s*calc\(-1 \* var\(--chat-cm-inset\)\)/);
-        // The bar's top is measured from inside the row's clear 1px top edge; the dock lifts it back by it.
-        expect(washed).toMatch(/top:\s*-1px/);
-        const row = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/messageRow.partial.obs"), "utf8");
-        expect(row).not.toMatch(/:deep\(\.chat-tools\)/);
     });
 
-    // A click's focus drops the ring and squares an ordinary row; a washed row keeps its corners.
-    test("a click's focus keeps the wash's corners", () => {
-        const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/messageRow.partial.obs"), "utf8");
-        const style = source.slice(source.indexOf("<style"), source.indexOf("</style>"));
-        const plain = /\.chat-msg\.is-community:focus:not\(:focus-visible\)\s*\{([^}]*)\}/.exec(style)?.[1] ?? "";
-        const washed = /\.chat-msg\.is-community\.is-mention-me:focus:not\(:focus-visible\)\s*\{([^}]*)\}/.exec(style)?.[1] ?? "";
+    // A click's focus drops the ring and keeps the row square.
+    test("a click's focus keeps the row's square corners", () => {
+        const style = rowStyles();
+        const plainRule = /\.chat-msg\.is-community:focus:not\(:focus-visible\)\s*\{([^}]*)\}/.exec(style)?.[1] ?? "";
 
-        expect(plain).toMatch(/border-radius:\s*0/);
-        expect(washed).toMatch(/border-radius:\s*var\(--chat-r-row\)/);
+        expect(plainRule).toMatch(/border-radius:\s*0/);
         // Each corner is a radius the sheet names, never a value handed on under a name of the row's own.
         expect(style).not.toMatch(/--chat-cm-radius/);
     });
@@ -977,23 +860,21 @@ describe("mentions", () => {
         expect(chips[2].attributes("aria-label")).toBe("@all, everyone in this channel");
     });
 
-    // A direct message reaches the reader whole, so a bubble naming them needs no wash or words:
-    // the you chip says it, and its label says "you" to a screen reader.
-    test("a bubble naming the reader is neither washed nor tagged; its you chip carries it", () => {
+    // The same mark in a bubble as in a channel: the chip that reached the reader is solid, and its
+    // own label says "you" to a screen reader.
+    test("a bubble naming the reader marks the name; its you chip carries it", () => {
         const w = draw({ message: message({ body: `hi <@${me}>`, pieces: [{ type: "text", text: "hi " }, mentionMe] }), position: "single" });
 
         expect(root(w).classList.contains("is-conversational")).toBe(true);
-        expect(root(w).classList.contains("is-mention-me")).toBe(false);
-        expect(w.find("[data-testid='mention-tag']").exists()).toBe(false);
+        expect(w.get("[data-testid='piece-mention']").classes()).toContain("is-reached");
         expect(w.get("[data-testid='piece-mention']").attributes("aria-label")).toBe("@Jordan Lee, you");
     });
 
-    test("a bubble naming everyone is neither washed nor tagged", () => {
+    test("a bubble naming everyone marks the @all chip", () => {
         const w = draw({ message: message({ body: "hi <@all>", pieces: [{ type: "text", text: "hi " }, mentionAll] }), position: "single" });
 
         expect(root(w).classList.contains("is-conversational")).toBe(true);
-        expect(root(w).classList.contains("is-mention-me")).toBe(false);
-        expect(w.find("[data-testid='mention-tag']").exists()).toBe(false);
+        expect(w.get("[data-testid='piece-mention']").classes()).toContain("is-reached");
         expect(root(w).getAttribute("aria-label") ?? "").not.toContain("mentions");
     });
 
@@ -2976,7 +2857,7 @@ describe("a row's one-off motion", () => {
             expect(root(wrapper).classList.contains("is-greeting")).toBe(false);
         });
 
-        // A direct message's bubbles draw no mention wash, the whole conversation reaching the
+        // A direct message's bubbles flash for a jump alone, the whole conversation reaching the
         // reader, so they have nothing to greet with.
         test("a direct message's mention heard live does not flash", () => {
             const motion = createMessageMotion();
@@ -3131,9 +3012,9 @@ describe("the pinned marker", () => {
         expect(draw({ message: message({ pinned_at: nineOhTwo, deleted_at: nineOhTwo, body: null }), isChannel: true, position: "first" }).find("[data-testid='pinned-tag']").exists()).toBe(false);
     });
 
-    test("is a 12px pushpin and Pinned in the muted ink, the mention tag's anatomy", () => {
+    test("is a 12px pushpin and Pinned in the muted ink", () => {
         const style = rowStyles().replace(/\/\*[\s\S]*?\*\//g, "");
-        const tag = /\.chat-cm-mention\.is-pinned\s*\{([^}]*)\}/.exec(style);
+        const tag = /\.chat-cm-pin\s*\{([^}]*)\}/.exec(style);
         expect(tag?.[1]).toMatch(/color:\s*var\(--chat-muted\)/);
         expect(tag?.[1]).toMatch(/--chat-ic-size:\s*12px/);
     });

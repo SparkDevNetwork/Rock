@@ -463,6 +463,11 @@ describe("the reader's highlight words", () => {
         expect(body.text()).toBe("Giving moved to Pushpay, so the Sound Board crew knows.");
     });
 
+    // Her word is marked as her name is, solid, since it reached her the same way.
+    test("a highlight word wears the mark of what reached her", () => {
+        expect(marked(["pushpay"], { text: "on Pushpay" }).get("mark.chat-hl").classes()).toContain("is-reached");
+    });
+
     test("spaces in a message are matched literally", () => {
         expect(marks(marked(["north gate"], { text: "meet at North Gate" }))).toEqual(["North Gate"]);
         expect(marks(marked(["north gate"], { text: "meet at North  Gate" }))).toEqual([]);
@@ -1162,6 +1167,8 @@ describe("words handed in to mark, as a search's matched words", () => {
         const body = mount(MessageBody, { props: { text: "Who's in for Saturday's hike? hikers welcome", marks: ["saturday", "hike"] } });
 
         expect(marks(body)).toEqual(["Saturday", "hike"]);
+        // Found, not sent to her: the soft box, never the solid mark.
+        expect(body.findAll("mark.is-reached")).toHaveLength(0);
         expect(body.text()).toBe("Who's in for Saturday's hike? hikers welcome");
     });
 

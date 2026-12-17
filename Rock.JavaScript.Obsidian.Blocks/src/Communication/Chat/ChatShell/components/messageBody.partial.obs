@@ -27,12 +27,12 @@
                               @mouseenter="onLinkEnter($event, piece)"
                               @mouseleave="bodyTip.onPointerLeave"
                               @focus="onLinkFocus($event, piece)"
-                              @blur="bodyTip.onBlur">{{ piece.text }}</a><span v-if="piece.host" class="chat-lnk-host" data-testid="link-host">({{ piece.host }})</span></span><mark v-else-if="piece.kind === 'highlight'" class="chat-hl" data-testid="piece-highlight">{{ piece.text }}</mark><code v-else-if="piece.isCode" class="chat-code">{{ piece.text }}</code><template v-else>{{ piece.text }}</template></piece-wrap>
+                              @blur="bodyTip.onBlur">{{ piece.text }}</a><span v-if="piece.host" class="chat-lnk-host" data-testid="link-host">({{ piece.host }})</span></span><mark v-else-if="piece.kind === 'highlight'" class="chat-hl" :class="{ 'is-reached': isMarkable }" data-testid="piece-highlight">{{ piece.text }}</mark><code v-else-if="piece.isCode" class="chat-code">{{ piece.text }}</code><template v-else>{{ piece.text }}</template></piece-wrap>
                         <span v-else-if="piece.kind === 'mention'" :class="{ 'chat-mn-wrap': !!piece.trail }"><component
                               :is="isOpenable(piece) ? 'button' : 'span'"
                               :type="isOpenable(piece) ? 'button' : undefined"
                               class="chat-mn"
-                              :class="[`is-${piece.mention}`, { 'is-punctuated': !!piece.trail, 'has-point': !!piece.point }]"
+                              :class="[`is-${piece.mention}`, { 'is-reached': isReached(piece), 'is-punctuated': !!piece.trail, 'has-point': !!piece.point }]"
                               :data-testid="piece.isPending ? 'piece-mention-pending' : 'piece-mention'"
                               :data-mention="piece.isPending ? undefined : piece.mention"
                               :aria-label="piece.label"
@@ -332,6 +332,15 @@ button.chat-mn {
         },
 
         /**
+         * The message named the reader, or everyone and her among them, so its @all is drawn as her
+         * own name is. Her own @all, or one in a room she is only previewing, never reached her.
+         */
+        isReaching: {
+            type: Boolean,
+            default: false
+        },
+
+        /**
          * Whether the body sits in a list's row, which is itself a button and shows only its first
          * lines: a code block is cut at its edge, with nothing to scroll or focus.
          */
@@ -533,6 +542,11 @@ button.chat-mn {
     /** Whether a chip opens a card: a person's, the reader's own included; @all names no one. */
     function isOpenable(piece: DrawnPiece): boolean {
         return props.isPersonOpenable && !piece.isPending && piece.mention !== "all" && !!piece.guid;
+    }
+
+    /** Whether a chip names the reader in what reached her: her own always, the room's where the message did. */
+    function isReached(piece: DrawnPiece): boolean {
+        return piece.mention === "you" || (piece.mention === "all" && props.isReaching);
     }
 
     /** Whether an address may be opened as a link: only the web, never script or another scheme. */

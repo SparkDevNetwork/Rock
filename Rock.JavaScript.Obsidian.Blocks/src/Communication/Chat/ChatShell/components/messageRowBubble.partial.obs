@@ -46,7 +46,7 @@
                      class="chat-bubble"
                      data-tail="box" :class="{ 'is-tomb': view.isTomb, 'is-jumbo': view.isJumbo, 'is-crossfading': view.isCrossfading }">
                     <Icon v-if="view.isTomb" :name="view.tombIcon" size="sm" class="chat-tomb-icon" />
-                    <MessageBody :text="view.text" :pieces="view.pieces" isConversation :isPersonOpenable="!!view.message" :isMarkable="!view.isOwn && !view.isTomb" @person="on.person" />
+                    <MessageBody :text="view.text" :pieces="view.pieces" isConversation :isPersonOpenable="!!view.message" :isMarkable="!view.isOwn && !view.isTomb" :isReaching="!!view.readerMention" @person="on.person" />
                     <LinkPreview v-if="view.isPreviewMounted" :preview="view.preview" :isRemovable="view.isPreviewRemovable" :isArriving="view.isPreviewArriving" @remove="on.removePreview" />
                     <ForwardCard v-if="view.forwarded" :quoted="view.forwarded" :isOwn="view.isOwn" />
                 </div>

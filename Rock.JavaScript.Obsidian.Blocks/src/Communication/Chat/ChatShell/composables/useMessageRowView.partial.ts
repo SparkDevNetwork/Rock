@@ -349,12 +349,13 @@ export function useMessageRowView(props: Readonly<MessageRowViewSource>) {
 
     /**
      * Whom the message names that reaches the reader: "you" by name, else "everyone" by @all, else
-     * nothing. Never the reader's own message, nor one deleted; and never "everyone" for a person
-     * only previewing the room, who is not among them until they join.
+     * nothing. Never the reader's own message, nor one deleted, nor a system line, a quiet note of
+     * what happened, nor a card, a post from the church; and never "everyone" for a person only
+     * previewing the room, who is not among them until they join.
      */
-    const mentionOfReader = computed((): "you" | "everyone" | null => {
+    const readerMention = computed((): "you" | "everyone" | null => {
         const me = personAliasGuid.value.toLowerCase();
-        if (props.isOwn || isTomb.value) {
+        if (props.isOwn || isTomb.value || state.value === "system" || state.value === "card") {
             return null;
         }
 
@@ -365,18 +366,6 @@ export function useMessageRowView(props: Readonly<MessageRowViewSource>) {
 
         return !props.isPreviewing && mentions.some(isRoomMention) ? "everyone" : null;
     });
-
-    /**
-     * Community's "Mentioned you" or "Mentioned everyone", on a message only. A direct message's
-     * bubbles draw neither it nor the wash: the whole conversation reaches the reader, and the
-     * chip already says who was named. A system line is a quiet note of what happened and a card a
-     * post from the church, neither a message to the reader, so they draw neither either.
-     */
-    const readerMention = computed((): "you" | "everyone" | null => props.isChannel
-        && state.value !== "system"
-        && state.value !== "card"
-        ? mentionOfReader.value
-        : null);
 
     /** One to six emoji and nothing else draws large, from the text the body would draw. */
     const isJumbo = computed((): boolean => {

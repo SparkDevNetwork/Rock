@@ -52,8 +52,7 @@
                 <span ref="timeElement" class="chat-cm-time" data-testid="message-time" @mouseenter="timeTip.onPointerEnter" @mouseleave="timeTip.onPointerLeave" @pointerdown="timeTip.onPointerDown">{{ view.time }}</span>
                 <span v-if="isStateAtTime && view.isSendingShown" class="chat-cm-state"><Icon name="clock" size="xs" /><span class="chat-cm-state-words" data-testid="message-state">Sending…</span></span>
                 <span v-else-if="isStateAtTime && view.state === 'sent'" class="chat-cm-state is-sent"><Icon name="check" size="xs" /><span class="chat-cm-state-words" data-testid="message-state">Sent</span></span>
-                <span v-if="view.isHead && isPinShown" class="chat-cm-mention is-pinned" data-testid="pinned-tag" aria-hidden="true"><Icon name="pushpin" size="xs" /><span class="chat-cm-mention-words">Pinned</span></span>
-                <span v-if="view.isHead && view.readerMention" class="chat-cm-mention" data-testid="mention-tag" aria-hidden="true"><Icon name="at" size="xs" /><span class="chat-cm-mention-words">Mentioned {{ view.readerMention }}</span></span>
+                <span v-if="view.isHead && isPinShown" class="chat-cm-pin" data-testid="pinned-tag" aria-hidden="true"><Icon name="pushpin" size="xs" /><span class="chat-cm-pin-words">Pinned</span></span>
                 <slot v-if="isPhone" name="help" />
             </div>
             <MessageEditor v-if="view.isEditorShown && view.message"
@@ -64,7 +63,7 @@
                            v-on="on.editor" />
             <div v-else-if="isTextLineShown" class="chat-cm-text" :class="{ 'is-tomb': view.isTomb, 'is-jumbo': view.isJumbo, 'is-crossfading': view.isCrossfading }">
                 <Icon v-if="view.isTomb" :name="view.tombIcon" size="sm" class="chat-tomb-icon" />
-                <MessageBody :liveMessage="view.message" :text="view.text" :pieces="view.pieces" :isPersonOpenable="!!view.message" :isMarkable="!view.isOwn && !view.isTomb" isInline @person="on.person" />
+                <MessageBody :liveMessage="view.message" :text="view.text" :pieces="view.pieces" :isPersonOpenable="!!view.message" :isMarkable="!view.isOwn && !view.isTomb" :isReaching="!!view.readerMention" isInline @person="on.person" />
                 <span v-if="view.isEdited" class="chat-cm-edited" :class="{ 'is-swapping': view.isEditedNow }" data-testid="message-edited">(edited)</span>
                 <span v-if="view.isSendingShown && !isStateAtTime" class="chat-cm-state"><Icon name="clock" size="xs" /><span class="chat-cm-state-words" data-testid="message-state">Sending…</span></span>
                 <span v-else-if="view.state === 'sent' && !isStateAtTime" class="chat-cm-state is-sent"><Icon name="check" size="xs" /><span class="chat-cm-state-words" data-testid="message-state">Sent</span></span>
@@ -72,8 +71,7 @@
                     <FailedMarker :canRetry="view.canRetryFailed" :reason="view.failedReason" @retry="on.retry" @discard="on.discard" />
                 </span>
                 <!-- A row with no head has no name line, so the words ride at the text's end, as (edited) does. -->
-                <span v-if="isPinShown && !view.isHead" class="chat-cm-gap">{{ " " }}</span><span v-if="isPinShown && !view.isHead" class="chat-cm-mention is-pinned" data-testid="pinned-tag" aria-hidden="true"><Icon name="pushpin" size="xs" /><span class="chat-cm-mention-words">Pinned</span></span>
-                <span v-if="view.readerMention && !view.isHead" class="chat-cm-gap">{{ " " }}</span><span v-if="view.readerMention && !view.isHead" class="chat-cm-mention" data-testid="mention-tag" aria-hidden="true"><Icon name="at" size="xs" /><span class="chat-cm-mention-words">Mentioned {{ view.readerMention }}</span></span>
+                <span v-if="isPinShown && !view.isHead" class="chat-cm-gap">{{ " " }}</span><span v-if="isPinShown && !view.isHead" class="chat-cm-pin" data-testid="pinned-tag" aria-hidden="true"><Icon name="pushpin" size="xs" /><span class="chat-cm-pin-words">Pinned</span></span>
             </div>
             <Attachments v-if="view.files.length > 0 && !view.isEditorShown" class="chat-msg-files" :items="view.files" :isPending="view.isPending" />
             <LinkPreview v-if="view.isPreviewMounted && !view.isEditorShown" :preview="view.preview" :isRemovable="view.isPreviewRemovable" :isArriving="view.isPreviewArriving" @remove="on.removePreview" />
@@ -99,7 +97,7 @@
 <style scoped>
 /*
     A channel's row: flat, a head with the name over each group, the rest in the gutter's time.
-    The row's own sheet lays out its grid, its wash and its focus; this one draws what sits in it.
+    The row's own sheet lays out its grid and its focus; this one draws what sits in it.
 */
 .is-crossfading {
     animation: chat-crossfade var(--chat-t-base) var(--chat-ease-state);
@@ -139,15 +137,6 @@
     top: 0;
     right: 0;
     left: 0;
-}
-
-/*
-    A washed row stands in from the feed's edge, behind a clear 1px top edge; its dock stands back
-    out by both, so the bar holds its place against the feed wherever its own placement puts it.
-*/
-.is-mention-me > .chat-tools-dock {
-    top: -1px;
-    right: calc(-1 * var(--chat-cm-inset));
 }
 
 .is-sending .chat-cm-text {
@@ -318,28 +307,19 @@
 }
 
 /*
-    "Mentioned you" or "Mentioned everyone", the wash's words, so the signal is never color alone.
-    Hidden from a screen reader, which hears ", mentions you" or ", mentions everyone" in the row's
-    label instead of twice.
+    A pinned message's tag: in the quiet ink, with the 12px pushpin, so it reads as a fact about the
+    message rather than a call to the reader. Hidden from a screen reader, which hears ", pinned" in
+    the row's label instead.
 */
-.chat-cm-mention {
+.chat-cm-pin {
+    --chat-ic-size: 12px;
     display: inline-flex;
     gap: 3px;
     align-items: center;
     font-size: var(--chat-fs-small);
     font-weight: 600;
-    color: var(--chat-brand-ink);
-    white-space: nowrap;
-}
-
-/*
-    A pinned message's tag: the mention tag's anatomy in the quiet ink, with the 12px pushpin, so it
-    reads as a fact about the message rather than a call to the reader. A screen reader hears
-    ", pinned" in the row's label instead.
-*/
-.chat-cm-mention.is-pinned {
-    --chat-ic-size: 12px;
     color: var(--chat-muted);
+    white-space: nowrap;
 }
 
 /*
@@ -348,7 +328,7 @@
     centres are one; a flex box left to its first item would take the icon's bottom edge for a
     baseline and sit the words above the line.
 */
-.chat-cm-mention-words {
+.chat-cm-pin-words {
     align-self: baseline;
     line-height: 13px;
 }
@@ -503,13 +483,13 @@
     /**
      * The text line is drawn unless it would be empty: a forward with no note has its card right
      * under the head. It stays for what rides at its end, a failed send's marker, Edited, and on
-     * a row with no head the Pinned and Mentioned tags.
+     * a row with no head the Pinned tag.
      */
     const isTextLineShown = computed((): boolean => !props.view.forwarded
         || !!props.view.text?.trim()
         || props.view.state === "failed"
         || props.view.isEdited
-        || (!props.view.isHead && (isPinShown.value || !!props.view.readerMention)));
+        || (!props.view.isHead && isPinShown.value));
 
     /** The head time's tooltip, such as "Today at 9:02 AM". */
     const longTime = computed((): string => `${dayLabel(props.view.at, new Date())} at ${props.view.time}`);

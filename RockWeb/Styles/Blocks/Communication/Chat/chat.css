@@ -123,13 +123,6 @@
        bold unread name stands out beside it. */
     --chat-row-name: #464B58;
     --chat-bubble-hover: rgba(13, 17, 23, .07);
-    /*
-        A row that mentions the reader: a wash of the church color (12 percent, 20 in dark, from
-        script), and the church's stronger line, the one an own reaction wears, on the chip that
-        reached them, so the mention and a jump's flash read as one idea.
-    */
-    --chat-row-mention: var(--chat-row-mention-light, rgba(255, 121, 29, .12));
-    --chat-mention-ring: var(--chat-reaction-mine-line);
     --chat-strip-bg: #FAEBED;
     --chat-strip-line: #E1B2BD;
     --chat-new-rule: rgba(215, 0, 21, .55);
@@ -185,9 +178,9 @@
     --chat-r-quote: 16px;
 
     /*
-        A channel's spacing. Each row pads its content equally above and below, so a hover, a
-        mention's wash or a jump's flash covers the same air on both sides; the space between two
-        people sits outside the rows, over a new person's head row, where no highlight reaches.
+        A channel's spacing. Each row pads its content equally above and below, so a hover covers
+        the same air on both sides; the space between two people sits outside the rows, over a new
+        person's head row, where no hover reaches.
         A channel is read as a dense list, so its rhythm is tight: 4px between one person's
         messages and 8px between two people's.
     */
@@ -385,7 +378,6 @@
     --chat-thread-unread-line: var(--chat-thread-unread-line-dark, #854C27);
     --chat-brand-line: var(--chat-brand-line-dark, rgba(255, 121, 29, .45));
     --chat-reaction-mine-line: var(--chat-reaction-mine-line-dark, rgba(255, 121, 29, .55));
-    --chat-row-mention: var(--chat-row-mention-dark, rgba(255, 121, 29, .20));
     --chat-focus-line: var(--chat-focus-line-dark, #9C5425);
     --chat-composer-line: var(--chat-composer-line-dark, #A75824);
     --chat-composer-glow: var(--chat-composer-glow-dark, rgba(255, 121, 29, .6));
@@ -466,7 +458,6 @@
         --chat-thread-unread-line: var(--chat-thread-unread-line-dark, #854C27);
         --chat-brand-line: var(--chat-brand-line-dark, rgba(255, 121, 29, .45));
         --chat-reaction-mine-line: var(--chat-reaction-mine-line-dark, rgba(255, 121, 29, .55));
-        --chat-row-mention: var(--chat-row-mention-dark, rgba(255, 121, 29, .20));
         --chat-focus-line: var(--chat-focus-line-dark, #9C5425);
         --chat-composer-line: var(--chat-composer-line-dark, #A75824);
         --chat-composer-glow: var(--chat-composer-glow-dark, rgba(255, 121, 29, .6));
@@ -1279,19 +1270,9 @@ body:has(#cms-admin-footer) .chat-shell {
 }
 
 /*
-    The reader's own chip is the church's chip, as everyone's is, and rings itself in the church's
-    line wherever it stands, a bubble or a channel row, washed or not: an amber fill read as a
-    warning, and as another church's color.
-*/
-.chat-mn.is-you {
-    box-shadow: inset 0 0 0 1px var(--chat-mention-ring);
-}
-
-/*
-    One of the reader's highlight words in someone else's message takes her own chip's look, since
-    it does the same job: it says this message reached her. Its corners are the inline radius
-    rather than the chip's pill, because the pill marks a control (a press on the chip opens the
-    person) and a highlight is plain text that does nothing when pressed.
+    A word marked in running text: one a search found, in a soft box. Its corners are the inline
+    radius rather than the chip's pill, because the pill marks a control (a press on the chip opens
+    the person) and a marked word is plain text that does nothing when pressed.
 */
 .chat-hl {
     padding: 0 3px;
@@ -1299,14 +1280,50 @@ body:has(#cms-admin-footer) .chat-shell {
     color: var(--chat-brand-ink);
     background: var(--chat-mn-bg);
     border-radius: var(--chat-r-inline);
-    box-shadow: inset 0 0 0 1px var(--chat-mention-ring);
+    box-shadow: inset 0 0 0 1px var(--chat-reaction-mine-line);
     -webkit-box-decoration-break: clone;
     box-decoration-break: clone;
 }
 
-/* A holder may ring the @all chip that reached the reader by --chat-mn-ring; a washed row does. */
-.chat-mn.is-all {
-    box-shadow: var(--chat-mn-ring, none);
+/*
+    The words that reached the reader: her name, an @all sent to her and her highlight words. Solid
+    in the church's fill, which script darkens until its text reads 4.5 to 1 on it for any church,
+    so they are what the eye finds and the message around them stays plain. The one rule for all
+    three, in a channel, a bubble and a thread alike.
+*/
+.chat-mn.is-reached,
+.chat-hl.is-reached {
+    color: var(--chat-on-brand);
+    background: var(--chat-brand-fill);
+    box-shadow: none;
+}
+
+.chat-hl.is-reached {
+    padding: 1px 4px;
+}
+
+button.chat-mn.is-reached:hover {
+    background: color-mix(in srgb, var(--chat-brand-fill) 88%, var(--chat-shade));
+}
+
+/* A point given with the name keeps the quiet chip's colours in an end of its own, so it stays readable. */
+.chat-shell .chat-mn.is-reached.has-point {
+    padding-right: 1px;
+}
+
+.chat-mn.is-reached .chat-point-detail {
+    height: 18px;
+    padding: 0 7px 0 6px;
+    background: var(--chat-brand-tint);
+    border-radius: 0 var(--chat-r-full) var(--chat-r-full) 0;
+}
+
+.chat-mn.is-reached .chat-point-detail:not(.is-minus) {
+    color: var(--chat-brand-ink);
+}
+
+.chat-mn.is-reached .chat-point-detail::before {
+    content: none;
 }
 
 /* The name alone sets the chip's baseline; the lead, centred, is never a baseline of its own. */

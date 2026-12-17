@@ -219,7 +219,6 @@ describe("the tokens drawn from the church color", () => {
             "mn-bg-hover": "rgba(255, 121, 29, 0.18)",
             "mn-bg-own": "rgba(255, 121, 29, 0.16)",
             "thread-unread-line": "#F0B48F",
-            "row-mention": "rgba(255, 121, 29, 0.12)",
             "focus-line": "#F3A97A",
             "composer-line": "#F4A470",
             "composer-glow": "rgba(255, 121, 29, 0.6)"
@@ -239,7 +238,6 @@ describe("the tokens drawn from the church color", () => {
             "mn-bg-hover": "rgba(255, 121, 29, 0.18)",
             "mn-bg-own": "rgba(255, 121, 29, 0.16)",
             "thread-unread-line": "#854C27",
-            "row-mention": "rgba(255, 121, 29, 0.20)",
             "focus-line": "#9C5425",
             "composer-line": "#A75824",
             "composer-glow": "rgba(255, 121, 29, 0.6)"
@@ -274,7 +272,6 @@ describe("the tokens drawn from the church color", () => {
             "mn-bg-hover": "rgba(30, 138, 84, 0.18)",
             "mn-bg-own": "rgba(30, 138, 84, 0.16)",
             "thread-unread-line": "#8BBCA8",
-            "row-mention": "rgba(30, 138, 84, 0.12)",
             "focus-line": "#77B398",
             "composer-line": "#6DAE91",
             "composer-glow": "rgba(30, 138, 84, 0.6)"
@@ -294,7 +291,6 @@ describe("the tokens drawn from the church color", () => {
             "mn-bg-hover": "rgba(30, 138, 84, 0.18)",
             "mn-bg-own": "rgba(30, 138, 84, 0.16)",
             "thread-unread-line": "#205440",
-            "row-mention": "rgba(30, 138, 84, 0.20)",
             "focus-line": "#205D43",
             "composer-line": "#206245",
             "composer-glow": "rgba(30, 138, 84, 0.6)"
