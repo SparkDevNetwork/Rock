@@ -244,7 +244,9 @@ export function brandTokens(color: string): { light: BrandTokenSet, dark: BrandT
             "brand-ring": ring,
             "brand-line": line,
             "reaction-mine-line": reactionLine,
-            "flash": withAlpha(church, 0.20),
+            // Behind a channel's words while a jump's ring is round them; stronger in dark, where
+            // the same alpha over a dark surface reads fainter.
+            "flash": withAlpha(church, 0.12),
             "own-hairline": "transparent",
             ...row(lightLine),
             ...lines(lightLine)
@@ -258,7 +260,7 @@ export function brandTokens(color: string): { light: BrandTokenSet, dark: BrandT
             "brand-ring": ring,
             "brand-line": line,
             "reaction-mine-line": reactionLine,
-            "flash": withAlpha(church, 0.26),
+            "flash": withAlpha(church, 0.20),
             "own-hairline": withAlpha(church, 0.24),
             ...row(darkLine),
             ...lines(darkLine)

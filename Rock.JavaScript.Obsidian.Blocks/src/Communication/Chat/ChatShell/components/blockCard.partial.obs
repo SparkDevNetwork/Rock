@@ -19,17 +19,12 @@
 <style scoped>
 /* A card from its sender, or from the church when nobody sent it, drawn by the look around it. */
 .chat-card {
-    max-width: 540px;
     overflow: hidden;
     font-size: var(--chat-fs-body);
     background: var(--chat-raised);
     border: 1px solid var(--chat-line);
     border-radius: var(--chat-r-surface);
     box-shadow: var(--chat-shadow-card);
-}
-
-.is-conversational .chat-card {
-    margin: 14px 20px 0 40px;
 }
 
 .is-community .chat-card {

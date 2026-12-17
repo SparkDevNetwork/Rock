@@ -780,42 +780,19 @@ describe("Community, in a channel", () => {
         expect(rule).toMatch(/margin-top:\s*4px/);
     });
 
-    // The jump flashes an inset, rounded shape at the flash's strength, under the words, held and then let go back to
-    // whatever the row is at rest.
-    test("a jump flashes an inset shape under the words, held and let go", () => {
-        const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/messageRow.partial.obs"), "utf8");
-        const style = source.slice(source.indexOf("<style"), source.indexOf("</style>"));
-        const block = (selector: string): string => {
-            const at = style.search(new RegExp("(^|\\n)" + selector.replace(/[.():]/g, "\\$&") + "\\s*\\{"));
-            return at < 0 ? "" : style.slice(style.indexOf("{", at) + 1, style.indexOf("}", at));
-        };
+    // The message's own box is what a jump's ring goes round: a channel's words, with whatever
+    // stands under them, as wide as they are. The editor takes the whole column.
+    test("the text column is the message's box, as wide as its words except while editing", async () => {
+        const w = draw({ message: message(), isChannel: true, position: "first" });
+        expect(w.findAll(".chat-msg-box").map(box => box.classes().includes("chat-cm-main"))).toEqual([true]);
+        expect(w.get(".chat-msg-box").classes()).not.toContain("is-wide");
 
-        const flash = block(".chat-msg.is-community.is-flashing::before");
-        expect(flash).toMatch(/inset:\s*1px var\(--chat-cm-inset\)/);
-        expect(flash).toMatch(/border-radius:\s*var\(--chat-r-row\)/);
-        expect(flash).toMatch(/background:\s*var\(--chat-flash\)/);
-        expect(flash).toMatch(/animation:\s*chat-flash var\(--chat-d-flash\)/);
-        expect(flash).toMatch(/z-index:\s*-1/);
-        expect(block(".chat-msg.is-community.is-flashing")).toMatch(/isolation:\s*isolate/);
-        expect(style).not.toMatch(/chat-cm-flash/);
-    });
+        const editing = draw({ message: ownConfirmed(), isOwn: true, isChannel: true, position: "first", isEditing: true });
+        expect(editing.get(".chat-msg-box").classes()).toContain("is-wide");
 
-    // In bubbles the flash is the same idea behind the bubble and its files, with 4px of air.
-    test("a bubble's jump flashes behind the bubble, 4px clear of it", () => {
-        const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/messageRowBubble.partial.obs"), "utf8");
-        const style = source.slice(source.indexOf("<style"), source.indexOf("</style>"));
-        const block = (selector: string): string => {
-            const at = style.search(new RegExp("(^|\\n)" + selector.replace(/[.():]/g, "\\$&") + "\\s*\\{"));
-            return at < 0 ? "" : style.slice(style.indexOf("{", at) + 1, style.indexOf("}", at));
-        };
-
-        const flash = block(".chat-msg.is-flashing .chat-bub-anchor::before");
-        expect(flash).toMatch(/inset:\s*0/);
-        expect(flash).toMatch(/box-shadow:\s*0 0 0 4px var\(--chat-flash\)/);
-        expect(flash).toMatch(/z-index:\s*-1/);
-        expect(flash).toMatch(/animation:\s*chat-flash var\(--chat-d-flash\)/);
-        expect(block(".chat-msg.is-flashing .chat-bub-anchor")).toMatch(/isolation:\s*isolate/);
-        expect(style).not.toMatch(/\.chat-bubble\.is-flashing/);
+        const style = rowStyles();
+        expect(/\n\.chat-cm-main\s*\{([^}]*)\}/.exec(style)?.[1]).toMatch(/justify-self:\s*start;[^}]*max-width:\s*100%/);
+        expect(/\.chat-cm-main\.is-wide\s*\{([^}]*)\}/.exec(style)?.[1]).toMatch(/justify-self:\s*stretch/);
     });
 
     test("the dock is a box along the row's top edge, which the bar is placed against", () => {
@@ -834,6 +811,81 @@ describe("Community, in a channel", () => {
         expect(plainRule).toMatch(/border-radius:\s*0/);
         // Each corner is a radius the sheet names, never a value handed on under a name of the row's own.
         expect(style).not.toMatch(/--chat-cm-radius/);
+    });
+});
+
+describe("the ring a jump ends in", () => {
+    const sheet = readFileSync(join(__dirname, "../../../../../../RockWeb/Styles/Blocks/Communication/Chat/chat.css"), "utf8").replace(/\r\n/g, "\n");
+    /** The declarations of the sheet's rule whose selectors end in this one. */
+    const rule = (selector: string): string => {
+        const at = sheet.indexOf(`\n${selector}`);
+        return at < 0 ? "" : sheet.slice(sheet.indexOf("{", at) + 1, sheet.indexOf("}", at));
+    };
+    const card = (): Partial<TimelineMessage> => ({ message_type: "system", blocks: [{ type: "text", text: "hi", pieces: null, fallback: { type: "text", text: "hi" } }] } as Partial<TimelineMessage>);
+
+    // One mark, the message's own: whatever a message is drawn as, in either look, it names one box
+    // for the ring to go round, so every jump ends alike.
+    test.each([
+        ["a channel's message", { isChannel: true }, {}, "chat-cm-main"],
+        ["a bubble", {}, {}, "chat-bub-anchor"],
+        ["a deleted bubble", {}, { deleted_at: nineOhTwo }, "chat-bub-anchor"],
+        ["a channel's card", { isChannel: true }, card(), "chat-cm-main"],
+        ["a card in bubbles", {}, card(), "chat-msg-card"],
+        ["a channel's system line", { isChannel: true }, { message_type: "system", system_kind: "added" }, "chat-sys-text"],
+        ["a system line in bubbles", {}, { message_type: "system", system_kind: "added" }, "chat-sys-text"]
+    ] as [string, Partial<RowProps>, Partial<TimelineMessage>, string][])("%s has one box it goes round", (_kind, props, change, box) => {
+        const w = draw({ message: message(change), position: "single", isFlashing: true, ...props } as RowProps);
+
+        expect(w.findAll(".chat-msg-box")).toHaveLength(1);
+        expect(w.get(".chat-msg-box").classes()).toContain(box);
+        expect(root(w).classList.contains("is-flashing")).toBe(true);
+    });
+
+    // Out of the flow, under the message, and moved by a transform alone, so it never moves the feed.
+    test("is drawn once, in the sheet, out of the flow and only faded and scaled", () => {
+        const ring = rule(".chat-msg.is-flashing .chat-msg-box::after");
+        expect(ring).toMatch(/position:\s*absolute/);
+        expect(ring).toMatch(/z-index:\s*-1/);
+        expect(ring).toMatch(/pointer-events:\s*none/);
+        expect(ring).toMatch(/border:\s*2px solid var\(--chat-brand-fill\)/);
+        expect(ring).toMatch(/animation:\s*chat-ring-in var\(--chat-d-ring-in\).* backwards, chat-flash var\(--chat-d-flash\)/);
+        expect(/@keyframes chat-ring-in \{[^@]*?\n\}/.exec(sheet)?.[0].match(/[\w-]+:/g)).toEqual(["transform:"]);
+        expect(/@keyframes chat-flash \{[^@]*?\n\}/.exec(sheet)?.[0].match(/[\w-]+:/g)).toEqual(["opacity:", "opacity:"]);
+
+        // A live mention's greeting is the same ring, shorter.
+        expect(sheet).toContain(".chat-msg.is-flashing .chat-msg-box::after,\n.chat-msg.is-greeting .chat-msg-box::after {");
+        expect(sheet).toMatch(/\n\.chat-msg\.is-greeting \.chat-msg-box::after \{[^}]*animation-duration:\s*var\(--chat-d-ring-in\), var\(--chat-d-greet\)/);
+        expect(rowStyles()).not.toMatch(/var\(--chat-flash\)|@keyframes|is-mention-me/);
+    });
+
+    // The ring closes from the same 11px outside a one-line message and a long one, so the share it
+    // is scaled by is read off the box. Under reduced motion the sheet makes the distance nothing.
+    test.each([["with motion", "11px", "1.11", "1.55"], ["under reduced motion", "0px", "1", "1"]])("closes by the same distance whatever the message's size, %s", (_kind, from, x, y) => {
+        const sizes = [["offsetWidth", 200], ["offsetHeight", 40]] as const;
+        const before = sizes.map(([name]) => Object.getOwnPropertyDescriptor(HTMLElement.prototype, name)!);
+        sizes.forEach(([name, size]) => Object.defineProperty(HTMLElement.prototype, name, { configurable: true, get: () => size }));
+        const tokens = document.createElement("style");
+        tokens.textContent = `.chat-msg-box { --chat-ring-from: ${from}; }`;
+        document.head.append(tokens);
+        try {
+            const w = mount(MessageRow, { props: { message: message(), isChannel: true, isFlashing: true }, global: { provide: providedSession() }, attachTo: document.body });
+            const box = w.get<HTMLElement>(".chat-msg-box").element;
+            expect(box.style.getPropertyValue("--chat-ring-x")).toBe(x);
+            expect(box.style.getPropertyValue("--chat-ring-y")).toBe(y);
+            w.unmount();
+        }
+        finally {
+            tokens.remove();
+            sizes.forEach(([name], at) => Object.defineProperty(HTMLElement.prototype, name, before[at]));
+        }
+    });
+
+    // One ring: the focus a jump gives the row would draw a second, and tint the whole row.
+    test("stands in for the focus ring while it shows, and a jump's focus tints no row", () => {
+        const style = rowStyles().replace(/\/\*[\s\S]*?\*\//g, "");
+        expect(style).toMatch(/\.chat-msg\.is-flashing:focus\s*\{\s*outline:\s*none;\s*\}/);
+        expect(style).toMatch(/\.is-flashing:focus \.chat-bubble,[^{]*\{\s*outline:\s*none;\s*\}/);
+        expect(style).toContain(".chat-msg.is-community:not(:focus):not(.is-touch):focus-within");
     });
 });
 
@@ -1461,7 +1513,7 @@ describe("the phone's action sheet", () => {
         expect(shown).not.toMatch(/\.chat-msg:focus-within/);
     });
 
-    test("shows the press fill while held, over a flash", async () => {
+    test("shows the press fill while held, a jump's ring on the message or not", async () => {
         const w = onPhone({ message: message(), isChannel: true, isFlashing: true } as RowProps);
         await nextTick();
         jest.useFakeTimers();
@@ -1478,8 +1530,6 @@ describe("the phone's action sheet", () => {
         const style = rowStyles().replace(/\/\*[\s\S]*?\*\//g, "");
         const press = /\.chat-msg\.is-community\.is-pressing::before\s*\{([^}]*)\}/.exec(style);
         expect(press?.[1]).toMatch(/background:\s*var\(--chat-press\)/);
-        expect(press?.[1]).toMatch(/animation:\s*none/);
-        expect(press?.index ?? 0).toBeGreaterThan(style.indexOf(".chat-msg.is-community.is-flashing::before"));
     });
 
     describe("held on a link or a photo", () => {
@@ -2836,15 +2886,15 @@ describe("a row's one-off motion", () => {
         expect(wrapper.findAll(".is-swapping").length).toBeGreaterThan(0);
     });
 
-    // A mention of the reader heard arriving live greets them once with the jump's flash, shorter;
+    // A mention of the reader heard arriving live greets them once with the jump's ring, shorter;
     // one loaded with a page, or one that does not name them, arrives quietly.
     describe("a mention arriving live", () => {
         const naming = (): TimelineMessage => message({ body: `hi <@${me}>`, pieces: [{ type: "text", text: "hi " }, mentionMe] });
 
-        test("flashes once as it is drawn in a channel, and not again on a re-render", async () => {
+        test.each([["a channel", true], ["a direct message", false]] as const)("wears the ring once as it is drawn in %s, and not again on a re-render", async (_kind, isChannel) => {
             const motion = createMessageMotion();
             motion.arrived(naming(), "conversation");
-            const wrapper = draw({ message: naming(), isChannel: true, position: "single" }, motion);
+            const wrapper = draw({ message: naming(), isChannel, position: "single" }, motion);
             expect(root(wrapper).classList.contains("is-greeting")).toBe(true);
 
             animationEnd(wrapper, "chat-flash");
@@ -2854,16 +2904,6 @@ describe("a row's one-off motion", () => {
             // row's greeting ending: messageFeed.spec, "keeps the landed message's flash".
 
             await wrapper.setProps({ message: naming(), position: "first" });
-            expect(root(wrapper).classList.contains("is-greeting")).toBe(false);
-        });
-
-        // A direct message's bubbles flash for a jump alone, the whole conversation reaching the
-        // reader, so they have nothing to greet with.
-        test("a direct message's mention heard live does not flash", () => {
-            const motion = createMessageMotion();
-            motion.arrived(naming(), "conversation");
-            const wrapper = draw({ message: naming(), position: "single" }, motion);
-
             expect(root(wrapper).classList.contains("is-greeting")).toBe(false);
         });
 
@@ -2901,13 +2941,6 @@ describe("a row's one-off motion", () => {
 
             await wrapper.setProps({ isFlashing: false });
             expect(root(wrapper).classList.contains("is-greeting")).toBe(false);
-        });
-
-        test("plays the flash's own shape at the greeting's length", () => {
-            const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/messageRow.partial.obs"), "utf8");
-            const row = source.slice(source.indexOf("<style"), source.indexOf("</style>"));
-
-            expect(row).toMatch(/\.chat-msg\.is-community\.is-greeting::before\s*\{[^}]*animation:\s*chat-flash var\(--chat-d-greet\)/);
         });
     });
 });

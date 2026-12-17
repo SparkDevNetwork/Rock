@@ -4,7 +4,7 @@
         <div class="chat-cm-gutter">
             <span class="chat-cm-av"><Avatar :people="[view.face]" :size="faceSize" /></span>
         </div>
-        <div class="chat-cm-main">
+        <div class="chat-cm-main chat-msg-box">
             <div class="chat-cm-head" data-testid="message-head">
                 <span class="chat-cm-name" data-testid="sender-name">{{ view.displayName }}</span>
                 <Badge v-if="isBotShown" tone="tag" label="Bot" isSpoken class="chat-cm-pill" data-testid="bot-pill" />
@@ -38,7 +38,7 @@
             <span v-else-if="isStateAtTime && view.state === 'sent'" class="chat-cm-gutter-state is-sent"><Icon name="check" size="xs" /><span class="chat-sr-only" data-testid="message-state">Sent</span></span>
             <span v-else-if="!isPhone || !view.help" class="chat-cm-gutter-time" data-testid="gutter-time" aria-hidden="true">{{ gutterTime }}</span>
         </div>
-        <div class="chat-cm-main">
+        <div class="chat-cm-main chat-msg-box" :class="{ 'is-wide': view.isEditorShown || (isPhone && !!view.help) }">
             <div v-if="view.isHead || (isPhone && view.help)" class="chat-cm-head" data-testid="message-head">
                 <component v-if="view.isHead" :is="view.authorGuid ? 'button' : 'span'"
                            :type="view.authorGuid ? 'button' : undefined"
@@ -250,11 +250,21 @@
     opacity: 1;
 }
 
+/*
+    As wide as what it holds, as a bubble is, so a jump's ring goes round the words rather than the
+    column. The editor, and a phone's head with its points at the far end, take the whole column.
+*/
 .chat-cm-main {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
+    justify-self: start;
     min-width: 0;
+    max-width: 100%;
+}
+
+.chat-cm-main.is-wide {
+    justify-self: stretch;
 }
 
 /* The head line is 22px whatever sits in it, so a pill beside the name never moves the text. */

@@ -213,7 +213,7 @@ describe("the tokens drawn from the church color", () => {
             "brand-ring": "rgba(255, 121, 29, 0.32)",
             "brand-line": "rgba(255, 121, 29, 0.45)",
             "reaction-mine-line": "rgba(255, 121, 29, 0.55)",
-            "flash": "rgba(255, 121, 29, 0.20)",
+            "flash": "rgba(255, 121, 29, 0.12)",
             "own-hairline": "transparent",
             "mn-bg": "rgba(255, 121, 29, 0.11)",
             "mn-bg-hover": "rgba(255, 121, 29, 0.18)",
@@ -232,7 +232,7 @@ describe("the tokens drawn from the church color", () => {
             "brand-ring": "rgba(255, 121, 29, 0.32)",
             "brand-line": "rgba(255, 121, 29, 0.45)",
             "reaction-mine-line": "rgba(255, 121, 29, 0.55)",
-            "flash": "rgba(255, 121, 29, 0.26)",
+            "flash": "rgba(255, 121, 29, 0.20)",
             "own-hairline": "rgba(255, 121, 29, 0.24)",
             "mn-bg": "rgba(255, 121, 29, 0.11)",
             "mn-bg-hover": "rgba(255, 121, 29, 0.18)",
@@ -254,8 +254,8 @@ describe("the tokens drawn from the church color", () => {
     // quiet badge 14% over the sidebar (#F8F8FC, #0A0C10); the open room's
     // icon box 30% and the focused search box 55% over the line; the focused composer's border 60% over
     // the line, and its glow the church color at 60% alpha. A pressed
-    // pill's border is the church color at 45% alpha, over whatever is under it. A row that mentions
-    // the reader is washed in the church color at 12% alpha, 20% in dark, over the row's own surface.
+    // pill's border is the church color at 45% alpha, over whatever is under it. A channel's
+    // words wear the church color at 12% alpha, 20% in dark, inside the ring a jump puts round them.
     const forest = {
         light: {
             "brand-fill": "#198751",
@@ -266,7 +266,7 @@ describe("the tokens drawn from the church color", () => {
             "brand-ring": "rgba(30, 138, 84, 0.32)",
             "brand-line": "rgba(30, 138, 84, 0.45)",
             "reaction-mine-line": "rgba(30, 138, 84, 0.55)",
-            "flash": "rgba(30, 138, 84, 0.20)",
+            "flash": "rgba(30, 138, 84, 0.12)",
             "own-hairline": "transparent",
             "mn-bg": "rgba(30, 138, 84, 0.11)",
             "mn-bg-hover": "rgba(30, 138, 84, 0.18)",
@@ -285,7 +285,7 @@ describe("the tokens drawn from the church color", () => {
             "brand-ring": "rgba(30, 138, 84, 0.32)",
             "brand-line": "rgba(30, 138, 84, 0.45)",
             "reaction-mine-line": "rgba(30, 138, 84, 0.55)",
-            "flash": "rgba(30, 138, 84, 0.26)",
+            "flash": "rgba(30, 138, 84, 0.20)",
             "own-hairline": "rgba(30, 138, 84, 0.24)",
             "mn-bg": "rgba(30, 138, 84, 0.11)",
             "mn-bg-hover": "rgba(30, 138, 84, 0.18)",

@@ -31,7 +31,7 @@
     --chat-brand-line: var(--chat-brand-line-light, rgba(255, 121, 29, .45));
     --chat-reaction-mine-line: var(--chat-reaction-mine-line-light, rgba(255, 121, 29, .55));
     --chat-own-hairline: var(--chat-own-hairline-light, transparent);
-    --chat-flash: var(--chat-flash-light, rgba(255, 121, 29, .20));
+    --chat-flash: var(--chat-flash-light, rgba(255, 121, 29, .12));
 
     /* Surfaces, text and lines. */
     --chat-surface: var(--color-interface-softest, #fdfdfd);
@@ -263,6 +263,14 @@
     --chat-spring-from: .55;
 
     /*
+        The ring a jump ends in: how far it stands off the message, wider beside a channel's words,
+        which have no bubble of their own, and how far out it closes from, on every side alike.
+    */
+    --chat-ring-gap: 4px;
+    --chat-ring-side: 10px;
+    --chat-ring-from: 11px;
+
+    /*
         Motion distances: a popover or small part rises 4 px, a view or row by the rise above, a
         sheet its whole height and a folded sidebar its whole width. A hover nudges a control by a pixel, grows a glyph, or turns the gear.
         A press is deep for a glyph or small round control and shallow for a wide surface such as a
@@ -299,8 +307,11 @@
 
     /* Every other timing the design writes once. Timers in script read these too. */
     --chat-d-flash: 2.2s;
-    /* A mention heard arriving live: the flash, shorter, since nothing was asked for. */
+    /* A mention heard arriving live: the same ring, shorter, since nothing was asked for. */
     --chat-d-greet: 1.2s;
+    --chat-d-ring-in: 320ms;
+    /* What a jump's ring waits while the rows it lands among rise in. */
+    --chat-d-ring-wait: 140ms;
     --chat-d-roll: 220ms;
     --chat-d-tools-show: 90ms;
     --chat-d-tools-move: 140ms;
@@ -371,7 +382,7 @@
     --chat-brand-tint: var(--chat-brand-tint-dark, #503A35);
     --chat-brand-wash: var(--chat-brand-wash-dark, #2F1C12);
     --chat-own-hairline: var(--chat-own-hairline-dark, rgba(255, 121, 29, .24));
-    --chat-flash: var(--chat-flash-dark, rgba(255, 121, 29, .26));
+    --chat-flash: var(--chat-flash-dark, rgba(255, 121, 29, .20));
     --chat-mn-bg: var(--chat-mn-bg-dark, rgba(255, 121, 29, .11));
     --chat-mn-bg-hover: var(--chat-mn-bg-hover-dark, rgba(255, 121, 29, .18));
     --chat-mn-bg-own: var(--chat-mn-bg-own-dark, rgba(255, 121, 29, .16));
@@ -451,7 +462,7 @@
         --chat-brand-tint: var(--chat-brand-tint-dark, #503A35);
         --chat-brand-wash: var(--chat-brand-wash-dark, #2F1C12);
         --chat-own-hairline: var(--chat-own-hairline-dark, rgba(255, 121, 29, .24));
-        --chat-flash: var(--chat-flash-dark, rgba(255, 121, 29, .26));
+        --chat-flash: var(--chat-flash-dark, rgba(255, 121, 29, .20));
         --chat-mn-bg: var(--chat-mn-bg-dark, rgba(255, 121, 29, .11));
         --chat-mn-bg-hover: var(--chat-mn-bg-hover-dark, rgba(255, 121, 29, .18));
         --chat-mn-bg-own: var(--chat-mn-bg-own-dark, rgba(255, 121, 29, .16));
@@ -520,14 +531,16 @@
 /*
     Reduced motion: no lift, no scale, no slide, shorter entrances, and motion that only decorates
     (staggers, view switches, the tab thumb, a row collapsing, the "Joined" pop) skipped. Color
-    changes stay, so a jumped-to message still flashes. Looping decoration stops; a busy spinner
-    stays, since it says something is happening.
+    changes stay, so a jumped-to message still shows its ring, fading in where it stands. Looping
+    decoration stops; a busy spinner stays, since it says something is happening.
 */
 @media (prefers-reduced-motion: reduce) {
     .chat-shell {
         --chat-rise: 0px;
         --chat-pop-scale: 1;
         --chat-spring-from: 1;
+        --chat-ring-from: 0px;
+        --chat-d-ring-wait: 0ms;
         --chat-t-msg: 140ms;
         --chat-t-panel: 160ms;
         --chat-d-view: 0ms;
@@ -723,17 +736,26 @@
 }
 
 /*
-    Highlight: a jumped-to message's tint, held then faded. The feed and the thread wait on a name
+    Landing: the ring round a jumped-to message. Its whole life is one fade, in, held and out, which
+    reduced motion plays alone; beside it the ring closes on the message from a little outside, by
+    the share of the message's own box the row works out. The feed and the thread wait on a name
     holding "flash" to drop the mark.
 */
 @keyframes chat-flash {
     0%,
-    55% {
-        opacity: 1;
-    }
-
     100% {
         opacity: 0;
+    }
+
+    6%,
+    60% {
+        opacity: 1;
+    }
+}
+
+@keyframes chat-ring-in {
+    from {
+        transform: scale(var(--chat-ring-x, 1), var(--chat-ring-y, 1));
     }
 }
 
@@ -1198,6 +1220,52 @@ body:has(#cms-admin-footer) .chat-shell {
 
 .chat-shell .chat-grp.is-own .chat-msg.is-conversational.is-phone {
     max-width: 86%;
+}
+
+/*
+    Where every jump ends, and how a mention heard arriving live greets the reader: one ring round
+    the message's own box, which each look names (a channel's words, a bubble with its files, a card,
+    a quiet line), so it reads the same in a channel, a direct message and a thread. It is drawn out
+    of the flow and under what it goes round, and only fades and scales, so it never moves the feed;
+    the row stands over its neighbours while it shows. A channel's words have no surface of their
+    own, so the ring fills behind them; a bubble takes the church's tint instead, in its own sheet.
+*/
+.chat-msg-box {
+    position: relative;
+}
+
+.chat-msg.is-flashing,
+.chat-msg.is-greeting {
+    z-index: 1;
+}
+
+.chat-msg.is-flashing .chat-msg-box,
+.chat-msg.is-greeting .chat-msg-box {
+    isolation: isolate;
+}
+
+.chat-msg.is-flashing .chat-msg-box::after,
+.chat-msg.is-greeting .chat-msg-box::after {
+    position: absolute;
+    inset: calc(-1 * var(--chat-ring-gap));
+    z-index: -1;
+    pointer-events: none;
+    content: "";
+    border: 2px solid var(--chat-brand-fill);
+    border-radius: calc(var(--chat-r-surface) + var(--chat-ring-gap));
+    animation: chat-ring-in var(--chat-d-ring-in) var(--chat-ease-in) var(--chat-ring-wait, 0ms) backwards, chat-flash var(--chat-d-flash) linear var(--chat-ring-wait, 0ms) both;
+}
+
+.chat-msg.is-community.is-flashing .chat-msg-box::after,
+.chat-msg.is-community.is-greeting .chat-msg-box::after {
+    inset: calc(-1 * var(--chat-ring-gap)) calc(-1 * var(--chat-ring-side));
+    background: var(--chat-flash);
+    border-radius: var(--chat-r-surface);
+}
+
+.chat-msg.is-greeting .chat-msg-box::after {
+    animation-delay: 0ms;
+    animation-duration: var(--chat-d-ring-in), var(--chat-d-greet);
 }
 
 /*

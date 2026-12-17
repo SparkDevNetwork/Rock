@@ -137,44 +137,36 @@ describe("files sent alone", () => {
     });
 });
 
-// A jump's flash stands 4px clear of the bubble, so its corners are the bubble's grown by that
-// gap: concentric with each corner, the run's tighter tail corners too.
-describe("the jump flash", () => {
+// A jump's ring stands 4px clear of the bubble, so its corners are the bubble's grown by that gap:
+// concentric with each corner, the run's tighter tail corners too.
+describe("the ring round a bubble", () => {
     const style = readFileSync(resolve(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/messageRowBubble.partial.obs"), "utf8").replace(/\r\n/g, "\n");
-    const flash = /\n\.chat-msg\.is-flashing \.chat-bub-anchor::before\s*\{([^}]*)\}/.exec(style)?.[1] ?? "";
+    const ring = ".chat-bub-anchor:not(.is-files-only)::after";
+    /** The declarations of the rule written for exactly this selector. */
+    const rule = (selector: string): string => {
+        const at = style.indexOf(`\n${selector} {`);
+        return at < 0 ? "" : style.slice(style.indexOf("{", at) + 1, style.indexOf("}", at));
+    };
 
-    // The flash lies on the bubble's own box with the bubble's own corners and stands 4px clear of
-    // it as a spread of its colour. A spread grows every corner by its width wherever the corner is
-    // at least that wide, so the flash's outer corners are the bubble's plus 4px: concentric, with
-    // no gap for the bubble's corners to leave out.
-    test("stands 4px clear of the bubble as a spread over the bubble's own corners, so its corners grow by that gap", () => {
-        const sheet = readFileSync(resolve(__dirname, "../../../../../../RockWeb/Styles/Blocks/Communication/Chat/chat.css"), "utf8");
-        const radius = (name: string): number => parseFloat(new RegExp(`--chat-r-${name}:\\s*([\\d.]+)px`).exec(sheet)?.[1] ?? "0");
-
-        expect(flash).toMatch(/inset: 0;/);
-        expect(flash).toMatch(/border-radius: var\(--chat-r-bubble\);/);
-        expect(flash).toMatch(/background: var\(--chat-flash\);/);
-        expect(flash).toMatch(/box-shadow: 0 0 0 4px var\(--chat-flash\);/);
-        expect(radius("tail")).toBeGreaterThanOrEqual(4);
-        expect(radius("bubble")).toBeGreaterThanOrEqual(4);
-        expect(style).not.toMatch(/--chat-flash-gap/);
+    test("takes the bubble's corners grown by the gap, and the bubble under it the church's tint", () => {
+        expect(rule(`.chat-msg.is-conversational ${ring}`)).toMatch(/border-radius: calc\(var\(--chat-r-bubble\) \+ var\(--chat-ring-gap\)\);/);
+        expect(rule(".chat-msg.is-flashing .chat-bubble,\n.chat-msg.is-greeting .chat-bubble")).toMatch(/--chat-bubble: var\(--chat-brand-tint\);/);
     });
 
     test.each([
-        ["", "first", "border-bottom-left-radius"],
-        ["", "middle", "border-top-left-radius"],
-        ["", "last", "border-top-left-radius"],
-        [".is-own", "first", "border-bottom-right-radius"],
-        [".is-own", "middle", "border-top-right-radius"],
-        [".is-own", "last", "border-top-right-radius"]
-    ])("in a run%s, a %s message's tail corners are the flash's too, the bubble's plain", (own, position, corner) => {
-        const row = `\\.is-conversational${own.replace(".", "\\.")}\\[data-position="${position}"\\]`;
-        const rule = new RegExp(`${row} \\.chat-bubble,\\n${row} \\.chat-bub-anchor::before\\s*\\{([^}]*)\\}`).exec(style)?.[1] ?? "";
-        expect(rule).toMatch(new RegExp(`${corner}: var\\(--chat-r-tail\\);`));
-    });
-
-    test("the person's own run takes its corners back on the flash as on the bubble", () => {
-        const rule = /\n\.is-conversational\.is-own\[data-position\] \.chat-bubble,\n\.is-conversational\.is-own\[data-position\] \.chat-bub-anchor::before\s*\{([^}]*)\}/.exec(style)?.[1] ?? "";
-        expect(rule).toMatch(/border-radius: var\(--chat-r-bubble\);/);
+        ["", ":not(.is-own)", "first", ["border-bottom-left-radius"]],
+        ["", ":not(.is-own)", "middle", ["border-top-left-radius", "border-bottom-left-radius"]],
+        ["", ":not(.is-own)", "last", ["border-top-left-radius"]],
+        [".is-own", ".is-own", "first", ["border-bottom-right-radius"]],
+        [".is-own", ".is-own", "middle", ["border-top-right-radius", "border-bottom-right-radius"]],
+        [".is-own", ".is-own", "last", ["border-top-right-radius"]]
+    ])("in a run%s, %s a %s message's tail corners are the ring's too, grown by the gap", (own, ringOwn, position, corners) => {
+        const bubble = rule(`.is-conversational${own}[data-position="${position}"] .chat-bubble`);
+        const around = rule(`.is-conversational${ringOwn}[data-position="${position}"] ${ring}`);
+        for (const corner of corners) {
+            expect(bubble).toContain(`${corner}: var(--chat-r-tail);`);
+            expect(around).toContain(`${corner}: calc(var(--chat-r-tail) + var(--chat-ring-gap));`);
+        }
+        expect(around.match(/radius/g)).toHaveLength(corners.length);
     });
 });

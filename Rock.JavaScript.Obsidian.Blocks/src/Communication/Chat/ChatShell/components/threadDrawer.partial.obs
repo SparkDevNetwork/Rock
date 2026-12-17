@@ -486,7 +486,7 @@
      */
     const isPlaced = ref(false);
 
-    /** The reply flashing now, cleared once its flash ends so a row drawn again does not replay it. */
+    /** The reply the ring is round now, cleared once the ring ends so a row drawn again does not replay it. */
     const flashingId = ref<number | null>(null);
 
     /** The reply already landed on, so it is scrolled to and flashed only once per landing. */
@@ -656,7 +656,7 @@
         followElement.value?.focus();
     }
 
-    /** A row's flash plays once: the flash goes from the row as it ends. */
+    /** A jump's ring plays once: it goes from the reply as it ends. */
     function onAnimationEnd(event: AnimationEvent): void {
         if (flashingId.value !== null && event.animationName.includes("flash")) {
             flashingId.value = null;
@@ -709,7 +709,7 @@
 
     /**
      * Puts the reply a push or a link named in the middle of the scroller with one write, holds it
-     * there as replies settle until the person scrolls, flashes it and gives it focus, as a jump to
+     * there as replies settle until the person scrolls, puts the ring round it and gives it focus, as a jump to
      * a message does, once the thread is placed at its newest, so that placing does not scroll it
      * away again. Focus moves from the composer to the reply, which is what the person came to read.
      */

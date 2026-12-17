@@ -30,7 +30,7 @@
 
         <div ref="feed"
              class="chat-feed"
-             :class="{ 'is-entering': isEnteringDrawn }"
+             :class="{ 'is-entering': isEnteringDrawn, 'is-landing-rise': isLandingRise }"
              data-testid="message-feed"
              data-chat-scroller
              :data-loaded="timeline.isLoaded ? 'true' : 'false'"
@@ -373,6 +373,11 @@
 */
 .chat-feed.is-entering {
     animation: chat-feed-enter var(--chat-d-view) var(--chat-ease-in);
+}
+
+/* Landed on among rows that rise in, the message takes its ring as they settle, not while they move. */
+.chat-feed.is-landing-rise {
+    --chat-ring-wait: var(--chat-d-ring-wait);
 }
 
 /* Each day is its own section, its pill where the day starts. */
@@ -1042,7 +1047,7 @@
     /** Whether the rows last drawn were a window's, so the draw that swaps it for the live timeline is known as a join. */
     let wasWindowDrawn = !!props.feedWindow;
 
-    /** The message flashing now, cleared once its flash ends so a row drawn again does not replay it. */
+    /** The message the ring is round now, cleared once the ring ends so a row drawn again does not replay it. */
     const flashingId = ref<number | null>(null);
 
     /**
@@ -1057,6 +1062,9 @@
      * that page is drawn, so the rise plays on its content and never over an empty box.
      */
     const isEnteringDrawn = ref(props.isEntering && isDrawn.value);
+
+    /** Whether the newest landing came in with the feed's entrance, which its ring waits for. */
+    const isLandingRise = ref(false);
 
     /** How many pages the timeline had read as the feed mounted, which its open's first read moves past. */
     const pagesReadAtOpen = props.timeline.pagesRead;
@@ -1343,8 +1351,8 @@
     }
 
     /**
-     * A row's flash plays once: the flash goes from the row as it ends. Only the flashed message's
-     * own flash says so; another row's ending, a live mention's greeting among them, is not it.
+     * A jump's ring plays once: it goes from the row as it ends. Only the landed message's own ring
+     * says so; another row's ending, a live mention's greeting among them, is not it.
      */
     function onAnimationEnd(event: AnimationEvent): void {
         if (flashingId.value === null || !event.animationName.includes("flash")) {
@@ -1438,11 +1446,11 @@
     }
 
     /**
-     * Puts a jumped-to message in the middle of the feed, flashes it and gives it focus, so a
-     * keyboard carries on from the original. The flash is let go first, so a second jump to the
-     * message still flashing plays it again. The unread strip's landing on the first unread is
+     * Puts a jumped-to message in the middle of the feed, puts the ring round it and gives it focus,
+     * so a keyboard carries on from the original. The ring is let go first, so a second jump to the
+     * message still wearing it plays it again. The unread strip's landing on the first unread is
      * where reading stopped rather than a find: it stands where reading starts with the New
-     * divider above it, as the strip's own press puts it, and nothing flashes. Placed the same
+     * divider above it, as the strip's own press puts it, and wears no ring. Placed the same
      * way whether the feed was just drawn there or was already open; only an open feed plays its
      * entrance for it, since a feed just drawn plays its own.
      *
@@ -1470,7 +1478,8 @@
             return;
         }
 
-        holdInView(scroller, row, isUnread ? unreadOffset(scroller, row) : (scroller.clientHeight - row.offsetHeight) / 2, isOpen);
+        const isRisen = holdInView(scroller, row, isUnread ? unreadOffset(scroller, row) : (scroller.clientHeight - row.offsetHeight) / 2, isOpen);
+        isLandingRise.value = isOpen ? isRisen : isEnteringDrawn.value;
         row.focus({ preventScroll: true });
     }
 
@@ -1479,8 +1488,10 @@
      * open feed a row that was off screen comes in with the feed's entrance, the rise a landing far
      * back drawn afresh plays, so the rows never seem to jump under the person; a row already on
      * screen simply moves, and with less motion asked for nothing plays.
+     *
+     * @returns Whether the entrance plays.
      */
-    function holdInView(scroller: HTMLElement, row: HTMLElement, offset: number, isOpen: boolean): void {
+    function holdInView(scroller: HTMLElement, row: HTMLElement, offset: number, isOpen: boolean): boolean {
         const top = topIn(scroller, row);
         const isOffScreen = top + row.offsetHeight <= scroller.scrollTop || top >= scroller.scrollTop + scroller.clientHeight;
         reader.hold(`[data-message-id='${row.dataset.messageId}']`, offset);
@@ -1489,9 +1500,12 @@
         const wasStripShown = isStripShown.value;
         dividerPlace.read();
         isStripCut.value = wasStripShown && !isStripShown.value;
-        if (isOpen && isOffScreen && !isMotionReduced()) {
+        const isRisen = isOpen && isOffScreen && !isMotionReduced();
+        if (isRisen) {
             void replayEntrance();
         }
+
+        return isRisen;
     }
 
     /**

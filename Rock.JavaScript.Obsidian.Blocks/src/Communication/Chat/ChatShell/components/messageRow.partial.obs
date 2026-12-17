@@ -21,7 +21,7 @@
         <!-- A system line: quiet, unattributed, centred in bubbles and in the text column in Community. -->
         <template v-if="state === 'system'">
             <span class="chat-sys-icon" aria-hidden="true"><Icon :name="systemIcon" :size="layout === 'community' ? 'sm' : 'xs'" /></span>
-            <span class="chat-sys-text">
+            <span class="chat-sys-text chat-msg-box">
                 <MessageBody :text="text" :pieces="pieces" :isConversation="!isChannel" isInline />
                 <span v-if="layout === 'community'" class="chat-sys-time">{{ time }}</span>
             </span>
@@ -30,7 +30,7 @@
         <!-- Someone the reader blocked: one quiet line for the message or a run of them, a thread under it still opened from there. -->
         <template v-else-if="state === 'blocked'">
             <span class="chat-sys-icon" aria-hidden="true"><Icon name="ban" :size="layout === 'community' ? 'sm' : 'xs'" /></span>
-            <span class="chat-sys-text">
+            <span class="chat-sys-text chat-msg-box">
                 <span data-testid="blocked-text">{{ blockedText }}</span>
                 <span v-if="layout === 'community'" class="chat-sys-time">{{ time }}</span>
             </span>
@@ -105,7 +105,7 @@
 </template>
 
 <style scoped>
-/* Every row. Arrival, the edit crossfade and the jump flash are the row's own motion. */
+/* Every row. Arrival, the edit crossfade and the jump's ring are the row's own motion. */
 .chat-msg {
     position: relative;
     display: flex;
@@ -149,38 +149,9 @@
 }
 
 /*
-    A message jumped to flashes in a rounded shape stood in from the feed's edges, held for most of
-    its length and then let go back to whatever the row is at rest. It is drawn under the words, the
-    row holding its own layers only while it flashes; a bubble flashes behind itself, in its own
-    sheet. Reduced motion keeps it, being a fade only. A mention of the reader heard arriving live
-    greets them with the same flash, once, at its own shorter length.
-*/
-.chat-msg.is-community.is-greeting,
-.chat-msg.is-community.is-flashing {
-    isolation: isolate;
-}
-
-.chat-msg.is-community.is-greeting::before,
-.chat-msg.is-community.is-flashing::before {
-    position: absolute;
-    inset: 1px var(--chat-cm-inset);
-    z-index: -1;
-    pointer-events: none;
-    content: "";
-    background: var(--chat-flash);
-    border-radius: var(--chat-r-row);
-    animation: chat-flash var(--chat-d-flash) var(--chat-ease-state) forwards;
-}
-
-.chat-msg.is-community.is-greeting::before {
-    animation: chat-flash var(--chat-d-greet) var(--chat-ease-state) forwards;
-}
-
-/*
     A finger held on a message: the press fill on the row's own layer, stood in from the feed's edges
-    with the same space above and below, as the flash is, which it takes over while held, written
-    after the flash and the greeting so it wins over both. Shown at once, with no fade, so reduced
-    motion draws it the same.
+    with the same space above and below. Shown at once, with no fade, so reduced motion draws it the
+    same.
 */
 .chat-msg.is-pressing {
     isolation: isolate;
@@ -195,7 +166,6 @@
     content: "";
     background: var(--chat-press);
     border-radius: var(--chat-r-row);
-    animation: none;
 }
 
 /*
@@ -241,7 +211,7 @@
     /* The same above and below on every row, a head too; the space between people is a margin over a head row. */
     padding: var(--chat-cm-row-pad) var(--chat-cm-pad);
     border-radius: 0;
-    /* How far a flash or a pressed row's fill stands in from the feed's edges. */
+    /* How far a pressed row's fill stands in from the feed's edges. */
     --chat-cm-inset: 8px;
 }
 
@@ -270,14 +240,20 @@
     border-radius: var(--chat-r-control);
 }
 
+/* While a jump's ring is on the message it shows where focus is; the focus ring takes its place as it goes. */
+.chat-msg.is-flashing:focus {
+    outline: none;
+}
+
 /*
     Tinted while the column's bar is on the row, not under any pointer, so one message is lit at a
     time; on a pointer screen also while focus is inside it, an open editor above all, which has no
-    bar. A touch screen's tap focuses what it lands on, so there a focus inside lights nothing; a
+    bar. The row's own focus is a jump's, whose ring is its mark, so it tints nothing by itself. A
+    touch screen's tap focuses what it lands on, so there a focus inside lights nothing; a
     keyboard's focus on the row still does, since a tap never matches focus-visible.
 */
 .chat-msg.is-community.is-hot,
-.chat-msg.is-community:not(.is-touch):focus-within,
+.chat-msg.is-community:not(:focus):not(.is-touch):focus-within,
 .chat-msg.is-community:focus-visible {
     background-image: linear-gradient(var(--chat-hover), var(--chat-hover));
 }
@@ -486,6 +462,7 @@ img.chat-sheet-glyph {
     import ThreadSummary from "./threadSummary.partial.obs";
     import Icon from "../ui/icon.partial.obs";
     import Sheet from "../ui/sheet.partial.obs";
+    import { tokenLength } from "../ui/brand.partial";
     import { isHoverless } from "../ui/viewport.partial";
     import { MessageRowHandlers, MessageRowReactionsProps, MessageRowSurface, MessageRowView, useMessageRowView } from "../composables/useMessageRowView.partial";
     import { ActionBarDock, useColumnActionBar } from "../composables/useActionBar.partial";
@@ -574,7 +551,7 @@ img.chat-sheet-glyph {
             default: false
         },
 
-        /** The message was jumped to, so it flashes. */
+        /** The message was jumped to, so the ring goes round it. */
         isFlashing: {
             type: Boolean,
             default: false
@@ -728,12 +705,11 @@ img.chat-sheet-glyph {
     const { state, text, pieces, isJumbo, hasThread, isHead, displayName, authorGuid, time, readerMention, isReactable } = facts;
 
     /**
-     * A mention of the reader heard arriving live greets them with the flash, once, as the row is
-     * first drawn. Read once here, so a re-render never plays it again. A jump that lands on the
-     * row ends it for good (the watcher below): the flash takes the same layer over, and its end is
-     * the jump's.
+     * A mention of the reader heard arriving live greets them with the jump's ring, once, as the row
+     * is first drawn. Read once here, so a re-render never plays it again. A jump that lands on the
+     * row ends it for good (the watcher below): the ring is then the jump's, and so is its end.
      */
-    const isGreeting = ref(props.isChannel && isArrivedLive.value && !!readerMention.value && !props.isFlashing);
+    const isGreeting = ref(isArrivedLive.value && !!readerMention.value && !props.isFlashing);
 
     /** The look the conversation's kind picks, which the row draws in. */
     const layout = computed((): FeedLayout => props.isChannel ? "community" : "conversational");
@@ -1178,8 +1154,20 @@ img.chat-sheet-glyph {
 
     // #region Watchers
 
-    // A jump landing mid-greeting takes the greeting's layer over, so the greeting is over: it
-    // never returns when the jump lets go, and the flash's end is the jump's for the feed to hear.
+    // The ring closes on the message from the same few pixels outside whatever the message's size,
+    // and a transform only knows shares, so the share those pixels are is read off the message's box
+    // as the ring starts. Under reduced motion the sheet makes them none, and the ring only fades.
+    watch([() => props.isFlashing || isGreeting.value, rowElement], ([isRinged, row]) => {
+        const box = isRinged ? row?.querySelector<HTMLElement>(".chat-msg-box") : null;
+        if (box) {
+            const grown = 2 * tokenLength(box, "--chat-ring-from", 0);
+            box.style.setProperty("--chat-ring-x", String(1 + grown / Math.max(1, box.offsetWidth)));
+            box.style.setProperty("--chat-ring-y", String(1 + grown / Math.max(1, box.offsetHeight)));
+        }
+    }, { immediate: true, flush: "post" });
+
+    // A jump landing mid-greeting takes the ring over, so the greeting is over: it never returns
+    // when the jump lets go, and the ring's end is the jump's for the feed to hear.
     watch(() => props.isFlashing, isFlashing => {
         if (isFlashing) {
             isGreeting.value = false;

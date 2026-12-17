@@ -1,11 +1,12 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <BlockCard v-if="view.state === 'card'"
-               :text="view.text"
-               :blocks="view.message?.blocks ?? null"
-               :head="{ face: view.face, name: view.displayName, time: view.time }"
-               isConversation
-               :runAction="on.runBlockAction" />
+    <div v-if="view.state === 'card'" class="chat-msg-card chat-msg-box">
+        <BlockCard :text="view.text"
+                   :blocks="view.message?.blocks ?? null"
+                   :head="{ face: view.face, name: view.displayName, time: view.time }"
+                   isConversation
+                   :runAction="on.runBlockAction" />
+    </div>
     <template v-else>
         <div v-if="isNameShown" class="chat-msg-name" :data-tail="groupKey ? `name:${groupKey}` : undefined">
             <component :is="view.authorGuid ? 'button' : 'span'"
@@ -36,7 +37,7 @@
                 </template>
             </span>
             <!-- The bubble's box, which its bar is placed beside, level with its top. -->
-            <div class="chat-bub-anchor" :class="{ 'is-files-only': !isBubbleShown }">
+            <div class="chat-bub-anchor chat-msg-box" :class="{ 'is-files-only': !isBubbleShown }">
                 <MessageEditor v-if="view.isEditorShown && view.message"
                                :message="view.message"
                                :error="view.editError"
@@ -113,28 +114,31 @@
     }
 }
 
-/*
-    A message jumped to flashes the row's highlight behind its bubble and files, 4px clear of them,
-    held for most of its length and then let go; the box holds its own layers only while it
-    flashes. Reduced motion keeps it, being a fade only. It lies on the bubble's box with the
-    bubble's own corners, the run's below included, and the 4px of air is a spread of its colour:
-    a spread grows each corner by its width, every radius being at least that wide, so the flash
-    stays concentric with the bubble.
-*/
-.chat-msg.is-flashing .chat-bub-anchor {
-    isolation: isolate;
+/* While a jump's ring is on the message it shows where focus is; the focus ring takes its place as it goes. */
+.chat-msg.is-conversational.is-flashing:focus .chat-bubble,
+.chat-msg.is-conversational.is-flashing:focus .chat-bub-anchor.is-files-only,
+.chat-msg.is-conversational.is-card.is-flashing:focus .chat-card {
+    outline: none;
 }
 
-.chat-msg.is-flashing .chat-bub-anchor::before {
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
-    content: "";
-    background: var(--chat-flash);
-    border-radius: var(--chat-r-bubble);
-    box-shadow: 0 0 0 4px var(--chat-flash);
-    animation: chat-flash var(--chat-d-flash) var(--chat-ease-state) forwards;
+/*
+    The ring a jump ends in (the token sheet's) stands round the bubble, so its corners are the
+    bubble's grown by the gap between them, the run's below included, and the bubble under it takes
+    the church's tint, as a channel's words do inside theirs.
+*/
+.chat-msg.is-conversational .chat-bub-anchor:not(.is-files-only)::after {
+    border-radius: calc(var(--chat-r-bubble) + var(--chat-ring-gap));
+}
+
+.chat-msg.is-flashing .chat-bubble,
+.chat-msg.is-greeting .chat-bubble {
+    --chat-bubble: var(--chat-brand-tint);
+}
+
+/* A card in bubbles stands under where the face would, clear of both edges. */
+.chat-msg-card {
+    max-width: 540px;
+    margin: 14px 20px 0 40px;
 }
 
 .is-crossfading {
@@ -270,44 +274,63 @@
 }
 
 /*
-    Within a group the corners toward the sender's side tighten, so the bubbles read as one run.
-    The flash behind a jumped-to bubble takes the same corners, and its spread grows them by its gap.
+    Within a group the corners toward the sender's side tighten, so the bubbles read as one run,
+    and the ring round a jumped-to bubble tightens with them.
 */
-.is-conversational[data-position="first"] .chat-bubble,
-.is-conversational[data-position="first"] .chat-bub-anchor::before {
+.is-conversational[data-position="first"] .chat-bubble {
     border-bottom-left-radius: var(--chat-r-tail);
 }
 
-.is-conversational[data-position="middle"] .chat-bubble,
-.is-conversational[data-position="middle"] .chat-bub-anchor::before {
+.is-conversational:not(.is-own)[data-position="first"] .chat-bub-anchor:not(.is-files-only)::after {
+    border-bottom-left-radius: calc(var(--chat-r-tail) + var(--chat-ring-gap));
+}
+
+.is-conversational[data-position="middle"] .chat-bubble {
     border-top-left-radius: var(--chat-r-tail);
     border-bottom-left-radius: var(--chat-r-tail);
 }
 
-.is-conversational[data-position="last"] .chat-bubble,
-.is-conversational[data-position="last"] .chat-bub-anchor::before {
+.is-conversational:not(.is-own)[data-position="middle"] .chat-bub-anchor:not(.is-files-only)::after {
+    border-top-left-radius: calc(var(--chat-r-tail) + var(--chat-ring-gap));
+    border-bottom-left-radius: calc(var(--chat-r-tail) + var(--chat-ring-gap));
+}
+
+.is-conversational[data-position="last"] .chat-bubble {
     border-top-left-radius: var(--chat-r-tail);
 }
 
-.is-conversational.is-own[data-position] .chat-bubble,
-.is-conversational.is-own[data-position] .chat-bub-anchor::before {
+.is-conversational:not(.is-own)[data-position="last"] .chat-bub-anchor:not(.is-files-only)::after {
+    border-top-left-radius: calc(var(--chat-r-tail) + var(--chat-ring-gap));
+}
+
+.is-conversational.is-own[data-position] .chat-bubble {
     border-radius: var(--chat-r-bubble);
 }
 
-.is-conversational.is-own[data-position="first"] .chat-bubble,
-.is-conversational.is-own[data-position="first"] .chat-bub-anchor::before {
+.is-conversational.is-own[data-position="first"] .chat-bubble {
     border-bottom-right-radius: var(--chat-r-tail);
 }
 
-.is-conversational.is-own[data-position="middle"] .chat-bubble,
-.is-conversational.is-own[data-position="middle"] .chat-bub-anchor::before {
+.is-conversational.is-own[data-position="first"] .chat-bub-anchor:not(.is-files-only)::after {
+    border-bottom-right-radius: calc(var(--chat-r-tail) + var(--chat-ring-gap));
+}
+
+.is-conversational.is-own[data-position="middle"] .chat-bubble {
     border-top-right-radius: var(--chat-r-tail);
     border-bottom-right-radius: var(--chat-r-tail);
 }
 
-.is-conversational.is-own[data-position="last"] .chat-bubble,
-.is-conversational.is-own[data-position="last"] .chat-bub-anchor::before {
+.is-conversational.is-own[data-position="middle"] .chat-bub-anchor:not(.is-files-only)::after {
+    border-top-right-radius: calc(var(--chat-r-tail) + var(--chat-ring-gap));
+    border-bottom-right-radius: calc(var(--chat-r-tail) + var(--chat-ring-gap));
+}
+
+.is-conversational.is-own[data-position="last"] .chat-bubble {
     border-top-right-radius: var(--chat-r-tail);
+}
+
+.is-conversational.is-own[data-position="last"] .chat-bub-anchor:not(.is-files-only)::after {
+    border-top-right-radius: calc(var(--chat-r-tail) + var(--chat-ring-gap));
 }
 
 /* The person's own: a soft tint of the church color, never solid, and chips one step deeper. */

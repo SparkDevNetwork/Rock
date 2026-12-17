@@ -70,13 +70,13 @@ export type LandingDependencies = {
     showNotice: (notice: ToastNotice) => void;
 };
 
-/** The landings, and the message each view scrolls to and flashes. */
+/** The landings, and the message each view scrolls to and puts the ring round. */
 export type Landings = {
-    /** The reply the drawer scrolls to and flashes once it holds it, or null. */
+    /** The reply the drawer scrolls to and puts the ring round once it holds it, or null. */
     landingReplyId: Ref<number | null>;
 
     /**
-     * The message the feed scrolls to and flashes once its timeline holds it, or null. A landing
+     * The message the feed scrolls to and puts the ring round once its timeline holds it, or null. A landing
      * from elsewhere names it as its conversation opens, before it is held, so the feed waits.
      */
     landingMessageId: Ref<number | null>;
@@ -109,7 +109,7 @@ export type Landings = {
 
     /**
      * Whether the landing named is the unread strip's: the feed puts the New divider at its top
-     * and flashes nothing, where any other landing is a find brought to the middle and flashed.
+     * and puts no ring round it, where any other landing is a find brought to the middle with one.
      */
     isLandingUnread: Readonly<Ref<boolean>>;
 
@@ -224,7 +224,7 @@ export function useLandings(dependencies: LandingDependencies): Landings {
      * Opens a thread at a reply. A push or a link is about a recent reply, so the newest page
      * nearly always holds it; when not, a few older pages are fetched before the drawer simply
      * stays at the newest. Each await checks the drawer is still the one this opened, so one
-     * closed or replaced meanwhile asks for nothing more and flashes nothing. A reply opened from
+     * closed or replaced meanwhile asks for nothing more and marks nothing. A reply opened from
      * a list keeps the list to go back to.
      */
     async function landOnReply(landing: ReplyLanding, origin: ThreadOrigin = null): Promise<ReplyCheck> {

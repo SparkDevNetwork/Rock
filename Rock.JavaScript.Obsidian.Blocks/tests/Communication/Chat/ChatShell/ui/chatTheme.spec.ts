@@ -183,7 +183,7 @@ const tokens: Token[] = [
     { name: "brand-wash", light: "#F9EBE6", dark: "#2F1C12", computed: true },
     { name: "brand-ring", light: "rgba(255,121,29,.32)", computed: true },
     { name: "own-hairline", light: "transparent", dark: "rgba(255,121,29,.24)", computed: true },
-    { name: "flash", light: "rgba(255,121,29,.20)", dark: "rgba(255,121,29,.26)", computed: true },
+    { name: "flash", light: "rgba(255,121,29,.12)", dark: "rgba(255,121,29,.20)", computed: true },
 
     // Surfaces, text and lines.
     { name: "surface", light: "#fdfdfd", dark: "#0D1117", rock: "color-interface-softest" },
@@ -335,6 +335,7 @@ const namedLiterals: Named[] = [
     // Motion distances and the times reduced motion shortens, each to nothing or a quick fade.
     { name: "rise-sm", value: "4px", reduced: "0px" },
     { name: "rise-sheet", value: "100%", reduced: "0%" },
+    { name: "ring-from", value: "11px", reduced: "0px" },
     { name: "nudge", value: "1px", reduced: "0px" },
     { name: "glyph-grow", value: "1.15", reduced: "1" },
     { name: "press-deep", value: ".92", reduced: "1" },
@@ -356,8 +357,10 @@ const namedLiterals: Named[] = [
 
     // Durations.
     { name: "d-flash", value: "2.2s" },
-    // A mention arriving live greets the reader with the flash, shorter than a jump's.
+    // A mention arriving live greets the reader with the ring, shorter than a jump's.
     { name: "d-greet", value: "1.2s" },
+    { name: "d-ring-in", value: "320ms" },
+    { name: "d-ring-wait", value: "140ms", reduced: "0ms" },
     { name: "d-move", value: "220ms", reduced: "0ms" },
     { name: "d-roll", value: "220ms" },
     { name: "d-tools-show", value: "90ms" },
@@ -581,7 +584,8 @@ describe("the chat token sheet", () => {
     });
 
     // A channel's row pads its content the same above and below, so a hover covers equal air on
-    // both sides; the space between two people is outside the rows, where no hover reaches. The channel's rhythm is the tight one it always had: 4px
+    // both sides; the space between two people is outside the rows, where no hover reaches. The
+    // channel's rhythm is the tight one it always had: 4px
     // between one person's messages and 8px between two people's.
 
     test("names a channel row's equal padding, 2px, and the space between people, 4px", () => {
@@ -790,9 +794,9 @@ describe("the components' own styles", () => {
 
     // A scoped sheet renames the keyframes it defines and only its own references to them, so an
     // animation a row's file names that neither it nor the token sheet defines runs nothing. No
-    // test renderer and no still screenshot sees that: a bubble's flash whose fade is lost stays
-    // washed for good.
-    test.each(rowPaths.map(path => [basename(path), path]))("every animation %s names resolves to keyframes it or the token sheet holds", (_name, path) => {
+    // test renderer and no still screenshot sees that: a jump's ring whose fade is lost stays on its
+    // message for good. The row's own file plays none; the ring it shares with both looks is the sheet's.
+    test.each([...rowPaths.filter(path => !path.endsWith("messageRow.partial.obs")), sheetPath].map(path => [basename(path), path]))("every animation %s names resolves to keyframes it or the token sheet holds", (_name, path) => {
         const own = readSheet(path);
         const known = new Set([...own.keyframes, ...readSheet().keyframes]);
         const keywords = /^(none|both|forwards|backwards|infinite|alternate|alternate-reverse|reverse|normal|running|paused|linear|ease|ease-in|ease-out|ease-in-out|step-start|step-end|initial|inherit|unset)$/;
