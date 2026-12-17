@@ -601,8 +601,11 @@ namespace Rock.Communication.Chat.Platform.Doors
                 return new ChatMemberRightsBag();
             }
 
-            // Only a shared channel has leaders; a conversation's members are all alike.
-            var lastLeaderId = room.Channel.ChannelType == SharedChannelType
+            // Managing membership does not entitle the caller to see a private group's leader.
+            var canReadChannel = room.Channel.ChannelType == SharedChannelType
+                && !room.BannedPersonIds.Contains( caller.Id )
+                && ( room.Channel.IsPublic || room.Channel.IsAlwaysShown || room.LivePersonIds.Contains( caller.Id ) );
+            var lastLeaderId = canReadChannel
                 ? LastLeaderOf( leaderIds, room.LivePersonIds, room.UnlistedPersonIds )
                 : null;
 

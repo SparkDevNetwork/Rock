@@ -1325,6 +1325,29 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         }
 
         [TestMethod]
+        public void PrivateGroupNamesItsLastLeaderOnlyAfterTheAdministratorJoins()
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var admin = scene.AddChatPerson( "Admin" );
+                var ada = scene.AddChatPerson( "Ada" );
+                scene.MakeChatAdministrator( admin );
+                var leader = scene.Fixture.AddRole( scene.Fixture.SharedGroupTypeId, "Leader", isLeader: true );
+                var room = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Private group", group =>
+                {
+                    group.IsChatChannelPublicOverride = false;
+                    group.IsChatChannelAlwaysShownOverride = false;
+                } );
+                scene.Fixture.AddMember( room, ada, member => member.GroupRoleId = leader );
+
+                Assert.IsNull( scene.Rights( admin, room ).LastLeaderPersonAliasGuid );
+
+                scene.Fixture.AddMember( room, admin );
+                Assert.AreEqual( scene.Alias( ada ), scene.Rights( admin, room ).LastLeaderPersonAliasGuid );
+            }
+        }
+
+        [TestMethod]
         public void TheLastLeaderIsNamedToAChatAdministratorOnly()
         {
             using ( var scene = new ChatDoorScene() )
