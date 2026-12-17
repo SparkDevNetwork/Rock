@@ -30,14 +30,14 @@
         <NumberColumn name="views"
                       title="Views"
                       field="views"
-                      headerClass="header-text-right"
+                      headerClass="title-right"
                       :filter="numberValueFilter"
                       visiblePriority="sm" />
 
         <NumberColumn name="adaptations"
                       title="Adaptations"
                       field="adaptations"
-                      headerClass="header-text-right"
+                      headerClass="title-right"
                       :filter="numberValueFilter"
                       visiblePriority="xs" />
 
@@ -46,12 +46,6 @@
         <DeleteColumn v-if="config.isDeleteEnabled" @click="onDeleteClick" />
     </Grid>
 </template>
-
-<style scoped>
-:deep(.header-text-right .grid-column-title) {
-    text-align: right;
-}
-</style>
 
 <script setup lang="ts">
     import { useConfigurationValues, useInvokeBlockAction } from "@Obsidian/Utility/block";
