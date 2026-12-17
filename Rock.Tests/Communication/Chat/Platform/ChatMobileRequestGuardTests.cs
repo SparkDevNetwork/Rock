@@ -247,6 +247,8 @@ namespace Rock.Tests.Communication.Chat.Platform
 
             Assert.AreEqual( 1, System.Text.RegularExpressions.Regex.Matches( source, @"GetCurrentPerson\(\)" ).Count, "the block reads the person somewhere other than its chat person" );
             Assert.IsTrue( source.Contains( "ChatSessionHelper.MayUseChat(" ), "the block's chat person does not ask who may use chat" );
+            Assert.IsTrue( source.Contains( "ChatSessionHelper.SetBrowserMark( RequestContext, RequestContext.PersonSession, session.PersonAliasGuid, Rock.Model.PersonSessionService.AuthCookieTimeout )" ),
+                "the chat page must reconcile the browser with the session and the alias the gates admitted" );
             var actions = System.Text.RegularExpressions.Regex.Matches( source, @"\[BlockAction\]" ).Count + 1;
             Assert.AreEqual( actions, System.Text.RegularExpressions.Regex.Matches( source, @"(?<!Person )GetChatPerson\(\)" ).Count, "every action and the page load find the person as chat's" );
         }

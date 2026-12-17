@@ -52,7 +52,7 @@ export type PushDependencies = {
     settings: () => ChatSettings["push"];
 
     /** Whether the person's sign-in outlasts the browser session; one that does not never registers. */
-    isSignInKept: boolean;
+    isSignInKept: () => boolean;
 
     /** The installation token and its public digest, only in the desktop app. */
     desktopDevice?: () => Promise<{ token: string, id: string }>;
@@ -191,7 +191,7 @@ export function createPushRegistration(dependencies: PushDependencies): PushRegi
      * Whether a load registers: only on this person's own yes here, under a sign-in that outlasts
      * the browser session, while the browser still allows notifications.
      */
-    const mayRegisterOnLoad = (): boolean => dependencies.isSignInKept && (!!dependencies.desktopDevice || dependencies.permission() === "granted")
+    const mayRegisterOnLoad = (): boolean => dependencies.isSignInKept() && (!!dependencies.desktopDevice || dependencies.permission() === "granted")
         && (dependencies.desktopDevice ? readChoice() !== "off" : readChoice() === "on");
 
     const readCookie = (): string | null => {
@@ -241,20 +241,26 @@ export function createPushRegistration(dependencies: PushDependencies): PushRegi
 
                 token = await dependencies.getToken(push.web as Record<string, unknown>, push.vapid_key as string, registration);
             }
-            if (!isCurrent()) {
+            if (!isCurrent() || !dependencies.isSignInKept()) {
                 return null;
             }
 
             const pending = { token, result: dependencies.call("chat_register_device", { p_token: token, p_platform: device ? "desktop" : "web" }) };
             registering.add(pending);
             try {
-                const result = await pending.result;
+                const result = await pending.result.catch(() => null);
                 if (!isCurrent()) {
                     return null;
                 }
 
-                if (!result.ok) {
-                    return failed(result.error.text);
+                // Rock may have released the device while the platform was still
+                // registering it. Even a lost answer can leave a registration.
+                if (!dependencies.isSignInKept()) {
+                    return await unregister(token, isCurrent);
+                }
+
+                if (!result?.ok) {
+                    return failed(result?.error.text);
                 }
 
                 registeredToken = token;
@@ -411,7 +417,7 @@ export function createPushRegistration(dependencies: PushDependencies): PushRegi
         // browser can still ask or already allows, and not from a Turn on's click or once this
         // load registered.
         isOffered: (): boolean => {
-            if (dependencies.desktopDevice || isStopped || !isAvailable() || !dependencies.isSignInKept || dependencies.permission() === "denied"
+            if (dependencies.desktopDevice || isStopped || !isAvailable() || !dependencies.isSignInKept() || dependencies.permission() === "denied"
                 || readChoice() !== null || registeredToken !== null || isTurningOn) {
                 return false;
             }
@@ -427,7 +433,7 @@ export function createPushRegistration(dependencies: PushDependencies): PushRegi
         // One busy state from the click until the register settles, whether or not the browser
         // asks: the row draws it at once, and a second click while it lasts does nothing.
         turnOn: async (): Promise<ChatError | null> => {
-            if (isStopped || !isAvailable() || !dependencies.isSignInKept || isTurningOn) {
+            if (isStopped || !isAvailable() || !dependencies.isSignInKept() || isTurningOn) {
                 return null;
             }
 
@@ -486,7 +492,7 @@ export function createPushRegistration(dependencies: PushDependencies): PushRegi
                 return "unavailable";
             }
 
-            if (!dependencies.isSignInKept) {
+            if (!dependencies.isSignInKept()) {
                 return "not_kept";
             }
 

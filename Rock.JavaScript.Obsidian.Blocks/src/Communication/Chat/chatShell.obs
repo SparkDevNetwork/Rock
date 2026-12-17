@@ -1238,7 +1238,6 @@
     const buildShell = createBrowserShellBuilder({
         linkedChannelId: config.channelGuid ?? null,
         areSharedChannelsFilteredByCampus: config.areSharedChannelsFilteredByCampus ?? false,
-        isSignInPersisted: config.isSignInPersisted ?? false,
         notify: showNotice,
         // Provided below with the chat's root; nothing is said before the shell has started.
         announce: (text, politeness) => announcer?.announce(text, politeness),

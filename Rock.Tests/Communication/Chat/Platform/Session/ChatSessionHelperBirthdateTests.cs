@@ -19,9 +19,15 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 
 using Rock.Communication.Chat.Platform.Session;
+using Rock.Configuration;
 using Rock.Data;
+using Rock.Enums.Security;
 using Rock.Model;
+using Rock.Net;
 using Rock.Tests.Shared.TestFramework;
+using Rock.Tests.Shared.Utility;
+using Rock.ViewModels.Blocks.Communication.Chat.ChatShell;
+using Rock.ViewModels.Controls;
 
 using static Rock.Tests.Communication.Chat.Platform.Session.ChatSessionFixture;
 
@@ -46,6 +52,43 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
         }
 
         #region Saved
+
+        [TestMethod]
+        public void SaveBirthdate_FirstVisitMarksTheSessionBeforeTheComposerOpens()
+        {
+            using var scope = TestHelper.CreateScopedRockApp();
+            using var settings = scope.App.CreateRockContext();
+            settings.Set<FieldType>().Add( new FieldType { Id = 1, Guid = SystemGuid.FieldType.TEXT.AsGuid() } );
+            var config = ValidConfig().Configuration;
+            config.PrivateKey = Rock.Security.Encryption.EncryptString( config.PrivateKey );
+            Rock.Web.SystemSettings.SetValue( SystemKey.SystemSetting.CHAT_PLATFORM_CONFIGURATION, config.ToJson() );
+            Rock.Web.SystemSettings.Remove();
+
+            var person = Stored( null, null, null );
+            var response = new TrackingResponseContext();
+            var request = new RockRequestContext( response );
+            request.SetPersonSession( new PersonSession
+            {
+                CreationSource = PersonSessionCreationSource.Component,
+                IsPersistent = true,
+                UserLoginId = 7,
+                UserLogin = new UserLogin { Id = 7, UserName = "first", PersonId = person.Id, IsConfirmed = true },
+                PersonAlias = new PersonAlias { PersonId = person.Id, Person = person }
+            } );
+            var block = new Rock.Blocks.Communication.Chat.ChatShell { RequestContext = request, RockContext = _rockContext };
+            Assert.AreEqual( "age_verification_required", ChatSessionHelper.OpenSession( person, _rockContext ).Gate );
+            Assert.IsNull( request.GetCookieValue( ChatSessionHelper.SignedInCookieName ) );
+
+            var action = block.SaveBirthdate( new DatePartsPickerValueBag { Year = RockDateTime.Now.Year - 30, Month = 4, Day = 12 } );
+            var result = ( ChatBirthdateResultBag ) action.Content;
+            Assert.AreEqual( "ok", result.Session.Gate );
+            Assert.AreEqual( person.PrimaryAliasGuid, result.Session.PersonAliasGuid );
+            var kept = ChatSessionHelper.IsSignInPersisted( request.PersonSession, PersonSessionService.AuthCookieTimeout );
+            var mark = response.AddedCookies.Find( c => c.Name == ChatSessionHelper.SignedInCookieName );
+            Assert.IsNotNull( mark );
+            Assert.AreEqual( $"{person.PrimaryAliasGuid:D}." + ( kept ? "kept" : "session" ), mark.Value );
+            Assert.AreEqual( kept, mark.Expires.HasValue );
+        }
 
         [TestMethod]
         public void SaveBirthdate_BlankBirthdateOfAnAdult_WritesItAndOpensChat()

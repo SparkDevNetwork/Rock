@@ -35,12 +35,6 @@ export type BrowserShellOptions = {
 
     areSharedChannelsFilteredByCampus: boolean;
 
-    /**
-     * Whether the person's sign-in outlasts the browser session, which the sign-in mark lasts as
-     * long as, and without which this browser never registers for push.
-     */
-    isSignInPersisted: boolean;
-
     /** Shows a toast that is not a failure. */
     notify: NonNullable<ShellOptions["notify"]>;
 
@@ -57,10 +51,7 @@ export type BrowserShellOptions = {
 /** The cookie Rock reads at sign-out to take this browser out of push. */
 const pushCookieName = "rock_chat_push";
 
-/**
- * The cookie Rock's sign-out expires. Storage is the browser's alone, so a block that finds this
- * gone knows someone signed out here and forgets the drafts on this device before showing any.
- */
+/** Rock writes the owner and lifetime at sign-in and removes them at sign-out. */
 export const signInMarkCookieName = "rock_chat_signed_in";
 
 /** How long a throwaway worker is given to run, an estimate well past a worker's start on a slow phone. */
@@ -114,24 +105,12 @@ export function probeHeartbeatWorker(): Promise<boolean> {
     });
 }
 
-/**
- * The sign-in mark as this browser keeps it. A sign-in that ends with the browser session gets a
- * mark that ends with it, so closing the browser on a shared computer, which Rock never sees as a
- * sign-out, forgets the drafts too; a kept sign-in's mark lasts a year, written again on every load.
- *
- * @param isSignInPersisted Whether the sign-in outlasts the browser session.
- *
- * @returns The mark.
- */
-export function browserSignInMark(isSignInPersisted: boolean): NonNullable<ShellOptions["signInMark"]> {
-    return {
-        isSet: () => document.cookie.split("; ").some(part => part.startsWith(`${signInMarkCookieName}=`)),
-        set: () => {
-            const lifetime = isSignInPersisted ? "; max-age=31536000" : "";
-            const secure = window.location.protocol === "https:" ? "; Secure" : "";
-            document.cookie = `${signInMarkCookieName}=1; path=/${lifetime}; SameSite=Lax${secure}`;
-        }
-    };
+/** Read Rock's mark again on each use. A cached page may belong to an earlier login. */
+export function browserSignInMark(): { owner: string, kept: boolean } | null {
+    const prefix = `${signInMarkCookieName}=`;
+    const value = document.cookie.split("; ").find(part => part.startsWith(prefix))?.slice(prefix.length);
+    const match = value?.match(/^([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})\.(kept|session)$/);
+    return match ? { owner: match[1], kept: match[2] === "kept" } : null;
 }
 
 /**
@@ -191,7 +170,7 @@ export function createBrowserShellBuilder(options: BrowserShellOptions): (sessio
     }
 
     /** This browser's web push, or undefined where it has none. */
-    function browserPush(): ShellOptions["push"] {
+    function browserPush(personAliasGuid: string): ShellOptions["push"] {
         const desktop = window.rockChatDesktop;
         if (!desktop && (!("Notification" in window) || !("serviceWorker" in navigator) || !("PushManager" in window))) {
             return undefined;
@@ -200,7 +179,10 @@ export function createBrowserShellBuilder(options: BrowserShellOptions): (sessio
         return {
             // a sign-in that ends with the browser session never registers, since closing the
             // browser is no sign-out Rock sees
-            isSignInKept: options.isSignInPersisted,
+            isSignInKept: () => {
+                const mark = browserSignInMark();
+                return mark?.kept === true && mark.owner === personAliasGuid;
+            },
             desktopDevice: desktop ? async () => {
                 const key = "rock-chat:desktop-device";
                 const token = localStorage.getItem(key) ?? crypto.randomUUID();
@@ -312,12 +294,12 @@ export function createBrowserShellBuilder(options: BrowserShellOptions): (sessio
         probeWorker: probeHeartbeatWorker,
         fetch: (url, init) => window.fetch(url, init),
         storage: safeLocalStorage(),
-        signInMark: browserSignInMark(options.isSignInPersisted),
+        signInMark: browserSignInMark,
         pageTargets: { document, window },
         // Web Locks only on a secure site; BroadcastChannel wherever the browser has it
         locks: typeof navigator !== "undefined" && navigator.locks ? navigator.locks : undefined,
         channel: typeof BroadcastChannel === "function" ? name => new BroadcastChannel(name) : undefined,
-        push: browserPush(),
+        push: browserPush(session.personAliasGuid?.toLowerCase() ?? ""),
         // Safari before 14.1 names it webkitAudioContext; a browser with neither plays no chime.
         createAudio: () => {
             const audioContext = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;

@@ -265,6 +265,25 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
         }
 
         [TestMethod]
+        public void IsSignInPersisted_UsesTheLatestLoginOnAReusedSession()
+        {
+            var login = RockDateTime.Now;
+            var session = new PersonSession
+            {
+                CreationSource = Rock.Enums.Security.PersonSessionCreationSource.Component,
+                UserLoginId = 7,
+                IsPersistent = true,
+                IssuedDateTime = login.AddDays( -3 ),
+                LastStepUpAuthenticationDateTime = login,
+                ExpiresDateTime = login.AddHours( 2 )
+            };
+
+            Assert.IsFalse( ChatSessionHelper.IsSignInPersisted( session, TimeSpan.FromDays( 30 ) ) );
+            session.ExpiresDateTime = login.AddDays( 1 );
+            Assert.IsTrue( ChatSessionHelper.IsSignInPersisted( session, TimeSpan.FromDays( 30 ) ) );
+        }
+
+        [TestMethod]
         public void BuildInitializationBox_CarriesTheSessionAndTheChurchName()
         {
             var session = ChatSessionHelper.OpenSession( Adult(), SigningConfig(), _rockContext );

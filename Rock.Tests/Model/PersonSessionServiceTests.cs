@@ -2240,6 +2240,10 @@ public class PersonSessionServiceTests
             Guid = SystemGuid.FieldType.TEXT.AsGuid(),
         } );
 
+        EnableChat();
+        SeedPerson( rockContext, 42, 100 );
+        rockContext.Set<Person>().Single().PrimaryAliasGuid = Guid.NewGuid();
+        rockContext.Set<UserLogin>().Add( new UserLogin { Id = 50, UserName = "first", PersonId = 42, IsConfirmed = true } );
         var originalIssuedDateTime = RockDateTime.Now.AddDays( -20 );
         var session = new PersonSession
         {
@@ -2266,13 +2270,18 @@ public class PersonSessionServiceTests
         var staleCookieValue = Rock.Security.Encryption.EncryptStringForPurpose( stalePlaintext, PersonSessionService.AuthCookieEncryptionPurpose );
 
         var response = new TrackingResponseContext();
-        var requestContext = BuildRequestContext( staleCookieValue, response );
+        var requestContext = BuildRequestContext( new Dictionary<string, string>
+        {
+            [PersonSessionService.AuthCookieName] = staleCookieValue,
+            [ChatSessionHelper.SignedInCookieName] = "existing"
+        }, response );
 
         var result = service.ResolveSessionForRequest( requestContext );
 
         Assert.IsNotNull( result );
         Assert.AreEqual( session.Guid, result.Guid );
         Assert.HasCount( 1, response.AddedCookies, "Stale cookie should trigger exactly one reissue." );
+        Assert.IsEmpty( response.RemovedCookies );
 
         // Decode the reissued cookie and verify its iat advanced AND its sid
         // matches the original session.
@@ -2286,6 +2295,11 @@ public class PersonSessionServiceTests
         // correctness is preserved across reissue).
         Assert.AreEqual( originalIssuedDateTime, session.IssuedDateTime,
             "Reissue must not touch PersonSession.IssuedDateTime." );
+
+        requestContext.SetPersonSession( result );
+        var owner = rockContext.Set<Person>().Single().PrimaryAliasGuid.Value;
+        RenderChat( requestContext, owner );
+        Assert.AreEqual( $"{owner:D}.kept", requestContext.GetCookieValue( ChatSessionHelper.SignedInCookieName ) );
     }
 
     /// <summary>
@@ -3300,6 +3314,275 @@ public class PersonSessionServiceTests
 
     #region SignOut
 
+    private static void RenderChat( RockRequestContext request, Guid? owner )
+    {
+        ChatSessionHelper.SetBrowserMark( request, request.PersonSession, owner, TimeSpan.FromDays( 30 ) );
+    }
+
+    [TestMethod]
+    public void SetAuthCookie_ChatMustNotResolveAndReissueAnUnreadOldCookie()
+    {
+        using var scope = TestHelper.CreateScopedRockApp();
+        var context = scope.App.CreateRockContext();
+        SeedPerson( context, 42, 100 );
+        var response = new TrackingResponseContext();
+        var request = BuildRequestContext( new Dictionary<string, string> { [ChatSessionHelper.PushCookieName] = "device" }, response );
+        request.SetPersonSessionFactory( () =>
+        {
+            response.AddCookie( new BrowserCookie { Name = PersonSessionService.AuthCookieName, Value = "old" } );
+            return null;
+        } );
+        var service = new PersonSessionService( context ) { StartPushUnregister = ( id, token ) => { } };
+        var login = new PersonSession
+        {
+            Guid = Guid.NewGuid(), PersonAliasId = 100, UserLoginId = 50, CreationSource = PersonSessionCreationSource.Component,
+            UserLogin = new UserLogin { Id = 50, UserName = "new", PersonId = 42, IsConfirmed = true }
+        };
+        service.SetAuthCookie( login, request );
+        var written = response.AddedCookies.Single( c => c.Name == PersonSessionService.AuthCookieName );
+        Assert.IsTrue( PersonSessionService.TryDecodeCookie( written.Value, out var payload, out _ ) );
+        Assert.AreEqual( login.Guid, payload.SessionGuid );
+    }
+
+#if NETFRAMEWORK
+    [TestMethod]
+    public void ChatPage_WebFormsCannotCacheASetCookieResponse()
+    {
+        using var scope = TestHelper.CreateScopedRockApp();
+        var http = new System.Web.HttpContext( new System.Web.HttpRequest( "", "https://chat.example.org/", "" ),
+            new System.Web.HttpResponse( System.IO.TextWriter.Null ) );
+        var request = BuildRequestContext( ( string ) null, new HttpContextRockResponseContext( http ) );
+        request.SetPersonSession( new PersonSession { UserLoginId = 7, CreationSource = PersonSessionCreationSource.Component, IsPersistent = true } );
+        var owner = Guid.NewGuid();
+        RenderChat( request, owner );
+        Assert.IsTrue( http.Response.Cache.GetNoStore() );
+        Assert.AreEqual( $"{owner:D}.kept", http.Response.Cookies[ChatSessionHelper.SignedInCookieName].Value );
+    }
+#endif
+
+    [TestMethod]
+    [DataRow( "already signed in", true )]
+    [DataRow( "old mark", true )]
+    [DataRow( "sister site", false )]
+    [DataRow( "another person", true )]
+    [DataRow( "second tab", true )]
+    [DataRow( "refused", false )]
+    public void ChatPage_UsesTheLiveSessionAndForbidsReplay( string path, bool remembered )
+    {
+        using var scope = TestHelper.CreateScopedRockApp();
+        var owner = Guid.NewGuid();
+        var previous = path == "another person" ? Guid.NewGuid() : owner;
+        var cookies = new Dictionary<string, string>();
+        if ( path != "already signed in" )
+        {
+            cookies[ChatSessionHelper.SignedInCookieName] = path == "old mark" ? "1" : $"{previous:D}.kept";
+        }
+
+        var response = new Mock<IRockResponseContext>();
+        var request = BuildRequestContext( cookies, response.Object, "chat.example.org" );
+        request.SetPersonSession( new PersonSession
+        {
+            CreationSource = PersonSessionCreationSource.Component,
+            UserLoginId = 7, IsActive = true, IsPersistent = remembered
+        } );
+        RenderChat( request, path == "refused" ? null : ( Guid? ) owner );
+
+        var expected = path == "refused" ? null : $"{owner:D}." + ( remembered ? "kept" : "session" );
+        Assert.AreEqual( expected, request.GetCookieValue( ChatSessionHelper.SignedInCookieName ) );
+        response.Verify( r => r.SetHttpHeader( "Cache-Control", "no-store" ), Times.Once );
+        response.Verify( r => r.AddCookie( It.Is<BrowserCookie>( c => c.Name == ChatSessionHelper.SignedInCookieName && c.Expires.HasValue == remembered ) ),
+            path == "second tab" || path == "refused" ? Times.Never() : Times.Once() );
+    }
+
+    private static void EnableChat()
+    {
+        Rock.Web.SystemSettings.SetValue( SystemKey.SystemSetting.CHAT_PLATFORM_CONFIGURATION,
+            new { TenantId = Guid.NewGuid() }.ToJson() );
+        Assert.IsTrue( Rock.Web.SystemSettings.GetValue( SystemKey.SystemSetting.CHAT_PLATFORM_CONFIGURATION ).IsNotNullOrWhiteSpace() );
+    }
+
+    /// <summary>
+    /// An existing chat mark must change immediately. A new browser waits
+    /// for chat to render, even if it already has a Rock login.
+    /// </summary>
+    [TestMethod]
+    [DataRow( "after sign-out", false )]
+    [DataRow( "settings evicted", true )]
+    [DataRow( "no chat", true )]
+    [DataRow( "direct cookie", false )]
+    [DataRow( "same request logout", true )]
+    [DataRow( "lapsed", true )]
+    [DataRow( "external", true )]
+    [DataRow( "two-factor", false )]
+    [DataRow( "passwordless", true )]
+    [DataRow( "restore", true )]
+    [DataRow( "locked", true )]
+    public void CompletedLogin_StatesOwnerAndLifetimeWithoutPriorSession( string path, bool persistent )
+    {
+        using var scope = TestHelper.CreateScopedRockApp();
+        var context = scope.App.CreateRockContext();
+        SeedSystemData( context );
+        if ( path != "no chat" )
+        {
+            EnableChat();
+        }
+        if ( path == "settings evicted" || path == "no chat" )
+        {
+            Rock.Web.SystemSettings.Remove();
+        }
+        SeedPerson( context, 42, 100 );
+        var person = context.Set<Person>().Single();
+        person.PrimaryAliasGuid = Guid.NewGuid();
+        context.Set<UserLogin>().Add( new UserLogin { Id = 50, UserName = "first", PersonId = 42, Person = person, IsConfirmed = true, IsLockedOut = path == "locked" } );
+        var cookies = new Dictionary<string, string>();
+        if ( path == "lapsed" || path == "locked" )
+        {
+            cookies[ChatSessionHelper.SignedInCookieName] = $"{person.PrimaryAliasGuid:D}.session";
+        }
+
+        var response = new TrackingResponseContext();
+        var request = BuildRequestContext( cookies, response );
+        var service = new PersonSessionService( context ) { ChatCookieTimeout = TimeSpan.FromDays( 30 ) };
+        if ( path == "restore" )
+        {
+            var (admin, first, _, _) = SeedImpersonationChain( context );
+            admin.IsPersistent = true;
+            request.SetPersonSession( first );
+            service.EndImpersonationAndRestore( first, request );
+        }
+        else
+        {
+            var session = service.StartComponentSession( request, 100, 50, 1, persistent,
+                path == "two-factor" ? RockDateTime.Now : ( DateTime? ) null );
+            if ( path == "passwordless" )
+            {
+                session.ExpiresDateTime = RockDateTime.Now.AddHours( 2 );
+            }
+            if ( path == "direct cookie" )
+            {
+                service.Add( session );
+                context.SaveChanges();
+                service.SetAuthCookie( session, request );
+                request.SetPersonSession( session );
+            }
+            else
+            {
+                service.SignInWithSession( session, request );
+            }
+        }
+
+        if ( path != "no chat" && path != "lapsed" && path != "locked" )
+        {
+            Assert.IsFalse( response.AddedCookies.Any( c => c.Name == ChatSessionHelper.SignedInCookieName ), "A browser without chat state waits for the chat page." );
+            RenderChat( request, person.PrimaryAliasGuid );
+        }
+        var mark = response.AddedCookies.SingleOrDefault( c => c.Name == ChatSessionHelper.SignedInCookieName );
+        if ( path == "no chat" )
+        {
+            Assert.AreEqual( PersonSessionService.AuthCookieName, response.AddedCookies.Single().Name );
+            Assert.IsEmpty( response.RemovedCookies );
+            Assert.IsFalse( Rock.Web.SystemSettings.TryGetCachedValue( SystemKey.SystemSetting.CHAT_PLATFORM_CONFIGURATION, out _ ) );
+            return;
+        }
+        if ( path == "locked" )
+        {
+            Assert.IsNull( mark );
+            Assert.AreEqual( ChatSessionHelper.SignedInCookieName, response.RemovedCookies.Single().Name );
+            return;
+        }
+
+        Assert.IsNotNull( mark );
+        var keep = persistent && path != "passwordless";
+        Assert.AreEqual( $"{person.PrimaryAliasGuid:D}." + ( keep ? "kept" : "session" ), mark.Value );
+        Assert.AreEqual( keep, mark.Expires.HasValue );
+        Assert.AreEqual( "/", mark.Path );
+        Assert.IsFalse( mark.HttpOnly );
+        Assert.IsNull( mark.Domain );
+        Assert.AreEqual( Rock.Enums.Net.CookieSameSiteMode.Lax, mark.SameSite );
+        if ( path == "same request logout" )
+        {
+            service.SignOut( request );
+            Assert.AreEqual( 1, response.RemovedCookies.Count( c => c.Name == ChatSessionHelper.SignedInCookieName ) );
+        }
+    }
+
+    /// <summary>
+    /// The login block updates the tracked row before handing it back.
+    /// The new cookie replaces the old one even though both name that row.
+    /// </summary>
+    [TestMethod]
+    [DataRow( true, false, false, true )]
+    [DataRow( true, false, false, false )]
+    [DataRow( false, false, false, false )]
+    [DataRow( true, true, true, true )]
+    [DataRow( true, true, false, true )]
+    [DataRow( false, true, false, false )]
+    public void SignInWithSession_ReusedSessionKeepsDraftsAndLimitsPushToRememberedLogins( bool wasPersistent, bool persistent, bool shortLogin, bool hasPush )
+    {
+        using var scope = TestHelper.CreateScopedRockApp();
+        var rockContext = scope.App.CreateRockContext();
+        SeedSystemData( rockContext );
+        EnableChat();
+        SeedSecuritySettings();
+        SeedPerson( rockContext, personId: 42, personAliasId: 100 );
+        var (session, _, _, _) = SeedImpersonationChain( rockContext );
+        var owner = Guid.NewGuid();
+        rockContext.Set<Person>().Single().PrimaryAliasGuid = owner;
+        session.UserLogin = new UserLogin { Id = 50, UserName = "first", PersonId = 42, IsConfirmed = true };
+        session.IsPersistent = wasPersistent;
+        session.IssuedDateTime = RockDateTime.Now.AddDays( -3 );
+        var started = new List<(int PersonId, string Token)>();
+        var service = new PersonSessionService( rockContext )
+        {
+            ChatCookieTimeout = TimeSpan.FromDays( 30 ),
+            StartPushUnregister = ( id, token ) => started.Add( (id, token) )
+        };
+        var cookies = new Dictionary<string, string>
+        {
+            [PersonSessionService.AuthCookieName] = service.GetCookieValue( session ),
+            [ChatSessionHelper.SignedInCookieName] = wasPersistent ? "1" : "session"
+        };
+        if ( hasPush )
+        {
+            cookies[ChatSessionHelper.PushCookieName] = "fcm%3Adevice";
+        }
+
+        var response = new TrackingResponseContext();
+        var request = BuildRequestContext( cookies, response );
+        request.SetPersonSession( service.ResolveSessionForRequest( request ) );
+        Assert.AreEqual( session.Guid, request.PersonSession.Guid );
+        session.IsPersistent = persistent;
+        session.LastStepUpAuthenticationDateTime = RockDateTime.Now;
+        session.ExpiresDateTime = shortLogin ? RockDateTime.Now.AddHours( 2 ) : ( DateTime? ) null;
+        service.SignInWithSession( session, request );
+
+        // A fresh browser session sends only a cookie with a future expiry.
+        var auth = response.AddedCookies.Single( c => c.Name == PersonSessionService.AuthCookieName );
+        Assert.AreEqual( persistent, auth.Expires.HasValue );
+        var reopened = BuildRequestContext( auth.Expires > RockDateTime.Now ? auth.Value : null, new TrackingResponseContext() );
+        Assert.AreEqual( persistent ? session.Guid : ( Guid? ) null, service.ResolveSessionForRequest( reopened )?.Guid );
+        Assert.IsTrue( session.IsActive );
+        var keep = persistent && !shortLogin;
+        Assert.AreEqual( keep || !hasPush ? 0 : 1, started.Count );
+        if ( !keep && hasPush )
+        {
+            Assert.AreEqual( (42, "fcm:device"), started.Single() );
+        }
+
+        Assert.IsFalse( response.RemovedCookies.Any( c => c.Name == ChatSessionHelper.SignedInCookieName ) );
+        var mark = response.AddedCookies.Single( c => c.Name == ChatSessionHelper.SignedInCookieName );
+        Assert.AreEqual( $"{owner:D}." + ( keep ? "kept" : "session" ), mark.Value );
+        Assert.AreEqual( "/", mark.Path );
+        Assert.IsFalse( mark.HttpOnly );
+        Assert.AreEqual( keep, mark.Expires.HasValue );
+        var afterClose = BuildRequestContext( response.AddedCookies.Where( c => c.Expires > RockDateTime.Now )
+            .ToDictionary( c => c.Name, c => c.Value ), new TrackingResponseContext() );
+        Assert.AreEqual( keep, afterClose.GetCookieValue( ChatSessionHelper.SignedInCookieName ) != null );
+
+        Assert.AreEqual( !keep && hasPush, response.RemovedCookies.Any( c => c.Name == ChatSessionHelper.PushCookieName ) );
+        Assert.AreEqual( !keep, response.AddedCookies.Any( c => c.Name == "rock_chat_dismiss" ) );
+    }
+
     /// <summary>
     /// Replacing a remembered sign-in with another one for the same person
     /// must preserve drafts and notifications, even across different aliases.
@@ -3308,17 +3591,22 @@ public class PersonSessionServiceTests
     [DataRow( 42, true, true )]
     [DataRow( 42, true, false )]
     [DataRow( 42, false, true )]
+    [DataRow( 42, false, false )]
     [DataRow( 43, true, true )]
-    public void SignInWithSession_ReplacesLegacySessionButKeepsChatOnlyForSameRememberedPerson( int newPersonId, bool remember, bool hasPush )
+    [DataRow( 43, false, true )]
+    [DataRow( 43, false, false )]
+    public void SignInWithSession_ReplacesLegacySessionKeepingDraftsForSamePersonAndPushOnlyWhenRemembered( int newPersonId, bool remember, bool hasPush )
     {
         using var scope = TestHelper.CreateScopedRockApp();
         var rockContext = scope.App.CreateRockContext();
         SeedSystemData( rockContext );
+        EnableChat();
         SeedPerson( rockContext, personId: 42, personAliasId: 100 );
         SeedPerson( rockContext, personId: 43, personAliasId: 200 );
         var person = rockContext.Set<Person>().Single( p => p.Id == newPersonId );
+        person.PrimaryAliasGuid = Guid.NewGuid();
         rockContext.Set<PersonAlias>().Add( new PersonAlias { Id = 300, PersonId = person.Id, Person = person } );
-        rockContext.Set<UserLogin>().Add( new UserLogin { Id = 51, PersonId = person.Id, Person = person, IsConfirmed = true } );
+        rockContext.Set<UserLogin>().Add( new UserLogin { Id = 51, UserName = "next", PersonId = person.Id, Person = person, IsConfirmed = true } );
         var (prior, _, _, _) = SeedImpersonationChain( rockContext );
         prior.CreationSource = PersonSessionCreationSource.Legacy;
         prior.IsPersistent = true;
@@ -3332,7 +3620,7 @@ public class PersonSessionServiceTests
         var request = BuildRequestContext( cookies, response );
         request.SetPersonSession( prior );
         var started = new List<int>();
-        var service = new PersonSessionService( rockContext ) { StartPushUnregister = ( id, token ) => started.Add( id ) };
+        var service = new PersonSessionService( rockContext ) { ChatCookieTimeout = TimeSpan.FromDays( 30 ), StartPushUnregister = ( id, token ) => started.Add( id ) };
         var next = service.StartComponentSession( request, 300, 51, 1, remember );
 
         service.SignInWithSession( next, request );
@@ -3341,10 +3629,12 @@ public class PersonSessionServiceTests
         Assert.IsTrue( next.IsActive );
         Assert.AreSame( next, request.PersonSession );
         var keep = newPersonId == 42 && remember;
-        Assert.AreEqual( keep, request.GetCookieValue( ChatSessionHelper.SignedInCookieName ) == "1" );
+        var mark = response.AddedCookies.Single( c => c.Name == ChatSessionHelper.SignedInCookieName );
+        Assert.AreEqual( $"{person.PrimaryAliasGuid:D}." + ( remember ? "kept" : "session" ), mark.Value );
+        Assert.AreEqual( remember, mark.Expires.HasValue );
         Assert.AreEqual( keep && hasPush, request.GetCookieValue( ChatSessionHelper.PushCookieName ) == "device" );
         CollectionAssert.AreEqual( !keep && hasPush ? new[] { 42 } : Array.Empty<int>(), started );
-        Assert.AreEqual( !keep, response.RemovedCookies.Any( c => c.Name == ChatSessionHelper.SignedInCookieName ) );
+        Assert.IsFalse( response.RemovedCookies.Any( c => c.Name == ChatSessionHelper.SignedInCookieName ) );
         Assert.AreEqual( !keep && hasPush, response.RemovedCookies.Any( c => c.Name == ChatSessionHelper.PushCookieName ) );
         if ( keep )
         {

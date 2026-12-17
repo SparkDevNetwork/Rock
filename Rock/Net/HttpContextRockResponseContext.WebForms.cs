@@ -302,6 +302,13 @@ namespace Rock.Net
         /// <inheritdoc/>
         public void SetHttpHeader( string name, string value )
         {
+            // ASP.NET emits the final cache policy after page rendering.
+            if ( name == "Cache-Control" && value == "no-store" )
+            {
+                _httpContext.Response.Cache.SetNoStore();
+                return;
+            }
+
             _httpContext.Response.Headers.Set( name, value );
         }
 

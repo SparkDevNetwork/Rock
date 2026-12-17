@@ -74,6 +74,11 @@ public partial class PersonSessionService
     /// </summary>
     internal Action<int, string> StartPushUnregister { get; set; }
 
+    /// <summary>
+    /// Tests can model a church's cookie timeout independently of the test host.
+    /// </summary>
+    internal TimeSpan? ChatCookieTimeout { get; set; }
+
     #region Auth Cookie Settings
 
     /// <summary>
@@ -667,7 +672,7 @@ public partial class PersonSessionService
 
         if ( priorSession != null && priorSession.Guid != session.Guid )
         {
-            LeaveBrowserSession( requestContext, Get( priorSession.Guid ), endChain: true, replacement: session );
+            OriginalSession( Get( priorSession.Guid ), endChain: true );
         }
 
         if ( session.Id == 0 )
@@ -969,11 +974,6 @@ public partial class PersonSessionService
         session.IsActive = false;
         rockContext.SaveChanges();
 
-        if ( requestContext != null )
-        {
-            LeaveBrowserSession( requestContext, session, endChain: false );
-        }
-
         if ( priorSession == null )
         {
             // The restore reference is dangling. Fail closed: the user
@@ -987,6 +987,7 @@ public partial class PersonSessionService
             // is needed.
             if ( requestContext != null )
             {
+                UpdateBrowserChat( requestContext, prior: session );
                 ExpireAuthCookie( requestContext );
                 requestContext.SetPersonSession( null );
                 requestContext.SetCurrentIdentity( null, null );
@@ -1161,7 +1162,6 @@ public partial class PersonSessionService
             // sid field, and the cookie's Expires attribute is computed
             // from the new session's IsPersistent + ExpiresDateTime.
             service.SetAuthCookie( newSession, context );
-            service.LeaveBrowserSession( context, impersonatorSession, endChain: false );
 
             // Replace the cached PersonSession on the request context so the
             // remainder of this request observes the impersonated identity.
@@ -1598,7 +1598,7 @@ public partial class PersonSessionService
     /// <param name="requestContext">The current <see cref="RockRequestContext"/>.</param>
     private void EndCurrentUserTokenSession( RockRequestContext requestContext )
     {
-        DeactivateCurrentSessionIfActive( requestContext );
+        UpdateBrowserChat( requestContext, prior: DeactivateCurrentSessionIfActive( requestContext ) );
         ExpireAuthCookie( requestContext );
         requestContext.SetPersonSession( null );
         requestContext.SetCurrentIdentity( null, null );
@@ -1623,7 +1623,7 @@ public partial class PersonSessionService
     /// <returns>A result that requires a redirect and carries no session.</returns>
     private ImpersonationProcessResult EndSessionForUnusableToken( RockRequestContext requestContext )
     {
-        DeactivateCurrentSessionIfActive( requestContext );
+        UpdateBrowserChat( requestContext, prior: DeactivateCurrentSessionIfActive( requestContext ) );
         ExpireAuthCookie( requestContext );
 
         return new ImpersonationProcessResult
@@ -1633,22 +1633,23 @@ public partial class PersonSessionService
         };
     }
 
-    private void DeactivateCurrentSessionIfActive( RockRequestContext requestContext )
+    private PersonSession DeactivateCurrentSessionIfActive( RockRequestContext requestContext )
     {
         var existingGuid = requestContext?.PersonSession?.Guid;
         if ( !existingGuid.HasValue || existingGuid.Value == Guid.Empty )
         {
-            return;
+            return null;
         }
 
         var attached = Get( existingGuid.Value );
         if ( attached == null || !attached.IsActive )
         {
-            return;
+            return null;
         }
 
-        LeaveBrowserSession( requestContext, attached, endChain: true );
+        var original = OriginalSession( attached, endChain: true );
         ( Context as RockContext ).SaveChanges();
+        return original;
     }
 
     #endregion Impersonation Token Processing
@@ -1767,6 +1768,17 @@ public partial class PersonSessionService
     /// <param name="requestContext">The current <see cref="RockRequestContext"/>.</param>
     /// <exception cref="ArgumentNullException">Thrown when either argument is null.</exception>
     public void SetAuthCookie( PersonSession session, RockRequestContext requestContext )
+    {
+        WriteAuthCookie( session, requestContext );
+        // The legacy upgrade runs inside the session factory and retains the same person.
+        var prior = session.CreationSource == PersonSessionCreationSource.Legacy ? session : requestContext.ResolvedPersonSession;
+        UpdateBrowserChat( requestContext, prior, session );
+    }
+
+    /// <summary>
+    /// A sliding renewal or key rotation writes only the auth cookie.
+    /// </summary>
+    private void WriteAuthCookie( PersonSession session, RockRequestContext requestContext )
     {
         if ( session == null )
         {
@@ -1976,7 +1988,7 @@ public partial class PersonSessionService
         {
             try
             {
-                SetAuthCookie( session, requestContext );
+                WriteAuthCookie( session, requestContext );
             }
             catch ( Exception ex )
             {
@@ -2161,7 +2173,7 @@ public partial class PersonSessionService
         // This can run inside the session factory. Use the supplied session
         // without resolving the request identity again, and reload it for tracking.
         var attached = personSession == null ? null : Get( personSession.Guid );
-        LeaveBrowserSession( requestContext, attached, endChain: true );
+        UpdateBrowserChat( requestContext, prior: OriginalSession( attached, endChain: true ) );
         if ( attached != null )
         {
             ( Context as RockContext ).SaveChanges();
@@ -2175,17 +2187,12 @@ public partial class PersonSessionService
     }
 
     /// <summary>
-    /// Releases the outgoing browser session's chat state. Signing out or
-    /// replacing the login ends the whole chain. Entering and leaving
-    /// impersonation must keep the administrator's session available.
+    /// Only the original administrator can own the browser's device. Ending the
+    /// chain is reserved for logout and replacement, never impersonation.
     /// </summary>
-    private void LeaveBrowserSession( RockRequestContext requestContext, PersonSession session, bool endChain, PersonSession replacement = null )
+    private PersonSession OriginalSession( PersonSession session, bool endChain )
     {
-        // A browser in impersonation holds only the innermost cookie. End the
-        // whole chain on logout and use only the original administrator for push.
-        // Never substitute the impersonated person if a reference is missing.
-        var hasDevice = requestContext.GetCookieValue( ChatSessionHelper.PushCookieName ).IsNotNullOrWhiteSpace();
-        while ( session != null && ( endChain || hasDevice ) )
+        while ( session != null )
         {
             if ( endChain )
             {
@@ -2199,33 +2206,49 @@ public partial class PersonSessionService
 
             session = GetImpersonatorSession( session );
         }
+        return session;
+    }
 
-        // Reauthentication can replace a remembered session even for the
-        // same person. End the old chain above, but keep that person's drafts
-        // and device. Different aliases can identify the same person.
-        var canKeepChat = ( hasDevice || requestContext.GetCookieValue( ChatSessionHelper.SignedInCookieName ) != null )
-            && ChatSessionHelper.IsRememberedSession( replacement );
-        int? personId = null;
-        if ( session != null && ( hasDevice || canKeepChat ) )
+    private void UpdateBrowserChat( RockRequestContext request, PersonSession prior, PersonSession login = null )
+    {
+        var hasPush = request.GetCookieValue( ChatSessionHelper.PushCookieName ).IsNotNullOrWhiteSpace();
+        if ( !hasPush && request.GetCookieValue( ChatSessionHelper.SignedInCookieName ) == null )
         {
-            try
-            {
-                // An email session or a deleted login has no UserLogin.
-                var aliases = new PersonAliasService( Context as RockContext );
-                personId = aliases.GetSelect( session.PersonAliasId, a => ( int? ) a.PersonId );
-                if ( canKeepChat && personId > 0 && personId == aliases.GetSelect( replacement.PersonAliasId, a => ( int? ) a.PersonId ) )
-                {
-                    return;
-                }
-            }
-            catch ( Exception ex )
-            {
-                // An unknown person must never inherit another person's chat state.
-                ExceptionLogService.LogException( ex );
-            }
+            return;
         }
 
-        ChatSessionHelper.SignOut( requestContext, personId, StartPushUnregister );
+        Guid? owner = null;
+        int? previousOwner = null;
+        try
+        {
+            var original = hasPush ? OriginalSession( prior, endChain: false ) : null;
+            if ( original != null )
+            {
+                previousOwner = original.PersonAlias?.PersonId
+                    ?? new PersonAliasService( Context as RockContext ).GetSelect( original.PersonAliasId, a => ( int? ) a.PersonId );
+            }
+
+            owner = ChatSessionHelper.BrowserOwner( login, Context as RockContext );
+        }
+        catch ( Exception ex )
+        {
+            // An unknown outgoing owner cannot retain a registration.
+            ExceptionLogService.LogException( ex );
+        }
+
+        try
+        {
+            var kept = ChatSessionHelper.SetBrowserMark( request, login, owner, ChatCookieTimeout ?? AuthCookieTimeout );
+            if ( !kept || ( hasPush && previousOwner != login.UserLogin.PersonId ) )
+            {
+                ChatSessionHelper.ReleaseDevice( request, previousOwner ?? login?.UserLogin?.PersonId, StartPushUnregister );
+            }
+        }
+        catch ( Exception ex )
+        {
+            // A chat failure must never change the outcome of authentication.
+            ExceptionLogService.LogException( ex );
+        }
     }
 
     /// <summary>

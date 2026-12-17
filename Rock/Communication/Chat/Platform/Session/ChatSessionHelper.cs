@@ -77,9 +77,8 @@ namespace Rock.Communication.Chat.Platform.Session
         internal const string DismissCookieName = "rock_chat_dismiss";
 
         /// <summary>
-        /// The cookie the Chat block sets while nobody has signed out on this browser. Sign-out
-        /// expires it, and a Chat block that finds it gone forgets the unsent drafts the browser
-        /// keeps, so the next person on a shared computer never sees the last one's words.
+        /// Rock writes the current owner's primary alias and sign-in lifetime.
+        /// Chat keeps only this owner's drafts and requires a kept login for push.
         /// </summary>
         public const string SignedInCookieName = "rock_chat_signed_in";
 
@@ -369,9 +368,7 @@ namespace Rock.Communication.Chat.Platform.Session
         }
 
         /// <summary>
-        /// Tells whether a sign-in outlasts the browser session, which the Chat block's sign-in
-        /// mark lasts as long as: a browser closed ends a session sign-in with no sign-out Rock
-        /// sees, so the mark must end with it for the drafts to be forgotten.
+        /// Determines whether the login qualifies for persistent chat storage and push.
         /// </summary>
         /// <param name="session">The session resolved by Rock for this request.</param>
         /// <param name="cookieTimeout">The maximum lifetime Rock gives a persistent cookie.</param>
@@ -380,17 +377,15 @@ namespace Rock.Communication.Chat.Platform.Session
         {
             // A passwordless sign-in can be persistent but end after just two hours.
             // Its browser mark must still disappear when the browser closes.
-            return cookieTimeout >= TimeSpan.FromDays( 1 ) && IsRememberedSession( session );
-        }
+            if ( cookieTimeout < TimeSpan.FromDays( 1 ) || !IsChatSession( session ) || !session.IsPersistent )
+            {
+                return false;
+            }
 
-        /// <summary>
-        /// A remembered session can retain the same person's existing chat state.
-        /// Issuing a new persistent draft mark also requires a long cookie lifetime.
-        /// </summary>
-        internal static bool IsRememberedSession( PersonSession session )
-        {
-            return IsChatSession( session ) && session.IsPersistent
-                && ( !session.ExpiresDateTime.HasValue || session.ExpiresDateTime.Value - session.IssuedDateTime >= TimeSpan.FromDays( 1 ) );
+            // Reauthentication resets the expiration and step-up time but keeps
+            // the original issue date, even for a two-hour passwordless login.
+            var signedInAt = session.LastStepUpAuthenticationDateTime ?? session.IssuedDateTime;
+            return !session.ExpiresDateTime.HasValue || session.ExpiresDateTime.Value - signedInAt >= TimeSpan.FromDays( 1 );
         }
 
         /// <summary>
@@ -693,15 +688,14 @@ namespace Rock.Communication.Chat.Platform.Session
         internal static bool MayUseChat( RockRequestContext request )
         {
             var session = request?.PersonSession;
-            if ( !IsChatSession( session ) )
-            {
-                return false;
-            }
+            return IsChatSession( session ) && MatchesLogin( session, request.CurrentUser, request.CurrentPerson );
+        }
 
-            var login = request.CurrentUser;
+        private static bool MatchesLogin( PersonSession session, UserLogin login, Person person )
+        {
             return login != null && login.Id == session.UserLoginId
                 && login.PersonId > 0 && login.PersonId == session.PersonAlias?.PersonId
-                && login.PersonId == request.CurrentPerson?.Id
+                && login.PersonId == person?.Id
                 && login.UserName.IsNotNullOrWhiteSpace()
                 && MayUseChat( login.UserName, login );
         }
@@ -804,23 +798,61 @@ namespace Rock.Communication.Chat.Platform.Session
         }
 
         /// <summary>
-        /// Clears this browser's draft marker and push registration even when
-        /// sign-out happens on a page without a chat block.
+        /// Only Rock writes the mark. A cached response must never replay a
+        /// Set-Cookie or supply an earlier person's chat page on another visit.
         /// </summary>
-        internal static void SignOut( RockRequestContext request, int? personId, Action<int, string> start )
+        internal static bool SetBrowserMark( RockRequestContext request, PersonSession login, Guid? owner, TimeSpan cookieTimeout )
         {
-            var hasDraftMark = request.GetCookieValue( SignedInCookieName ) != null;
-            var pushCookie = request.GetCookieValue( PushCookieName );
-            if ( !hasDraftMark && pushCookie.IsNullOrWhiteSpace() )
+            var mark = request.GetCookieValue( SignedInCookieName );
+            if ( !owner.HasValue && mark == null )
             {
-                return;
+                return false;
             }
 
-            if ( hasDraftMark )
+            request.Response.SetHttpHeader( "Cache-Control", "no-store" );
+            var kept = owner.HasValue && IsSignInPersisted( login, cookieTimeout );
+            var value = owner.HasValue ? $"{owner:D}." + ( kept ? "kept" : "session" ) : null;
+            if ( value == null )
             {
                 request.RemoveCookie( new BrowserCookie { Name = SignedInCookieName, Path = "/" } );
             }
+            else if ( value != mark )
+            {
+                request.SetCookie( new BrowserCookie
+                {
+                    Name = SignedInCookieName,
+                    Value = value,
+                    Path = "/",
+                    Expires = kept ? RockDateTime.Now.AddYears( 1 ) : ( DateTime? ) null,
+                    SameSite = Enums.Net.CookieSameSiteMode.Lax,
+                    IsEssential = true
+                } );
+            }
 
+            return kept;
+        }
+
+        /// <summary>
+        /// Resolve the same identity as the page before the request has switched users.
+        /// </summary>
+        internal static Guid? BrowserOwner( PersonSession login, RockContext context )
+        {
+            if ( !IsChatSession( login ) )
+            {
+                return null;
+            }
+
+            PersonSessionService.EnsureSessionIdentityLoaded( login, context );
+            var person = login.PersonAlias?.Person;
+            return MatchesLogin( login, login.UserLogin, person ) ? person.PrimaryAliasGuid : null;
+        }
+
+        /// <summary>
+        /// A browser already using chat may never open it again after a change of login.
+        /// </summary>
+        internal static void ReleaseDevice( RockRequestContext request, int? personId, Action<int, string> start )
+        {
+            var pushCookie = request.GetCookieValue( PushCookieName );
             if ( UnregisterPushDeviceAtSignOut( personId, pushCookie, start ?? UnregisterPushDeviceInBackground ) )
             {
                 request.RemoveCookie( new BrowserCookie { Name = PushCookieName, Path = "/" } );

@@ -124,6 +124,7 @@ namespace Rock.Blocks.Communication.Chat
 
             var person = GetChatPerson();
             var session = ChatSessionHelper.OpenSession( person, RockContext );
+            MarkBrowserSession( session );
             var box = ChatSessionHelper.BuildInitializationBox(
                 session,
                 GlobalAttributesCache.Value( Rock.SystemKey.GlobalAttributeKey.ORGANIZATION_NAME ),
@@ -134,7 +135,6 @@ namespace Rock.Blocks.Communication.Chat
 
             box.AreSharedChannelsFilteredByCampus = GetAttributeValue( AttributeKey.FilterSharedChannelsByCampus ).AsBoolean();
             box.Campuses = ChatSessionHelper.ListActiveCampuses( CampusCache.All( RockContext ) );
-            box.IsSignInPersisted = person != null && ChatSessionHelper.IsSignInPersisted( RequestContext.PersonSession, Rock.Model.PersonSessionService.AuthCookieTimeout );
 
             // Asked once as the page is built, so a profile shows View profile from its first draw
             // and nobody the page refuses is ever shown a link that would fail.
@@ -155,6 +155,15 @@ namespace Rock.Blocks.Communication.Chat
         private Rock.Model.Person GetChatPerson()
         {
             return ChatSessionHelper.MayUseChat( RequestContext ) ? GetCurrentPerson() : null;
+        }
+
+        /// <summary>
+        /// Chat can open on the page or immediately after the person gives a birthdate.
+        /// Both responses must identify the owner before the browser starts chat.
+        /// </summary>
+        private void MarkBrowserSession( ChatShellSessionBag session )
+        {
+            ChatSessionHelper.SetBrowserMark( RequestContext, RequestContext.PersonSession, session.PersonAliasGuid, Rock.Model.PersonSessionService.AuthCookieTimeout );
         }
 
         #endregion Methods
@@ -183,7 +192,9 @@ namespace Rock.Blocks.Communication.Chat
         {
             var date = birthDate ?? new DatePartsPickerValueBag();
 
-            return ActionOk( ChatSessionHelper.SaveBirthdate( GetChatPerson(), date.Year, date.Month, date.Day, RockContext ) );
+            var result = ChatSessionHelper.SaveBirthdate( GetChatPerson(), date.Year, date.Month, date.Day, RockContext );
+            MarkBrowserSession( result.Session );
+            return ActionOk( result );
         }
 
         /// <summary>

@@ -6097,7 +6097,7 @@ describe("settings", () => {
     // platform answers; a sign-out since forgets it.
     test("a reload draws the sidebar foot's online status as the last load left it, before the platform answers, and forgets it after a sign-out", async () => {
         let isMarkSet = true;
-        const signInMark = { isSet: () => isMarkSet, set: () => void (isMarkSet = true) };
+        const signInMark = () => isMarkSet ? { owner: person, kept: true } : null;
         const first = build({ signInMark });
         first.exchangeSettings.value = { limits: platformLimits, flags: { online: true } };
         first.bootstrap.value = { channels: [], me: { unread_mentions: [] } };
@@ -6123,7 +6123,7 @@ describe("settings", () => {
     // last load's settings held, until her settings are read again. A sign-out since forgets it.
     test("a reload draws her own face with the status her last load's settings held, before the platform answers, and forgets it after a sign-out", async () => {
         let isMarkSet = true;
-        const signInMark = { isSet: () => isMarkSet, set: () => void (isMarkSet = true) };
+        const signInMark = () => isMarkSet ? { owner: person, kept: true } : null;
         const busyUntil = new Date(Date.now() + 2 * 3_600_000).toISOString();
         const first = build({ signInMark });
         first.exchangeSettings.value = { limits: platformLimits, flags: { online: true } };
@@ -6148,7 +6148,7 @@ describe("settings", () => {
     });
 
     test("a reload whose last load's settings held Automatic draws her own face Online before the platform answers", async () => {
-        const signInMark = { isSet: () => true, set: () => undefined };
+        const signInMark = () => ({ owner: person, kept: true });
         const first = build({ signInMark });
         first.exchangeSettings.value = { limits: platformLimits, flags: { online: true } };
         first.bootstrap.value = { channels: [], me: { unread_mentions: [] } };
@@ -6167,7 +6167,7 @@ describe("settings", () => {
     // load held, a choice she makes is kept as she makes it, and a sign-out since forgets it.
     test("a reload draws the list at the density her last load held, before the platform answers, and forgets it after a sign-out", async () => {
         let isMarkSet = true;
-        const signInMark = { isSet: () => isMarkSet, set: () => void (isMarkSet = true) };
+        const signInMark = () => isMarkSet ? { owner: person, kept: true } : null;
         const first = build({ signInMark });
         expect(first.shell.prefs.state.sidebar.sidebar_density).toBe("comfortable");
         first.bootstrap.value = { channels: [], me: { unread_mentions: [], sidebar_density: "compact" } };
@@ -6203,7 +6203,7 @@ describe("settings", () => {
             [theirs]: channelB, [`${theirs}:kind`]: "channel", [`${theirs}:online`]: "on"
         });
         let isMarkSet = true;
-        const signInMark = { isSet: () => isMarkSet, set: () => void (isMarkSet = true) };
+        const signInMark = () => isMarkSet ? { owner: person, kept: true } : null;
 
         const kept = build({ signInMark, stored: left() });
         expect(Object.keys(kept.stored).sort()).toEqual([own, `${own}:kind`, `${own}:online`].sort());
@@ -6260,6 +6260,30 @@ describe("settings", () => {
         expect(h.prefsCalls).toEqual([]);
     });
 
+    test.each(["other owner", "signed out", "temporary", "unchanged"])("a restored page reads the live sign-in before showing a draft (%s)", async path => {
+        let mark: { owner: string, kept: boolean } | null = { owner: person, kept: true };
+        const h = build({ signInMark: () => mark });
+        const starting = h.shell.start();
+        await settle();
+        answerHistory(h, channelA, 10);
+        await starting;
+        h.shell.drafts.write(channelA, "private");
+        h.firePageHide(true);
+        if (path === "other owner") {
+            mark = { owner: "b0000002-0000-4000-8000-000000000000", kept: true };
+        }
+        if (path === "signed out") {
+            mark = null;
+        }
+        if (path === "temporary") {
+            mark = { owner: person, kept: false };
+        }
+        h.firePageShow(true);
+        expect(h.shell.drafts.of(channelA).text).toBe(mark?.owner === person ? "private" : "");
+        expect(h.reloads.count).toBe(path === "unchanged" ? 0 : 1);
+        await h.shell.stop();
+    });
+
     test("stopping the shell stops the settings", async () => {
         const h = await started();
 
@@ -6277,7 +6301,7 @@ function fakeBrowserPush(permission: { value: string }, token: () => Promise<str
     const worker = { state: "activated", addEventListener: () => undefined, removeEventListener: () => undefined } as unknown as ServiceWorker;
     return {
         pagePath: "/chat",
-        isSignInKept: true,
+        isSignInKept: () => true,
         permission: () => permission.value,
         requestPermission: async () => {
             permission.value = "granted";

@@ -112,7 +112,7 @@ function dependencies(overrides: Partial<Omit<PushDependencies, "permission">> &
 
     const base: PushDependencies = {
         settings: () => ({ web, vapid_key: "vapid", prompt: overrides.prompt ?? "after_send" }),
-        isSignInKept: true,
+        isSignInKept: () => true,
         pagePath: "/chat",
         permission: () => permission,
         requestPermission: jest.fn(async () => {
@@ -655,8 +655,41 @@ describe("the browser row's state", () => {
 // an impersonation, or a password sign-in without Keep me logged in. Every other load lets go the
 // token the browser holds, so whoever used this browser before stops getting notifications on it.
 describe("whose push this browser carries", () => {
+    test("a re-login while asking for a token prevents registration", async () => {
+        const pending = deferred<string>();
+        const { deps, calls, cookies } = dependencies({ permission: "granted", choice: choice("on"), getToken: jest.fn(() => pending.promise) });
+        const starting = createPushRegistration(deps).start();
+        await settle();
+        expect(deps.getToken).toHaveBeenCalledTimes(1);
+        deps.isSignInKept = () => false;
+        pending.resolve("fcm-token-1");
+        await starting;
+        expect(calls).toEqual([]);
+        expect(cookies).toEqual([]);
+    });
+
+    test.each([true, false])("a re-login during registration takes the device out again, even if the answer was lost (%s)", async lost => {
+        const pending = deferred<CallResult>();
+        const { deps, cookies } = dependencies({ permission: "granted", choice: choice("on") });
+        deps.call = jest.fn(async name => name === "chat_register_device" ? pending.promise : registered);
+        const push = createPushRegistration(deps);
+        const starting = push.start();
+        await settle();
+        expect(deps.call).toHaveBeenCalledWith("chat_register_device", expect.anything());
+        deps.isSignInKept = () => false;
+        if (lost) {
+            pending.reject(new Error("offline"));
+        }
+        else {
+            pending.resolve(registered);
+        }
+        await starting;
+        expect(deps.call).toHaveBeenLastCalledWith("chat_unregister_device", { p_token: "fcm-token-1" });
+        expect(cookies).toEqual([null]);
+    });
+
     test("a sign-in that is not kept never registers, offers nothing, and its Turn on does nothing", async () => {
-        const { deps, calls } = dependencies({ permission: "granted", prompt: "offer", isSignInKept: false, choice: choice("on") });
+        const { deps, calls } = dependencies({ permission: "granted", prompt: "offer", isSignInKept: () => false, choice: choice("on") });
         const push = createPushRegistration(deps);
 
         await push.start();
@@ -673,7 +706,7 @@ describe("whose push this browser carries", () => {
     });
 
     test("a sign-in that is not kept lets go the token an earlier sign-in left in the cookie", async () => {
-        const { deps, calls, cookies } = dependencies({ permission: "granted", isSignInKept: false });
+        const { deps, calls, cookies } = dependencies({ permission: "granted", isSignInKept: () => false });
         cookies.push("tok-a");
         const push = createPushRegistration(deps);
 
@@ -1025,7 +1058,7 @@ describe("desktop registration", () => {
     });
 
     test("a session-only sign-in cannot enable this computer", async () => {
-        const { deps, calls } = dependencies({ permission: "granted", isSignInKept: false,
+        const { deps, calls } = dependencies({ permission: "granted", isSignInKept: () => false,
             desktopDevice: async () => ({ token: "installation", id: "digest" }) });
         const push = createPushRegistration(deps);
         await push.start();

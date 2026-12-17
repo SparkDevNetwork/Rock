@@ -153,10 +153,7 @@ export type ShellOptions = {
     /** Opens a BroadcastChannel to her other tabs of chat; without it this tab is alone. */
     channel?: (name: string) => StatusChannel;
 
-    /**
-     * The mark Rock's sign-out takes away, which tells the drafts the last person signed out;
-     * without it, drafts are kept for the page only.
-     */
+    /** Read the current owner and lifetime, including when this page returns from cache. */
     signInMark?: DraftsDependencies["signInMark"];
     mark: (name: string) => void;
 
@@ -492,10 +489,9 @@ export function createChatShell(options: ShellOptions): ChatShell {
     // Without the sign-in mark a sign-out cannot be told, so the device keeps nothing of the foot.
     const footStorage = options.signInMark ? options.storage : null;
 
-    // A sign-out, or another person signed in, deletes the remembered rooms by the mark as the
-    // drafts delete theirs, here before the drafts below set it again.
+    const login = options.signInMark?.();
     if (options.signInMark) {
-        forgetRememberedRooms(options.storage, storageKey, !options.signInMark.isSet());
+        forgetRememberedRooms(options.storage, rememberedChannelKey(tenantId, login?.owner ?? ""), !login);
     }
 
     const state = reactive<ShellState>({
@@ -587,7 +583,16 @@ export function createChatShell(options: ShellOptions): ChatShell {
             stop: () => connection.stop()
         },
         // made below, and called only once the page's listeners are on, after the start
-        pageBack: () => live.mendIfDue(),
+        pageBack: () => {
+            const current = options.signInMark?.();
+            if (current?.owner !== login?.owner || current?.kept !== login?.kept) {
+                drafts.checkOwner();
+                state.alertOwner = undefined;
+                (options.reloadPage ?? (() => globalThis.location?.reload()))();
+                return;
+            }
+            live.mendIfDue();
+        },
         // presence is made below, and these run only once the session asks
         status: {
             exchangeBody: reason => presence.status.exchangeBody(reason),

@@ -14,13 +14,13 @@
 // limitations under the License.
 // </copyright>
 //
-// The sign-in mark as the browser keeps it: a cookie Rock's sign-out expires by name, read among
-// the page's other cookies, and written to last no longer than the sign-in it marks. And the
-// browser's push as the block hands it to the shell, told whether the sign-in is kept.
+// Only Rock writes the sign-in mark. Cached pages and open tabs must read it afresh.
 import { readFileSync } from "fs";
 import { resolve } from "path";
 import { browserSignInMark, createBrowserShellBuilder, probeHeartbeatWorker, signInMarkCookieName } from "../../../../src/Communication/Chat/ChatShell/browserShell.partial";
 import { ShellOptions } from "../../../../src/Communication/Chat/ChatShell/shell.partial";
+import { createDrafts } from "../../../../src/Communication/Chat/ChatShell/composables/useDrafts.partial";
+import { createPushRegistration } from "../../../../src/Communication/Chat/ChatShell/composables/usePush.partial";
 
 // The shell the builder makes is the options it was handed, so a test reads what the block passes.
 jest.mock("../../../../src/Communication/Chat/ChatShell/shell.partial", () => ({
@@ -39,7 +39,12 @@ beforeEach(() => {
     Object.defineProperty(document, "cookie", {
         configurable: true,
         get: () => cookies,
-        set: (value: string) => void written.push(value)
+        set: (value: string) => {
+            written.push(value);
+            const pair = value.split(";")[0];
+            const prefix = pair.split("=")[0] + "=";
+            cookies = [...cookies.split("; ").filter(item => item && !item.startsWith(prefix)), pair].join("; ");
+        }
     });
 });
 
@@ -48,6 +53,54 @@ afterEach(() => {
 });
 
 describe("the sign-in mark", () => {
+    const ann = "a0000001-0000-4000-8000-000000000000";
+    const bob = "b0000001-0000-4000-8000-000000000000";
+    const key = (owner: string) => `rock-chat:draft:church:${owner}:room`;
+    const load = (owner: string) => createDrafts({
+        storage: localStorage, tenantId: "church", personAliasGuid: owner, signInMark: browserSignInMark
+    });
+
+    test.each(["same", "another", "no mark"])("sign-out then %s before Ann returns", path => {
+        localStorage.setItem(key(ann), JSON.stringify({ text: "Ann's", mentions: [], at: Date.now() }));
+        localStorage.setItem(key(bob), JSON.stringify({ text: "Bob's", mentions: [], at: Date.now() }));
+        cookies = "";
+        if (path === "another") {
+            cookies = `${signInMarkCookieName}=${bob}.kept`;
+            expect(load(bob).of("room").text).toBe("Bob's");
+        }
+        if (path === "no mark") {
+            expect(load(ann).of("room").text).toBe("");
+        }
+        cookies = `${signInMarkCookieName}=${ann}.session`;
+        expect(load(ann).of("room").text).toBe(path === "same" ? "Ann's" : "");
+        expect(localStorage.getItem(key(bob))).toBeNull();
+        expect(written).toEqual([]);
+    });
+
+    test("a cached page cannot read the previous owner's draft or erase the new owner's", () => {
+        localStorage.setItem(key(ann), JSON.stringify({ text: "Ann's", mentions: [], at: Date.now() }));
+        localStorage.setItem(key(bob), JSON.stringify({ text: "Bob's", mentions: [], at: Date.now() }));
+        cookies = `${signInMarkCookieName}=${bob}.kept`;
+        expect(load(ann).of("room").text).toBe("");
+        expect(load(bob).of("room").text).toBe("Bob's");
+        localStorage.removeItem(key(bob));
+    });
+
+    test("closing a temporary session leaves no mark and a stale tab cannot put the words back", () => {
+        cookies = `${signInMarkCookieName}=${ann}.session`;
+        const page = load(ann);
+        page.write("room", "unfinished");
+        page.stop();
+        const other = load(ann);
+        expect(other.of("room").text).toBe("unfinished");
+        other.write("room", "pending");
+        cookies = "";
+        expect(load(ann).of("room").text).toBe("");
+        other.stop();
+        expect(localStorage.getItem(key(ann))).toBeNull();
+        expect(written).toEqual([]);
+    });
+
     test("is the cookie Rock's sign-out expires, by the very name the server keeps", () => {
         const helper = readFileSync(resolve(__dirname, "../../../../../Rock/Communication/Chat/Platform/Session/ChatSessionHelper.cs"), "utf8");
         const serverName = /SignedInCookieName\s*=\s*"([^"]+)"/.exec(helper)?.[1];
@@ -56,40 +109,93 @@ describe("the sign-in mark", () => {
         expect(signInMarkCookieName).toBe(serverName);
     });
 
-    test("is set only when the page carries a cookie of exactly its name", () => {
-        const mark = browserSignInMark(true);
-
-        cookies = "";
-        expect(mark.isSet()).toBe(false);
-
-        cookies = `other=1; ${signInMarkCookieName}_old=1; x${signInMarkCookieName}=1`;
-        expect(mark.isSet()).toBe(false);
-
-        cookies = `other=1; ${signInMarkCookieName}=1; last=2`;
-        expect(mark.isSet()).toBe(true);
-
-        cookies = `${signInMarkCookieName}=1`;
-        expect(mark.isSet()).toBe(true);
-    });
-
-    test("lasts a year, at the site's root, for a sign-in kept across browser restarts", () => {
-        browserSignInMark(true).set();
-
-        expect(written).toHaveLength(1);
-        expect(written[0]).toMatch(new RegExp(`^${signInMarkCookieName}=1; path=/; max-age=31536000; SameSite=Lax`));
-    });
-
-    test("ends with the browser session for a sign-in that does, so closing the browser forgets the drafts", () => {
-        browserSignInMark(false).set();
-
-        expect(written).toHaveLength(1);
-        expect(written[0]).toMatch(new RegExp(`^${signInMarkCookieName}=1; path=/; SameSite=Lax`));
-        expect(written[0]).not.toContain("max-age");
-        expect(written[0]).not.toContain("expires");
+    test("uses only Rock's exact cookie name, owner and lifetime", () => {
+        cookies = `other=1; ${signInMarkCookieName}_old=${ann}.kept; x${signInMarkCookieName}=${ann}.kept`;
+        expect(browserSignInMark()).toBeNull();
+        for (const value of ["1", "session", "bad.kept", ann + ".unknown"]) {
+            cookies = `${signInMarkCookieName}=${value}`;
+            expect(browserSignInMark()).toBeNull();
+        }
+        cookies = `other=1; ${signInMarkCookieName}=${ann}.kept; last=2`;
+        expect(browserSignInMark()).toEqual({ owner: ann, kept: true });
+        cookies = `${signInMarkCookieName}=${ann}.session`;
+        expect(browserSignInMark()).toEqual({ owner: ann, kept: false });
+        expect(written).toEqual([]);
     });
 });
 
 describe("the browser's push", () => {
+    const owner = "a0000001-0000-4000-8000-000000000000";
+    test.each(["Back", "open tab", "Back after sign-out", "sister site", "first chat"])("%s follows Rock's live sign-in", async path => {
+        const restore = withWebPush();
+        try {
+            cookies = `${signInMarkCookieName}=${owner}.kept`;
+            const cachedPage = { isSignInPersisted: true };
+            const build = createBrowserShellBuilder({
+                ...cachedPage,
+                linkedChannelId: null, areSharedChannelsFilteredByCampus: false,
+                notify: jest.fn(), announce: jest.fn(), invokeBlockAction: jest.fn(), mentionViews: {} as never
+            });
+            if (path === "Back after sign-out") {
+                cookies = "";
+            }
+            if (path !== "open tab" && path !== "first chat") {
+                cookies = `${signInMarkCookieName}=${owner}.session`;
+            }
+            if (path === "sister site") {
+                cookies += "; rock_chat_push=device";
+            }
+            const options = build({ personAliasGuid: owner } as never) as unknown as ShellOptions;
+            if (path === "Back after sign-out") {
+                createDrafts({ storage: localStorage, tenantId: "church", personAliasGuid: owner, signInMark: options.signInMark! });
+            }
+            const call = jest.fn(async () => ({ ok: true as const, data: {} }));
+            let choice: "on" | "off" | null = path === "first chat" ? null : "on";
+            const start = () => createPushRegistration({
+                ...options.push!,
+                settings: () => ({ web: {}, vapid_key: "vapid", prompt: "offer" }),
+                choice: { read: () => choice, write: value => { choice = value; } },
+                registerWorker: jest.fn(async () => ({ active: { state: "activated" }, waiting: null, installing: null }) as never),
+                getToken: async () => "device",
+                call
+            });
+            const push = start();
+            if (path === "first chat") {
+                const drafts = () => createDrafts({ storage: localStorage, tenantId: "church", personAliasGuid: owner, signInMark: options.signInMark! });
+                const first = drafts();
+                first.write("room", "mine");
+                first.stop();
+                expect(drafts().of("room").text).toBe("mine");
+                localStorage.removeItem(`rock-chat:draft:church:${owner}:room`);
+                expect(push.isOffered()).toBe(true);
+                await push.turnOn();
+                expect(push.state()).toBe("on");
+                const next = start();
+                await next.start();
+                expect(next.state()).toBe("on");
+                expect(call).toHaveBeenCalledTimes(2);
+                expect(call).toHaveBeenCalledWith("chat_register_device", { p_token: "device", p_platform: "web" });
+                return;
+            }
+            if (path === "open tab") {
+                cookies = `${signInMarkCookieName}=${owner}.session`;
+            }
+            if (path !== "open tab") {
+                await push.start();
+            }
+            await push.turnOn();
+            expect(call).not.toHaveBeenCalledWith("chat_register_device", expect.anything());
+            if (path === "sister site") {
+                expect(call).toHaveBeenCalledWith("chat_unregister_device", { p_token: "device" });
+            }
+            expect(written.some(value => value.startsWith(signInMarkCookieName + "="))).toBe(false);
+            expect(push.state()).toBe("not_kept");
+        }
+        finally {
+            restore();
+        }
+    });
+
     /** A browser with web push: a service worker container, notifications and a push manager. */
     function withWebPush(): () => void {
         const host = window as unknown as Record<string, unknown>;
@@ -103,22 +209,21 @@ describe("the browser's push", () => {
         };
     }
 
-    test.each([true, false])("is told whether the sign-in is kept (%s), which alone decides whether it may register", isSignInPersisted => {
+    test("a remembered login after a lapsed short login enables only the current owner", () => {
         const restore = withWebPush();
         try {
-            const build = createBrowserShellBuilder({
-                linkedChannelId: null,
-                areSharedChannelsFilteredByCampus: false,
-                isSignInPersisted,
-                notify: jest.fn(),
-                invokeBlockAction: jest.fn(),
-                mentionViews: {} as never
-            });
-
-            const options = build({} as never) as unknown as ShellOptions;
-
-            expect(options.push).toBeDefined();
-            expect(options.push?.isSignInKept).toBe(isSignInPersisted);
+            cookies = `${signInMarkCookieName}=${owner}.session`;
+            const options = createBrowserShellBuilder({
+                linkedChannelId: null, areSharedChannelsFilteredByCampus: false, notify: jest.fn(),
+                announce: jest.fn(), invokeBlockAction: jest.fn(), mentionViews: {} as never
+            })({ personAliasGuid: owner } as never) as unknown as ShellOptions;
+            expect(options.push?.isSignInKept()).toBe(false);
+            cookies = `${signInMarkCookieName}=${owner}.kept`;
+            expect(options.push?.isSignInKept()).toBe(true);
+            cookies = `${signInMarkCookieName}=b0000001-0000-4000-8000-000000000000.kept`;
+            expect(options.push?.isSignInKept()).toBe(false);
+            cookies = "";
+            expect(options.push?.isSignInKept()).toBe(false);
         }
         finally {
             restore();
@@ -133,7 +238,6 @@ describe("Rock's doors", () => {
         const build = createBrowserShellBuilder({
             linkedChannelId: null,
             areSharedChannelsFilteredByCampus: false,
-            isSignInPersisted: false,
             notify: jest.fn(),
             invokeBlockAction,
             mentionViews: {} as never
@@ -179,7 +283,6 @@ describe("Rock's doors", () => {
             const options = createBrowserShellBuilder({
                 linkedChannelId: null,
                 areSharedChannelsFilteredByCampus: false,
-                isSignInPersisted: false,
                 notify: jest.fn(),
                 invokeBlockAction,
                 mentionViews: {} as never
@@ -280,7 +383,7 @@ describe("the heartbeat's worker probe", () => {
     });
 
     test("the block hands the probe to the shell", () => {
-        const options = createBrowserShellBuilder({ linkedChannelId: null, areSharedChannelsFilteredByCampus: false, isSignInPersisted: false, notify: jest.fn(), invokeBlockAction: jest.fn(), mentionViews: {} as never } as never)({}) as unknown as ShellOptions;
+        const options = createBrowserShellBuilder({ linkedChannelId: null, areSharedChannelsFilteredByCampus: false, notify: jest.fn(), invokeBlockAction: jest.fn(), mentionViews: {} as never } as never)({}) as unknown as ShellOptions;
 
         expect(options.probeWorker).toBe(probeHeartbeatWorker);
     });

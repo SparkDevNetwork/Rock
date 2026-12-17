@@ -23,10 +23,8 @@
 // person across a reload: read the first time its place is asked for, so it is there on the
 // box's first frame, and written once typing pauses or the page goes, never on each keystroke.
 //
-// A shared computer must not keep the last person's words. Rock's sign-out takes away a mark the
-// block sets, and a block that finds the mark gone forgets every draft on the device before it
-// reads any. A browser closed or a sign-in left to expire signs out with no sign-out Rock sees,
-// so a block also forgets every draft not its own person's: someone else signed in since.
+// Rock marks the current owner at sign-in. Keep only that person's drafts, even when Back
+// shows a page opened by someone else. Seeing no mark clears every draft on this device.
 // Storage that is missing, blocked or full keeps drafts for the page only.
 //
 // Two tabs of the same person share the device's drafts. Each tab hears the other's writes and
@@ -75,11 +73,8 @@ export type DraftsDependencies = {
     tenantId: string;
     personAliasGuid: string;
 
-    /**
-     * The mark Rock's sign-out takes away: present while nobody has signed out on this browser
-     * since chat last ran in it. Without one, nothing tells a sign-out, so nothing is kept.
-     */
-    signInMark: { isSet: () => boolean, set: () => void } | null;
+    /** Rock's current login. Only its owner may keep or restore drafts. */
+    signInMark: (() => { owner: string, kept: boolean } | null) | null;
 
     /**
      * The page, whose leaving writes what typing has not yet paused for, and whose storage
@@ -92,6 +87,9 @@ export type DraftsDependencies = {
 
 /** The drafts a shell holds. */
 export type Drafts = {
+    /** Forget drafts no longer owned by the current login. */
+    checkOwner: () => void;
+
     /** The draft of a place, read from the device the first time the place is asked for. */
     of: (place: string) => ComposerDraft;
 
@@ -156,9 +154,12 @@ const tokenPattern = /<@([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 export function createDrafts(dependencies: DraftsDependencies): Drafts {
     const now = dependencies.now ?? Date.now;
 
-    // Without the mark a sign-out cannot be told, so the device keeps nothing.
+    // Without a way to read the owner, keep drafts in memory only.
     const storage = dependencies.signInMark ? dependencies.storage : null;
-    const personPrefix = `${draftPrefix}${dependencies.tenantId.toLowerCase()}:${dependencies.personAliasGuid.toLowerCase()}:`;
+    const tenantPrefix = `${draftPrefix}${dependencies.tenantId.toLowerCase()}:`;
+    const person = dependencies.personAliasGuid.toLowerCase();
+    const personPrefix = `${tenantPrefix}${person}:`;
+    const ownsDrafts = (): boolean => dependencies.signInMark?.()?.owner === person;
 
     /** Each place's draft, once asked for or written; each one reactive, so its box follows it. */
     const drafts = new Map<string, ComposerDraft>();
@@ -172,14 +173,22 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
     /** The place whose box has focus, whose text another tab's write leaves alone. */
     let focusedPlace: string | null = null;
 
-    // Set again on every load, so the mark lasts as long as nobody signs out.
-    if (storage && dependencies.signInMark) {
-        const isSignedOut = !dependencies.signInMark.isSet();
-        keysStartingWith(draftPrefix)
-            .filter(key => isSignedOut || !key.startsWith(personPrefix))
-            .forEach(remove);
-        dependencies.signInMark.set();
+    function checkOwner(): void {
+        const owner = dependencies.signInMark?.()?.owner;
+        if (storage) {
+            const keep = owner && `${tenantPrefix}${owner}:`;
+            keysStartingWith(draftPrefix).filter(key => !keep || !key.startsWith(keep)).forEach(remove);
+        }
+        if (dependencies.signInMark && owner !== person) {
+            waiting.clear();
+            drafts.forEach(draft => {
+                draft.text = "";
+                draft.mentions = [];
+                draft.later = undefined;
+            });
+        }
     }
+    checkOwner();
 
     dependencies.window?.addEventListener("pagehide", writeWaiting);
     dependencies.window?.addEventListener("storage", onStorage);
@@ -202,7 +211,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         const empty: ComposerDraft = { text: "", mentions: [], isAlsoSent: false };
         let value: string | null = null;
         try {
-            value = storage?.getItem(personPrefix + place) ?? null;
+            value = ownsDrafts() ? storage?.getItem(personPrefix + place) ?? null : null;
         }
         catch {
             // Intentionally ignored: blocked storage only means the draft is not on this device.
@@ -279,7 +288,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             writeTimer = null;
         }
 
-        if (!storage || waiting.size === 0) {
+        if (!storage || waiting.size === 0 || !ownsDrafts()) {
             return;
         }
 
@@ -361,7 +370,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
      */
     function onStorage(event: unknown): void {
         const { key = null, newValue = null } = event as { key?: string | null, newValue?: string | null };
-        if (key !== null && !key.startsWith(personPrefix)) {
+        if (!ownsDrafts() || (key !== null && !key.startsWith(personPrefix))) {
             return;
         }
 
@@ -447,6 +456,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
     // #endregion Functions
 
     return {
+        checkOwner,
         of: draftOf,
         finishLater,
         confirmLater: ids => {

@@ -54,15 +54,9 @@ function memoryStorage(): DraftStorage & { items: Map<string, string>, writes: n
     return storage;
 }
 
-/** The sign-out mark, present unless a test says the person signed out. */
-function mark(isSet = true): { isSet: () => boolean, set: jest.Mock } {
-    let present = isSet;
-    return {
-        isSet: () => present,
-        set: jest.fn(() => {
-            present = true;
-        })
-    };
+/** Only Rock changes which person's sign-in the browser carries. */
+function mark(isSet = true, owner = jordan) {
+    return () => isSet ? { owner: owner.toLowerCase(), kept: true } : null;
 }
 
 function storedKey(place: string, person = jordan): string {
@@ -217,7 +211,7 @@ describe("a draft on the device", () => {
         d.write(team, "hello");
         d.stop();
 
-        const other = createDrafts({ storage, tenantId: tenant, personAliasGuid: anna, signInMark: mark(), now: () => now });
+        const other = createDrafts({ storage, tenantId: tenant, personAliasGuid: anna, signInMark: mark(true, anna), now: () => now });
         expect(other.of(team).text).toBe("");
     });
 
@@ -251,7 +245,7 @@ describe("a draft on the device", () => {
 });
 
 describe("after Rock's sign-out", () => {
-    test("every draft on the device is forgotten before any is read, and the mark is set again", () => {
+    test("every draft on the device is forgotten before any is read and the mark stays absent", () => {
         const storage = memoryStorage();
         storage.items.set(storedKey(team), JSON.stringify({ text: "the last person's", mentions: [], at: now }));
         storage.items.set(storedKey(team, anna), JSON.stringify({ text: "someone else's", mentions: [], at: now }));
@@ -261,7 +255,7 @@ describe("after Rock's sign-out", () => {
         const d = drafts(storage, signInMark);
 
         expect(Array.from(storage.items.keys())).toEqual(["rock-chat:last-channel:x:y"]);
-        expect(signInMark.set).toHaveBeenCalledTimes(1);
+        expect(signInMark()).toBeNull();
         expect(d.of(team).text).toBe("");
     });
 

@@ -314,6 +314,41 @@ public class LoginTests
     }
 
     /// <summary>
+    /// A second login replaces the remembered cookie even when Rock reuses
+    /// the session. Without chat cookies there are no other cookie changes.
+    /// </summary>
+    [TestMethod]
+    public void Authenticate_SamePersonStopsRemembering_ReplacesCookieButKeepsSession()
+    {
+        using var scope = TestHelper.CreateScopedRockApp();
+        var rockContext = scope.App.CreateRockContext();
+        var authComponent = GetDatabaseAuthComponent( rockContext );
+        var login = SeedUserLogin( rockContext, authComponent, 1, "testuser", 1, 1 );
+        var response = new TrackingResponseContext();
+        var block = BuildLoginBlock( rockContext, response );
+
+        block.Authenticate( login, authComponent, isPersisted: true, isTwoFactorAuthenticated: false );
+        var first = response.AddedCookies.Single();
+        Assert.IsTrue( first.Expires > RockDateTime.Now );
+        var sessionGuid = block.RequestContext.PersonSession.Guid;
+
+        block.Authenticate( login, authComponent, isPersisted: false, isTwoFactorAuthenticated: false );
+
+        Assert.HasCount( 2, response.AddedCookies );
+        Assert.IsEmpty( response.RemovedCookies );
+        var second = response.AddedCookies.Last();
+        Assert.AreEqual( PersonSessionService.AuthCookieName, first.Name );
+        Assert.AreEqual( (first.Name, first.Domain, first.Path), (second.Name, second.Domain, second.Path) );
+        Assert.IsNull( second.Expires );
+        Assert.IsTrue( PersonSessionService.TryDecodeCookie( second.Value, out var payload, out _ ) );
+        Assert.AreEqual( sessionGuid, payload.SessionGuid );
+        var session = rockContext.Set<PersonSession>().Single();
+        Assert.AreEqual( sessionGuid, session.Guid );
+        Assert.IsTrue( session.IsActive );
+        Assert.IsFalse( session.IsPersistent );
+    }
+
+    /// <summary>
     /// When the same person re-authenticates with a different login (for
     /// example passwordless first, then a password), the reused session
     /// points at the login that just signed in.

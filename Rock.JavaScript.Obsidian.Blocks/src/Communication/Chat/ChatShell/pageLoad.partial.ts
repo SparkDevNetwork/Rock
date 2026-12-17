@@ -61,10 +61,8 @@ export function rememberedChannelKey(tenantId: string, personAliasGuid: string):
 }
 
 /**
- * Deletes the remembered rooms, and the other keys kept per person, a shared computer must not
- * keep: every one after a sign-out, and every one not this person's when someone else signed in since. The drafts are deleted by the
- * same rule at the same moment, before either sets the sign-in mark again. Storage that cannot
- * be listed or written holds nothing this can reach.
+ * Keep only the current owner's rooms and other personal keys. As with drafts, seeing no
+ * sign-in mark clears them all.
  *
  * @param storage The browser storage, or null when there is none.
  * @param channelKey This person's remembered channel key, whose keys are kept unless signed out.

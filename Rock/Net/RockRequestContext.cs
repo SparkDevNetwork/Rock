@@ -259,6 +259,12 @@ namespace Rock.Net
         public virtual PersonSession PersonSession => _isSessionExplicit ? _personSession : _personSessionFactory?.Value;
 
         /// <summary>
+        /// Reads only an identity already known to this request. Starting lazy
+        /// resolution after sign-in could reissue the cookie it just replaced.
+        /// </summary>
+        internal PersonSession ResolvedPersonSession => _isSessionExplicit || _personSessionFactory?.IsValueCreated == true ? PersonSession : null;
+
+        /// <summary>
         /// Gets the current visitor <see cref="PersonAlias"/> identifier. If
         /// a person is logged in then this value will be <c>null</c>.
         /// </summary>
@@ -1231,8 +1237,7 @@ namespace Rock.Net
             // a session that is already resolved. Resolving it here would run
             // the full session resolution (such as reissuing the cookie) for a
             // request that never needed it.
-            var isSessionResolved = _isSessionExplicit || _personSessionFactory?.IsValueCreated == true;
-            var personSessionId = !isIdentityExplicit || isSessionResolved ? PersonSession?.Id : null;
+            var personSessionId = ( isIdentityExplicit ? ResolvedPersonSession : PersonSession )?.Id;
 
             // Only copy a session id that is already known, so creating the
             // copy never writes a session cookie. Without one the background
@@ -2241,6 +2246,16 @@ namespace Rock.Net
             }
 
             return Headers[header];
+        }
+
+        /// <summary>
+        /// Keep the request in sync with a cookie written earlier in the same
+        /// request, for example when sign-out follows a legacy cookie upgrade.
+        /// </summary>
+        internal void SetCookie( BrowserCookie cookie )
+        {
+            Response.AddCookie( cookie );
+            Cookies.AddOrReplace( cookie.Name, cookie.Value );
         }
 
         /// <summary>

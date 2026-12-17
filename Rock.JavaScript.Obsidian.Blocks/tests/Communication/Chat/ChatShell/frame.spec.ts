@@ -231,7 +231,7 @@ function fakeShell(): Record<string, unknown> {
         },
         tenantId: "t0000001-0000-4000-8000-000000000000",
         personAliasGuid: (mockConfig.session as { personAliasGuid: string }).personAliasGuid,
-        signInMark: { isSet: () => true, set: () => undefined }
+        signInMark: () => ({ owner: (mockConfig.session as { personAliasGuid: string }).personAliasGuid.toLowerCase(), kept: true })
     });
     mockShell = {
         state,
