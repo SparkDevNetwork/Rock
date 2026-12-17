@@ -474,6 +474,9 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     /** What had focus as the full view opened, which its close and a phone's Back return to. */
     let mainViewOpener: HTMLElement | null = null;
 
+    /** Whether New message waits, its people and words kept, under the full view that took its place. */
+    let isNewMessageUnder = false;
+
     let panelClearTimer: number | undefined;
 
     const drawnThread = shallowRef<OpenThreadState | null>(null);
@@ -878,7 +881,8 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
     /**
      * Opens a full view in the conversation's place, closing the panel column, since its buttons
-     * sit in the header the view covers. The view open behind a phone's list comes back as it was.
+     * sit in the header the view covers. The view open behind a phone's list comes back as it was,
+     * and so does New message from under a view that took its place, unless it is begun with people.
      * Focus goes to the view's first field, except on a phone, where it would raise the keyboard;
      * New message's To field is the exception, since choosing people is all there is to do, and
      * the button that opened the view has slid away with the list.
@@ -891,7 +895,14 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
             const opener = mainView.value
                 ? mainViewOpener
                 : active instanceof HTMLElement && rootElement.value?.contains(active) ? active : null;
-            leaveMainView();
+            const isNewMessageKept = canKeepNewMessage() && !(kind === "newdm" && people);
+            if (isNewMessageKept) {
+                dropMainView();
+            }
+            else {
+                leaveMainView();
+            }
+            isNewMessageUnder = isNewMessageKept && kind !== "newdm";
             mainViewOpener = opener;
             if (panelKind.value) {
                 endPanel();
@@ -900,7 +911,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
             if (kind === "directory") {
                 shell.value.rooms.openDirectory();
             }
-            else if (kind === "newdm") {
+            else if (kind === "newdm" && !isNewMessageKept) {
                 shell.value.directMessages.begin(people);
             }
         }
@@ -927,13 +938,19 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     }
 
     /**
-     * Closes the full view. Focus goes to the composer of the conversation it gave back, or on a
+     * Closes the full view, uncovering New message as it was left when the view took its place, else
+     * the conversation. Focus then goes to the composer of the conversation it gave back, or on a
      * phone or with none, to what opened the view, else the conversation's title. A phone that
      * gives a conversation back shows it in place of the list, so what opened the view is out of
      * reach there and focus goes to the conversation's title.
      */
     function closeMainView(): void {
         if (!mainView.value) {
+            return;
+        }
+
+        if (isNewMessageUnder) {
+            void openMainView("newdm");
             return;
         }
 
@@ -1013,10 +1030,31 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     }
 
     /**
-     * Lets go of the full view, without moving focus. Open holds Browse's preview to let it go
-     * itself, once the room it opens is on screen.
+     * Whether New message, open or under another full view, can be kept as another opens over it. One
+     * whose first message is on its way is not: the message carries on alone.
+     */
+    function canKeepNewMessage(): boolean {
+        return (mainView.value === "newdm" || isNewMessageUnder) && shell.value.directMessages.draft?.status !== "starting";
+    }
+
+    /**
+     * Lets go of the full view, and of New message under it, without moving focus. A first message
+     * on its way carries on alone; the people chosen and the draft go.
      */
     function leaveMainView(isPreviewHeld: boolean = false): void {
+        const isNewMessageOpen = mainView.value === "newdm" || isNewMessageUnder;
+        dropMainView(isPreviewHeld);
+        isNewMessageUnder = false;
+        if (isNewMessageOpen) {
+            shell.value.directMessages.close();
+        }
+    }
+
+    /**
+     * Takes the full view away, without moving focus. Open holds Browse's preview to let it go
+     * itself, once the room it opens is on screen.
+     */
+    function dropMainView(isPreviewHeld: boolean = false): void {
         const kind = mainView.value;
         if (!kind) {
             return;
@@ -1029,10 +1067,6 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
                 onPreview(null);
             }
             shell.value.rooms.closeDirectory();
-        }
-        else if (kind === "newdm") {
-            // A first message on its way carries on alone; the people chosen and the draft go.
-            shell.value.directMessages.close();
         }
     }
 

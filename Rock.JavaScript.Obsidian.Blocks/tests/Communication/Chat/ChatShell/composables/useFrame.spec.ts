@@ -1468,14 +1468,21 @@ describe("New message as a full view", () => {
         expect(calls).toEqual(["rooms.openDirectory", "rooms.closeDirectory", "directMessages.begin:"]);
     });
 
-    test("Browse channels taking its place lets go of New message", async () => {
+    test("Browse channels taking its place keeps New message, which comes back as it was and closes of itself", async () => {
         mounted = mountFrame();
         const { frame, calls } = mounted;
         await frame.openMainView("newdm");
 
         await frame.openMainView("directory");
+        frame.closeMainView();
+        await settle();
 
-        expect(calls).toEqual(["directMessages.begin:", "directMessages.close", "rooms.openDirectory"]);
+        expect(frame.mainView.value).toBe("newdm");
+        expect(calls).toEqual(["directMessages.begin:", "rooms.openDirectory", "rooms.closeDirectory"]);
+
+        frame.closeMainView();
+        expect(frame.mainView.value).toBeNull();
+        expect(calls[calls.length - 1]).toBe("directMessages.close");
     });
 
     test("a conversation opening, as the first message's does, closes it", async () => {

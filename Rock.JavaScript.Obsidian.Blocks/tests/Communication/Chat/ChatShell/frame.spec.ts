@@ -7513,6 +7513,88 @@ describe("New message", () => {
         expect(w.get("[data-testid='frame-conversation']").attributes("inert")).toBeUndefined();
     });
 
+    const editor = "[data-testid='new-message-view'] [data-testid='composer-input']";
+
+    /** New message with Anna chosen and words in its box. */
+    async function writeToAnna(w: VueWrapper): Promise<void> {
+        await openNewMessage(w);
+        Object.assign(directMessagesOf(), {
+            chosen: [annaPerson],
+            lookup: { status: "new", channelId: null, isSlow: false },
+            draft: { people: [annaPerson], status: "draft", body: "", channelGuid: null, phase: null }
+        });
+        await settle();
+        typeText(w.get(editor).element, "See you Saturday");
+        await settle();
+    }
+
+    function expectAnnaAndWords(w: VueWrapper): void {
+        expect(w.get("[data-testid='main-view']").attributes("data-kind")).toBe("newdm");
+        expect(w.get("[data-testid='new-message-view']").text()).toContain("Anna Kim");
+        expect(w.get(editor).element.textContent).toBe("See you Saturday");
+        expect(directMessagesOf().begin).toHaveBeenCalledTimes(1);
+        expect(directMessagesOf().close).not.toHaveBeenCalled();
+    }
+
+    test.each(["its X", "New message again"])("keeps its people and words under another full view, back by %s", async way => {
+        const w = await mountBlock(1200);
+        await openRow(w, team.channel_id);
+        await writeToAnna(w);
+
+        await w.get("[data-testid='sidebar-browse']").trigger("click");
+        await settle();
+        expect(w.get("[data-testid='main-view']").attributes("data-kind")).toBe("directory");
+        await w.get(way === "its X" ? "[data-testid='directory-close']" : "[data-testid='new-message']").trigger("click");
+        await settle();
+
+        expectAnnaAndWords(w);
+        await w.get("[data-testid='nd-close']").trigger("click");
+        await settle();
+        expect(w.find("[data-testid='main-view']").exists()).toBe(false);
+        expect(directMessagesOf().close).toHaveBeenCalledTimes(1);
+    });
+
+    test("lets go under another full view once a conversation is chosen there", async () => {
+        const w = await mountBlock(1200);
+        await openRow(w, team.channel_id);
+        await writeToAnna(w);
+        await w.get("[data-testid='sidebar-browse']").trigger("click");
+        await settle();
+
+        await openRow(w, dmAnna.channel_id);
+
+        expect(w.find("[data-testid='main-view']").exists()).toBe(false);
+        expect(directMessagesOf().close).toHaveBeenCalledTimes(1);
+    });
+
+    test("a first message on its way carries on alone under another full view, which closes to the conversation", async () => {
+        const w = await mountBlock(1200);
+        await openRow(w, team.channel_id);
+        await writeToAnna(w);
+        (directMessagesOf().draft as { status: string }).status = "starting";
+
+        await w.get("[data-testid='sidebar-browse']").trigger("click");
+        await settle();
+        expect(directMessagesOf().close).toHaveBeenCalledTimes(1);
+        await w.get("[data-testid='directory-close']").trigger("click");
+        await settle();
+
+        expect(w.find("[data-testid='main-view']").exists()).toBe(false);
+    });
+
+    test("begins again with the person a card's Message names while another full view covers it", async () => {
+        const w = await mountBlock(1200);
+        await openRow(w, team.channel_id);
+        await writeToAnna(w);
+        await w.get("[data-testid='sidebar-browse']").trigger("click");
+        await settle();
+
+        (w.vm as unknown as { openMainView: (kind: string, people: unknown[]) => void }).openMainView("newdm", [annaPerson]);
+        await settle();
+
+        expect(directMessagesOf().begin).toHaveBeenLastCalledWith([annaPerson]);
+    });
+
     test("closing a full view enters the conversation it gives back, as a switch does", async () => {
         const w = await mountBlock(1200);
         await openRow(w, team.channel_id);
@@ -9744,6 +9826,31 @@ describe("a plugin's page about points", () => {
 
         expect(w.find("[data-testid='main-view']").exists()).toBe(true);
         expect(document.body.textContent).toContain("Points are given in channels. Open one, then type @name ++.");
+    });
+
+    test("opened over New message, closes back to it with its people and words", async () => {
+        const w = await mountBlock(1200);
+        setPoints(true);
+        await openRow(w, team.channel_id);
+        await w.get("[data-testid='new-message']").trigger("click");
+        Object.assign(directMessagesOf(), {
+            chosen: [annaPerson],
+            boxText: "See you Saturday",
+            lookup: { status: "new", channelId: null, isSlow: false },
+            draft: { people: [annaPerson], status: "draft", body: "", channelGuid: null, phase: null }
+        });
+        await settle();
+
+        await openPage(w);
+        expect(w.get("[data-testid='main-view']").attributes("data-kind")).toBe("points");
+        pageCalls().close();
+        await settle();
+
+        const view = w.get("[data-testid='main-view']");
+        expect(view.attributes("data-kind")).toBe("newdm");
+        expect(view.text()).toContain("Anna Kim");
+        expect(view.get("[data-testid='composer-input']").element.textContent).toBe("See you Saturday");
+        expect(directMessagesOf().close).not.toHaveBeenCalled();
     });
 
     test("a phone's Back leaves the page for the conversation it was opened over", async () => {
