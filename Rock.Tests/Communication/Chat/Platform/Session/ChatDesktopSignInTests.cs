@@ -16,21 +16,33 @@
 //
 
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
+using System.Web;
+using System.Web.Hosting;
+using System.Web.Http;
+using System.Web.Http.Dispatcher;
 
+using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Communication.Chat.Platform.Session;
 using Rock.Configuration;
+using Rock.Enums.Net;
 using Rock.Enums.Security;
+using Rock.Logging;
 using Rock.Model;
 using Rock.Net;
 using Rock.Rest.v2;
 using Rock.Security;
 using Rock.Tests.Shared.TestFramework;
 using Rock.Tests.Shared.Utility;
+using Rock.Web.Cache;
 
 namespace Rock.Tests.Communication.Chat.Platform.Session
 {
@@ -58,6 +70,150 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
                 QueryString["DesktopState"] = new string( 'A', 43 );
                 QueryString["DesktopChallenge"] = new string( 'A', 43 );
             }
+
+            internal void UseClient( HttpRequest request )
+            {
+                ClientInformation = new ClientInformation( request );
+            }
+        }
+
+        private sealed class SecureRequest : SimpleWorkerRequest
+        {
+            internal SecureRequest() : base( "/", "C:\\", "chat", string.Empty, TextWriter.Null )
+            {
+            }
+
+            public override bool IsSecure() => true;
+        }
+
+        /// <summary>
+        /// One signed-in browser sending real requests through the API's own routes. Cookies
+        /// are kept between requests, as a browser keeps them.
+        /// </summary>
+        private sealed class Site : IDisposable, IServiceProvider, IRockRequestContextAccessor, IHttpControllerTypeResolver, ILoggerFactory, ILogger
+        {
+            private readonly TestHelper.RockAppScope _scope = TestHelper.CreateScopedRockApp();
+            private readonly ILoggerFactory _rockLogger = RockLogger.LoggerFactory;
+            private readonly HttpMessageInvoker _client;
+
+            internal TrackingResponseContext Response { get; } = new TrackingResponseContext();
+            internal Browser Browser { get; }
+            internal List<string> Logged { get; } = new List<string>();
+            public RockRequestContext RockRequestContext => Browser;
+
+            internal Site( PersonSession session )
+            {
+                RockCache.AddOrUpdate( SecuritySettingsService.SecuritySettingsCacheKey, new SecuritySettings() );
+                SetRockLogger( this );
+                Browser = new Browser( Response );
+                Browser.UseClient( new HttpContext( new SecureRequest() ).Request );
+                Browser.SetPersonSession( session );
+
+                var config = new HttpConfiguration { IncludeErrorDetailPolicy = IncludeErrorDetailPolicy.Always };
+                config.Services.Replace( typeof( IHttpControllerTypeResolver ), this );
+                config.MapHttpAttributeRoutes();
+                _client = new HttpMessageInvoker( new HttpServer( config ) );
+            }
+
+            /// <summary>
+            /// The app's request, then the approval page. Returns the token in its form.
+            /// </summary>
+            internal string Approve()
+            {
+                ChatDesktopSignInHelper.Begin( Browser );
+                var id = Peek( KeepCookies().Single().Value, "Request" )["Id"].ToObject<Guid>().ToString( "N" );
+                return ChatDesktopSignInHelper.Approval( Browser, id ).DesktopRequestToken;
+            }
+
+            internal Task<HttpResponseMessage> Press( string token, string site = "same-origin", string mode = "navigate", string dest = "document" )
+            {
+                var form = new FormUrlEncodedContent( new Dictionary<string, string> { ["RequestToken"] = token } );
+                return Send( HttpMethod.Post, "/api/v2/chat/desktop/open", form, site, mode, dest );
+            }
+
+            internal Task<HttpResponseMessage> Launch( string site = "same-origin", string mode = "navigate", string dest = "document" )
+            {
+                return Send( HttpMethod.Get, "/api/v2/chat/desktop/launch", null, site, mode, dest );
+            }
+
+            private async Task<HttpResponseMessage> Send( HttpMethod method, string path, HttpContent content, string site, string mode, string dest )
+            {
+                var request = new HttpRequestMessage( method, "https://church.example" + path ) { Content = content };
+                request.Properties["RockServiceProvider"] = this;
+                if ( method == HttpMethod.Post )
+                {
+                    request.Headers.Add( "Origin", "https://church.example" );
+                }
+
+                if ( site != null )
+                {
+                    request.Headers.Add( "Sec-Fetch-Site", site );
+                    request.Headers.Add( "Sec-Fetch-Mode", mode );
+                    request.Headers.Add( "Sec-Fetch-Dest", dest );
+                }
+
+                Response.Headers.Clear();
+                Response.RemovedCookies.Clear();
+
+                // Outside ASP.NET an await drops the current context.
+                HttpContext.Current = new HttpContext( new SecureRequest() );
+                var answer = await _client.SendAsync( request, CancellationToken.None );
+                Assert.AreEqual( "no-store", Response.Headers["Cache-Control"] );
+                Assert.AreEqual( "no-referrer", Response.Headers["Referrer-Policy"] );
+                return answer;
+            }
+
+            /// <summary>
+            /// Keeps what the last answer set, and returns it.
+            /// </summary>
+            internal List<BrowserCookie> KeepCookies()
+            {
+                var cookies = Response.AddedCookies.ToList();
+                cookies.ForEach( Browser.SetCookie );
+                Response.AddedCookies.Clear();
+                return cookies;
+            }
+
+            private static void SetRockLogger( ILoggerFactory factory )
+            {
+                typeof( RockLogger ).GetProperty( nameof( RockLogger.LoggerFactory ) ).SetValue( null, factory );
+            }
+
+            public void Dispose()
+            {
+                SetRockLogger( _rockLogger );
+                _client?.Dispose();
+                HttpContext.Current = null;
+                _scope.Dispose();
+            }
+
+            public object GetService( Type type ) => type == typeof( IRockRequestContextAccessor ) ? this : null;
+            public ICollection<Type> GetControllerTypes( IAssembliesResolver assemblies ) => new[] { typeof( ChatController ) };
+            public ILogger CreateLogger( string name ) => this;
+            public void AddProvider( ILoggerProvider provider ) { }
+            public bool IsEnabled( LogLevel level ) => true;
+            public IDisposable BeginScope<TState>( TState state ) => null;
+            public void Log<TState>( LogLevel level, EventId id, TState state, Exception exception, Func<TState, Exception, string> format ) => Logged.Add( format( state, exception ) );
+        }
+
+        private static Newtonsoft.Json.Linq.JObject Peek( string token, string purpose )
+        {
+            return Newtonsoft.Json.Linq.JObject.Parse( Encryption.DecryptStringForPurpose( token, "Rock.Chat.Desktop." + purpose ) );
+        }
+
+        private static string Code( HttpResponseMessage launched )
+        {
+            Assert.AreEqual( HttpStatusCode.Redirect, launched.StatusCode );
+            return HttpUtility.ParseQueryString( launched.Headers.Location.Query )["code"];
+        }
+
+        private static async Task<string> Refusal( HttpResponseMessage answer )
+        {
+            Assert.AreEqual( HttpStatusCode.Unauthorized, answer.StatusCode );
+            Assert.IsNull( answer.Headers.Location );
+            var page = await answer.Content.ReadAsStringAsync();
+            Assert.IsFalse( page.Contains( "refresh" ) );
+            return page;
         }
 
         [TestMethod]
@@ -77,7 +233,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
         {
             using var scope = TestHelper.CreateScopedRockApp();
             var response = new TrackingResponseContext();
-            Rock.Web.Cache.RockCache.AddOrUpdate( SecuritySettingsService.SecuritySettingsCacheKey, _settings );
+            RockCache.AddOrUpdate( SecuritySettingsService.SecuritySettingsCacheKey, _settings );
             var browser = new Browser( response );
             ChatDesktopSignInHelper.Begin( browser );
             var cookie = response.AddedCookies.Single();
@@ -97,28 +253,150 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
         }
 
         [TestMethod]
-        public async Task ApprovalOpensOnlyTheDesktopInANonRedirectingDocument()
+        [DataRow( "0", "com.rockrms.chat" )]
+        [DataRow( "1", "com.rockrms.chat.test" )]
+        public async Task OnlyTheRedirectToTheAppCarriesTheCode( string isTest, string scheme )
         {
-            foreach ( var scheme in new[] { "com.rockrms.chat", "com.rockrms.chat.test" } )
-            {
-                var address = new Uri( $"{scheme}:/signed-in?code=sample%2Bcode&state=sample&site=https%3A%2F%2Fchurch.example" );
-                using var response = ChatController.DesktopOpenResponse( address );
-                Assert.AreEqual( HttpStatusCode.OK, response.StatusCode );
-                Assert.IsNull( response.Headers.Location );
-                Assert.AreEqual( "text/html", response.Content.Headers.ContentType.MediaType );
-                var policy = response.Headers.GetValues( "Content-Security-Policy" ).Single();
-                StringAssert.Contains( policy, "default-src 'none'" );
-                StringAssert.Contains( policy, "frame-ancestors 'none'" );
-                var page = await response.Content.ReadAsStringAsync();
-                StringAssert.Contains( page, "location.replace(" + System.Text.Json.JsonSerializer.Serialize( address.AbsoluteUri ) + ")" );
-                StringAssert.Contains( page, "Sign in" );
-                Assert.IsFalse( page.Contains( "href=" ) );
-            }
+            using var site = new Site( _browser );
+            site.Browser.QueryString["DesktopTest"] = isTest;
+            var opened = await site.Press( site.Approve() );
+            var page = await opened.Content.ReadAsStringAsync();
+            var cookie = site.KeepCookies().Single();
 
-            var expired = new Uri( "https://church.example/chat?DesktopSignIn=expired" );
-            using var redirect = ChatController.DesktopOpenResponse( expired );
-            Assert.AreEqual( HttpStatusCode.SeeOther, redirect.StatusCode );
-            Assert.AreEqual( expired, redirect.Headers.Location );
+            Assert.AreEqual( HttpStatusCode.OK, opened.StatusCode );
+            Assert.AreEqual( "text/html", opened.Content.Headers.ContentType.MediaType );
+            StringAssert.Contains( page, "<meta http-equiv=\"refresh\" content=\"0;url=/api/v2/chat/desktop/launch\">" );
+            StringAssert.Contains( page, "press Sign in again" );
+            StringAssert.Contains( opened.Headers.GetValues( "Content-Security-Policy" ).Single(), "default-src 'none'; frame-ancestors 'none'" );
+
+            Assert.IsTrue( cookie.HttpOnly && cookie.Secure );
+            Assert.AreEqual( CookieSameSiteMode.Strict, cookie.SameSite );
+            Assert.AreEqual( "/api/v2/chat/desktop/launch", cookie.Path );
+            Assert.IsTrue( cookie.Expires > DateTime.UtcNow.AddSeconds( 50 ) && cookie.Expires <= DateTime.UtcNow.AddSeconds( 60 ) );
+
+            var launched = await site.Launch();
+            var code = Code( launched );
+            Assert.AreEqual( scheme, launched.Headers.Location.Scheme );
+            Assert.AreEqual( site.Browser.QueryString["DesktopState"], HttpUtility.ParseQueryString( launched.Headers.Location.Query )["state"] );
+            Assert.AreEqual( "https://church.example", HttpUtility.ParseQueryString( launched.Headers.Location.Query )["site"] );
+            Assert.IsNull( launched.Content );
+            var removed = site.Response.RemovedCookies.Single();
+            Assert.AreEqual( cookie.Name + cookie.Path, removed.Name + removed.Path );
+
+            // The code is redeemable on its own, so nothing a page, a log or the browser keeps may hold it.
+            Assert.AreEqual( _browser.Guid, Peek( code, "Code" )["Session"].ToObject<Guid>() );
+            launched.Headers.Location = null;
+            var elsewhere = string.Join( "\n", new[] { page, cookie.Value, removed.Value, opened.ToString(), launched.ToString() }
+                .Concat( site.Logged ).Concat( site.Response.Headers.Values ).Concat( site.Response.AddedCookies.Select( c => c.Value ) ) );
+            Assert.IsFalse( elsewhere.Contains( code ) || elsewhere.Contains( Uri.EscapeDataString( code ) ) );
+            Assert.IsFalse( page.Contains( scheme ) || page.Contains( cookie.Value ) || page.Contains( "<script" ) );
+            Assert.IsFalse( ChatDesktopSignInHelper.SignIn( site.Browser, RockApp.Current.CreateRockContext(), cookie.Value, new string( 'A', 43 ) ) );
+        }
+
+        [TestMethod]
+        public async Task OneApprovalGivesOneCode()
+        {
+            using var site = new Site( _browser );
+            await site.Press( site.Approve() );
+            var cookie = site.KeepCookies().Single();
+            var first = Code( await site.Launch() );
+            StringAssert.Contains( await Refusal( await site.Launch() ), "press Sign in to try again" );
+
+            // A cookie sent twice before the browser drops it still names the one desktop login it can start.
+            site.Browser.SetCookie( cookie );
+            var second = Code( await site.Launch() );
+            Assert.AreEqual( Peek( first, "Code" )["Id"], Peek( second, "Code" )["Id"] );
+            Assert.AreNotEqual( Guid.Empty, Peek( first, "Code" )["Id"].ToObject<Guid>() );
+        }
+
+        [TestMethod]
+        [DataRow( "cross-site", "navigate", "document" )]
+        [DataRow( "same-site", "navigate", "document" )]
+        [DataRow( "none", "navigate", "document" )]
+        [DataRow( "same-origin", "cors", "empty" )]
+        [DataRow( "same-origin", "no-cors", "image" )]
+        [DataRow( "same-origin", "navigate", "iframe" )]
+        public async Task OnlyOurOwnPageMayOpenTheApp( string from, string mode, string dest )
+        {
+            using var site = new Site( _browser );
+            var token = site.Approve();
+            await Refusal( await site.Press( token, from, mode, dest ) );
+            Assert.IsFalse( site.KeepCookies().Any() );
+
+            await site.Press( token );
+            site.KeepCookies();
+            await Refusal( await site.Launch( from, mode, dest ) );
+            Assert.IsNotNull( Code( await site.Launch() ) );
+        }
+
+        [TestMethod]
+        public async Task LaunchNeedsTheSameRequestAndSignIn()
+        {
+            using var site = new Site( _browser );
+            await Refusal( await site.Launch() );
+
+            // Another login of the same person, as after signing out and in again.
+            var other = new PersonSession
+            {
+                CreationSource = _browser.CreationSource,
+                UserLoginId = _browser.UserLoginId,
+                UserLogin = _browser.UserLogin,
+                PersonAlias = _browser.PersonAlias,
+                IssuedDateTime = _browser.IssuedDateTime
+            };
+            await site.Press( site.Approve() );
+            site.KeepCookies();
+            site.Browser.SetPersonSession( other );
+            await Refusal( await site.Launch() );
+            Assert.AreEqual( 1, site.Response.RemovedCookies.Count );
+            site.Browser.SetPersonSession( _browser );
+
+            // The login was locked between the press and the launch.
+            await site.Press( site.Approve() );
+            site.KeepCookies();
+            _browser.UserLogin.IsLockedOut = true;
+            await Refusal( await site.Launch() );
+            _browser.UserLogin.IsLockedOut = false;
+
+            // A newer request from the app replaced this one.
+            await site.Press( site.Approve() );
+            site.KeepCookies();
+            site.Approve();
+            await Refusal( await site.Launch() );
+
+            // The minute has passed, whatever the browser's own clock says.
+            await site.Press( site.Approve() );
+            var late = site.KeepCookies().Single();
+            var grant = Peek( late.Value, "Launch" );
+            grant["Expires"] = DateTime.UtcNow.AddSeconds( -1 );
+            late.Value = Encryption.EncryptStringForPurpose( grant.ToString(), "Rock.Chat.Desktop.Launch" );
+            site.Browser.SetCookie( late );
+            await Refusal( await site.Launch() );
+        }
+
+        [TestMethod]
+        public async Task StaleFormReturnsToChatWithoutOpeningTheApp()
+        {
+            using var site = new Site( _browser );
+            var token = site.Approve();
+            site.Approve();
+            var answer = await site.Press( token );
+            Assert.AreEqual( HttpStatusCode.SeeOther, answer.StatusCode );
+            Assert.AreEqual( "https://church.example/chat?DesktopSignIn=expired", answer.Headers.Location.AbsoluteUri );
+            Assert.IsFalse( site.KeepCookies().Any() );
+        }
+
+        [TestMethod]
+        public async Task ABrowserTooOldToProveItsRequestIsToldToUpdate()
+        {
+            using var site = new Site( _browser );
+            var token = site.Approve();
+            foreach ( var answer in new[] { await site.Press( token, null ), await site.Launch( null ) } )
+            {
+                var page = await Refusal( answer );
+                StringAssert.Contains( page, "too old" );
+                StringAssert.Contains( page, "Update it" );
+            }
         }
 
         [TestMethod]

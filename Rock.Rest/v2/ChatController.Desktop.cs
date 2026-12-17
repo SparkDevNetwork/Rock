@@ -29,6 +29,7 @@ using Rock.Utility;
 using Rock.Web.Cache;
 
 #if NETFRAMEWORK
+using HttpGetAttribute = System.Web.Http.HttpGetAttribute;
 using HttpPostAttribute = System.Web.Http.HttpPostAttribute;
 using IActionResult = System.Web.Http.IHttpActionResult;
 using RouteAttribute = System.Web.Http.RouteAttribute;
@@ -42,7 +43,10 @@ namespace Rock.Rest.v2
     public sealed partial class ChatController
     {
         /// <summary>
-        /// Only the same-origin approval form may open the desktop.
+        /// Takes the approval form. Answering with a redirect to the app would break on a site whose
+        /// form-action policy names only itself, because that policy follows a form's redirects. The
+        /// answer is a page that moves on by itself. Other pages on the site can read that page, so
+        /// the approval travels in a cookie no script can read.
         /// </summary>
         [HttpPost]
         [Route( "desktop/open" )]
@@ -52,16 +56,13 @@ namespace Rock.Rest.v2
         [SystemGuid.RestActionGuid( "008D72E4-A75E-497F-A50A-C9B6636C23AE" )]
         public async Task<IActionResult> OpenDesktop()
         {
-            if ( !AllowDesktopRequest( "open" ) )
+            var refusal = CheckDesktopNavigation( "open" );
+            if ( refusal != null )
             {
-                return DesktopOpenFailed( ( HttpStatusCode ) 429 );
+                return refusal;
             }
 
-            if ( !IsSecureDesktopRequest()
-                || Request.Content?.Headers.ContentType?.MediaType != "application/x-www-form-urlencoded"
-                || !HeaderEquals( "Sec-Fetch-Site", "same-origin" )
-                || !HeaderEquals( "Sec-Fetch-Mode", "navigate" )
-                || !HeaderEquals( "Sec-Fetch-Dest", "document" )
+            if ( Request.Content?.Headers.ContentType?.MediaType != "application/x-www-form-urlencoded"
                 || !HeaderEquals( "Origin", RockRequestContext.RequestUri.GetLeftPart( UriPartial.Authority ) ) )
             {
                 return DesktopOpenFailed( HttpStatusCode.Unauthorized );
@@ -71,54 +72,104 @@ namespace Rock.Rest.v2
             using ( var context = RockApp.Current.CreateRockContext() )
             {
                 var location = ChatDesktopSignInHelper.Open( RockRequestContext, context, form["RequestToken"], form["SwitchAccount"] == "1" );
-                return location == null
-                    ? DesktopOpenFailed( HttpStatusCode.Unauthorized )
-                    : ResponseMessage( DesktopOpenResponse( location ) );
+                if ( location == null )
+                {
+                    return DesktopOpenFailed( HttpStatusCode.Unauthorized );
+                }
+
+                if ( location.AbsolutePath != ChatDesktopSignInHelper.LaunchPath )
+                {
+                    // Switch account and expired requests return to the chat page.
+                    return DesktopRedirect( HttpStatusCode.SeeOther, location );
+                }
+
+                return ResponseMessage( DesktopPage( HttpStatusCode.OK,
+                    "<h1>Open Rock Chat</h1><p>Choose Open if your browser asks. Once Rock Chat opens, you can close this tab.</p>"
+                    + "<p>If nothing happens, return to Rock Chat and press Sign in again.</p>",
+                    $"<meta http-equiv=\"refresh\" content=\"0;url={ChatDesktopSignInHelper.LaunchPath}\">" ) );
             }
         }
 
         /// <summary>
-        /// A form-action policy applies to redirects too. Finish the POST on Rock
-        /// before opening the app, without putting the code in a web URL or a link.
+        /// The approval page comes here by itself. Only this redirect contains the code, and no page
+        /// can read where a redirect goes.
         /// </summary>
-        internal static HttpResponseMessage DesktopOpenResponse( Uri location )
+        [HttpGet]
+        [Route( "desktop/launch" )]
+        [ProducesResponse( HttpStatusCode.Redirect )]
+        [ProducesResponse( HttpStatusCode.Unauthorized )]
+        [SystemGuid.RestActionGuid( "742A36F3-D30E-4A1B-B9D4-53ED10740D22" )]
+        public IActionResult LaunchDesktop()
         {
-            if ( location.Scheme == Uri.UriSchemeHttps )
+            var refusal = CheckDesktopNavigation( "launch" );
+            if ( refusal != null )
             {
-                // Switch account and expired requests return to the chat page.
-                var redirect = new HttpResponseMessage( HttpStatusCode.SeeOther );
-                redirect.Headers.Location = location;
-                return redirect;
+                return refusal;
             }
 
-            return DesktopPage( HttpStatusCode.OK, location );
+            var location = ChatDesktopSignInHelper.Launch( RockRequestContext );
+            return location == null
+                ? DesktopOpenFailed( HttpStatusCode.Unauthorized )
+                : DesktopRedirect( HttpStatusCode.Redirect, location );
         }
 
-        private IActionResult DesktopOpenFailed( HttpStatusCode status )
+        /// <summary>
+        /// Both browser steps are whole-tab navigations from Rock's own page. Returns the refusal
+        /// page for anything else, or null.
+        /// </summary>
+        private IActionResult CheckDesktopNavigation( string action )
+        {
+            if ( !AllowDesktopRequest( action ) )
+            {
+                return DesktopOpenFailed( ( HttpStatusCode ) 429 );
+            }
+
+            if ( !IsSecureDesktopRequest() )
+            {
+                return DesktopOpenFailed( HttpStatusCode.Unauthorized );
+            }
+
+            if ( !Request.Headers.Contains( "Sec-Fetch-Site" ) )
+            {
+                // Every current browser sends this header, so trying again in this one cannot work.
+                return DesktopOpenFailed( HttpStatusCode.Unauthorized,
+                    "This browser is too old to open Rock Chat. Update it or make a newer browser your default, then press Sign in in Rock Chat." );
+            }
+
+            return HeaderEquals( "Sec-Fetch-Site", "same-origin" )
+                && HeaderEquals( "Sec-Fetch-Mode", "navigate" )
+                && HeaderEquals( "Sec-Fetch-Dest", "document" )
+                ? null
+                : DesktopOpenFailed( HttpStatusCode.Unauthorized );
+        }
+
+        private IActionResult DesktopRedirect( HttpStatusCode status, Uri location )
+        {
+            var response = new HttpResponseMessage( status );
+            response.Headers.Location = location;
+            return ResponseMessage( response );
+        }
+
+        private IActionResult DesktopOpenFailed( HttpStatusCode status, string advice = "Return to Rock Chat and press Sign in to try again." )
         {
 #if NETFRAMEWORK
             System.Web.HttpContext.Current.Response.SuppressFormsAuthenticationRedirect = true;
             System.Web.HttpContext.Current.Response.TrySkipIisCustomErrors = true;
 #endif
-            return ResponseMessage( DesktopPage( status, null ) );
+            return ResponseMessage( DesktopPage( status, $"<h1>Rock Chat couldn't sign you in.</h1><p>{advice}</p>" ) );
         }
 
-        private static HttpResponseMessage DesktopPage( HttpStatusCode status, Uri location )
+        private static HttpResponseMessage DesktopPage( HttpStatusCode status, string content, string head = null )
         {
             var nonce = Guid.NewGuid().ToString( "N" );
-            var content = location == null
-                ? "<h1>Rock Chat couldn't sign you in.</h1><p>Return to Rock Chat and press Sign in to try again.</p>"
-                : "<h1>Open Rock Chat</h1><p>Choose Open if your browser asks. Once Rock Chat opens, you can close this tab.</p>"
-                    + "<p>If nothing happens, return to Rock Chat and press Sign in again.</p>"
-                    + $"<script nonce=\"{nonce}\">document.currentScript.remove(); location.replace({JsonSerializer.Serialize( location.AbsoluteUri )});</script>";
             var response = new HttpResponseMessage( status )
             {
                 Content = new StringContent(
-                    "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+                    $"<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">{head}<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
                     + $"<title>Rock Chat</title><style nonce=\"{nonce}\">body{{font:1rem/1.5 system-ui;max-width:32rem;margin:12vh auto;padding:1rem}}</style>"
                     + $"<main>{content}</main></html>", Encoding.UTF8, "text/html" )
             };
-            response.Headers.Add( "Content-Security-Policy", $"default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'" );
+            response.Headers.Add( "Content-Security-Policy", $"default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; style-src 'nonce-{nonce}'" );
             return response;
         }
 
@@ -190,7 +241,7 @@ namespace Rock.Rest.v2
             }
 #endif
             return ChatDesktopSignInHelper.Origin( RockRequestContext ) != null
-                && Request.Content != null && !( Request.Content.Headers.ContentLength > 8192 );
+                && !( Request.Content?.Headers.ContentLength > 8192 );
         }
 
         private bool HeaderEquals( string name, string value )

@@ -37,22 +37,32 @@ namespace Rock.Communication.Chat.Platform.Session
 {
     /// <summary>
     /// Binds browser approval to the login on screen and the app that started the request.
-    /// Only the app that holds the verifier can redeem the approved code.
+    /// Only the last redirect contains a redeemable code.
     /// </summary>
     internal static class ChatDesktopSignInHelper
     {
         internal const string ChatBlockTypeGuid = "079E31A8-F2EF-4A1B-A0F7-23AA0E28CF90";
+        internal const string LaunchPath = "/api/v2/chat/desktop/launch";
         private const string CookieName = "__Host-RockChatDesktop";
+
+        // The "__Host-" prefix forbids a path, and no other request needs this cookie.
+        private const string LaunchCookieName = "__Secure-RockChatDesktopLaunch";
         private const string RequestPurpose = "Rock.Chat.Desktop.Request";
         private const string FormPurpose = "Rock.Chat.Desktop.Form";
+        private const string LaunchPurpose = "Rock.Chat.Desktop.Launch";
         private const string CodePurpose = "Rock.Chat.Desktop.Code";
         private const string DesktopSettings = "{\"IsChatDesktop\":true}";
 
-        // Separate encryption purposes keep the cookie, form and code non-interchangeable.
+        // Separate encryption purposes keep the cookies, form and code non-interchangeable.
         private sealed class Grant
         {
             public Guid Id { get; set; }
             public Guid Session { get; set; }
+
+            /// <summary>
+            /// Chosen once per approval, so launching twice cannot start two desktop logins.
+            /// </summary>
+            public Guid CodeId { get; set; }
             public string Origin { get; set; }
             public string Path { get; set; }
             public string State { get; set; }
@@ -199,7 +209,31 @@ namespace Rock.Communication.Chat.Platform.Session
         }
 
         /// <summary>
-        /// Checks Rock's protected form against the current login before issuing a code.
+        /// The approval still belongs to this browser's request and to the login on screen.
+        /// </summary>
+        private static bool IsCurrent( Grant grant, RockRequestContext request )
+        {
+            return grant.Expires > DateTime.UtcNow && grant.Session == request.PersonSession?.Guid
+                && grant.Id == Read( request.GetCookieValue( CookieName ), RequestPurpose, request )?.Id
+                && HasLogin( request );
+        }
+
+        private static BrowserCookie LaunchCookie()
+        {
+            return new BrowserCookie
+            {
+                Name = LaunchCookieName,
+                Path = LaunchPath,
+                Secure = true,
+                HttpOnly = true,
+                IsEssential = true,
+                SameSite = CookieSameSiteMode.Strict
+            };
+        }
+
+        /// <summary>
+        /// Checks Rock's protected form against the current login. Returns the launch address
+        /// once approved, or the chat page when the person must sign in or start again.
         /// </summary>
         internal static Uri Open( RockRequestContext request, RockContext context, string token, bool switchAccount )
         {
@@ -209,9 +243,7 @@ namespace Rock.Communication.Chat.Platform.Session
                 return null;
             }
 
-            if ( grant.Expires <= DateTime.UtcNow || grant.Session != request.PersonSession?.Guid
-                || grant.Id != Read( request.GetCookieValue( CookieName ), RequestPurpose, request )?.Id
-                || !HasLogin( request ) )
+            if ( !IsCurrent( grant, request ) )
             {
                 return new Uri( $"{grant.Origin}{grant.Path}?DesktopSignIn=expired" );
             }
@@ -223,9 +255,37 @@ namespace Rock.Communication.Chat.Platform.Session
                 return new Uri( ContinueUrl( grant ) );
             }
 
+            // The cookie holds the approval, not a code, so a logged cookie cannot be redeemed.
+            grant.CodeId = Guid.NewGuid();
+            grant.Expires = DateTime.UtcNow.AddSeconds( 60 );
+            var cookie = LaunchCookie();
+            cookie.Value = grant.Protect( LaunchPurpose );
+            cookie.Expires = grant.Expires;
+            request.Response.AddCookie( cookie );
+            return new Uri( grant.Origin + LaunchPath );
+        }
+
+        /// <summary>
+        /// Spends the approval and issues the code, in the app's address and nowhere else.
+        /// </summary>
+        internal static Uri Launch( RockRequestContext request )
+        {
+            var token = request.GetCookieValue( LaunchCookieName );
+            if ( token == null )
+            {
+                return null;
+            }
+
+            request.RemoveCookie( LaunchCookie() );
+            var grant = Read( token, LaunchPurpose, request );
+            if ( grant == null || !IsCurrent( grant, request ) )
+            {
+                return null;
+            }
+
             var scheme = grant.IsTest ? "com.rockrms.chat.test" : "com.rockrms.chat";
             var state = grant.State;
-            grant.Id = Guid.NewGuid();
+            grant.Id = grant.CodeId;
             grant.State = null;
             grant.Path = null;
             grant.Expires = DateTime.UtcNow.AddSeconds( 60 );
