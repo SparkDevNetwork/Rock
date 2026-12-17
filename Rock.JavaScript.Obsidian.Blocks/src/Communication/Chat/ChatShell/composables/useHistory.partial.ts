@@ -881,6 +881,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
 
         // a room whose revision is unknown, or has a hole, cannot say it has not moved
         const isRevisionSilent = timeline.rev === null || channelSync.above.size > 0;
+        let repairWindow = channelSync.isRereadDue && windows.has(channelId);
         let isReread = channelSync.isRereadDue || (!isFirst && isRevisionSilent);
         // a first join and a rejoin with nothing missed read forward first, and read the held run
         // again only when that page says the room moved since what was applied
@@ -903,6 +904,16 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
             let answer: Fetched | null;
             try {
                 answer = await fetchCurrent(channelId, isPastBound ? { limit: dependencies.limits().history_page_size } : { limit: pageSize, afterId });
+                // The first page bounds the revision this repair can claim. Read the
+                // detached rows after that snapshot, under the same retry and leave rules.
+                if (answer && repairWindow && isOwner()) {
+                    const epoch = channelSync.epoch;
+                    await rereadWindow(channelId, true);
+                    repairWindow = false;
+                    if (epoch !== channelSync.epoch) {
+                        answer = null;
+                    }
+                }
             }
             catch (error) {
                 // a run that no longer owns the channel goes quietly; a refusal that waiting cannot
@@ -1457,9 +1468,9 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
      * Reads the window's own range again after the socket was down or an unblock, from its oldest
      * up to its newest and no further, so an edit, a delete or a hide made meanwhile is drawn, and
      * a row withheld for someone let go is given back; the live timeline's catch-up reads its own.
-     * Stops when the window goes or a page fails, which the next reconnect reads again.
+     * A gap repair owns its retries. Other reads stop on failure until the next reconnect.
      */
-    async function rereadWindow(channelId: string): Promise<void> {
+    async function rereadWindow(channelId: string, repairing = false): Promise<void> {
         const window = windows.get(channelId);
         if (!window || window.messages.length === 0) {
             return;
@@ -1476,7 +1487,10 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
             try {
                 page = await dependencies.fetchPage(channelId, { limit: pageSize, afterId });
             }
-            catch {
+            catch (error) {
+                if (repairing && found.epoch === epoch) {
+                    throw error;
+                }
                 return;
             }
 

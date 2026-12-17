@@ -2789,6 +2789,29 @@ describe("the room's revision", () => {
         expect(gaps).toEqual([channel, channel]);
     });
 
+    test("gap repair covers a detached window before declaring the room current", async () => {
+        const windowPage = deferred<HistoryPage>();
+        const { timelines, clock, fetches } = setup([
+            revPage([999, 1000], 1000, { has_more: true }),
+            revPage([100], 1000), revPage([101], 1000, { has_more: true }),
+            revPage([999, 1000, 1001], 1002), windowPage
+        ]);
+        await timelines.loadNewest(channel);
+        await timelines.openWindow(channel, 100);
+        deliver(timelines, "message.created", { ...message(1001), rev: 1002 });
+        clock.fire(500);
+        clock.fire(2500);
+        await settle();
+        expect(timelines.state(channel).rev).toBe(1000);
+        expect(fetches.at(-1)?.afterId).toBe(99);
+        windowPage.resolve(revPage([], 1002, { messages: [{ ...message(100), visibility: "hidden", body: null }, message(101), message(102)] }));
+        await settle();
+        const rows = timelines.windowOf(channel)!.messages;
+        expect(ids(rows)).toEqual([100, 101]);
+        expect(rows[0]).toMatchObject({ visibility: "hidden", body: null });
+        expect(timelines.state(channel).rev).toBe(1002);
+    });
+
     test("the wait before a repair is drawn afresh each time across the whole window, not fixed within it", async () => {
         const draws = [0, 0.999];
         const { timelines, clock } = setup([revPage([1, 2, 3], 5), revPage([1, 2, 3], 7), revPage([1, 2, 3], 9)], { random: () => draws.shift() ?? 0.5 });
