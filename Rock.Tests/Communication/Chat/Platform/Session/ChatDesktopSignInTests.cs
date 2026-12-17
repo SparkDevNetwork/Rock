@@ -17,6 +17,8 @@
 
 using System;
 using System.Linq;
+using System.Net;
+using System.Threading.Tasks;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -25,6 +27,7 @@ using Rock.Configuration;
 using Rock.Enums.Security;
 using Rock.Model;
 using Rock.Net;
+using Rock.Rest.v2;
 using Rock.Security;
 using Rock.Tests.Shared.TestFramework;
 using Rock.Tests.Shared.Utility;
@@ -91,6 +94,31 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
             browser.RemoveCookie( cookie );
             var redirect = ChatDesktopSignInHelper.Open( browser, scope.App.CreateRockContext(), form.DesktopRequestToken, false );
             Assert.AreEqual( "https://church.example/chat?DesktopSignIn=expired", redirect?.AbsoluteUri );
+        }
+
+        [TestMethod]
+        public async Task ApprovalOpensOnlyTheDesktopInANonRedirectingDocument()
+        {
+            foreach ( var scheme in new[] { "com.rockrms.chat", "com.rockrms.chat.test" } )
+            {
+                var address = new Uri( $"{scheme}:/signed-in?code=sample%2Bcode&state=sample&site=https%3A%2F%2Fchurch.example" );
+                using var response = ChatController.DesktopOpenResponse( address );
+                Assert.AreEqual( HttpStatusCode.OK, response.StatusCode );
+                Assert.IsNull( response.Headers.Location );
+                Assert.AreEqual( "text/html", response.Content.Headers.ContentType.MediaType );
+                var policy = response.Headers.GetValues( "Content-Security-Policy" ).Single();
+                StringAssert.Contains( policy, "default-src 'none'" );
+                StringAssert.Contains( policy, "frame-ancestors 'none'" );
+                var page = await response.Content.ReadAsStringAsync();
+                StringAssert.Contains( page, "location.replace(" + System.Text.Json.JsonSerializer.Serialize( address.AbsoluteUri ) + ")" );
+                StringAssert.Contains( page, "Sign in" );
+                Assert.IsFalse( page.Contains( "href=" ) );
+            }
+
+            var expired = new Uri( "https://church.example/chat?DesktopSignIn=expired" );
+            using var redirect = ChatController.DesktopOpenResponse( expired );
+            Assert.AreEqual( HttpStatusCode.SeeOther, redirect.StatusCode );
+            Assert.AreEqual( expired, redirect.Headers.Location );
         }
 
         [TestMethod]

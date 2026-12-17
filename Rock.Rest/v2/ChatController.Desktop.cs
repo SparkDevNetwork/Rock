@@ -42,10 +42,11 @@ namespace Rock.Rest.v2
     public sealed partial class ChatController
     {
         /// <summary>
-        /// A top-level form navigation returns the code only in the redirect.
+        /// Only the same-origin approval form may open the desktop.
         /// </summary>
         [HttpPost]
         [Route( "desktop/open" )]
+        [ProducesResponse( HttpStatusCode.OK )]
         [ProducesResponse( HttpStatusCode.SeeOther )]
         [ProducesResponse( HttpStatusCode.Unauthorized )]
         [SystemGuid.RestActionGuid( "008D72E4-A75E-497F-A50A-C9B6636C23AE" )]
@@ -53,7 +54,7 @@ namespace Rock.Rest.v2
         {
             if ( !AllowDesktopRequest( "open" ) )
             {
-                return StatusCode( ( HttpStatusCode ) 429 );
+                return DesktopOpenFailed( ( HttpStatusCode ) 429 );
             }
 
             if ( !IsSecureDesktopRequest()
@@ -63,22 +64,62 @@ namespace Rock.Rest.v2
                 || !HeaderEquals( "Sec-Fetch-Dest", "document" )
                 || !HeaderEquals( "Origin", RockRequestContext.RequestUri.GetLeftPart( UriPartial.Authority ) ) )
             {
-                return DesktopRefused();
+                return DesktopOpenFailed( HttpStatusCode.Unauthorized );
             }
 
             var form = await Request.Content.ReadAsFormDataAsync();
             using ( var context = RockApp.Current.CreateRockContext() )
             {
                 var location = ChatDesktopSignInHelper.Open( RockRequestContext, context, form["RequestToken"], form["SwitchAccount"] == "1" );
-                if ( location == null )
-                {
-                    return DesktopRefused();
-                }
-
-                var response = new HttpResponseMessage( HttpStatusCode.SeeOther );
-                response.Headers.Location = location;
-                return ResponseMessage( response );
+                return location == null
+                    ? DesktopOpenFailed( HttpStatusCode.Unauthorized )
+                    : ResponseMessage( DesktopOpenResponse( location ) );
             }
+        }
+
+        /// <summary>
+        /// A form-action policy applies to redirects too. Finish the POST on Rock
+        /// before opening the app, without putting the code in a web URL or a link.
+        /// </summary>
+        internal static HttpResponseMessage DesktopOpenResponse( Uri location )
+        {
+            if ( location.Scheme == Uri.UriSchemeHttps )
+            {
+                // Switch account and expired requests return to the chat page.
+                var redirect = new HttpResponseMessage( HttpStatusCode.SeeOther );
+                redirect.Headers.Location = location;
+                return redirect;
+            }
+
+            return DesktopPage( HttpStatusCode.OK, location );
+        }
+
+        private IActionResult DesktopOpenFailed( HttpStatusCode status )
+        {
+#if NETFRAMEWORK
+            System.Web.HttpContext.Current.Response.SuppressFormsAuthenticationRedirect = true;
+            System.Web.HttpContext.Current.Response.TrySkipIisCustomErrors = true;
+#endif
+            return ResponseMessage( DesktopPage( status, null ) );
+        }
+
+        private static HttpResponseMessage DesktopPage( HttpStatusCode status, Uri location )
+        {
+            var nonce = Guid.NewGuid().ToString( "N" );
+            var content = location == null
+                ? "<h1>Rock Chat couldn't sign you in.</h1><p>Return to Rock Chat and press Sign in to try again.</p>"
+                : "<h1>Open Rock Chat</h1><p>Choose Open if your browser asks. Once Rock Chat opens, you can close this tab.</p>"
+                    + "<p>If nothing happens, return to Rock Chat and press Sign in again.</p>"
+                    + $"<script nonce=\"{nonce}\">document.currentScript.remove(); location.replace({JsonSerializer.Serialize( location.AbsoluteUri )});</script>";
+            var response = new HttpResponseMessage( status )
+            {
+                Content = new StringContent(
+                    "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+                    + $"<title>Rock Chat</title><style nonce=\"{nonce}\">body{{font:1rem/1.5 system-ui;max-width:32rem;margin:12vh auto;padding:1rem}}</style>"
+                    + $"<main>{content}</main></html>", Encoding.UTF8, "text/html" )
+            };
+            response.Headers.Add( "Content-Security-Policy", $"default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'" );
+            return response;
         }
 
         /// <summary>

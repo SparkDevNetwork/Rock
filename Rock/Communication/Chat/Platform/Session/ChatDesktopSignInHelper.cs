@@ -37,7 +37,7 @@ namespace Rock.Communication.Chat.Platform.Session
 {
     /// <summary>
     /// Binds browser approval to the login on screen and the app that started the request.
-    /// Only the redirect contains a redeemable code.
+    /// Only the app that holds the verifier can redeem the approved code.
     /// </summary>
     internal static class ChatDesktopSignInHelper
     {
