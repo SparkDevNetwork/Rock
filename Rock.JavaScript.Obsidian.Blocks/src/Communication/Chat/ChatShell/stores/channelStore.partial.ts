@@ -224,6 +224,9 @@ export type ChannelStore = {
 /** Only the facts the sidebar needs from a channel message. */
 export type ChannelLast = { id: number, at: string, isOwn: boolean };
 
+/** A signal names the message but only gives us a receipt time, estimated on the server clock. */
+type ChannelSignal = { id: number, receivedAt?: string, isOwn: boolean, isNews: boolean, byRock?: boolean };
+
 /** Where the first sidebar stands. */
 export type SidebarLoadState = "loading" | "loaded" | "failed";
 
@@ -444,20 +447,10 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
     // id compares messages in one room only, never the times of two rooms.
     const needsTime = new WeakSet<SidebarRow>();
 
-    function noteSignalTime(row: SidebarRow, receivedAt: string | undefined): void {
-        needsTime.add(row);
-        if (receivedAt && (!row.last_message_at || Date.parse(receivedAt) > Date.parse(row.last_message_at))) {
-            row.last_message_at = receivedAt;
-            sortRows();
-        }
-        else {
-            sortUnreadFirst();
-        }
-    }
-
-    function applyChannelLast(channelId: string, last: ChannelLast | null, withdrawnId?: number): void {
-        const row = find(channelId);
-        if (!row || row.room_kind !== "channel" || !row.is_member) {
+    /** The one place a channel's newest visible post moves its row. Only a withdrawal
+     * can move the pointer back, and only an exact time can correct an estimate. */
+    function setChannelLast(row: SidebarRow, last: ChannelLast | ChannelSignal | null, withdrawnId?: number): void {
+        if (row.room_kind !== "channel" || row.channel_id === store.previewChannelId) {
             return;
         }
         if (withdrawnId !== undefined) {
@@ -470,22 +463,39 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
                 return;
             }
             if (last.id === row.last_message_id) {
-                if (needsTime.delete(row)) {
+                if ("at" in last && needsTime.delete(row)) {
                     row.last_message_at = last.at;
                     sortRows();
+                }
+                else if ("isNews" in last && last.isNews && row.is_member && !row.is_unread && isUnreadAfterSave(row)) {
+                    row.is_unread = true;
+                    sortUnreadFirst();
                 }
                 return;
             }
             unhideOnNew(row);
         }
 
-        needsTime.delete(row);
         row.last_message_id = last?.id ?? null;
-        row.last_message_at = last?.at ?? null;
         row.last_message_is_own = last?.isOwn ?? false;
-        row.last_message_posted_by_rock = false;
-        row.is_unread = !isReadByOwnLast(row) && isUnreadAfterSave(row);
-        movedAt.set(channelId, ++moves);
+        if (last && "isNews" in last) {
+            row.last_message_posted_by_rock = last.byRock === true;
+            needsTime.add(row);
+            if (last.receivedAt && (!row.last_message_at || Date.parse(last.receivedAt) > Date.parse(row.last_message_at))) {
+                row.last_message_at = last.receivedAt;
+            }
+            // A bell can cover several authors, even when the newest is the reader.
+            if (last.isNews && row.is_member && isUnreadAfterSave(row)) {
+                row.is_unread = true;
+            }
+        }
+        else {
+            needsTime.delete(row);
+            row.last_message_posted_by_rock = false;
+            row.last_message_at = last?.at ?? null;
+            row.is_unread = row.is_member && !isReadByOwnLast(row) && isUnreadAfterSave(row);
+        }
+        movedAt.set(row.channel_id, ++moves);
         sortRows();
     }
 
@@ -511,6 +521,12 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         // it read, so a message at or below the position is already read: it moves the pointer
         // and bolds nothing.
         const messageId = typeof signal.message_id === "number" ? signal.message_id : null;
+        if (messageId !== null && row.room_kind === "channel") {
+            setChannelLast(row, { id: messageId, receivedAt, isOwn: false, isNews: true });
+            return;
+        }
+
+        // A direct message's own preview supplies its time and sender.
         if (messageId !== null && (dependencies.isWithdrawn?.(messageId) || (row.last_message_id !== null && messageId < row.last_message_id))) {
             return;
         }
@@ -518,16 +534,11 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         if (messageId === null || row.read_cursor === null || messageId > row.read_cursor) {
             row.is_unread = true;
         }
-        if (typeof signal.message_id === "number" && (row.last_message_id === null || signal.message_id > row.last_message_id)) {
-            row.last_message_id = signal.message_id;
+        if (messageId !== null && (row.last_message_id === null || messageId > row.last_message_id)) {
+            row.last_message_id = messageId;
             movedAt.set(row.channel_id, ++moves);
-            // the signal never announces a message the reader typed
             row.last_message_is_own = false;
             row.last_message_posted_by_rock = false;
-            if (row.room_kind === "channel" && row.is_member) {
-                noteSignalTime(row, receivedAt);
-                return;
-            }
         }
         sortUnreadFirst();
     }
@@ -560,31 +571,24 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         // a room the sidebar does not hold is not the person's to hear; the list read brings it
         const row = find(ring.channel_id);
         const newest = ring.newest_message_id;
-        if (!row || dependencies.isWithdrawn?.(newest) || (row.read_cursor !== null && newest <= row.read_cursor)) {
+        if (!row || (row.read_cursor !== null && newest <= row.read_cursor)) {
             return;
         }
 
         const writers = (Array.isArray(ring.writers) ? ring.writers : [])
             .filter((w): w is RoomRangEvent["writers"][number] => typeof w?.alias === "string" && typeof w.message_id === "number");
-        const isNews = ring.more === true || writers.some(writer => (row.read_cursor === null || writer.message_id > row.read_cursor)
-            && !isReaderTyping(writer.alias, writer.by_rock) && dependencies.isBlocked?.(writer.alias) !== true);
         const active = ring.channel_id === store.activeChannelId;
-        const writer = writers.find(w => w.message_id === newest);
-        const isNewer = row.last_message_id === null || newest > row.last_message_id;
-        const isNewUnread = !active && isNews && (isNewer || newest === row.last_message_id);
-        if (isNewUnread) {
-            unhideOnNew(row);
-            row.is_unread = true;
-        }
-        if (!active && isNewer && (!writer || !dependencies.isBlocked?.(writer.alias))) {
-            row.last_message_id = newest;
-            movedAt.set(row.channel_id, ++moves);
-            row.last_message_is_own = isReader(writer?.alias);
-            row.last_message_posted_by_rock = writer?.by_rock === true;
-            noteSignalTime(row, receivedAt);
-        }
-        else if (isNewUnread) {
-            sortUnreadFirst();
+        if (!active) {
+            const visible = writers.filter(w => !dependencies.isBlocked?.(w.alias) && !dependencies.isWithdrawn?.(w.message_id));
+            // A bell may omit writers. Walk back only when the newest is known to be withheld.
+            const newestWriter = writers.find(w => w.message_id === newest);
+            const isWithheld = newestWriter ? !visible.includes(newestWriter) : dependencies.isWithdrawn?.(newest);
+            const id = isWithheld ? Math.max(0, ...visible.map(w => w.message_id)) : newest;
+            if (id > (row.read_cursor ?? 0)) {
+                const writer = visible.find(w => w.message_id === id);
+                const isNews = ring.more === true || visible.some(w => w.message_id > (row.read_cursor ?? 0) && !isReaderTyping(w.alias, w.by_rock));
+                setChannelLast(row, { id, receivedAt, isOwn: isReader(writer?.alias), isNews, byRock: writer?.by_rock });
+            }
         }
 
         const answered = answerPointers.get(row.channel_id);
@@ -968,11 +972,16 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         },
 
         batchRows,
-        applyChannelLast,
+        applyChannelLast: (channelId: string, last: ChannelLast | null, withdrawnId?: number): void => {
+            const row = find(channelId);
+            if (row) {
+                setChannelLast(row, last, withdrawnId);
+            }
+        },
 
         applyPersonalEvent: (event: string, payload: unknown, isReplay?: boolean, receivedAt?: string): void => {
             if (event === "channel.unread") {
-                applyUnread(payload, receivedAt ?? (isReplay ? undefined : new Date().toISOString()));
+                applyUnread(payload, receivedAt);
             }
             else if (event === "channel.mention") {
                 applyMention(payload, isReplay === true);
@@ -989,7 +998,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
                 dependencies.reloadSidebar();
             }
             else if (event === "room.rang") {
-                applyRing(payload, receivedAt ?? (isReplay ? undefined : new Date().toISOString()));
+                applyRing(payload, receivedAt);
             }
             // A membership, or a room's name, description or kind, changed: the signal carries
             // only the room's id, so its row is read again with the rest.

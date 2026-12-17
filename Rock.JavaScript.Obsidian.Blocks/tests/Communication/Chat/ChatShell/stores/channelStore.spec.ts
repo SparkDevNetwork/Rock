@@ -131,10 +131,20 @@ describe("createChannelStore", () => {
     ] as const)("a new %s moves its channel ahead of older activity without fetching", (event, signal) => {
         const { store: s, reloads } = store();
 
-        s.applyPersonalEvent(event, signal);
+        s.applyPersonalEvent(event, signal, false, "2026-09-23T10:01:00Z");
 
         expect(s.listed.map(r => r.channel_id)).toEqual([two, one]);
         expect(reloads()).toBe(0);
+    });
+
+    test("a pinned channel the person has not joined moves by its newest post without turning unread", () => {
+        const { store: s } = store();
+        const pinned = { always_shown: true, is_member: false };
+        s.setSidebar([row(one, pinned), row(two, pinned)]);
+
+        s.applyChannelLast(two, { id: 12, at: "2026-09-23T10:01:00Z", isOwn: false });
+
+        expect(s.listed[0]).toMatchObject({ channel_id: two, last_message_id: 12, last_message_at: "2026-09-23T10:01:00Z", is_unread: false });
     });
 
     test("a signal for a channel not in the sidebar reloads the sidebar", () => {
@@ -1065,7 +1075,7 @@ describe("the person's own preferences", () => {
         s.setActive(two);
         s.applyPrefs(two, { hidden: true });
 
-        s.applyPersonalEvent("channel.unread", { channel_id: two, message_id: 99 });
+        s.applyPersonalEvent("channel.unread", { channel_id: two, message_id: 99 }, false, "2026-09-23T10:01:00Z");
         s.setActive(one);
 
         expect(s.rows.map(r => r.channel_id)).toEqual([two, one]);
@@ -1214,7 +1224,7 @@ describe("Unread on top", () => {
         const s = threeRooms();
         s.setUnreadFirst(true);
 
-        s.applyPersonalEvent("channel.unread", { channel_id: two, message_id: 11 });
+        s.applyPersonalEvent("channel.unread", { channel_id: two, message_id: 11 }, false, "2026-12-09T10:04:00Z");
         expect(order(s)).toEqual([two, three, one]);
 
         s.applyPersonalEvent("channel.read", { channel_id: two, read_cursor: 11, last_message_id: 11, id: "5e0000a1-0000-4000-8000-000000000000" });
@@ -1383,6 +1393,17 @@ describe("room.rang", () => {
 
         s.applyPersonalEvent("room.rang", ring({ newest_message_id: 13, writers: [{ alias: blockedAlias, message_id: 12, by_rock: false }, { alias: other, message_id: 13, by_rock: false }] }));
         expect(s.rowOf(one)?.is_unread).toBe(true);
+    });
+
+    test("a bell ending with a blocked writer moves the room by its newest visible writer only", () => {
+        const { store: s } = ringStore([row(two, { last_message_at: "2026-09-23T10:01:00Z" }), row(one)]);
+        const writers = [{ alias: other, message_id: 11 }, { alias: blockedAlias, message_id: 12 }];
+
+        s.applyPersonalEvent("room.rang", ring({ writers }), false, "2026-09-23T10:02:00Z");
+
+        expect(s.listed[0]).toMatchObject({ channel_id: one, last_message_id: 11, last_message_at: "2026-09-23T10:02:00Z", is_unread: true });
+        s.applyPersonalEvent("room.rang", ring({ writers }), false, "2026-09-23T10:03:00Z");
+        expect(s.rowOf(one)?.last_message_at).toBe("2026-09-23T10:02:00Z");
     });
 
     test("more writers than the ring lists bolds", () => {

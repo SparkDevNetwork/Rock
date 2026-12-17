@@ -142,6 +142,9 @@ export type ShellLive = {
      */
     mendIfDue: () => void;
 
+    /** The newest end of a loaded timeline can correct an estimate or reveal a missed post. */
+    noteTimeline: (channelId: string) => void;
+
     /** The server confirmed a post, possibly before the room's own copy arrived. */
     notePost: (channelId: string, last: ChannelLast) => void;
 
@@ -227,35 +230,42 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
     /** The changes that arrived while a read is out, replayed over its answer; null while none is out. */
     let sidebarJournal: JournaledChange[] | null = null;
 
-    function notePost(channelId: string, last: ChannelLast): void {
-        channels.applyChannelLast(channelId, last);
-        sidebarJournal?.push({ channelId, last });
+    function isChannelPost(message: Partial<TimelineMessage>): boolean {
+        return isTimelineMessage(message) && message.message_type !== "system" && !message.deleted_at
+            && !message.blocked && (!message.visibility || message.visibility === "visible");
     }
 
-    // Both a local delete answer and a room broadcast reach the revision holders. By now
-    // the timeline has applied it. Only walk back through a known run of visible messages.
-    timelines.revisions.register(message => blocks.mask(message), (channelId, id, _update, withdrawn) => {
-        const row = withdrawn ? channels.rowOf(channelId) : undefined;
-        if (row?.room_kind !== "channel" || row.last_message_id !== id) {
-            return;
-        }
+    function notePost(channelId: string, last: ChannelLast | null, withdrawnId?: number): void {
+        channels.applyChannelLast(channelId, last, withdrawnId);
+        sidebarJournal?.push({ channelId, last, withdrawnId });
+    }
+
+    // A page can reveal a post the room never signalled. Read the masked, merged timeline
+    // once, after the entire page or catch-up, and journal only its newest visible post.
+    function noteTimeline(channelId: string, withdrawnId?: number): void {
         const timeline = timelines.state(channelId);
-        const index = timeline.messages.findIndex(message => message.id === id);
-        if (!timeline.isLoaded || timeline.isBehind || index < 0) {
+        if (!timeline.isLoaded || timeline.isBehind) {
             return;
         }
-        let last: ChannelLast | null = null;
-        for (let i = index - 1; i >= 0; i--) {
-            const message = timeline.messages[i];
-            if (isTimelineMessage(message) && message.message_type !== "system" && !message.deleted_at
-                && !message.blocked && (!message.visibility || message.visibility === "visible")) {
-                last = { id: message.id, at: message.created_at, isOwn: isOwnMessage(message, personAliasGuid) };
-                break;
+        const messages = timeline.messages;
+        for (let i = messages.length - 1; i >= 0; i--) {
+            const message = messages[i];
+            if (isChannelPost(message)) {
+                notePost(channelId, { id: message.id, at: message.created_at, isOwn: isOwnMessage(message, personAliasGuid) }, withdrawnId);
+                return;
             }
         }
-        if (last || !timeline.hasMore) {
-            channels.applyChannelLast(channelId, last, id);
-            sidebarJournal?.push({ channelId, last, withdrawnId: id });
+        if (withdrawnId !== undefined && !timeline.hasMore) {
+            notePost(channelId, null, withdrawnId);
+        }
+    }
+
+    // A local delete answer and a broadcast both reach the holders after the timeline
+    // has applied the change. Walk back only through a run containing the withdrawn post.
+    timelines.revisions.register(message => blocks.mask(message), (channelId, id, _update, withdrawn) => {
+        if (withdrawn && channels.rowOf(channelId)?.last_message_id === id
+            && timelines.state(channelId).messages.some(message => message.id === id)) {
+            noteTimeline(channelId, id);
         }
     });
 
@@ -689,6 +699,9 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             if (event !== "thread.updated") {
                 timelines.applyEvent(channelId, event, payload);
             }
+            if (event === "message.visibility" && (payload as { state?: string } | null)?.state === "visible") {
+                noteTimeline(channelId);
+            }
             if (event === "message.pinned") {
                 pins.applyEvent(channelId, event, payload);
             }
@@ -712,8 +725,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             // The room still speaks when an unread channel has stopped signalling. Its own
             // copy supplies the posting time, including when it beats the sender's answer.
             const arrival = payload as (Partial<TimelineMessage> & Pick<TimelineMessage, "person_alias_guid">) | null;
-            if (event === "message.created" && typeof arrival?.id === "number" && isTimelineMessage(arrival)
-                && arrival.message_type !== "system" && !arrival.blocked && !arrival.deleted_at && (!arrival.visibility || arrival.visibility === "visible")) {
+            if (event === "message.created" && typeof arrival?.id === "number" && isChannelPost(arrival)) {
                 const row = channels.rowOf(channelId);
                 const isOwn = isOwnMessage(arrival, personAliasGuid);
                 if (row?.room_kind === "channel" && arrival.created_at) {
@@ -758,7 +770,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             if (event === "dm.preview" && preview !== null && typeof preview === "object" && "status" in preview) {
                 presence.status.carried(preview.sender?.person_alias_guid, preview.status);
             }
-            const receivedAt = event === "channel.unread" || event === "room.rang" ? new Date().toISOString() : undefined;
+            const receivedAt = event === "channel.unread" || event === "room.rang" ? new Date(presence.status.now()).toISOString() : undefined;
             channels.applyPersonalEvent(event, payload, false, receivedAt);
             mentions.applyPersonalEvent(event, payload);
             if (replayedEvents.has(event)) {
@@ -846,6 +858,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         reloadSidebar,
         mendIfDue,
         notePost,
+        noteTimeline,
         noteSave: (channelId, result, sentAt) => {
             sidebarJournal?.push({ channelId, result, sentAt });
         },

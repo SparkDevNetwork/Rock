@@ -161,6 +161,9 @@ const windowHalf = 25;
 
 /** What the timeline reaches outside itself. */
 export type TimelineDependencies = {
+    /** The newest page or a complete catch-up has been laid into the live timeline. */
+    onNewest?: (channelId: string) => void;
+
     onReadLost?: (channelId: string) => void;
 
     /** Fetches a page: the newest, the page before an id, or the page after one. */
@@ -1012,6 +1015,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
             if (!answer.page.has_more || !range) {
                 timeline.isBehind = false;
                 caughtUp(channelId, isReread ? rereadRev : null);
+                dependencies.onNewest?.(channelId);
                 // inside the pass, so the run owns it and a join confirmed meanwhile gets a pass after it
                 await rereadReleased(channelId, isOwner);
                 return;
@@ -1575,6 +1579,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
                         }
                         apply(channelId, event, payload, false);
                     }
+                    dependencies.onNewest?.(channelId);
                 }
             }
             catch (error) {

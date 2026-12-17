@@ -1044,6 +1044,19 @@ describe("createChatShell", () => {
             expect(h.shell.channels.rowOf(channelA)).toMatchObject({ last_message_id: 10, last_message_at: "2026-09-23T10:00:00Z" });
         });
 
+        test("a restored post returns to the sidebar at its original time", async () => {
+            const h = await seenUnsaved([sidebarRow(channelB, { last_message_at: "2026-10-01T10:00:00Z" }),
+                sidebarRow(channelA, { last_message_at: "2026-09-23T10:00:00Z" })]);
+            const visibility = (state: string): void => topicOf(h, channelTopic(tenant, channelA)).listeners["broadcast"]?.({
+                event: "message.visibility", payload: { channel_id: channelA, id: 11, state, notice: null }
+            });
+            arrives(h, { id: 11, body: "Welcome" });
+            visibility("hidden");
+            expect(h.shell.channels.listed[0].channel_id).toBe(channelB);
+            visibility("visible");
+            expect(h.shell.channels.listed[0]).toMatchObject({ channel_id: channelA, last_message_at: "2026-12-07T10:00:00Z" });
+        });
+
         test("only a visible timeline post moves the open channel, at its own posting time", async () => {
             const h = await seenUnsaved([sidebarRow(channelB, { last_message_at: "2026-10-01T10:00:00Z" }),
                 sidebarRow(channelA, { last_message_at: "2026-09-23T10:00:00Z" })]);
@@ -4651,6 +4664,62 @@ describe("the live sidebar", () => {
     function rowOf(h: ReturnType<typeof build>, channelId: string): SidebarRow | undefined {
         return h.shell.channels.rows.find(r => r.channel_id === channelId);
     }
+
+    test.each([
+        ["channel.unread", { channel_id: channelB, message_id: 11 }, 300],
+        ["channel.unread", { channel_id: channelB, message_id: 11 }, -300],
+        ["room.rang", { channel_id: channelB, newest_message_id: 11, writers: [{ alias: "Ada", message_id: 11 }] }, 300]
+    ] as const)("%s uses the server clock for %p with a %i second offset", async (event, signal, seconds) => {
+        const server = Date.parse("2026-10-19T10:00:00Z");
+        jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"], now: server - seconds * 1000 });
+        const h = build();
+        h.tokenPerson.value = person;
+        h.serverAheadSeconds.value = seconds;
+        h.bootstrap.value = { channels: [sidebarRow(channelA, { last_message_at: "2026-10-19T09:59:00Z" }), sidebarRow(channelB)] };
+        const starting = h.shell.start();
+        await settle();
+        answerHistory(h, channelA, 10);
+        await starting;
+        await settle();
+        expect(h.shell.presence.status.now()).toBe(server);
+
+        personal(h, event, signal);
+        expect(h.shell.channels.listed[0]).toMatchObject({ channel_id: channelB, last_message_at: new Date(server).toISOString() });
+        h.shell.channels.applyChannelLast(channelA, { id: 12, at: "2026-10-19T10:01:00Z", isOwn: false });
+        expect(h.shell.channels.listed[0].channel_id).toBe(channelA);
+    });
+
+    test("opening an already unread channel learns the last visible post after the first signal", async () => {
+        const h = await startedLive();
+        h.shell.channels.setSidebar([sidebarRow(channelA, { last_message_at: "2026-10-19T10:02:00Z" }),
+            sidebarRow(channelB, { last_message_id: 11, last_message_at: "2026-10-19T10:01:00Z", is_unread: true })]);
+        const opening = h.shell.selectChannel(channelB);
+        await settle();
+        const newest = { ...page(30).messages[0], created_at: "2026-10-19T10:05:00Z" };
+        h.history[channelB].shift()!.resolve(fakeResponse(200, { ...page(30), messages: [
+            newest, { ...newest, id: 31, message_type: "system" }, { ...newest, id: 32, blocked: true },
+            { ...newest, id: 33, visibility: "hidden" }, { ...newest, id: 34, deleted_at: "2026-10-19T10:06:00Z" }
+        ] }));
+        await opening;
+        await settle();
+        expect(h.shell.channels.listed[0]).toMatchObject({ channel_id: channelB, last_message_id: 30, last_message_at: newest.created_at });
+    });
+
+    test("the open channel catches up to an unseen post and corrects a signal's estimate", async () => {
+        const h = await startedLive();
+        h.shell.channels.setSidebar([sidebarRow(channelB, { last_message_at: "2026-10-19T10:02:00Z" }), sidebarRow(channelA)]);
+        const newest = { ...page(12).messages[0], created_at: "2026-10-19T10:05:00Z" };
+        h.history[channelA].shift()!.resolve(fakeResponse(200, { ...page(12), messages: [newest] }));
+        await settle();
+        expect(h.shell.channels.listed[0]).toMatchObject({ channel_id: channelA, last_message_id: 12, last_message_at: newest.created_at });
+
+        personal(h, "channel.unread", { channel_id: channelA, message_id: 13 });
+        const reload = h.shell.timelines.loadNewest(channelA);
+        await settle();
+        h.history[channelA].shift()!.resolve(fakeResponse(200, { ...page(13), messages: [{ ...newest, id: 13, created_at: "2026-10-19T10:07:00Z" }] }));
+        await reload;
+        expect(rowOf(h, channelA)?.last_message_at).toBe("2026-10-19T10:07:00Z");
+    });
 
     /** Asks the shell for a reload, as a membership change in a room not on screen does. */
     function askReload(h: ReturnType<typeof build>): void {
