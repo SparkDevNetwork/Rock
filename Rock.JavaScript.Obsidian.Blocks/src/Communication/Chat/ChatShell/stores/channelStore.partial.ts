@@ -596,7 +596,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         for (const entry of Array.isArray(ring.all_ids) ? ring.all_ids as Array<Partial<RoomRangEvent["all_ids"][number]>> : []) {
             const id = entry?.message_id;
             if (typeof id !== "number" || (row.read_cursor !== null && id <= row.read_cursor) || (typeof answered === "number" && id <= answered)
-                || counted.some(m => m.id === id) || isReader(entry.alias) || dependencies.isBlocked?.(entry.alias ?? "") === true) {
+                || counted.some(m => m.id === id) || dependencies.isWithdrawn?.(id) || isReader(entry.alias) || dependencies.isBlocked?.(entry.alias ?? "") === true) {
                 continue;
             }
             if (active) {

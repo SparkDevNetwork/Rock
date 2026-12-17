@@ -1358,6 +1358,15 @@ describe("room.rang", () => {
         return { message_id: messageId, parent_id: null, alias: other, by_rock: false, ...extra };
     }
 
+    test("counts no @all that was withdrawn before the ring", () => {
+        const s = createChannelStore({ reloadSidebar: () => undefined, retryFirstLoad: () => undefined, personAliasGuid: me, isWithdrawn: id => id === 12 });
+        s.setSidebar([row(one), row(two)]);
+
+        s.applyPersonalEvent("room.rang", ring({ newest_message_id: 12, all_ids: [all(11), all(12)] }));
+
+        expect(s.rowOf(one)?.all_mention_count).toBe(1);
+    });
+
     test("bolds a room past its read position by a writer who is not the reader, and moves its pointer", () => {
         const { store: s } = ringStore();
 
