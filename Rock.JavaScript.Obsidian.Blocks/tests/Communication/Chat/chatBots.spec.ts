@@ -20,12 +20,12 @@
 // a viewer the bot's card and feed alone. Opening the page only reads: it never asks for anything
 // that would make the reader a chat person, so the first request is the bot itself.
 /* eslint-disable @typescript-eslint/naming-convention */
-import { flushPromises, mount, VueWrapper } from "@vue/test-utils";
+import { enableAutoUnmount, flushPromises, mount, VueWrapper } from "@vue/test-utils";
 import BotBox from "../../../src/Communication/Chat/ChatBots/botBox.partial.obs";
 import Composer from "../../../src/Communication/Chat/ChatShell/components/composer.partial.obs";
 import EmojiPicker from "../../../src/Communication/Chat/ChatShell/components/emojiPicker.partial.obs";
 import Icon from "../../../src/Communication/Chat/ChatShell/ui/icon.partial.obs";
-import { bot, detail, ok, post, prayer } from "./ChatBots/botShapes";
+import { bot, detail, ok, post, prayer, refused } from "./ChatBots/botShapes";
 import { chatSheet, styleRules } from "./ChatShell/statusStore";
 import { readFileSync } from "fs";
 import { join } from "path";
@@ -33,6 +33,7 @@ import { join } from "path";
 const mockConfig: Record<string, unknown> = {};
 const mockInvoke = jest.fn();
 const mockShowSecurity = jest.fn();
+const mockUpload = jest.fn();
 
 jest.mock("@Obsidian/Utility/block", () => ({
     useConfigurationValues: () => mockConfig,
@@ -40,7 +41,7 @@ jest.mock("@Obsidian/Utility/block", () => ({
 }));
 
 jest.mock("@Obsidian/Utility/http", () => ({
-    uploadBinaryFile: jest.fn()
+    uploadBinaryFile: (...args: unknown[]) => mockUpload(...args)
 }));
 
 jest.mock("@Obsidian/Utility/dialogs", () => ({
@@ -49,6 +50,9 @@ jest.mock("@Obsidian/Utility/dialogs", () => ({
 
 import ChatBots from "../../../src/Communication/Chat/chatBots.obs";
 import { typeOver } from "./messageBox";
+
+// A page left mounted would go on reading its bot as the tab is shown again.
+enableAutoUnmount(afterEach);
 
 type Answers = Record<string, (payload: Record<string, unknown>) => unknown>;
 
@@ -826,6 +830,105 @@ describe("the Chat Bots page", () => {
         expect(wrapper.find("[data-testid='edit-input']").exists()).toBe(false);
         expect(actions().filter(action => action === "OpenBot")).toHaveLength(2);
         expect(wrapper.get("[data-testid='bot-feed'] [data-testid='message-body']").text()).toBe("Serve Day is next Saturday!");
+    });
+
+    describe("an edit of a bot belongs to the dialog it was opened in", () => {
+        const typed = (wrapper: VueWrapper, testId: string): string => (wrapper.get(`[data-testid='${testId}']`).element as HTMLInputElement).value;
+        const press = async (wrapper: VueWrapper, testId: string): Promise<void> => {
+            await wrapper.get(`[data-testid='${testId}']`).trigger("click");
+            await flushPromises();
+        };
+        const choose = async (wrapper: VueWrapper, index: number): Promise<void> => {
+            await wrapper.findAll("[data-testid='bot-row']")[index].trigger("click");
+            await flushPromises();
+        };
+
+        // Another tab looked at and come back from is a read of the bot, as a scheduled post's minute is.
+        test("keeps the words typed as the page reads the bot again", async () => {
+            answer({ OpenBot: () => ok(detail(bot("b1", "Chip"))), GetChannels: () => ok([prayer]) });
+            const wrapper = await draw({ bots: [bot("b1", "Chip")] });
+
+            await press(wrapper, "bot-edit");
+            await wrapper.get("[data-testid='bot-name']").setValue("Chip the Puppet");
+            await wrapper.get("[data-testid='bot-description']").setValue("Not saved yet");
+            document.dispatchEvent(new Event("visibilitychange"));
+            await flushPromises();
+
+            expect(actions().filter(action => action === "OpenBot")).toHaveLength(2);
+            expect(typed(wrapper, "bot-name")).toBe("Chip the Puppet");
+            expect(typed(wrapper, "bot-description")).toBe("Not saved yet");
+        });
+
+        test("never gives a bot the photo picked for another, whose dialog was canceled while it uploaded", async () => {
+            let finish: (value: unknown) => void = () => undefined;
+            mockUpload.mockImplementation(() => new Promise(resolve => finish = resolve));
+            const bots = [bot("b1", "Chip", { photoUrl: "/chip.png" }), bot("b2", "GitHub", { photoUrl: "/github.png" })];
+            answer({
+                OpenBot: payload => ok(detail(bots.find(one => one.idKey === payload.botIdKey) ?? bots[0])),
+                GetChannels: () => ok([prayer]),
+                SaveBot: () => ok(bots[1])
+            });
+            const wrapper = await draw({ bots });
+
+            await press(wrapper, "bot-edit");
+            const input = wrapper.get("[data-testid='bot-photo-file']");
+            Object.defineProperty(input.element, "files", { value: [new File(["x"], "chip.png", { type: "image/png" })] });
+            await input.trigger("change");
+            await press(wrapper, "dialog-cancel");
+            await choose(wrapper, 1);
+            await press(wrapper, "bot-edit");
+            expect(wrapper.get("[data-testid='dialog-confirm']").attributes("aria-busy")).not.toBe("true");
+
+            finish({ value: "file-for-chip", text: "chip.png" });
+            await flushPromises();
+            await press(wrapper, "dialog-confirm");
+
+            expect(mockInvoke).toHaveBeenCalledWith("SaveBot", expect.objectContaining({ botIdKey: "b2", isPhotoChanged: false, photoFileGuid: null }));
+        });
+
+        // Edit pressed on the bot still shown while the one picked after it loads.
+        test("saves the bot it was opened on, whichever bot the page has opened since", async () => {
+            const chip = bot("b1", "Chip");
+            const github = bot("b2", "GitHub");
+            let load: () => void = () => undefined;
+            answer({
+                OpenBot: payload => payload.botIdKey === "b1" ? ok(detail(chip)) : new Promise(resolve => load = () => resolve(ok(detail(github)))),
+                GetChannels: () => ok([prayer]),
+                SaveBot: () => ok({ ...chip, name: "Chip the Puppet" })
+            });
+            const wrapper = await draw({ bots: [chip, github] });
+
+            await choose(wrapper, 1);
+            await press(wrapper, "bot-edit");
+            await wrapper.get("[data-testid='bot-name']").setValue("Chip the Puppet");
+            load();
+            await flushPromises();
+            expect(wrapper.get("[data-testid='header-title']").text()).toBe("GitHub");
+            expect(wrapper.get(".chat-dialog-title").text()).toBe("Edit Chip");
+            await press(wrapper, "dialog-confirm");
+
+            expect(mockInvoke).toHaveBeenCalledWith("SaveBot", expect.objectContaining({ botIdKey: "b1", name: "Chip the Puppet" }));
+        });
+
+        // Closed sooner, the save's answer would land on whichever dialog was opened next.
+        test("stays open until its save is answered", async () => {
+            const chip = bot("b1", "Chip");
+            let finish: (value: unknown) => void = () => undefined;
+            answer({ OpenBot: () => ok(detail(chip)), GetChannels: () => ok([prayer]), SaveBot: () => new Promise(resolve => finish = resolve) });
+            const wrapper = await draw({ bots: [chip] });
+
+            await press(wrapper, "bot-edit");
+            await press(wrapper, "dialog-confirm");
+            expect(wrapper.get("[data-testid='dialog-cancel']").attributes("disabled")).toBeDefined();
+            await wrapper.get("[data-testid='dialog']").trigger("keydown", { key: "Escape" });
+            expect(wrapper.find("[data-testid='dialog']").exists()).toBe(true);
+
+            finish(refused("A bot named Chip already exists."));
+            await flushPromises();
+            expect(wrapper.get("[data-testid='bot-dialog-error']").text()).toContain("A bot named Chip already exists.");
+            await press(wrapper, "dialog-cancel");
+            expect(wrapper.find("[data-testid='dialog']").exists()).toBe(false);
+        });
     });
 
     test("never shows the last bot's load error under the next bot's header while it opens", async () => {

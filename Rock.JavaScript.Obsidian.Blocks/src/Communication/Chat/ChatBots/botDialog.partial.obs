@@ -60,7 +60,7 @@
 
         <!-- Chat's dialog buttons, Create held while the photo uploads or the save is out, as Report is held while it sends. -->
         <template #actions>
-            <Button kind="line" size="lg" data-testid="dialog-cancel" @click="emit('close')">Cancel</Button>
+            <Button kind="line" size="lg" data-testid="dialog-cancel" :disabled="isSaving" @click="emit('close')">Cancel</Button>
             <Button kind="brand"
                     size="lg"
                     :busy="isHeld"
@@ -109,7 +109,7 @@
 </style>
 
 <script setup lang="ts">
-    import { computed, PropType, ref, watch } from "vue";
+    import { computed, PropType, ref } from "vue";
     import { BotAnswer, BotFacts, ChatBot } from "./types.partial";
     import Avatar from "../ChatShell/ui/avatar.partial.obs";
     import Button from "../ChatShell/ui/button.partial.obs";
@@ -126,7 +126,7 @@
             default: false
         },
 
-        /** The bot edited; null for New bot. */
+        /** The bot edited, whose facts the fields start from; null for New bot. The page draws a new dialog for each opening. */
         bot: {
             type: Object as PropType<ChatBot | null>,
             default: null
@@ -150,7 +150,7 @@
             default: null
         },
 
-        /** Whether the save is out, which holds Save until it is answered, so one press makes one bot. */
+        /** Whether the save is out, which holds Save and Cancel until it is answered, so one press makes one bot. */
         isSaving: {
             type: Boolean,
             default: false
@@ -172,11 +172,11 @@
 
     const fileInput = ref<HTMLInputElement>();
 
-    const name = ref("");
-    const description = ref("");
+    const name = ref(props.bot?.name ?? "");
+    const description = ref(props.bot?.description ?? "");
 
     /** The face shown: the bot's own, a picked photo once read, or none. */
-    const photoUrl = ref<string | null>(null);
+    const photoUrl = ref<string | null>(props.bot?.photoUrl ?? null);
 
     const isPhotoChanged = ref(false);
     const photoFileGuid = ref<string | null>(null);
@@ -239,19 +239,4 @@
 
         emit("save", { description: description.value.trim(), name: name.value.trim(), isPhotoChanged: isPhotoChanged.value, photoFileGuid: photoFileGuid.value });
     }
-
-    // Each opening starts from the bot as it is, or empty for New bot.
-    watch(() => [props.isOpen, props.bot] as const, ([isOpen, bot]) => {
-        if (!isOpen) {
-            return;
-        }
-
-        name.value = bot?.name ?? "";
-        description.value = bot?.description ?? "";
-        photoUrl.value = bot?.photoUrl ?? null;
-        isPhotoChanged.value = false;
-        photoFileGuid.value = null;
-        photoError.value = "";
-        isNameAsked.value = false;
-    }, { immediate: true });
 </script>

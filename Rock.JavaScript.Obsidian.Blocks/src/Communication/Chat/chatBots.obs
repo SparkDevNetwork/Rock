@@ -12,7 +12,7 @@
          :data-pane="isPhone ? pane : undefined"
          data-testid="chat-bots">
         <div class="chat-bots-side-col">
-            <BotList :bots="bots" :selectedIdKey="selectedIdKey" :canCreate="!!config.canCreate" :isCreating="dialog === 'create'" @select="onSelect" @create="dialog = 'create'" />
+            <BotList :bots="bots" :selectedIdKey="selectedIdKey" :canCreate="!!config.canCreate" :isCreating="isDialogOpen && !opening.detail" @select="onSelect" @create="openDialog(null)" />
         </div>
 
         <div class="chat-bots-main" :inert="(isPhone && pane === 'panel') || undefined">
@@ -25,7 +25,7 @@
                         actionIcon="plus"
                         :actionAttrs="{ kind: 'brand' }"
                         data-testid="bots-empty"
-                        @action="dialog = 'create'" />
+                        @action="openDialog(null)" />
 
             <template v-else-if="shownBot">
                 <!-- The header stays when a bot fails to open, so a phone's Back still returns to the list. -->
@@ -92,15 +92,17 @@
             <BotPanel :detail="detail"
                       :workflowHelpUrl="config.workflowHelpUrl ?? null"
                       @close="onPanelClose"
-                      @edit="dialog = 'edit'"
+                      @edit="openDialog(detail)"
                       @setActive="onSetActive"
                       @openWorkflow="onOpenWorkflow" />
         </div>
 
-        <BotDialog :isOpen="dialog !== null"
-                   :bot="dialog === 'edit' ? detail?.bot ?? null : null"
-                   :posterNames="dialog === 'edit' ? detail?.posterNames ?? [] : config.defaultPosterNames ?? []"
-                   :canChangeSecurity="dialog === 'edit' && !!detail?.securityEntityTypeIdKey"
+        <!-- Each opening is a dialog of its own, so what one typed or is still uploading never meets another bot. -->
+        <BotDialog :key="opening.count"
+                   :isOpen="isDialogOpen"
+                   :bot="opening.detail?.bot ?? null"
+                   :posterNames="opening.detail?.posterNames ?? config.defaultPosterNames ?? []"
+                   :canChangeSecurity="!!opening.detail?.securityEntityTypeIdKey"
                    :error="dialogError"
                    :isSaving="isSaving"
                    :upload="data.uploadPhoto"
@@ -213,7 +215,7 @@
 </style>
 
 <script setup lang="ts">
-    import { computed, ComponentPublicInstance, nextTick, onBeforeUnmount, ref, watch } from "vue";
+    import { computed, ComponentPublicInstance, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
     import { useConfigurationValues, useInvokeBlockAction } from "@Obsidian/Utility/block";
     import { showSecurity } from "@Obsidian/Utility/dialogs";
     import { newGuid } from "@Obsidian/Utility/guid";
@@ -226,7 +228,7 @@
     import BotList from "./ChatBots/botList.partial.obs";
     import BotPanel from "./ChatBots/botPanel.partial.obs";
     import { withNewest, withPost } from "./ChatBots/botQueue.partial";
-    import { BotAnswer, BotFacts, BotPost, BotsPageConfig, ChatBot, FeedReveal, QueuedPost, Refusal, ScheduleAttempt } from "./ChatBots/types.partial";
+    import { BotAnswer, BotDetail, BotFacts, BotPost, BotsPageConfig, ChatBot, FeedReveal, QueuedPost, Refusal, ScheduleAttempt } from "./ChatBots/types.partial";
     import { useBotQueue } from "./ChatBots/useBotQueue.partial";
     import { useBotReading } from "./ChatBots/useBotReading.partial";
     import { ChatMe, provideChatSession } from "./ChatShell/chatSession.partial";
@@ -249,8 +251,8 @@
     /** A phone's panes, as the chat's own: the list, the open bot, and its panel over it. */
     type PhonePane = "list" | "bot" | "panel";
 
-    /** Which dialog is open: New bot, Edit for the open bot, or none. */
-    type DialogKind = "create" | "edit";
+    /** One opening of the bot dialog: how many there have been, and the bot as it was read when Edit was pressed, or null for New bot. */
+    type DialogOpening = { count: number, detail: BotDetail | null };
 
     type MentionState = { people: MentionPerson[], isAwaiting: boolean, hasAnswered: boolean };
 
@@ -370,7 +372,10 @@
     const { comingUp, queuedEdit, canceling } = queue;
 
     const isPanelClosed = ref(false);
-    const dialog = ref<DialogKind | null>(null);
+
+    /** The dialog's last opening, kept as it closes, so its words stand until it has faded. */
+    const opening = shallowRef<DialogOpening>({ count: 0, detail: null });
+    const isDialogOpen = ref(false);
     const dialogError = ref<string | null>(null);
 
     /** Whether a bot's save is out, which holds the dialog's Save, so one press makes one bot. */
@@ -696,9 +701,18 @@
         };
     });
 
-    function closeDialog(): void {
-        dialog.value = null;
+    /** Opens the dialog on a bot as it stands now, or on none to make one. */
+    function openDialog(edited: BotDetail | null): void {
+        opening.value = { count: opening.value.count + 1, detail: edited };
         dialogError.value = null;
+        isDialogOpen.value = true;
+    }
+
+    /** Closes the dialog, unless its save is out: the answer is this opening's, to close it or be said in it. */
+    function closeDialog(): void {
+        if (!isSaving.value) {
+            isDialogOpen.value = false;
+        }
     }
 
     // #endregion Functions
@@ -980,12 +994,12 @@
             return;
         }
 
-        const editing = dialog.value === "edit" ? detail.value?.bot ?? null : null;
+        const edited = opening.value.detail?.bot ?? null;
         dialogError.value = null;
 
         isSaving.value = true;
-        const request = data.saveBot(editing?.idKey ?? null, facts);
-        const answer = await (editing ? reading.write(editing.idKey, request) : request).finally(() => isSaving.value = false);
+        const request = data.saveBot(edited?.idKey ?? null, facts);
+        const answer = await (edited ? reading.write(edited.idKey, request) : request).finally(() => isSaving.value = false);
         if (!answer.isOk) {
             dialogError.value = answer.reason;
             return;
@@ -993,7 +1007,7 @@
 
         keepBot(answer.value);
         closeDialog();
-        if (!editing) {
+        if (!edited) {
             pane.value = "bot";
             await openBot(answer.value.idKey);
         }
@@ -1001,9 +1015,9 @@
 
     /** Who can post is Rock security's Post right on the bot, changed in Rock's own dialog. */
     function onSecurity(): void {
-        const opened = detail.value;
-        if (opened?.securityEntityTypeIdKey) {
-            showSecurity(opened.securityEntityTypeIdKey, opened.bot.idKey, opened.bot.name);
+        const edited = opening.value.detail;
+        if (edited?.securityEntityTypeIdKey) {
+            showSecurity(edited.securityEntityTypeIdKey, edited.bot.idKey, edited.bot.name);
         }
     }
 
