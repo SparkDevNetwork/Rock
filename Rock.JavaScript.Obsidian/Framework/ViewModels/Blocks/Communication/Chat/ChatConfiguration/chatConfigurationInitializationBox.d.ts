@@ -20,31 +20,11 @@
 // limitations under the License.
 // </copyright>
 //
-import { ChatConfigurationBag } from "./chatConfigurationBag";
+
+import { ChatConfigurationBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationBag";
 
 /** What the chat configuration screen is given when it opens. */
 export type ChatConfigurationInitializationBox = {
-    /** Gets or sets any error the block wants shown instead of itself. */
-    errorMessage?: string | null;
-
-    /** Gets or sets the URLs the block navigates to. */
-    navigationUrls?: Record<string, string> | null;
-
-    /** Gets or sets the security grant token for this block. */
-    securityGrantToken?: string | null;
-
-    /** Gets or sets whether chat has everything it needs to run. */
-    isChatConfigured: boolean;
-
-    /** Gets or sets a value indicating whether the current person can edit the chat configuration. */
-    isEditable: boolean;
-
-    /**
-     * Gets or sets whether this organization was enabled and this Rock server cannot
-     * read the chat credentials it was given.
-     */
-    isCredentialUnreadable: boolean;
-
     /** Gets or sets the settings, when there are any to show. */
     configuration?: ChatConfigurationBag | null;
 
@@ -52,8 +32,36 @@ export type ChatConfigurationInitializationBox = {
     connectedServicesUrl?: string | null;
 
     /**
+     * Gets or sets the error message. A non-empty value indicates that
+     * an error is preventing the block from being displayed.
+     */
+    errorMessage?: string | null;
+
+    /**
+     * Gets or sets whether chat has everything it needs to run. False means the
+     * screen shows how to enable chat rather than settings for it.
+     */
+    isChatConfigured: boolean;
+
+    /**
+     * Gets or sets whether this organization was enabled and this Rock server cannot
+     * read the chat credentials it was given. The screen then says so instead of
+     * pointing back at Connected Services, which has nothing to offer it.
+     */
+    isCredentialUnreadable: boolean;
+
+    /** Gets or sets a value indicating whether the current person can edit the chat configuration. */
+    isEditable: boolean;
+
+    /** Gets or sets the navigation urls. */
+    navigationUrls?: Record<string, string> | null;
+
+    /**
      * Gets or sets where the Chat Reports queue is, or null when the person looking
      * may not open it.
      */
     reportsUrl?: string | null;
+
+    /** Gets or sets the security grant token. */
+    securityGrantToken?: string | null;
 };

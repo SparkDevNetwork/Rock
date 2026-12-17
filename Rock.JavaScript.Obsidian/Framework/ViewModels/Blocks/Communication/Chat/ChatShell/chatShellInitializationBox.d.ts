@@ -22,68 +22,17 @@
 //
 
 import { Guid } from "@Obsidian/Types";
-import { ChatCampusBag } from "./chatCampusBag";
-import { ChatPointImageBag } from "./chatPointImageBag";
-import { ChatShellSessionBag } from "./chatShellSessionBag";
+import { ChatCampusBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatCampusBag";
+import { ChatPointImageBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatPointImageBag";
+import { ChatShellSessionBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatShellSessionBag";
 
 /** What the chat shell is given when it opens. */
 export type ChatShellInitializationBox = {
-    /** Gets or sets any error the block wants shown instead of itself. */
-    errorMessage?: string | null;
-
-    /** Gets or sets the URLs the block navigates to. */
-    navigationUrls?: Record<string, string> | null;
-
-    /** Gets or sets the security grant token for this block. */
-    securityGrantToken?: string | null;
-
-    /** Gets or sets whether chat may open for this person and, if so, where the platform is. */
-    session?: ChatShellSessionBag | null;
-
-    /** Gets or sets the name and username of the person approving the sign-in. */
-    desktopAccount?: string | null;
-
-    /** Gets or sets the protected form value bound to this browser login. */
-    desktopRequestToken?: string | null;
-
-    /** Gets or sets the optional local artwork for a point. */
-    pointImage?: ChatPointImageBag | null;
-
-    /**
-     * Gets or sets the channel named by the ChannelGuid page parameter, which opens first
-     * when present, or null.
-     */
-    channelGuid?: Guid | null;
-
-    /**
-     * Gets or sets the root of the thread named by the ThreadRoot page parameter, whose drawer
-     * opens over the channel when present, or null.
-     */
-    threadRootId?: number | null;
-
-    /**
-     * Gets or sets the message named by the Message page parameter, which the thread drawer,
-     * or with no thread root the conversation, scrolls to and flashes when present, or null.
-     */
-    messageId?: number | null;
-
-    /**
-     * Gets or sets the part of Chat settings the ChatSettings page parameter names, which
-     * opens at that part once chat is ready: only "notifications", or null.
-     */
-    chatSettingsSection?: string | null;
-
     /**
      * Gets or sets a value indicating whether the page narrows the directory, the people
      * search and the rooms pinned for everyone to the person's campus.
      */
     areSharedChannelsFilteredByCampus: boolean;
-
-    /**
-     * Gets or sets the church's name, drawn at the top of the sidebar and as the sender of a
-     * message posted by the church.
-     */
-    organizationName?: string | null;
 
     /**
      * Gets or sets the church's active campuses, which the chat names every campus a room
@@ -92,8 +41,62 @@ export type ChatShellInitializationBox = {
     campuses?: ChatCampusBag[] | null;
 
     /**
+     * Gets or sets the channel named by the ChannelGuid page parameter, which opens first
+     * when present, or null.
+     */
+    channelGuid?: Guid | null;
+
+    /**
+     * Gets or sets the part of Chat settings the ChatSettings page parameter names, which
+     * opens at that part once chat is ready: only "notifications", or null.
+     */
+    chatSettingsSection?: string | null;
+
+    /** Gets or sets the name and username of the person approving the sign-in. */
+    desktopAccount?: string | null;
+
+    /** Gets or sets the protected form value bound to this browser login. */
+    desktopRequestToken?: string | null;
+
+    /**
+     * Gets or sets the error message. A non-empty value indicates that
+     * an error is preventing the block from being displayed.
+     */
+    errorMessage?: string | null;
+
+    /**
      * Gets or sets a value indicating whether the block's Person Profile Page lets this
      * person view it, asked as the page was built: a profile offers View profile only then.
      */
     mayViewProfile: boolean;
+
+    /**
+     * Gets or sets the message named by the Message page parameter, which the thread drawer,
+     * or with no thread root the conversation, scrolls to and flashes when present, or null.
+     */
+    messageId?: number | null;
+
+    /** Gets or sets the navigation urls. */
+    navigationUrls?: Record<string, string> | null;
+
+    /**
+     * Gets or sets the church's name, drawn at the top of the sidebar and as the sender of a
+     * message posted by the church.
+     */
+    organizationName?: string | null;
+
+    /** Gets or sets the optional local artwork for a point. */
+    pointImage?: ChatPointImageBag | null;
+
+    /** Gets or sets the security grant token. */
+    securityGrantToken?: string | null;
+
+    /** Gets or sets whether chat may open for this person and, if so, where the platform is. */
+    session?: ChatShellSessionBag | null;
+
+    /**
+     * Gets or sets the root of the thread named by the ThreadRoot page parameter, whose drawer
+     * opens over the channel when present, or null.
+     */
+    threadRootId?: number | null;
 };
