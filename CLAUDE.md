@@ -52,6 +52,12 @@ This does **not** apply to questions already settled by Rock conventions (rules,
   - `REVIEW_NETFRAMEWORK` compiles exactly like `NETFRAMEWORK`, and `REVIEW_NET` exactly like `NET`. The `REVIEW_` prefix only tells people and AI that the code still needs a look during the .NET Core conversion.
   - Use `NETFRAMEWORK` for WebForms code that is confirmed abandoned in .NET Core, and `NET` for code confirmed working on the .NET Core build.
   - Use `REVIEW_NETFRAMEWORK` / `REVIEW_NET` for code that compiles but is not fully tested, or that has no .NET Core variant yet. Change it to the plain symbol once it has been confirmed.
+  - **When you change code inside one of these `#if` blocks, check the other side too.** The other side is the `#else`, or a separate block nearby for the other framework. This applies whichever side you change. If there is no other side, there is nothing to check. Otherwise, do one of these:
+    1. **Make the same change on the other side and confirm it is correct.** Reading the code is enough for a simple change, such as throwing a different exception type. A change that depends on how the code behaves at runtime needs a unit or integration test that runs on that framework, or a manual run on it.
+    2. **Confirm the change only affects the side you edited**, and say why in your summary.
+    3. **If you can't do either, mark the block for review.** Still make the change on the other side if you can write it, even though it isn't confirmed. Then change `NETFRAMEWORK` to `REVIEW_NETFRAMEWORK`, or `NET` to `REVIEW_NET`, and say in your summary what still needs checking.
+  - A successful build only shows that the code compiles, and only for the frameworks the project's `.csproj` targets. In a project that only targets `net472`, the .NET side is never compiled. A change that depends on runtime behavior still needs a test or a manual run, even if it builds.
+  - Do not remove an existing `REVIEW_` prefix just because your own change was confirmed. The rest of the block may still need a look.
 - Do not use delimiters for persisting configuration — use **JSON**.
 - All page parameters (query string params) must be **PascalCase** (e.g., `AccountId`).
 - Be intentional with `public`. Prefer `internal`, `protected`, or `private` to reduce breaking-change risk.
