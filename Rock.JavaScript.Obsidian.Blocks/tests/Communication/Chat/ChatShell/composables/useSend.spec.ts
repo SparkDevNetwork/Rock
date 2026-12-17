@@ -2258,6 +2258,26 @@ describe("a send's row carries what it was sent with", () => {
         expect(timelines.state(channel).messages[0].quoted?.body).toBe("Who is coming?");
     });
 
+    test.each(["deleted", "hidden"])("a failed send follows the original %s while its answer was pending", async change => {
+        const answer = deferred<SendResult>();
+        const { sender, timelines } = await setup([answer], { quoteTaken: () => timelines.state(channel).messages[0] });
+        timelines.applyEvent(channel, "message.created", { ...original });
+        const sending = sendQuoting(sender, "count me in", original.id);
+        const preview = computed(() => sender.pending(channel)[0].quoted);
+        expect(preview.value?.body).toBe(original.body);
+
+        const withdrawal = change === "deleted" ? { deleted_at: "2026-10-15T10:01:00Z" } : { visibility: "hidden" };
+        timelines.applyEvent(channel, change === "deleted" ? "message.deleted" : "message.visibility", {
+            id: original.id, channel_id: channel, state: change, ...withdrawal
+        });
+        expect(timelines.state(channel).messages[0]).toMatchObject({ ...withdrawal, body: null });
+        answer.resolve({ ok: false, error: { code: "rpc.bad_quote", severity: "failed" } });
+        expect(await sending).toBe(false);
+
+        expect(sender.pending(channel)[0]).toMatchObject({ status: "failed", body: "count me in", quotedMessageId: original.id });
+        expect(preview.value).toMatchObject({ ...withdrawal, body: null, pieces: null, attachments: null });
+    });
+
     test("a quote taken for another message is not carried", async () => {
         const { sender } = await setup([deferred<SendResult>()], { quoteTaken: () => original });
 

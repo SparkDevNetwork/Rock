@@ -31,7 +31,7 @@
 // stored with its answer lost; changed words are a new message under a new key. Once stopped,
 // nothing more is sent, a wait to send again sends nothing, and no answer still on its way
 // reaches the screen.
-import { onBeforeUnmount, reactive, Ref, watch } from "vue";
+import { computed, onBeforeUnmount, reactive, Ref, watch } from "vue";
 import { AttachmentItem, ChatError, DisplayPiece, FailureWords, isFileItem, isGifItem, MessageBlock, PendingMessage, QuotedMessage, QuoteKind, RoomKind, SidebarRow, TimelineMessage } from "../types.partial";
 import { sendingQuietMs, sentHoldMs } from "../feedLayout.partial";
 import { tokenDuration } from "../ui/brand.partial";
@@ -880,31 +880,30 @@ export function createSender(dependencies: SenderDependencies): Sender {
             sentKeys.add(localId);
             dependencies.motion.sent(localId, quoteKey(channelId, reply?.parentId));
 
-            // Read now, while the place's box and the quote it gave up still hold this send's. A
-            // crossing brings its original as the person saw it, from wherever it was chosen.
+            // Keep the box's original so a pending quote follows its changes. A crossing
+            // carries the preview frozen when the person chose it.
             const taken = typeof quotedMessageId === "number" && !crossing ? dependencies.quoteTaken?.(channelId, reply?.parentId) : undefined;
-            const quoted = crossing?.quoted ?? (taken && taken.id === quotedMessageId ? quotePreview(taken) : undefined);
+            const quoted = crossing?.quoted ?? (taken && taken.id === quotedMessageId ? computed(() => quotePreview(taken)) : undefined);
             const mentions = dependencies.mentionsTyped?.(channelId, reply?.parentId) ?? [];
 
-            rows.push({
+            rows.push(reactive({
                 localId,
                 channelId,
                 body,
                 status: "sending",
                 errorCode: null,
                 startedAt: Date.now(),
+                ...(quoted ? { quoted } : {}),
                 // A forward supplies its own key even on the first try.
                 ...(attempt && !attempt.opening && crossing?.kind !== "forward" ? { isFirstMessage: true } : {}),
                 ...(reply ? { parentId: reply.parentId, isShownInChannel: reply.isShownInChannel } : {}),
                 ...(typeof quotedMessageId === "number" ? { quotedMessageId } : {}),
-                ...(quoted ? { quoted } : {}),
                 ...(crossing ? { quoteKind: crossing.kind } : {}),
                 ...(mentions.length ? { mentions: [...mentions] } : {}),
                 ...(attachments?.length ? { attachments } : {})
-            });
+            }));
 
-            // The row read back from the list is the reactive one, so the status the person
-            // sees follows every change made to it. It shows as sending while it waits its turn.
+            // The row shows as sending while it waits its turn.
             const row = rows[rows.length - 1];
             dependencies.drafts?.updateSend(row, attempt ? "keep" : "submit");
             const ahead = retrying.get(channelId);

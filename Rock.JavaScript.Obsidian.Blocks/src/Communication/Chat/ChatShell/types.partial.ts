@@ -1385,8 +1385,8 @@ export type PendingMessage = {
     quotedMessageId?: number;
 
     /**
-     * The quoted message's preview as it was held when the quote was taken, so the row draws its
-     * quote at once and its confirmed copy keeps it until a copy from the platform says otherwise.
+     * The box's live quote or a frozen cross-room preview, kept on confirmation until the
+     * platform supplies its copy.
      */
     quoted?: QuotedMessage;
 
