@@ -43,10 +43,13 @@ export type ComputerChoices = {
 const textSizeKey = "rock-chat:computer:text-size";
 const enterSendsKey = "rock-chat:computer:enter-sends";
 
+/** The browser's storage, asked for at each use, since a browser that blocks it can refuse even to give it. */
+type StorageDoor = () => Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
+
 /** What this computer keeps under a key; null where nothing is kept, or the browser keeps nothing. */
-function kept(key: string): string | null {
+function kept(key: string, storage: StorageDoor = () => localStorage): string | null {
     try {
-        return localStorage.getItem(key);
+        return storage()?.getItem(key) ?? null;
     }
     catch {
         return null;
@@ -54,23 +57,29 @@ function kept(key: string): string | null {
 }
 
 /**
- * Keeps a choice, or forgets one that is the default.
+ * Keeps a choice, or forgets one that is the default. Every choice kept on a computer goes through
+ * here, and one rule holds for them: where this answers false the choice holds until the page goes,
+ * and the person is told so.
+ *
+ * @param key The key it is kept under.
+ * @param value The choice, or null for the default.
+ * @param storage The browser's storage, where the caller has its own.
  *
  * @returns Whether the next page opened here will have it.
  */
-function keep(key: string, value: string | null): boolean {
+export function keep(key: string, value: string | null, storage: StorageDoor = () => localStorage): boolean {
     try {
         if (value === null) {
-            localStorage.removeItem(key);
+            storage()?.removeItem(key);
         }
         else {
-            localStorage.setItem(key, value);
+            storage()?.setItem(key, value);
         }
     }
     catch {
         // what is kept now answers below
     }
-    return kept(key) === value;
+    return kept(key, storage) === value;
 }
 
 /**

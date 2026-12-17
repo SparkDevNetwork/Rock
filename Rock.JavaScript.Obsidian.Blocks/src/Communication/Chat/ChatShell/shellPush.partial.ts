@@ -19,7 +19,8 @@
 // that offers it, and the player the push worker hands a push's sound to. It has its own state and
 // lifetime (the registration, the player made at the first press), so it lives beside the shell
 // rather than inside it.
-import { createPushRegistration, createSoundPlayer, PushDependencies, PushRegistration, PushSound } from "./composables/usePush.partial";
+import { keep } from "./composables/useComputerChoices.partial";
+import { createPushRegistration, createSoundPlayer, PushChoice, PushDependencies, PushRegistration, PushSound } from "./composables/usePush.partial";
 import type { NotifySettings } from "./composables/usePrefs.partial";
 import type { ShellOptions, ShellState } from "./shell.partial";
 import { ChatError } from "./types.partial";
@@ -107,6 +108,9 @@ export function createShellPush(dependencies: ShellPushDependencies): ShellPush 
 
     const pushOffKey = `rock-chat:push-off:${tenantId.toLowerCase()}:${personAliasGuid.toLowerCase()}`;
 
+    /** A choice the browser could not keep, which holds until the page goes. */
+    let unkeptChoice: PushChoice | null = null;
+
     let retry: ReturnType<typeof setTimeout> | null = null;
 
     function cancelRetry(): void {
@@ -150,10 +154,18 @@ export function createShellPush(dependencies: ShellPushDependencies): ShellPush 
             // wrote, "true" for off and "false" for on, so a yes given before is kept.
             choice: {
                 read: () => {
+                    if (unkeptChoice) {
+                        return unkeptChoice;
+                    }
                     const stored = options.storage?.getItem(pushOffKey);
                     return stored === "true" ? "off" : stored === "false" ? "on" : null;
                 },
-                write: choice => options.storage?.setItem(pushOffKey, choice === "off" ? "true" : "false")
+                write: choice => {
+                    unkeptChoice = keep(pushOffKey, choice === "off" ? "true" : "false", () => options.storage) ? null : choice;
+                    if (unkeptChoice) {
+                        report({ code: "push.choice_not_kept", severity: "failed", text: "Couldn't save your notifications choice here, so it lasts until you reload." });
+                    }
+                }
             }
         });
         // drawn now, as a browser's first registration can take half a minute

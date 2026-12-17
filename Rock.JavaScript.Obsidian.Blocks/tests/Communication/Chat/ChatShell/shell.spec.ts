@@ -7281,6 +7281,26 @@ describe("the browser row", () => {
         expect(h.shell.state.errors.map(e => e.code)).toContain("push.unregister_failed");
         expect(h.shell.state.push).toBe("offered");
     });
+
+    // A desktop app turns push on by itself where no Off is kept, so an Off a full browser could
+    // not keep holds for the page, whatever registers again in it, and is told before a reload undoes it.
+    test("an Off the browser is too full to keep holds until the page goes, and is told", async () => {
+        const full = new Proxy<Record<string, string>>({}, {
+            set: () => {
+                throw new DOMException("full", "QuotaExceededError");
+            }
+        });
+        const h = await started({ stored: full, push: { ...fakeBrowserPush({ value: "denied" }), desktopDevice: async () => ({ token: "local", id: "device" }) } });
+        expect(h.shell.state.push).toBe("on");
+        expect(h.shell.state.errors).toEqual([]);
+
+        await h.shell.turnOffPush();
+
+        expect(h.shell.state.push).toBe("off");
+        expect(h.deviceCalls.map(c => c.name)).toEqual(["chat_register_device", "chat_unregister_device"]);
+        expect(h.shell.state.errors.map(e => e.text)).toEqual(["Couldn't save your notifications choice here, so it lasts until you reload."]);
+        await h.shell.stop();
+    });
 });
 
 // The header offers push unasked as the church's prompt timing says: never with off, from the
