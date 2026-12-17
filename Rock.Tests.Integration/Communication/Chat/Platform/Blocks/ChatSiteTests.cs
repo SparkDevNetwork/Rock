@@ -84,11 +84,96 @@ public class ChatSiteTests : DatabaseTestsBase
     }
 
     [TestMethod]
-    public void UpgradeReusesStagedChatAndRouteWithoutTakingAnExistingLogin()
+    public void ExistingChatKeepsItsOwnRouteEvenWhenAnotherSiteRegisteredFirst()
+    {
+        using var connection = OpenConnection();
+        using var transaction = connection.BeginTransaction();
+        var migration = new AddChatSite { Connection = connection, Transaction = transaction };
+        var pageId = ( int ) migration.SqlScalar( "SELECT [PageId] FROM [PageRoute] WHERE [Route] = 'chat'" );
+        migration.Sql( $@"
+UPDATE [Site] SET [DefaultPageId] = NULL WHERE [DefaultPageId] = {pageId};
+UPDATE [PageRoute] SET [PageId] = (SELECT [Id] FROM [Page] WHERE [Guid] = '{SystemGuid.Page.EXTERNAL_HOMEPAGE}'),
+    [IsGlobal] = 0 WHERE [Route] = 'chat';
+INSERT INTO [PageRoute] ([Guid], [PageId], [Route], [IsSystem], [IsGlobal]) VALUES (NEWID(), {pageId}, 'chat', 0, 0);" );
+
+        migration.Up();
+
+        Assert.AreEqual( 1, migration.SqlScalar( $"SELECT COUNT(*) FROM [PageRoute] WHERE [Route] = 'chat' AND [PageId] = {pageId} AND [IsGlobal] = 1" ) );
+        Assert.AreEqual( 1, migration.SqlScalar( $"SELECT COUNT(*) FROM [PageRoute] WHERE [Route] = 'chat' AND [PageId] <> {pageId} AND [IsGlobal] = 0" ) );
+    }
+
+    [TestMethod]
+    public void NewChatLeavesStreamChatRouteAlone()
+    {
+        using var connection = OpenConnection();
+        using var transaction = connection.BeginTransaction();
+        var migration = new AddChatSite { Connection = connection, Transaction = transaction };
+        var pageId = PrepareExistingPage( migration );
+        migration.Sql( $@"UPDATE [Block] SET [BlockTypeId] = (SELECT [Id] FROM [BlockType] WHERE [Guid] = '723A3F70-87DC-4BA0-A6FB-0AC15B1865B0'),
+    [Guid] = NEWID() WHERE [PageId] = {pageId};" );
+
+        migration.Up();
+
+        Assert.AreEqual( 1, migration.SqlScalar( "SELECT COUNT(*) FROM [PageRoute] WHERE [Route] = 'chat'" ) );
+        Assert.AreEqual( pageId, migration.SqlScalar( "SELECT [PageId] FROM [PageRoute] WHERE [Route] = 'chat' AND [IsGlobal] = 0" ) );
+        Assert.AreEqual( 1, migration.SqlScalar( $"SELECT COUNT(*) FROM [Site] WHERE [Theme] = 'Chat' AND [DefaultPageId] <> {pageId} AND [DefaultPageRouteId] IS NULL" ) );
+    }
+
+    [TestMethod]
+    public void NewChatReusesAnEmptyPageWithTheRoute()
+    {
+        using var connection = OpenConnection();
+        using var transaction = connection.BeginTransaction();
+        var migration = new AddChatSite { Connection = connection, Transaction = transaction };
+        var pageId = PrepareExistingPage( migration );
+        migration.Sql( $"DELETE FROM [Block] WHERE [PageId] = {pageId}" );
+
+        migration.Up();
+
+        Assert.AreEqual( pageId, migration.SqlScalar( "SELECT [DefaultPageId] FROM [Site] WHERE [Theme] = 'Chat'" ) );
+        Assert.AreEqual( 1, migration.SqlScalar( $"SELECT COUNT(*) FROM [PageRoute] WHERE [Route] = 'chat' AND [PageId] = {pageId} AND [IsGlobal] = 1" ) );
+        Assert.AreEqual( 1, migration.SqlScalar( $"SELECT COUNT(*) FROM [Block] WHERE [PageId] = {pageId}" ) );
+    }
+
+    [TestMethod]
+    public void NewChatLeavesAnEmptyPageNamedChatWithoutTheRouteAlone()
+    {
+        using var connection = OpenConnection();
+        using var transaction = connection.BeginTransaction();
+        var migration = new AddChatSite { Connection = connection, Transaction = transaction };
+        var pageId = PrepareExistingPage( migration );
+        migration.Sql( $@"DELETE FROM [Block] WHERE [PageId] = {pageId};
+UPDATE [PageRoute] SET [Route] = 'other', [Guid] = NEWID() WHERE [PageId] = {pageId};" );
+
+        migration.Up();
+
+        Assert.AreEqual( 0, migration.SqlScalar( $"SELECT COUNT(*) FROM [Block] WHERE [PageId] = {pageId}" ) );
+        Assert.AreEqual( 1, migration.SqlScalar( $"SELECT COUNT(*) FROM [PageRoute] WHERE [Route] = 'chat' AND [PageId] <> {pageId}" ) );
+    }
+
+    private static int PrepareExistingPage( AddChatSite migration )
+    {
+        // Reuse the test install's Chat page as the church's page before upgrade.
+        var pageId = ( int ) migration.SqlScalar( "SELECT [PageId] FROM [PageRoute] WHERE [Route] = 'chat'" );
+        migration.Sql( $@"
+UPDATE [Site] SET [DefaultPageId] = NULL, [DefaultPageRouteId] = NULL WHERE [DefaultPageId] = {pageId};
+UPDATE [Page] SET [Guid] = NEWID() WHERE [Id] = {pageId};
+UPDATE [PageRoute] SET [Guid] = NEWID(), [IsGlobal] = 0 WHERE [PageId] = {pageId};" );
+        return pageId;
+    }
+
+    private static SqlConnection OpenConnection()
     {
         var settings = new SqlConnectionStringBuilder( RockApp.Current.InitializationSettings.ConnectionString ) { TrustServerCertificate = true };
-        using var connection = new SqlConnection( settings.ConnectionString );
+        var connection = new SqlConnection( settings.ConnectionString );
         connection.Open();
+        return connection;
+    }
+
+    [TestMethod]
+    public void UpgradeReusesStagedChatAndRouteWithoutTakingAnExistingLogin()
+    {
+        using var connection = OpenConnection();
         using var transaction = connection.BeginTransaction();
         var migration = new AddChatSite { Connection = connection, Transaction = transaction };
 

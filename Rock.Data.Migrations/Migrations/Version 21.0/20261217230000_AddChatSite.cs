@@ -95,13 +95,12 @@ LEFT JOIN [PageRoute] r ON r.[PageId] = p.[Id] AND r.[Route] = 'chat'
 WHERE t.[Guid] = '{ChatBlockTypeGuid}'
 ORDER BY CASE WHEN r.[Id] IS NULL THEN 1 ELSE 0 END, p.[Id]" ) as Guid?;
 
-        // A church may also have reserved an empty Chat page before installing the block.
+        // Only an empty page that owns the route has reserved it for chat.
         var page = existing ?? SqlScalar( @"
 SELECT TOP 1 p.[Guid] FROM [Page] p
-LEFT JOIN [PageRoute] r ON r.[PageId] = p.[Id] AND r.[Route] = 'chat'
-WHERE (r.[Id] IS NOT NULL OR p.[InternalName] = 'Chat')
-    AND NOT EXISTS (SELECT 1 FROM [Block] WHERE [PageId] = p.[Id])
-ORDER BY CASE WHEN r.[Id] IS NULL THEN 1 ELSE 0 END, p.[Id]" ) as Guid?;
+JOIN [PageRoute] r ON r.[PageId] = p.[Id]
+WHERE r.[Route] = 'chat' AND NOT EXISTS (SELECT 1 FROM [Block] WHERE [PageId] = p.[Id])
+ORDER BY r.[Id]" ) as Guid?;
 
         var pageGuid = page?.ToString() ?? "8DB11E0C-AD1F-4EF2-9C7E-542D720A8AFC";
         if ( page.HasValue )
@@ -137,10 +136,19 @@ WHERE p.[Guid] = '{pageGuid}' AND t.[Guid] = '{ChatBlockTypeGuid}';" );
             RockMigrationHelper.AddBlock( true, pageGuid, "", ChatBlockTypeGuid, "Chat", "Main", "", "", 0, "7DF16076-8162-4D8F-8999-2D24D1A6DF60" );
         }
 
-        // An intro page may own the short route while the chat itself is
-        // staged elsewhere. Reuse the route without changing the intro page.
-        var routeGuid = SqlScalar( "SELECT TOP 1 [Guid] FROM [PageRoute] WHERE [Route] = 'chat' ORDER BY [Id]" ) as Guid?;
-        RockMigrationHelper.AddOrUpdatePageRoute( pageGuid, "chat", routeGuid?.ToString() ?? "F2268A12-159F-464D-BDEA-FE428101C887" );
+        // Prefer the chat page's own route. Only a previously staged chat
+        // can take over an intro route. A new install leaves a church's
+        // existing content (including Stream chat) at its original address.
+        var routeGuid = SqlScalar( $@"
+SELECT TOP 1 r.[Guid] FROM [PageRoute] r
+JOIN [Page] p ON p.[Id] = r.[PageId]
+WHERE r.[Route] = 'chat'
+ORDER BY CASE WHEN p.[Guid] = '{pageGuid}' THEN 0 ELSE 1 END, r.[Id]" ) as Guid?;
+        if ( !routeGuid.HasValue || existing.HasValue )
+        {
+            RockMigrationHelper.AddOrUpdatePageRoute( pageGuid, "chat", routeGuid?.ToString() ?? "F2268A12-159F-464D-BDEA-FE428101C887" );
+        }
+
         return pageGuid;
     }
 }
