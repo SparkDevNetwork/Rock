@@ -1580,6 +1580,34 @@ describe("the phone's Back, one screen at a time", () => {
         expect(mockShell!.cameBack).not.toHaveBeenCalled();
     });
 
+    test.each([team, dmAnna])("a scheduled room comes over Activity from $title and Back returns to Scheduled", async previous => {
+        const w = await mountBlock(390);
+        await openRow(w, previous.channel_id);
+        await w.get("[data-testid='header-back']").trigger("click");
+        await settle();
+        await openActivity(w, []);
+        await w.get("[data-testid='activity-tab'][data-value='scheduled']").trigger("click");
+        // Let the first paint's scheduled refresh finish before supplying the queue.
+        await fadeOut();
+        const queue = mockShell!.scheduled as ReturnType<typeof createScheduled>;
+        queue.state.rows = [{
+            id: "queued", revision: 1, channel: team, body: "Thursday rehearsal", pieces: null,
+            send_at: new Date(Date.now() + 86400000).toISOString(), not_posted_reason: null
+        }];
+        await settle();
+
+        await w.get(".chat-scheduled-room").trigger("click");
+        await historyMoved();
+
+        expect(mockShell!.state.activeChannelId).toBe(team.channel_id);
+        expect(paneOf(w)).toBe("conversation");
+        expect(w.get("[data-testid='chat-frame']").attributes("data-under")).toBe("panel");
+        await systemBack();
+        expect(paneOf(w)).toBe("panel");
+        expect(w.get("[data-testid='activity-tab'][aria-checked='true']").text()).toBe("Scheduled");
+        expect(w.get(".chat-scheduled-room").text()).toContain(team.title);
+    });
+
     test("a channel mention in the conversation open behind the list brings that conversation over Activity", async () => {
         const w = await mountBlock(390);
         timelineOf(team.channel_id).messages.push(storedMessage(31));

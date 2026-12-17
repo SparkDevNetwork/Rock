@@ -232,7 +232,7 @@ export type Frame = MembersPanelViews & ThreadsPanelWiring & PinsPanelWiring & S
     /** Focus left the frame for nowhere from a part still drawn: the person put it on the page, and no column is owed it. */
     onFocusOut: (event: FocusEvent) => void;
 
-    onSelect: (channelId: string) => Promise<void>;
+    onSelect: (channelId: string, from?: "sidebar" | "activity") => Promise<void>;
 
     onBack: () => Promise<void>;
 
@@ -614,7 +614,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         }
     }
 
-    async function onSelect(channelId: string): Promise<void> {
+    async function onSelect(channelId: string, from: "sidebar" | "activity" = "sidebar"): Promise<void> {
         // Choosing the conversation already open behind the list or a full view brings it back too.
         // A phone's Back leaves the room open under the list, its visit going on; choosing it
         // there is the person coming back to it, which the shell hears.
@@ -622,8 +622,14 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
             shell.value.cameBack(channelId);
         }
         leaveMainView();
-        // A panel open beside a wider block's conversation stays its own pane over it.
-        movePanes(panelKind.value ? ["list", "conversation", "panel"] : ["list", "conversation"]);
+        if (from === "activity") {
+            uncoverConversation();
+            showResult();
+        }
+        else {
+            // A panel open beside a wider block's conversation stays its own pane over it.
+            movePanes(panelKind.value ? ["list", "conversation", "panel"] : ["list", "conversation"]);
+        }
         isSidebarOver.value = false;
         void shell.value.selectChannel(channelId);
 
@@ -859,9 +865,8 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         }
 
         void shell.value.mentions.jump(row);
-        // The conversation already open changes no room, so it comes forward here.
-        if (row.parent_id === null && row.channel_id === activeChannelId.value) {
-            showConversation();
+        if (row.parent_id === null) {
+            showResult();
         }
     }
 

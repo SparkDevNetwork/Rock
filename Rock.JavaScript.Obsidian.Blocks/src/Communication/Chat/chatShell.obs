@@ -454,7 +454,7 @@
                         <ScheduledPanel v-else-if="shownList === 'scheduled'"
                                         :isPostingLocked="id => shell.channels.rowOf(id)?.can_post_code === 'authz.leaders_only'"
                                         :queue="shell.scheduled" :now="scheduleNow" :roomTitles="roomTitles" :publicRooms="publicRooms"
-                                        @open="onSelect" @close="closePanel">
+                                        @open="onSelect($event, 'activity')" @close="closePanel">
                             <template #top>
                                 <div class="chat-frame-activity-place" aria-hidden="true"></div>
                             </template>
