@@ -142,7 +142,7 @@ export function prefixed(text: string, start: number, end: number, kind: FormatK
         if (remove) {
             return body;
         }
-        if (line.kind === target) {
+        if (line.kind === target && target !== "ordered") {
             return original;
         }
         number++;

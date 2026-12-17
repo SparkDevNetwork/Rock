@@ -53,6 +53,11 @@ describe("formatting the selection", () => {
         expect(prefixed("one\ntwo", 6, 6, kind).text.startsWith("one\n")).toBe(true);
     });
 
+    test("numbering a mixed list counts existing numbers and skips blank lines", () => {
+        const text = "1. Apples\nBananas\n\n8. Cherries";
+        expect(prefixed(text, 0, text.length, "numbered").text).toBe("1. Apples\n2. Bananas\n\n3. Cherries");
+    });
+
     test("a tool on a blank first line leaves the next line alone", () => {
         expect(prefixed("\nabc", 0, 0, "quote")).toEqual({ text: "> \nabc", start: 2, end: 2 });
         expect(fenced("\nabc", 0, 0)).toEqual({ text: "```\n\n```\nabc", start: 4, end: 4 });
