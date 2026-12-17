@@ -841,6 +841,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         if (!dependencies.timelines.recordHelped(id, helped, rev)) {
             return;
         }
+        helpedRule.confirm(String(id), helped);
         awaitingHelp.delete(id);
         helpChanges.delete(id);
 
@@ -1129,7 +1130,6 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
                     const current = state.thread === open ? open.replies.find(row => row.id === id) : null;
                     let text = failure.alone;
                     if (current && !current.blocked && !current.deleted_at) {
-                        confirmed(current.helped === true);
                         if (failure.connectionError) {
                             void rereadThread();
                         }

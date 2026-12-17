@@ -2419,6 +2419,21 @@ test("a late give cannot reverse a local undo even when both saves have answered
     }
 });
 
+test("a lost save answer cannot roll back a confirmed thank you in the room or drawer", async () => {
+    const shared = reply(2, 1, { shown_in_channel: true });
+    const { threads, timelines, answers } = await setup({ messages: [shared], read_cursor: null, unread_count: 0, has_more: false, rev: 1 });
+    answers.chat_get_thread_history = [threadAnswer(root(1, { person_alias_guid: me }), [shared], { rev: 1 }), deferred<CallResult>()];
+    await threads.openThread(channel, 1);
+    const save = deferred<CallResult>();
+    answers.chat_set_helped = [save];
+    const giving = threads.setHelped(2, true);
+    threads.applyEvent(channel, "thread.updated", { ...threadUpdated(1, [benReplier], 2), rev: 2, helped_reply: { id: 2, helped: true } });
+    save.resolve(offline);
+    await giving;
+    expect(timelineRoot(timelines, 2).helped).toBe(true);
+    expect(threads.state.thread?.replies[0].helped).toBe(true);
+});
+
 test("a newer press heard after the echo wins over the older call's late answer", async () => {
     const shared = reply(2, 1, { shown_in_channel: true });
     const { threads, timelines, answers } = await setup({ messages: [shared], read_cursor: null, unread_count: 0, has_more: false, rev: 1 });
