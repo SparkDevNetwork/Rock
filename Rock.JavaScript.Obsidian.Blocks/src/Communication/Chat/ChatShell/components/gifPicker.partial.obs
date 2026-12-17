@@ -20,7 +20,6 @@
                        :aria-controls="bodyId"
                        :modelValue="search.query"
                        @update:modelValue="onSearchInput"
-                       @clear="onClear"
                        @keydown="onSearchKeydown" />
             </div>
 
@@ -437,16 +436,19 @@
 
     // #region Event Handlers
 
-    function onSearchInput(query: string): void {
+    function onSearchInput(query: string, isAtOnce = false): void {
         stop.value = 0;
-        search.setQuery(query);
+        if (bodyElement.value) {
+            bodyElement.value.scrollTop = 0;
+        }
+        search.setQuery(query, isAtOnce);
     }
 
     /** Enter searches at once; Down goes into the body, to the first tile, or to Try again on a failure. */
     function onSearchKeydown(event: KeyboardEvent): void {
         if (event.key === "Enter") {
             event.preventDefault();
-            search.setQuery((event.target as HTMLInputElement).value, true);
+            onSearchInput((event.target as HTMLInputElement).value, true);
         }
         else if (event.key === "ArrowDown" && (view.value === "results" || view.value === "topics")) {
             event.preventDefault();
@@ -497,8 +499,7 @@
             return;
         }
 
-        stop.value = 0;
-        search.setQuery(word, true);
+        onSearchInput(word, true);
     }
 
     /** Try again on a failure: the search's, or the topics' while nothing is typed. */
@@ -509,12 +510,6 @@
         else {
             search.retry();
         }
-    }
-
-    /** The field has emptied the query and kept focus in the search, and the topics come back. */
-    function onClear(): void {
-        stop.value = 0;
-        search.setQuery("");
     }
 
     function onTileLoad(slug: string): void {

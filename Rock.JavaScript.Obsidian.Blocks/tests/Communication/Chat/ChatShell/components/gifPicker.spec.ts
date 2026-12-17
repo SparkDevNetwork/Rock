@@ -120,6 +120,29 @@ describe("the GIF picker", () => {
         expect(gifs.asked).toHaveLength(0);
     });
 
+    test.each([true, false])("new GIF searches and the return to topics start at the top (phone: %s)", async isPhone => {
+        const gifs = fakeGifs();
+        await open(gifs, { isPhone });
+        const body = picker().querySelector<HTMLElement>(".chat-gif-body")!;
+        body.scrollTop = 107;
+        picker().querySelector<HTMLElement>("[data-testid='gif-topic']")!.click();
+        await answered(gifs, [result("topic")]);
+        expect(body.scrollTop).toBe(0);
+
+        body.scrollTop = 107;
+        search().value = "sunrise";
+        search().dispatchEvent(new Event("input"));
+        search().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+        await answered(gifs, [result("sunrise")]);
+        expect(body.scrollTop).toBe(0);
+
+        body.scrollTop = 107;
+        picker().querySelector<HTMLElement>("[aria-label='Clear search']")!.click();
+        await nextTick();
+        expect(picker().querySelector("[data-testid='gif-topic']")).not.toBeNull();
+        expect(body.scrollTop).toBe(0);
+    });
+
     test("a topic tile searches its word at once", async () => {
         const gifs = fakeGifs();
         await open(gifs);
@@ -481,12 +504,15 @@ describe("the GIF picker", () => {
             picker().querySelector<HTMLElement>("[data-testid='gif-topic']")?.click();
             await answered(gifs, [result("a"), result("b")], true);
 
+            const body = picker().querySelector<HTMLElement>(".chat-gif-body")!;
+            body.scrollTop = 107;
             const end = seen.find(observer => observer.watched.length > 0);
             end?.callback(end.watched.map(target => ({ target, isIntersecting: true }) as IntersectionObserverEntry), {} as IntersectionObserver);
             await flushPromises();
             expect(gifs.asked.map(a => a.page)).toEqual([1, 2]);
 
             await answered(gifs, [result("c")], false);
+            expect(body.scrollTop).toBe(107);
             const last = seen.filter(observer => observer.watched.length > 0).pop();
             last?.callback(last.watched.map(target => ({ target, isIntersecting: true }) as IntersectionObserverEntry), {} as IntersectionObserver);
             await flushPromises();
