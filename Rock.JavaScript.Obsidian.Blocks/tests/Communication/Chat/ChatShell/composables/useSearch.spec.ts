@@ -632,6 +632,26 @@ describe("files", () => {
         jest.useRealTimers();
     });
 
+    test("Files keeps arrivals and withdrawals while its first and next pages are out", async () => {
+        const s = filesSetup();
+        await s.search.begin({ scope: "conversation", channelId: channel });
+        const first = deferred<CallResult>();
+        const next = deferred<CallResult>();
+        s.files.push(first, next);
+        const opening = s.search.setSubject("files");
+        const withdraw = (id: number) => s.search.applyEvent(channel, "message.deleted", { id, deleted_at: "gone" });
+        withdraw(10);
+        s.search.applyEvent(channel, "message.created", created(30, [carried("new", "file")]));
+        first.resolve(filesPage([file("old", 10)], 10));
+        await opening;
+        expect(s.search.state.files.rows.map(row => row.id)).toEqual(["new"]);
+        const loading = s.search.loadMore();
+        withdraw(5);
+        next.resolve(filesPage([file("gone", 5), file("kept", 4)]));
+        await loading;
+        expect(s.search.state.files.rows.map(row => row.id)).toEqual(["new", "kept"]);
+    });
+
     test("Search opens on Messages; Files lists the conversation's files at once with no words, as the answer orders them", async () => {
         const s = filesSetup();
         await s.search.begin({ scope: "conversation", channelId: channel });

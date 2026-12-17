@@ -401,6 +401,8 @@ export function createSearch(dependencies: SearchDependencies): Search {
     let filesTurn = 0;
 
     /** The listing whose rows are on screen, which Load more continues and a live file is held to. */
+    // Only the first page replaces live inserts. An append already keeps them.
+    let arrivals: Map<number, Partial<MessageCreatedEvent & TimelineMessage>> | null = null;
     let shownFilesAsk: FilesAsk | null = null;
 
     // Typing in Files asks once a pause after the last keystroke, the shared pause every search
@@ -524,10 +526,10 @@ export function createSearch(dependencies: SearchDependencies): Search {
     }
 
     /** Writes a page's files, a blocked sender's left out. */
-    function shownFiles(values: unknown[]): FileRow[] {
+    function shownFiles(values: unknown[], asked: number): FileRow[] {
         return values
             .map(readFile)
-            .filter((row): row is FileRow => row !== null && !isBlockedSender(row.sender?.person_alias_guid));
+            .filter((row): row is FileRow => row !== null && !revisions.withdrawnSince(row.message_id, asked) && !isBlockedSender(row.sender?.person_alias_guid));
     }
 
     /** A new listing of the open conversation for the words, under the filters as they stand now. */
@@ -570,11 +572,15 @@ export function createSearch(dependencies: SearchDependencies): Search {
             files.isLoading = true;
         }
 
+        const asked = revisions.sequence;
+        files.channelId = filesAsk.p_channel_id;
+        const sent = arrivals = new Map<number, Partial<MessageCreatedEvent & TimelineMessage>>();
         const result = await sendFiles(filesAsk, null);
         if (isStopped || turn !== filesTurn) {
             return;
         }
 
+        arrivals = null;
         files.isLoading = false;
         if (!result.ok) {
             files.error = result.error;
@@ -586,9 +592,13 @@ export function createSearch(dependencies: SearchDependencies): Search {
         shownFilesAsk = filesAsk;
         files.isLoadingMore = false;
         files.moreError = null;
-        files.channelId = filesAsk.p_channel_id;
         files.shownQuery = filesAsk.p_query ?? "";
-        files.rows = shownFiles(Array.isArray(page.files) ? page.files : []);
+        files.rows = shownFiles(Array.isArray(page.files) ? page.files : [], asked);
+        sent.forEach((message, id) => {
+            if (!revisions.withdrawnSince(id, asked)) {
+                addSent(message, id);
+            }
+        });
         files.cursor = typeof page.cursor === "number" ? page.cursor : null;
         files.hasMore = files.cursor !== null;
         files.currentId = null;
@@ -611,6 +621,7 @@ export function createSearch(dependencies: SearchDependencies): Search {
     function leaveFilesBehind(): void {
         typing.cancel();
         filesTurn++;
+        arrivals = null;
         shownFilesAsk = null;
         Object.assign(state.files, { rows: [], channelId: null, hasMore: false, cursor: null, isLoading: false, isLoadingMore: false, error: null, moreError: null });
     }
@@ -665,6 +676,7 @@ export function createSearch(dependencies: SearchDependencies): Search {
         const turn = filesTurn;
         files.isLoadingMore = true;
         files.moreError = null;
+        const asked = revisions.sequence;
         const result = await sendFiles(filesAsk, before);
         // A page continues the list it was asked of: a list read since, a typed name's among them,
         // has its own cursor, and this page's files would sit under it unfiltered.
@@ -681,7 +693,7 @@ export function createSearch(dependencies: SearchDependencies): Search {
         // A file heard live between pages may be on the next page too; never list it twice.
         const page = (result.data && typeof result.data === "object" ? result.data : {}) as Record<string, unknown>;
         const held = new Set(files.rows.map(row => row.id));
-        files.rows = [...files.rows, ...shownFiles(Array.isArray(page.files) ? page.files : []).filter(row => !held.has(row.id))];
+        files.rows = [...files.rows, ...shownFiles(Array.isArray(page.files) ? page.files : [], asked).filter(row => !held.has(row.id))];
         files.cursor = typeof page.cursor === "number" ? page.cursor : null;
         files.hasMore = files.cursor !== null;
     }
@@ -771,6 +783,7 @@ export function createSearch(dependencies: SearchDependencies): Search {
             shownAsk = null;
             typing.cancel();
             filesTurn++;
+            arrivals = null;
             shownFilesAsk = null;
             Object.assign(state, {
                 query: options.query ?? "",
@@ -900,7 +913,10 @@ export function createSearch(dependencies: SearchDependencies): Search {
             }
             const message = payload as Partial<MessageCreatedEvent & TimelineMessage> | null;
             if (state.scope === "conversation" && channelId === state.files.channelId && typeof message?.id === "number") {
-                addSent(message, message.id);
+                if (message.attachments?.length) {
+                    arrivals?.set(message.id, message);
+                    addSent(message, message.id);
+                }
             }
         },
 
@@ -910,6 +926,7 @@ export function createSearch(dependencies: SearchDependencies): Search {
             state.isLoadingMore = false;
             typing.cancel();
             filesTurn++;
+            arrivals = null;
             state.files.isLoading = false;
             state.files.isLoadingMore = false;
         },
@@ -940,6 +957,7 @@ export function createSearch(dependencies: SearchDependencies): Search {
             isStopped = true;
             generation++;
             filesTurn++;
+            arrivals = null;
             typing.stop();
         }
     };

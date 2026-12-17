@@ -144,6 +144,14 @@ export class MessageRevisions {
         this.holders.push({ mask, show });
     }
 
+    /** A file row names its message but has none of its visibility fields. */
+    withdrawnSince(id: number, asked: number): boolean {
+        const changes = this.ledger.get(id)?.message?.changes;
+        const visibility = changes?.visibility;
+        return !!(changes?.deleted_at?.value && changes.deleted_at.at > asked)
+            || !!(visibility && visibility.at > asked && visibility.value !== "visible");
+    }
+
     /** Index only ids. The same lookup finds a row in a window, a thread or a different room. */
     indexQuote(channelId: string, message: TimelineMessage): void {
         if (message.quoted) {
