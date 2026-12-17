@@ -110,7 +110,7 @@
     import ListRow from "../ui/listRow.partial.obs";
     import { newGuid } from "@Obsidian/Utility/guid";
     import MessageBody from "./messageBody.partial.obs";
-    import { dayLabel, timeLabel } from "../feedLayout.partial";
+    import { datedTime, shortDay, timeLabel } from "../feedLayout.partial";
     import { messageDisplay } from "../heldMessage.partial";
     import { useListKeys } from "../composables/useListKeys.partial";
     import { ChatError, DisplayPiece, MessageBlock, PinRow, RoomKind, TimelineMessage } from "../types.partial";
@@ -301,19 +301,6 @@
         return date && !isNaN(date.getTime()) ? date : null;
     }
 
-    /**
-     * A day as a row's short line says it: Today, Yesterday, else "Nov 24", with its year when it is
-     * not this year's, so the foot and the time stay one line beside the row's words.
-     */
-    function shortDay(date: Date, now: Date): string {
-        const day = dayLabel(date, now);
-        if (day === "Today" || day === "Yesterday") {
-            return day;
-        }
-
-        return date.toLocaleDateString(undefined, date.getFullYear() === now.getFullYear() ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" });
-    }
-
     /** "9:41 AM" today, else the short day. */
     function whenOf(at: string | null | undefined, now: Date): string {
         const date = dateOf(at);
@@ -321,17 +308,8 @@
             return "";
         }
 
-        return dayLabel(date, now) === "Today" ? timeLabel(date) : shortDay(date, now);
-    }
-
-    /** "Nov 24, 9:41 AM" as a sentence reads the message's time, or the time alone today. */
-    function spokenWhen(at: string | null | undefined, now: Date): string {
-        const date = dateOf(at);
-        if (!date) {
-            return "";
-        }
-
-        return dayLabel(date, now) === "Today" ? timeLabel(date) : `${shortDay(date, now)}, ${timeLabel(date)}`;
+        const day = shortDay(date, now);
+        return day === "Today" ? timeLabel(date) : day;
     }
 
     /** The message as a sentence: its text, or the sentence shown in its place, ending in a stop. */
@@ -357,11 +335,12 @@
         // the reader's own pin says you, as her own message says You; a pinner the reader may not
         // see named is not named, the pin's day still said
         const pinner = isReader(row.pinned_by?.person_alias_guid) ? "you" : fullName(row.pinned_by?.nick_name, row.pinned_by?.last_name);
+        const sentAt = dateOf(row.created_at);
         const pinnedAt = dateOf(row.pinned_at);
         const pinnedDay = pinnedAt ? shortDay(pinnedAt, now) : "";
         const pinnedWords = pinner ? `Pinned by ${pinner}` : "Pinned";
         const foot = isOff ? "Unpinned" : pinnedDay ? `${pinnedWords} · ${pinnedDay}` : pinnedWords;
-        const label = `${spokenWho}, ${spokenWhen(row.created_at, now)}: ${spokenText(row)} ${isOff ? "Unpinned" : pinnedWords}. Go to message`;
+        const label = `${spokenWho}, ${sentAt ? datedTime(sentAt, now) : ""}: ${spokenText(row)} ${isOff ? "Unpinned" : pinnedWords}. Go to message`;
 
         return {
             messageId: row.id,

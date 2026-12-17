@@ -577,6 +577,9 @@ img.chat-sheet-glyph {
             default: false
         },
 
+        /** The drawer's clock, updated at local midnight. */
+        threadDay: Date,
+
         /** An inert history cannot open threads. */
         areThreadLinksHidden: {
             type: Boolean,
@@ -874,6 +877,7 @@ img.chat-sheet-glyph {
         message: props.message,
         isOwn: props.isOwn,
         isInThread: props.isInThread,
+        threadDay: props.threadDay,
         menu: menuContext.value,
         isCommunity: layout.value === "community",
         senderName: displayName.value,

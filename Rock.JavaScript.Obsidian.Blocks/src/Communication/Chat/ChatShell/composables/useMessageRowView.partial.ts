@@ -24,7 +24,7 @@ import { ComponentPublicInstance, computed, inject, Ref, UnwrapNestedRefs, watch
 import { isRoomMention, linkPreviewOf, MessageDisplay, messageDisplay, pendingPieces } from "../heldMessage.partial";
 import { MessageRowRequests } from "./useMessageActions.partial";
 import type { ReactionMotion } from "../messageMotion.partial";
-import { isOwnMessage, RowPosition, timeLabel } from "../feedLayout.partial";
+import { datedTime, isOwnMessage, RowPosition, timeLabel } from "../feedLayout.partial";
 import { ReactionReader } from "./useReactions.partial";
 import { useChatSession } from "../chatSession.partial";
 import { problemReportKey } from "../problemReport.partial";
@@ -63,6 +63,7 @@ export type MessageRowViewSource = {
 
     /** Drawn in the thread drawer, where a thread pill or label would only open the thread on screen. */
     isInThread: boolean;
+    threadDay?: Date;
     areThreadLinksHidden?: boolean;
     threadRoot?: TimelineMessage | null;
 
@@ -345,7 +346,8 @@ export function useMessageRowView(props: Readonly<MessageRowViewSource>) {
         return isNaN(created.getTime()) ? drawnAt : created;
     });
 
-    const time = computed((): string => timeLabel(at.value));
+    const time = computed((): string => props.isInThread ? datedTime(at.value, props.threadDay ?? drawnAt) : timeLabel(at.value));
+    const isDated = computed((): boolean => props.isInThread && at.value.toDateString() !== (props.threadDay ?? drawnAt).toDateString());
 
     /**
      * Whom the message names that reaches the reader: "you" by name, else "everyone" by @all, else
@@ -500,6 +502,7 @@ export function useMessageRowView(props: Readonly<MessageRowViewSource>) {
         face,
         at,
         time,
+        isDated,
         readerMention,
         isReactable,
         isThreadReply,

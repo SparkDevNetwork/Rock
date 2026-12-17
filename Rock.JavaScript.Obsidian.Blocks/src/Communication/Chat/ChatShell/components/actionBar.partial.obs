@@ -221,7 +221,7 @@ img.chat-tool-glyph {
     import { topIn } from "../composables/useNewestEnd.partial";
     import { useActionBars, useColumnActionBar } from "../composables/useActionBar.partial";
     import { isGroupStart, MenuEntry, messageMenu, MessageMenuContext, MessageMenuKey } from "../composables/useMessageActions.partial";
-    import { timeLabel } from "../feedLayout.partial";
+    import { datedTime, timeLabel } from "../feedLayout.partial";
     import { ReactionFavorite, TimelineMessage } from "../types.partial";
 
     // A message's actions as a bar, and the emoji picker for a reaction to it. The bar's place in
@@ -269,6 +269,8 @@ img.chat-tool-glyph {
             type: Boolean,
             default: false
         },
+
+        threadDay: Date,
 
         /** What More's menu needs beyond the message, as the row builds it for its sheet too. */
         menu: {
@@ -455,7 +457,8 @@ img.chat-tool-glyph {
 
         const name = props.senderName || [message.sender_nick_name, message.sender_last_name].filter(part => !!part).join(" ") || "Someone";
         const whose = props.isOwn ? "your" : `${name}'s`;
-        return `Actions for ${whose} message, ${timeLabel(new Date(message.created_at))}`;
+        const at = new Date(message.created_at);
+        return `Actions for ${whose} message, ${props.isInThread ? datedTime(at, props.threadDay ?? new Date()) : timeLabel(at)}`;
     });
 
     /**

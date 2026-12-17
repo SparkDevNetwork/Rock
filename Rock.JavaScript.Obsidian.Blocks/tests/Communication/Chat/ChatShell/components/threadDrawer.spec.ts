@@ -523,6 +523,38 @@ describe("the body", () => {
         expect(rows.every(r => r.props("isChannel") === true)).toBe(true);
     });
 
+    test.each([true, false])("thread times carry the date and split one author's run at midnight (channel: %s)", async isChannel => {
+        jest.useFakeTimers({ now: new Date(2026, 10, 25, 23, 59, 59), doNotFake: ["queueMicrotask", "nextTick"] });
+        try {
+            const at = (year: number, day: number, hour: number, minute: number): string => new Date(year, 10, day, hour, minute).toISOString();
+            const root = { ...rootWith(3), created_at: at(2025, 18, 15, 19) };
+            const times = [at(2026, 18, 15, 19), at(2026, 24, 23, 59), at(2026, 25, 0, 1)];
+            const w = draw({ root, replies: replies(3).map((row, i) => ({ ...row, created_at: times[i] })), isChannel, isDirectMessage: !isChannel });
+            await nextTick();
+            const rows = w.findAllComponents(MessageRow);
+            expect(rows.map(row => row.props("position"))).toEqual(["single", "single", "single", "single"]);
+            const labels = (): string[] => rows.map(row => plain(row.get(isChannel ? ".chat-cm-time" : ".chat-meta-time").text()));
+            expect(labels()).toEqual(["Nov 18, 2025, 3:19 PM", "Nov 18, 3:19 PM", "Yesterday, 11:59 PM", "12:01 AM"]);
+            expect(plain(rows[1].attributes("aria-label")!)).toContain("Nov 18, 3:19 PM");
+            jest.advanceTimersByTime(1000);
+            await nextTick();
+            expect(labels().slice(-2)).toEqual(["Nov 24, 11:59 PM", "Yesterday, 12:01 AM"]);
+            expect(plain(rows[3].attributes("aria-label")!)).toContain("Yesterday, 12:01 AM");
+        }
+        finally {
+            jest.useRealTimers();
+        }
+    });
+
+    test("a continuation has room for its dated time outside the narrow gutter", () => {
+        const oldReplies = replies(2).map((row, i) => ({ ...row, created_at: new Date(2001, 9, 13, 9, 41 + i).toISOString() }));
+        const w = draw({ root: rootWith(2), replies: oldReplies });
+        const last = w.findAllComponents(MessageRow)[2];
+        expect(last.props("position")).toBe("last");
+        expect(last.find("[data-testid='gutter-time']").exists()).toBe(false);
+        expect(plain(last.get(".chat-cm-time").text())).toBe("Oct 13, 2001, 9:42 AM");
+    });
+
     test("draws no thread pill under the root and no reply label over a reply also sent", () => {
         const w = draw({ replies: [...replies(2), message(43, { parent_id: 40, shown_in_channel: true })] });
 

@@ -196,6 +196,12 @@ describe("the bar's tools", () => {
         expect(toolLabels(w)).toEqual([...reactionLabels, "Reply in thread", "Quote", "More actions"]);
     });
 
+    test("the toolbar for a thread message names the date as well as the time", async () => {
+        jest.setSystemTime(new Date(2026, 9, 26));
+        const w = await shown({ message: message(), isInThread: true });
+        expect(bar(w).attributes("aria-label")?.replace(/\s+/g, " ")).toBe("Actions for Anna Reyes's message, Oct 15, 9:02 AM");
+    });
+
     test("More is read as More actions, and its tooltip says More", async () => {
         const w = await shown({ message: message() });
         const more = w.get("[data-testid='action-bar'] button[aria-label='More actions']");

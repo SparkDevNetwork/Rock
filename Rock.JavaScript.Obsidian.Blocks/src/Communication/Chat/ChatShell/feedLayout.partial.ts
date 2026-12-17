@@ -361,6 +361,11 @@ function hasReplies(message: TimelineMessage): boolean {
     return !message.parent_id && (message.reply_count ?? 0) > 0;
 }
 
+/** Round the distance between midnights so a daylight saving change costs no day. */
+function calendarDaysAgo(day: Date, now: Date): number {
+    return Math.round((startOfDay(now).getTime() - startOfDay(day).getTime()) / dayMs);
+}
+
 /**
  * A day's label: Today, Yesterday, the weekday within the past six days, then the date, with the
  * year only when it is not this year.
@@ -372,8 +377,7 @@ function hasReplies(message: TimelineMessage): boolean {
  * @returns The label.
  */
 export function dayLabel(day: Date, now: Date, locale?: string): string {
-    // Calendar days rather than elapsed hours, rounded so a daylight saving change is not a day.
-    const daysAgo = Math.round((startOfDay(now).getTime() - startOfDay(day).getTime()) / dayMs);
+    const daysAgo = calendarDaysAgo(day, now);
 
     if (daysAgo <= 0) {
         return "Today";
@@ -421,6 +425,19 @@ export function shortDate(day: Date, now: Date, locale?: string): string {
  */
 export function timeLabel(at: Date, locale?: string): string {
     return at.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
+}
+
+/** A compact calendar label for a narrow list, with the year when it differs. */
+export function shortDay(at: Date, now: Date): string {
+    const daysAgo = calendarDaysAgo(at, now);
+    return daysAgo === 0 ? "Today" : daysAgo === 1 ? "Yesterday" : shortDate(at, now);
+}
+
+/** The time in a list with no day lines, such as a thread or the spoken list of pins. */
+export function datedTime(at: Date, now: Date): string {
+    const day = shortDay(at, now);
+    const time = timeLabel(at);
+    return day === "Today" ? time : `${day}, ${time}`;
 }
 
 /**
