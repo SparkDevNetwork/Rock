@@ -1131,7 +1131,7 @@
         text = clean(text);
         nameChips(text, mentionNames());
         const held = getText();
-        const isContinued = document.activeElement === view!.contentDOM && held !== "" && text.startsWith(held);
+        const isContinued = document.hasFocus() && document.activeElement === view!.contentDOM && held !== "" && text.startsWith(held);
         published = text;
         view!.dispatch({
             changes: { from: 0, to: view!.state.doc.length, insert: text },

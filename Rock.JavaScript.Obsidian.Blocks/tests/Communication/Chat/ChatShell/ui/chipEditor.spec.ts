@@ -170,6 +170,23 @@ describe("text loaded into the focused box", () => {
         expect(await sent(w)).toBe("handed back!");
     });
 
+    test("returning to a tab continues at the end of a draft extended elsewhere", async () => {
+        const w = draw("The ", null);
+        editor(w).focus();
+        caretAtEnd(w);
+        const focus = jest.spyOn(document, "hasFocus").mockReturnValue(false);
+        try {
+            expect(document.activeElement).toBe(editor(w));
+            await w.setProps({ text: "The lantern walk " });
+        }
+        finally {
+            focus.mockRestore();
+        }
+        typeKeys(w, "starts at six");
+
+        expect(await sent(w)).toBe("The lantern walk starts at six");
+    });
+
     test("after what the person has started typing leaves the caret where it was", async () => {
         const w = draw("", null);
         editor(w).focus();
