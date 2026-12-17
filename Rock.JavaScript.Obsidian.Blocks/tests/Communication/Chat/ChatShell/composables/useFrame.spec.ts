@@ -1403,7 +1403,7 @@ describe("a full view", () => {
         await settle();
         await frame.openMainView("directory");
 
-        state.activeChannelId = volunteers;
+        Object.assign(state, { activeChannelId: volunteers, conversationChoice: { channelId: volunteers, position: "newest" } });
         await settle();
 
         expect(frame.mainView.value).toBeNull();
@@ -1483,7 +1483,7 @@ describe("New message as a full view", () => {
         const { frame, calls, state } = mounted;
         await frame.openMainView("newdm");
 
-        state.activeChannelId = volunteers;
+        Object.assign(state, { activeChannelId: volunteers, conversationChoice: { channelId: volunteers, position: "newest" } });
         await settle();
 
         expect(frame.mainView.value).toBeNull();

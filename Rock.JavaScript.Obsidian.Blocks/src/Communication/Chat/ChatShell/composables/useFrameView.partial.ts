@@ -1532,8 +1532,8 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     // stays in front. None left takes the conversation's pane away. A New message draft is drawn
     // inside its view, so it coming or going changes nothing here.
     watch([activeChannelId, () => shell.value.state.conversationChoice], ([channelId, choice], [, previous]) => {
-        // A preview stays in front while the room behind it closes or is replaced without a choice.
-        if (previewId.value && choice === previous) {
+        // A full view stays in front while the room behind it closes or is replaced without a choice.
+        if (mainView.value && choice === previous) {
             return;
         }
         if (choice !== previous && choice?.position === "newest") {

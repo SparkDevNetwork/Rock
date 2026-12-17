@@ -6332,7 +6332,10 @@ describe("Browse channels", () => {
         return w;
     }
 
-    test.each([[390, false], [390, true], [1440, false], [1440, true]] as const)("leaving behind Browse keeps Join at %i, membership update first %s", async (width, syncFirst) => {
+    /** Confirms Leave in Browse, holding the answer while the person can still go back. */
+    async function leaveFromPreview(width: number) {
+        let answer!: () => void;
+        const pending = new Promise<void>(resolve => { answer = resolve; });
         const w = await mountBlock(width);
         await openRow(w, team.channel_id);
         if (width === 390) {
@@ -6348,11 +6351,7 @@ describe("Browse channels", () => {
             limits: () => ({ directory_page_size: 20 }), isCampusLimited: false,
             listDirectory: async () => ({ ok: true, page: { channels: [{ ...team, name: "Worship Team", campus_id: null, description: null, group_type_name: null, can_post_code: null }], total: 1 } }),
             leaveChannel: async () => {
-                // The membership update may close the room before the answer arrives.
-                if (syncFirst) {
-                    state.activeChannelId = null;
-                    await nextTick();
-                }
+                await pending;
                 return { code: "ok", isPending: false };
             },
             openChannel: id => { state.activeChannelId = id; }
@@ -6363,10 +6362,39 @@ describe("Browse channels", () => {
         await w.get("[data-testid='directory-row-open']").trigger("click");
         await w.get("[data-testid='join-leave']").trigger("click");
         await w.get("[data-testid='leave-go']").trigger("click");
+        return { w, state, answer };
+    }
+
+    test.each([[390, false], [390, true], [1440, false], [1440, true]] as const)("leaving behind Browse keeps Join at %i, membership update first %s", async (width, syncFirst) => {
+        const { w, state, answer } = await leaveFromPreview(width);
+        if (syncFirst) {
+            state.activeChannelId = null;
+            await nextTick();
+        }
+        answer();
         await settle();
 
         expect(state.activeChannelId).toBe(dmAnna.channel_id);
         expect(w.get("[data-testid='directory-preview'] [data-testid='join-channel']").text()).toBe("Join channel");
+    });
+
+    test.each([390, 1440])("Back to the Browse list while Leave is pending keeps the list open at %i", async width => {
+        const { w, state, answer } = await leaveFromPreview(width);
+        if (width === 390) {
+            await w.get("[data-testid='directory-preview-back']").trigger("click");
+        }
+        else {
+            // The wide split view has no chevron. Give the frame the same return to the list.
+            w.findComponent(ChannelDirectoryComponent).vm.$emit("preview", null);
+        }
+        await settle();
+        expect(w.find("[data-testid='directory-preview']").exists()).toBe(false);
+
+        answer();
+        await settle();
+
+        expect(state.activeChannelId).toBe(dmAnna.channel_id);
+        expect(w.get("[data-testid='directory-list-pane']").attributes("inert")).toBeUndefined();
     });
 
     test("a reply count in Browse opens the thread over the previewed conversation", async () => {
@@ -7099,6 +7127,33 @@ describe("New message", () => {
         await settle();
     }
 
+    test.each([[390, null], [390, dmAnna.channel_id], [1440, null], [1440, dmAnna.channel_id]] as const)(
+        "New message keeps the words being typed at %i when the room behind changes to %s without a choice", async (width, channelId) => {
+            const w = await mountBlock(width);
+            await openRow(w, team.channel_id);
+            if (width === 390) {
+                await w.get("[data-testid='header-back']").trigger("click");
+                await settle();
+            }
+            await openNewMessage(w);
+            Object.assign(directMessagesOf(), {
+                chosen: [annaPerson],
+                lookup: { status: "new", channelId: null, isSlow: false },
+                draft: { people: [annaPerson], status: "draft", body: "", channelGuid: null, phase: null }
+            });
+            await settle();
+            const editor = "[data-testid='new-message-view'] [data-testid='composer-input']";
+            typeText(w.get(editor).element, "See you Saturday");
+            await settle();
+
+            (mockShell!.state as { activeChannelId: string | null }).activeChannelId = channelId;
+            await settle();
+
+            expect(w.get(editor).element.textContent).toBe("See you Saturday");
+            expect(directMessagesOf().close).not.toHaveBeenCalled();
+        }
+    );
+
     test("opens from the sidebar in the conversation's place, beginning afresh, the conversation inert under it", async () => {
         const w = await mountBlock(1200);
         await openRow(w, team.channel_id);
@@ -7238,6 +7293,14 @@ describe("New message", () => {
         expect(directMessagesOf().discardFailed).toHaveBeenCalledTimes(1);
     });
 
+    /** Opening the first message chooses the newest messages in its room. */
+    function openFirstConversation(channelId: string): void {
+        Object.assign(mockShell!.state as Record<string, unknown>, {
+            activeChannelId: channelId,
+            conversationChoice: { channelId, position: "newest" }
+        });
+    }
+
     test.each([
         ["a wide block", 1200, "[data-testid='frame-main'] [data-testid='composer-input']"],
         ["a phone", 390, "[data-testid='frame-main'] [data-testid='header-details']"]
@@ -7253,7 +7316,7 @@ describe("New message", () => {
         (w.get("[data-testid='new-message-view'] [data-testid='composer-input']").element as HTMLElement).focus();
 
         // as the first message's send does: the conversation Rock made opens in the view's place
-        mockShell!.state.activeChannelId = dmAnna.channel_id;
+        openFirstConversation(dmAnna.channel_id);
         await settle();
 
         expect(w.find("[data-testid='main-view']").exists()).toBe(false);
@@ -7311,7 +7374,7 @@ describe("New message", () => {
         await settle();
         editor.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: null }));
         editor.blur();
-        mockShell!.state.activeChannelId = dmAnna.channel_id;
+        openFirstConversation(dmAnna.channel_id);
         await settle();
 
         expect(document.activeElement).toBe(w.get("[data-testid='frame-main'] [data-testid='composer-input']").element);
