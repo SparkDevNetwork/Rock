@@ -1427,6 +1427,44 @@ test("loading new text clears the previous room's link and active formats even w
 describe("editing at a parsed boundary", () => {
     afterEach(() => wrapper?.unmount());
 
+    test("typing after a loaded one-line code block leaves the new words outside", async () => {
+        const w = draw("run ```npm ci```", null);
+        typeKeys(w, " then restart");
+        expect(editor(w).querySelector(".chat-ed-block")?.textContent).toBe("npm ci");
+        expect(await sent(w)).toBe("run ```npm ci``` then restart");
+    });
+
+    test("the first bold word can be a mention and picking it replaces just the query", async () => {
+        const w = draw("hi ", null);
+        inputType(w, "formatBold");
+        typeKeys(w, "@De");
+        expect(w.emitted("mentionQuery")?.slice(-3)).toEqual([[""], ["D"], ["De"]]);
+        (w.vm as unknown as { insertMention(token: string, name: string): void }).insertMention("<@" + lee + ">", "Lee");
+        expect(await sent(w)).toBe("hi *<@" + lee + ">* ");
+    });
+
+    test.each(["word", "<@all>", "literal*", "[site](https://x.org)"])("no mention starts against %s", before => {
+        const w = draw(before, [mentionAll]);
+        typeKeys(w, "@De");
+        expect(w.emitted("mentionQuery")?.slice(-1)).toEqual([[null]]);
+    });
+
+    test("a selection sees nested marks but stops at visible text on either side", () => {
+        const w = draw("a *_both_* b", null);
+        selectRange(w, 2, 10);
+        expect(w.emitted("formats")?.slice(-1)[0][0]).toEqual(expect.arrayContaining(["bold", "italic"]));
+        selectRange(w, 10, 0);
+        expect(w.emitted("formats")?.slice(-1)).toEqual([[[], null]]);
+    });
+
+    test.each([[6, 13], [14, 7], [6, 14]])("the selected bold word lights Bold from %i to %i", (anchor, head) => {
+        const w = draw("alpha *middle* omega", null);
+        selectRange(w, anchor, head);
+        expect(w.emitted("formats")?.slice(-1)).toEqual([[["bold"], null]]);
+        inputType(w, "formatBold");
+        expect(textOf(w)).toBe("alpha middle omega");
+    });
+
     test.each(["ArrowRight", "End", "select", "select.pointer", "paste"])("prose after a final block stays on its own line via %s", async route => {
         const block = "```\none\ntwo\n```";
         const w = draw(block, null);

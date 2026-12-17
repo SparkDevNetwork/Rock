@@ -562,17 +562,24 @@
         return tr;
     });
 
-    /** One offset for each place a caret can be seen: before a marker, so the end of bold words is still bold; after a line's own marker. */
-    function stopOf({ text, doc, pairs, hidden }: Drawing, at: number): number {
-        for (let isMoved = true; isMoved;) {
-            isMoved = false;
-            hidden.between(at - 1, at, (from, to, value) => {
-                if (from < at && to >= at && !value.spec.widget && text[from] !== "\n" && !text.startsWith("```", from)) {
-                    at = from;
-                    isMoved = true;
+    /** Cross adjacent invisible marks in one direction. Chips and line breaks are visible stops. */
+    function markerEdge({ text, hidden }: Drawing, at: number, forward: boolean): number {
+        let previous: number;
+        do {
+            previous = at;
+            hidden.between(at, at, (from, to, value) => {
+                if (!value.spec.widget && text[from] !== "\n" && !text.startsWith("```", from)) {
+                    at = forward ? Math.max(at, to) : Math.min(at, from);
                 }
             });
-        }
+        } while (previous !== at);
+        return at;
+    }
+
+    /** A caret stays before a marker, so the end of bold words is still bold, but after a line's own marker. */
+    function stopOf(held: Drawing, at: number): number {
+        const { text, doc, pairs } = held;
+        at = markerEdge(held, at, false);
         // Words typed after a link belong after it.
         const link = pairs.find(({ open, close }) => text[open.from] === "[" && close.from === at);
         const line = doc.lines.find(each => each.from <= at && each.to >= at);
@@ -1195,7 +1202,13 @@
     function mentionQuery(): string | null {
         const { head, empty } = view!.state.selection.main;
         const { from } = view!.state.doc.lineAt(head);
-        return empty ? view!.state.sliceDoc(from, head).match(/(?:^|\s)@([\p{L}\p{N}_]*)$/u)?.[1] ?? null : null;
+        const match = empty && view!.state.sliceDoc(from, head).match(/@([\p{L}\p{N}_]*)$/u);
+        if (!match) {
+            return null;
+        }
+        const held = view!.state.field(drawing);
+        const at = markerEdge(held, head - match[0].length, false);
+        return at === from || /\s/.test(held.text[at - 1]) ? match[1] : null;
     }
 
     /**
@@ -1284,7 +1297,13 @@
     /** The row keeps the whole link's offsets even while its field has focus. */
     function reportFormats(): void {
         const edit = readEdit();
-        const { doc, pairs } = view!.state.field(drawing);
+        const held = view!.state.field(drawing);
+        const { doc, pairs } = held;
+        if (edit.from !== edit.to) {
+            // Only the selected words count, whichever way they were selected.
+            edit.from = markerEdge(held, edit.from, true);
+            edit.to = markerEdge(held, edit.to, false);
+        }
         const kinds: FormatKind[] = [];
         const line = doc.lines.find(each => each.from <= edit.from && each.to >= edit.from);
         if (line?.kind === "ordered") {
