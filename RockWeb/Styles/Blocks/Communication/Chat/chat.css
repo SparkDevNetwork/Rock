@@ -1044,6 +1044,8 @@ body:has(#cms-admin-footer) .chat-shell {
 
 /* Ringed in the background the pile sits on, so an overlapped face's initials are never cut. */
 .chat-pile.is-pile .chat-av {
+    /* A fading photo creates a stacking context. Keep it inside its face, behind the next face. */
+    isolation: isolate;
     box-shadow: 0 0 0 2px var(--chat-av-ring, var(--chat-surface));
 }
 

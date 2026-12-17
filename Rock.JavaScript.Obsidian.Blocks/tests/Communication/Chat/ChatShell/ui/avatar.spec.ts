@@ -42,6 +42,10 @@ function hueOf(face: HTMLElement): number {
     return Number(face.style.getPropertyValue("--chat-av-hue").trim());
 }
 
+test("each overlapping face owns its layer whether its photo fades in or comes from cache", () => {
+    expect(styleRules(chatSheet, /^\.chat-pile\.is-pile \.chat-av$/).join(";")).toMatch(/isolation:\s*isolate/);
+});
+
 describe("an initials avatar", () => {
     test("draws two initials at the default size", () => {
         const [face] = faces(draw([{ name: "Anna Lee" }]));
