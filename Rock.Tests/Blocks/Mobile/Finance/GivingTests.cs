@@ -17,7 +17,7 @@ using Rock.Web.Cache;
 namespace Rock.Tests.Blocks.Mobile.Finance
 {
     [TestClass]
-    public class GivingTests : MockDatabaseTestsBase
+    public class GivingTests
     {
         [TestMethod]
         public void UpdateScheduledTransaction_KeepsOriginalSignatureAndSingleBlockAction()
