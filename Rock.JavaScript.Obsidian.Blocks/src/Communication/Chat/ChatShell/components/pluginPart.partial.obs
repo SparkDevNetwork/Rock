@@ -20,7 +20,7 @@
 </style>
 
 <script setup lang="ts">
-    import { Component, markRaw, PropType, ref, shallowRef } from "vue";
+    import { Component, markRaw, nextTick, PropType, ref, shallowRef } from "vue";
     import EmptyState from "../ui/emptyState.partial.obs";
 
     // A component an installed plugin registered, loaded as it is first drawn and given what chat lets
@@ -39,6 +39,11 @@
         chat: { type: Object as PropType<Record<string, unknown>>, required: true }
     });
 
+    const emit = defineEmits<{
+        /** The component is drawn, for a host that opened before it was loaded. */
+        (e: "ready"): void;
+    }>();
+
     const component = shallowRef<Component | null>(null);
     const isFailed = ref(false);
 
@@ -52,6 +57,8 @@
         try {
             const loaded = await import(url);
             component.value = markRaw(loaded.default ?? loaded);
+            await nextTick();
+            emit("ready");
         }
         catch (error) {
             console.error(error);

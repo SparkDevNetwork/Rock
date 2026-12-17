@@ -9969,6 +9969,8 @@ describe("a window a plugin supplies", () => {
         const dialog = shown()!.closest("[role='dialog']")!;
         expect(document.getElementById(dialog.getAttribute("aria-labelledby") ?? "")?.textContent).toContain("Ask the team");
         expect(chat().me.value).toMatchObject({ name: "Jordan Ellis", nickName: "Jordan" });
+        // its control came after the window had opened, with focus on the window's own head
+        expect(document.activeElement).toBe(shown());
 
         shown()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
         await settle();

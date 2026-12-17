@@ -4,7 +4,7 @@
         <template #tools>
             <IconButton icon="x" label="Close" data-testid="plugin-window-close" @click="emit('close')" />
         </template>
-        <PluginPart :url="window.componentUrl ?? ''" :title="window.title ?? ''" :chat="chat" />
+        <PluginPart :url="window.componentUrl ?? ''" :title="window.title ?? ''" :chat="chat" @ready="onReady" />
     </Dialog>
 </template>
 
@@ -13,6 +13,7 @@
     import type { ChatPluginWindow, ChatPluginWindowCalls } from "@Obsidian/Types/Communication/chatPluginWindow";
     import type { ChatPluginWindowBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatPluginWindowBag";
     import { useChatSession } from "../chatSession.partial";
+    import { focusQuietly } from "../ui/focusTrap.partial";
     import Avatar from "../ui/avatar.partial.obs";
     import Button from "../ui/button.partial.obs";
     import Dialog from "../ui/dialog.partial.obs";
@@ -47,4 +48,15 @@
         me: computed(() => ({ name: me.value.name, nickName: props.nickName, photoUrl: me.value.photoUrl })),
         parts: { avatar: Avatar, button: Button, field: Field, icon: Icon, iconButton: IconButton, pictureViewer: PictureViewer }
     });
+
+    /**
+     * The dialog opened with focus on its own head, since what it holds had yet to load: it goes on to
+     * the control the plugin marks, unless the person has closed the window meanwhile.
+     */
+    function onReady(): void {
+        const control = document.activeElement?.closest("[role='dialog']")?.querySelector<HTMLElement>("[data-autofocus]");
+        if (props.isOpen && control) {
+            focusQuietly(control);
+        }
+    }
 </script>
