@@ -72,6 +72,8 @@ export type SystemKind = "joined" | "left" | "added" | "removed" | "renamed";
  * photo, null only when they have none, so a face draws initials only for someone with no photo.
  */
 export type ChatPerson = {
+    /** Only a historical conversation of two retains an inactive peer. */
+    is_inactive?: boolean;
     person_alias_guid: string;
     nick_name: string | null;
     last_name: string | null;
@@ -524,6 +526,8 @@ export type TimelineMessage = {
     sender_last_name?: string | null;
     sender_avatar_url?: string | null;
     sender_listed?: boolean;
+    /** A historical author can have a card without being a live member. */
+    sender_is_inactive?: boolean;
 
     /**
      * Whether the sender leads this channel now, under any of their merged records; false in a
@@ -874,6 +878,8 @@ export type RoomPick = Pick<SidebarRow, "channel_id" | "is_public" | "icon_url">
 
 /** One person as chat_get_person answers for the profile card, in the room the card was opened from. */
 export type PersonProfile = PersonRow & {
+    /** Historical identity only, even if Rock answered before the person became inactive. */
+    is_inactive?: boolean;
     chat_points?: number;
     /** Their campus, shown whatever their setting; null when they have none. */
     campus_id: string | null;
@@ -1177,6 +1183,8 @@ export type MessageCreatedEvent = {
     sender_last_name?: string | null;
     sender_avatar_url?: string | null;
     sender_listed?: boolean;
+    /** A historical author can have a card without being a live member. */
+    sender_is_inactive?: boolean;
     created_at: string;
 
     /** The key the message was sent under; null for a message sent without one. */

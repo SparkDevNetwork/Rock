@@ -492,7 +492,7 @@ export function isCarriable(message: TimelineMessage): boolean {
  * @returns True when its menu offers Reply in direct message.
  */
 export function isRepliableInDm(message: TimelineMessage, isOwn: boolean, isChannel: boolean): boolean {
-    return !isOwn && isChannel && !!message.person_alias_guid && !message.sender_is_bot;
+    return !isOwn && isChannel && !!message.person_alias_guid && !message.sender_is_bot && !message.sender_is_inactive;
 }
 
 /**

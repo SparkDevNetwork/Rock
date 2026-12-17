@@ -19,7 +19,8 @@
                 <b v-else class="chat-pp-name" data-testid="profile-name">{{ fullName }}</b>
                 <p v-if="isBot && botDescription" class="chat-pp-about" data-testid="profile-about">{{ botDescription }}</p>
                 <ProfilePoints :person="person">
-                    <div v-if="campusName || statusWords" class="chat-pp-line" data-testid="profile-line">
+                    <div v-if="person.is_inactive" class="chat-pp-line" data-testid="profile-line">No longer active here</div>
+                    <div v-else-if="campusName || statusWords" class="chat-pp-line" data-testid="profile-line">
                         <span v-if="statusWords" class="chat-pp-status" data-testid="profile-status">{{ statusWords }}</span>
                         <span v-if="statusWords && campusName" class="chat-sr-only">, </span>
                         <span v-if="campusName" class="chat-pp-campus" data-testid="profile-campus"><Icon class="chat-pp-ic" name="pin" size="xs" /><span class="chat-pp-place">{{ campusName }}</span></span>
@@ -38,7 +39,7 @@
                     <Icon class="chat-pp-ic" name="ban" size="xs" />
                     <span><b>You blocked {{ sentenceName }}.</b> You won't see their messages, and they can't message you.</span>
                 </div>
-                <div v-else-if="!person.is_self && !person.can_message && !isBot" class="chat-pp-muted" data-testid="profile-cannot-message">
+                <div v-else-if="!person.is_self && !person.can_message && !isBot && !person.is_inactive" class="chat-pp-muted" data-testid="profile-cannot-message">
                     <Icon class="chat-pp-ic" name="mail" size="xs" />
                     <span><b>Direct messages aren't available with {{ sentenceName }}.</b> You can still mention them in a channel you share.</span>
                 </div>
@@ -51,14 +52,14 @@
                                 @click="emit('settings')">Settings</Button>
                     </span>
                     <template v-else>
-                        <span v-if="person.can_message" class="chat-pp-wide">
+                        <span v-if="person.can_message && !person.is_inactive" class="chat-pp-wide">
                             <Button kind="brand"
                                     block
                                     icon="message"
                                     data-testid="profile-message"
                                     @click="emit('message', person)">Message</Button>
                         </span>
-                        <span v-if="profileUrl && !isBot" class="chat-pp-wide">
+                        <span v-if="profileUrl && !isBot && !person.is_inactive" class="chat-pp-wide">
                             <Button block
                                     :href="profileUrl"
                                     target="_blank"
@@ -86,7 +87,7 @@
                 Shown only when the person shows their details. Rock's rows are reserved at their own
                 heights while it answers, and its answer fades in over them.
             -->
-            <div v-if="isDetailsShown && !isBot"
+            <div v-if="isDetailsShown && !isBot && !person.is_inactive"
                  class="chat-pp-details"
                  :aria-busy="isRockLoading ? 'true' : undefined"
                  data-testid="profile-details">
@@ -122,8 +123,8 @@
                      data-testid="profile-lava"
                      v-html="rockDetails.lavaHtml"></div>
             </div>
-            <p v-else-if="detailsCheck === 'failed' && !isBot" class="chat-pp-note">Couldn’t refresh profile details.</p>
-            <p v-else-if="!detailsCheck && !person.is_self && !isBot" class="chat-pp-note" data-testid="profile-note"><Icon class="chat-pp-ic" name="eye-off" size="xs" />{{ sentenceName }} keeps profile details private.</p>
+            <p v-else-if="detailsCheck === 'failed' && !isBot && !person.is_inactive" class="chat-pp-note">Couldn’t refresh profile details.</p>
+            <p v-else-if="!detailsCheck && !person.is_self && !isBot && !person.is_inactive" class="chat-pp-note" data-testid="profile-note"><Icon class="chat-pp-ic" name="eye-off" size="xs" />{{ sentenceName }} keeps profile details private.</p>
 
             <!-- The rooms the two are both in, newest activity first as the platform sends them, each opening its room. -->
             <section v-if="sharedRooms.length > 0" class="chat-pp-sec" data-testid="profile-shared">
@@ -553,7 +554,7 @@
     /** The person shown, by primary alias, which keys the face, so another person draws another face. */
     const alias = computed((): string => props.person.person_alias_guid.toLowerCase());
 
-    const statusOf = useFaceStatus(() => [alias.value], 1);
+    const statusOf = useFaceStatus(() => props.person.is_inactive ? [] : [alias.value], 1);
 
     /** The two contact rows' bars, reserved while Rock answers, each a different length as text would be. */
     const contactSkeletonWidths = ["62%", "40%"];
@@ -574,7 +575,7 @@
     const isBot = computed((): boolean => props.person.is_bot === true);
 
     /** What the face draws of the person's status: her own, her Appear offline included, on her own panel; none for a bot. */
-    const faceStatus = computed(() => isBot.value ? null : shownStatus(statusOf(alias.value), props.person.is_self));
+    const faceStatus = computed(() => isBot.value || props.person.is_inactive ? null : shownStatus(statusOf(alias.value), props.person.is_self));
 
     const statusWords = computed((): string | null => faceStatus.value ? cardStatusWords(faceStatus.value, new Date()) : null);
 
@@ -617,7 +618,7 @@
     ]);
 
     /** The conversations the two share as the platform listed them; none on the person's own panel, nor a bot's. */
-    const sharedRooms = computed((): SharedConversation[] => props.person.is_self || isBot.value ? [] : props.person.shared_conversations ?? []);
+    const sharedRooms = computed((): SharedConversation[] => props.person.is_self || isBot.value || props.person.is_inactive ? [] : props.person.shared_conversations ?? []);
 
     /** Whether they share more than the ones listed, which the platform says without counting them. */
     const hasMoreShared = computed((): boolean => props.person.shared_conversations_more === true);

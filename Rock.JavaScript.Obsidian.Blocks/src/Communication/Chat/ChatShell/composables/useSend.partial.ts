@@ -32,7 +32,7 @@
 // nothing more is sent, a wait to send again sends nothing, and no answer still on its way
 // reaches the screen.
 import { computed, onBeforeUnmount, reactive, Ref, watch } from "vue";
-import { AttachmentItem, ChatError, DisplayPiece, FailureWords, isFileItem, isGifItem, MessageBlock, PendingMessage, QuotedMessage, QuoteKind, RoomKind, SidebarRow, TimelineMessage } from "../types.partial";
+import { AttachmentItem, ChatError, ChatPerson, DisplayPiece, FailureWords, isFileItem, isGifItem, MessageBlock, PendingMessage, QuotedMessage, QuoteKind, RoomKind, SidebarRow, TimelineMessage } from "../types.partial";
 import { sendingQuietMs, sentHoldMs } from "../feedLayout.partial";
 import { tokenDuration } from "../ui/brand.partial";
 import { failureWords, finalRefusals, finalWords, inRoomKind, isConnectionCause, isRefusedForGood, messageForError, readOnlySentence } from "../errors.partial";
@@ -274,8 +274,12 @@ export function isComposerOpen(serviceState: string): boolean {
  *
  * @returns The sentence, or null.
  */
-export function lockedReason(row: Pick<SidebarRow, "can_post" | "can_post_code" | "can_post_reason"> | null, service?: ChatSettings["service"]): string | null {
+export function lockedReason(row: Pick<SidebarRow, "can_post" | "can_post_code" | "can_post_reason" | "dm_people"> & { people?: ChatPerson[] } | null, service?: ChatSettings["service"]): string | null {
     const code = row?.can_post_code ?? null;
+    if (code === "authz.dm_unavailable" && (row?.dm_people ?? row?.people)?.[0]?.is_inactive) {
+        return "This person is no longer active here.";
+    }
+
     if (row?.can_post === false && code !== "authz.join_required" && code !== "rpc.maintenance") {
         return row.can_post_reason?.trim() || (code === "rpc.read_only" ? readOnlySentence : "You can't post in this conversation.");
     }

@@ -2399,6 +2399,14 @@ describe("the profile card's openers", () => {
         return ((wrapper.emitted("messageAction") ?? []) as Array<[PersonRequest]>).map(([request]) => request).filter(request => request.kind === "person");
     }
 
+    test("an inactive author opens from the face and name without being listed as a live leader", async () => {
+        const wrapper = draw({ message: message({ sender_listed: false, sender_is_inactive: true, sender_is_leader: true }), isChannel: true, position: "first" });
+        await wrapper.get("[data-testid='sender-name']").trigger("click");
+        await wrapper.get("[data-testid='sender-avatar']").trigger("click");
+        expect(personRequests(wrapper).map(request => request.personAliasGuid)).toEqual([anna, anna]);
+        expect(wrapper.find("[data-testid='leader-pill']").exists()).toBe(false);
+    });
+
     test("in Community, the head's name and face are buttons asking for the author's card", async () => {
         const wrapper = draw({ message: message(), isChannel: true, position: "first" });
 

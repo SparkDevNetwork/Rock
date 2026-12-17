@@ -324,11 +324,11 @@ export function useMessageRowView(props: Readonly<MessageRowViewSource>) {
 
     /**
      * The author whose card the name and face open: a stored message's sender. A send not stored
-     * yet, a line from the church and a sender the church no longer lists name no one to open.
+     * yet, a line from the church and a sender on the Chat Ban List name no one to open.
      */
     const authorGuid = computed((): string | null => {
         const message = props.message;
-        return message?.person_alias_guid && message.sender_listed !== false && !message.blocked ? message.person_alias_guid : null;
+        return message?.person_alias_guid && (message.sender_listed !== false || message.sender_is_inactive) && !message.blocked ? message.person_alias_guid : null;
     });
 
     const face = computed((): Face => ({

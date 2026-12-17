@@ -21,6 +21,10 @@
 
         <div class="chat-header-id">
             <ChannelMark v-if="kind === 'channel'" class="chat-header-ic" :isPublic="isPublic" :imageUrl="iconUrl" :tileName="title" />
+            <button v-else-if="inactivePeer" type="button" class="chat-header-person" :aria-label="`Profile, ${title}`"
+                    data-testid="header-person" @click="openIdentity">
+                <Avatar :people="faces" :size="36" />
+            </button>
             <Avatar v-else-if="kind === 'person' && faces.length > 0" :key="otherAlias ?? undefined" :people="faces" :size="36" :status="otherStatus" />
             <GroupFace v-else-if="kind === 'group'" :people="faces" :count="groupOtherCount" :size="36" />
 
@@ -34,7 +38,7 @@
                            ref="titleElement"
                            class="chat-header-name-row"
                            v-bind="detailsAttributes"
-                           @click="openDetails"
+                           @click="openIdentity"
                            @mouseenter="titleTip.onPointerEnter"
                            @mouseleave="titleTip.hideTip"
                            @pointerdown="titleTip.onPointerDown"
@@ -151,7 +155,7 @@
         </div>
     </header>
 
-    <Tip :tip="titleTip">{{ detailsWords }}</Tip>
+    <Tip :tip="titleTip">{{ identityWords }}</Tip>
     <Tip :tip="pileTip">{{ membersButton?.tip }}</Tip>
 
     <div v-if="banner"
@@ -195,6 +199,14 @@
     gap: 12px;
     align-items: center;
     min-width: 0;
+}
+
+.chat-header-person {
+    display: flex;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    border-radius: var(--chat-r-full);
 }
 
 /*
@@ -421,6 +433,7 @@ button.chat-header-name-row:hover .chat-header-chev {
     import { computed, PropType, ref, watch } from "vue";
     import { NotifyMode, notifyIconFor, notifyOptionsFor } from "../composables/usePrefs.partial";
     import { useFaceStatus } from "../composables/usePresenceStatus.partial";
+    import type { MessageActionRequest } from "../composables/useMessageActions.partial";
     import { ChannelFacts, ChatPerson, RoomKind } from "../types.partial";
     import { useChatSession } from "../chatSession.partial";
     import Avatar, { AvatarPerson } from "../ui/avatar.partial.obs";
@@ -455,6 +468,7 @@ button.chat-header-name-row:hover .chat-header-chev {
         (e: "members"): void,
         /** The person is reaching for the members button, so what the panel needs can be read first. */
         (e: "membersIntent"): void,
+        (e: "person", request: Extract<MessageActionRequest, { kind: "person" }>): void,
         (e: "details", title: HTMLElement): void,
         /** A notify mode other than the room's own was chosen from the bell's menu. */
         (e: "notify", mode: NotifyMode): void,
@@ -711,7 +725,8 @@ button.chat-header-name-row:hover .chat-header-chev {
      * switch that shows another person draws another face, so the new person's badge and photo are
      * drawn as state, never faded from the last person's.
      */
-    const otherAlias = computed((): string | null => props.kind === "person" ? props.people[0]?.person_alias_guid.toLowerCase() ?? null : null);
+    const inactivePeer = computed(() => props.kind === "person" && props.people[0]?.is_inactive ? props.people[0] : null);
+    const otherAlias = computed((): string | null => props.kind === "person" && !inactivePeer.value ? props.people[0]?.person_alias_guid.toLowerCase() ?? null : null);
 
     const statusOf = useFaceStatus(() => otherAlias.value ? [otherAlias.value] : [], 1);
 
@@ -761,6 +776,8 @@ button.chat-header-name-row:hover .chat-header-chev {
     /** What the title button opens, said in its tooltip. */
     const detailsWords = computed((): string => props.kind === "channel" ? "Channel details" : "Conversation details");
 
+    const identityWords = computed(() => inactivePeer.value ? "View profile" : detailsWords.value);
+
     /** What the header's Search looks through, this room alone, the same words on the button and in a compact header's More. */
     const searchWords = computed((): string => `Search in ${props.title}`);
 
@@ -775,7 +792,7 @@ button.chat-header-name-row:hover .chat-header-chev {
         ? {
             "type": "button",
             "aria-haspopup": "dialog",
-            "aria-label": `${props.title}${otherStatus.value?.label ?? ""}, ${isPrivateChannel.value ? "private " : ""}${detailsWords.value.toLowerCase()}`,
+            "aria-label": `${props.title}${otherStatus.value?.label ?? ""}, ${isPrivateChannel.value ? "private " : ""}${identityWords.value.toLowerCase()}`,
             "data-testid": "header-details",
             "data-focus-stop": "header"
         }
@@ -904,6 +921,17 @@ button.chat-header-name-row:hover .chat-header-chev {
         else if (key !== props.notifyMode && (key === "all" || key === "mentions" || key === "silent")) {
             emit("notify", key);
         }
+    }
+
+    /** An old conversation keeps the person's profile on the face and name, and room settings in the menu. */
+    function openIdentity(event: MouseEvent): void {
+        if (!inactivePeer.value) {
+            openDetails();
+            return;
+        }
+
+        titleTip.hideTip();
+        emit("person", { kind: "person", personAliasGuid: inactivePeer.value.person_alias_guid, anchor: event.currentTarget as HTMLElement, place: "opener" });
     }
 
     function openDetails(): void {

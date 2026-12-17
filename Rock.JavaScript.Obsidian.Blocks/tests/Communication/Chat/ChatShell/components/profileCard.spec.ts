@@ -645,6 +645,14 @@ describe("online status", () => {
         return found.exists() ? found.text().replace(/\s+/g, " ").trim() : null;
     };
 
+    test("an inactive person keeps Details without presence, Message or a suggestion to mention them", () => {
+        const w = mountCard(profile({ person_alias_guid: anna, is_inactive: true, can_message: false }));
+        expect(badgesIn(identity(w))).toEqual([]);
+        expect(line(w)).toBe("No longer active here");
+        expect(actionIds(w)).toEqual(["profile-details-open", "profile-more"]);
+        expect(w.find("[data-testid='profile-cannot-message']").exists()).toBe(false);
+    });
+
     test("the card draws the person's badge and their words on the campus line", () => {
         const w = mountCard(profile({ person_alias_guid: anna.toUpperCase() }));
 

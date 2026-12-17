@@ -949,7 +949,8 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
             sender_nick_name: sender?.sender_nick_name,
             sender_last_name: sender?.sender_last_name,
             sender_avatar_url: sender?.sender_avatar_url,
-            sender_listed: sender?.sender_listed
+            sender_listed: sender?.sender_listed,
+            sender_is_inactive: sender?.sender_is_inactive
         } as TimelineMessage;
 
         // A first-time replier has nothing held here, but is among the root's repliers once

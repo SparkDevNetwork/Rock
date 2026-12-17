@@ -537,7 +537,7 @@
      * The other person of a two-person room, by primary alias, which keys the face: details kept
      * open across a room switch draw another person as another face, never faded from the last.
      */
-    const otherAlias = computed((): string | null => props.kind === "person" ? props.facts.people[0]?.person_alias_guid.toLowerCase() ?? null : null);
+    const otherAlias = computed((): string | null => props.kind === "person" && !props.facts.people[0]?.is_inactive ? props.facts.people[0]?.person_alias_guid.toLowerCase() ?? null : null);
 
     // Asked about while closed too: the dialog draws the other person from the room's facts, read
     // once at the room's open, with no read of its own, so only the exchanges keep their status

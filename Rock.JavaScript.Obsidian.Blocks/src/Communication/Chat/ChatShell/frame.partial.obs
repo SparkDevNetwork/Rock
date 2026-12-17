@@ -156,6 +156,7 @@
                                 @notify="onRoomChoice({ kind: 'notify', mode: $event })"
                                 @star="onRoomChoice({ kind: 'star' })"
                                 @back="stepBack"
+                                @person="onMessageAction($event, null)"
                                 @details="openDetails" />
 
                     <MessageFeed v-if="activeChannelId"

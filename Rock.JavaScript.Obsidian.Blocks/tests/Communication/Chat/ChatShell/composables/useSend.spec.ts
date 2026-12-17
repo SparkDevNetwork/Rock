@@ -703,6 +703,14 @@ describe("the composer and the service state", () => {
 describe("the composer's locked reason", () => {
     const row = (code: string | null, reason: string | null, canPost = false): SidebarRow => ({ can_post: canPost, can_post_code: code, can_post_reason: reason } as SidebarRow);
 
+    test("only an inactive peer gets the historical conversation explanation", () => {
+        const unavailable = row("authz.dm_unavailable", "Unavailable");
+        const peer = { person_alias_guid: "a", nick_name: "Anna", last_name: "Kim", avatar_url: null, is_inactive: true };
+        expect(lockedReason({ ...unavailable, dm_people: [peer] })).toBe("This person is no longer active here.");
+        expect(lockedReason({ ...unavailable, people: [peer] })).toBe("This person is no longer active here.");
+        expect(lockedReason(unavailable)).toBe("Unavailable");
+    });
+
     test("is the row's sentence where the person cannot post, else a plain one", () => {
         expect(lockedReason(row("rpc.not_allowed", "Only leaders can post here."))).toBe("Only leaders can post here.");
         expect(lockedReason(row("rpc.not_allowed", "  "))).toBe("You can't post in this conversation.");

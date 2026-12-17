@@ -22,6 +22,7 @@
 import {
     applyMessageChange,
     blockedCopy,
+    combine,
     isMessageChange,
     linkPreviewOf,
     quotingTitle
@@ -163,4 +164,11 @@ describe("the quote strip's title", () => {
     ])("%s", (_what, quote, isOwn, title) => {
         expect(quotingTitle(quote, isOwn)).toBe(title);
     });
+});
+
+test("a fresh sender replaces the historical profile flag after reactivation, a ban or a block", () => {
+    const inactive = message({ sender_is_inactive: true, sender_listed: false });
+    expect(combine(inactive, message({ sender_listed: true })).sender_is_inactive).toBeUndefined();
+    expect(combine(inactive, message({ sender_listed: false })).sender_is_inactive).toBeUndefined();
+    expect(blockedCopy(inactive).sender_is_inactive).toBeFalsy();
 });

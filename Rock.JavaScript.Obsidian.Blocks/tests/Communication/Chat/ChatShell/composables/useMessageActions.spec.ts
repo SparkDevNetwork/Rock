@@ -1058,6 +1058,7 @@ describe("the message menu", () => {
             const botPost = message(42, { sender_is_bot: true });
 
             expect(offers(botPost, "replyInDm")).toBe(false);
+            expect(offers(message(42, { sender_is_inactive: true }), "replyInDm")).toBe(false);
             expect(offers(botPost, "forward")).toBe(true);
         });
 

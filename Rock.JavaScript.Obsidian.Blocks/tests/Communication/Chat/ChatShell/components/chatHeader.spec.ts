@@ -216,6 +216,17 @@ describe("the subtitle, from the room's facts", () => {
         expect(w.find("[data-testid='header-subtitle']").exists()).toBe(false);
     });
 
+    test("an inactive peer opens from both the face and title while conversation details stay on the menu", async () => {
+        const peer = { ...anna(null), is_inactive: true };
+        const w = mountHeader({ title: "Anna Reyes", kind: "person", people: [peer], isPrefsOffered: true });
+        await w.get("[data-testid='header-person']").trigger("click");
+        await w.get("[data-testid='header-title']").trigger("click");
+        expect(w.emitted("person")?.map(([request]) => (request as { personAliasGuid: string }).personAliasGuid))
+            .toEqual([peer.person_alias_guid, peer.person_alias_guid]);
+        expect(w.emitted("details")).toBeUndefined();
+        expect(w.find("[data-testid='header-status']").exists()).toBe(false);
+    });
+
     test("is left out in a conversation of two, whose facts carry no campus: only a person's card names it", () => {
         const shown = mountHeader({ title: "Anna Reyes", kind: "person", people: [{ person_alias_guid: "anna-reyes", nick_name: "Anna", last_name: "Reyes", avatar_url: null }], facts: facts({ channel_type: "dm", member_count: 2, people: [anna({ badge_keys: [] })] }) });
         expect(shown.find("[data-testid='header-subtitle']").exists()).toBe(false);

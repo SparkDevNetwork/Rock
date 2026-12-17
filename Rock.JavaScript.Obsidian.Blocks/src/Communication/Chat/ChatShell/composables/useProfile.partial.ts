@@ -259,7 +259,7 @@ export function createProfile(dependencies: ProfileDependencies): Profile {
                 }
 
                 const current = state.card as ProfileCardState;
-                if (current.rock.kind === "loading" && read.details !== null && !isWaitOver) {
+                if (current.rock.kind === "loading" && !read.is_inactive && read.details !== null && !isWaitOver) {
                     return;
                 }
 

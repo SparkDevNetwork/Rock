@@ -869,7 +869,8 @@
 
     /** A two-person conversation's other person, by primary alias; empty for a row that names none. */
     function otherAliasOf(row: SidebarRow): string {
-        return rowPeople(row)[0]?.person_alias_guid ?? "";
+        const peer = rowPeople(row)[0];
+        return peer?.is_inactive ? "" : peer?.person_alias_guid ?? "";
     }
 
     /** What a two-person row's face draws of its other person's status. */

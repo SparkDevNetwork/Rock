@@ -31,7 +31,8 @@
                     <p v-if="isBot && botDescription" class="chat-pc-about" data-testid="profile-about">{{ botDescription }}</p>
                     <!-- Their status first, in words, since a phone has no tooltip; the dot between is drawn for the eye and a screen reader hears a comma. -->
                     <ProfilePoints :person="person" class="chat-pc-facts">
-                        <div v-if="campusName || cardWords" class="chat-pc-line" data-testid="profile-line">
+                        <div v-if="person.is_inactive" class="chat-pc-line" data-testid="profile-line">No longer active here</div>
+                        <div v-else-if="campusName || cardWords" class="chat-pc-line" data-testid="profile-line">
                             <span v-if="cardWords" class="chat-pc-status" data-testid="profile-status">{{ cardWords }}</span>
                             <span v-if="cardWords && campusName" class="chat-sr-only">, </span>
                             <span v-if="campusName" class="chat-pc-campus" data-testid="profile-campus"><Icon class="chat-pc-ic" name="pin" size="xs" /><span class="chat-pc-place">{{ campusName }}</span></span>
@@ -51,7 +52,7 @@
                     <Icon class="chat-pc-ic" name="ban" size="xs" />
                     <span><b>You blocked {{ sentenceName }}.</b> You won't see their messages, and they can't message you.</span>
                 </div>
-                <div v-else-if="!person.is_self && !person.can_message && !isBot" class="chat-pc-muted" data-testid="profile-cannot-message">
+                <div v-else-if="!person.is_self && !person.can_message && !isBot && !person.is_inactive" class="chat-pc-muted" data-testid="profile-cannot-message">
                     <Icon class="chat-pc-ic" name="mail" size="xs" />
                     <span><b>Direct messages aren't available with {{ sentenceName }}.</b> You can still mention them in a channel you share.</span>
                 </div>
@@ -63,7 +64,7 @@
                                 data-testid="profile-settings"
                                 @click="emit('settings')">Settings</Button>
                     </span>
-                    <span v-else-if="person.can_message" class="chat-pc-wide">
+                    <span v-else-if="person.can_message && !person.is_inactive" class="chat-pc-wide">
                         <Button kind="brand"
                                 block
                                 icon="message"
@@ -362,13 +363,13 @@
      */
     const alias = computed((): string => props.person.person_alias_guid.toLowerCase());
 
-    const statusOf = useFaceStatus(() => [alias.value], 1);
+    const statusOf = useFaceStatus(() => props.person.is_inactive ? [] : [alias.value], 1);
 
     /** A bot's card says what it is and is no way to reach it: no status, campus or Message, and Details only for its editor. */
     const isBot = computed((): boolean => props.person.is_bot === true);
 
     /** What the card draws of the person's status: her own face on her own card, her Appear offline included; none for a bot. */
-    const cardStatus = computed(() => isBot.value ? null : shownStatus(statusOf(alias.value), props.person.is_self));
+    const cardStatus = computed(() => isBot.value || props.person.is_inactive ? null : shownStatus(statusOf(alias.value), props.person.is_self));
 
     /** The campus line's words, the same on her own card as on everyone else's but for Appear offline. */
     const cardWords = computed((): string | null => cardStatus.value ? cardStatusWords(cardStatus.value, new Date()) : null);

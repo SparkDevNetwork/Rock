@@ -3277,7 +3277,7 @@ describe("one shape for every copy of a message", () => {
     });
 
     test("every key a page row states is either a state field a new message has, or one a copy keeps as stated, never both", () => {
-        const stated = Object.keys(pageRow({ id: 1 }, { helped: true, helped_by: null })).sort();
+        const stated = Object.keys(pageRow({ id: 1 }, { helped: true, helped_by: null, sender_is_inactive: true })).sort();
         const classed = [...Object.keys(newMessageState), ...keptAsStated].sort();
 
         expect(classed).toEqual(stated);

@@ -753,7 +753,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
                 // The live copy names its sender; one from a platform that does not takes the
                 // name and photo from the sender's newest message already held.
                 const messages = state(channelId).messages;
-                let sender: Pick<TimelineMessage, "sender_nick_name" | "sender_last_name" | "sender_avatar_url" | "sender_listed"> | undefined
+                let sender: Pick<TimelineMessage, "sender_nick_name" | "sender_last_name" | "sender_avatar_url" | "sender_listed" | "sender_is_inactive"> | undefined
                     = created.sender_nick_name !== undefined ? created : undefined;
                 for (let i = messages.length - 1; i >= 0 && !sender; i--) {
                     if (messages[i].person_alias_guid === created.person_alias_guid && messages[i].sender_nick_name !== undefined) {
@@ -769,7 +769,8 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
                     sender_nick_name: sender?.sender_nick_name,
                     sender_last_name: sender?.sender_last_name,
                     sender_avatar_url: sender?.sender_avatar_url,
-                    sender_listed: sender?.sender_listed
+                    sender_listed: sender?.sender_listed,
+                    sender_is_inactive: sender?.sender_is_inactive
                 } as TimelineMessage, rev));
                 if (isLive) {
                     dependencies.motion.arrived(created, quoteKey(channelId));
