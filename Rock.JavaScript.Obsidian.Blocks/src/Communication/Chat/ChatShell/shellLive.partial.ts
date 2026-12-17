@@ -25,6 +25,7 @@ import type { Connection } from "./connection.partial";
 import type { CallResult } from "./platformCall.partial";
 import { isTimelineMessage } from "./heldMessage.partial";
 import { isOwnMessage } from "./feedLayout.partial";
+import type { ChannelLast } from "./stores/channelStore.partial";
 import type { RealtimeHubDependencies } from "./composables/useRealtimeHub.partial";
 import type { BlocksChange } from "./composables/useBlocks.partial";
 import type { MeSettings } from "./composables/usePrefs.partial";
@@ -58,8 +59,10 @@ const maxTimerWaitMs = 2_147_483_647;
 /** The live signals that state a row's value, and so can be replayed over a sidebar's answer; a big room's ring among them. */
 const replayedEvents = new Set(["channel.unread", "channel.mention", "dm.preview", "channel.read", "room.rang"]);
 
-/** A change kept while a sidebar read is out: a personal event, or a save of a read position. */
-type JournaledChange = { event: string, payload: unknown } | { channelId: string, result: MarkReadResult, sentAt: number | undefined };
+/** A change to replay over a sidebar read. Keep the first receipt time, never the replay time. */
+type JournaledChange = { event: string, payload: unknown, receivedAt?: string }
+    | { channelId: string, last: ChannelLast | null, withdrawnId?: number }
+    | { channelId: string, result: MarkReadResult, sentAt: number | undefined };
 
 /** What keeping the client current reads from the shell. */
 export type ShellLiveDependencies = {
@@ -138,6 +141,9 @@ export type ShellLive = {
      * since a hidden page's timers are throttled and a frozen or sleeping page's do not run.
      */
     mendIfDue: () => void;
+
+    /** The server confirmed a post, possibly before the room's own copy arrived. */
+    notePost: (channelId: string, last: ChannelLast) => void;
 
     /** Keeps a save that landed while a sidebar read is out, to replay over its answer. */
     noteSave: (channelId: string, result: MarkReadResult, sentAt: number | undefined) => void;
@@ -220,6 +226,38 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
 
     /** The changes that arrived while a read is out, replayed over its answer; null while none is out. */
     let sidebarJournal: JournaledChange[] | null = null;
+
+    function notePost(channelId: string, last: ChannelLast): void {
+        channels.applyChannelLast(channelId, last);
+        sidebarJournal?.push({ channelId, last });
+    }
+
+    // Both a local delete answer and a room broadcast reach the revision holders. By now
+    // the timeline has applied it. Only walk back through a known run of visible messages.
+    timelines.revisions.register(message => blocks.mask(message), (channelId, id, _update, withdrawn) => {
+        const row = withdrawn ? channels.rowOf(channelId) : undefined;
+        if (row?.room_kind !== "channel" || row.last_message_id !== id) {
+            return;
+        }
+        const timeline = timelines.state(channelId);
+        const index = timeline.messages.findIndex(message => message.id === id);
+        if (!timeline.isLoaded || timeline.isBehind || index < 0) {
+            return;
+        }
+        let last: ChannelLast | null = null;
+        for (let i = index - 1; i >= 0; i--) {
+            const message = timeline.messages[i];
+            if (isTimelineMessage(message) && message.message_type !== "system" && !message.deleted_at
+                && !message.blocked && (!message.visibility || message.visibility === "visible")) {
+                last = { id: message.id, at: message.created_at, isOwn: isOwnMessage(message, personAliasGuid) };
+                break;
+            }
+        }
+        if (last || !timeline.hasMore) {
+            channels.applyChannelLast(channelId, last, id);
+            sidebarJournal?.push({ channelId, last, withdrawnId: id });
+        }
+    });
 
     /** The wait before a rejoin's sidebar read, pending; null when none is. */
     let sidebarWait: ReturnType<typeof setTimeout> | null = null;
@@ -446,32 +484,37 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
                 });
             }
         }
-        // through the settings, which keep any room setting whose save is still out
-        prefs.setRooms(rows, saved);
-        // every load restates the unread mentions, so one read elsewhere stops lighting the dot
-        mentions.setUnread(answer?.me?.unread_mentions ?? []);
-        // the person's own switches, as another device may have changed them since
-        prefs.setMe(answer?.me, saved);
-        // Only the sidebar call names whom they blocked: chat_set_prefs answers its own part of me
-        // and never this, so the set is the blocks' own.
-        blocks.setAliases(answer?.me?.blocked_aliases);
-        if (Array.isArray(answer?.reactions)) {
-            favorites.splice(0, favorites.length, ...answer.reactions);
-        }
-        // a profile card names a person's badge keys by these
-        channels.setBadges(Array.isArray(answer?.badges) ? answer.badges : []);
+        channels.batchRows(() => {
+            // through the settings, which keep any room setting whose save is still out
+            prefs.setRooms(rows, saved);
+            // every load restates the unread mentions, so one read elsewhere stops lighting the dot
+            mentions.setUnread(answer?.me?.unread_mentions ?? []);
+            // the person's own switches, as another device may have changed them since
+            prefs.setMe(answer?.me, saved);
+            // Only the sidebar call names whom they blocked: chat_set_prefs answers its own part of me
+            // and never this, so the set is the blocks' own.
+            blocks.setAliases(answer?.me?.blocked_aliases);
+            if (Array.isArray(answer?.reactions)) {
+                favorites.splice(0, favorites.length, ...answer.reactions);
+            }
+            // a profile card names a person's badge keys by these
+            channels.setBadges(Array.isArray(answer?.badges) ? answer.badges : []);
 
-        // In arrival order, through the same handlers; each states a value, and a mention the
-        // answer already counted is not counted again.
-        for (const change of journal) {
-            if ("event" in change) {
-                channels.applyPersonalEvent(change.event, change.payload, true);
-                mentions.applyPersonalEvent(change.event, change.payload);
+            // In arrival order, through the same handlers; each states a value, and a mention the
+            // answer already counted is not counted again.
+            for (const change of journal) {
+                if ("event" in change) {
+                    channels.applyPersonalEvent(change.event, change.payload, true, change.receivedAt);
+                    mentions.applyPersonalEvent(change.event, change.payload);
+                }
+                else if ("last" in change) {
+                    channels.applyChannelLast(change.channelId, change.last, change.withdrawnId);
+                }
+                else {
+                    applySave(change.channelId, change.result, change.sentAt);
+                }
             }
-            else {
-                applySave(change.channelId, change.result, change.sentAt);
-            }
-        }
+        });
 
         // each row's revision against the room's timeline, which a room without one never reads
         for (const row of rows) {
@@ -666,20 +709,21 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
                 sender.landed({ id: created.id, client_key: created.client_key });
             }
 
-            // An arrival this tab hears is news for the room's row, as the platform's unread signal
-            // is, by the same rule: on the timeline, not a system line (the platform never moves
-            // the pointer for one), not the reader's own, not from someone they blocked. That signal goes only to a reader whose saved position reached the room's
-            // newest, and a line seen here is saved only on leaving, so the room's own topic is
-            // what tells the row of the next one; only seeing it clears it. A room the sidebar
-            // does not hold is left alone, so a stray event never reads the sidebar again. A room's
-            // copy always names its sender, null on a system line.
+            // The room still speaks when an unread channel has stopped signalling. Its own
+            // copy supplies the posting time, including when it beats the sender's answer.
             const arrival = payload as (Partial<TimelineMessage> & Pick<TimelineMessage, "person_alias_guid">) | null;
             if (event === "message.created" && typeof arrival?.id === "number" && isTimelineMessage(arrival)
-                && arrival.message_type !== "system" && !isOwnMessage(arrival, personAliasGuid) && arrival.blocked !== true && channels.rowOf(channelId)) {
-                const unread = { channel_id: channelId, message_id: arrival.id };
-                channels.applyPersonalEvent("channel.unread", unread);
-                // replayed over a sidebar read still out, which may predate it
-                sidebarJournal?.push({ event: "channel.unread", payload: unread });
+                && arrival.message_type !== "system" && !arrival.blocked && !arrival.deleted_at && (!arrival.visibility || arrival.visibility === "visible")) {
+                const row = channels.rowOf(channelId);
+                const isOwn = isOwnMessage(arrival, personAliasGuid);
+                if (row?.room_kind === "channel" && arrival.created_at) {
+                    notePost(channelId, { id: arrival.id, at: arrival.created_at, isOwn });
+                }
+                else if (row && !isOwn) {
+                    const unread = { channel_id: channelId, message_id: arrival.id };
+                    channels.applyPersonalEvent("channel.unread", unread);
+                    sidebarJournal?.push({ event: "channel.unread", payload: unread });
+                }
             }
         },
         onPersonalEvent: (event, payload) => {
@@ -714,10 +758,11 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             if (event === "dm.preview" && preview !== null && typeof preview === "object" && "status" in preview) {
                 presence.status.carried(preview.sender?.person_alias_guid, preview.status);
             }
-            channels.applyPersonalEvent(event, payload);
+            const receivedAt = event === "channel.unread" || event === "room.rang" ? new Date().toISOString() : undefined;
+            channels.applyPersonalEvent(event, payload, false, receivedAt);
             mentions.applyPersonalEvent(event, payload);
             if (replayedEvents.has(event)) {
-                sidebarJournal?.push({ event, payload });
+                sidebarJournal?.push({ event, payload, receivedAt });
             }
 
             const changed = (payload as Partial<Record<keyof ChannelUnreadEvent, unknown>> | null)?.channel_id;
@@ -800,6 +845,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         readLost,
         reloadSidebar,
         mendIfDue,
+        notePost,
         noteSave: (channelId, result, sentAt) => {
             sidebarJournal?.push({ channelId, result, sentAt });
         },

@@ -775,6 +775,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         factsKindOf: channelId => rooms.factsOf(channelId)?.room_kind ?? null,
         // a room marked unread while not open here takes the platform's line on the page it holds
         markHeldTimeline: (...args) => void timelines.markUnread(...args),
+        isWithdrawn: id => timelines.revisions.withdrawnSince(id, 0),
         // a big room's ring names its writers, by which the row bolds as a small room's signal does
         personAliasGuid,
         isBlocked: alias => blocks.isBlocked(alias)
@@ -1240,6 +1241,9 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 attachments.release(files);
             }
             const sent = (result.data ?? {}) as Partial<SendAnswer>;
+            if (typeof sent.id === "number" && sent.created_at && (!reply || reply.isShownInChannel) && roomKindOf(channelId) === "channel") {
+                live.notePost(channelId, { id: sent.id, at: sent.created_at, isOwn: true });
+            }
             return {
                 ok: true,
                 id: sent.id as number,

@@ -35,8 +35,8 @@
 // what the feed showed, which reaches the store by the same route as another tab's. The sidebar
 // and the app's icon leave the open room out while it is open, so it is drawn plain meanwhile.
 //
-// A direct message's row is kept whole instead: its preview, time and order follow every change
-// to the room's last message, on the sender's own devices too. A channel's row only bolds.
+// A channel follows the time of its latest post. A direct message also carries a preview,
+// kept current on the sender's own devices too.
 //
 // A direct message is begun by its first message, so the platform's sidebar lists one only once
 // a message is written in it. The conversation the person is starting is open before that, so its
@@ -48,8 +48,8 @@
 // and leaves once another opens, as the platform's sidebar leaves it out from then on.
 //
 // With Unread on top, the person's own choice, the rows unread come first, the sidebar drawing
-// them as a section of their own. The room open never changes place while it is open, so nothing
-// moves under the pointer: one opened while unread is held among them, read, until another opens.
+// them as a section of their own. The room open stays in its section:
+// one opened while unread is held among them, read, until another opens.
 import { computed, reactive } from "vue";
 import { personName } from "../ui/face.partial";
 import { ChannelMentionEvent, ChannelReadEvent, ChannelUnreadEvent, ChatBadge, ChatPerson, DmPreviewEvent, MarkReadResult, RoomKind, RoomRangEvent, SidebarRow } from "../types.partial";
@@ -76,6 +76,9 @@ export type ChannelStoreDependencies = {
 
     /** The reader's primary alias, which a ring's writers are named by; without it no writer is the reader. */
     personAliasGuid?: string;
+
+    /** A delayed notification can outlive the message it names. */
+    isWithdrawn?: (messageId: number) => boolean;
 
     /** Whether the reader blocked a person, whose messages are no news to them; none without it. */
     isBlocked?: (personAliasGuid: string) => boolean;
@@ -175,7 +178,13 @@ export type ChannelStore = {
      * An event on the person's own topic; replayed when a sidebar reload that was in flight as it
      * arrived has since landed.
      */
-    applyPersonalEvent: (event: string, payload: unknown, isReplay?: boolean) => void;
+    applyPersonalEvent: (event: string, payload: unknown, isReplay?: boolean, receivedAt?: string) => void;
+
+    /** A confirmed post or the known predecessor of a withdrawn post. */
+    applyChannelLast: (channelId: string, last: ChannelLast | null, withdrawnId?: number) => void;
+
+    /** Install a sidebar and replay its journal with one final sort. */
+    batchRows: (apply: () => void) => void;
 
     /**
      * A save of the read position came back. `sentAt` is what `saveSent` answered as the save set
@@ -211,6 +220,9 @@ export type ChannelStore = {
      */
     applyPosting: (channelId: string, posting: Pick<SidebarRow, "can_post" | "can_post_code" | "can_post_reason">) => void;
 };
+
+/** Only the facts the sidebar needs from a channel message. */
+export type ChannelLast = { id: number, at: string, isOwn: boolean };
 
 /** Where the first sidebar stands. */
 export type SidebarLoadState = "loading" | "loaded" | "failed";
@@ -427,15 +439,64 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         }
     }
 
+    // A personal signal or a bell has no posting time. Use its first receipt until the room's
+    // copy, the send answer or a fresh sidebar supplies the time. Imports can pin ids, so an
+    // id compares messages in one room only, never the times of two rooms.
+    const needsTime = new WeakSet<SidebarRow>();
+
+    function noteSignalTime(row: SidebarRow, receivedAt: string | undefined): void {
+        needsTime.add(row);
+        if (receivedAt && (!row.last_message_at || Date.parse(receivedAt) > Date.parse(row.last_message_at))) {
+            row.last_message_at = receivedAt;
+            sortRows();
+        }
+        else {
+            sortUnreadFirst();
+        }
+    }
+
+    function applyChannelLast(channelId: string, last: ChannelLast | null, withdrawnId?: number): void {
+        const row = find(channelId);
+        if (!row || row.room_kind !== "channel" || !row.is_member) {
+            return;
+        }
+        if (withdrawnId !== undefined) {
+            if (row.last_message_id !== withdrawnId) {
+                return;
+            }
+        }
+        else {
+            if (!last || dependencies.isWithdrawn?.(last.id) || (row.last_message_id !== null && last.id < row.last_message_id)) {
+                return;
+            }
+            if (last.id === row.last_message_id) {
+                if (needsTime.delete(row)) {
+                    row.last_message_at = last.at;
+                    sortRows();
+                }
+                return;
+            }
+            unhideOnNew(row);
+        }
+
+        needsTime.delete(row);
+        row.last_message_id = last?.id ?? null;
+        row.last_message_at = last?.at ?? null;
+        row.last_message_is_own = last?.isOwn ?? false;
+        row.last_message_posted_by_rock = false;
+        row.is_unread = !isReadByOwnLast(row) && isUnreadAfterSave(row);
+        movedAt.set(channelId, ++moves);
+        sortRows();
+    }
+
     /** A signal that a channel has something the person has not read. */
-    function applyUnread(payload: unknown): void {
+    function applyUnread(payload: unknown, receivedAt?: string): void {
         const signal = payload as Partial<Record<keyof ChannelUnreadEvent, unknown>> | null;
         if (!signal || typeof signal.channel_id !== "string") {
             return;
         }
 
         const row = find(signal.channel_id);
-        unhideOnNew(row);
 
         // A reload would add no row for the room on screen that the sidebar leaves out, a room
         // being previewed; its row comes with the join.
@@ -450,6 +511,10 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         // it read, so a message at or below the position is already read: it moves the pointer
         // and bolds nothing.
         const messageId = typeof signal.message_id === "number" ? signal.message_id : null;
+        if (messageId !== null && (dependencies.isWithdrawn?.(messageId) || (row.last_message_id !== null && messageId < row.last_message_id))) {
+            return;
+        }
+        unhideOnNew(row);
         if (messageId === null || row.read_cursor === null || messageId > row.read_cursor) {
             row.is_unread = true;
         }
@@ -459,6 +524,10 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
             // the signal never announces a message the reader typed
             row.last_message_is_own = false;
             row.last_message_posted_by_rock = false;
+            if (row.room_kind === "channel" && row.is_member) {
+                noteSignalTime(row, receivedAt);
+                return;
+            }
         }
         sortUnreadFirst();
     }
@@ -482,7 +551,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
      * the reader, typing or in a post Rock made in her name, or someone she blocked: a small room's
      * per-person @all, the sidebar reload and the mentions inbox all leave those out.
      */
-    function applyRing(payload: unknown): void {
+    function applyRing(payload: unknown, receivedAt?: string): void {
         const ring = payload as Partial<Record<keyof RoomRangEvent, unknown>> | null;
         if (!ring || typeof ring.channel_id !== "string" || typeof ring.newest_message_id !== "number") {
             return;
@@ -491,7 +560,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         // a room the sidebar does not hold is not the person's to hear; the list read brings it
         const row = find(ring.channel_id);
         const newest = ring.newest_message_id;
-        if (!row || (row.read_cursor !== null && newest <= row.read_cursor)) {
+        if (!row || dependencies.isWithdrawn?.(newest) || (row.read_cursor !== null && newest <= row.read_cursor)) {
             return;
         }
 
@@ -500,16 +569,22 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         const isNews = ring.more === true || writers.some(writer => (row.read_cursor === null || writer.message_id > row.read_cursor)
             && !isReaderTyping(writer.alias, writer.by_rock) && dependencies.isBlocked?.(writer.alias) !== true);
         const active = ring.channel_id === store.activeChannelId;
-        if (!active && isNews) {
+        const writer = writers.find(w => w.message_id === newest);
+        const isNewer = row.last_message_id === null || newest > row.last_message_id;
+        const isNewUnread = !active && isNews && (isNewer || newest === row.last_message_id);
+        if (isNewUnread) {
             unhideOnNew(row);
             row.is_unread = true;
         }
-        if (!active && (row.last_message_id === null || newest > row.last_message_id)) {
-            const writer = writers.find(w => w.message_id === newest);
+        if (!active && isNewer && (!writer || !dependencies.isBlocked?.(writer.alias))) {
             row.last_message_id = newest;
             movedAt.set(row.channel_id, ++moves);
             row.last_message_is_own = isReader(writer?.alias);
             row.last_message_posted_by_rock = writer?.by_rock === true;
+            noteSignalTime(row, receivedAt);
+        }
+        else if (isNewUnread) {
+            sortUnreadFirst();
         }
 
         const answered = answerPointers.get(row.channel_id);
@@ -638,13 +713,32 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         sortRows();
     }
 
+    let batchDepth = 0;
+    let sortDue = false;
+
+    function batchRows(apply: () => void): void {
+        batchDepth++;
+        try {
+            apply();
+        }
+        finally {
+            if (--batchDepth === 0 && sortDue) {
+                sortDue = false;
+                sortRows();
+            }
+        }
+    }
+
     /**
      * Puts the rows back in the order the platform's sidebar call sorts them by: starred first,
      * then the newest last message (none last), then the room's id; with Unread on top, the rows
-     * placed among the unread come before all of those. A direct message's time and, with Unread
-     * on top, a room's unread are what move live, so this is the one place the client reorders.
+     * placed among the unread come before all of those.
      */
     function sortRows(): void {
+        if (batchDepth) {
+            sortDue = true;
+            return;
+        }
         const at = (row: SidebarRow): number => row.last_message_at ? Date.parse(row.last_message_at) : Number.NEGATIVE_INFINITY;
         const byId = (a: SidebarRow, b: SidebarRow): number => a.channel_id < b.channel_id ? -1 : a.channel_id > b.channel_id ? 1 : 0;
         const placed = (row: SidebarRow): number => store.isUnreadFirst && isUnreadPlaced(row, store.activeChannelId, store.heldUnreadId) ? 1 : 0;
@@ -706,7 +800,9 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         // A message the reader typed is read already, unless they marked the room unread; one the
         // answer names instead is nobody's the row knows of.
         const isTyped = (isKept || row.last_message_id === result.last_message_id) && isReadByOwnLast(row);
-        if (!isKept && result.last_message_id !== null) {
+        if (!isKept && result.last_message_id !== null && row.last_message_id !== result.last_message_id) {
+            // The read names the new pointer without a time. Let its room copy supply it.
+            needsTime.add(row);
             row.last_message_id = result.last_message_id;
         }
         // A read position only ever moves forward, so one behind what the row holds, from a tab
@@ -871,9 +967,12 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
             }
         },
 
-        applyPersonalEvent: (event: string, payload: unknown, isReplay?: boolean): void => {
+        batchRows,
+        applyChannelLast,
+
+        applyPersonalEvent: (event: string, payload: unknown, isReplay?: boolean, receivedAt?: string): void => {
             if (event === "channel.unread") {
-                applyUnread(payload);
+                applyUnread(payload, receivedAt ?? (isReplay ? undefined : new Date().toISOString()));
             }
             else if (event === "channel.mention") {
                 applyMention(payload, isReplay === true);
@@ -890,7 +989,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
                 dependencies.reloadSidebar();
             }
             else if (event === "room.rang") {
-                applyRing(payload);
+                applyRing(payload, receivedAt ?? (isReplay ? undefined : new Date().toISOString()));
             }
             // A membership, or a room's name, description or kind, changed: the signal carries
             // only the room's id, so its row is read again with the rest.

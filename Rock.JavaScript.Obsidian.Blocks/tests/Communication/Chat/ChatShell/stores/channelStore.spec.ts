@@ -125,6 +125,18 @@ describe("createChannelStore", () => {
         expect(reloads()).toBe(0);
     });
 
+    test.each([
+        ["channel.unread", { channel_id: two, message_id: 12 }],
+        ["room.rang", { channel_id: two, newest_message_id: 12, writers: [{ alias: "Ada", message_id: 12 }] }]
+    ] as const)("a new %s moves its channel ahead of older activity without fetching", (event, signal) => {
+        const { store: s, reloads } = store();
+
+        s.applyPersonalEvent(event, signal);
+
+        expect(s.listed.map(r => r.channel_id)).toEqual([two, one]);
+        expect(reloads()).toBe(0);
+    });
+
     test("a signal for a channel not in the sidebar reloads the sidebar", () => {
         const { store: s, reloads } = store();
 
@@ -1056,8 +1068,8 @@ describe("the person's own preferences", () => {
         s.applyPersonalEvent("channel.unread", { channel_id: two, message_id: 99 });
         s.setActive(one);
 
-        expect(s.rows.map(r => r.channel_id)).toEqual([one, two]);
-        expect(s.rows[1].hidden).toBe(false);
+        expect(s.rows.map(r => r.channel_id)).toEqual([two, one]);
+        expect(s.rowOf(two)?.hidden).toBe(false);
     });
 
     test("a direct message's new message does the same, and one walked back to an older message does not", () => {
@@ -1147,7 +1159,7 @@ describe("isUnreadAfterSave", () => {
 
 // Unread on top: the person's own order, the one the store keeps while it is on. Every row unread
 // or marked unread comes first, in the platform's order among them, then the rest in theirs. A
-// channel turning unread is the second reason a row moves live, beside a direct message's time,
+// channel turning unread can change sections as well as moving by its latest message,
 // and moves in the same sort, by the list's one move with no flash of its own. The room open stays
 // where it stood as it opened, read or not, so nothing moves under the pointer: one opened from
 // Unread is held there until another opens, and one read as it opened stays in its section.
@@ -1198,7 +1210,7 @@ describe("Unread on top", () => {
         expect(isUnreadPlaced(s.rowOf(two)!, s.activeChannelId, s.heldUnreadId)).toBe(true);
     });
 
-    test("moves a channel turning unread first at once, by its signal, and puts it back when it is read on another device", () => {
+    test("moves a channel turning unread first, and keeps it newest among the read rooms after a read elsewhere", () => {
         const s = threeRooms();
         s.setUnreadFirst(true);
 
@@ -1206,15 +1218,44 @@ describe("Unread on top", () => {
         expect(order(s)).toEqual([two, three, one]);
 
         s.applyPersonalEvent("channel.read", { channel_id: two, read_cursor: 11, last_message_id: 11, id: "5e0000a1-0000-4000-8000-000000000000" });
-        expect(order(s)).toEqual([three, one, two]);
+        expect(order(s)).toEqual([three, two, one]);
     });
 
-    test("a channel's signal moves nothing while Unread on top is off: only a direct message's time reorders", () => {
+    test("a channel signal moves the room by time with Unread on top off, behind favorites", () => {
         const s = threeRooms();
+        s.applyPrefs(three, { is_favorite: true });
+        s.applyPersonalEvent("channel.unread", { channel_id: two, message_id: 11 }, false, "2026-12-09T10:04:00Z");
 
-        s.applyPersonalEvent("channel.unread", { channel_id: two, message_id: 11 });
+        expect(order(s)).toEqual([three, two, one]);
+    });
 
+    test("a duplicate, older signal or late copy cannot replace the newest known time", () => {
+        const s = threeRooms();
+        s.applyPersonalEvent("channel.unread", { channel_id: two, message_id: 15 }, false, "2026-12-09T10:06:00Z");
+        expect(order(s)).toEqual([two, one, three]);
+        s.applyChannelLast(two, { id: 15, at: "2026-12-09T10:02:30Z", isOwn: false });
+        s.applyPersonalEvent("room.rang", { channel_id: two, newest_message_id: 15, writers: [] });
+        s.applyPersonalEvent("channel.unread", { channel_id: two, message_id: 14 });
+        s.applyChannelLast(two, { id: 14, at: "2026-12-09T10:07:00Z", isOwn: false });
+        expect(s.rowOf(two)?.last_message_at).toBe("2026-12-09T10:02:30Z");
         expect(order(s)).toEqual([one, two, three]);
+    });
+
+    test("replaying signals over a thousand rows sorts only once and keeps a newer sidebar time", () => {
+        const s = threeRooms();
+        s.setSidebar([row(one, { last_message_at: "2026-12-09T10:05:00Z" }), row(two),
+            ...Array.from({ length: 998 }, (_, n) => row(String(n)))]);
+        s.setUnreadFirst(true);
+        let sorts = 0;
+        const stop = watch(() => s.rows, () => sorts++, { flush: "sync" });
+        s.batchRows(() => {
+            s.applyPersonalEvent("channel.unread", { channel_id: two, message_id: 13 }, true, "2026-12-09T10:03:00Z");
+            s.applyPersonalEvent("room.rang", { channel_id: "2", newest_message_id: 15, writers: [] }, true, "2026-12-09T10:04:00Z");
+            s.applyMarkRead(two, { read_cursor: 13, last_message_id: 13 });
+        });
+        stop();
+        expect(sorts).toBe(1);
+        expect(order(s).slice(0, 3)).toEqual([one, "2", two]);
     });
 
     test("holds the room opened from Unread there while it is open and read, and puts it back once another opens", () => {

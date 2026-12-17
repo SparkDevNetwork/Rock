@@ -1026,6 +1026,34 @@ describe("createChatShell", () => {
             });
         }
 
+        test("the send answer moves a channel before its echo and a delete restores the previous time", async () => {
+            const h = await seenUnsaved([sidebarRow(channelB, { last_message_at: "2026-10-01T10:00:00Z" }),
+                sidebarRow(channelA, { last_message_at: "2026-09-23T10:00:00Z" })]);
+            const order = (): string[] => h.shell.channels.listed.map(row => row.channel_id);
+            expect(order()).toEqual([channelB, channelA]);
+            await h.shell.send("See you there");
+            await settle();
+            expect(order()).toEqual([channelA, channelB]);
+            expect(h.shell.channels.rowOf(channelA)).toMatchObject({ last_message_id: 901, last_message_at: "2026-10-06T10:00:00Z", is_unread: false });
+            topicOf(h, channelTopic(tenant, channelA)).listeners["broadcast"]?.({
+                event: "message.deleted", payload: { channel_id: channelA, id: 901, deleted_at: "2026-10-07T10:00:00Z" }
+            });
+            expect(order()).toEqual([channelB, channelA]);
+            arrives(h, { id: 901, person_alias_guid: person });
+            personal(h, "channel.unread", { channel_id: channelA, message_id: 901 });
+            expect(h.shell.channels.rowOf(channelA)).toMatchObject({ last_message_id: 10, last_message_at: "2026-09-23T10:00:00Z" });
+        });
+
+        test("only a visible timeline post moves the open channel, at its own posting time", async () => {
+            const h = await seenUnsaved([sidebarRow(channelB, { last_message_at: "2026-10-01T10:00:00Z" }),
+                sidebarRow(channelA, { last_message_at: "2026-09-23T10:00:00Z" })]);
+            arrives(h, { id: 11, parent_id: 10, shown_in_channel: false });
+            arrives(h, { id: 12, message_type: "system", person_alias_guid: null });
+            expect(h.shell.channels.listed[0].channel_id).toBe(channelB);
+            arrives(h, { id: 13, parent_id: 10, shown_in_channel: true });
+            expect(h.shell.channels.listed[0]).toMatchObject({ channel_id: channelA, last_message_at: "2026-12-07T10:00:00Z", is_unread: true });
+        });
+
         test("a line seen but not saved, the room covered, then an arrival with no signal: the row is unread", async () => {
             const h = await seenUnsaved();
             cover(h, true);
@@ -5752,6 +5780,23 @@ describe("the live sidebar", () => {
                 expect(h.shell.mentions.state.hasDot).toBe(false);
             }]
         ];
+
+        test("a signal replayed after a newer post keeps its original receipt time", async () => {
+            const h = await startedLive();
+            h.heldBootstraps.value = [];
+            askReload(h);
+            await settle();
+            jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+            jest.setSystemTime(new Date("2026-10-19T10:00:00Z"));
+            personal(h, "channel.unread", { channel_id: channelB, message_id: 11 });
+            jest.setSystemTime(new Date("2026-10-19T10:02:00Z"));
+            const fresh = snapshot();
+            fresh.channels[0].last_message_at = "2026-10-19T10:01:00Z";
+            h.heldBootstraps.value[0].resolve(fakeResponse(200, fresh));
+            await settle();
+            expect(rowOf(h, channelB)?.last_message_at).toBe("2026-10-19T10:00:00.000Z");
+            expect(h.shell.channels.listed[0].channel_id).toBe(channelA);
+        });
 
         test.each(cases)("keeps %s that landed before the answer", async (_name, event, payload, check) => {
             const h = await startedLive();
