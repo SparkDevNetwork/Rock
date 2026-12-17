@@ -1095,6 +1095,11 @@ The logged-in person's information will be used to complete the registrar inform
 
             // Perform Validation
             var validationErrors = new List<string>();
+            foreach ( var attributeName in GetInvalidRegistrantAttributeNames( registrationTemplate, rockContext ) )
+            {
+                validationErrors.Add( $"The '{attributeName.EncodeHtml()}' form field uses an attribute that does not belong to this registration template. Remove the field and add it again." );
+            }
+
             if ( ( ( registrationTemplate.SetCostOnInstance ?? false ) || registrationTemplate.Cost > 0 || FeeState.Any() )
                  && !registrationTemplate.FinancialGatewayId.HasValue )
             {
@@ -1508,6 +1513,72 @@ The logged-in person's information will be used to complete the registrar inform
         }
 
         /// <summary>
+        /// Gets the names of the attributes on registrant attribute form fields that may not be saved with the registration template.
+        /// </summary>
+        /// <param name="registrationTemplate">The registration template being saved.</param>
+        /// <param name="rockContext">The rock context.</param>
+        /// <returns>The attribute names, or an empty list when every registrant attribute may be saved.</returns>
+        private List<string> GetInvalidRegistrantAttributeNames( RegistrationTemplate registrationTemplate, RockContext rockContext )
+        {
+            var attributeIds = FormFieldsState
+                .SelectMany( s => s.Value )
+                .Where( f => f.FieldSource == RegistrationFieldSource.RegistrantAttribute )
+                .SelectMany( f => new[] { f.AttributeId ?? 0, f.Attribute?.Id ?? 0 } )
+                .Where( id => id > 0 )
+                .Distinct()
+                .ToList();
+
+            if ( !attributeIds.Any() )
+            {
+                return new List<string>();
+            }
+
+            /*
+                12/16/26 - JMH
+
+                Saving a registrant attribute moves it to this registration template, whatever it belonged to before.
+                Only an attribute this registration template owns, or a registrant attribute it already uses, may be saved.
+                Registration templates copied by an early version of Rock still share registrant attributes with the original,
+                so those are allowed too.
+
+                Reason: Saving a registration template must not change attributes that belong to something else.
+            */
+            var registrantEntityTypeId = EntityTypeCache.Get( typeof( Rock.Model.RegistrationRegistrant ) ).Id;
+            var registrationTemplateIdValue = registrationTemplate.Id.ToString();
+
+            var savedRegistrantAttributeIds = new RegistrationTemplateFormFieldService( rockContext )
+                .Queryable()
+                .Where( f =>
+                    f.RegistrationTemplateForm.RegistrationTemplateId == registrationTemplate.Id
+                    && f.FieldSource == RegistrationFieldSource.RegistrantAttribute
+                    && f.AttributeId.HasValue )
+                .Select( f => f.AttributeId.Value )
+                .ToList();
+
+            var attributes = new AttributeService( rockContext )
+                .Queryable()
+                .AsNoTracking()
+                .Where( a => attributeIds.Contains( a.Id ) )
+                .ToList();
+
+            var invalidAttributeNames = new List<string>();
+            foreach ( var attribute in attributes )
+            {
+                var isRegistrantAttribute = attribute.EntityTypeId == registrantEntityTypeId
+                    && "RegistrationTemplateId".Equals( attribute.EntityTypeQualifierColumn, StringComparison.OrdinalIgnoreCase );
+                var isOwnedOrAlreadyUsed = attribute.EntityTypeQualifierValue == registrationTemplateIdValue
+                    || savedRegistrantAttributeIds.Contains( attribute.Id );
+
+                if ( !isRegistrantAttribute || !isOwnedOrAlreadyUsed )
+                {
+                    invalidAttributeNames.Add( attribute.Name );
+                }
+            }
+
+            return invalidAttributeNames;
+        }
+
+        /// <summary>
         /// Handles the Click event of the btnCancel control.
         /// </summary>
         /// <param name="sender">The source of the event.</param>
@@ -1868,6 +1939,9 @@ The logged-in person's information will be used to complete the registrar inform
                         Rock.Model.Attribute attribute = new Rock.Model.Attribute();
                         edtRegistrantAttribute.GetAttributeProperties( attribute );
                         attributeFormField.Attribute = attribute;
+
+                        // The field may still hold the attribute of its previous source, so use the one from the editor.
+                        attributeFormField.AttributeId = attribute.Id > 0 ? attribute.Id : ( int? ) null;
                         attributeFormField.Id = attribute.Id;
                         attributeFormField.ShowCurrentValue = false;
                         attributeFormField.IsGridField = attribute.IsGridColumn;
