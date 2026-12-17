@@ -279,6 +279,44 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         }
 
         [TestMethod]
+        public void JoiningAFullChannelIsRefusedWithASentence()
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var ada = scene.AddChatPerson( "Ada" );
+                var bo = scene.AddChatPerson( "Bo" );
+                var room = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Open room" );
+                scene.Fixture.AddMember( room, bo );
+                SetHardCapacity( scene, room, 1 );
+
+                var result = scene.Join( ada, room );
+
+                Assert.AreEqual( "door.not_allowed", result.Code, "the group's own limit was not answered as a refusal" );
+                Assert.AreEqual( "You can't join this channel.", result.Message );
+                CollectionAssert.DoesNotContain( scene.ActiveMembers( room ), ada );
+                Assert.AreEqual( 0, scene.Platform.Posts );
+            }
+        }
+
+        [TestMethod]
+        public void AJoinAWorkflowStopsIsRefusedAndAnnouncesNobody()
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var ada = scene.AddChatPerson( "Ada" );
+                var room = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Open room" );
+                scene.Fixture.StopMembershipSavesOf( ada );
+
+                var result = scene.Join( ada, room );
+
+                Assert.AreEqual( "door.not_allowed", result.Code, "a save Rock stopped was answered as done" );
+                Assert.AreEqual( "You can't join this channel.", result.Message );
+                Assert.AreEqual( 0, scene.ActiveMemberCount( room ) );
+                Assert.AreEqual( 0, scene.Platform.Posts );
+            }
+        }
+
+        [TestMethod]
         public void JoiningAChannelThePersonIsAlreadyInChangesNothingAndPostsNoLine()
         {
             using ( var scene = new ChatDoorScene() )
@@ -487,6 +525,132 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 Assert.AreEqual( "door.target_not_eligible", result.Code );
                 Assert.AreEqual( scene.Alias( gil ), result.PersonAliasGuid, "the refusal names who cannot be added" );
                 Assert.AreEqual( 1, scene.ActiveMemberCount( room ), "a refusal adds nobody" );
+            }
+        }
+
+        [TestMethod]
+        [DataRow( false, DisplayName = "people new to chat" )]
+        [DataRow( true, DisplayName = "people chat already knows" )]
+        public void AnAddPastTheGroupsCapacityAddsNobodyAndSaysWhy( bool hasEveryoneOpenedChat )
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                scene.Fixture.EnsureChatPeopleGroup();
+                var lee = scene.AddChatPerson( "Lee" );
+                var bo = scene.AddChatPerson( "Bo" );
+                var cy = scene.AddChatPerson( "Cy" );
+                var manager = scene.AddManagerRole();
+                var room = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Team", g => g.IsChatChannelPublicOverride = false );
+                scene.Fixture.AddMember( room, lee, m => m.GroupRoleId = manager );
+                if ( hasEveryoneOpenedChat )
+                {
+                    scene.OpenSession( bo );
+                    scene.OpenSession( cy );
+                }
+
+                // One place is left, so each of the two would fit alone.
+                SetHardCapacity( scene, room, 2 );
+                var pushes = scene.WaitForPushes().Count;
+
+                var refused = scene.Add( lee, room, scene.Alias( bo ), scene.Alias( cy ) );
+
+                Assert.AreEqual( "door.not_allowed", refused.Code, "the group's own limit was not answered as a refusal" );
+                Assert.AreEqual( "Nobody was added. This channel may be full, or someone may not meet its requirements.", refused.Message );
+                CollectionAssert.AreEqual( new[] { lee }, scene.ActiveMembers( room ), "a refusal adds nobody" );
+                Assert.AreEqual( pushes, scene.WaitForPushes().Count, "a refusal pushes nothing" );
+                Assert.AreEqual( 0, scene.Platform.Posts );
+                if ( !hasEveryoneOpenedChat )
+                {
+                    Assert.AreEqual( 0, scene.Memberships( Rock.SystemGuid.Group.GROUP_CHAT_PEOPLE.AsGuid(), bo ).Count, "a refusal enrols nobody" );
+                }
+
+                // With a place for each, the same two are added and pushed together.
+                SetHardCapacity( scene, room, 3 );
+                var added = scene.Add( lee, room, scene.Alias( bo ), scene.Alias( cy ) );
+
+                Assert.AreEqual( "ok", added.Code, added.Message );
+                CollectionAssert.AreEquivalent( new[] { lee, bo, cy }, scene.ActiveMembers( room ) );
+                var push = scene.WaitForPushes().Skip( pushes ).Single( p => p.Members.Any( r => ( Guid ) r[0] == room ) );
+                CollectionAssert.IsSubsetOf( new[] { scene.Alias( bo ), scene.Alias( cy ) }, push.Members.Where( r => ( Guid ) r[0] == room ).Select( r => ( Guid ) r[1] ).ToList(), "one push carries both" );
+            }
+        }
+
+        [TestMethod]
+        [DataRow( false, DisplayName = "the old membership is inactive" )]
+        [DataRow( true, DisplayName = "the old membership is archived" )]
+        public void SomeoneWhoWasInAFullChannelBeforeIsNotAddedBack( bool isArchived )
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var lee = scene.AddChatPerson( "Lee" );
+                var bo = scene.AddChatPerson( "Bo" );
+                var manager = scene.AddManagerRole();
+                var room = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Team" );
+                scene.Fixture.AddMember( room, lee, m => m.GroupRoleId = manager );
+                scene.Fixture.AddMember( room, bo, m =>
+                {
+                    m.IsArchived = isArchived;
+                    m.GroupMemberStatus = isArchived ? GroupMemberStatus.Active : GroupMemberStatus.Inactive;
+                } );
+                SetHardCapacity( scene, room, 1 );
+
+                Assert.AreEqual( "door.not_allowed", scene.Add( lee, room, scene.Alias( bo ) ).Code );
+                CollectionAssert.AreEqual( new[] { lee }, scene.ActiveMembers( room ) );
+            }
+        }
+
+        [TestMethod]
+        public void AnAddWhoseLastPersonAWorkflowStopsAddsNobodyAndAnnouncesNobody()
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                scene.Fixture.EnsureChatPeopleGroup();
+                var lee = scene.AddChatPerson( "Lee" );
+                var bo = scene.AddChatPerson( "Bo" );
+                var cy = scene.AddChatPerson( "Cy" );
+                var manager = scene.AddManagerRole();
+                var room = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Team" );
+                scene.Fixture.AddMember( room, lee, m => m.GroupRoleId = manager );
+                scene.Fixture.StopMembershipSavesOf( cy );
+                var pushes = scene.WaitForPushes().Count;
+
+                var refused = scene.Add( lee, room, scene.Alias( bo ), scene.Alias( cy ) );
+
+                Assert.AreEqual( "door.not_allowed", refused.Code, "a save Rock stopped was answered as done" );
+                CollectionAssert.AreEqual( new[] { lee }, scene.ActiveMembers( room ), "a refusal adds nobody" );
+                Assert.AreEqual( 0, scene.Memberships( Rock.SystemGuid.Group.GROUP_CHAT_PEOPLE.AsGuid(), bo ).Count, "a refusal enrols nobody" );
+                Assert.AreEqual( pushes, scene.WaitForPushes().Count, "a refusal pushes nothing" );
+                Assert.AreEqual( 0, scene.Platform.Posts, "nobody joined, so no line says they did" );
+            }
+        }
+
+        [TestMethod]
+        public void AnAddOfSomeoneWhoDoesNotMeetTheGroupsRequirementAddsNobodyAndNamesNeither()
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                scene.Fixture.EnsureChatPeopleGroup();
+                var lee = scene.AddChatPerson( "Lee" );
+                var bo = scene.AddChatPerson( "Bo" );
+                var cy = scene.AddChatPerson( "Cy" );
+                var manager = scene.AddManagerRole();
+                var trained = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Trained" );
+                scene.Fixture.AddMember( trained, bo );
+                var room = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Team", g => g.IsChatChannelPublicOverride = false );
+                scene.Fixture.AddMember( room, lee, m => m.GroupRoleId = manager );
+                scene.Fixture.RequireMembershipOfEither( room, room, trained );
+
+                var refused = scene.Add( lee, room, scene.Alias( bo ), scene.Alias( cy ) );
+
+                // Who failed, and what they failed, are the church's to know and not every leader's.
+                Assert.AreEqual( "door.not_allowed", refused.Code );
+                Assert.AreEqual( "Nobody was added. This channel may be full, or someone may not meet its requirements.", refused.Message );
+                Assert.IsNull( refused.PersonAliasGuid );
+                CollectionAssert.AreEqual( new[] { lee }, scene.ActiveMembers( room ), "a refusal adds nobody" );
+                Assert.AreEqual( 0, scene.Platform.Posts );
+
+                Assert.AreEqual( "ok", scene.Add( lee, room, scene.Alias( bo ) ).Code, "someone who meets it is added" );
+                CollectionAssert.AreEquivalent( new[] { lee, bo }, scene.ActiveMembers( room ) );
             }
         }
 
@@ -1887,6 +2051,19 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
             using ( var rockContext = new Rock.Data.RockContext() )
             {
                 rockContext.Set<GroupTypeRole>().Find( roleId ).MaxCount = maxCount;
+                rockContext.SaveChanges();
+            }
+        }
+
+        /// <summary>
+        /// Gives a group a capacity Rock refuses to go past, saved through Rock so its cache knows.
+        /// </summary>
+        private static void SetHardCapacity( ChatDoorScene scene, Guid groupGuid, int capacity )
+        {
+            using ( var rockContext = new Rock.Data.RockContext() )
+            {
+                new GroupTypeService( rockContext ).Get( scene.Fixture.SharedGroupTypeId ).GroupCapacityRule = GroupCapacityRule.Hard;
+                new GroupService( rockContext ).Get( groupGuid ).GroupCapacity = capacity;
                 rockContext.SaveChanges();
             }
         }

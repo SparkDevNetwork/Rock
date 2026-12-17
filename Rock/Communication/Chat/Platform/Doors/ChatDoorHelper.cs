@@ -380,7 +380,10 @@ namespace Rock.Communication.Chat.Platform.Doors
             }
 
             AddOrRestoreMember( rockContext, room.GroupId, caller.Id );
-            rockContext.SaveChanges();
+            if ( !TrySaveMembership( rockContext ) )
+            {
+                return Membership( "door.not_allowed", "You can't join this channel." );
+            }
 
             return await FinishAsync( context.Configuration, rockContext, channelGuid, caller.FullName + " joined the channel.", SystemKind.Joined ).ConfigureAwait( false );
         }
@@ -541,16 +544,23 @@ namespace Rock.Communication.Chat.Platform.Doors
                 return Membership( OkCode, null );
             }
 
-            // Someone who has never opened chat is enrolled, and their own row goes with the push,
-            // since a membership needs its person on the platform.
+            // Everyone goes in the one save, so Rock asks its own rules of them all before it writes
+            // any of them, and a refusal leaves nobody added or enrolled.
             foreach ( var person in people )
             {
-                ChatSessionHelper.EnsureEnrollment( person, gateContext, rockContext );
+                // Someone who has never opened chat is enrolled, and their own row goes with the push,
+                // since a membership needs its person on the platform.
+                ChatSessionHelper.StageEnrollment( person, gateContext, rockContext );
                 ChatPlatformSyncHelper.RecordPersonChange( rockContext, person.Id );
                 AddOrRestoreMember( rockContext, room.GroupId, person.Id );
             }
 
-            rockContext.SaveChanges();
+            if ( !HasCapacityFor( rockContext, room.GroupId, newcomerIds ) || !TrySaveMembership( rockContext ) )
+            {
+                // Rock's own message names the person and the requirement, which not everyone who
+                // may add people here is meant to learn, so the sentence names neither.
+                return Membership( "door.not_allowed", "Nobody was added. This channel may be full, or someone may not meet its requirements." );
+            }
 
             var names = newcomers.Select( n => people.First( p => p.Id == n.PersonId ).FullName ).ToList();
             return await FinishAsync( context.Configuration, rockContext, channelGuid, caller.FullName + " added " + JoinNames( names ) + ".", SystemKind.Added ).ConfigureAwait( false );
@@ -1348,6 +1358,50 @@ namespace Rock.Communication.Chat.Platform.Doors
                 GroupRoleId = defaultRoleId,
                 GroupMemberStatus = GroupMemberStatus.Active
             } );
+        }
+
+        /// <summary>
+        /// Whether a group with a capacity Rock enforces has a place for all of these people at
+        /// once. Rock asks this of each membership alone, without the others in the same save, and
+        /// does not ask it of one brought back.
+        /// </summary>
+        /// <param name="rockContext">The context read in.</param>
+        /// <param name="groupId">The group.</param>
+        /// <param name="personIds">Everyone who is to be an active member of it.</param>
+        /// <returns>True when they all fit, or the group has no such limit.</returns>
+        private static bool HasCapacityFor( RockContext rockContext, int groupId, List<int> personIds )
+        {
+            var group = new GroupService( rockContext ).Get( groupId );
+            if ( !group.GroupCapacity.HasValue || GroupTypeCache.Get( group.GroupTypeId ).GroupCapacityRule != GroupCapacityRule.Hard )
+            {
+                return true;
+            }
+
+            // Deceased members are counted, as Rock counts them.
+            var others = new GroupMemberService( rockContext ).Queryable( true )
+                .Count( m => m.GroupId == groupId && m.GroupMemberStatus == GroupMemberStatus.Active && !personIds.Contains( m.PersonId ) );
+
+            return others + personIds.Count <= group.GroupCapacity.Value;
+        }
+
+        /// <summary>
+        /// Saves the memberships the context holds, unless the church's own rules refuse them: the
+        /// group's, such as its capacity or a requirement, or a workflow that stops the save.
+        /// </summary>
+        /// <param name="rockContext">The context the memberships are staged in.</param>
+        /// <returns>True when they were saved, or there was nothing to change.</returns>
+        private static bool TrySaveMembership( RockContext rockContext )
+        {
+            try
+            {
+                // Rock reports a save a workflow stopped only by writing nothing and leaving the
+                // changes unsaved.
+                return rockContext.SaveChanges() > 0 || !rockContext.ChangeTracker.HasChanges();
+            }
+            catch ( GroupMemberValidationException )
+            {
+                return false;
+            }
         }
 
         /// <summary>

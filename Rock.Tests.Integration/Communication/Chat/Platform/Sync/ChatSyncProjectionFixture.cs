@@ -724,6 +724,91 @@ DROP TABLE #Seeded;",
         }
 
         /// <summary>
+        /// Lets a group take only people who already belong to one of two groups, by a requirement
+        /// Rock checks before it adds anyone. Taken away again when disposed.
+        /// </summary>
+        /// <param name="channelGuid">The group.</param>
+        /// <param name="firstGroupGuid">A group a person may already be in, which may be the group itself.</param>
+        /// <param name="secondGroupGuid">The other group they may be in.</param>
+        /// <remarks>
+        /// Rock runs the requirement on a connection of its own. It is made to wait for a write not
+        /// yet committed, as it would in a database without snapshot reads, since Rock lets a
+        /// person in whose requirement timed out.
+        /// </remarks>
+        public void RequireMembershipOfEither( Guid channelGuid, Guid firstGroupGuid, Guid secondGroupGuid )
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                var groupService = new GroupService( rockContext );
+
+                new GroupRequirementService( rockContext ).Add( new GroupRequirement
+                {
+                    GroupId = groupService.GetId( channelGuid ),
+                    MustMeetRequirementToAddMember = true,
+                    ForeignKey = ForeignKey,
+                    GroupRequirementType = new GroupRequirementType
+                    {
+                        Name = "Belongs to either group",
+                        RequirementCheckType = RequirementCheckType.Sql,
+                        SqlExpression = $"SELECT [PersonId] FROM [GroupMember] WITH ( READCOMMITTEDLOCK ) WHERE [GroupId] IN ( {groupService.GetId( firstGroupGuid )}, {groupService.GetId( secondGroupGuid )} )",
+                        ForeignKey = ForeignKey
+                    }
+                } );
+                rockContext.SaveChanges();
+            }
+
+            _restores.Add( context => context.Database.ExecuteSqlCommand(
+                "DELETE FROM [GroupRequirement] WHERE [ForeignKey] = @p0;"
+                + "DELETE FROM [GroupRequirementType] WHERE [ForeignKey] = @p0;",
+                ForeignKey ) );
+        }
+
+        /// <summary>
+        /// Has a workflow stop every save of a membership of this person's, as a church's own
+        /// trigger may. Taken away again when disposed.
+        /// </summary>
+        /// <param name="personId">The person.</param>
+        public void StopMembershipSavesOf( int personId )
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                // An action that reports an error is what stops the save.
+                var actionType = new WorkflowActionType { Name = "Stop", EntityTypeId = EntityTypeCache.Get( typeof( Rock.Workflow.Action.LogError ) ).Id };
+                var activityType = new WorkflowActivityType { Name = "Start", IsActive = true, IsActivatedWithWorkflow = true };
+                activityType.ActionTypes.Add( actionType );
+                var workflowType = new WorkflowType { Name = "Stop a membership", WorkTerm = "Stop", IsActive = true, ForeignKey = ForeignKey };
+                workflowType.ActivityTypes.Add( activityType );
+
+                new WorkflowTriggerService( rockContext ).Add( new WorkflowTrigger
+                {
+                    IsActive = true,
+                    EntityTypeId = EntityTypeCache.GetId<GroupMember>().Value,
+                    EntityTypeQualifierColumn = "PersonId",
+                    EntityTypeQualifierValue = personId.ToString(),
+                    EntityTypeQualifierValuePrevious = personId.ToString(),
+                    WorkflowTriggerType = WorkflowTriggerType.PreSave,
+                    WorkflowName = "Stop",
+                    WorkflowType = workflowType,
+                    ForeignKey = ForeignKey
+                } );
+                rockContext.SaveChanges();
+            }
+
+            WorkflowTriggersCache.Remove();
+
+            _restores.Add( context =>
+            {
+                context.Database.ExecuteSqlCommand(
+                    "DELETE FROM [WorkflowTrigger] WHERE [ForeignKey] = @p0;"
+                    + "DELETE FROM [WorkflowActionType] WHERE [ActivityTypeId] IN ( SELECT a.[Id] FROM [WorkflowActivityType] a INNER JOIN [WorkflowType] t ON t.[Id] = a.[WorkflowTypeId] WHERE t.[ForeignKey] = @p0 );"
+                    + "DELETE FROM [WorkflowActivityType] WHERE [WorkflowTypeId] IN ( SELECT [Id] FROM [WorkflowType] WHERE [ForeignKey] = @p0 );"
+                    + "DELETE FROM [WorkflowType] WHERE [ForeignKey] = @p0;",
+                    ForeignKey );
+                WorkflowTriggersCache.Remove();
+            } );
+        }
+
+        /// <summary>
         /// Adds the Chat People group, as the plugin migration that ships it does, when this
         /// database does not have it. Taken away again when disposed if it was added here.
         /// </summary>

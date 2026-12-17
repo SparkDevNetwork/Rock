@@ -234,6 +234,25 @@ namespace Rock.Communication.Chat.Platform.Session
         /// <returns>The gate outcome. Marker insert is a side effect on success.</returns>
         public static ChatMintResult EnsureEnrollment( Person person, ChatSessionContext context, RockContext rockContext )
         {
+            var result = StageEnrollment( person, context, rockContext );
+            if ( result.IsNewlyEnrolled )
+            {
+                rockContext.SaveChanges();
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// Enrols a person as <see cref="EnsureEnrollment"/> does, unsaved, for a caller whose own
+        /// save must carry the marker with what it is for.
+        /// </summary>
+        /// <param name="person">The Rock person to enrol.</param>
+        /// <param name="context">The church settings, and the people the DM Access Data View resolved to.</param>
+        /// <param name="rockContext">Used for gates, and the context the marker is added to.</param>
+        /// <returns>The gate outcome, and whether a marker was added.</returns>
+        internal static ChatMintResult StageEnrollment( Person person, ChatSessionContext context, RockContext rockContext )
+        {
             var result = Evaluate( person, context, rockContext );
             if ( result.Gate != ChatMintGate.Ok )
             {
@@ -272,7 +291,6 @@ namespace Rock.Communication.Chat.Platform.Session
                 IsSystem = true
             } );
 
-            rockContext.SaveChanges();
             result.IsNewlyEnrolled = true;
             return result;
         }
