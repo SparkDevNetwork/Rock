@@ -1371,6 +1371,73 @@ namespace Rock.Blocks.Types.Mobile.Finance
         }
 
         /// <summary>
+        /// Resolves edit selections to the accounts that will receive the gift.
+        /// </summary>
+        internal static Dictionary<int, decimal> ResolveScheduledTransactionAccountAmounts(
+            List<AccountAmountSelectionBag> amountSelections,
+            ICollection<FinancialScheduledTransactionDetail> existingDetails,
+            CampusCache selectedCampus,
+            bool allowIntegerIdentifiers )
+        {
+            if ( amountSelections?.Any() != true
+                || amountSelections.Any( selection => selection?.AccountId.IsNotNullOrWhiteSpace() != true ) )
+            {
+                return null;
+            }
+
+            var selections = amountSelections
+                .Select( selection => new
+                {
+                    Account = FinancialAccountCache.Get( selection.AccountId, allowIntegerIdentifiers ),
+                    selection.Amount
+                } )
+                .ToList();
+            if ( selections.Any( selection => selection.Account == null ) )
+            {
+                return null;
+            }
+
+            var selectedAccountIds = new HashSet<int>( selections.Select( selection => selection.Account.Id ) );
+            var existingAccountIds = new HashSet<int>( existingDetails.Select( detail => detail.AccountId ) );
+            var existingAccounts = existingAccountIds.Select( id => FinancialAccountCache.Get( id ) ).Where( account => account != null ).ToList();
+            var existingCampusIds = existingAccounts.Where( account => account.CampusId.HasValue )
+                .Select( account => account.CampusId.Value )
+                .Distinct()
+                .ToList();
+            var campus = selectedCampus ?? ( existingCampusIds.Count == 1 ? CampusCache.Get( existingCampusIds[0] ) : null );
+
+            // Older clients can submit the displayed parent key for a saved child. A child
+            // submitted by its own key already has an explicit allocation.
+            var existingChildrenByParent = existingAccounts
+                .Where( account => account.CampusId.HasValue
+                    && ( selectedCampus == null || account.CampusId == selectedCampus.Id )
+                    && !selectedAccountIds.Contains( account.Id ) )
+                .ToLookup( account => account.ParentAccountId );
+
+            var accountAmounts = new Dictionary<int, decimal>();
+            foreach ( var selection in selections )
+            {
+                var account = selection.Account;
+                if ( account.UsesCampusChildAccounts && ( selectedCampus != null || !existingAccountIds.Contains( account.Id ) ) )
+                {
+                    var existingChildren = existingChildrenByParent[account.Id].Take( 2 ).ToList();
+                    if ( selectedCampus == null && existingChildren.Count > 1 )
+                    {
+                        // A parent alone cannot identify which saved child the user selected.
+                        return null;
+                    }
+
+                    account = existingChildren.Count == 1 ? existingChildren[0] : account.GetMappedAccountForCampus( campus );
+                }
+
+                accountAmounts.TryGetValue( account.Id, out var amount );
+                accountAmounts[account.Id] = amount + selection.Amount;
+            }
+
+            return accountAmounts;
+        }
+
+        /// <summary>
         /// Sends the receipt for the transaction.
         /// </summary>
         /// <param name="transactionId">The processed transaction.</param>
@@ -1577,12 +1644,23 @@ namespace Rock.Blocks.Types.Mobile.Finance
         /// Updates a scheduled transaction.
         /// </summary>
         /// <param name="options">The options to update the scheduled transaction with.</param>
+        /// <returns>The result of the update.</returns>
+        public BlockActionResult UpdateScheduledTransaction( UpdateScheduledTransactionBag options )
+        {
+            return UpdateScheduledTransaction( options, null );
+        }
+
+        /// <summary>
+        /// Updates a scheduled transaction.
+        /// </summary>
+        /// <param name="options">The options to update the scheduled transaction with.</param>
+        /// <param name="campusId">The campus selected for the edited gift, if supplied by the client.</param>
         /// <returns></returns>
         /// <exception cref="Exception"></exception>
         [BlockAction]
-        public BlockActionResult UpdateScheduledTransaction( UpdateScheduledTransactionBag options )
+        public BlockActionResult UpdateScheduledTransaction( UpdateScheduledTransactionBag options, string campusId = null )
         {
-            if ( options.ScheduledTransactionId.IsNullOrWhiteSpace() )
+            if ( options == null || options.ScheduledTransactionId.IsNullOrWhiteSpace() )
             {
                 return ActionBadRequest( "Scheduled Transaction Id is required." );
             }
@@ -1601,6 +1679,24 @@ namespace Rock.Blocks.Types.Mobile.Finance
             if ( scheduledTransaction.AuthorizedPersonAlias.PersonId != RequestContext.CurrentPerson?.Id )
             {
                 return ActionUnauthorized( "You are not authorized to update this scheduled transaction." );
+            }
+
+            var allowIntegerIdentifiers = !this.PageCache.Layout.Site.DisablePredictableIds;
+            CampusCache selectedCampus = null;
+            if ( campusId.IsNotNullOrWhiteSpace() )
+            {
+                selectedCampus = CampusCache.Get( campusId, allowIntegerIdentifiers );
+                if ( selectedCampus == null )
+                {
+                    return ActionBadRequest( "The selected campus was not found." );
+                }
+            }
+
+            var accountAmounts = ResolveScheduledTransactionAccountAmounts(
+                options.AmountSelections, scheduledTransaction.ScheduledTransactionDetails, selectedCampus, allowIntegerIdentifiers );
+            if ( accountAmounts == null )
+            {
+                return ActionBadRequest( "The selected financial accounts could not be resolved." );
             }
 
             var financialScheduledTransactionDetailService = new FinancialScheduledTransactionDetailService( RockContext );
@@ -1637,7 +1733,7 @@ namespace Rock.Blocks.Types.Mobile.Finance
                 throw new Exception( "Unable to determine payment method" );
             }
 
-            referencePaymentInfo.Amount = options.AmountSelections.Sum( a => a.Amount );
+            referencePaymentInfo.Amount = accountAmounts.Values.Sum();
 
             // Update the transaction frequency with the new value.
             scheduledTransaction.TransactionFrequencyValueId = DefinedValueCache.Get( options.FrequencyValueId, !this.PageCache.Layout.Site.DisablePredictableIds )?.Id
@@ -1658,34 +1754,27 @@ namespace Rock.Blocks.Types.Mobile.Finance
 
             scheduledTransaction.FinancialPaymentDetail.SetFromPaymentInfo( referencePaymentInfo, this.MyWellGatewayComponent as GatewayComponent, RockContext );
 
-            var newTransactionAccountIds = options.AmountSelections
-                .Select( newTransaction => newTransaction.AccountId );
-
-            var deletedTransactionDetails = scheduledTransaction.ScheduledTransactionDetails
-                .Where( origTransaction => !newTransactionAccountIds.Contains( origTransaction.IdKey ) )
-                .ToList();
-
-            foreach ( var deletedTransactionDetail in deletedTransactionDetails )
+            foreach ( var detail in scheduledTransaction.ScheduledTransactionDetails.ToList() )
             {
-                scheduledTransaction.ScheduledTransactionDetails.Remove( deletedTransactionDetail );
-                financialScheduledTransactionDetailService.Delete( deletedTransactionDetail );
+                if ( accountAmounts.TryGetValue( detail.AccountId, out var amount ) )
+                {
+                    detail.Amount = amount;
+                    accountAmounts.Remove( detail.AccountId );
+                }
+                else
+                {
+                    scheduledTransaction.ScheduledTransactionDetails.Remove( detail );
+                    financialScheduledTransactionDetailService.Delete( detail );
+                }
             }
 
-            foreach ( var selectedAccountAmount in options.AmountSelections )
+            foreach ( var accountAmount in accountAmounts )
             {
-                var selectedAccountAmountId = new FinancialAccountService( RockContext ).Get( selectedAccountAmount.AccountId, !this.PageCache.Layout.Site.DisablePredictableIds ).Id;
-
-                var scheduledTransactionDetail = scheduledTransaction.ScheduledTransactionDetails.FirstOrDefault( a => a.AccountId == selectedAccountAmountId );
-                if ( scheduledTransactionDetail == null )
+                scheduledTransaction.ScheduledTransactionDetails.Add( new FinancialScheduledTransactionDetail
                 {
-                    scheduledTransactionDetail = new FinancialScheduledTransactionDetail
-                    {
-                        AccountId = selectedAccountAmountId
-                    };
-                    scheduledTransaction.ScheduledTransactionDetails.Add( scheduledTransactionDetail );
-                }
-
-                scheduledTransactionDetail.Amount = selectedAccountAmount.Amount;
+                    AccountId = accountAmount.Key,
+                    Amount = accountAmount.Value
+                } );
             }
 
             RockContext.SaveChanges();
