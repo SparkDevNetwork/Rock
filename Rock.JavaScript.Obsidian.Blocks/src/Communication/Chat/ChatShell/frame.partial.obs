@@ -213,6 +213,7 @@
 
                     <Composer v-else-if="activeChannelId"
                               isTextKeptOnSend
+                              ref="conversationComposer"
                               :class="{ 'is-entering': isComposerEntering }"
                               :title="activeKind ? activeTitle : null"
                               :isChannel="activeKind === 'channel'"
@@ -306,6 +307,12 @@
                             <div ref="viewNoticePlace" class="chat-notice-place"></div>
                         </template>
                     </ChannelDirectory>
+
+                    <PointPage v-else-if="mainView === 'points' && config.pointPage"
+                               :page="config.pointPage"
+                               :calls="pointPageCalls"
+                               @back="stepBack"
+                               @close="closeMainView" />
 
                     <!-- Its first message is drawn as a direct message is, whatever the conversation under it. -->
                     <NewMessage v-else-if="mainView === 'newdm'"
@@ -1175,6 +1182,7 @@
     import MessageBody from "./components/messageBody.partial.obs";
     import MessageFeed from "./components/messageFeed.partial.obs";
     import NewMessage from "./components/newMessage.partial.obs";
+    import PointPage from "./components/pointPage.partial.obs";
     import ProfileCard from "./components/profileCard.partial.obs";
     import ProfilePanel from "./components/profilePanel.partial.obs";
     import ThreadDrawer from "./components/threadDrawer.partial.obs";
@@ -1185,6 +1193,7 @@
     import { ActivityTab } from "./composables/usePanelsView.partial";
     import { provideActionBars } from "./composables/useActionBar.partial";
     import { useComposers } from "./composables/useComposers.partial";
+    import { usePointPage } from "./composables/usePointPage.partial";
     import { usePushPage } from "./composables/usePushPage.partial";
     import { useOverlaysView } from "./composables/useOverlaysView.partial";
     import type { ThreadPlace } from "./composables/useThreads.partial";
@@ -1503,7 +1512,7 @@
      */
     const {
         isDetailsOpen, isSettingsOpen, cardAnchor, cardPlace, cardFace, cardOpenCount, onCardMessage, onLeave, onRename, openDetails, detailsReturnTarget, closeDetails, onRoomChoice,
-        onCardDetails, onPanelBlock, onPanelUnblock, onPanelReport, onPanelSettings, onPanelOpenRoom, onCardBlock, onCardUnblock, onCardReport, onSettingsUnblock, onCardSettings, closeSettings, onMemberMessage, onMemberPerson, onDetailsMembers,
+        onCardDetails, onPanelBlock, onPanelUnblock, onPanelReport, onPanelSettings, onPanelOpenRoom, onCardBlock, onCardUnblock, onCardReport, onSettingsUnblock, onCardSettings, closeSettings, onMemberMessage, onMemberPerson, onPagePerson, onDetailsMembers,
         conversationQuoteKey, threadQuoteKey, conversationQuote, threadQuote, confirmingDelete, deleteTitle, deleteBody, deleteConfirmLabel, isOwnQuote,
         editingIdIn, editErrorIn, isEditSavingIn, onEditLast: editNewestOwn, onEditLastReply, onCancelQuote, onMessageAction, onCancelDelete, onConfirmDelete, deleteReturnTarget,
         blockTitle, blockReturnTarget, onCancelBlock, onConfirmBlock,
@@ -1603,9 +1612,23 @@
         }
     });
 
+    const conversationComposer = ref<InstanceType<typeof Composer>>();
+
+    /** The page about points a plugin supplies, its way in and what it may ask of chat. */
+    const { pointPage, pointPageCalls } = usePointPage({
+        shell,
+        page: config.pointPage,
+        activeRow,
+        frame,
+        openPerson: onPagePerson,
+        startMention: after => conversationComposer.value?.startMention(after),
+        showNotice
+    });
+
     provideChatSession({
         pointsEnabled: computed(() => shell.value.channels.pointsEnabled),
         pointImage: config.pointImage,
+        pointPage,
         openQuestion: computed(() => drawnThread.value?.root ?? null),
         setHelped: (id, helped) => shell.value.threads.setHelped(id, helped),
         isPostingLocked,

@@ -1196,6 +1196,18 @@
         change({ ...before, from: query === null ? before.from : before.from - query.length - 1 }, { insert: token + " " });
     }
 
+    /** Types an @ after all the box holds, which opens the mention picker there as the person's own would. */
+    function startMention(): void {
+        finishComposition();
+        if (!view || props.isDisabled) {
+            return;
+        }
+
+        view.focus();
+        view.dispatch({ selection: { anchor: view.state.doc.length } });
+        insertText(/(^|\s)$/.test(getText()) ? "@" : " @");
+    }
+
     /**
      * The @ query the caret ends, where a picker should open: an @ at the start of a line or
      * after a space, then letters, digits or underscores of any script up to the caret. An @ right
@@ -1455,5 +1467,5 @@
 
     // #endregion Lifecycle Hooks
 
-    defineExpose({ editorElement, finishComposition, getText, setText, focus, insertText, insertMention, applyFormat, setLink });
+    defineExpose({ editorElement, finishComposition, getText, setText, focus, insertText, insertMention, startMention, applyFormat, setLink });
 </script>

@@ -346,6 +346,16 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
         openCard(who, personAliasGuid, channelId, "panel", face);
     }
 
+    /** A person pressed on a plugin's page, which stands over no one room: their card is read in the open room, else the first one listed. */
+    function onPagePerson(personAliasGuid: string, opener: HTMLElement): void {
+        const channelId = activeChannelId.value ?? shell.value.channels.rows[0]?.channel_id;
+        if (channelId) {
+            // as a member row's press: Safari leaves a pressed button unfocused
+            opener.focus({ preventScroll: true });
+            openCard(opener, personAliasGuid, channelId, "opener");
+        }
+    }
+
     /** The details dialog's member count gives way to the members panel, which takes focus. */
     function onDetailsMembers(): void {
         isDetailsOpen.value = false;
@@ -770,7 +780,7 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
 
     return {
         isDetailsOpen, isSettingsOpen, cardAnchor, cardPlace, cardFace, cardOpenCount, onCardMessage, onLeave, onRename, openDetails, detailsReturnTarget, closeDetails, onRoomChoice,
-        onCardDetails, onPanelBlock, onPanelUnblock, onPanelReport, onPanelSettings, onPanelOpenRoom, onCardBlock, onCardUnblock, onCardReport, onSettingsUnblock, onCardSettings, closeSettings, onMemberMessage, onMemberPerson, onDetailsMembers,
+        onCardDetails, onPanelBlock, onPanelUnblock, onPanelReport, onPanelSettings, onPanelOpenRoom, onCardBlock, onCardUnblock, onCardReport, onSettingsUnblock, onCardSettings, closeSettings, onMemberMessage, onMemberPerson, onPagePerson, onDetailsMembers,
         conversationQuoteKey, threadQuoteKey, conversationQuote, threadQuote, confirmingDelete, deleteTitle, deleteBody, deleteConfirmLabel, isOwnQuote,
         editingIdIn, editErrorIn, isEditSavingIn, onEditLast, onEditLastReply, onCancelQuote, onMessageAction, onCancelDelete, onConfirmDelete, deleteReturnTarget,
         askBlock, blockTitle, blockReturnTarget, onCancelBlock, onConfirmBlock,

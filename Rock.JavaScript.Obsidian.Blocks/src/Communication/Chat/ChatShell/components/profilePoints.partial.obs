@@ -3,9 +3,15 @@
     <div class="chat-pc-facts">
         <!-- The line under a person's name, given by the slot, with their points at its end. -->
         <slot />
-        <div v-if="isShown" class="chat-pc-points" data-testid="profile-points">
-            <PointMark isProfile /><span><b>{{ person.chat_points?.toLocaleString() }}</b> {{ person.chat_points === 1 ? "point" : "points" }}</span>
-        </div>
+        <component :is="pointPage ? 'button' : 'div'"
+                   v-if="isShown"
+                   class="chat-pc-points"
+                   :type="pointPage ? 'button' : undefined"
+                   :title="pointPage?.title"
+                   data-testid="profile-points"
+                   @click="pointPage?.open()">
+            <PointMark isProfile /><span class="chat-pc-points-words"><b>{{ person.chat_points?.toLocaleString() }}</b> {{ person.chat_points === 1 ? "point" : "points" }}</span>
+        </component>
     </div>
 </template>
 
@@ -58,6 +64,22 @@
     border-radius: var(--chat-r-full);
 }
 
+/* With a page about points, they are the way to it. */
+button.chat-pc-points {
+    padding-top: 0;
+    padding-right: 0;
+    padding-bottom: 0;
+    font-family: inherit;
+    cursor: pointer;
+    background: none;
+    border: 0;
+}
+
+button.chat-pc-points:hover > .chat-pc-points-words {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
 .chat-pc-points b {
     font-weight: 600;
     color: var(--chat-text);
@@ -74,7 +96,7 @@
         person: { type: Object as PropType<PersonProfile>, required: true }
     });
 
-    const { pointsEnabled } = useChatSession();
+    const { pointsEnabled, pointPage } = useChatSession();
 
     const isShown = computed((): boolean => !!pointsEnabled?.value && !props.person.is_bot && !props.person.is_blocked && props.person.chat_points != null);
 </script>

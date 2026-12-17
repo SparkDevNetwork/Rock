@@ -1,0 +1,191 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <div class="chat-pp"
+         :class="{ 'is-phone': isPhone }"
+         role="region"
+         :aria-labelledby="titleId"
+         data-testid="point-page"
+         @keydown.esc.stop="emit('close')">
+        <header class="chat-pp-hdr">
+            <IconButton v-if="isPhone"
+                        class="chat-pp-back"
+                        icon="left"
+                        label="Back"
+                        data-testid="point-page-back"
+                        @click="emit('back')" />
+            <span v-if="pointImage" class="chat-pp-hdr-ic" aria-hidden="true"><PointMark isProfile /></span>
+            <!-- Focus lands here as the page opens: a page with no field to type in begins at its name. -->
+            <div class="chat-pp-hdr-title" tabindex="-1" data-autofocus>
+                <b :id="titleId" data-testid="point-page-title">{{ page.title }}</b>
+                <span v-if="subtitle" class="chat-pp-hdr-sub" data-testid="point-page-subtitle">{{ subtitle }}</span>
+            </div>
+            <div ref="headerEnd" class="chat-pp-hdr-end"></div>
+            <IconButton v-if="!isPhone"
+                        icon="x"
+                        :label="`Close ${page.title}`"
+                        tooltip="Close"
+                        data-testid="point-page-close"
+                        @click="emit('close')" />
+        </header>
+
+        <EmptyState v-if="isFailed"
+                    tone="error"
+                    :title="`${page.title} could not be opened.`"
+                    actionLabel="Try again"
+                    :actionAttrs="{ 'data-testid': 'point-page-retry' }"
+                    data-testid="point-page-error"
+                    @action="open" />
+        <component :is="component"
+                   v-else-if="component && headerEnd"
+                   :chat="chat"
+                   @subtitle="subtitle = $event" />
+        <div v-else class="chat-pp-wait" aria-busy="true" data-testid="point-page-loading"><span class="chat-spinner"></span></div>
+    </div>
+</template>
+
+<style scoped>
+/* A plugin's page about points, in the conversation's place, under the header every full view has. */
+.chat-pp {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: var(--chat-surface);
+}
+
+.chat-pp-hdr {
+    display: flex;
+    flex: none;
+    gap: 12px;
+    align-items: center;
+    height: 64px;
+    padding: 0 12px 0 20px;
+    border-bottom: 1px solid var(--chat-line);
+}
+
+.chat-pp.is-phone .chat-pp-hdr {
+    padding-left: 12px;
+}
+
+/* Back's hover disc stands out past the header's gutter, so its glyph lines up with the title's edge. */
+.chat-pp-back {
+    margin-left: -8px;
+}
+
+.chat-pp-hdr-ic {
+    --chat-point-height: 22px;
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    background: var(--chat-brand-tint);
+    border-radius: var(--chat-r-surface);
+}
+
+.chat-pp-hdr-title {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.25;
+    outline: none;
+}
+
+.chat-pp-hdr-title b,
+.chat-pp-hdr-sub {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.chat-pp-hdr-title b {
+    font-size: var(--chat-fs-title);
+    font-weight: 700;
+    letter-spacing: -.01em;
+}
+
+.chat-pp-hdr-sub {
+    font-size: var(--chat-fs-ui);
+    color: var(--chat-muted);
+}
+
+.chat-pp-hdr-end {
+    flex: none;
+}
+
+.chat-pp-hdr-end:empty {
+    display: none;
+}
+
+.chat-pp-wait {
+    display: grid;
+    flex: 1;
+    place-items: center;
+}
+</style>
+
+<script setup lang="ts">
+    import { Component, markRaw, PropType, ref, shallowRef } from "vue";
+    import { newGuid } from "@Obsidian/Utility/guid";
+    import type { ChatPointPage, ChatPointPageCalls } from "@Obsidian/Types/Communication/chatPointPage";
+    import type { ChatPointPageBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatPointPageBag";
+    import { useChatSession } from "../chatSession.partial";
+    import Avatar from "../ui/avatar.partial.obs";
+    import Button from "../ui/button.partial.obs";
+    import EmptyState from "../ui/emptyState.partial.obs";
+    import IconButton from "../ui/iconButton.partial.obs";
+    import LoadMoreRow from "../ui/loadMoreRow.partial.obs";
+    import Segmented from "../ui/segmented.partial.obs";
+    import PointMark from "./pointMark.partial.obs";
+
+    // The frame of the one page about points a plugin may supply: chat owns the header, the ways out
+    // and what the page may ask of chat; everything under the header is the plugin's.
+
+    const props = defineProps({
+        page: { type: Object as PropType<ChatPointPageBag>, required: true },
+        calls: { type: Object as PropType<ChatPointPageCalls>, required: true }
+    });
+
+    const emit = defineEmits<{
+        (e: "back"): void;
+        (e: "close"): void;
+    }>();
+
+    const { isPhone, me, pointImage } = useChatSession();
+
+    const titleId = `chat-point-page-${newGuid()}`;
+    const headerEnd = ref<HTMLElement | null>(null);
+
+    /** All the plugin's page holds of chat; left raw, so its refs stay refs. */
+    const chat: ChatPointPage = markRaw({
+        ...props.calls,
+        isPhone,
+        me,
+        headerEnd,
+        parts: { avatar: Avatar, button: Button, emptyState: EmptyState, loadMoreRow: LoadMoreRow, segmented: Segmented }
+    });
+    const component = shallowRef<Component | null>(null);
+    const subtitle = ref("");
+    const isFailed = ref(false);
+
+    /** How many times the component has been asked for. A browser keeps a failed answer under its address, so another try asks under another. */
+    let tries = 0;
+
+    async function open(): Promise<void> {
+        isFailed.value = false;
+        const url = `${props.page.componentUrl}${tries > 0 ? `&try=${tries}` : ""}`;
+        tries++;
+        try {
+            const loaded = await import(url);
+            component.value = markRaw(loaded.default ?? loaded);
+        }
+        catch (error) {
+            console.error(error);
+            isFailed.value = true;
+        }
+    }
+
+    void open();
+</script>

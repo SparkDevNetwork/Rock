@@ -60,8 +60,8 @@ import { OpenThreadState, ThreadListTab, ThreadPlace } from "./useThreads.partia
  */
 export type SidebarFold = "folded" | "over";
 
-/** A view that takes the conversation's place in the main column: Browse channels or New message. */
-export type MainViewKind = "directory" | "newdm";
+/** A view that takes the conversation's place in the main column: Browse channels, New message or a plugin's page about points. */
+export type MainViewKind = "directory" | "newdm" | "points";
 
 /** Which pane a phone shows in front. */
 export type FramePane = "list" | "conversation" | "panel";
@@ -900,7 +900,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
             if (kind === "directory") {
                 shell.value.rooms.openDirectory();
             }
-            else {
+            else if (kind === "newdm") {
                 shell.value.directMessages.begin(people);
             }
         }
@@ -1030,7 +1030,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
             }
             shell.value.rooms.closeDirectory();
         }
-        else {
+        else if (kind === "newdm") {
             // A first message on its way carries on alone; the people chosen and the draft go.
             shell.value.directMessages.close();
         }

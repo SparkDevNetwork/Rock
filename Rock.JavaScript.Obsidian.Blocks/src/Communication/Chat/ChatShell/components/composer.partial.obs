@@ -272,7 +272,7 @@
                            :isAwaitingFirstAnswer="mentionSource.canMention && mentionSource.isAwaitingFirstAnswer === true"
                            :isConversation="!isChannel"
                            @choose="onMentionChoose"
-                           @close="isMentionDismissed = true" />
+                           @close="onMentionClose" />
         </template>
     </div>
 </template>
@@ -909,6 +909,9 @@
     /** Escape or a press elsewhere closed the picker; the next change in the box may open it again. */
     const isMentionDismissed = ref(false);
 
+    /** The words to stand after the person chosen, where the mention was begun for them from outside the box. */
+    let mentionAfter = "";
+
     /** The counter shows from this many characters short of the limit. */
     const countdownFrom = 500;
 
@@ -1380,6 +1383,9 @@
      */
     function onMentionQuery(query: string | null): void {
         isMentionDismissed.value = false;
+        if (query === null) {
+            mentionAfter = "";
+        }
         if (query !== mentionQuery.value) {
             mentionQuery.value = query;
             emit("mentionQuery", query);
@@ -1424,8 +1430,28 @@
 
     /** A row was chosen: its chip and a space replace the @ query, which closes the picker. */
     function onMentionChoose(token: string, name: string, photoUrl: string | null): void {
+        const after = mentionAfter;
         editor.value?.insertMention(token, name, photoUrl);
+        if (after) {
+            editor.value?.insertText(after);
+        }
     }
+
+    function onMentionClose(): void {
+        isMentionDismissed.value = true;
+        mentionAfter = "";
+    }
+
+    /**
+     * Begins a mention for the person, from outside the box: an @ after what they have written,
+     * with the picker open, and words to stand after whoever they choose. Nothing is sent.
+     */
+    function startMention(after: string): void {
+        editor.value?.startMention();
+        mentionAfter = mentionQuery.value === null ? "" : after;
+    }
+
+    defineExpose({ startMention });
 
     // #endregion Event Handlers
 

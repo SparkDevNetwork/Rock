@@ -338,6 +338,7 @@ function fakeShell(): Record<string, unknown> {
         // the room the page load opens first, known before sign-in: here the link's
         openingRoom: () => (mockConfig.channelGuid as string | null)?.toLowerCase() ?? null,
         readPreview: jest.fn(async () => undefined),
+        readPoints: jest.fn(async () => ({ ok: true, data: null })),
         seen: jest.fn(),
         markRead: jest.fn(),
         // Mark all as read, its confirm closed
@@ -9585,5 +9586,189 @@ describe("an administrator's Browse and settings", () => {
         asAdministrator();
         await settle();
         expect(await readSections()).toEqual(asAnyone);
+    });
+});
+
+// The one page about points a plugin may supply: chat draws its header and the ways in and out, hands
+// it a few calls and its own parts, and knows nothing of what it shows.
+const pointPageUrl = "/Plugins/Test/points.obs.js?v=1";
+
+/** What the page was last given, and the page itself: a button for each thing it may ask of chat. */
+const mockPointPage = { props: {} as Record<string, unknown> };
+jest.mock("/Plugins/Test/points.obs.js?v=1", () => {
+    const { h } = jest.requireActual("vue");
+    return {
+        __esModule: true,
+        default: {
+            props: ["chat"],
+            emits: ["subtitle"],
+            setup: (props: Record<string, unknown>, { emit }: { emit: (name: string, value: string) => void }) => {
+                mockPointPage.props = props;
+                emit("subtitle", "9 points to 8 people");
+                return () => h("button", { "data-testid": "plugin-page", onClick: (event: MouseEvent) => (props.chat as { openPerson: (guid: string, opener: unknown) => void }).openPerson("anna-kim", event.currentTarget) }, "Anna");
+            }
+        }
+    };
+}, { virtual: true });
+
+describe("a plugin's page about points", () => {
+    type Calls = { read: (period: number | null, limit: number, after?: unknown) => Promise<unknown>, startPoint: () => void, close: () => void };
+
+    function pageCalls(): Calls {
+        return mockPointPage.props.chat as Calls;
+    }
+
+    function setPoints(isOn: boolean): void {
+        (mockShell!.channels as { pointsEnabled?: boolean }).pointsEnabled = isOn;
+    }
+
+    /** Opens Anna's profile and returns her points in it. */
+    async function pointsInProfile(w: VueWrapper): Promise<HTMLElement> {
+        w.findComponent(MessageFeedComponent).vm.$emit("messageAction", { kind: "person", personAliasGuid: "anna-kim", anchor: w.get("[data-testid='header-title']").element });
+        await settle();
+        profileOf().state.card = {
+            personAliasGuid: "anna-kim", channelId: team.channel_id,
+            person: { person_alias_guid: "anna-kim", nick_name: "Anna", last_name: "Kim", avatar_url: null, is_self: false, is_leader: false, details: null, can_message: true, dm_channel_id: null, chat_points: 3 }
+        } as never;
+        await settle();
+        return document.querySelector<HTMLElement>("[data-testid='profile-points']")!;
+    }
+
+    async function openPage(w: VueWrapper): Promise<void> {
+        (await pointsInProfile(w)).click();
+        await settle();
+        await settle();
+    }
+
+    beforeEach(() => {
+        mockConfig.pointPage = { componentUrl: pointPageUrl, title: "Points" };
+    });
+
+    test("opens from the points in a profile, in the conversation's place, and closes back to it", async () => {
+        const w = await mountBlock(1200);
+        setPoints(true);
+        await openRow(w, team.channel_id);
+
+        await openPage(w);
+
+        const view = w.get("[data-testid='main-view']");
+        expect(view.attributes("data-kind")).toBe("points");
+        expect(view.get("[data-testid='point-page-title']").text()).toBe("Points");
+        expect(view.get("[data-testid='point-page-subtitle']").text()).toBe("9 points to 8 people");
+        expect(view.find("[data-testid='plugin-page']").exists()).toBe(true);
+        expect(profileOf().closeCard).toHaveBeenCalled();
+        expect((mockPointPage.props.chat as { me: { value: unknown } }).me.value).toEqual({ personAliasGuid: "a0000001-0000-4000-8000-000000000000", name: "Jordan Ellis", photoUrl: null });
+
+        await view.get("[data-testid='point-page']").trigger("keydown", { key: "Escape" });
+        await settle();
+        expect(w.find("[data-testid='main-view']").exists()).toBe(false);
+    });
+
+    test("is offered nowhere with no plugin, and nowhere while points are off", async () => {
+        delete mockConfig.pointPage;
+        let w = await mountBlock(1200);
+        setPoints(true);
+        await openRow(w, team.channel_id);
+        expect((await pointsInProfile(w)).tagName).toBe("DIV");
+        w.unmount();
+
+        mockConfig.pointPage = { componentUrl: pointPageUrl, title: "Points" };
+        w = await mountBlock(1200);
+        setPoints(true);
+        await openRow(w, team.channel_id);
+        await openPage(w);
+        expect(w.find("[data-testid='main-view']").exists()).toBe(true);
+        setPoints(false);
+        await settle();
+        expect(w.find("[data-testid='main-view']").exists()).toBe(false);
+    });
+
+    test("reads a period through chat's own call and gets people, never the platform's answer or a failure's", async () => {
+        const w = await mountBlock(1200);
+        setPoints(true);
+        await openRow(w, team.channel_id);
+        await openPage(w);
+        const readPoints = mockShell!.readPoints as jest.Mock;
+        readPoints.mockResolvedValueOnce({
+            ok: true,
+            data: {
+                points: 3, people_count: 2, has_more: true, mine: { points: 1, place: 2, is_tied: false },
+                people: [{ person_alias_guid: "anna-kim", nick_name: "Anna", last_name: "Kim", avatar_url: "https://x/anna.jpg", points: 2, place: 1 }]
+            }
+        });
+
+        const anna = { personAliasGuid: "anna-kim", name: "Anna Kim", photoUrl: "https://x/anna.jpg", points: 2, place: 1 };
+        await expect(pageCalls().read(7, 20)).resolves.toEqual({ points: 3, peopleCount: 2, hasMore: true, mine: { points: 1, place: 2, isTied: false }, people: [anna] });
+        expect(readPoints).toHaveBeenLastCalledWith({ p_days: 7, p_limit: 20, p_after_points: null, p_after: null });
+
+        readPoints.mockResolvedValueOnce({ ok: false, error: { code: "rpc.transport", severity: "failed" } });
+        await expect(pageCalls().read(null, 50, anna)).resolves.toBeNull();
+        expect(readPoints).toHaveBeenLastCalledWith({ p_days: null, p_limit: 50, p_after_points: 2, p_after: "anna-kim" });
+    });
+
+    test("opens a person's profile from what was pressed", async () => {
+        const w = await mountBlock(1200);
+        setPoints(true);
+        await openRow(w, team.channel_id);
+        await openPage(w);
+
+        await w.get("[data-testid='plugin-page']").trigger("click");
+
+        expect(profileOf().openCard).toHaveBeenLastCalledWith("anna-kim", team.channel_id);
+        expect(w.find("[data-testid='main-view']").exists()).toBe(true);
+    });
+
+    test("begins a point in the open channel's box and sends nothing", async () => {
+        const w = await mountBlock(1200);
+        setPoints(true);
+        await openRow(w, team.channel_id);
+        await openPage(w);
+
+        pageCalls().startPoint();
+        await settle();
+        await settle();
+
+        expect(w.find("[data-testid='main-view']").exists()).toBe(false);
+        expect((mockShell!.drafts as { of: (place: string) => { text: string } }).of(team.channel_id).text).toBe("@");
+        expect(mockShell!.send).not.toHaveBeenCalled();
+    });
+
+    test("over a direct message, where no point counts, says where one is given and stays", async () => {
+        const w = await mountBlock(1200);
+        setPoints(true);
+        await openRow(w, dmAnna.channel_id);
+        await openPage(w);
+
+        pageCalls().startPoint();
+        await settle();
+
+        expect(w.find("[data-testid='main-view']").exists()).toBe(true);
+        expect(document.body.textContent).toContain("Points are given in channels. Open one, then type @name ++.");
+    });
+
+    test("a phone's Back leaves the page for the conversation it was opened over", async () => {
+        const w = await mountBlock(390);
+        setPoints(true);
+        await openRow(w, team.channel_id);
+        await openPage(w);
+
+        await w.get("[data-testid='point-page-back']").trigger("click");
+        await settle();
+
+        expect(w.find("[data-testid='main-view']").exists()).toBe(false);
+        expect(w.get("[data-testid='chat-frame']").attributes("data-pane")).toBe("conversation");
+    });
+
+    test("says so when the plugin's component cannot be loaded, and offers another try", async () => {
+        const quiet = jest.spyOn(console, "error").mockImplementation(() => undefined);
+        mockConfig.pointPage = { componentUrl: "/Plugins/Test/missing.obs.js?v=1", title: "Points" };
+        const w = await mountBlock(1200);
+        setPoints(true);
+        await openRow(w, team.channel_id);
+        await openPage(w);
+
+        expect(w.get("[data-testid='point-page-error']").text()).toContain("Points could not be opened.");
+        expect(w.find("[data-testid='point-page-retry']").exists()).toBe(true);
+        quiet.mockRestore();
     });
 });

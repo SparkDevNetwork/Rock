@@ -331,6 +331,56 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
         }
 
         [TestMethod]
+        public void PointPage_TheShellReceivesTheVersionedComponentAndTitleOnlyAfterAdmission()
+        {
+            const string component = "/Plugins/ChatTest/points.obs.js";
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                try
+                {
+                    // A unit test has no ASP.NET file host. Seed its fingerprint cache entry.
+                    HttpRuntime.Cache.Insert( component, component + "?v=33" );
+                    ChatPointsExtension.RegisterPage( "~" + component, " Points " );
+                    var session = new ChatShellSessionBag { Gate = "ok" };
+                    var box = ChatSessionHelper.BuildInitializationBox( session, "Church" );
+                    var page = JObject.Parse( box.ToCamelCaseJson( false, false ) )["pointPage"] as JObject;
+                    Assert.IsNotNull( page );
+                    Assert.AreEqual( component + "?v=33", ( string ) page["componentUrl"] );
+                    Assert.AreEqual( "Points", ( string ) page["title"] );
+                    Assert.AreEqual( 2, page.Count );
+
+                    session.Gate = "age_verification_required";
+                    Assert.IsNull( ChatSessionHelper.BuildInitializationBox( session, "Church" ).PointPage );
+                }
+                finally
+                {
+                    ChatPointsExtension.RegisterPage( null, null );
+                    HttpRuntime.Cache.Remove( component );
+                }
+
+                var admitted = new ChatShellSessionBag { Gate = "ok" };
+                Assert.IsNull( ChatSessionHelper.BuildInitializationBox( admitted, "Church" ).PointPage );
+            }
+        }
+
+        [TestMethod]
+        public void PointPage_OnlyAnInstalledLocalScriptWithATitleIsAPage()
+        {
+            string Version( string path ) => path.Substring( 1 ) + "?v=123";
+            const string component = "~/Plugins/Local/points.obs.js";
+
+            Assert.AreEqual( "/Plugins/Local/points.obs.js?v=123", ChatPointsExtension.BuildPage( component, "Points", Version ).ComponentUrl );
+            Assert.IsNull( ChatPointsExtension.BuildPage( component, "Points", path => path.Substring( 1 ) ) );
+            Assert.IsNull( ChatPointsExtension.BuildPage( component, " ", Version ) );
+
+            foreach ( var invalid in new[] { null, "https://other.example/a.js", "~//other.example/a.js", "~/Plugins/../a.js",
+                "~/Plugins/a.js?x=1", "~/Plugins/a.obs", "~/Plugins/a.svg", "~/Plugins/\\a.js" } )
+            {
+                Assert.IsNull( ChatPointsExtension.BuildPage( invalid, "Points", Version ) );
+            }
+        }
+
+        [TestMethod]
         public void Points_OnlyAPluginCanRegisterTheOptionalDestination()
         {
             var guid = Guid.NewGuid();

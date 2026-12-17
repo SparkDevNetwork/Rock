@@ -36,6 +36,9 @@ export type ChatMe = {
 export type SessionContext = {
     pointsEnabled?: Readonly<Ref<boolean>>;
     pointImage?: ChatShellInitializationBox["pointImage"];
+
+    /** The page about points a plugin supplies and the way to it, or null while chat offers none. */
+    pointPage?: Readonly<Ref<{ title: string, open: () => void } | null>>;
     openQuestion?: Readonly<Ref<TimelineMessage | null>>;
     setHelped?: (id: number, helped: boolean) => Promise<boolean>;
     isPostingLocked?: (isInThread: boolean) => boolean;

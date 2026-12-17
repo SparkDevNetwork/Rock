@@ -828,6 +828,42 @@ describe("the composer's @ picker", () => {
         expect(document.querySelector("[data-testid='mention-picker']")).toBeNull();
         expect(mounted.emitted("mentionQuery")?.slice(-1)).toEqual([[null]]);
     });
+
+    // Something outside the box may begin a mention for the person, with words to stand after it.
+    describe("begun from outside the box", () => {
+        function start(after: string): void {
+            (mounted!.vm as unknown as { startMention: (after: string) => void }).startMention(after);
+        }
+
+        test("opens the picker after what the box holds, and puts the words after the person chosen, sending nothing", async () => {
+            mounted = mountComposer({ props: { title: "young-adults", isChannel: true, mentionSource, text: "Thanks" } as Record<string, unknown>, attachTo: document.body });
+
+            start("++ ");
+            await nextTick();
+            expect(boxText(mounted)).toBe("Thanks @");
+            expect(document.querySelector("[data-testid='mention-picker']")).not.toBeNull();
+            expect(document.activeElement).toBe(mounted.get("[data-testid='composer-input']").element);
+
+            await mounted.get("[data-testid='composer-input']").trigger("keydown", { key: "Enter" });
+            await nextTick();
+
+            expect(boxText(mounted)).toBe(`Thanks <@${anna}> ++ `);
+            expect(mounted.emitted("send")).toBeUndefined();
+        });
+
+        test("leaves the words out once the person closed the picker and mentions someone later", async () => {
+            mounted = mountComposer({ props: { title: "young-adults", isChannel: true, mentionSource } as Record<string, unknown>, attachTo: document.body });
+            start("++ ");
+            await nextTick();
+
+            await typeToEnd(mounted, "Hello");
+            await typeToEnd(mounted, "Hello @an");
+            await mounted.get("[data-testid='composer-input']").trigger("keydown", { key: "Enter" });
+            await nextTick();
+
+            expect(boxText(mounted)).toBe(`Hello <@${anna}> `);
+        });
+    });
 });
 
 // A room the person cannot post in gives the box way to a locked bar carrying the server's own

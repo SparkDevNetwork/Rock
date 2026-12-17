@@ -24,11 +24,13 @@ using Rock.Web;
 namespace Rock.Communication.Chat
 {
     /// <summary>
-    /// Optional artwork and Person attribute supplied by installed code when Rock starts.
+    /// Optional artwork, page and Person attribute supplied by installed code when Rock starts.
     /// </summary>
     public static class ChatPointsExtension
     {
         internal static ChatPointImageBag Image { get; private set; }
+
+        internal static ChatPointPageBag Page { get; private set; }
 
         internal static Guid? PersonAttributeGuid { get; private set; }
 
@@ -46,12 +48,24 @@ namespace Rock.Communication.Chat
         }
 
         /// <summary>
+        /// Registers the one page about points chat offers while points are on, from a plugin's IRockStartup.OnStartup
+        /// method. The component takes the chat prop in Obsidian's Types/Communication/chatPointPage. Without the file or
+        /// a title chat offers no page.
+        /// </summary>
+        /// <param name="componentPath">An application-relative path to a compiled component, beginning with ~/ and ending with .js.</param>
+        /// <param name="title">The words the page's header and the ways to it say.</param>
+        public static void RegisterPage( string componentPath, string title )
+        {
+            Page = BuildPage( componentPath, title, path => Fingerprint.Tag( RockApp.Current.ResolveRockUrl( path ) ) );
+        }
+
+        /// <summary>
         /// Only static image paths are accepted. No hosts, query parameters or relative segments.
         /// </summary>
         internal static ChatPointImageBag BuildImage( string smallPath, string largePath, Func<string, string> version )
         {
-            const string imagePath = @"\A~/(?:[a-zA-Z0-9_-][a-zA-Z0-9_.-]*/)*[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.(?:svg|png|webp|gif|jpe?g)\z";
-            if ( !Regex.IsMatch( smallPath ?? "", imagePath ) || !Regex.IsMatch( largePath ?? "", imagePath ) )
+            const string imageTypes = "svg|png|webp|gif|jpe?g";
+            if ( !IsLocalFile( smallPath, imageTypes ) || !IsLocalFile( largePath, imageTypes ) )
             {
                 return null;
             }
@@ -62,6 +76,31 @@ namespace Rock.Communication.Chat
             return small.Contains( "?v=" ) && large.Contains( "?v=" )
                 ? new ChatPointImageBag { SmallUrl = small, LargeUrl = large }
                 : null;
+        }
+
+        /// <summary>
+        /// Only an installed script with a title is a page, its path held to the same rule as an image's.
+        /// </summary>
+        internal static ChatPointPageBag BuildPage( string componentPath, string title, Func<string, string> version )
+        {
+            if ( title.IsNullOrWhiteSpace() || !IsLocalFile( componentPath, "js" ) )
+            {
+                return null;
+            }
+
+            var component = version( componentPath );
+
+            return component.Contains( "?v=" )
+                ? new ChatPointPageBag { ComponentUrl = component, Title = title.Trim() }
+                : null;
+        }
+
+        /// <summary>
+        /// Whether a path names a static file of this site, of one of the types given.
+        /// </summary>
+        private static bool IsLocalFile( string path, string types )
+        {
+            return Regex.IsMatch( path ?? "", $@"\A~/(?:[a-zA-Z0-9_-][a-zA-Z0-9_.-]*/)*[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.(?:{types})\z" );
         }
     }
 }

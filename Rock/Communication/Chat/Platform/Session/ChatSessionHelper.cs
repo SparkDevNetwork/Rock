@@ -345,10 +345,13 @@ namespace Rock.Communication.Chat.Platform.Session
         /// <returns>The box, without the page's own values, which the block adds.</returns>
         internal static ChatShellInitializationBox BuildInitializationBox( ChatShellSessionBag session, string organizationName )
         {
+            var isAdmitted = session?.Gate == ToGateCode( ChatMintGate.Ok );
+
             return new ChatShellInitializationBox
             {
                 Session = session,
-                PointImage = session?.Gate == ToGateCode( ChatMintGate.Ok ) ? ChatPointsExtension.Image : null,
+                PointImage = isAdmitted ? ChatPointsExtension.Image : null,
+                PointPage = isAdmitted ? ChatPointsExtension.Page : null,
                 OrganizationName = organizationName
             };
         }
