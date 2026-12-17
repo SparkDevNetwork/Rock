@@ -65,7 +65,7 @@ namespace Rock.Workflow.Action.Groups
 
     [WorkflowTextOrAttribute( "Group Description",
          "Group Name Description",
-        Description = "The group description or attribute that contains the value for the description.",
+        Description = "The group description or attribute that contains the value for the description. <span class='tip tip-lava'></span>",
         Key = AttributeKey.GroupDescription,
         FieldTypeClassNames = new string[] { "Rock.Field.Types.TextFieldType" },
         Order = 4 )]
@@ -188,7 +188,7 @@ namespace Rock.Workflow.Action.Groups
             }
 
             var isSecurityRole = GetAttributeValue( action, AttributeKey.IsSecurityRole, true ).AsBoolean();
-            var groupDescription = GetAttributeValue( action, AttributeKey.GroupDescription, true );
+            var groupDescription = GetTextOrAttributeValue( action, AttributeKey.GroupDescription, mergeFields );
 
             var group = new Group()
             {
