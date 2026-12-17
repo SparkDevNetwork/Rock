@@ -1486,6 +1486,16 @@ describe("editing at a parsed boundary", () => {
         expect(await sent(w)).toBe(block + "\nafter");
     });
 
+    test.each([["formatBold", "*"], ["formatItalic", "_"]])("%s after a closing fence starts on a plain line", async (format, marker) => {
+        const block = "```\ncode\n```";
+        const w = draw(block, null);
+        caretAtEnd(w);
+        inputType(w, format);
+        typeKeys(w, "hi");
+        expect(await sent(w)).toBe(block + "\n" + marker + "hi" + marker);
+        expect(editor(w).querySelector("[data-line=code]")?.textContent).toBe("code");
+    });
+
     test("the last code character and an explicit break outside the fence keep their own sides", async () => {
         const w = draw("```\n\n```", null);
         selectRange(w, 4);

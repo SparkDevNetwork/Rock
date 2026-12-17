@@ -38,13 +38,14 @@ const openingFence = /^```[a-z0-9+#-]*\s*$/i;
  * or just outside it, is unwrapped; words of the selection already marked this way join the one
  * run. With nothing selected, the pair goes in with the caret between.
  */
-export function wrapped(text: string, from: number, to: number, markers: readonly string[]): FormatEdit | null {
+export function wrapped(text: string, from: number, to: number, markers: readonly string[], doc = parseFormat(text)): FormatEdit | null {
     const marker = markers[0];
     if (from === to) {
-        return { text: text.slice(0, from) + marker + marker + text.slice(to), start: from + marker.length, end: from + marker.length };
+        const { edit } = editAtCaret({ text, from, to }, { insert: marker + marker }, doc, null);
+        const at = edit.from - marker.length;
+        return { text: edit.text, start: at, end: at };
     }
 
-    const doc = parseFormat(text);
     const pairs = markerPairs(text, doc);
     // A selection ending just inside the next opener contains none of
     // its words. Keep that marker with the unselected text.

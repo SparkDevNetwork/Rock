@@ -1243,7 +1243,7 @@
 
         const before = settle();
         const { text, from: start, to: end } = before;
-        const { pairs } = view.state.field(drawing);
+        const { doc, pairs } = view.state.field(drawing);
         const previous = start === end && markers && pairs.find(({ open, close }) => close.to === start && formatAt(open) === kind);
         if (previous) {
             const at = previous.close.from;
@@ -1265,7 +1265,7 @@
 
         let edit: FormatEdit | null;
         if (markers) {
-            edit = wrapped(text, start, end, markers);
+            edit = wrapped(text, start, end, markers, doc);
         }
         else if (kind === "codeBlock") {
             edit = fenced(text, start, end);
@@ -1275,7 +1275,8 @@
         }
 
         if (edit) {
-            const run = markers && start === end ? { from: start, to: start + 2, marker: markers[0] } : null;
+            const marker = markers?.[0];
+            const run = marker && start === end ? { from: edit.start - marker.length, to: edit.end + marker.length, marker } : null;
             commit(before, { text: edit.text, from: edit.start, to: edit.end }, run);
         }
     }
