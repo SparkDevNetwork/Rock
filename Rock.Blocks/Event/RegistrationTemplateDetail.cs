@@ -1984,6 +1984,7 @@ namespace Rock.Blocks.Event
             if ( forms != null )
             {
                 errors.AddRange( GetFormErrors( forms ) );
+                errors.AddRange( GetRegistrantAttributeOwnerErrors( entity, forms ) );
             }
 
             if ( registrationAttributes != null )
@@ -2583,28 +2584,32 @@ namespace Rock.Blocks.Event
         }
 
         /// <summary>
-        /// Determines whether the registrant attributes posted on the forms may be
-        /// saved. A posted attribute must be new, one of this template's own
-        /// registrant attributes, or an attribute that one of this template's
-        /// existing form fields already references (older data can share an
-        /// attribute across templates, which <see cref="SaveRegistrantAttributes"/>
-        /// also accounts for when deleting).
+        /// Gets an error for each registrant attribute field posted on the forms that uses an attribute that may not be saved.
         /// </summary>
+        /// <remarks>
+        /// A posted attribute must be new, one of this template's own registrant attributes,
+        /// or a registrant attribute that one of this template's existing registrant attribute fields already uses.
+        /// Older data can share an attribute across templates, which <see cref="TrySaveRegistrantAttributes"/> also accounts for when deleting.
+        /// </remarks>
         /// <param name="entity">The template being saved.</param>
         /// <param name="forms">The normalized incoming forms.</param>
-        /// <returns><c>true</c> if every posted registrant attribute may be saved; otherwise <c>false</c>.</returns>
-        private bool AreRegistrantAttributeEditsAllowed( RegistrationTemplate entity, List<RegistrationTemplateFormBag> forms )
+        /// <returns>The errors, empty when every posted registrant attribute may be saved.</returns>
+        private List<string> GetRegistrantAttributeOwnerErrors( RegistrationTemplate entity, List<RegistrationTemplateFormBag> forms )
         {
-            var postedAttributeGuids = forms
+            var postedAttributes = forms
                 .SelectMany( f => f.Fields )
                 .Where( f => f.FieldSource == RegistrationFieldSource.RegistrantAttribute && f.RegistrantAttribute?.Guid != null )
-                .Select( f => f.RegistrantAttribute.Guid.Value )
+                .Select( f => f.RegistrantAttribute )
+                .ToList();
+
+            var postedAttributeGuids = postedAttributes
+                .Select( a => a.Guid.Value )
                 .Distinct()
                 .ToList();
 
             if ( !postedAttributeGuids.Any() )
             {
-                return true;
+                return new List<string>();
             }
 
             var existingAttributes = new AttributeService( RockContext ).Queryable()
@@ -2612,6 +2617,7 @@ namespace Rock.Blocks.Event
                 .Select( a => new
                 {
                     a.Id,
+                    a.Guid,
                     a.EntityTypeId,
                     a.EntityTypeQualifierColumn,
                     a.EntityTypeQualifierValue
@@ -2620,27 +2626,45 @@ namespace Rock.Blocks.Event
 
             if ( !existingAttributes.Any() )
             {
-                return true;
+                return new List<string>();
             }
 
-            // A new template has no attributes of its own yet.
-            if ( entity.Id == 0 )
-            {
-                return false;
-            }
-
+            var isNewTemplate = entity.Id == 0;
             var registrantEntityTypeId = EntityTypeCache.Get<RegistrationRegistrant>().Id;
             var qualifierValue = entity.Id.ToString();
 
-            var referencedAttributeIds = new RegistrationTemplateFormFieldService( RockContext ).Queryable()
-                .Where( f => f.AttributeId.HasValue && f.RegistrationTemplateForm.RegistrationTemplateId == entity.Id )
+            // Fields of any other source can use attributes that belong to something else,
+            // so only registrant attribute fields count here.
+            var savedRegistrantAttributeIds = new RegistrationTemplateFormFieldService( RockContext ).Queryable()
+                .Where( f => f.FieldSource == RegistrationFieldSource.RegistrantAttribute
+                    && f.AttributeId.HasValue
+                    && f.RegistrationTemplateForm.RegistrationTemplateId == entity.Id )
                 .Select( f => f.AttributeId.Value )
                 .ToList();
 
-            return existingAttributes.All( a => ( a.EntityTypeId == registrantEntityTypeId
-                    && a.EntityTypeQualifierColumn == RegistrationTemplateQualifierColumn
-                    && a.EntityTypeQualifierValue == qualifierValue )
-                || referencedAttributeIds.Contains( a.Id ) );
+            var disallowedAttributeGuids = existingAttributes
+                .Where( a =>
+                {
+                    // An empty qualifier value applies the attribute to every registrant,
+                    // so it is not tied to a registration template.
+                    var isRegistrantAttribute = a.EntityTypeId == registrantEntityTypeId
+                        && string.Equals( a.EntityTypeQualifierColumn, RegistrationTemplateQualifierColumn, StringComparison.OrdinalIgnoreCase )
+                        && a.EntityTypeQualifierValue.IsNotNullOrWhiteSpace();
+                    var isOwnedOrAlreadyUsed = a.EntityTypeQualifierValue == qualifierValue
+                        || savedRegistrantAttributeIds.Contains( a.Id );
+
+                    return isNewTemplate || !isRegistrantAttribute || !isOwnedOrAlreadyUsed;
+                } )
+                .Select( a => a.Guid )
+                .ToHashSet();
+
+            // The posted name is used because the stored attribute can belong to something the person cannot view.
+            return postedAttributes
+                .Where( a => disallowedAttributeGuids.Contains( a.Guid.Value ) )
+                .Select( a => a.Name )
+                .Distinct()
+                .Select( name => $"The '{name.EncodeHtml()}' form field uses an attribute that does not belong to this registration template. Remove the field and add it again." )
+                .ToList();
         }
 
         /// <summary>
@@ -2648,8 +2672,12 @@ namespace Rock.Blocks.Event
         /// that were removed. An attribute that another template still references is
         /// left in place.
         /// </summary>
-        /// <returns>The identifier of the saved attribute for each registrant attribute field, keyed by field unique identifier.</returns>
-        private Dictionary<Guid, int> SaveRegistrantAttributes( RegistrationTemplate entity, List<RegistrationTemplateFormBag> forms )
+        /// <param name="entity">The template being saved.</param>
+        /// <param name="forms">The normalized incoming forms.</param>
+        /// <param name="attributeIdsByFieldGuid">The identifier of the saved attribute for each registrant attribute field, keyed by field unique identifier.</param>
+        /// <param name="invalidAttributeName">The name of the attribute that failed validation, or <c>null</c> when every attribute was saved.</param>
+        /// <returns><c>true</c> if every registrant attribute was saved; otherwise <c>false</c>, and the caller should roll back.</returns>
+        private bool TrySaveRegistrantAttributes( RegistrationTemplate entity, List<RegistrationTemplateFormBag> forms, out Dictionary<Guid, int> attributeIdsByFieldGuid, out string invalidAttributeName )
         {
             var attributeService = new AttributeService( RockContext );
             var registrantEntityTypeId = EntityTypeCache.Get<RegistrationRegistrant>().Id;
@@ -2721,19 +2749,24 @@ namespace Rock.Blocks.Event
 
             RockContext.SaveChanges();
 
-            var attributeIdsByFieldGuid = new Dictionary<Guid, int>();
+            attributeIdsByFieldGuid = new Dictionary<Guid, int>();
+            invalidAttributeName = null;
 
             foreach ( var field in registrantAttributeFields )
             {
                 var attribute = Rock.Attribute.Helper.SaveAttributeEdits( field.RegistrantAttribute, registrantEntityTypeId, RegistrationTemplateQualifierColumn, qualifierValue, RockContext );
 
-                if ( attribute != null )
+                if ( attribute == null )
                 {
-                    attributeIdsByFieldGuid[field.Guid] = attribute.Id;
+                    invalidAttributeName = field.RegistrantAttribute.Name;
+
+                    return false;
                 }
+
+                attributeIdsByFieldGuid[field.Guid] = attribute.Id;
             }
 
-            return attributeIdsByFieldGuid;
+            return true;
         }
 
         /// <summary>
@@ -3017,8 +3050,12 @@ namespace Rock.Blocks.Event
         /// <param name="qualifierColumn">The attribute qualifier column.</param>
         /// <param name="qualifierValue">The qualifier value.</param>
         /// <param name="attributes">The attributes as edited in the UI.</param>
-        private void SaveAttributes( int entityTypeId, string qualifierColumn, string qualifierValue, List<PublicEditableAttributeBag> attributes )
+        /// <param name="invalidAttributeName">The name of the attribute that failed validation, or <c>null</c> when every attribute was saved.</param>
+        /// <returns><c>true</c> if every attribute was saved; otherwise <c>false</c>, and the caller should roll back.</returns>
+        private bool TrySaveAttributes( int entityTypeId, string qualifierColumn, string qualifierValue, List<PublicEditableAttributeBag> attributes, out string invalidAttributeName )
         {
+            invalidAttributeName = null;
+
             var attributeService = new AttributeService( RockContext );
             var existingAttributes = attributeService.GetByEntityTypeQualifier( entityTypeId, qualifierColumn, qualifierValue, true ).ToList();
 
@@ -3041,13 +3078,19 @@ namespace Rock.Blocks.Event
             {
                 var attribute = Rock.Attribute.Helper.SaveAttributeEdits( attributeBag, entityTypeId, qualifierColumn, qualifierValue, RockContext );
 
-                if ( attribute != null )
+                if ( attribute == null )
                 {
-                    attribute.Order = attributeOrder++;
+                    invalidAttributeName = attributeBag.Name;
+
+                    return false;
                 }
+
+                attribute.Order = attributeOrder++;
             }
 
             RockContext.SaveChanges();
+
+            return true;
         }
 
         #endregion Save Methods
@@ -3137,20 +3180,18 @@ namespace Rock.Blocks.Event
             // Saving an attribute by Guid would otherwise overwrite and re-home
             // any attribute in the system, so only this template's own
             // attributes (or new ones) may be edited.
-            if ( forms != null && !AreRegistrantAttributeEditsAllowed( entity, forms ) )
-            {
-                return ActionBadRequest( "Invalid attribute." );
-            }
-
             if ( registrationAttributes != null
                 && !PublicAttributeHelper.AreAttributeEditsAllowed( registrationAttributes, EntityTypeCache.Get<Registration>().Id, RegistrationTemplateQualifierColumn, isNew ? null : entity.Id.ToString(), RockContext ) )
             {
                 return ActionBadRequest( "Invalid attribute." );
             }
 
+            string invalidAttributeName = null;
+            bool isSaved;
+
             try
             {
-                RockContext.WrapTransaction( () =>
+                isSaved = RockContext.WrapTransactionIf( () =>
                 {
                     // The template needs an identifier before anything can reference it.
                     RockContext.SaveChanges();
@@ -3159,7 +3200,10 @@ namespace Rock.Blocks.Event
                     {
                         DeleteRemovedFormsAndFields( entity, forms );
 
-                        var registrantAttributeIdsByFieldGuid = SaveRegistrantAttributes( entity, forms );
+                        if ( !TrySaveRegistrantAttributes( entity, forms, out var registrantAttributeIdsByFieldGuid, out invalidAttributeName ) )
+                        {
+                            return false;
+                        }
 
                         SaveForms( entity, forms, registrantAttributeIdsByFieldGuid );
                     }
@@ -3179,9 +3223,10 @@ namespace Rock.Blocks.Event
                         SavePlacements( entity, placements, sharedGroupsByGuid );
                     }
 
-                    if ( registrationAttributes != null )
+                    if ( registrationAttributes != null
+                        && !TrySaveAttributes( EntityTypeCache.Get<Registration>().Id, RegistrationTemplateQualifierColumn, entity.Id.ToString(), registrationAttributes, out invalidAttributeName ) )
                     {
-                        SaveAttributes( EntityTypeCache.Get<Registration>().Id, RegistrationTemplateQualifierColumn, entity.Id.ToString(), registrationAttributes );
+                        return false;
                     }
 
                     // A save that only changed child records still counts as a change to
@@ -3190,11 +3235,18 @@ namespace Rock.Blocks.Event
                     entity.ModifiedByPersonAliasId = RequestContext.CurrentPerson?.PrimaryAliasId;
 
                     RockContext.SaveChanges();
+
+                    return true;
                 } );
             }
             catch ( PropertyValidationException ex )
             {
                 return ActionBadRequest( ex.Message.EncodeHtml() );
+            }
+
+            if ( !isSaved )
+            {
+                return ActionBadRequest( $"The '{invalidAttributeName.EncodeHtml()}' attribute is not valid. Check that its name, abbreviated name and key are not too long." );
             }
 
             if ( isNew )
