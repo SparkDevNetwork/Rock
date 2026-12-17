@@ -84,6 +84,14 @@ namespace Rock.CheckIn.v2
         public int? AttendanceSourceValueId { get; set; }
 
         /// <summary>
+        /// Determines if this session is running on a kiosk in registration
+        /// mode, meaning the kiosk allows adding or editing families. When
+        /// <c>true</c>, families can be searched by phone or name no matter
+        /// which search type the check-in configuration uses.
+        /// </summary>
+        internal bool IsRegistrationModeEnabled { get; set; }
+
+        /// <summary>
         /// Gets the opportunity filter provider to be used with this instance.
         /// </summary>
         /// <value>The opportunity filter provider.</value>
