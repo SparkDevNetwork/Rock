@@ -36,6 +36,8 @@ using Rock.ViewModels.Blocks.Group.GroupMemberDetail;
 using Rock.ViewModels.Utility;
 using Rock.Web.Cache;
 
+using Authorization = Rock.Security.Authorization;
+
 namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
 {
     /// <summary>
@@ -118,7 +120,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
             using ( var scene = new BanScene( isPlatformConfigured: true, isPreviousProviderConfigured: false ) )
             {
                 var personId = scene.AddPerson();
-                var viewerId = scene.AddPerson();
+                var viewerId = scene.AddViewer();
 
                 var box = scene.LoadNew( personId, viewerId );
 
@@ -348,6 +350,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
 
             private readonly Guid _room;
 
+            private int? _viewerAliasId;
+
             public BanScene( bool isPlatformConfigured, bool isPreviousProviderConfigured )
             {
                 ChatHelper.SaveChatConfiguration( isPreviousProviderConfigured
@@ -395,6 +399,24 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
             public DetailBlockBox<GroupMemberBag, GroupMemberDetailOptionsBag> Load( int memberId ) => LoadThroughBlock( memberId );
 
             public int AddPerson() => _fixture.AddPerson( "MemberDetail" );
+
+            /// <summary>
+            /// Group Member Detail requires View even when adding a member is forbidden.
+            /// Give the viewer only that right so the test reaches the read-only form.
+            /// </summary>
+            public int AddViewer()
+            {
+                var viewerId = AddPerson();
+
+                using ( var rockContext = new RockContext() )
+                {
+                    var viewer = new PersonService( rockContext ).Get( viewerId );
+                    _viewerAliasId = viewer.PrimaryAliasId.Value;
+                    Authorization.AllowPerson( new GroupService( rockContext ).Get( _room ), Authorization.VIEW, viewer, rockContext );
+                }
+
+                return viewerId;
+            }
 
             public Guid PrimaryAliasGuid( int personId ) => _fixture.PrimaryAliasGuid( personId );
 
@@ -445,6 +467,23 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
             {
                 Rock.Web.SystemSettings.SetValue( Rock.SystemKey.SystemSetting.CHAT_CONFIGURATION, _previousProvider );
                 Rock.Web.SystemSettings.SetValue( Rock.SystemKey.SystemSetting.CHAT_PLATFORM_CONFIGURATION, _platform );
+
+                if ( _viewerAliasId.HasValue )
+                {
+                    using ( var rockContext = new RockContext() )
+                    {
+                        var rules = new AuthService( rockContext );
+                        rules.DeleteRange( rules.Queryable().Where( a => a.PersonAliasId == _viewerAliasId ) );
+                        rockContext.SaveChanges();
+
+                        var audits = new AuthAuditLogService( rockContext );
+                        audits.DeleteRange( audits.Queryable().Where( a => a.PersonAliasId == _viewerAliasId ) );
+                        rockContext.SaveChanges();
+                    }
+
+                    Authorization.Clear();
+                }
+
                 _fixture.Dispose();
             }
         }
