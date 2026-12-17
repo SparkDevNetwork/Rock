@@ -1427,6 +1427,37 @@ test("loading new text clears the previous room's link and active formats even w
 describe("editing at a parsed boundary", () => {
     afterEach(() => wrapper?.unmount());
 
+    test.each(["ArrowRight", "End", "select", "select.pointer", "paste"])("prose after a final block stays on its own line via %s", async route => {
+        const block = "```\none\ntwo\n```";
+        const w = draw(block, null);
+        selectRange(w, block.length - 4);
+        if (route.startsWith("select")) {
+            EditorView.findFromDOM(editor(w))!.dispatch({ selection: { anchor: block.length }, userEvent: route });
+        }
+        else {
+            await key(w, route === "ArrowRight" ? route : "End", { ctrlKey: route !== "ArrowRight" });
+        }
+        expect(textOf(w)).toBe(block);
+        if (route === "paste") {
+            editor(w).dispatchEvent(clipboardEvent("paste", { "text/plain": "after" }));
+        }
+        else {
+            typeKeys(w, "after");
+        }
+        expect(editor(w).querySelectorAll("[data-line=code]")).toHaveLength(2);
+        expect(await sent(w)).toBe(block + "\nafter");
+    });
+
+    test("the last code character and an explicit break outside the fence keep their own sides", async () => {
+        const w = draw("```\n\n```", null);
+        selectRange(w, 4);
+        typeKeys(w, "code");
+        caretAtEnd(w);
+        inputType(w, "insertLineBreak");
+        typeKeys(w, "after");
+        expect(await sent(w)).toBe("```\ncode\n```\nafter");
+    });
+
     test.each([
         ["Title", "insertLineBreak", "body", "*Title*\n*body*"],
         ["Sunday ", "deleteContentBackward", "s at", "*Sundays at*"],

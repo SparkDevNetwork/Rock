@@ -641,9 +641,19 @@ export function editAtCaret(before: TextEdit, action: Change, doc: FormatDoc, he
     if ("erase" in action && from === to) {
         return { edit: before, run: held };
     }
-    const link = pairs.find(p => text[p.open.from] === "[" && p.close.from === from && from === to);
-    if (link) {
-        from = to = link.close.to;
+    // Outside a label, skip its address. Outside a fenced block, the next words
+    // need their own line. Supply the break with the edit so moving alone changes nothing.
+    if (from === to && insert) {
+        for (const { open, close } of pairs) {
+            if (close.from === from && text[open.from] === "[") {
+                from = to = close.to;
+                break;
+            }
+            if (close.to === from && text[close.from] === "\n" && !insert.startsWith("\n")) {
+                insert = "\n" + insert;
+                break;
+            }
+        }
     }
     if (held && pairs.some(({ open, close }) => open.from >= held!.from + held!.marker.length && open.to <= from && close.from >= to && text[open.from] !== "[")) {
         // The edit is in a mark inside the run, which is the one to hold from here on.
