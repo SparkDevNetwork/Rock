@@ -400,6 +400,48 @@ describe("in two tabs of the same person", () => {
     });
 });
 
+describe("a send kept beside the draft", () => {
+    const row = {
+        localId: "332485ea-bbed-4784-9aaf-a3ce8bcc23d3", channelId: team, body: "On the way",
+        status: "sending" as const, errorCode: null
+    };
+
+    test("a full device cannot leave the submitted words ready to send again", () => {
+        const storage = memoryStorage();
+        const d = drafts(storage);
+        d.write(team, row.body);
+        d.flush();
+        storage.setItem = () => { throw new Error("Full"); };
+        d.updateSend(row, "submit");
+        expect(drafts(storage).of(team).text).toBe("");
+    });
+
+    test("a confirmation removes just its key, leaving another tab's new draft", () => {
+        const storage = memoryStorage();
+        const first = drafts(storage);
+        first.updateSend(row, "submit");
+        const second = drafts(storage);
+        second.write(team, "Next");
+        second.flush();
+        expect(drafts(storage).unsent()).toMatchObject([{ localId: row.localId }]);
+        first.updateSend(row, "remove");
+        expect(drafts(storage).unsent()).toEqual([]);
+        expect(drafts(storage).of(team).text).toBe("Next");
+    });
+
+    test("a newer draft does not extend an unsent message's lifetime", () => {
+        const storage = memoryStorage();
+        const d = drafts(storage);
+        d.updateSend(row, "submit");
+        now += 20 * day;
+        d.write(team, "Next");
+        d.flush();
+        now += 11 * day;
+        expect(drafts(storage).unsent()).toEqual([]);
+        expect(drafts(storage).of(team).text).toBe("Next");
+    });
+});
+
 describe("without the device's storage", () => {
     test("drafts are kept for the page when storage refuses every call", () => {
         const refusing: DraftStorage = {

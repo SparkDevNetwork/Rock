@@ -1013,11 +1013,17 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
             // is on screen; Rock is asked nothing.
             const found = state.lookup.status === "found" ? state.lookup.channelId : null;
             if (!draft && found && body.trim() !== "") {
-                if (!await openShared([...state.chosen], found) || isStopped) {
+                const localId = newLocalId();
+                if (!localId) {
+                    state.error = noKeySentence;
+                    return false;
+                }
+                if (isStopped) {
                     return false;
                 }
                 try {
-                    return await dependencies.send(found, body);
+                    const opening = openShared([...state.chosen], found);
+                    return await dependencies.send(found, body, { localId, isLast: true, opening });
                 }
                 catch {
                     return false;

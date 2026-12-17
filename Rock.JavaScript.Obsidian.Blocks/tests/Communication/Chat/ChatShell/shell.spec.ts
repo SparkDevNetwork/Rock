@@ -3254,6 +3254,35 @@ describe("a direct message's first message", () => {
         await h.shell.stop();
     });
 
+    test("a found conversation whose history fails keeps the message for retry in that conversation", async () => {
+        const signInMark = () => ({ owner: person, kept: true });
+        const h = await started({ signInMark });
+        h.foundDm.value = channelB;
+        h.shell.directMessages.begin([other]);
+        await settle();
+        answerHistory(h, channelB, 20);
+        await settle();
+
+        const sending = h.shell.directMessages.sendFirst("Keep these words");
+        await settle();
+        const beforeAnswer = { ...h.stored };
+        h.history[channelB].shift()!.resolve(fakeResponse(503, { code: "PT503", message: "rpc.unavailable" }));
+        expect(await sending).toBe(false);
+        expect(h.sent).toHaveLength(0);
+        const failed = h.shell.sender.pending(channelB);
+        expect(failed).toMatchObject([{ status: "failed", body: "Keep these words" }]);
+        await h.shell.stop();
+
+        const fresh = await started({ signInMark, stored: beforeAnswer });
+        expect(fresh.sent).toHaveLength(0);
+        expect(fresh.shell.sender.pending(channelB)).toMatchObject([{ localId: failed[0].localId, status: "failed" }]);
+        await fresh.shell.sender.retryAll([failed[0].localId]);
+        expect(fresh.sent.map(send => send.args)).toMatchObject([
+            { p_channel_id: channelB, p_body: "Keep these words", p_client_key: failed[0].localId }
+        ]);
+        await fresh.shell.stop();
+    });
+
     test("reads its last 16 messages through its history, oldest first, opening nothing", async () => {
         const h = await started();
         h.foundDm.value = channelB;
@@ -3343,6 +3372,86 @@ describe("a thread's live counts", () => {
         const rootHeld = h.shell.timelines.state(channelA).messages.find(m => m.id === 10);
         expect(rootHeld?.reply_count).toBe(1);
         expect(rootHeld?.repliers).toEqual([ben]);
+    });
+});
+
+describe("unsent messages on this device", () => {
+    const signInMark = () => ({ owner: person, kept: true });
+
+    test("a closed room keeps every failed message beside the draft, in order, until confirmed or deleted", async () => {
+        const h = await started({ signInMark });
+        const words = ["Lavender day", "Copper star", "Amber meadow"];
+        h.heldSends.value = [];
+        const attempts = words.map(body => h.shell.send(body));
+        await settle();
+        h.heldSends.value.forEach(call => call.reject(new TypeError("Failed to fetch")));
+        await Promise.all(attempts);
+        const keys = h.shell.sender.pending(channelA).map(row => row.localId);
+        h.heldSends.value = null;
+        h.sendRefusals.value = [{ status: 403, body: { code: "42501", message: "authz.leaders_only" } }];
+        await h.shell.sender.retryAll([keys[0]]);
+        await h.shell.stop();
+
+        const fresh = await started({ signInMark, stored: { ...h.stored } });
+        expect(fresh.sent).toHaveLength(0);
+        expect(fresh.shell.drafts.of(channelA).text).toBe(words[0]);
+        expect(fresh.shell.sender.pending(channelA).map(row => [row.status, row.localId, row.body])).toEqual([
+            ["failed", keys[1], words[1]], ["failed", keys[2], words[2]]
+        ]);
+        fresh.shell.sender.discard(keys[1]);
+        await fresh.shell.sender.retryAll([keys[2]]);
+        expect(fresh.sent.map(send => send.args.p_client_key)).toEqual([keys[2]]);
+        await fresh.shell.stop();
+        const again = await started({ signInMark, stored: fresh.stored });
+        expect(again.shell.sender.pending(channelA)).toEqual([]);
+        expect(again.shell.drafts.of(channelA).text).toBe(words[0]);
+        await again.shell.stop();
+    });
+
+    test("a lost GIF leaves its caption, never its links or a retry that could send the caption alone", async () => {
+        const h = await started({ signInMark });
+        h.shell.trayOf(channelA).stageGif({
+            slug: "dance", title: "Dance", url: "https://static.klipy.com/dance.mp4",
+            still: "https://static.klipy.com/dance.jpg", width: 400, height: 300, token: "gif-token"
+        });
+        h.sendRefusals.value = [{ status: 503, body: { code: "PT503", message: "rpc.unavailable" } }];
+        await h.shell.send("See this");
+        await h.shell.stop();
+        expect(JSON.stringify(h.stored)).not.toMatch(/klipy|gif-token/);
+
+        const fresh = await started({ signInMark, stored: h.stored });
+        const [row] = fresh.shell.sender.pending(channelA);
+        expect(row).toMatchObject({ body: "See this", status: "failed", errorCode: "rpc.attachment_missing" });
+        expect(await fresh.shell.sender.retryAll([row.localId])).toBe(false);
+        expect(fresh.sent).toHaveLength(0);
+        await fresh.shell.stop();
+    });
+
+    test("a reply is saved before the box clears and a copy from history settles it after reload", async () => {
+        const h = await started({ signInMark });
+        const place = quoteKey(channelA, 10);
+        h.shell.drafts.write(place, mentionBody);
+        h.shell.drafts.addMention(place, mentionPieces[1]);
+        h.shell.drafts.flush();
+        h.heldSends.value = [];
+        const sending = h.shell.sendReply(10, mentionBody, true);
+        const stored = { ...h.stored };
+        await settle();
+        const key = h.sent[0].args.p_client_key as string;
+        h.heldSends.value[0].resolve();
+        await sending;
+        await h.shell.stop();
+
+        const fresh = await started({ signInMark, stored });
+        expect(fresh.sent).toHaveLength(0);
+        expect(fresh.shell.drafts.of(place).text).toBe("");
+        expect(fresh.shell.sender.pending(channelA)).toMatchObject([{
+            status: "failed", localId: key, parentId: 10, isShownInChannel: true, body: mentionBody, mentions: [mentionPieces[1]]
+        }]);
+        fresh.shell.timelines.upsert(channelA, { ...page(11).messages[0], client_key: key });
+        expect(fresh.shell.sender.pending(channelA)).toEqual([]);
+        expect(JSON.stringify(stored)).not.toContain(key);
+        await fresh.shell.stop();
     });
 });
 

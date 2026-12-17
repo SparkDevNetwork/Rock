@@ -40,6 +40,7 @@ import { Timelines } from "./useHistory.partial";
 import { sendKey } from "../heldMessage.partial";
 import type { MessageMotion } from "../messageMotion.partial";
 import { ChatSettings } from "./useSession.partial";
+import type { Drafts } from "./useDrafts.partial";
 import { quoteKey } from "./useMessageActions.partial";
 
 /** What Rock's Join door answers. */
@@ -66,7 +67,7 @@ const expiredGifNotice = "That GIF expired. Pick it again to send it.";
 
 /**
  * An expired GIF needs another pick. A late posting refusal needs a durable draft,
- * since a locked box cannot retry and a failed row disappears on reload.
+ * since a locked box cannot retry and the person needs to copy the words.
  *
  * @param error The refusal.
  *
@@ -388,6 +389,8 @@ export type QuoteCrossing = {
 
 /** What the sender reaches outside itself. */
 export type SenderDependencies = {
+    drafts?: Drafts;
+
     /**
      * Sends a text message to a channel, with the key that makes a retry safe, as a reply when one
      * is named, quoting a message when one is named, carrying the files uploaded for it, and
@@ -478,6 +481,9 @@ export type SenderDependencies = {
 
 /** How one try of a message that is tried again on its own is sent. */
 export type SendTry = {
+    /** An existing conversation must open before its message can leave. */
+    opening?: Promise<boolean>;
+
     /** The row every try shares, so they carry one key and the person sees one message. */
     localId: string;
 
@@ -548,6 +554,21 @@ export function createSender(dependencies: SenderDependencies): Sender {
     const rows = reactive<PendingMessage[]>([]) as PendingMessage[];
     // Every key this session sent under, kept for the session, so any copy of one of its messages settles its send.
     const sentKeys = new Set<string>();
+    for (const saved of dependencies.drafts?.unsent() ?? []) {
+        const { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions } = saved;
+        const row: PendingMessage = {
+            localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions,
+            status: "failed", errorCode: null
+        };
+        if (saved.hadMedia) {
+            // A caption must never travel alone in place of the message the person submitted.
+            row.errorCode = attachmentMissingCode;
+            row.refusal = { code: attachmentMissingCode, severity: "failed" };
+            row.reason = finalWords("A file didn't finish uploading. Remove it and attach it again.");
+        }
+        rows.push(row);
+        sentKeys.add(localId);
+    }
     const failures = reactive<{ last: SendFailureNews | null }>({ last: null });
 
     // The id each key's message landed under. A key in here is posted, whatever an answer still
@@ -639,6 +660,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
         const index = rows.indexOf(row);
         if (index >= 0) {
             rows.splice(index, 1);
+            dependencies.drafts?.updateSend(row, "remove");
         }
     }
 
@@ -658,7 +680,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
      * its message landing. The answer still goes on after a copy settled the row, so what only
      * it carries, the server's notice, reaches the message.
      */
-    async function deliver(row: PendingMessage, isLast = true): Promise<boolean> {
+    async function deliver(row: PendingMessage, isLast = true, opening?: Promise<boolean>): Promise<boolean> {
         if (isStopped) {
             return false;
         }
@@ -674,7 +696,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
         inFlight.set(row.localId, endTry);
 
         try {
-            return await Promise.race([answer(row, isLast), copyLanded]);
+            return await Promise.race([answer(row, isLast, opening), copyLanded]);
         }
         finally {
             // a later try under the same key has its own
@@ -685,8 +707,10 @@ export function createSender(dependencies: SenderDependencies): Sender {
     }
 
     /** Sends a row's text and settles the row by the platform's answer. */
-    async function answer(row: PendingMessage, isLast: boolean): Promise<boolean> {
-        let result = await sendOnce(row);
+    async function answer(row: PendingMessage, isLast: boolean, opening?: Promise<boolean>): Promise<boolean> {
+        // The row already owns the words while the conversation opens. A failed open
+        // leaves the same failed row as a request that never reached the platform.
+        let result = opening && !await opening ? notSent : await sendOnce(row);
         if (!result.ok && result.error.code === joinRequiredCode && dependencies.join) {
             result = await joinAndResend(row, dependencies.join);
         }
@@ -741,6 +765,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
             const isFinal = isFinalRefusal(error, row.isFirstMessage === true);
             if (isFinal) {
                 row.refusal = error;
+                dependencies.drafts?.updateSend(row, "remove");
                 // It can never go, so it keeps its place in time from here on; a row that can
                 // still go stays last, so no message landing mid-try or Try again moves it.
                 if (dependencies.newestHeldAt) {
@@ -859,7 +884,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
                 errorCode: null,
                 startedAt: Date.now(),
                 // A forward supplies its own key even on the first try.
-                ...(attempt && crossing?.kind !== "forward" ? { isFirstMessage: true } : {}),
+                ...(attempt && !attempt.opening && crossing?.kind !== "forward" ? { isFirstMessage: true } : {}),
                 ...(reply ? { parentId: reply.parentId, isShownInChannel: reply.isShownInChannel } : {}),
                 ...(typeof quotedMessageId === "number" ? { quotedMessageId } : {}),
                 ...(quoted ? { quoted } : {}),
@@ -871,11 +896,12 @@ export function createSender(dependencies: SenderDependencies): Sender {
             // The row read back from the list is the reactive one, so the status the person
             // sees follows every change made to it. It shows as sending while it waits its turn.
             const row = rows[rows.length - 1];
+            dependencies.drafts?.updateSend(row, attempt ? "keep" : "submit");
             const ahead = retrying.get(channelId);
             if (ahead) {
                 await ahead;
             }
-            return deliver(row, attempt?.isLast);
+            return deliver(row, attempt?.isLast, attempt?.opening);
         },
 
         sendForward: async (channelId, note, originalId, crossing, key) => {
@@ -950,6 +976,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
         discard: (localId: string): void => {
             const index = rows.findIndex(r => r.localId === sendKey(localId) && r.status === "failed");
             if (index >= 0) {
+                dependencies.drafts?.updateSend(rows[index], "remove");
                 rows.splice(index, 1);
             }
         },

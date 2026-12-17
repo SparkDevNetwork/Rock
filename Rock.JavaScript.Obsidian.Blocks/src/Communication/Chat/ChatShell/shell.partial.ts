@@ -1210,7 +1210,16 @@ export function createChatShell(options: ShellOptions): ChatShell {
     /** The quote each place's latest send used up, which a hand-back puts back. */
     const takenQuotes = new Map<string, TimelineMessage>();
 
+    const drafts = createDrafts({
+        storage: options.storage,
+        tenantId,
+        personAliasGuid,
+        signInMark: options.signInMark ?? null,
+        window: options.pageTargets.window
+    });
+
     const sender = createSender({
+        drafts,
         send: async (channelId, body, key, reply, quotedMessageId, files, quoteKind) => {
             // the page whose row her message marks active, as her typing names it; none once stopped
             const client = presence.status.clientId();
@@ -1324,14 +1333,6 @@ export function createChatShell(options: ShellOptions): ChatShell {
         }
         return quoted ? { id: quoted.id, ...(crossing ? { crossing } : {}) } : undefined;
     }
-
-    const drafts = createDrafts({
-        storage: options.storage,
-        tenantId,
-        personAliasGuid,
-        signInMark: options.signInMark ?? null,
-        window: options.pageTargets.window
-    });
 
     /** The people search New message and Forward both offer, by the church's campus rule. */
     async function searchPeople(query: string): Promise<{ ok: true, people: PersonRow[] } | { ok: false, error: ChatError }> {

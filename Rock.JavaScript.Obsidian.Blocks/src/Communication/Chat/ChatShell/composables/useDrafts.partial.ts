@@ -22,6 +22,7 @@
 // chosen with, so the box draws it again exactly. It is kept on this device for the signed-in
 // person across a reload: read the first time its place is asked for, so it is there on the
 // box's first frame, and written once typing pauses or the page goes, never on each keystroke.
+// Send moves the words under their retry key in the same record before the box empties.
 //
 // Rock marks the current owner at sign-in. Keep only that person's drafts, even when Back
 // shows a page opened by someone else. Seeing no mark clears every draft on this device.
@@ -31,7 +32,8 @@
 // shows them in any box not being typed in, so a draft sent in one is never left to send again
 // in the other, and the bound on how many are kept is counted from what the device holds.
 import { reactive } from "vue";
-import { DisplayPiece } from "../types.partial";
+import { DisplayPiece, PendingMessage } from "../types.partial";
+import { quoteKey } from "./useMessageActions.partial";
 
 // #region Types
 
@@ -85,8 +87,29 @@ export type DraftsDependencies = {
     now?: () => number;
 };
 
+/** Only the person's own words and the fields needed to retry them. */
+type SavedSend = Pick<PendingMessage, "localId" | "channelId" | "body" | "parentId" | "isShownInChannel" | "quotedMessageId" | "quoteKind" | "mentions"> & {
+    at: number;
+    hadMedia: boolean;
+};
+
+type SendAction = "submit" | "keep" | "remove";
+
+/** Keep the retry arguments, never the quote preview, file links or a GIF's token. */
+function savedSend(row: PendingMessage, at: number): SavedSend {
+    const { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind } = row;
+    const mentions = row.mentions?.map(({ type, text, all, person_alias_guid }) => ({ type, text, all, person_alias_guid }));
+    return { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions, at, hadMedia: !!row.attachments?.length };
+}
+
 /** The drafts a shell holds. */
 export type Drafts = {
+    /** Restore sends before the first page can confirm them. */
+    unsent: () => SavedSend[];
+
+    /** Move words out of the box, keep a separate direct message, or retire one key. */
+    updateSend: (row: PendingMessage, action: SendAction) => void;
+
     /** Forget drafts no longer owned by the current login. */
     checkOwner: () => void;
 
@@ -126,6 +149,8 @@ export type Drafts = {
 
 /** A draft as the device keeps it. */
 type StoredDraft = Omit<ComposerDraft, "isAlsoSent"> & {
+    unsent?: SavedSend[];
+
     /** When it was last written, in milliseconds. */
     at: number;
 };
@@ -271,7 +296,14 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             if (later !== undefined && !isDraftSchedule(later)) {
                 return null;
             }
-            return { text: draft.text, later, mentions: Array.isArray(draft.mentions) ? draft.mentions : [], at: draft.at };
+            const unsent = Array.isArray(draft.unsent) ? draft.unsent.filter(row => row && typeof row.body === "string"
+                && typeof row.channelId === "string" && typeof row.localId === "string" && typeof row.hadMedia === "boolean"
+                && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(row.localId)
+                && (row.parentId === undefined || Number.isSafeInteger(row.parentId))
+                && (row.quotedMessageId === undefined || Number.isSafeInteger(row.quotedMessageId))
+                && (row.quoteKind === undefined || row.quoteKind === "reply")
+                && row.at >= now() - keptForMs && (!row.mentions || Array.isArray(row.mentions))) : undefined;
+            return { text: draft.text, later, unsent, mentions: Array.isArray(draft.mentions) ? draft.mentions : [], at: draft.at };
         }
         catch {
             return null;
@@ -292,47 +324,67 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
 
     /** Writes every changed draft to the device: an empty one is removed, the rest kept within the bounds. */
     function writeWaiting(): void {
-        if (writeTimer !== null) {
+        persist();
+    }
+
+    // Change a send and its draft in one storage write. A late confirmation takes only its
+    // key out of the latest saved value, even when another tab has written there since.
+    function persist(change?: { place: string, row: PendingMessage, action: SendAction }): void {
+        if (!change && writeTimer !== null) {
             clearTimeout(writeTimer);
             writeTimer = null;
         }
 
-        if (!storage || waiting.size === 0 || !ownsDrafts()) {
+        if (!storage || (!change && waiting.size === 0) || !ownsDrafts()) {
             return;
         }
 
         const kept = storedDrafts();
-        for (const place of waiting) {
-            const draft = drafts.get(place);
+        for (const place of change ? [change.place] : waiting) {
             const key = personPrefix + place;
-            if (!draft || draft.text.trim() === "") {
+            const stored = kept.get(key);
+            const draft = waiting.has(place) ? drafts.get(place) : undefined;
+            waiting.delete(place);
+            const value: StoredDraft = draft
+                ? { text: draft.text, mentions: mentionsIn(draft), later: draft.later, unsent: stored?.unsent, at: now() }
+                : stored ? { ...stored } : { text: "", mentions: [], at: now() };
+
+            if (change?.place === place) {
+                const { row, action } = change;
+                if (action === "remove") {
+                    value.unsent = value.unsent?.filter(send => send.localId !== row.localId);
+                }
+                else {
+                    if (action === "submit" && (draft || value.text === row.body)) {
+                        value.text = "";
+                        value.mentions = [];
+                    }
+                    value.at = now();
+                    value.unsent = [...(value.unsent ?? []), savedSend(row, value.at)];
+                }
+            }
+            if (!value.text.trim() && !value.unsent?.length) {
                 remove(key);
                 kept.delete(key);
                 continue;
             }
 
-            const at = now();
-            const value: StoredDraft = { text: draft.text, mentions: mentionsIn(draft), later: draft.later, at };
             try {
                 storage.setItem(key, JSON.stringify(value));
-                kept.set(key, at);
+                kept.set(key, value);
             }
             catch {
-                // A request that only fits in memory must not leave its words ready to
-                // schedule again on reload. Another tab's words or request stay its own.
-                const asked = draft.later?.asked;
-                if (asked) {
-                    const stored = read(place);
-                    if (!stored.later?.asked && stored.text === asked.body) {
-                        remove(key);
-                    }
+                // A request that only fits in memory must not leave its words ready to send
+                // again on reload. Another tab's words or request stay its own.
+                const body = change?.action === "submit" ? change.row.body : draft?.later?.asked?.body;
+                if (stored && !stored.unsent?.length && !stored.later?.asked && stored.text === body) {
+                    remove(key);
                 }
             }
         }
-        waiting.clear();
 
         // The oldest go first once there are too many.
-        const byAge = Array.from(kept.entries()).sort((a, b) => a[1] - b[1]);
+        const byAge = Array.from(kept.entries()).sort((a, b) => a[1].at - b[1].at);
         for (const [key] of byAge.slice(0, Math.max(0, byAge.length - keptAtMost))) {
             remove(key);
             kept.delete(key);
@@ -343,23 +395,24 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
      * The person's drafts on the device and when each was written, read at each write because
      * another tab of the person's writes there too, dropping any too old to keep.
      */
-    function storedDrafts(): Map<string, number> {
-        const stored = new Map<string, number>();
+    function storedDrafts(): Map<string, StoredDraft> {
+        const stored = new Map<string, StoredDraft>();
         const oldest = now() - keptForMs;
         for (const key of keysStartingWith(personPrefix)) {
-            let at: number | undefined;
+            let value: StoredDraft | null = null;
             try {
-                at = parse(storage?.getItem(key) ?? "")?.at;
+                value = parse(storage?.getItem(key) ?? "");
             }
             catch {
                 // Intentionally ignored: an unreadable draft is removed below like a stale one.
             }
 
-            if (at === undefined || at < oldest) {
+            if (!value || value.at < oldest) {
                 remove(key);
             }
             else {
-                stored.set(key, at);
+                value.unsent = value.unsent?.filter(row => key === personPrefix + quoteKey(row.channelId, row.parentId));
+                stored.set(key, value);
             }
         }
 
@@ -466,6 +519,19 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
 
     return {
         checkOwner,
+        unsent: () => ownsDrafts()
+            ? Array.from(storedDrafts().values()).flatMap(draft => draft.unsent ?? []).sort((a, b) => a.at - b.at)
+            : [],
+        updateSend: (row, action) => {
+            if (row.isFirstMessage || row.quoteKind === "forward" || !row.body.trim()) {
+                return;
+            }
+            const place = quoteKey(row.channelId, row.parentId);
+            persist({ place, row, action });
+            if (action === "submit") {
+                draftOf(place).text = "";
+            }
+        },
         of: draftOf,
         flush: writeWaiting,
         finishLater,
