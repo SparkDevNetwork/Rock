@@ -531,7 +531,7 @@ describe("badges", () => {
     });
 
     test("take the badge corner, square-ish rather than a full pill", () => {
-        const rule = styleRules(join(shellFolder, "components/profilePanel.partial.obs"), /^\.chat-pp-badges li$/).join(";");
+        const rule = styleRules(join(shellFolder, "components/profileBadges.partial.obs"), /^\.chat-pp-badges li$/).join(";");
 
         expect(rule).toMatch(/border-radius:\s*var\(--chat-r-badge\)/);
     });

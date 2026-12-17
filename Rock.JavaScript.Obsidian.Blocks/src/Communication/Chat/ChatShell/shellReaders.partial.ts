@@ -22,6 +22,7 @@
 import { provide, Ref } from "vue";
 import { attachmentViewsKey } from "./composables/useAttachments.partial";
 import { gifsKey } from "./composables/useGifs.partial";
+import { nameBadgesKey } from "./composables/useNameBadges.partial";
 import { presenceStatusKey } from "./composables/usePresenceStatus.partial";
 import { messageMotionKey } from "./messageMotion.partial";
 import { pageRevealKey } from "./pageLoad.partial";
@@ -80,6 +81,11 @@ export function provideShellReaders(shell: Readonly<Ref<ChatShell>>): void {
     // Every face that draws a status reads it here, from whichever shell is current. A face
     // registers its people with the shell it mounted under; the frame is drawn again for a new
     // shell, so no face outlives the store it registered with. Read only: presence alone writes it.
+    provide(nameBadgesKey, {
+        register: alias => shell.value.nameBadges.register(alias),
+        of: alias => shell.value.nameBadges.of(alias)
+    });
+
     provide(presenceStatusKey, {
         statusOf: guid => shell.value.presence.status.statusOf(guid),
         register: (people, rank) => shell.value.presence.status.register(people, rank),

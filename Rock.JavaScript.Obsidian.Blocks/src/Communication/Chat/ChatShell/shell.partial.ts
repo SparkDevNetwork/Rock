@@ -50,6 +50,7 @@ import { createScheduled, Scheduled } from "./composables/useScheduled.partial";
 import { createMentions, Mentions, MentionsDependencies } from "./composables/useMentions.partial";
 import { createSearch, Search } from "./composables/useSearch.partial";
 import { ChannelFactsResult, createRooms, DirectoryPageResult, DirectoryRequest, Rooms } from "./composables/useRooms.partial";
+import { createNameBadges, NameBadges } from "./composables/useNameBadges.partial";
 import { createProfile, PersonProfileResult, Profile, ProfileDependencies } from "./composables/useProfile.partial";
 import { createMembers, MemberDoors, Members } from "./composables/useMembers.partial";
 import { createPins, Pins } from "./composables/usePins.partial";
@@ -306,6 +307,7 @@ export type ChatShell = {
 
     /** The person a card or the profile panel shows, with Rock's half, and a member's messaging rights. */
     profile: Profile;
+    nameBadges: NameBadges;
 
     /** What kind of room a channel is, from its sidebar row or else its facts; null where neither is held. */
     roomKindOf: (channelId: string) => RoomKind | null;
@@ -652,6 +654,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         scheduled.stop();
         search.stop();
         rooms.stop();
+        nameBadges.stop();
         profile.stop();
         members.stop();
         prefs.stop();
@@ -1097,6 +1100,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         announce: (text, politeness) => options.announce?.(text, politeness)
     });
     const profile = createProfile({ getPerson, getProfileDetails: options.getProfileDetails });
+    const nameBadges = createNameBadges(tenantId, () => state.activeChannelId, () => channels.badges, call, profile.invalidateDetails);
     const members = createMembers({
         call,
         refreshFacts: rooms.roomChanged,
@@ -1566,6 +1570,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         search,
         rooms,
         profile,
+        nameBadges,
         roomKindOf,
         members,
         pins,
@@ -1634,6 +1639,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             if (isStopped) {
                 return;
             }
+            nameBadges.start(client, realtime.rejoinAfterMs);
             const readTargets = { ...options.pageTargets, isDesktop: !!options.push?.desktopDevice };
             detachPage = tracker.attach(readTargets);
             detachThreads = threads.attach(readTargets);
@@ -1843,6 +1849,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             scheduled.stop();
             search.stop();
             rooms.stop();
+            nameBadges.stop();
             profile.stop();
             members.stop();
             prefs.stop();

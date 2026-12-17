@@ -363,6 +363,7 @@ function fakeShell(): Record<string, unknown> {
         scheduled: createScheduled(async () => ({ ok: true, data: { messages: [] } }), drafts),
         rooms,
         profile: fakeProfile(),
+        nameBadges: { register: () => () => undefined, of: () => [] },
         roomKindOf: (channelId: string) => (rooms as unknown as ReturnType<typeof roomsOf>).state.facts[channelId]?.room_kind ?? null,
         members: fakeMembers(),
         search: fakeSearch(),

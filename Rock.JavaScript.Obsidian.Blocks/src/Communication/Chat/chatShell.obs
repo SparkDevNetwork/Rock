@@ -697,6 +697,7 @@
             <ProfileCard v-if="shell.profile.state.card?.person && panelKind !== 'person'"
                          :key="cardOpenCount"
                          :person="shell.profile.state.card.person"
+                         :badges="shell.channels.badges"
                          :campuses="campuses"
                          :anchor="cardAnchor"
                          :place="cardPlace"

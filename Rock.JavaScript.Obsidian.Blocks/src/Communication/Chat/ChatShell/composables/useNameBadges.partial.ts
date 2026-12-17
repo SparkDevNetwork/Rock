@@ -1,0 +1,151 @@
+// <copyright>
+// Copyright by the Spark Development Network
+//
+// Licensed under the Rock Community License (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.rockrms.com/license
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+// </copyright>
+
+import { computed, inject, InjectionKey, reactive, ref, shallowReactive, watch, watchEffect } from "vue";
+import type { ChatBadge } from "../types.partial";
+import type { ShellCall } from "../shellCall.partial";
+import type { RealtimeClientLike } from "./useRealtimeHub.partial";
+
+/** Only badges the church still lists, in its order. */
+export function badgesOf(badges: ChatBadge[], keys?: string[]): ChatBadge[] {
+    if (!keys?.length) {
+        return [];
+    }
+    const held = new Set(keys);
+    return badges.filter(badge => held.has(badge.badge_key)).sort((a, b) => a.sort_order - b.sort_order);
+}
+
+type Reader = {
+    register: (alias: string) => () => void;
+    of: (alias: string) => ChatBadge[];
+};
+
+export const nameBadgesKey: InjectionKey<Reader> = Symbol("nameBadges");
+
+/** Names in a feed and its thread share a registration for each distinct author. */
+export function useNameBadges(author: () => string | null): Readonly<import("vue").Ref<ChatBadge[]>> {
+    const reader = inject(nameBadgesKey, null);
+    if (reader) {
+        watch(author, (alias, _, cleanup) => {
+            if (alias) {
+                cleanup(reader.register(alias.toLowerCase()));
+            }
+        }, { immediate: true });
+    }
+
+    return computed(() => {
+        const alias = author();
+        return alias && reader ? reader.of(alias.toLowerCase()) : [];
+    });
+}
+
+export type NameBadges = Reader & {
+    start: (client: RealtimeClientLike, rejoin: (tries: number) => number) => void;
+    stop: () => void;
+};
+
+/** Read mounted authors in batches after the render, never on the history or send path. */
+export function createNameBadges(tenant: string, channel: () => string | null, catalog: () => ChatBadge[],
+    call: ShellCall["call"], invalidateProfile: () => void): NameBadges {
+    const authors = reactive(new Map<string, number>());
+    const answers = shallowReactive(new Map<string, string[]>());
+    const joined = ref(false);
+    let generation = 0;
+    let detach: (() => void) | undefined;
+
+    function clear(): void {
+        generation++;
+        answers.clear();
+    }
+
+    function invalidate(): void {
+        clear();
+        invalidateProfile();
+    }
+
+    // A pending read and a negative answer both reserve the name, so another row costs nothing.
+    async function read(room: string, aliases: string[], version: number): Promise<void> {
+        const result = await call("chat_name_badges", { p_channel_id: room, p_aliases: aliases });
+        if (version !== generation || !result.ok) {
+            return;
+        }
+        const data = result.data as Record<string, string[]>;
+        for (const alias of aliases) {
+            if (authors.has(alias) && data?.[alias]?.length) {
+                answers.set(alias, data[alias]);
+            }
+        }
+    }
+
+    const stopRoom = watch(channel, clear, { flush: "sync" });
+    const stopAuthors = watchEffect(() => {
+        const room = channel();
+        if (!room || !joined.value) {
+            return;
+        }
+        const missing = Array.from(authors.keys()).filter(alias => !answers.has(alias));
+        for (let i = 0; i < missing.length; i += 200) {
+            const batch = missing.slice(i, i + 200);
+            batch.forEach(alias => answers.set(alias, []));
+            void read(room, batch, generation);
+        }
+    }, { flush: "post" });
+
+    return {
+        register(alias) {
+            authors.set(alias, (authors.get(alias) ?? 0) + 1);
+            return () => {
+                const count = authors.get(alias) ?? 0;
+                if (count > 1) {
+                    authors.set(alias, count - 1);
+                }
+                else {
+                    authors.delete(alias);
+                    answers.delete(alias);
+                }
+            };
+        },
+        of: alias => badgesOf(catalog(), answers.get(alias)),
+        start(client, rejoin) {
+            detach = watch(() => catalog().length > 0, (enabled, _, cleanup) => {
+                if (!enabled) {
+                    return;
+                }
+                const topic = client.channel(`t:${tenant.toLowerCase()}:badges`, { config: { private: true } });
+                topic.rejoinTimer.timerCalc = rejoin;
+                let active = true;
+                topic.on("broadcast", { event: "badges.changed" }, invalidate).subscribe(status => {
+                    if (active) {
+                        joined.value = status === "SUBSCRIBED";
+                        invalidate();
+                    }
+                });
+                cleanup(() => {
+                    active = false;
+                    joined.value = false;
+                    clear();
+                    void client.removeChannel(topic);
+                });
+            }, { immediate: true });
+        },
+        stop() {
+            stopAuthors();
+            stopRoom();
+            detach?.();
+            clear();
+        }
+    };
+}

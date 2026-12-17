@@ -39,6 +39,7 @@
                     </ProfilePoints>
                 </div>
             </div>
+            <ProfileBadges :person="person" :badges="badges" />
 
             <!--
                 One row: the way to the person, Details for their full profile at the same width, and a
@@ -102,7 +103,8 @@
     width: 300px;
     max-width: calc(100vw - 16px);
     padding: 16px;
-    overflow: hidden;
+    max-height: calc(100dvh - 16px);
+    overflow-y: auto;
     color: var(--chat-text);
     background: var(--chat-raised);
     border-radius: var(--chat-r-surface);
@@ -257,6 +259,7 @@
 </style>
 
 <script setup lang="ts">
+    import ProfileBadges from "./profileBadges.partial.obs";
     import ProfilePoints from "./profilePoints.partial.obs";
     import { computed, nextTick, onBeforeUnmount, onMounted, PropType, ref, watch } from "vue";
     import { ChatCampusBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatCampusBag";
@@ -269,7 +272,7 @@
     import { calledName, cardStatusWords, personName, shownStatus } from "../ui/face.partial";
     import { usePopover } from "../ui/popover.partial";
     import { overlayHostOf } from "../ui/tooltip.partial";
-    import { CardPlace, PersonProfile } from "../types.partial";
+    import { CardPlace, ChatBadge, PersonProfile } from "../types.partial";
     import { useFaceStatus } from "../composables/usePresenceStatus.partial";
 
     const props = defineProps({
@@ -277,6 +280,12 @@
         person: {
             type: Object as PropType<PersonProfile>,
             required: true
+        },
+
+        /** The church's badges from the bootstrap, which name and color the person's badge keys. */
+        badges: {
+            type: Array as PropType<ChatBadge[]>,
+            default: () => []
         },
 
         /** The church's campuses from the init box, to name the person's campus by. */

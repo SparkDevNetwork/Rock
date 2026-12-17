@@ -1,0 +1,102 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <ul v-if="shownBadges.length" :class="{ 'is-centered': centered }" class="chat-pp-badges" aria-label="Badges" data-testid="profile-badges">
+        <li v-for="badge in shownBadges"
+            :key="badge.key"
+            :class="{ 'is-toned': badge.isToned }"
+            :style="badge.colors"
+            data-testid="profile-badge"><i v-if="badge.iconCss" :class="badge.iconCss" aria-hidden="true"></i>{{ badge.name }}</li>
+    </ul>
+</template>
+
+<style scoped>
+/* The person's badges, each in its badge's colors or the plain fill where it has none, on the badge corner. */
+.chat-pp-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 0;
+    margin: 12px 0 0;
+    list-style: none;
+}
+
+.chat-pp-badges.is-centered {
+    justify-content: center;
+    margin-top: 8px;
+}
+
+.chat-pp-badges li {
+    display: inline-flex;
+    gap: 5px;
+    align-items: center;
+    max-width: 100%;
+    min-height: 24px;
+    overflow-wrap: anywhere;
+    padding: 0 9px 0 7px;
+    font-size: var(--chat-fs-small);
+    font-weight: 600;
+    color: var(--chat-text-2);
+    background: var(--chat-pill-bg);
+    border: 1px solid var(--chat-line);
+    border-radius: var(--chat-r-badge);
+}
+
+.chat-pp-badges li i {
+    font-size: var(--chat-fs-badge);
+    color: var(--chat-icon);
+}
+
+/*
+    The church's pale fill over the panel and its dark ink on the icon and edge, each mixed by the
+    theme's measure so a dark panel still reads; a badge with only a fill takes the text's color.
+*/
+.chat-pp-badges li.is-toned {
+    --chat-badge-tone: color-mix(in srgb, var(--chat-badge-fg, var(--chat-text-2)) var(--chat-badge-ink-mix), var(--chat-badge-bg));
+    background: color-mix(in srgb, var(--chat-badge-bg) var(--chat-badge-fill-mix), var(--chat-surface));
+    border-color: color-mix(in srgb, var(--chat-badge-tone) 22%, var(--chat-line));
+}
+
+.chat-pp-badges li.is-toned i {
+    color: var(--chat-badge-tone);
+}
+</style>
+
+<script setup lang="ts">
+    import { computed, PropType } from "vue";
+    import { ChatBadge, PersonProfile } from "../types.partial";
+    import { badgesOf } from "../composables/useNameBadges.partial";
+
+    const props = defineProps({
+        person: {
+            type: Object as PropType<PersonProfile>,
+            required: true
+        },
+        badges: {
+            type: Array as PropType<ChatBadge[]>,
+            required: true
+        },
+        centered: {
+            type: Boolean,
+            default: false
+        }
+    });
+
+    /**
+     * The person's badges in the church's order, only when they show their details; a key the
+     * church's list does not know is dropped, as one retired since the person's list was synced.
+     */
+    const shownBadges = computed((): Array<{ key: string, name: string, iconCss: string, isToned: boolean, colors: Record<string, string> }> => {
+        return badgesOf(props.badges, props.person.is_bot ? undefined : props.person.details?.badge_keys)
+            .map(badge => {
+                const colors: Record<string, string> = {};
+                if (badge.bg_color) {
+                    colors["--chat-badge-bg"] = badge.bg_color;
+                }
+                if (badge.fg_color) {
+                    colors["--chat-badge-fg"] = badge.fg_color;
+                }
+
+                return { key: badge.badge_key, name: badge.name, iconCss: badge.icon_css?.trim() ?? "", isToned: !!badge.bg_color, colors };
+            });
+    });
+</script>

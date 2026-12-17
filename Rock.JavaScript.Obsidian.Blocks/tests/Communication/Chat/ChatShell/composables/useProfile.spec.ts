@@ -98,6 +98,18 @@ describe("the profile card", () => {
         };
     }
 
+    test("a change before the first read discards the old badges and checks the person again", async () => {
+        const s = setup();
+        s.profile.openCard(anna, team);
+        s.profile.invalidateDetails();
+        s.personCalls[0].answer.resolve({ ok: true, person: profile(anna, "Anna", { details: { badge_keys: ["member"] } }) });
+        await settle();
+        s.detailsCalls[0].answer.resolve(null);
+        await settle();
+        expect(s.profile.state.card?.person?.details).toBeNull();
+        expect(s.personCalls).toHaveLength(2);
+    });
+
     test("opening asks for the person in that room, and the card is drawn once they are read", async () => {
         const s = setup();
 
@@ -207,6 +219,18 @@ describe("the profile card's details from Rock", () => {
 
     afterEach(() => {
         jest.useRealTimers();
+    });
+
+    test("a change while waiting for Rock discards the old badges and checks the person again", async () => {
+        const s = setup();
+        s.profile.openCard(anna, team);
+        s.personCalls[0].answer.resolve({ ok: true, person: profile(anna, "Anna", { details: { badge_keys: ["member"] } }) });
+        await settle();
+        s.profile.invalidateDetails();
+        s.detailsCalls[0].answer.resolve(null);
+        await settle();
+        expect(s.profile.state.card?.person?.details).toBeNull();
+        expect(s.personCalls).toHaveLength(2);
     });
 
     test("opening asks the platform and Rock together", () => {

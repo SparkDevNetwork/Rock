@@ -9,6 +9,7 @@
                 <span class="chat-cm-name" data-testid="sender-name">{{ view.displayName }}</span>
                 <Badge v-if="isBotShown" tone="tag" label="Bot" isSpoken class="chat-cm-pill" data-testid="bot-pill" />
                 <Badge v-else-if="isLeaderShown" tone="tag" label="Leader" isSpoken class="chat-cm-pill" data-testid="leader-pill" />
+                <Badge v-for="badge in nameBadges" :key="badge.badge_key" tone="tag" :label="badge.name" isSpoken class="chat-cm-pill chat-cm-badge" data-testid="name-badge" />
                 <span ref="timeElement" class="chat-cm-time" data-testid="message-time" @mouseenter="timeTip.onPointerEnter" @mouseleave="timeTip.onPointerLeave" @pointerdown="timeTip.onPointerDown">{{ view.time }}</span>
             </div>
             <BlockCard :text="view.text" :blocks="view.message?.blocks ?? null" :runAction="on.runBlockAction" />
@@ -47,6 +48,7 @@
                            @click="view.authorGuid && on.author($event)">{{ view.displayName }}</component>
                 <Badge v-if="isBotShown" tone="tag" label="Bot" isSpoken class="chat-cm-pill" data-testid="bot-pill" />
                 <Badge v-else-if="view.isHead && isLeaderShown" tone="tag" label="Leader" isSpoken class="chat-cm-pill" data-testid="leader-pill" />
+                <Badge v-for="badge in nameBadges" :key="badge.badge_key" tone="tag" :label="badge.name" isSpoken class="chat-cm-pill chat-cm-badge" data-testid="name-badge" />
                 <span ref="timeElement" class="chat-cm-time" data-testid="message-time" @mouseenter="timeTip.onPointerEnter" @mouseleave="timeTip.onPointerLeave" @pointerdown="timeTip.onPointerDown">{{ view.time }}</span>
                 <span v-if="isStateAtTime && view.isSendingShown" class="chat-cm-state"><Icon name="clock" size="xs" /><span class="chat-cm-state-words" data-testid="message-state">Sending…</span></span>
                 <span v-else-if="isStateAtTime && view.state === 'sent'" class="chat-cm-state is-sent"><Icon name="check" size="xs" /><span class="chat-cm-state-words" data-testid="message-state">Sent</span></span>
@@ -286,6 +288,17 @@
     align-self: center;
 }
 
+.chat-cm-head .chat-cm-badge {
+    max-width: 100%;
+    height: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.chat-cm-pill + .chat-cm-badge {
+    margin-left: -4px;
+}
+
 .chat-cm-name {
     max-width: 100%;
     overflow: hidden;
@@ -433,6 +446,7 @@
     import Badge from "../ui/badge.partial.obs";
     import Icon from "../ui/icon.partial.obs";
     import FailedMarker from "./failedMarker.partial.obs";
+    import { useNameBadges } from "../composables/useNameBadges.partial";
     import { MessageRowHandlers, MessageRowView } from "../composables/useMessageRowView.partial";
     import { dayLabel, gutterTimeLabel } from "../feedLayout.partial";
     import { useChatSession } from "../chatSession.partial";
@@ -465,6 +479,13 @@
     // The gutter and faces are smaller in the phone's one-pane layout.
     const { isPhone } = useChatSession();
     const faceSize = computed((): number => isPhone.value ? 32 : 36);
+
+    const nameBadges = useNameBadges(() => {
+        const { state, isHead, authorGuid, message } = props.view;
+        return (isHead || state === "card") && authorGuid && message && !message.sender_is_bot
+            ? authorGuid
+            : null;
+    });
 
     const gutterTime = computed((): string => gutterTimeLabel(props.view.at));
 

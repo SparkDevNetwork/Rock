@@ -86,6 +86,9 @@ export type Profile = {
     /** Reads the open card's person again after events may have been missed. */
     resync: () => void;
 
+    /** Discard details before checking again, including a card still opening. */
+    invalidateDetails: () => void;
+
     stop: () => void;
 };
 
@@ -123,6 +126,7 @@ export function createProfile(dependencies: ProfileDependencies): Profile {
     let cardRefresh = 0;
     // Each read of the open card's person moves this on, so only the newest lands, whatever asked for it.
     let personRead = 0;
+    let detailsVersion = 0;
     // The person's points changed while the card's first read was out, so its answer may be from before.
     let isChangedWhileOpening = false;
     let cardWaitTimer: ReturnType<typeof setTimeout> | null = null;
@@ -213,6 +217,7 @@ export function createProfile(dependencies: ProfileDependencies): Profile {
 
             cancelCardWait();
             const generation = ++cardGeneration;
+            const version = detailsVersion;
             isChangedWhileOpening = false;
             const kept = rockAnswers.get(personAliasGuid.toLowerCase());
             const card: ProfileCardState = {
@@ -249,8 +254,11 @@ export function createProfile(dependencies: ProfileDependencies): Profile {
                 }
 
                 cancelCardWait();
-                state.card = { ...current, person: read };
+                state.card = { ...current, person: version === detailsVersion ? read : { ...read, details: null } };
                 read = undefined;
+                if (isChangedWhileOpening) {
+                    rereadCard();
+                }
             };
 
             if (card.rock.kind === "loading") {
@@ -273,9 +281,6 @@ export function createProfile(dependencies: ProfileDependencies): Profile {
             void readPerson(personAliasGuid, channelId).then(person => {
                 read = person;
                 draw();
-                if (isChangedWhileOpening && generation === cardGeneration) {
-                    rereadCard();
-                }
             });
         },
 
@@ -326,6 +331,14 @@ export function createProfile(dependencies: ProfileDependencies): Profile {
         },
 
         resync: refreshOpenCard,
+
+        invalidateDetails: (): void => {
+            detailsVersion++;
+            if (state.card?.person) {
+                state.card.person = { ...state.card.person, details: null };
+            }
+            refreshOpenCard();
+        },
 
         stop: (): void => {
             isStopped = true;
