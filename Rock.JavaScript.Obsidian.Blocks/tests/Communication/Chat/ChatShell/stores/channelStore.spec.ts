@@ -1448,6 +1448,17 @@ describe("room.rang", () => {
         expect(nameFirst.rowOf(one)).toEqual(expect.objectContaining({ mention_count: 1, all_mention_count: 0 }));
     });
 
+    test("leaving after Mark unread counts an @all heard in the open room only once", () => {
+        const { store: s } = ringStore();
+        s.setActive(one);
+        s.applyPersonalEvent("room.rang", ring({ all_ids: [all(12)] }));
+        s.applyPersonalEvent("channel.unread", { channel_id: one, message_id: 12 });
+        s.applyPersonalEvent("channel.read", { channel_id: one, read_cursor: 12 });
+        s.applyMarkRead(one, { read_cursor: 11, last_message_id: 12, is_marked_unread: true, first_unread_id: 12, unread_count: 1, mention_count: 0, all_mention_count: 1 });
+        s.setActive(two);
+        expect(s.rowOf(one)?.all_mention_count).toBe(1);
+    });
+
     test("an older save cannot clear a mention that arrives before the bell", () => {
         const { store: s } = ringStore();
         const sent = s.saveSent();

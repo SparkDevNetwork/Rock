@@ -728,6 +728,9 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
             row.mention_count = result.mention_count;
             row.all_mention_count = result.all_mention_count;
             liveMentions.delete(channelId);
+            if (channelId === store.activeChannelId) {
+                openRoomAll.clear();
+            }
         }
         else {
             dropMentionsRead(row);

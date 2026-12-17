@@ -310,6 +310,9 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
         if (!retrying) {
             dependencies.onBellLost?.();
         }
+        else {
+            pumpBells();
+        }
     }
 
     // The browser's word on the network, which a socket on a dead network may not give for a

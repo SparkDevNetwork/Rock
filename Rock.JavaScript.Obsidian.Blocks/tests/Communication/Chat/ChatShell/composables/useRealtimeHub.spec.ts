@@ -421,6 +421,21 @@ describe("createRealtimeHub", () => {
         expect(seen).toContain("status healthy");
     });
 
+    test("a second refusal releases the bells waiting for the room to join", async () => {
+        const f = fakeClient();
+        const { hub } = hubWith(f.client);
+        const denied = new Error("Unauthorized: You do not have permissions to read from this Channel topic: x");
+        await hub.start();
+        hub.openChannel(channelOne);
+        f.channels[0].status?.("SUBSCRIBED");
+        f.channels[1].status?.("CHANNEL_ERROR", denied);
+        hub.reconcileRoom(channelOne);
+        hub.setBells([channelTwo]);
+        expect(f.channels).toHaveLength(3);
+        f.channels[2].status?.("CHANNEL_ERROR", denied);
+        expect(f.channels.map(c => c.topic)).toContain(bellTopic(tenant, channelTwo));
+    });
+
     test("a channel whose read was revoked is left and not joined again, and the personal topic stays", async () => {
         const f = fakeClient();
         const { hub, seen } = hubWith(f.client);
