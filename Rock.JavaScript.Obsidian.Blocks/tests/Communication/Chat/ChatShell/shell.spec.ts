@@ -6026,6 +6026,18 @@ describe("the live sidebar", () => {
             expect(h.history[channelB]).toHaveLength(1);
         });
 
+        test("leaving from Browse replaces the room behind it without choosing a conversation", async () => {
+            const h = await startedLive({ leaveChannel: async () => ({ code: "ok", isPending: false }) });
+            h.shell.rooms.openDirectory();
+            const choice = h.shell.state.conversationChoice;
+
+            await h.shell.rooms.leave(channelA);
+            await settle();
+
+            expect(h.shell.state.activeChannelId).toBe(channelB);
+            expect(h.shell.state.conversationChoice).toBe(choice);
+        });
+
         test("Rename goes through Rock's door with the room and the name", async () => {
             const doorCalls: Array<[string, string]> = [];
             const h = await startedLive({

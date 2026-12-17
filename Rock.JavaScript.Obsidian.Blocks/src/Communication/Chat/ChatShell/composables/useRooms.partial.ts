@@ -206,7 +206,7 @@ export type RoomsDependencies = {
     /** Rock's answer to what the person may change about a room, which says whether Rename is offered; without it, it is not. */
     getMemberRights?: (channelId: string) => Promise<MemberRights>;
 
-    /** Opens a conversation as a sidebar row does: the next one after a leave. */
+    /** Opens the next conversation after a leave without selecting it. */
     openChannel: (channelId: string) => void;
 
     /** The sidebar, which a previewed room's stand-in row joins. */

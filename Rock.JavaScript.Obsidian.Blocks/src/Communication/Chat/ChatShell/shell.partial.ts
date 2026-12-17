@@ -1096,13 +1096,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
         leaveChannel: leaveChannel && (async channelId => inRoomWords(channelId, await leaveChannel(channelId))),
         renameConversation,
         getMemberRights: options.getMemberRights,
-        // The next conversation after a leave opens as a sidebar row does.
-        openChannel: channelId => {
-            directMessages.close();
-            if (channelId !== state.activeChannelId) {
-                void opener.open(channelId);
-            }
-        },
+        // Open the neighbour in the background so a preview can stay in front.
+        openChannel: channelId => void opener.ensureOpen(channelId),
         channels,
         reloadSidebar: () => live.reloadSidebar(),
         limits: () => session.settings().limits,

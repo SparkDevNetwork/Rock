@@ -927,10 +927,9 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         }
 
         const opener = mainViewOpener;
-        const place = viewPlace.value;
         leaveMainView();
-        // A view over the list with no conversation under it leaves the list.
-        if (place === "list" && !activeChannelId.value) {
+        // There may no longer be a conversation underneath, even if there was one on entry.
+        if (!activeChannelId.value) {
             dropConversation();
         }
         void askFocus(["composer", isPhone.value && pane.value !== "list" ? null : opener, "header"], { within: "main" });
@@ -1523,11 +1522,15 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         };
     });
 
-    // Any conversation that opens, from a row, a push, a first message or a leave's next room,
-    // comes forward on a phone, and takes the place of a full view; its own thread opened with it
+    // A conversation chosen from a row, a push or a first message comes forward on a phone
+    // and takes the place of a full view; its own thread opened with it
     // stays in front. None left takes the conversation's pane away. A New message draft is drawn
     // inside its view, so it coming or going changes nothing here.
     watch([activeChannelId, () => shell.value.state.conversationChoice], ([channelId, choice], [, previous]) => {
+        // A preview stays in front while the room behind it closes or is replaced without a choice.
+        if (previewId.value && choice === previous) {
+            return;
+        }
         if (choice !== previous && choice?.position === "newest") {
             landings.leaveWindow(choice.channelId);
         }

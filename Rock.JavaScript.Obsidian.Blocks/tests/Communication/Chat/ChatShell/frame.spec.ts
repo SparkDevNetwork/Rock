@@ -6304,6 +6304,43 @@ describe("Browse channels", () => {
         return w;
     }
 
+    test.each([[390, false], [390, true], [1440, false], [1440, true]] as const)("leaving behind Browse keeps Join at %i, membership update first %s", async (width, syncFirst) => {
+        const w = await mountBlock(width);
+        await openRow(w, team.channel_id);
+        if (width === 390) {
+            await w.get("[data-testid='header-back']").trigger("click");
+            await settle();
+        }
+
+        const state = mockShell!.state as { activeChannelId: string | null };
+        const rooms = createRooms({
+            channels: mockShell!.channels as ReturnType<typeof createChannelStore>,
+            activeChannelId: () => state.activeChannelId,
+            getChannel: jest.fn(), reloadSidebar: jest.fn(), notify: jest.fn(), announce: jest.fn(),
+            limits: () => ({ directory_page_size: 20 }), isCampusLimited: false,
+            listDirectory: async () => ({ ok: true, page: { channels: [{ ...team, name: "Worship Team", campus_id: null, description: null, group_type_name: null, can_post_code: null }], total: 1 } }),
+            leaveChannel: async () => {
+                // The membership update may close the room before the answer arrives.
+                if (syncFirst) {
+                    state.activeChannelId = null;
+                    await nextTick();
+                }
+                return { code: "ok", isPending: false };
+            },
+            openChannel: id => { state.activeChannelId = id; }
+        });
+        Object.assign(roomsOf(), rooms);
+        await w.get("[data-testid='sidebar-browse']").trigger("click");
+        await settle();
+        await w.get("[data-testid='directory-row-open']").trigger("click");
+        await w.get("[data-testid='join-leave']").trigger("click");
+        await w.get("[data-testid='leave-go']").trigger("click");
+        await settle();
+
+        expect(state.activeChannelId).toBe(dmAnna.channel_id);
+        expect(w.get("[data-testid='directory-preview'] [data-testid='join-channel']").text()).toBe("Join channel");
+    });
+
     test("a reply count in Browse opens the thread over the previewed conversation", async () => {
         const w = await previewVolunteers();
         timelineOf(volunteers.channel_id).messages.push(storedMessage(41, { channel_id: volunteers.channel_id, reply_count: 1 }));
