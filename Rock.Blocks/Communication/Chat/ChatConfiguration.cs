@@ -73,7 +73,6 @@ namespace Rock.Blocks.Communication.Chat
                 IsEditable = BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ),
                 IsCredentialUnreadable = configuration.IsEnabledWithoutCredentials,
                 ConnectedServicesUrl = RequestContext.ResolveRockUrl( ConnectedServicesRoute ),
-                AdministratorReadsUrl = GetAdministratorReadsUrl(),
                 ReportsUrl = GetReportsUrl(),
                 NavigationUrls = new System.Collections.Generic.Dictionary<string, string>
                 {
@@ -212,26 +211,7 @@ namespace Rock.Blocks.Communication.Chat
         #region Private Methods
 
         /// <summary>
-        /// Where the list of Chat Administrator reads is, for a person who may open it. Not a
-        /// page setting, because there is exactly one such page; and null for anyone it would
-        /// refuse, since a link there would only lead to the refusal.
-        /// </summary>
-        /// <returns>The page's address, or null.</returns>
-        private string GetAdministratorReadsUrl()
-        {
-            var page = PageCache.Get( Rock.SystemGuid.Page.CHAT_ADMINISTRATOR_READS.AsGuid() );
-
-            if ( page == null || !ChatAdministratorReads.MayRead( page, RequestContext.CurrentPerson, RockContext ) )
-            {
-                return null;
-            }
-
-            return new Rock.Web.PageReference( page.Guid.ToString() ).BuildUrl();
-        }
-
-        /// <summary>
-        /// Where the Chat Reports queue is, for a person who may open it, by the same rule as the
-        /// reads: one page, and null for anyone it would refuse.
+        /// Gets the Chat Reports address for a person who may open the queue.
         /// </summary>
         /// <returns>The page's address, or null.</returns>
         private string GetReportsUrl()

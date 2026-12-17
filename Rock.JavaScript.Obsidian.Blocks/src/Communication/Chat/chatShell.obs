@@ -267,10 +267,6 @@
                                       :previewId="previewId"
                                       :campuses="campuses"
                                       :personCampusGuid="personCampusGuid"
-                                      :isChatAdministrator="shell.members.state.isChatAdministrator"
-                                      :previewRead="shell.state.preview"
-                                      :adminReads="shell.rooms.state.adminReads"
-                                      @read="shell.readAsAdministrator"
                                       @back="stepBack"
                                       @close="closeMainView"
                                       @query="shell.rooms.setQuery"
@@ -1878,8 +1874,6 @@
         name: activeTitle.value,
         state: shell.value.rooms.joinOf(activeChannelId.value),
         isReadOnly: activeRow.value?.is_read_only || activeFacts.value?.is_read_only,
-        // A private channel read from outside is an administrator's read, never a Join.
-        isPrivate: posting.value?.is_public === false,
         onJoin,
         onBrowse: () => openMainView("directory")
     } : null);

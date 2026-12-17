@@ -304,12 +304,6 @@ export type DirectoryRow = {
      * shows no count rather than 0, and absent from a platform before Browse showed it.
      */
     member_count?: number | null;
-
-    /**
-     * On a Chat Administrator's list of private channels only: when they first read this room as
-     * an administrator, or null for a room they have not read; absent from every public row.
-     */
-    admin_read_at?: string | null;
 };
 
 /** What chat_list_directory answers: a page of rows, and every room matching, counted past the page. */

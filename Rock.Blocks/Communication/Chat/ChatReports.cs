@@ -44,7 +44,7 @@ namespace Rock.Blocks.Communication.Chat
     /// <remarks>
     /// Rock's block action endpoint lets a person through with the block's Edit or Administrate in
     /// place of its View, so every action here asks for View itself, through the block on the
-    /// reports page only, as Chat Administrator Reads does.
+    /// reports page only.
     /// </remarks>
 
     [DisplayName( "Chat Reports" )]

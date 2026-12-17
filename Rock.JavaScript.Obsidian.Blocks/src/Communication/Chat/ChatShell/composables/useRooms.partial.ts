@@ -56,11 +56,8 @@ export type DirectoryCampus =
     | { kind: "campus", campusId: string }
     | { kind: "wholeChurch" };
 
-/**
- * The segmented control under the search: every public room, only those the person is not in, or,
- * offered to a Chat Administrator alone, the church's private channels.
- */
-export type DirectoryShow = "all" | "notJoined" | "private";
+/** The segmented control under the search: every room, or only those the person is not in. */
+export type DirectoryShow = "all" | "notJoined";
 
 /**
  * Which empty state an empty answer draws: nothing public at all, nothing matching a search,
@@ -74,9 +71,6 @@ export type DirectoryRequest = {
     campusId: string | null;
     wholeChurch: boolean;
     notJoined: boolean;
-
-    /** The church's private channels instead of its public ones, which only a Chat Administrator may ask. */
-    isPrivate: boolean;
     after: string | null;
     limit: number;
 };
@@ -177,13 +171,6 @@ export type RoomsState = {
 
     /** Whether Rock lets the person rename each room, by its id, as its details last asked; a room not here is not offered it. */
     canRename: Record<string, boolean>;
-
-    /**
-     * Each private channel a Chat Administrator's Read opened this session, by its id, with the
-     * time the platform recorded as their first read, or null where it recorded none because the
-     * room was already open to them.
-     */
-    adminReads: Record<string, string | null>;
 };
 
 /** What the rooms reach outside themselves. */
@@ -288,18 +275,8 @@ export type Rooms = {
     previewRoom: (channelId: string) => void;
 
     /**
-     * Whether Browse's preview of a room waits for a Chat Administrator's Read before anything of
-     * it is read: a private channel they are not in, with no first read on its row or this session.
-     */
-    isPreviewGated: (channelId: string) => boolean;
-
-    /** A Chat Administrator's Read of a private channel landed, with the first read the platform recorded, if any. */
-    adminRead: (channelId: string, readAt: string | null) => void;
-
-    /**
      * A search result is about to open in a room: one with no sidebar row stands in at once from
-     * the answer's entry, so a public room not joined shows its Join bar and a room an
-     * administrator has Read its reading footer from the first frame, before its facts land.
+     * the answer, so a public room shows its Join bar before its facts arrive.
      */
     searchRoomFound: (room: SearchRoom) => void;
 
@@ -444,8 +421,7 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
         joins: {},
         leaves: {},
         renames: {},
-        canRename: {},
-        adminReads: {}
+        canRename: {}
     }) as RoomsState;
 
     // The membership signal may confirm a leave before Rock's answer returns.
@@ -482,7 +458,6 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
             campusId: campus.kind === "campus" ? campus.campusId : null,
             wholeChurch: campus.kind === "wholeChurch",
             notJoined: directory.show === "notJoined",
-            isPrivate: directory.show === "private",
             after,
             limit: dependencies.limits().directory_page_size
         };
@@ -1024,28 +999,12 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
 
         previewRoom: (channelId: string): void => {
             const row = state.directory.rows.find(r => r.channel_id === channelId);
-            // A room the person is in has its own row coming, and one with a row needs none. A
-            // private room an administrator reads is never the person's, so it never gets one.
-            if (isStopped || !row || row.is_member || row.can_post_code === "authz.not_member" || channels.rowOf(channelId)) {
+            // a room the person is in has its own row coming, and one with a row needs none
+            if (isStopped || !row || row.is_member || channels.rowOf(channelId)) {
                 return;
             }
 
             channels.setPreview(previewRow(row));
-        },
-
-        isPreviewGated: (channelId: string): boolean => {
-            // The private list answers not_member only for a room the person is not in, so the code
-            // alone says it waits for a leader's add; read before, on the row or by a Read this
-            // session, it is open.
-            const row = state.directory.rows.find(r => r.channel_id === channelId);
-            return !!row && row.can_post_code === "authz.not_member"
-                && !row.admin_read_at && !(channelId in state.adminReads);
-        },
-
-        adminRead: (channelId: string, readAt: string | null): void => {
-            if (!isStopped) {
-                state.adminReads[channelId] = readAt;
-            }
         },
 
         searchRoomFound: (room: SearchRoom): void => {
@@ -1054,7 +1013,7 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
             }
 
             // A conversation between people is only ever found by someone in it; a channel with no
-            // row is one the reader has not joined, public or Read by an administrator.
+            // row is one the reader has not joined.
             if (room.room_kind !== "channel") {
                 channels.setPreview({ ...startedRow(room.channel_id, room.people), room_kind: room.room_kind, title: room.title });
                 return;

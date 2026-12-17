@@ -337,7 +337,6 @@ function fakeShell(): Record<string, unknown> {
         // the room the page load opens first, known before sign-in: here the link's
         openingRoom: () => (mockConfig.channelGuid as string | null)?.toLowerCase() ?? null,
         readPreview: jest.fn(async () => undefined),
-        readAsAdministrator: jest.fn(async () => undefined),
         seen: jest.fn(),
         markRead: jest.fn(),
         // Mark all as read, its confirm closed
@@ -570,7 +569,6 @@ function fakeRooms(): Record<string, unknown> {
         leaves: {} as Record<string, unknown>,
         renames: {} as Record<string, unknown>,
         canRename: {} as Record<string, boolean>,
-        adminReads: {} as Record<string, string | null>,
         announcement: null
     });
 
@@ -6764,7 +6762,7 @@ describe("a channel the person has not joined", () => {
         expect(document.activeElement).toBe(panel.get(`[data-testid='${target}']`).element);
     });
 
-    test("the thread shares the room's Join, reading notice and posting rights as they arrive", async () => {
+    test("the thread shares the room's Join and posting rights as they arrive", async () => {
         const w = await openVolunteerThread();
         const panel = w.get("[data-testid='frame-panel']");
         const main = w.get("[data-testid='frame-main']");
@@ -6783,12 +6781,6 @@ describe("a channel the person has not joined", () => {
         await settle();
         expect(main.find("[data-testid='composer-input']").exists()).toBe(true);
         expect(panel.find("[data-testid='composer-input']").exists()).toBe(true);
-
-        roomsOf().state.facts[volunteers.channel_id] = roomFacts({ channel_id: volunteers.channel_id, room_kind: "channel", is_public: false, is_member: false, can_post: false, can_post_code: "authz.not_member" });
-        await settle();
-        expectReading();
-        expect(panel.get("[data-testid='join-bar']").attributes("data-state")).toBe("adminReading");
-        expect(panel.get("[data-testid='join-bar-text']").text()).toBe(main.get("[data-testid='join-bar-text']").text());
 
         rows.push({ ...volunteers, is_member: true, can_post: false, can_post_code: "authz.leaders_only", can_post_reason: "Only leaders can post." });
         await settle();
@@ -7136,28 +7128,6 @@ describe("message search", () => {
         expect(frame.attributes("data-panel-over")).toBeUndefined();
         expect(frame.attributes("data-panel-open")).toBe("true");
         expect(w.get("[data-testid='frame-panel']").find("[data-testid='search-panel']").exists()).toBe(true);
-    });
-
-    test("a result in a private room an administrator has Read, with no sidebar row, opens with the reading footer, before the room's facts land", async () => {
-        const elders = "c0000e02-0000-4000-8000-000000000000";
-        const w = await mountBlock(1200);
-        await searchFromActivity(w, "hike");
-        Object.assign(searchOf().state, {
-            ranQuery: "hike",
-            rows: [found(elders, 3)],
-            rooms: { [elders]: { channel_id: elders, room_kind: "channel", channel_type: "shared", is_public: false, title: "Elders", people: [], icon_url: null } }
-        });
-        await settle();
-
-        await w.get("[data-testid='search-row-open']").trigger("click");
-        await settle();
-
-        // the facts are never answered here: the footer is chosen from the stand-in row alone
-        expect(roomsOf().state.facts[elders]).toBeUndefined();
-        const main = w.get("[data-testid='frame-main']");
-        expect(main.get("[data-testid='join-bar']").attributes("data-state")).toBe("adminReading");
-        expect(main.find("[data-testid='join-channel']").exists()).toBe(false);
-        expect(main.find("[data-testid='composer-input']").exists()).toBe(false);
     });
 
     test("a reply found opens in its thread with a way back to Search", async () => {
@@ -9358,53 +9328,26 @@ describe("her own status", () => {
     });
 });
 
-// A Chat Administrator's reading of a private channel, wired: Browse hands the preview's gate the
-// shell's preview read and its Read to the shell; Chat settings lists no administrators' reads,
-// which a Rock page lists; and a read room opened in the conversation says how it is read in the
-// composer's place.
-describe("a Chat Administrator reading a private channel", () => {
-    const elders = "c0000e01-0000-4000-8000-000000000000";
-
-    function shellState(): { preview: Record<string, unknown> } {
-        return mockShell!.state as unknown as { preview: Record<string, unknown> };
-    }
-
+describe("an administrator's Browse and settings", () => {
     function asAdministrator(): void {
         ((mockShell!.members as { state: Record<string, unknown> }).state).isChatAdministrator = true;
     }
 
-    async function previewElders(): Promise<VueWrapper> {
+    test("Browse offers the same two filters to an administrator", async () => {
         const w = await mountBlock(1200);
         asAdministrator();
         await openRow(w, team.channel_id);
         await w.get("[data-testid='sidebar-browse']").trigger("click");
         const directory = roomsOf().state.directory;
-        directory.show = "private";
-        directory.rows = [{ channel_id: elders, name: "elders", icon_url: null, campus_id: null, is_member: false, can_post_code: "authz.not_member", description: null, group_type_name: null, admin_read_at: null }];
+        directory.rows = [{ channel_id: team.channel_id, name: "team", icon_url: null, campus_id: null, is_member: true, can_post_code: null, description: null, group_type_name: null }];
         directory.total = 1;
         directory.emptyKind = null;
         await settle();
-        await w.get("[data-testid='directory-row-open']").trigger("click");
-        shellState().preview = { channelId: elders, isLoading: false, error: null, isGated: true };
-        await settle();
-        return w;
-    }
 
-    test("Browse offers Private, draws the gate from the shell's preview, and hands Read to the shell", async () => {
-        const w = await previewElders();
-
-        expect(w.find("[data-testid='directory-show-option'][data-value='private']").exists()).toBe(true);
-        const preview = w.get("[data-testid='directory-preview']");
-        expect(preview.find("[data-testid='admin-read-gate']").exists()).toBe(true);
-        expect(w.findAllComponents(MessageFeedComponent).some(feed => preview.element.contains(feed.element))).toBe(false);
-
-        await preview.get("[data-testid='admin-read']").trigger("click");
-        expect(mockShell!.readAsAdministrator).toHaveBeenCalledWith(elders);
+        expect(w.findAll("[data-testid='directory-show-option']").map(option => option.text())).toEqual(["All", "Not joined"]);
     });
 
-    // The administrators' reads are listed on a Rock page of their own, so Chat settings shows an
-    // administrator the same groups as anyone: Privacy, then the person's own list, then Notifications.
-    test("Chat settings lists no administrators' reads for an administrator, Privacy followed by the person's own list and Notifications", async () => {
+    test("Privacy is followed by the person's own list and Notifications", async () => {
         const w = await mountBlock(1200);
         asAdministrator();
         await settle();
@@ -9414,24 +9357,7 @@ describe("a Chat Administrator reading a private channel", () => {
 
         const privacy = document.querySelector("[data-testid='settings-privacy']");
         expect(privacy).not.toBeNull();
-        expect(document.querySelector("[data-testid='settings-admin-reads']")).toBeNull();
-        expect(document.querySelector("[data-testid='admin-reads-note']")).toBeNull();
-        // her own list's group, then Notifications, with nothing of an administrator's between
         expect(privacy!.nextElementSibling).toBe(document.querySelector("[data-testid='settings-list']"));
         expect(privacy!.nextElementSibling!.nextElementSibling).toBe(document.querySelector("[data-testid='settings-notifications']"));
-    });
-
-    test("a private room open in the conversation, which the person is not in, says it is read as an administrator, with no Join", async () => {
-        const w = await mountBlock(1200);
-        const room = sidebarRow({ channel_id: elders, name: "elders", is_public: false, is_member: false });
-        (mockShell!.channels as { rows: SidebarRow[] }).rows.push(room);
-        roomsOf().state.facts[elders] = roomFacts({ channel_id: elders, name: "elders", room_kind: "channel", is_public: false, is_member: false, can_post: false, can_post_code: "authz.not_member" });
-        await settle();
-        await openRow(w, elders);
-
-        const main = w.get("[data-testid='frame-main']");
-        expect(main.get("[data-testid='join-bar']").attributes("data-state")).toBe("adminReading");
-        expect(main.get("[data-testid='join-bar-text']").text()).toBe("You're not in this channel, so you can't post.");
-        expect(main.find("[data-testid='join-channel']").exists()).toBe(false);
     });
 });

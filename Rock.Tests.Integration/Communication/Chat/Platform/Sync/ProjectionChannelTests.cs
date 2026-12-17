@@ -217,9 +217,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         [TestMethod]
         public void AGroupThatGrantsASecurityRole_IsProjectedMarkedAsOne()
         {
-            // The platform keeps a Chat Administrator's reading of private rooms off a group whose
-            // members hold a Rock security role, as Rock keeps the manage right off it, and it can
-            // only know such a room by this value: the group's own flag, or the security role type.
+            // A group can grant a security role through its own flag or its group type.
             using ( var fixture = new ChatSyncProjectionFixture() )
             {
                 var byFlag = fixture.AddChannel( fixture.SharedGroupTypeId, "Staff role", group => group.IsSecurityRole = true );

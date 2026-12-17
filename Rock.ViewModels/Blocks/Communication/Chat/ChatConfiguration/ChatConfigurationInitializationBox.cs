@@ -52,12 +52,6 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration
         public string ConnectedServicesUrl { get; set; }
 
         /// <summary>
-        /// Gets or sets where the list of Chat Administrator reads is, or null when the
-        /// person looking may not open it.
-        /// </summary>
-        public string AdministratorReadsUrl { get; set; }
-
-        /// <summary>
         /// Gets or sets where the Chat Reports queue is, or null when the person looking
         /// may not open it.
         /// </summary>

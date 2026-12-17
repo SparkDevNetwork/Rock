@@ -737,7 +737,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             }
             // Of the topics that carry a room, only the open one's can need a cut here: a bell the
             // person no longer may hear is left by the list read the membership change brings.
-            // Rock asks for a recheck when someone stops being a Chat Administrator or is merged; the
+            // Rock asks for a recheck when someone is banned, deactivated or merged. The
             // good new token reads the list too, which shows what the person may still see.
             if (event === "session.recheck") {
                 recheckThen(true);

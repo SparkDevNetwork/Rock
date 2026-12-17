@@ -1093,10 +1093,8 @@ namespace Rock.Communication.Chat.Platform.Session
         }
 
         /// <summary>
-        /// Whether a person may open one of chat's staff pages, the administrator reads or the
-        /// reports, through the page or its block: its View, and not on the Chat Ban List, which
-        /// chat refuses Chat Administrators included. Where Rock cannot say whether they are
-        /// banned, it refuses. The reports' alert asks the same of each person it would reach.
+        /// Whether the person may open Chat Reports through its page or block. They need View
+        /// and a confirmed absence from the Chat Ban List. Report alerts use the same check.
         /// </summary>
         /// <param name="entry">The page, or the block on it.</param>
         /// <param name="person">The person, or null for nobody signed in.</param>

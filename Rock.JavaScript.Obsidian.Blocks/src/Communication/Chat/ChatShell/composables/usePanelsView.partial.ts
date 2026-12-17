@@ -401,8 +401,7 @@ export function pinsPanelWiring(shell: Readonly<Ref<ChatShell>>, isPhone: Readon
  * A search result opens where it lives, as a Mentions row does: a message in its conversation,
  * scrolled to, flashed and focused, with the results beside it, and a reply in its thread with a
  * way back to the list it came from, Search or Activity. A room the reader has no sidebar row for,
- * a public room not joined or one an administrator may read, gets its stand-in row from the answer
- * first, so its Join bar or reading footer is drawn from the first frame rather than the composer.
+ * a public room not joined, gets its stand-in row from the answer so its Join bar is drawn at once.
  * A search of the conversation follows the reader to the next one while the results are held.
  * Activity's field tells the search its words, and emptied it begins the search afresh, which
  * brings Activity's tabs back.

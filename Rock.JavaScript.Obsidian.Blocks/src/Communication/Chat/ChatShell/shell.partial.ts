@@ -261,10 +261,8 @@ export type ShellState = {
     /**
      * Browse's preview: the room it reads, whether that room's newest page is on its way, and why
      * the last read failed, which its feed's place says with Try again; none while nothing is previewed.
-     * A private channel a Chat Administrator is not in is gated: nothing of it is read until their
-     * Read, which isLoading and error then describe in the gate's place.
      */
-    preview: { channelId: string | null; isLoading: boolean; error: ChatError | null; isGated?: boolean };
+    preview: { channelId: string | null; isLoading: boolean; error: ChatError | null };
 };
 
 /** The shell a block holds. */
@@ -390,12 +388,6 @@ export type ChatShell = {
      * drops every page it read.
      */
     readPreview: (channelId: string | null) => Promise<void>;
-
-    /**
-     * A Chat Administrator's Read of the private channel Browse previews, which they are not in:
-     * one call records their first read, then the preview reads the room as it reads any other.
-     */
-    readAsAdministrator: (channelId: string) => Promise<void>;
 
     /** A message of the open channel was on screen, in its live timeline or a window far back. */
     seen: (messageId: number) => void;
@@ -1021,9 +1013,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
 
     /**
      * A page of Browse channels. The church's own campus limit goes with every page, as it goes
-     * with the people search and the sidebar, so a room hidden there is hidden here too. A Chat
-     * Administrator's private list is asked by p_private, sent only then, so the public list's
-     * call stays as every platform before the private list reads it.
+     * with the people search and the sidebar, so a room hidden there is hidden here too.
      */
     async function listDirectory(asked: DirectoryRequest): Promise<DirectoryPageResult> {
         const result = await call("chat_list_directory", {
@@ -1033,8 +1023,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             p_whole_church: asked.wholeChurch,
             p_not_joined: asked.notJoined,
             p_after: asked.after,
-            p_limit: asked.limit,
-            ...(asked.isPrivate ? { p_private: true } : {})
+            p_limit: asked.limit
         });
         if (!result.ok) {
             return { ok: false, error: result.error };
@@ -1523,7 +1512,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
     state.connection = connection.state;
 
     // Browse's preview read, which keeps its own record of the visit.
-    const preview = createShellPreview({ state, timelines, rooms, call, report, isStopped: () => isStopped });
+    const preview = createShellPreview({ state, timelines, report, isStopped: () => isStopped });
 
     const opener = createRoomOpener({
         state,
@@ -1685,8 +1674,6 @@ export function createChatShell(options: ShellOptions): ChatShell {
         reloadChannel: (channelId: string): Promise<OpenOutcome> => opener.ensureOpen(channelId),
 
         readPreview: preview.readPreview,
-
-        readAsAdministrator: preview.readAsAdministrator,
 
         // A row of a window far back counts only from where the window holds every message after:
         // its oldest, or the conversation's first once nothing older is left.
