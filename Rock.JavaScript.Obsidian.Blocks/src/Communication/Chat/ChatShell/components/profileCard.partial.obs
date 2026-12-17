@@ -425,7 +425,7 @@
      */
     const moreItems = computed((): MenuItem[] => [
         props.person.is_blocked
-            ? { key: "unblock", label: "Unblock", isDisabled: props.isBlockBusy }
+            ? { key: "unblock", label: "Unblock", icon: "ban", isDisabled: props.isBlockBusy }
             : { key: "block", label: "Block", icon: "ban", isDanger: true, isDisabled: props.isBlockBusy },
         ...(isBot.value ? [] : [{ key: "report", label: "Report", icon: "flag" }])
     ]);

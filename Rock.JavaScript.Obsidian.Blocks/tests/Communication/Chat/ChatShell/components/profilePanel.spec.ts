@@ -233,6 +233,7 @@ describe("the actions", () => {
         expect(w.get("[data-testid='profile-blocked']").text()).toContain("You blocked Anna.");
         expect(actionIds(w)).toEqual(["profile-more"]);
         expect(await openMore(w)).toEqual(["unblock", "report"]);
+        expect(document.querySelector("[data-key='unblock']:not(.is-danger) .chat-menu-ic")).not.toBeNull();
         document.querySelector<HTMLElement>("[data-key='unblock']")!.click();
         await settle();
 
