@@ -384,6 +384,8 @@ namespace Rock.Blocks.Communication
 
             var testPersonId = currentPerson.Id;
             var testPersonOriginalEmailAddress = currentPerson.Email;
+            var testPersonOriginalIsEmailActive = currentPerson.IsEmailActive;
+            var testPersonOriginalEmailNote = currentPerson.EmailNote;
             var testPersonOriginalSMSPhoneNumber = currentPerson.PhoneNumbers
                 .Where( p => p.IsMessagingEnabled )
                 .Select( a => a.Number )
@@ -539,7 +541,32 @@ namespace Rock.Blocks.Communication
                     {
                         if ( personToUpdate.Email != testPersonOriginalEmailAddress )
                         {
+                            /*
+                                12/17/26 - ZK
+
+                                While the test is sent, the test address is saved as this
+                                person's email. If that address bounces (for example a typo),
+                                the email transport's webhook finds this person by the bounced
+                                address and marks their email inactive with a bounce note. So
+                                we also put back the email active setting and note we started
+                                with, not just the address.
+
+                                This context loaded the person before the test was sent, so its
+                                copy still holds the values we started with and a bounce change
+                                would not be seen as different. We mark both properties as
+                                modified so they are always written.
+
+                                Reason: A bounce on a Send Test address must not deactivate
+                                the sender's own email.
+                            */
                             personToUpdate.Email = testPersonOriginalEmailAddress;
+                            personToUpdate.IsEmailActive = testPersonOriginalIsEmailActive;
+                            personToUpdate.EmailNote = testPersonOriginalEmailNote;
+
+                            var personToUpdateEntry = rockContext.Entry( personToUpdate );
+                            personToUpdateEntry.Property( p => p.IsEmailActive ).IsModified = true;
+                            personToUpdateEntry.Property( p => p.EmailNote ).IsModified = true;
+
                             rockContext.SaveChanges( disablePrePostProcessing: true );
                         }
                     }
