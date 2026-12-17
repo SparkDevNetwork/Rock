@@ -1106,12 +1106,15 @@ The logged-in person's information will be used to complete the registrar inform
                 validationErrors.Add( "A Financial Gateway is required when the registration has a cost or additional fees or is configured to allow instances to set a cost." );
             }
 
-            // Edit rights to the category are only needed to add a template to it or move one into it.
-            // Saving a template that stays in its category only needs the edit rights checked above.
+            // The category decides which security rules the registration template inherits,
+            // so only accept a category that belongs to the RegistrationTemplate entity type.
             var categoryId = cpCategory.SelectedValueAsInt();
-            if ( categoryId.HasValue )
+            var category = categoryId.HasValue ? CategoryCache.Get( categoryId.Value ) : null;
+            var isRegistrationTemplateCategory = category != null && category.EntityTypeId == EntityTypeCache.GetId<RegistrationTemplate>();
+            if ( isRegistrationTemplateCategory )
             {
-                var category = CategoryCache.Get( categoryId.Value );
+                // Edit rights to the category are only needed to add a template to it or move one into it.
+                // Saving a template that stays in its category only needs the edit rights checked above.
                 var isCategoryEditRequired = registrationTemplate.Id == 0 || categoryId != originalCategoryId;
                 if ( isCategoryEditRequired && !category.IsAuthorized( Authorization.EDIT, CurrentPerson ) )
                 {
@@ -2562,6 +2565,13 @@ The logged-in person's information will be used to complete the registrar inform
                 if ( parentCategoryId.HasValue )
                 {
                     parentCategory = new CategoryService( rockContext ).Get( parentCategoryId.Value );
+
+                    var isRegistrationTemplateCategory = parentCategory != null && parentCategory.EntityTypeId == EntityTypeCache.GetId<RegistrationTemplate>();
+                    if ( !isRegistrationTemplateCategory )
+                    {
+                        parentCategory = new Category();
+                        parentCategoryId = null;
+                    }
                 }
 
                 registrationTemplate = new RegistrationTemplate
