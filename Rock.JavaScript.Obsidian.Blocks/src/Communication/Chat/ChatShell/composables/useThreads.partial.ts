@@ -678,7 +678,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         // Rows hold their place while their times change, so the platform can list a thread held
         // above the cursor again below it; the row held stays.
         const held = new Set(mode === "more" ? list.rows.map(rowKey) : []);
-        const landed = rows.filter(row => !held.has(rowKey(row)))
+        const landed = revisions.readable(rows, asked).filter(row => !held.has(rowKey(row)))
             .map(row => landRow(row, asked))
             .filter(isListed);
         list.error = null;

@@ -148,9 +148,15 @@ export class MessageRevisions {
     readonly ledger: RevisionLedger = new Map();
     private readonly holders: { mask: MessageMask, show: Holder }[] = [];
     private readonly quotedBy = new Map<number, Map<number, string>>();
+    readonly lostAt = new Map<string, number>();
     sequence = 0;
 
     constructor(private readonly motion?: Pick<MessageMotion, "changed">) {
+    }
+
+    /** Activity reads started before a revocation cannot bring its rows back. */
+    readable<T extends { channel_id: string }>(rows: T[], asked: number): T[] {
+        return rows.filter(row => (this.lostAt.get(row.channel_id) ?? 0) <= asked);
     }
 
     register(mask: MessageMask, show: Holder): void {

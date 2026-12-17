@@ -435,6 +435,17 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
                 .filter(([, status]) => typeof (status as { state?: unknown } | null)?.state === "string")
                 .map(([alias, status]) => ({ person_alias_guid: alias, status })));
         }
+        // A missing membership may just be hidden. Only the room's own read can revoke it.
+        const listed = new Set(rows.map(row => row.channel_id));
+        for (const row of channels.rows) {
+            if (row.is_member && !row.hidden && !listed.has(row.channel_id)) {
+                void rooms.channelOpened(row.channel_id).then(error => {
+                    if (error?.code === "authz.not_readable") {
+                        readLost(row.channel_id);
+                    }
+                });
+            }
+        }
         // through the settings, which keep any room setting whose save is still out
         prefs.setRooms(rows, saved);
         // every load restates the unread mentions, so one read elsewhere stops lighting the dot
@@ -588,6 +599,11 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             closeActive();
             report(inRoomKind({ code: "rt.read_revoked", severity: "permission" }, kind));
         }
+        const { revisions } = timelines;
+        const held = revisions.sequence;
+        revisions.lostAt.set(channelId, ++revisions.sequence);
+        mentions.state.inbox.rows = revisions.readable(mentions.state.inbox.rows, held);
+        threads.state.list.rows = revisions.readable(threads.state.list.rows, held);
         timelines.forget(channelId);
         delete rooms.state.facts[channelId];
     }

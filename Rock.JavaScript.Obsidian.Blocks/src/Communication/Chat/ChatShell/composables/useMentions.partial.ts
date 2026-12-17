@@ -278,7 +278,7 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
      * after it this way.
      */
     function shown(rows: MentionRow[], asked: number): MentionRow[] {
-        return rows
+        return revisions.readable(rows, asked)
             .map(row => {
                 const message = mask(revisions.read(row.channel_id, row.message, null, asked));
                 return message === row.message ? row : { ...row, message };

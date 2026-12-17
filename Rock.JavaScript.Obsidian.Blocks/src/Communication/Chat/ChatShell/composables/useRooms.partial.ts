@@ -303,8 +303,8 @@ export type Rooms = {
      */
     searchRoomFound: (room: SearchRoom) => void;
 
-    /** A conversation was opened: its facts are read beside its history. */
-    channelOpened: (channelId: string) => Promise<void>;
+    /** Read a room's facts and return any current refusal to the caller. */
+    channelOpened: (channelId: string) => Promise<ChatError | void>;
 
     /**
      * A conversation the person is starting with these people is about to open, before the
@@ -584,7 +584,7 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
     // #region Facts and the preview
 
     /** Reads a room's facts, keeping the newest read, and shows a room on screen with no row as previewed. */
-    async function readFacts(channelId: string): Promise<void> {
+    async function readFacts(channelId: string): Promise<ChatError | void> {
         if (isStopped) {
             return;
         }
@@ -592,9 +592,11 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
         const generation = (factsGeneration.get(channelId) ?? 0) + 1;
         factsGeneration.set(channelId, generation);
         const result = await dependencies.getChannel(channelId);
-        if (isStopped || factsGeneration.get(channelId) !== generation || !result.ok) {
-            // a failed read keeps what was held, which the next open reads again
+        if (isStopped || factsGeneration.get(channelId) !== generation) {
             return;
+        }
+        if (!result.ok) {
+            return result.error;
         }
 
         const savedName = savedNames.get(channelId);
@@ -1064,7 +1066,7 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
             });
         },
 
-        channelOpened: (channelId: string): Promise<void> => readFacts(channelId),
+        channelOpened: readFacts,
 
         conversationStarted: (channelId: string, people: ChatPerson[]): void => {
             if (!isStopped && !channels.rowOf(channelId)) {

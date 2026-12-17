@@ -4750,6 +4750,74 @@ describe("the live sidebar", () => {
             }
         });
 
+        test.each(["mentions", "threads"])("Activity %s drops a lost room from both loaded and late pages", async tab => {
+            const h = await startedLive();
+            const inbox = tab === "mentions";
+            const rpc = inbox ? "chat_list_mentions" : "chat_list_threads";
+            const rows = () => inbox ? h.shell.mentions.state.inbox.rows.map(row => row.message.body)
+                : h.shell.threads.state.list.rows.map(row => row.root.body);
+            const list = (id: number) => {
+                const items = [channelB, channelA].map((channel_id, i) => {
+                    const message = page(id + i).messages[0];
+                    return inbox ? { channel_id, message, parent_id: null }
+                        : { channel_id, root: message, reply_count: 1, last_reply_id: 90, last_reply_at: message.created_at,
+                            participant_count: 2, following: true, has_unread: false, mention_count: 0 };
+                });
+                return { [tab]: items, has_more: false };
+            };
+            h.listAnswers[rpc] = list(20);
+            await (inbox ? h.shell.mentions.openInbox() : h.shell.threads.openList(channelA, "all"));
+            expect(rows()).toEqual(["m20", "m21"]);
+
+            const held = deferred<unknown>();
+            h.listAnswers[rpc] = () => held.promise;
+            const refreshing = inbox ? h.shell.mentions.refreshInbox() : h.shell.threads.openList(channelA, "all");
+            await settle();
+            expect(h.listCalls.filter(call => call.name === rpc)).toHaveLength(2);
+            loseRoom(h, channelB);
+            personal(h, "membership.changed", { channel_id: channelB });
+            await settle();
+            expect(rowOf(h, channelB)).toBeUndefined();
+            const whileHeld = rows();
+            held.resolve(list(30));
+            await refreshing;
+            await settle();
+            expect({ whileHeld, after: rows() }).toEqual({ whileHeld: ["m21"], after: ["m31"] });
+            // A later authorized read is fresh evidence, even if the sidebar is late.
+            h.listAnswers[rpc] = list(40);
+            await (inbox ? h.shell.mentions.refreshInbox() : h.shell.threads.openList(channelA, "all"));
+            expect(rows()).toEqual(["m40", "m41"]);
+            await h.shell.stop();
+        });
+
+        test("a room missing from the sidebar stays readable when its facts still allow it", async () => {
+            const h = await startedLive();
+            h.listAnswers.chat_list_mentions = { mentions: [{ channel_id: channelB, message: page(25).messages[0] }] };
+            await h.shell.mentions.openInbox();
+            const fresh = snapshot();
+            fresh.channels = fresh.channels.filter(row => row.channel_id !== channelB);
+            h.bootstrap.value = fresh;
+            personal(h, "membership.changed", { channel_id: channelB });
+            await settle();
+            expect(rowOf(h, channelB)).toBeUndefined();
+            expect(h.shell.mentions.state.inbox.rows[0].message.body).toBe("m25");
+            await h.shell.stop();
+        });
+
+        test("refused facts leave a first visit's fallback to the opener", async () => {
+            const key = rememberedChannelKey(tenant, person);
+            const h = build({ linkedChannelId: null, stored: { [key]: channelB } });
+            loseRoom(h, channelB);
+            const opening = h.shell.start();
+            await settle();
+            h.history[channelB].shift()!.resolve(denied());
+            await settle();
+            expect(h.shell.state.activeChannelId).toBe(channelA);
+            answerHistory(h, channelA, 10);
+            await opening;
+            await h.shell.stop();
+        });
+
         test("a late refusal cannot take a newly opened visit away", async () => {
             const h = await startedLive();
             for (const read of h.history[channelA].splice(0)) {
