@@ -106,10 +106,13 @@ export function createPins(dependencies: PinsDependencies): Pins {
     const revisions = dependencies.revisions ?? new MessageRevisions();
     const retained = (row: PinRow): boolean => !row.deleted_at && (row.visibility ?? "visible") === "visible";
     revisions.register(dependencies.mask, (channelId, id, update) => {
-        if (state.channelId === channelId) {
-            const row = state.rows.find(pin => pin.id === id);
+        const row = state.channelId === channelId && state.rows.find(pin => pin.id === id);
+        if (row) {
+            // Dimming a pin leaves its date and position intact until the panel closes.
+            const pinnedAt = row.pinned_at;
             update(row);
-            if (row && !retained(row)) {
+            row.pinned_at ??= pinnedAt;
+            if (!retained(row)) {
                 drop(id);
             }
         }

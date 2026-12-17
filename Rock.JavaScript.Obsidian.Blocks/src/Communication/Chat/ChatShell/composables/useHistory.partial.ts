@@ -1719,7 +1719,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
                 revisions.apply(channelId, event, payload);
                 return;
             }
-            if (!state(channelId).isLoaded) {
+            if (event !== "thread.updated" && !state(channelId).isLoaded) {
                 const waiting = held.get(channelId) ?? [];
                 waiting.push({ event, payload, heldAt: ++revisions.sequence });
                 held.set(channelId, waiting);

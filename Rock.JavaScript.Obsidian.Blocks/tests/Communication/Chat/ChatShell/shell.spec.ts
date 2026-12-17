@@ -7546,6 +7546,95 @@ describe("the room's revision", () => {
         jest.restoreAllMocks();
     });
 
+    const threadRoot = (extra: Partial<TimelineMessage> = {}): TimelineMessage => ({
+        ...page(10).messages[0], reply_count: 1, thread_following: true, thread_unread: false, pinned_at: null, metadata: null, ...extra
+    });
+    const threadCounts = (reply_count: number, rev: number) => ({
+        channel_id: channelA, root_id: 10, reply_count, participant_count: 2, last_reply_at: "2026-09-23T10:05:00Z", repliers: [], rev
+    });
+
+    test("a drawer page cannot acknowledge a count, pin or preview removal for the room", async () => {
+        const h = await startedAt(2);
+        const pinned = "2026-09-23T10:05:00Z";
+        const metadata = { v: 1, preview: { url: "https://example.org/", host: "example.org", title: "Old title", site: null, description: null } };
+        channelEvent(h, "thread.updated", threadCounts(1, 3));
+        channelEvent(h, "message.pinned", { id: 10, channel_id: channelA, pinned_at: null, rev: 4 });
+        channelEvent(h, "message.preview", { id: 10, channel_id: channelA, metadata, rev: 5 });
+        const room = h.shell.timelines.state(channelA).messages[0];
+        expect(room.metadata).toEqual(metadata);
+
+        h.listAnswers.chat_get_thread_history = { root: threadRoot({ reply_count: 2, pinned_at: pinned }), messages: [], rev: 8 };
+        await h.shell.threads.openThread(channelA, 10);
+        channelEvent(h, "thread.updated", threadCounts(2, 6));
+        channelEvent(h, "message.pinned", { id: 10, channel_id: channelA, pinned_at: pinned, rev: 7 });
+        channelEvent(h, "message.preview", { id: 10, channel_id: channelA, metadata: null, rev: 8 });
+        expect(room).toMatchObject({ reply_count: 2, pinned_at: pinned, metadata: null });
+    });
+
+    test("showing a hidden message again does not let a late preview undo its clearing", async () => {
+        const h = await startedAt(5);
+        channelEvent(h, "message.visibility", { id: 10, channel_id: channelA, state: "hidden", rev: 7 });
+        channelEvent(h, "message.visibility", { id: 10, channel_id: channelA, state: "visible", body: "back", rev: 8 });
+        channelEvent(h, "message.preview", { id: 10, channel_id: channelA, metadata: { v: 1, preview: { title: "old" } }, rev: 6 });
+        expect(h.shell.timelines.state(channelA).messages[0]).toMatchObject({ body: "back", metadata: null });
+    });
+
+    test.each(["room first", "both loading"])("the Threads list counts an unseen reply when a room page overlaps (%s)", async order => {
+        const h = await startedAt(5);
+        const waiting = deferred<void>();
+        h.listAnswers.chat_list_threads = async () => {
+            await waiting.promise;
+            return { threads: [{ channel_id: channelA, root: threadRoot(), reply_count: 1, following: true, has_unread: false }], has_more: false };
+        };
+        const { timelines, threads } = h.shell;
+        const opening = threads.openList(channelA);
+        await settle();
+        if (order === "room first") {
+            waiting.resolve();
+            await opening;
+            const reading = timelines.loadNewest(channelA);
+            await settle();
+            h.history[channelA].shift()?.resolve(fakeResponse(200, { ...page(10), messages: [threadRoot({ reply_count: 2, thread_unread: true })], rev: 6 }));
+            await reading;
+        }
+        else {
+            timelines.forget(channelA);
+        }
+        channelEvent(h, "thread.updated", threadCounts(2, 6));
+        waiting.resolve();
+        await opening;
+        expect(threads.state.list.rows[0]).toMatchObject({ reply_count: 2, has_unread: true });
+    });
+
+    test("a refused pin rolls back even if a room page landed during the save", async () => {
+        const h = await startedAt(5);
+        const { timelines, messageActions } = h.shell;
+        const reading = timelines.loadNewest(channelA);
+        await settle();
+        const saving = messageActions.setPinned(channelA, timelines.state(channelA).messages[0], true);
+        await settle();
+        h.history[channelA].shift()?.resolve(fakeResponse(200, { ...page(10), messages: [threadRoot()], rev: 6 }));
+        await reading;
+        expect(timelines.state(channelA).messages[0].pinned_at).toEqual(expect.any(String));
+        h.saves.at(-1)!.answer.resolve(fakeResponse(403, { code: "42501", message: "authz.not_leader" }));
+        expect(await saving).toBe(false);
+        expect(timelines.state(channelA).messages[0].pinned_at).toBeNull();
+    });
+
+    test("a dimmed pin keeps its date and position when the panel refreshes", async () => {
+        const h = await startedAt(5);
+        const earlier = { ...threadRoot({ id: 9, pinned_at: "2026-09-23T10:03:00Z" }), pinned_by: {} };
+        const date = "2026-09-23T10:05:00Z";
+        h.listAnswers.chat_list_pins = { pins: [{ ...threadRoot({ pinned_at: date }), pinned_by: {} }, earlier], rev: 5 };
+        await h.shell.pins.open(channelA);
+        channelEvent(h, "message.pinned", { id: 10, channel_id: channelA, pinned_at: null, rev: 6 });
+        h.listAnswers.chat_list_pins = { pins: [earlier], rev: 6 };
+        h.shell.pins.resync();
+        await settle();
+        expect(h.shell.pins.state.unpinnedIds).toEqual([10]);
+        expect(h.shell.pins.state.rows.map(pin => [pin.id, pin.pinned_at])).toEqual([[10, date], [9, earlier.pinned_at]]);
+    });
+
     test.each(["before", "after", "history first"])("withdrawn words leave every list with points off (%s)", async when => {
         const h = await startedAt(5);
         const waiting = deferred<void>();

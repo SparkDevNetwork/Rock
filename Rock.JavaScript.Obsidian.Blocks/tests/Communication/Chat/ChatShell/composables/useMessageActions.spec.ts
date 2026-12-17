@@ -221,6 +221,20 @@ describe("editing the person's own message", () => {
         expect(held(timelines, 42).body).toBe("three");
     });
 
+    test("an edit receipt without a revision keeps older edits out without suppressing a separate hide", async () => {
+        const answer = deferred<CallResult>();
+        const { actions, timelines } = await setup([own(42)], [answer]);
+        actions.startEdit(channel, 42);
+        const saving = actions.saveEdit("third");
+        timelines.applyEvent(channel, "message.edited", { id: 42, rev: 8, body: "second", edited_at: "2026-10-15T09:05:00Z" });
+        answer.resolve(ok({ id: 42, edited_at: "2026-10-15T09:06:00Z" }));
+        expect(await saving).toBe(true);
+        timelines.applyEvent(channel, "message.edited", { id: 42, rev: 7, body: "first", edited_at: "2026-10-15T09:04:00Z" });
+        expect(held(timelines, 42).body).toBe("third");
+        timelines.applyEvent(channel, "message.visibility", { id: 42, rev: 6, state: "hidden", notice: "Hidden" });
+        expect(held(timelines, 42).body).toBeNull();
+    });
+
     test("is saving while the call is out", async () => {
         const answer = deferred<CallResult>();
         const { actions } = await setup([own(42)], [answer]);

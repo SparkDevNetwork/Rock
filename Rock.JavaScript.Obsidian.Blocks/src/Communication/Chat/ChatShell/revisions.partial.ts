@@ -30,7 +30,7 @@ export function fieldGroupOf(event: string): FieldGroup {
 }
 
 type Field = keyof TimelineMessage;
-type FieldChange = { rev: number | null, at: number, value: unknown };
+type FieldChange = { rev: number, isLocal: boolean, at: number, value: unknown };
 type GroupRecord = { copyRev: number, changes: Partial<Record<Field, FieldChange>> };
 export type RevisionLedger = Map<number, Partial<Record<FieldGroup, GroupRecord>>>;
 
@@ -39,16 +39,26 @@ export function revOf(value: unknown): number | null {
     return typeof rev === "number" && Number.isFinite(rev) ? rev : null;
 }
 
+/** A read shares the words it changes. Counts, pins and previews reach other views
+ * only by event. A withdrawal also clears metadata, so both write the same field. */
+function sharedByPage(group: FieldGroup, key: Field): boolean {
+    return group === "message" && key !== "metadata";
+}
+
 /** Take only the fields that advance, returning any newer fields to keep over this event. */
 export function takeChange(ledger: RevisionLedger, id: number, group: FieldGroup, rev: number | null, fields: Partial<TimelineMessage>, at = 0): Partial<TimelineMessage> | null {
     const entry = ledger.get(id) ?? {};
     const record: GroupRecord = entry[group] ?? { copyRev: 0, changes: {} };
     const newer: Record<string, unknown> = {};
     let accepted = false;
-    for (const key of Object.keys(fields) as Field[]) {
+    const keys = Object.keys(fields) as Field[];
+    const pageRev = keys.some(key => sharedByPage(group, key)) ? record.copyRev : 0;
+    for (const key of keys) {
         const previous = record.changes[key];
-        if (rev === null || rev > Math.max(record.copyRev, previous?.rev ?? 0)) {
-            record.changes[key] = { rev, at, value: fields[key] };
+        const known = Math.max(pageRev, previous?.rev ?? 0);
+        if (rev === null || rev > known) {
+            // An unnumbered save updates this field without losing its last numbered event.
+            record.changes[key] = { rev: rev ?? known, isLocal: rev === null, at, value: fields[key] };
             accepted = true;
         }
         else if (previous) {
@@ -68,6 +78,10 @@ export function heldRevision(ledger: RevisionLedger, id: number, group: FieldGro
     return record ? Math.max(record.copyRev, ...Object.values(record.changes).map(change => change?.rev ?? 0)) : 0;
 }
 
+function newerThanPage(change: FieldChange, rev: number | null, asked: number): boolean {
+    return rev === null ? change.at > asked : change.rev > rev || (change.isLocal && change.at > asked);
+}
+
 /** Project at installation, after the last await. A newer page can overtake an older page too,
  * so keep the winning value of a changed field even once a page covers its revision. */
 export function layNewer<T extends TimelineMessage>(ledger: RevisionLedger, copy: T, rev: number | null, asked = -1): T {
@@ -78,24 +92,23 @@ export function layNewer<T extends TimelineMessage>(ledger: RevisionLedger, copy
         if (record) {
             for (const key of Object.keys(record.changes) as Field[]) {
                 const change = record.changes[key]!;
-                if (rev === null || change.rev === null ? change.at > asked : change.rev > rev) {
+                if (newerThanPage(change, rev, asked)) {
                     if (result === copy) {
                         result = { ...copy };
                     }
                     Object.assign(result, { [key]: change.value });
                 }
-                else if (rev !== null && rev >= record.copyRev) {
+                else if (rev !== null && rev >= record.copyRev && sharedByPage(group, key)) {
                     change.value = copy[key];
                     change.rev = rev;
+                    change.isLocal = false;
                 }
             }
-            record.copyRev = Math.max(record.copyRev, rev ?? 0);
-        }
-        else if (rev !== null) {
-            entry[group] = { copyRev: rev, changes: {} };
         }
     }
     if (rev !== null) {
+        const words = entry.message ??= { copyRev: 0, changes: {} };
+        words.copyRev = Math.max(words.copyRev, rev);
         ledger.set(copy.id, entry);
     }
     const quote = result.quoted;
@@ -103,7 +116,7 @@ export function layNewer<T extends TimelineMessage>(ledger: RevisionLedger, copy
     if (quote && changes) {
         const fields: Record<string, unknown> = {};
         for (const [key, change] of Object.entries(changes)) {
-            if (change && (rev === null || change.rev === null || quote.kind ? change.at > asked : change.rev > rev)) {
+            if (change && newerThanPage(change, quote.kind ? null : rev, asked)) {
                 fields[key] = change.value;
             }
         }
