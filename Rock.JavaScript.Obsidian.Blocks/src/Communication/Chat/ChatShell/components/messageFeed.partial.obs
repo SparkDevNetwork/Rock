@@ -10,7 +10,7 @@
             <button type="button" class="chat-strip-jump" :aria-label="`${stripText}. Jump to the first`" @click="onStripJump">
                 <Icon :name="isDividerAbove ? 'arrow-up' : 'arrow-down'" size="xs" />
                 <b>{{ unreadCountText }}</b>
-                <span>since {{ unreadSince }}</span>
+                <span v-if="unreadSince">since {{ timeLabel(unreadSince) }}</span>
             </button>
             <Button kind="ghost" size="sm" data-testid="mark-read" @click="onMarkRead">Mark as read</Button>
         </div>
@@ -1274,15 +1274,12 @@
 
     const unreadCountText = computed((): string => newMessagesText(unreadCount.value));
 
-    const unreadSince = computed((): string => {
-        const first = drawnMessages.value.find(m => m.id === dividerBeforeId.value);
-        return first ? timeLabel(new Date(first.created_at)) : "";
+    const unreadSince = computed(() => {
+        const first = drawnMessages.value.find(m => m.id === props.timeline.firstUnreadId);
+        return first ? new Date(first.created_at) : null;
     });
 
-    const stripText = computed((): string => {
-        const first = drawnMessages.value.find(m => m.id === dividerBeforeId.value);
-        return first ? unreadStripText(unreadCount.value, new Date(first.created_at)) : unreadCountText.value;
-    });
+    const stripText = computed(() => unreadSince.value ? unreadStripText(unreadCount.value, unreadSince.value) : unreadCountText.value);
 
     const jumpText = computed((): string => jumpLabel(newCount.value));
 

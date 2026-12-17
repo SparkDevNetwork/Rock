@@ -1314,6 +1314,23 @@ describe("the New divider and the unread strip", () => {
         expect(isBefore(divider.element, wrapper.get("[data-message-id='40']").element)).toBe(true);
     });
 
+    test("the strip waits for the actual first unread before giving a time in either label", async () => {
+        const state = timeline([message(40, anna, at(11, 0))], { readCursor: 3, unreadCount: 74, firstUnreadId: 4, hasMore: true });
+        const wrapper = draw({ timeline: state });
+        FakeIntersectionObserver.report(wrapper.get("[data-testid='unread-divider']").element, false);
+        await nextTick();
+        const strip = wrapper.get(".chat-strip-jump");
+        expect(strip.text()).toBe("74 new messages");
+        expect(strip.attributes("aria-label")).toBe("74 new messages. Jump to the first");
+        await strip.trigger("click");
+        expect(wrapper.emitted("jumpToUnread")).toEqual([[4]]);
+
+        state.messages.unshift(message(4, anna, at(12, 6, 1)));
+        await nextTick();
+        expect(strip.text()).toContain("since 12:06 PM");
+        expect(strip.attributes("aria-label")).toBe("74 new messages since 12:06 PM. Jump to the first");
+    });
+
     // How far the person read is weighed against the message the divider stands above, not the
     // first unread: read past the first unread but not to the page's top, the divider still stands
     // there, as the open's read counted from that position places it, so nothing appears as it lands.
