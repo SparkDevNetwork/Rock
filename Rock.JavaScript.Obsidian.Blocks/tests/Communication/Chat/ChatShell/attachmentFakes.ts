@@ -165,6 +165,8 @@ export function harness(codec: ImageCodec = fakeCodec()): Harness {
     }
 
     const dependencies: AttachmentDependencies = {
+        fetch: jest.fn(async () => ({ ok: true } as Response)),
+        onDownloadFailed: jest.fn(),
         call: async (name, args) => {
             if (name !== "chat_attachment_begin") {
                 throw new Error(`unexpected call ${name}`);

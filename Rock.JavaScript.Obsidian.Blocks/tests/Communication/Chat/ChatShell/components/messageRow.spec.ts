@@ -35,7 +35,8 @@ import LinkPreview from "../../../../../src/Communication/Chat/ChatShell/compone
 import { ActionBarDock, useActionBar } from "../../../../../src/Communication/Chat/ChatShell/composables/useActionBar.partial";
 import { PendingMessage, QuotedMessage, TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 import { problemReportKey } from "../../../../../src/Communication/Chat/ChatShell/problemReport.partial";
-import { attachmentViewsKey } from "../../../../../src/Communication/Chat/ChatShell/composables/useAttachments.partial";
+import { harness, settle } from "../attachmentFakes";
+import { attachmentViewsKey, createAttachments } from "../../../../../src/Communication/Chat/ChatShell/composables/useAttachments.partial";
 import { isEditableMessage, isSenderBlockable } from "../../../../../src/Communication/Chat/ChatShell/composables/useMessageActions.partial";
 import { createMessageMotion, MessageMotion, messageMotionKey } from "../../../../../src/Communication/Chat/ChatShell/messageMotion.partial";
 import { caretToEnd, typeOver, typeText } from "../../messageBox";
@@ -1660,9 +1661,42 @@ describe("the phone's action sheet", () => {
             expect(labels()).not.toContain("Save photo");
         });
 
-        test("a hold on a photo offers Save photo first and opens no viewer; Save photo asks a fresh link for that photo", async () => {
+        test("a long press while a download is checked cannot swallow the replay", async () => {
+            const w = onPhone({ message: message() });
+            let release!: (response: Response) => void;
+            const h = harness();
+            h.dependencies.fetch = jest.fn(() => new Promise<Response>(resolve => release = resolve));
+            const views = createAttachments(h.dependencies);
+            const downloadUrl = "https://files/a?download=a.jpg";
+            views.links.fresh = async () => ({ url: "https://files/a", downloadUrl, isUnavailable: false });
+            const followed = jest.fn((event: Event) => event.preventDefault());
+            const click = HTMLAnchorElement.prototype.click;
+            const replay = jest.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+                this.addEventListener("click", followed, { once: true });
+                click.call(this);
+            });
+            try {
+                const download = views.links.download(photoA);
+                await settle();
+                expect(h.dependencies.fetch).toHaveBeenCalledTimes(1);
+                await hold(w.get(".chat-message-body").element, { isClickSent: false });
+                expect(sheet()).not.toBeNull();
+                release({ ok: true } as Response);
+                await download;
+                expect(followed).toHaveBeenCalledTimes(1);
+                expect((followed.mock.calls[0][0].target as HTMLAnchorElement).href).toBe(downloadUrl);
+            }
+            finally {
+                replay.mockRestore();
+            }
+        });
+
+        test.each([false, true])("a hold offers Save photo first without a viewer and uses a fresh link (desktop: %s)", async desktop => {
             const fresh = jest.fn(async () => ({ url: "https://files/b", downloadUrl: "https://files/b?download=b.jpg", isUnavailable: false }));
-            const views = { localCopyOf: () => null, links: { subscribe: () => () => undefined, linkOf: () => null, isFresh: () => true, fresh } };
+            const h = harness();
+            const views = createAttachments(h.dependencies);
+            views.links.fresh = fresh;
+            views.links.subscribe = () => () => undefined;
             const clicked: string[] = [];
             let connected = false;
             const anchorClick = jest.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
@@ -1681,15 +1715,26 @@ describe("the phone's action sheet", () => {
                 expect(document.querySelector(".chat-attach-viewer")).toBeNull();
                 expect(labels()[0]).toBe("Save photo");
 
+                if (desktop) {
+                    Object.defineProperty(window, "rockChatDesktop", { value: {}, configurable: true });
+                }
                 sheetItem("Save photo").click();
                 await nextTick();
                 await nextTick();
 
+                await settle();
                 expect(fresh).toHaveBeenCalledWith(expect.objectContaining({ id: photoB.id }));
+                if (desktop) {
+                    expect(h.dependencies.fetch).not.toHaveBeenCalled();
+                }
+                else {
+                    expect(h.dependencies.fetch).toHaveBeenCalledWith("https://files/b?download=b.jpg", expect.objectContaining({ method: "HEAD" }));
+                }
                 expect(clicked).toEqual(["https://files/b?download=b.jpg"]);
-                expect(connected).toBe(true);
+                expect(connected).toBe(desktop);
             }
             finally {
+                delete window.rockChatDesktop;
                 anchorClick.mockRestore();
             }
         });

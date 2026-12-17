@@ -27,7 +27,8 @@ import SearchPanel from "../../../../../src/Communication/Chat/ChatShell/compone
 import Icon from "../../../../../src/Communication/Chat/ChatShell/ui/icon.partial.obs";
 import { FilesState, SearchState } from "../../../../../src/Communication/Chat/ChatShell/composables/useSearch.partial";
 import { AttachmentItem, FileRow, SearchResult, TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
-import { AttachmentLink, AttachmentViews, attachmentViewsKey } from "../../../../../src/Communication/Chat/ChatShell/composables/useAttachments.partial";
+import { harness, settle } from "../attachmentFakes";
+import { AttachmentLink, AttachmentViews, attachmentViewsKey, createAttachments } from "../../../../../src/Communication/Chat/ChatShell/composables/useAttachments.partial";
 import { providedSession } from "../sessionShapes";
 
 // #region Fixtures
@@ -472,27 +473,24 @@ const photoRow = (id: string, at: Date): FileRow => fileRow(id, at, { kind: "ima
  * The session's links, each file signed as the chat signs one; a file named unavailable answered
  * as the signer answers a file it cannot sign.
  */
-function views(unavailable: string[] = []): AttachmentViews {
+function views(unavailable: string[] = [], h = harness()): AttachmentViews {
     const linkOf = (item: AttachmentItem): AttachmentLink => unavailable.includes(item.id)
         ? { url: null, downloadUrl: null, isUnavailable: true }
         : { url: `https://files.example/${item.id}`, downloadUrl: `https://files.example/${item.id}?download`, isUnavailable: false };
-    return {
-        localCopyOf: () => null,
-        links: {
-            subscribe: () => () => undefined,
-            linkOf,
-            isFresh: () => true,
-            fresh: async (item: AttachmentItem) => linkOf(item)
-        }
-    };
+    const { links } = createAttachments(h.dependencies);
+    links.subscribe = () => () => undefined;
+    links.linkOf = linkOf;
+    links.isFresh = () => true;
+    links.fresh = async item => linkOf(item);
+    return { localCopyOf: () => null, links };
 }
 
-function drawFiles(files: Partial<FilesState>, extra: Partial<SearchState> = {}, given: Record<string, unknown> = {}, isPhone = false, unavailable: string[] = []): VueWrapper {
+function drawFiles(files: Partial<FilesState>, extra: Partial<SearchState> = {}, given: Record<string, unknown> = {}, isPhone = false, unavailable: string[] = [], h = harness()): VueWrapper {
     const { connection = "ok", ...props } = given;
     wrapper = mount(SearchPanel, {
         props: { search: state({ query: "", ranQuery: null, subject: "files", files: filesState(files), ...extra }), conversationTitle: "young-adults", searchPeople: async () => [], ...props },
         attachTo: document.body,
-        global: { provide: { ...providedSession({ isPhone, me: { personAliasGuid: me, name: "Jamie Ellis" }, connection: connection as "ok" | "offline" | "ourSide" }), [attachmentViewsKey as symbol]: views(unavailable) } }
+        global: { provide: { ...providedSession({ isPhone, me: { personAliasGuid: me, name: "Jamie Ellis" }, connection: connection as "ok" | "offline" | "ourSide" }), [attachmentViewsKey as symbol]: views(unavailable, h) } }
     });
     return wrapper;
 }
@@ -719,6 +717,29 @@ describe("the files list", () => {
         expect(document.activeElement).toBe(download.element);
         await download.trigger("keydown", { key: "ArrowLeft" });
         expect(document.activeElement).toBe(open.element);
+    });
+
+    test("a file gone since Files opened shows one notice without following the broken link", async () => {
+        const h = harness();
+        h.dependencies.fetch = jest.fn(async () => ({ ok: false, status: 400 } as Response));
+        const w = drawFiles({ rows: [fileRow("f1", oct3)] }, {}, {}, false, [], h);
+        const link = w.get("[data-testid='file-download']").element as HTMLAnchorElement;
+        const clicks: boolean[] = [];
+        const record = (event: Event): void => {
+            clicks.push(event.defaultPrevented);
+            event.preventDefault();
+        };
+        document.addEventListener("click", record);
+        try {
+            link.click();
+            await settle();
+            expect(clicks).toEqual([true]);
+            expect(h.dependencies.fetch).toHaveBeenCalledWith(link.href, expect.objectContaining({ method: "HEAD" }));
+            expect(h.dependencies.onDownloadFailed).toHaveBeenCalledTimes(1);
+        }
+        finally {
+            document.removeEventListener("click", record);
+        }
     });
 
     test("while chat cannot reach its server, Download waits: it cannot be pressed, and the state says why", async () => {

@@ -1114,31 +1114,6 @@ img.chat-sheet-glyph {
         isSheetOpen.value = true;
     }
 
-    /**
-     * Save photo follows a link to the photo signed afresh, never the one drawn, which may have
-     * ended while the message sat on screen. The link names the file, since a download attribute
-     * is ignored on another origin.
-     */
-    async function savePhoto(attachmentId: string): Promise<void> {
-        const item = facts.files.value.find(file => file.id === attachmentId);
-        const link = item && attachmentViews ? await attachmentViews.links.fresh(item) : null;
-        if (!link?.downloadUrl) {
-            return;
-        }
-
-        const anchor = document.createElement("a");
-        anchor.href = link.downloadUrl;
-        anchor.rel = "noopener";
-        // The desktop handles downloads from a click that reaches the document.
-        document.body.appendChild(anchor);
-        try {
-            anchor.click();
-        }
-        finally {
-            anchor.remove();
-        }
-    }
-
     /** Focus comes back to the message, unless the choice made moves it on, as a quote or an edit does. */
     function onSheetClose(): void {
         isSheetOpen.value = false;
@@ -1192,8 +1167,9 @@ img.chat-sheet-glyph {
             }
         }
         else if (key === "savePhoto") {
-            if (photoId) {
-                void savePhoto(photoId);
+            const photo = facts.files.value.find(file => file.id === photoId);
+            if (photo?.kind === "image") {
+                void attachmentViews?.links.download(photo);
             }
         }
         else if (key === "reply") {

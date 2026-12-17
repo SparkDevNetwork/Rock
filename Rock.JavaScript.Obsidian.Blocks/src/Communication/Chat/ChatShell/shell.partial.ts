@@ -1192,6 +1192,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
     });
 
     const attachments = createAttachments({
+        fetch: options.fetch,
+        onDownloadFailed: () => options.notify?.({ code: "download", text: "Couldn't download this file. Try again.", tone: "failure", icon: "alert" }),
         isPostingLocked: channelId => channels.rowOf(channelId)?.can_post_code === "authz.leaders_only",
         onPostingClosed: refusePosting,
         call,

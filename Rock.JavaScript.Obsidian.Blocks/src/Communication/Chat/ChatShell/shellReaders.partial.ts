@@ -50,6 +50,7 @@ export function provideShellReaders(shell: Readonly<Ref<ChatShell>>): void {
     provide(attachmentViewsKey, {
         localCopyOf: id => shell.value.attachments.localCopyOf(id),
         links: {
+            download: (item, anchor) => shell.value.attachments.links.download(item, anchor),
             subscribe: items => shell.value.attachments.links.subscribe(items),
             linkOf: item => shell.value.attachments.links.linkOf(item),
             isFresh: item => shell.value.attachments.links.isFresh(item),

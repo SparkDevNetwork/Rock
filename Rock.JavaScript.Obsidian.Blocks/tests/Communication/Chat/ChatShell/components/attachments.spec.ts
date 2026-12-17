@@ -424,7 +424,7 @@ describe("files with nothing to open them", () => {
 });
 
 /**
- * Records each click reaching the document, with its link and whether the card held it back. jsdom
+ * Records clicks on the page and on detached download links, including any held back. jsdom
  * has no navigation, so each is held back once recorded; a card clicked over and over is taken off
  * the page after a few, so a loop ends and fails rather than hanging the run.
  */
@@ -439,7 +439,17 @@ function recordClicks(card: Element): Array<{ href: string | null, isPrevented: 
         }
     };
     document.addEventListener("click", record);
-    return Object.assign(clicks, { stop: () => document.removeEventListener("click", record) });
+    const click = HTMLAnchorElement.prototype.click;
+    const replay = jest.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+        if (!this.isConnected) {
+            this.addEventListener("click", record, { once: true });
+        }
+        click.call(this);
+    });
+    return Object.assign(clicks, { stop: () => {
+        document.removeEventListener("click", record);
+        replay.mockRestore();
+    } });
 }
 
 /**
@@ -517,15 +527,91 @@ describe("links over time", () => {
         expect(card.attributes("href")).toContain("token=t-0001&download=a.pdf");
     });
 
-    // A link signed for five minutes still opens in its last minute, when it is renewed, so a card
-    // clicked then is opened by the browser from the link it holds, whatever the gesture: a new
-    // tab, a new window, the same tab.
+    test.each(["offline", "host unreachable", "connection reset", "refused"])("a file press when %s leaves chat open with one notice", async cause => {
+        const h = harness();
+        h.dependencies.fetch = jest.fn(async () => {
+            if (cause === "refused") {
+                return { ok: false, status: 403 } as Response;
+            }
+            throw new TypeError(cause);
+        });
+        const { wrapper } = await mountFiles([file(1, "a.pdf")], h);
+        const card = wrapper.get("[data-testid='attachment-file']").element as HTMLAnchorElement;
+        const clicks = recordClicks(card);
+        try {
+            expect(h.dependencies.fetch).not.toHaveBeenCalled();
+            card.click();
+            await settle();
+            expect(clicks.map(c => c.isPrevented)).toEqual([true]);
+            expect(h.dependencies.fetch).toHaveBeenCalledWith(card.href, expect.objectContaining({ method: "HEAD" }));
+            expect(h.dependencies.onDownloadFailed).toHaveBeenCalledTimes(1);
+        }
+        finally {
+            clicks.stop();
+        }
+    });
+
+    test.each(["frames forbidden", "row gone", "list replaced"])("one held press replays the checked link once with %s", async change => {
+        const h = harness();
+        let release!: (response: Response) => void;
+        h.dependencies.fetch = jest.fn(() => new Promise<Response>(resolve => release = resolve));
+        const { wrapper } = await mountFiles([file(1, "a.pdf")], h);
+        const card = wrapper.get("[data-testid='attachment-file']").element as HTMLAnchorElement;
+        const clicks = recordClicks(card);
+        const url = card.href;
+        try {
+            card.click();
+            card.click();
+            expect(clicks.map(c => c.isPrevented)).toEqual([true, true]);
+            expect(h.dependencies.fetch).toHaveBeenCalledTimes(1);
+            if (change === "row gone") {
+                await wrapper.setProps({ items: [] });
+            }
+            if (change === "list replaced") {
+                await wrapper.setProps({ items: [file(2, "b.pdf")] });
+            }
+            release({ ok: true } as Response);
+            await settle();
+            expect(clicks.map(c => c.isPrevented)).toEqual([true, true, false]);
+            expect(clicks[2].href).toBe(url);
+            expect(document.querySelector("iframe")).toBeNull();
+            expect(h.dependencies.onDownloadFailed).not.toHaveBeenCalled();
+        }
+        finally {
+            clicks.stop();
+        }
+    });
+
+    test.each([false, true])("desktop keeps the original anchor with no header check, expired %s", async expired => {
+        const { wrapper, h } = await mountFiles([file(1, "a.pdf")]);
+        const card = wrapper.get("[data-testid='attachment-file']").element as HTMLAnchorElement;
+        const clicks = recordClicks(card);
+        const onCard = jest.fn();
+        card.addEventListener("click", onCard);
+        Object.defineProperty(window, "rockChatDesktop", { value: {}, configurable: true });
+        try {
+            if (expired) {
+                sleepPastEnd(h);
+            }
+            card.click();
+            await settle();
+            expect(clicks.map(c => c.isPrevented)).toEqual(expired ? [true, false] : [false]);
+            expect(onCard).toHaveBeenCalledTimes(clicks.length);
+            expect(h.dependencies.fetch).not.toHaveBeenCalled();
+        }
+        finally {
+            delete window.rockChatDesktop;
+            clicks.stop();
+        }
+    });
+
+    // A link in its last minute still works even when renewal fails.
     test.each([
         ["a plain click", {}],
         ["a ctrl-click", { ctrlKey: true }],
         ["a command-click", { metaKey: true }],
         ["a shift-click", { shiftKey: true }]
-    ])("%s on a card whose link is near its end but still works is left to the browser, at the link the card holds", async (_, modifiers) => {
+    ])("%s on a card whose link is near its end but still works uses the link the card holds", async (_, modifiers) => {
         const h = harness();
         const { wrapper } = await mountFiles([file(1, "a.pdf")], h);
         const card = wrapper.get("[data-testid='attachment-file']").element;
@@ -543,8 +629,10 @@ describe("links over time", () => {
             await nextTick();
             await settle();
 
-            expect(clicks.map(c => c.isPrevented)).toEqual([false]);
-            expect(clicks[0].href).toContain("token=t-0001&download=a.pdf");
+            const plain = Object.keys(modifiers).length === 0;
+            expect(clicks.map(c => c.isPrevented)).toEqual(plain ? [true, false] : [false]);
+            expect(h.dependencies.fetch).toHaveBeenCalledTimes(plain ? 1 : 0);
+            expect(clicks[clicks.length - 1].href).toContain("token=t-0001&download=a.pdf");
             expect(h.signs).toHaveLength(signed);
         }
         finally {
@@ -589,6 +677,7 @@ describe("links over time", () => {
             expect(h.signs).toHaveLength(signed + 1);
             expect(clicks.map(c => c.isPrevented)).toEqual([true, false]);
             expect(clicks[1].href).toContain("-fresh&download=a.pdf");
+            expect(h.dependencies.fetch).toHaveBeenCalledWith(clicks[1].href, expect.objectContaining({ method: "HEAD" }));
         }
         finally {
             clicks.stop();

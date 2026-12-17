@@ -507,6 +507,7 @@ export type AttachmentLinks = {
      * end; null when no such link can be had now, as when the signing fails or there is no session.
      */
     fresh: (item: AttachmentItem) => Promise<AttachmentLink | null>;
+    download: (item: FileItem, anchor?: HTMLAnchorElement) => Promise<void>;
 };
 
 /** Files for the session: each place's tray and every message's links. */
@@ -540,6 +541,8 @@ export type Attachments = {
 /** What attachments reach outside themselves. */
 export type AttachmentDependencies = {
     isPostingLocked?: (channelId: string) => boolean;
+    fetch: (url: string, init: RequestInit) => Promise<Response>;
+    onDownloadFailed: () => void;
     onPostingClosed?: (channelId: string, error: ChatError) => void;
 
     /** Calls a platform function, as every other call does. */
@@ -598,19 +601,11 @@ export type FileDownloads = {
      */
     renew: (item: FileItem) => void;
 
-    /** A click or middle click on a download link: let through while its link lasts, else held for a fresh one. */
     follow: (event: MouseEvent, item: FileItem) => void;
 };
 
 /**
- * The download links of one part. A link is the browser's to open, for every gesture, while it
- * lasts: a link in its last minute, when it is renewed, still opens. Only a link that ended unseen,
- * as in a tab the browser held back or a computer that slept, is held: the link waits for a fresh
- * one, and a plain click is then followed from it, in the same tab, which a download needs anyway.
- * A gesture asking for a new tab or window is not made again for the person, as a click made after
- * an await is not theirs to the browser, which may block or misread it; the link takes the fresh
- * address and their next gesture opens it. A link is followed once however often it is clicked
- * while it waits. The context menu's button is left to the browser.
+ * Keep native gestures and the desktop's same-anchor replay. Check plain browser presses before navigation.
  *
  * @param views The session's links, or null outside the chat, where nothing is linked.
  * @param isPending Whether the files are still being sent, when no link is asked.
@@ -618,12 +613,6 @@ export type FileDownloads = {
  * @returns The part's renew and follow.
  */
 export function useFileDownloads(views: AttachmentViews | null, isPending: () => boolean = () => false): FileDownloads {
-    /** The link being followed by the click the chat made itself, which its handler lets through. */
-    let following: HTMLAnchorElement | null = null;
-
-    /** The links waiting on a fresh address, so a second click meanwhile joins the follow already coming. */
-    const waiting = new Set<HTMLAnchorElement>();
-
     function renew(item: FileItem): void {
         if (views && !isPending() && !views.links.isFresh(item)) {
             void views.links.fresh(item);
@@ -632,42 +621,21 @@ export function useFileDownloads(views: AttachmentViews | null, isPending: () =>
 
     function follow(event: MouseEvent, item: FileItem): void {
         const anchor = event.currentTarget;
-        if (!views || isPending() || !(anchor instanceof HTMLAnchorElement) || anchor === following
+        if (!views || isPending() || !(anchor instanceof HTMLAnchorElement)
             || (event.type === "auxclick" && event.button !== 1)) {
             return;
         }
 
-        if (waiting.has(anchor)) {
-            event.preventDefault();
-            return;
-        }
-
-        if (views.links.linkOf(item)?.downloadUrl) {
-            return;
-        }
-
-        event.preventDefault();
         const isPlainClick = event.type === "click" && event.button === 0
             && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
-        waiting.add(anchor);
-        void views.links.fresh(item).then(async fresh => {
-            if (!isPlainClick || !fresh?.downloadUrl) {
-                return;
-            }
-            // the link takes the fresh address before it is followed
-            await nextTick();
-            if (!anchor.isConnected) {
-                return;
-            }
-            // followed once, as it now reads, never held back again
-            following = anchor;
-            try {
-                anchor.click();
-            }
-            finally {
-                following = null;
-            }
-        }).finally(() => waiting.delete(anchor));
+        if ((!isPlainClick || window.rockChatDesktop) && views.links.linkOf(item)?.downloadUrl) {
+            return;
+        }
+        event.preventDefault();
+        if (!isPlainClick) {
+            return renew(item);
+        }
+        void views.links.download(item, anchor);
     }
 
     return { renew, follow };
@@ -1171,7 +1139,37 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
 
     dependencies.document?.addEventListener("visibilitychange", onVisibility);
 
+    const waiting = new Set<string>();
     const linkCache: AttachmentLinks = {
+        async download(item, anchor) {
+            if (waiting.has(item.id)) {
+                return;
+            }
+            waiting.add(item.id);
+            try {
+                const url = (anchor && linkCache.linkOf(item)?.downloadUrl) || (await linkCache.fresh(item))?.downloadUrl;
+                if (!url || (!window.rockChatDesktop && !await dependencies.fetch(url, { method: "HEAD", cache: "no-store" })
+                    .then(response => response.ok, () => false))) {
+                    return dependencies.onDownloadFailed();
+                }
+                if (window.rockChatDesktop && anchor) {
+                    await nextTick();
+                    return anchor.click();
+                }
+                // The row may have gone or changed while Storage answered. Replay only the checked URL.
+                const link = Object.assign(document.createElement("a"), { href: url, rel: "noopener" });
+                // Desktop intercepts clicks on the page. Keep browser replays out of a long press's release handler.
+                if (window.rockChatDesktop) {
+                    document.body.appendChild(link);
+                }
+                link.click();
+                link.remove();
+            }
+            finally {
+                waiting.delete(item.id);
+            }
+        },
+
         subscribe: (drawn: AttachmentItem[]): (() => void) => {
             // a GIF is KLIPY's media, linked as it was stored, never signed by us
             const items = drawn.filter(isFileItem);
