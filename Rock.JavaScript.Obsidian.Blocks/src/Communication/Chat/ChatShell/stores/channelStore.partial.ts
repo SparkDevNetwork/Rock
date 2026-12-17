@@ -391,7 +391,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
     // read short of the newest drops those it passed; the platform's own counts name no message,
     // and wait for the next save to the newest or sidebar read. A plain map, since nothing draws it.
     const openRoomAll = new Set<number>();
-    let liveMentions = new Map<string, Array<{ id: number, isAll: boolean }>>();
+    let liveMentions = new Map<string, Array<{ id: number, isAll: boolean, at: number }>>();
 
     /** The row of a channel, if the sidebar holds it. */
     function find(channelId: string): SidebarRow | undefined {
@@ -525,7 +525,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
                 continue;
             }
             row.all_mention_count++;
-            counted.push({ id, isAll: true });
+            counted.push({ id, isAll: true, at: ++moves });
         }
         liveMentions.set(row.channel_id, counted);
     }
@@ -579,7 +579,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
             row.mention_count++;
         }
         if (typeof signal.message_id === "number") {
-            liveMentions.set(row.channel_id, [...liveMentions.get(row.channel_id) ?? [], { id: signal.message_id, isAll }]);
+            liveMentions.set(row.channel_id, [...liveMentions.get(row.channel_id) ?? [], { id: signal.message_id, isAll, at: ++moves }]);
         }
     }
 
@@ -729,13 +729,15 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
             row.all_mention_count = result.all_mention_count;
             liveMentions.delete(channelId);
         }
-        else if (!isUnreadAfterSave(saved)) {
-            row.mention_count = 0;
-            row.all_mention_count = 0;
-            liveMentions.delete(channelId);
-        }
         else {
             dropMentionsRead(row);
+            if (!isUnreadAfterSave(saved)) {
+                // A mention can precede the bell that advances the newest id.
+                const later = (liveMentions.get(channelId) ?? []).filter(m => sentAt === undefined || m.at > sentAt);
+                liveMentions.set(channelId, later);
+                row.all_mention_count = later.filter(m => m.isAll).length;
+                row.mention_count = later.length - row.all_mention_count;
+            }
         }
 
         // A room held but not open here takes the platform's line now; one open keeps its visit.
