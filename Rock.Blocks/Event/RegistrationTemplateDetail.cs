@@ -443,7 +443,7 @@ namespace Rock.Blocks.Event
         }
 
         /// <summary>
-        /// Gets the category identified by the ParentCategoryId page parameter, if any.
+        /// Gets the registration template category identified by the ParentCategoryId page parameter, if any.
         /// </summary>
         private CategoryCache GetParentCategory()
         {
@@ -454,7 +454,19 @@ namespace Rock.Blocks.Event
                 return null;
             }
 
-            return CategoryCache.Get( key, true );
+            var category = CategoryCache.Get( key, true );
+
+            return IsRegistrationTemplateCategory( category ) ? category : null;
+        }
+
+        /// <summary>
+        /// Returns true when the category holds registration templates.
+        /// </summary>
+        /// <param name="category">The category to check, or <c>null</c> when there is none.</param>
+        private static bool IsRegistrationTemplateCategory( CategoryCache category )
+        {
+            // A registration template inherits its security from its category, so a category of another entity type is never accepted.
+            return category != null && category.EntityTypeId == EntityTypeCache.GetId<RegistrationTemplate>();
         }
 
         /// <summary>
@@ -1933,7 +1945,7 @@ namespace Rock.Blocks.Event
             var isCategoryEditRequired = entity.Id == 0 || entity.CategoryId != originalCategoryId;
             var category = entity.CategoryId.HasValue ? CategoryCache.Get( entity.CategoryId.Value ) : null;
 
-            if ( category == null )
+            if ( !IsRegistrationTemplateCategory( category ) )
             {
                 errors.Add( "You must select a valid category." );
             }
