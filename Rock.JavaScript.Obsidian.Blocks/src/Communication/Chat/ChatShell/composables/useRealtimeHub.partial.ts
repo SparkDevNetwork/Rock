@@ -165,7 +165,8 @@ export type RealtimeHub = {
     start: () => Promise<void>;
 
     /** Leaves the topic of the channel that was open, if any, and joins this one's. */
-    openChannel: (channelId: string) => void;
+    openChannel: (channelId: string, retry?: boolean) => void;
+    reconcileRoom: (memberRoom: string | null) => void;
 
     /**
      * The rooms whose bells to hold, the newest messages first; past the cap the rest are left to
@@ -226,6 +227,8 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
     let personal: RealtimeChannelLike | null = null;
     // hasAnswered: whether the open topic's join has said anything yet, which the bells wait for
     let open: { channelId: string, channel: RealtimeChannelLike, isJoined: boolean, isDropped: boolean, hasAnswered: boolean } | null = null;
+    let refused: { channelId: string, channel: RealtimeChannelLike } | null = null;
+    let retrying = false;
     let isDegraded = false;
 
     // Whether the personal topic is joined now. Bells join only while it is: the library rejoins
@@ -297,18 +300,16 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
         fail(channel, words && words.code !== "rt.unknown" ? words : classifyRealtimeStatus(status));
     }
 
-    /**
-     * The open room refused its join: someone removed while their socket was down is refused when
-     * the library joins again, and a room kept would have it ask the join pool again and again. It
-     * is left as a lost bell is, so nothing waits on it, and the list read says whether the person
-     * is still in the room.
-     */
+    /** Leave the refused topic, but keep the interruption until membership is reconciled.
+     * A second refusal stays on polling without starting a loop of sidebar reads. */
     function leaveRefused(channel: RealtimeChannelLike, error: ChatError): void {
+        refused = { channelId: open!.channelId, channel };
         open = null;
-        failing.delete(channel);
         void client.removeChannel(channel);
-        dependencies.onStatus(error);
-        dependencies.onBellLost?.();
+        fail(channel, retrying ? classifyRealtimeStatus("CHANNEL_ERROR") : error);
+        if (!retrying) {
+            dependencies.onBellLost?.();
+        }
     }
 
     // The browser's word on the network, which a socket on a dead network may not give for a
@@ -553,7 +554,17 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
                 });
         },
 
-        openChannel: (channelId: string): void => {
+        reconcileRoom(memberRoom) {
+            if (refused && refused.channelId !== memberRoom) {
+                recover(refused.channel);
+                refused = null;
+            }
+            else if (refused && !retrying) {
+                this.openChannel(refused.channelId, true);
+            }
+        },
+
+        openChannel: (channelId, retry = false) => {
             if (isStopped) {
                 return;
             }
@@ -561,6 +572,11 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
             // The open topic is let go before it is removed: the client library closes a topic the
             // moment it starts to leave, before the leave is acknowledged, and a close heard while
             // the topic still counted as open would be taken for a lost connection on every switch.
+            if (refused) {
+                failing.delete(refused.channel);
+                refused = null;
+            }
+            retrying = retry;
             const left = open;
             open = null;
             if (left) {
@@ -580,7 +596,10 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
                 })
                 .on("system", {}, message => onSystem(channel, message));
 
-            open = { channelId, channel, isJoined: false, isDropped: false, hasAnswered: false };
+            open = { channelId, channel, isJoined: false, isDropped: retry, hasAnswered: false };
+            if (retry) {
+                failing.add(channel);
+            }
             spreadRejoins(channel);
 
             channel.subscribe((status, error) => {
@@ -605,6 +624,7 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
                     open.isDropped = true;
                     return;
                 }
+                retrying = false;
                 const isRejoin = open.isDropped;
                 open.isJoined = true;
                 open.isDropped = false;

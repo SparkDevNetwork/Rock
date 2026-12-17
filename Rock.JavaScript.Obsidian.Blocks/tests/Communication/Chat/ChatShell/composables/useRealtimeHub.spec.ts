@@ -399,6 +399,28 @@ describe("createRealtimeHub", () => {
         expect(seen).toEqual(["status rt.not_readable"]);
     });
 
+    test("personal recovery waits for the refused room and confirmed membership permits only one retry", async () => {
+        const f = fakeClient();
+        const { hub, seen } = hubWith(f.client);
+        await hub.start();
+        hub.openChannel(channelOne);
+        const [personal, room] = f.channels;
+        const denied = new Error("Unauthorized: You do not have permissions to read from this Channel topic: x");
+        personal.status?.("CHANNEL_ERROR");
+        room.status?.("CHANNEL_ERROR", denied);
+        personal.status?.("SUBSCRIBED");
+        expect(seen).not.toContain("status healthy");
+        hub.reconcileRoom(channelOne);
+        expect(f.channels).toHaveLength(3);
+        f.channels[2].status?.("CHANNEL_ERROR", denied);
+        hub.reconcileRoom(channelOne);
+        expect(f.channels).toHaveLength(3);
+        expect(seen).not.toContain("status healthy");
+        hub.openChannel(channelTwo);
+        f.channels[3].status?.("SUBSCRIBED");
+        expect(seen).toContain("status healthy");
+    });
+
     test("a channel whose read was revoked is left and not joined again, and the personal topic stays", async () => {
         const f = fakeClient();
         const { hub, seen } = hubWith(f.client);

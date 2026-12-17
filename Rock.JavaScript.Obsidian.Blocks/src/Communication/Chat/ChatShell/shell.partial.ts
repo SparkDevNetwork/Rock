@@ -1482,6 +1482,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         isCampusLimited: options.areSharedChannelsFilteredByCampus ?? false,
         mark: options.mark,
         // the hub is made at start, before the first sidebar read lands
+        reconcileRoom: id => hub?.reconcileRoom(id),
         followBells: channelIds => hub?.setBells(channelIds),
         // one flag for the whole shell, read at each step, so nothing of a stopped shell lands
         isStopped: () => isStopped

@@ -110,6 +110,7 @@ export type ShellLiveDependencies = {
     mark: (name: string) => void;
 
     /** The rooms whose bells the live connection holds, the newest messages first; each sidebar answer restates them. */
+    reconcileRoom?: (memberRoom: string | null) => void;
     followBells?: (channelIds: string[]) => void;
 
     /** Whether the shell has stopped or its session ended, read at each resumed step. */
@@ -468,6 +469,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
 
         // The rooms past 100 members the person is in ring a bell each; the newest first, so the
         // cap leaves out the quietest, which the next list read mends.
+        dependencies.reconcileRoom?.(rows.find(row => row.channel_id === state.activeChannelId && row.is_member)?.channel_id ?? null);
         dependencies.followBells?.(channels.rows
             .filter(row => row.rings === true && row.is_member)
             .sort((a, b) => (b.last_message_id ?? 0) - (a.last_message_id ?? 0))
