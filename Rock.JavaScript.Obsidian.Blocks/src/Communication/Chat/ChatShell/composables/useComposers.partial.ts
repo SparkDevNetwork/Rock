@@ -214,9 +214,9 @@ export function useComposers(dependencies: ComposersDependencies) {
     }
 
     /** The reply composer's send: to the thread alone unless its switch also sends it to the conversation. */
-    function onSendReply(body: string, isAlsoSent?: boolean): void {
+    function onSendReply(body: string, isAlsoSent?: boolean): Promise<void> | undefined {
         if (drawnThread.value) {
-            void shell.value.sendReply(drawnThread.value.rootId, body, isAlsoSent === true);
+            return shell.value.sendReply(drawnThread.value.rootId, body, isAlsoSent === true);
         }
     }
 

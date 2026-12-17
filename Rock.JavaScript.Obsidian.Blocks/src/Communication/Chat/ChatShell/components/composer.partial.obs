@@ -726,9 +726,8 @@
         },
 
         /**
-         * Whether the box keeps its text when it hands it over. A draft's first message Rock
-         * refuses has no row in a feed to keep it on, and the same text refused twice leaves the
-         * held text unchanged, so only the box itself can keep it.
+         * Whether the owner clears the draft when a row takes it. The box cannot tell
+         * whether the send reached that point simply from emitting the event.
          */
         isTextKeptOnSend: {
             type: Boolean,
@@ -1194,8 +1193,10 @@
         else {
             emit("send", body);
         }
-        emit("update:text", textAfterSend(body, props.isTextKeptOnSend || !canMakeSendKey()));
-        setAlsoSent(false);
+        if (!props.isTextKeptOnSend) {
+            emit("update:text", textAfterSend(body, !canMakeSendKey()));
+            setAlsoSent(false);
+        }
     }
 
     /** A time chosen or cleared: the person goes back to the words, where Enter now does what the foot says. */

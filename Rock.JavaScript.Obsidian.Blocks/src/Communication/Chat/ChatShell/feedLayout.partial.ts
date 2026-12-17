@@ -430,7 +430,7 @@ export function timeLabel(at: Date, locale?: string): string {
 /** A compact calendar label for a narrow list, with the year when it differs. */
 export function shortDay(at: Date, now: Date): string {
     const daysAgo = calendarDaysAgo(at, now);
-    return daysAgo === 0 ? "Today" : daysAgo === 1 ? "Yesterday" : shortDate(at, now);
+    return daysAgo <= 0 ? "Today" : daysAgo === 1 ? "Yesterday" : shortDate(at, now);
 }
 
 /** The time in a list with no day lines, such as a thread or the spoken list of pins. */

@@ -503,6 +503,12 @@ export type ForwardSendResult = { ok: true } | {
 
 /** The sender a shell holds. */
 export type Sender = {
+    /** Whether any room still has an unconfirmed send, including one waiting for retry. */
+    readonly hasPending: boolean;
+
+    /** Whether a row ever took this send, even if it has since landed or been discarded. */
+    hasQueued: (localId: string) => boolean;
+
     /** The person's pending and failed rows in a channel, oldest first. */
     pending: (channelId: string) => PendingMessage[];
 
@@ -513,7 +519,7 @@ export type Sender = {
      * a quote the message it quotes. A quote that crosses from another room names how, and is a
      * message with no text of its own: a forward's note is optional.
      */
-    send: (channelId: string, body: string, attempt?: SendTry, reply?: ReplyTarget, quotedMessageId?: number, attachments?: AttachmentItem[], crossing?: QuoteCrossing) => Promise<boolean>;
+    send: (channelId: string, body: string, attempt?: SendTry, reply?: ReplyTarget, quotedMessageId?: number, attachments?: AttachmentItem[], crossing?: QuoteCrossing, onQueued?: () => void) => Promise<boolean>;
 
     /** Returns this attempt's outcome even when another send fails in the same room. */
     sendForward: (channelId: string, note: string, originalId: number, crossing: QuoteCrossing, key?: string) => Promise<ForwardSendResult>;
@@ -847,9 +853,12 @@ export function createSender(dependencies: SenderDependencies): Sender {
     }
 
     const sender: Sender = {
+        get hasPending() { return rows.length > 0; },
+        hasQueued: localId => sentKeys.has(localId),
+
         pending: (channelId: string): PendingMessage[] => rows.filter(row => row.channelId === channelId),
 
-        send: async (channelId: string, body: string, attempt?: SendTry, reply?: ReplyTarget, quotedMessageId?: number, attachments?: AttachmentItem[], crossing?: QuoteCrossing): Promise<boolean> => {
+        send: async (channelId: string, body: string, attempt?: SendTry, reply?: ReplyTarget, quotedMessageId?: number, attachments?: AttachmentItem[], crossing?: QuoteCrossing, onQueued?: () => void): Promise<boolean> => {
             // files alone are a message, and so is a message carried from another room; blank text alone is nothing
             if (isStopped || (body.trim() === "" && !attachments?.length && !crossing)) {
                 return false;
@@ -877,7 +886,6 @@ export function createSender(dependencies: SenderDependencies): Sender {
             if (!localId) {
                 return false;
             }
-            sentKeys.add(localId);
             dependencies.motion.sent(localId, quoteKey(channelId, reply?.parentId));
 
             // Keep the box's original so a pending quote follows its changes. A crossing
@@ -905,7 +913,14 @@ export function createSender(dependencies: SenderDependencies): Sender {
 
             // The row shows as sending while it waits its turn.
             const row = rows[rows.length - 1];
-            dependencies.drafts?.updateSend(row, attempt ? "keep" : "submit");
+            sentKeys.add(localId);
+            try {
+                // Store the handoff before clearing the box, so a later write from another tab survives.
+                dependencies.drafts?.updateSend(row, attempt ? "keep" : "submit");
+            }
+            finally {
+                onQueued?.();
+            }
             const ahead = retrying.get(channelId);
             if (ahead) {
                 await ahead;

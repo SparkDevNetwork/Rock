@@ -40,7 +40,7 @@ import { StatusChannel, StatusLocks } from "./composables/statusTabs.partial";
 import { Blocks, createBlocks } from "./composables/useBlocks.partial";
 import { createForwards, crossingOf, Forwards } from "./composables/useForward.partial";
 import { createReports, Reports } from "./composables/useReports.partial";
-import { canMakeSendKey, createSender, isComposerOpen, JoinResult, mediaArgs, newLocalId, noKeySentence, QuoteCrossing, Sender } from "./composables/useSend.partial";
+import { canMakeSendKey, createSender, isComposerOpen, JoinResult, mediaArgs, newLocalId, noKeySentence, ReplyTarget, Sender } from "./composables/useSend.partial";
 import { ChatSettings, readSettings, serviceBanner } from "./composables/useSession.partial";
 import { createThreads, Threads, ThreadsDependencies } from "./composables/useThreads.partial";
 import { createDrafts, DraftStorage, Drafts, DraftsDependencies } from "./composables/useDrafts.partial";
@@ -1266,7 +1266,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         waitBeforeResend: attempt => new Promise(resolve => setTimeout(resolve,
             computeBackoff(attempt, session.settings().limits.reconnect_base_ms, session.settings().limits.reconnect_cap_ms, Math.random))),
         // the quote and the chips of the place's box, read as the send's row goes up
-        quoteTaken: (channelId, parentId) => takenQuotes.get(quoteKey(channelId, parentId)),
+        quoteTaken: (channelId, parentId) => messageActions.state.quotes[quoteKey(channelId, parentId)],
         // The newest message either place drawing the row holds: the conversation, and a reply's
         // thread while it is open. Anything held there is older, so it stays above the row.
         newestHeldAt: (channelId, parentId) => {
@@ -1320,21 +1320,36 @@ export function createChatShell(options: ShellOptions): ChatShell {
     }
 
     /**
-     * Uses up the quote waiting under a key, for the send about to go. The strip leaves with the
-     * text; the quote stays on the send's row, so every retry of it names the same message.
+     * The box owns the words and quote until the sender puts up a row. Only the upload
+     * tray has to be emptied in advance, so return its files if no row took them.
      */
-    function takeQuote(key: string): { id: number, crossing?: QuoteCrossing } | undefined {
-        const quoted = messageActions.state.quotes[key];
-        const crossing = messageActions.state.crossings[key];
-        messageActions.cancelQuote(key);
-        // kept for the place's latest send only, so a hand-back can give the quote back whole
-        if (quoted) {
-            takenQuotes.set(key, quoted);
+    async function sendFromBox(channelId: string, body: string, reply?: ReplyTarget): Promise<void> {
+        const place = quoteKey(channelId, reply?.parentId);
+        const quote = messageActions.state.quotes[place];
+        const crossing = messageActions.state.crossings[place];
+        const files = attachments.take(place);
+        let queued = false;
+        try {
+            await sender.send(channelId, body, undefined, reply, quote?.id, files ?? undefined, crossing, () => {
+                queued = true;
+                drafts.write(place, "");
+                drafts.setAlsoSent(place, false);
+                messageActions.cancelQuote(place);
+                // Keep the original for a refusal that returns the message to the box.
+                if (quote) {
+                    takenQuotes.set(place, quote);
+                }
+                else {
+                    takenQuotes.delete(place);
+                }
+            });
         }
-        else {
-            takenQuotes.delete(key);
+        finally {
+            if (!queued && files) {
+                attachments.restore(place, files);
+            }
         }
-        return quoted ? { id: quoted.id, ...(crossing ? { crossing } : {}) } : undefined;
+        shellPush.noteSend();
     }
 
     /** The people search New message and Forward both offer, by the church's campus rule. */
@@ -1376,9 +1391,24 @@ export function createChatShell(options: ShellOptions): ChatShell {
             return (await opener.open(channelId)) === "opened";
         },
         send: async (channelId, body, attempt) => {
-            const isSent = await sender.send(channelId, body, attempt);
-            shellPush.noteSend();
-            return isSent;
+            try {
+                const isSent = await sender.send(channelId, body, attempt);
+                shellPush.noteSend();
+                return isSent;
+            }
+            catch (error) {
+                // New message handles rejected attempts itself, including its background retries.
+                console.error("Chat error sending a direct message", error);
+                throw error;
+            }
+        },
+        checkFailedSend: (channelId, localId, body) => {
+            if (!sender.hasQueued(localId)) {
+                const text = "Your message couldn't be sent. It's back in the message box.";
+                if (returnWords(quoteKey(channelId), body, text)) {
+                    report({ code: "door.first_message_failed", severity: "failed", text });
+                }
+            }
         },
         retryDelay: () => ({ baseMs: session.settings().limits.reconnect_base_ms, capMs: session.settings().limits.reconnect_cap_ms }),
         limits: () => session.settings().limits,
@@ -1725,14 +1755,11 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 await directMessages.sendFirst(body);
             }
             else if (state.activeChannelId && isSendKeyed()) {
-                const place = quoteKey(state.activeChannelId);
                 // a send ends the person's typing turn here, so their next message's shows at once
                 presence.sent(state.activeChannelId, null);
                 // and a Mark unread's hold: sending means they have caught up, as the feed's line says
                 tracker.release();
-                const quote = takeQuote(place);
-                await sender.send(state.activeChannelId, body, undefined, undefined, quote?.id, attachments.take(place) ?? undefined, quote?.crossing);
-                shellPush.noteSend();
+                await sendFromBox(state.activeChannelId, body);
             }
         },
 
@@ -1741,12 +1768,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
             const thread = threads.state.thread;
             const channelId = thread?.rootId === rootId ? thread.channelId : state.activeChannelId;
             if (channelId && isSendKeyed()) {
-                // the thread's own quote, never the conversation's, which waits for a send there
-                const place = quoteKey(channelId, rootId);
                 presence.sent(channelId, rootId);
-                const quote = takeQuote(place);
-                await sender.send(channelId, body, undefined, { parentId: rootId, isShownInChannel }, quote?.id, attachments.take(place) ?? undefined, quote?.crossing);
-                shellPush.noteSend();
+                await sendFromBox(channelId, body, { parentId: rootId, isShownInChannel });
             }
         },
 

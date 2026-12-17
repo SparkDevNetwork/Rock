@@ -5,6 +5,7 @@
          data-testid="chat-shell"
          :data-phase="shell.state.phase"
          :data-phone="isPhone ? 'true' : 'false'">
+        <slot />
         <BirthdatePrompt v-if="isPromptShown"
                          :message="birthdateMessage"
                          :isSaving="isSavingBirthdate"
@@ -210,6 +211,7 @@
                     <JoinBar v-if="roomBar" ref="joinBar" v-bind="roomBar" />
 
                     <Composer v-else-if="activeChannelId"
+                              isTextKeptOnSend
                               :class="{ 'is-entering': isComposerEntering }"
                               :title="activeKind ? activeTitle : null"
                               :isChannel="activeKind === 'channel'"
@@ -547,6 +549,7 @@
                                 <div ref="threadNoticePlace" class="chat-notice-place"></div>
                                 <JoinBar v-if="roomBar" ref="threadJoinBar" v-bind="roomBar" />
                                 <Composer v-else
+                                          isTextKeptOnSend
                                           isThread
                                           :title="roomTitles[drawnThread.channelId] ?? ''"
                                           :isChannel="threadKind === 'channel'"
@@ -1249,6 +1252,13 @@
     // session a fresh page load would have had.
     const shell = shallowRef(buildShell(config.session ?? {}));
 
+    // Reload can come from outside the frame. Include sends in rooms no longer open.
+    defineExpose({
+        hasPending: computed(() => shell.value.sender.hasPending || shell.value.directMessages.hasPending),
+        flushDrafts: () => shell.value.drafts.flush(),
+        announceFailure: (text: string) => announcer?.announce(text, "assertive")
+    });
+
     // Which build of the shell the frame is drawn from. A new session draws a new frame, so every
     // row and view takes its place in the new record of what happened, never the stopped one's.
     const shellBuild = ref(0);
@@ -1615,8 +1625,8 @@
     // #region Event Handlers
 
     /** New message's send: to the conversation found, or the first message of a new one. */
-    function onSendFirst(body: string): void {
-        void shell.value.directMessages.sendFirst(body);
+    function onSendFirst(body: string): Promise<boolean> {
+        return shell.value.directMessages.sendFirst(body);
     }
 
     /**

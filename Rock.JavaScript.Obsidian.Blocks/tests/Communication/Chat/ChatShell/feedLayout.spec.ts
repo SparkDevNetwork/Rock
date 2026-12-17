@@ -21,6 +21,7 @@
 // day it runs or the machine it runs on. Dates are built in local time, the time a reader sees.
 import {
     blockedRunText,
+    datedTime,
     dayLabel,
     FeedSection,
     groupWindowMs,
@@ -31,6 +32,7 @@ import {
     newMessagesText,
     nextMidnight,
     sentHoldMs,
+    shortDay,
     timeLabel,
     unreadStripText
 } from "../../../../src/Communication/Chat/ChatShell/feedLayout.partial";
@@ -420,6 +422,13 @@ describe("a row refused for good", () => {
 });
 
 describe("day sections", () => {
+    test("a server just across midnight still reads as today in pins and threads", () => {
+        const local = new Date(2026, 11, 31, 23, 59);
+        const stamp = new Date(2027, 0, 1, 0, 1);
+        expect(shortDay(stamp, local)).toBe("Today");
+        expect(datedTime(stamp, local)).toBe(timeLabel(stamp));
+    });
+
     test("each day is its own section, oldest first, so only that day's pill sticks", () => {
         const list = [message(1, anna, at(9, 0, 0, 2)), message(2, anna, at(9, 0, 0, 1)), message(3, ben, at(9, 0, 0, 1)), message(4, anna, at(9, 0))];
         const sections = lay(list);

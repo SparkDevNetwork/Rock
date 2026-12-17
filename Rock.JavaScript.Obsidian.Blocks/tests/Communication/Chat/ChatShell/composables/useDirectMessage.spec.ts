@@ -1751,6 +1751,20 @@ describe("the first message's phase, as New message draws it on the draft", () =
         return dm;
     }
 
+    test("Reload can warn about a first message even after New message closed", async () => {
+        const answer = deferred<DoorResult>();
+        const { dependencies } = setup({ ...waits(), startConversation: () => answer.promise });
+        const dm = await newDraft(dependencies);
+        const sending = dm.sendFirst("hello");
+        dm.close();
+        expect(dm.hasPending).toBe(true);
+        answer.resolve({ code: "ok", channelGuid: created, isPending: true, message: null, personAliasGuid: null });
+        await sending;
+        expect(dm.hasPending).toBe(true);
+        await dm.membershipChanged(created);
+        expect(dm.hasPending).toBe(false);
+    });
+
     test("is asking while Rock is asked, then waiting while the platform takes the conversation", async () => {
         const answer = deferred<DoorResult>();
         const { dependencies } = setup({ ...waits(), startConversation: () => answer.promise });

@@ -3416,6 +3416,42 @@ describe("a direct message's first message", () => {
         await fresh.shell.stop();
     });
 
+    test.each([true, false])("a first send that cannot make its row keeps the words in the intended room, found %s", async found => {
+        const target = found ? channelB : created;
+        const h = await started({
+            startDirectMessage: async () => ({ code: "ok", channelGuid: target, isPending: false, message: null, personAliasGuid: null })
+        });
+        if (found) {
+            h.foundDm.value = target;
+        }
+        h.shell.directMessages.begin([other]);
+        await settle();
+        if (found) {
+            answerHistory(h, target, 20);
+            await settle();
+        }
+        const problem = new Error("before the first row");
+        const log = jest.spyOn(console, "error").mockImplementation(() => undefined);
+        const sent = jest.spyOn(h.shell.motion, "sent").mockImplementationOnce(() => { throw problem; });
+        try {
+            const sending = h.shell.directMessages.sendFirst("Keep these words");
+            await settle();
+            answerHistory(h, target, 20);
+            await settle();
+            expect(await sending).toBe(false);
+            expect(h.shell.sender.pending(target)).toEqual([]);
+            expect(h.shell.drafts.of(target).text).toBe("Keep these words");
+            expect(h.shell.drafts.of(channelA).text).toBe("");
+            expect(log).toHaveBeenCalledWith(expect.any(String), problem);
+            expect(h.shell.state.errors.some(error => error.text?.includes("couldn't be sent"))).toBe(true);
+        }
+        finally {
+            sent.mockRestore();
+            log.mockRestore();
+            await h.shell.stop();
+        }
+    });
+
     test("a found conversation whose history fails keeps the message for retry in that conversation", async () => {
         const signInMark = () => ({ owner: person, kept: true });
         const h = await started({ signInMark });
@@ -7132,6 +7168,41 @@ describe("the header's push offer", () => {
 // A place's files are uploaded before its send and handed over with its text, as the ids of their
 // uploads; text left blank goes as none, so a message of files alone is stored with no body.
 describe("a send with files", () => {
+    test.each([undefined, 10])("the box keeps its draft, quote and upload until a row takes them, parent %s", async parent => {
+        const h = await started();
+        const place = quoteKey(channelA, parent);
+        const tray = h.shell.trayOf(channelA, parent);
+        tray.add([new File(["x"], "a.pdf", { type: "application/pdf" })]);
+        await settle();
+        h.uploads[0].respond(200);
+        await settle();
+        h.shell.drafts.write(place, mentionBody);
+        h.shell.drafts.addMention(place, mentionPieces[1]);
+        h.shell.drafts.setAlsoSent(place, !!parent);
+        h.shell.messageActions.startQuote(place, page(11).messages[0]);
+        const problem = new Error("before the row");
+        const sent = jest.spyOn(h.shell.motion, "sent").mockImplementationOnce(() => { throw problem; });
+        const send = (): Promise<void> => parent ? h.shell.sendReply(parent, mentionBody, true) : h.shell.send(mentionBody);
+        await expect(send()).rejects.toBe(problem);
+        sent.mockRestore();
+        expect(h.shell.sender.pending(channelA)).toEqual([]);
+        expect(h.shell.drafts.of(place)).toMatchObject({ text: mentionBody, mentions: [mentionPieces[1]], isAlsoSent: !!parent });
+        expect(tray.files.map(f => f.name)).toEqual(["a.pdf"]);
+        expect(h.shell.messageActions.state.quotes[place]).toBeDefined();
+
+        h.heldSends.value = [];
+        const sending = send();
+        expect(h.shell.sender.hasPending).toBe(true);
+        expect(h.shell.drafts.of(place)).toMatchObject({ text: "", isAlsoSent: false });
+        expect(h.shell.sender.pending(channelA)).toMatchObject([{ body: mentionBody, mentions: [mentionPieces[1]], attachments: [{ name: "a.pdf" }] }]);
+        expect(tray.files).toEqual([]);
+        await settle();
+        h.heldSends.value[0].resolve();
+        await sending;
+        expect(h.shell.sender.hasPending).toBe(false);
+        await h.shell.stop();
+    });
+
     test("takes the conversation's uploaded files with its text, and leaves the tray empty", async () => {
         const h = await started();
         const tray = h.shell.trayOf(channelA);

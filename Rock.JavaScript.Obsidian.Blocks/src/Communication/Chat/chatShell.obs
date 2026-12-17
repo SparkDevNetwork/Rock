@@ -1,26 +1,60 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <div v-if="isFailed" class="chat-shell chat-page" ref="failure" tabindex="-1" aria-label="Couldn't load chat">
-        <EmptyState tone="error" title="Couldn't load chat" actionLabel="Reload" @action="reload" />
+    <div v-if="isFailed" class="chat-shell chat-page" ref="failure" tabindex="-1" :aria-label="`Couldn't load chat. ${failureText}`">
+        <EmptyState tone="error" title="Couldn't load chat" :text="failureText" actionLabel="Reload" @action="reload" />
     </div>
-    <ChatFrame v-else ref="frame" />
+    <ChatFrame v-else ref="frame">
+        <InlineNotice v-if="isNoticeShown" class="chat-failure-notice" :note="{ kind: 'error', text: failureText }">
+            <template #end>
+                <Button kind="ghost" size="sm" icon="refresh" @click="reload">Reload</Button>
+                <IconButton icon="x" size="sm" label="Dismiss" @click="isNoticeShown = false" />
+            </template>
+        </InlineNotice>
+    </ChatFrame>
 </template>
 
+<style scoped>
+/* Stay above the connection state even when it fills the frame during first load. */
+.chat-failure-notice {
+    flex: none;
+    z-index: var(--chat-z-notice);
+}
+</style>
+
 <script setup lang="ts">
-    import { nextTick, onErrorCaptured, ref } from "vue";
+    import { computed, nextTick, onErrorCaptured, ref } from "vue";
     import ChatFrame from "./ChatShell/frame.partial.obs";
+    import Button from "./ChatShell/ui/button.partial.obs";
     import EmptyState from "./ChatShell/ui/emptyState.partial.obs";
+    import IconButton from "./ChatShell/ui/iconButton.partial.obs";
+    import InlineNotice from "./ChatShell/ui/inlineNotice.partial.obs";
 
     const frame = ref<InstanceType<typeof ChatFrame>>();
     const isFailed = ref(false);
+    const isNoticeShown = ref(false);
     const failure = ref<HTMLElement>();
+    const hadPending = ref(false);
 
-    // Vue catches descendants only, so the frame itself lives inside this boundary. After a
-    // failed render Vue puts a comment in its place. Keep a frame that still drew, drafts intact.
+    const failureText = computed(() => {
+        const text = "Something in chat stopped working. Reload to fix it.";
+        return (hadPending.value || frame.value?.hasPending)
+            ? text + " Some messages may not have sent. Check them after reloading."
+            : text;
+    });
+
+    // Vue replaces a failed render with a comment. Keep a working frame mounted and show
+    // one notice above all its panes, even when the broken part was the composer itself.
     onErrorCaptured((error, _instance, info) => {
         console.error(`Chat error (${info})`, error);
         void nextTick(() => {
-            if (!(frame.value?.$el instanceof HTMLElement)) {
+            if (frame.value?.$el instanceof HTMLElement) {
+                if (!isNoticeShown.value) {
+                    isNoticeShown.value = true;
+                    frame.value.announceFailure(failureText.value);
+                }
+            }
+            else if (!isFailed.value) {
+                hadPending.value = !!frame.value?.hasPending;
                 isFailed.value = true;
                 void nextTick(() => failure.value?.focus());
             }
@@ -29,6 +63,7 @@
     });
 
     function reload(): void {
+        frame.value?.flushDrafts();
         window.location.reload();
     }
 </script>

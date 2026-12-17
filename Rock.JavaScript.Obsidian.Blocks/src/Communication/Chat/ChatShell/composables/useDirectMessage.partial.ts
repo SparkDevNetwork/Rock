@@ -41,7 +41,7 @@
 // answer never flashes it. People who have a conversation send to it, and its last few messages
 // are read to show in place, so the person sees what they would be continuing; new people get a
 // draft.
-import { reactive, ref, toRaw } from "vue";
+import { reactive, ref, shallowReactive, toRaw } from "vue";
 import { failedWords, isDoorUndecided, messageForError, peopleSearchFailed } from "../errors.partial";
 import { computeBackoff } from "../platformCall.partial";
 import { ChatError, ChatPerson, PersonRow, SidebarRow, TimelineMessage } from "../types.partial";
@@ -153,6 +153,9 @@ export type DirectMessageDependencies = {
      */
     send: (channelId: string, body: string, attempt?: SendTry) => Promise<boolean>;
 
+    /** A failed send has left New message for its room. Make sure its row took the words. */
+    checkFailedSend?: (channelId: string, localId: string, body: string) => void;
+
     /** The first wait before a try and the longest; the history's by default. */
     retryDelay?: () => { baseMs: number, capMs: number };
 
@@ -182,6 +185,9 @@ export type DirectMessageDependencies = {
 export type DirectMessages = {
     /** The people picked so far. */
     chosen: PersonRow[];
+
+    /** First messages that Reload could interrupt, including after their draft closed. */
+    readonly hasPending: boolean;
 
     /** The editable words, carried across changes to the people chosen. */
     readonly boxText: string;
@@ -358,6 +364,9 @@ export function isTextKeptOnSend(draft: DirectMessageDraft | null): boolean {
  */
 export function createDirectMessages(dependencies: DirectMessageDependencies): DirectMessages {
     const state = reactive({
+        get hasPending(): boolean {
+            return startsInFlight.value > 0 || waiting.size > 0 || state.draft?.status === "starting";
+        },
         get boxText(): string {
             return carriedText.value;
         },
@@ -377,10 +386,10 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
     const arrived = new Set<string>();
 
     /** Asks of Rock still on their way; arrivals are kept only while there is one. */
-    let startsInFlight = 0;
+    const startsInFlight = ref(0);
 
     /** First messages waiting for the platform to take their conversation, or being tried. */
-    const waiting = new Set<FirstMessage>();
+    const waiting = shallowReactive(new Set<FirstMessage>());
 
     /** The first message each draft carries, by the draft's raw object, since the state hands out proxies. */
     const carriedBy = new WeakMap<DirectMessageDraft, FirstMessage>();
@@ -546,23 +555,22 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
 
         setPhase(message, "failed");
 
-        // Its failed row, with its Retry, is in the conversation the person was taken to.
+        if (!message.isShown && isOnScreen(message)) {
+            await showConversation(message);
+        }
+        if (isStopped) {
+            return;
+        }
         if (message.isShown) {
+            dependencies.checkFailedSend?.(message.channelId as string, message.localId, message.body);
             return;
         }
 
-        if (isOnScreen(message)) {
-            const isShown = await showConversation(message);
-            if (isStopped || isShown) {
-                return;
-            }
-
-            // The platform still does not hold it: the draft keeps the text and is its retry.
-            if (isOnScreen(message) && message.draft) {
-                message.draft.status = "draft";
-                state.error = notReadySentence;
-                return;
-            }
+        // The platform still does not hold it: the draft keeps the text and is its retry.
+        if (isOnScreen(message) && message.draft) {
+            message.draft.status = "draft";
+            state.error = notReadySentence;
+            return;
         }
 
         reportLeft(message, { code: "door.first_message_failed", severity: "failed" }, "The conversation is not ready yet. Your text is kept for your next message to them.");
@@ -686,7 +694,7 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
 
     /** Asks Rock for a first message's conversation and takes it from there by the answer. */
     async function start(draft: DirectMessageDraft, message: FirstMessage): Promise<boolean> {
-        startsInFlight++;
+        startsInFlight.value++;
         let answer: DoorResult;
         try {
             answer = await dependencies.startConversation(message.people.map(p => p.person_alias_guid));
@@ -697,12 +705,12 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
             answer = { code: "door.unreachable", channelGuid: null, isPending: false, message: null, personAliasGuid: null };
         }
         finally {
-            startsInFlight--;
+            startsInFlight.value--;
         }
 
         const channelId = answer.code === "ok" && answer.channelGuid ? answer.channelGuid.toLowerCase() : null;
         const hasArrived = channelId !== null && arrived.has(channelId);
-        if (startsInFlight === 0) {
+        if (startsInFlight.value === 0) {
             arrived.clear();
         }
 
@@ -1047,6 +1055,9 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
                     return await dependencies.send(found, body, { localId, isLast: true, opening });
                 }
                 catch {
+                    if (!isStopped) {
+                        dependencies.checkFailedSend?.(found, localId, body);
+                    }
                     return false;
                 }
             }
@@ -1117,7 +1128,7 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
         membershipChanged: async (channelId?: string | null): Promise<void> => {
             const changed = channelId?.toLowerCase() ?? null;
 
-            if (changed && startsInFlight > 0) {
+            if (changed && startsInFlight.value > 0) {
                 arrived.add(changed);
             }
 
