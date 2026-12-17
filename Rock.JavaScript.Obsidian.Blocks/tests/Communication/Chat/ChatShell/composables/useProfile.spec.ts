@@ -530,6 +530,20 @@ describe("points given while the card is open", () => {
         return s;
     }
 
+    test("late Rock details do not put back the opening point total", async () => {
+        const s = setup();
+        s.profile.openCard(anna, team);
+        s.personCalls[0].answer.resolve(person(2));
+        await settle();
+        s.profile.applyMessageEvent("message.created", giving(anna, 1));
+        s.personCalls[1].answer.resolve(person(3));
+        await settle();
+        expect(s.profile.state.card?.person?.chat_points).toBe(3);
+        s.detailsCalls[0].answer.resolve(null);
+        await settle();
+        expect(s.profile.state.card?.person?.chat_points).toBe(3);
+    });
+
     test.each([
         ["message.created", giving(anna.toUpperCase(), 1)],
         ["message.created", giving(anna, -1)],

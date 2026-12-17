@@ -250,6 +250,7 @@ export function createProfile(dependencies: ProfileDependencies): Profile {
 
                 cancelCardWait();
                 state.card = { ...current, person: read };
+                read = undefined;
             };
 
             if (card.rock.kind === "loading") {
