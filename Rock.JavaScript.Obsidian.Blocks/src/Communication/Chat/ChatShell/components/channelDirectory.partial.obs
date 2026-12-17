@@ -55,13 +55,13 @@
                                     @click="onClearSearch" />
                     </div>
 
-                    <div class="chat-fd-filters">
+                    <div v-if="hasCampuses" class="chat-fd-filters">
                         <div v-if="directory.isCampusLimited" class="chat-fd-note" data-testid="directory-campus-note">
                             <Icon class="chat-fd-note-ic" name="info" size="sm" />
                             <span>Showing channels for <b>{{ ownCampusName }}</b> and the whole church.</span>
                         </div>
                         <!-- One button naming the campus chosen, opening the block's menu of them all; a sheet on a phone. -->
-                        <Menu v-else-if="campuses.length > 0"
+                        <Menu v-else
                               label="Campus"
                               placement="bottom-start"
                               :items="campusItems"
@@ -110,7 +110,7 @@
                                     data-testid="directory-error"
                                     @action="emit('retry')" />
 
-                        <EmptyState v-else-if="directory.emptyKind === 'none'"
+                        <EmptyState v-else-if="emptyKind === 'none'"
                                     icon="hash"
                                     title="No channels to browse yet"
                                     :text="`When ${church.name || 'your church'} opens channels to everyone, they'll show up here.`"
@@ -136,7 +136,7 @@
                                         :actionLabel="empty.button"
                                         :actionAttrs="{ 'data-testid': 'directory-empty-action' }"
                                         data-testid="directory-empty"
-                                        :data-kind="directory.emptyKind"
+                                        :data-kind="emptyKind"
                                         @action="empty.act" />
 
                             <!-- One tab stop for the list; a row shows its preview, which in a wide view follows the arrows. -->
@@ -163,7 +163,7 @@
                                         <span class="chat-fd-main">
                                             <span class="chat-fd-name" data-testid="directory-row-name"><MatchText :text="row.name" :query="directory.query" /></span>
                                             <span v-if="row.description" class="chat-fd-desc" data-testid="directory-row-desc">{{ row.description }}</span>
-                                            <span class="chat-fd-meta" data-testid="directory-row-meta">
+                                            <span v-if="row.meta.length" class="chat-fd-meta" data-testid="directory-row-meta">
                                                 <span v-for="part in row.meta" :key="part">{{ part }}</span>
                                             </span>
                                         </span>
@@ -209,7 +209,7 @@
                             @click="emit('preview', null)" />
                 <div class="chat-fd-hdr-title">
                     <b>{{ previewRow.name }}</b>
-                    <span class="chat-fd-hdr-sub">{{ previewRow.meta.join(" · ") }}</span>
+                    <span v-if="previewRow.meta.length" class="chat-fd-hdr-sub">{{ previewRow.meta.join(" · ") }}</span>
                 </div>
             </header>
 
@@ -218,7 +218,7 @@
                     <ChannelMark class="chat-fd-pv-ic" isPublic :imageUrl="previewRow.iconUrl" :tileName="previewRow.name" />
                     <span class="chat-fd-pv-title">
                         <b data-testid="directory-preview-name">{{ previewRow.name }}</b>
-                        <span class="chat-fd-meta" data-testid="directory-preview-meta">
+                        <span v-if="previewRow.meta.length" class="chat-fd-meta" data-testid="directory-preview-meta">
                             <span v-for="part in previewRow.meta" :key="part">{{ part }}</span>
                         </span>
                     </span>
@@ -873,6 +873,8 @@
 
     // #region Computed Values
 
+    const hasCampuses = computed(() => props.campuses.length > 1);
+
     const ownCampusName = computed((): string => campusNameOf(props.personCampusGuid) ?? "your campus");
 
     const campusChoices = computed((): CampusChoice[] => [
@@ -911,7 +913,7 @@
             // Its campus and how many are in it: Rock's group type names nothing a person picks a
             // channel by. The campus stands alone where no count came: a platform from before the
             // count sends none, and a room made since its last count is sent null, never a 0.
-            const meta = [campusNameOf(row.campus_id) ?? "Whole church"];
+            const meta = hasCampuses.value ? [campusNameOf(row.campus_id) ?? "Whole church"] : [];
             if (row.member_count !== undefined && row.member_count !== null) {
                 meta.push(`${row.member_count.toLocaleString()} ${row.member_count === 1 ? "member" : "members"}`);
             }
@@ -925,7 +927,7 @@
                 isMember,
                 isReadOnly: !!row.is_read_only,
                 join,
-                label: `${name}${isMember ? ", joined" : ""}, ${meta.join(", ")}. Preview channel`
+                label: `${[name, ...(isMember ? ["joined"] : []), ...meta].join(", ")}. Preview channel`
             };
         });
     });
@@ -948,12 +950,21 @@
     /** Why the next page did not come, in words. */
     const moreFailure = computed((): string => props.directory.moreError && !isHeldByConnection(props.directory.moreError, connection.value) ? placeSentence(props.directory.moreError, "Couldn't load more.") : "");
 
+    // A campus filter from an earlier list has no meaning once the church has just one campus.
+    const emptyKind = computed(() => {
+        const { emptyKind: kind, show } = props.directory;
+        if (!hasCampuses.value && (kind === "campus" || kind === "filters")) {
+            return kind === "campus" ? "none" : show === "notJoined" ? "filters" : "query";
+        }
+        return kind;
+    });
+
     /** The empty state the answer draws, past the one with nothing public at all. */
     const empty = computed((): EmptyAnswer | null => {
         const query = props.directory.query.trim();
-        const campus = props.directory.campus;
+        const campus = hasCampuses.value ? props.directory.campus : { kind: "all" as const };
 
-        switch (props.directory.emptyKind) {
+        switch (emptyKind.value) {
             case "query":
                 return {
                     icon: "search",

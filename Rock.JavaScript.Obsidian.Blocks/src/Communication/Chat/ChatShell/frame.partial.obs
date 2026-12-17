@@ -1213,7 +1213,7 @@
     const organizationName = config.organizationName ?? "";
 
     /** The church's campuses, which name every campus a room or a person carries. */
-    const campuses: ChatCampusBag[] = config.campuses ?? [];
+    const campuses: ChatCampusBag[] = config.campuses && config.campuses.length > 1 ? config.campuses : [];
 
     /** The person's own campus, which the church's campus note in Browse channels names. */
     const personCampusGuid = ref(config.session?.personCampusGuid ?? null);

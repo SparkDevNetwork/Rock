@@ -362,6 +362,25 @@ describe("the campus menu", () => {
         return button;
     }
 
+    test.each([[], [downtown]].map(campuses => ({ campuses })))("omits campus words with fewer than two campuses ($campuses)", async ({ campuses }) => {
+        const state = directory();
+        const w = mountDirectory({ campuses, directory: state, previewId: volunteers.channel_id });
+        expect(w.find("[data-testid='directory-campus']").exists()).toBe(false);
+        expect(w.text()).not.toMatch(/campus|whole church/i);
+        expect(w.get("[data-testid='directory-preview-meta']").text()).toBe("1,248 members");
+        expect(rowOf(w, worship.channel_id).get("[data-testid='directory-row-open']").attributes("aria-label")).toBe("Worship Team, joined. Preview channel");
+        state.isCampusLimited = true;
+        await nextTick();
+        expect(w.find("[data-testid='directory-campus-note']").exists()).toBe(false);
+        state.rows = [];
+        state.campus = { kind: "wholeChurch" };
+        for (const kind of ["campus", "filters", "allJoined"] as const) {
+            state.emptyKind = kind;
+            await nextTick();
+            expect(w.get("[data-testid='directory-empty']").text()).not.toMatch(/campus|whole church/i);
+        }
+    });
+
     test("is one button naming the campus chosen, All campuses by default, that opens a menu", () => {
         const w = mountDirectory();
         const button = w.get("[data-testid='directory-campus']");
