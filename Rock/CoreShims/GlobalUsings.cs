@@ -1,4 +1,4 @@
-﻿// <copyright>
+// <copyright>
 // Copyright by the Spark Development Network
 //
 // Licensed under the Rock Community License (the "License");
@@ -22,8 +22,10 @@
     instead of Rock.Model (and a few others such as Rock.Utility.Enums). Existing
     code finds them through "using Rock.Model;", so the Rock.Enums.* global usings
     make them resolve the same way without touching every file that uses them.
-    Rock.Utility.Enums no longer contains any types on .NET, so it is declared
-    empty to keep those using statements valid.
+
+    The empty namespaces at the end have no types on .NET. Declaring them keeps
+    the using statements for them valid in files that also compile for EF6 and
+    WebForms.
 
     Reason: Keep legacy enum references compiling on .NET without per-file usings.
 */
@@ -48,5 +50,4 @@ namespace System.Data.Entity.Infrastructure { }
 namespace System.Data.Entity.Spatial { }
 namespace System.Data.Entity.SqlServer { }
 namespace System.Web.UI.HtmlControls { }
-namespace Rock.Utility.Enums { }
 #endif

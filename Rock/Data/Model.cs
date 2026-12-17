@@ -41,7 +41,9 @@ namespace Rock.Data
     /// <summary>
     /// Represents an entity that can be secured and have attributes.
     /// </summary>
+#if NETFRAMEWORK
     [IgnoreProperties( new[] { "ParentAuthority", "SupportedActions", "AuthEntity", "AttributeValues" } )]
+#endif
     [IgnoreModelErrors( new[] { "ParentAuthority" } )]
     [DataContract]
     public abstract class Model<T> : Entity<T>, IModel, ISecured, IHasAttributes, IHasInheritedAttributes

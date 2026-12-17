@@ -490,7 +490,11 @@ namespace Rock.Data
             */
             ValidateTrackedEntities();
 
-            return base.SaveChanges();
+            var recordsUpdated = base.SaveChanges();
+
+            RemoveSavedTrustMarks();
+
+            return recordsUpdated;
 #else
             try
             {
@@ -1501,9 +1505,13 @@ namespace Rock.Data
                 return;
             }
 
+#if REVIEW_NET
+            _trustMarks.RemoveWhere( e => Entry( ( object ) e ).State != EntityState.Detached );
+#else
             var stateManager = GetObjectContext().ObjectStateManager;
 
             _trustMarks.RemoveWhere( e => stateManager.TryGetObjectStateEntry( e, out _ ) );
+#endif
         }
 
         #endregion

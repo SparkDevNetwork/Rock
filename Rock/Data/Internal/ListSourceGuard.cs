@@ -17,14 +17,22 @@
 using System;
 using System.Collections.Generic;
 using System.Data.Entity;
-using System.Data.Entity.Core.Objects;
 using System.Linq;
-using System.Web;
 
 using Rock.Model;
 using Rock.Net;
 using Rock.Security;
 using Rock.Web.Cache;
+
+#if NETFRAMEWORK
+using System.Web;
+#endif
+
+#if REVIEW_NET
+using StateEntry = Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry;
+#else
+using StateEntry = System.Data.Entity.Core.Objects.ObjectStateEntry;
+#endif
 
 namespace Rock.Data.Internal
 {
@@ -84,6 +92,25 @@ namespace Rock.Data.Internal
 
         #endregion
 
+        #region Properties
+
+        /// <summary>
+        /// Gets or sets a value indicating whether the context detects changes
+        /// automatically.
+        /// </summary>
+        private bool IsAutoDetectChangesEnabled
+        {
+#if REVIEW_NET
+            get => _context.ChangeTracker.AutoDetectChangesEnabled;
+            set => _context.ChangeTracker.AutoDetectChangesEnabled = value;
+#else
+            get => _context.Configuration.AutoDetectChangesEnabled;
+            set => _context.Configuration.AutoDetectChangesEnabled = value;
+#endif
+        }
+
+        #endregion
+
         #region Constructors
 
         /// <summary>
@@ -109,7 +136,7 @@ namespace Rock.Data.Internal
         {
             // When automatic detection is off, the save won't detect changes
             // either. Either way this sees exactly what will be saved.
-            var isAutoDetectEnabled = _context.Configuration.AutoDetectChangesEnabled;
+            var isAutoDetectEnabled = IsAutoDetectChangesEnabled;
 
             if ( isAutoDetectEnabled )
             {
@@ -119,7 +146,7 @@ namespace Rock.Data.Internal
             // Getting an entry from the context detects changes in everything
             // it tracks. Nothing changes during the check, so doing that again
             // for each qualifier would only make large saves very slow.
-            _context.Configuration.AutoDetectChangesEnabled = false;
+            IsAutoDetectChangesEnabled = false;
 
             try
             {
@@ -128,7 +155,7 @@ namespace Rock.Data.Internal
             }
             finally
             {
-                _context.Configuration.AutoDetectChangesEnabled = isAutoDetectEnabled;
+                IsAutoDetectChangesEnabled = isAutoDetectEnabled;
             }
         }
 
@@ -137,7 +164,7 @@ namespace Rock.Data.Internal
         /// </summary>
         private void CheckTrackedChanges()
         {
-            foreach ( var entry in GetStateEntries( EntityState.Added | EntityState.Modified ) )
+            foreach ( var entry in GetStateEntries( EntityState.Added, EntityState.Modified ) )
             {
                 if ( entry.Entity is AttributeQualifier qualifier )
                 {
@@ -203,7 +230,7 @@ namespace Rock.Data.Internal
         /// <param name="attribute">The attribute with the new field type.</param>
         private void CheckFieldTypeChange( Model.Attribute attribute )
         {
-            var trackedQualifiers = GetStateEntries( EntityState.Modified | EntityState.Deleted | EntityState.Unchanged )
+            var trackedQualifiers = GetStateEntries( EntityState.Modified, EntityState.Deleted, EntityState.Unchanged )
                 .Where( e => e.Entity is AttributeQualifier )
                 .ToDictionary( e => ( ( AttributeQualifier ) e.Entity ).Id );
 
@@ -375,13 +402,12 @@ namespace Rock.Data.Internal
         /// </summary>
         /// <param name="entry">The entry of the qualifier.</param>
         /// <returns><c>true</c> if the qualifier must be checked; otherwise <c>false</c>.</returns>
-        private static bool IsAddedOrChanged( ObjectStateEntry entry )
+        private static bool IsAddedOrChanged( StateEntry entry )
         {
             return entry.State == EntityState.Added
-                || entry.GetModifiedProperties().Any( p =>
-                    p == nameof( AttributeQualifier.Key )
-                    || p == nameof( AttributeQualifier.Value )
-                    || p == nameof( AttributeQualifier.AttributeId ) );
+                || IsPropertyModified( entry, nameof( AttributeQualifier.Key ) )
+                || IsPropertyModified( entry, nameof( AttributeQualifier.Value ) )
+                || IsPropertyModified( entry, nameof( AttributeQualifier.AttributeId ) );
         }
 
         /// <summary>
@@ -389,12 +415,28 @@ namespace Rock.Data.Internal
         /// </summary>
         /// <param name="entry">The entry of the attribute.</param>
         /// <returns><c>true</c> if the field type changed; otherwise <c>false</c>.</returns>
-        private static bool IsFieldTypeChanged( ObjectStateEntry entry )
+        private static bool IsFieldTypeChanged( StateEntry entry )
         {
             // Compare the values too. Every property of an attribute is flagged
             // as modified when only its categories change.
-            return entry.GetModifiedProperties().Contains( nameof( Model.Attribute.FieldTypeId ) )
+            return IsPropertyModified( entry, nameof( Model.Attribute.FieldTypeId ) )
                 && !Equals( entry.OriginalValues[nameof( Model.Attribute.FieldTypeId )], entry.CurrentValues[nameof( Model.Attribute.FieldTypeId )] );
+        }
+
+        /// <summary>
+        /// Determines whether a property of a changed entity is flagged as
+        /// modified.
+        /// </summary>
+        /// <param name="entry">The entry of the entity.</param>
+        /// <param name="propertyName">The name of the property.</param>
+        /// <returns><c>true</c> if the property is flagged as modified; otherwise <c>false</c>.</returns>
+        private static bool IsPropertyModified( StateEntry entry, string propertyName )
+        {
+#if REVIEW_NET
+            return entry.Property( propertyName ).IsModified;
+#else
+            return entry.GetModifiedProperties().Contains( propertyName );
+#endif
         }
 
         /// <summary>
@@ -426,7 +468,7 @@ namespace Rock.Data.Internal
         /// <returns>The attributes by identifier.</returns>
         private Dictionary<int, Model.Attribute> GetTrackedAttributes()
         {
-            return GetStateEntries( EntityState.Modified | EntityState.Unchanged )
+            return GetStateEntries( EntityState.Modified, EntityState.Unchanged )
                 .Select( e => e.Entity )
                 .OfType<Model.Attribute>()
                 .ToDictionary( a => a.Id );
@@ -435,11 +477,29 @@ namespace Rock.Data.Internal
         /// <summary>
         /// Gets the entries of the context in any of the specified states.
         /// </summary>
-        /// <param name="state">The states to include.</param>
+        /// <param name="states">The states to include.</param>
         /// <returns>The matching entries.</returns>
-        private IEnumerable<ObjectStateEntry> GetStateEntries( EntityState state )
+        private IEnumerable<StateEntry> GetStateEntries( params EntityState[] states )
         {
-            return _context.GetObjectContext().ObjectStateManager.GetObjectStateEntries( state );
+            /*
+                12/16/26 - CLAUDE
+
+                The states are separate values instead of one combined value,
+                because EntityState is a flags enum in EF6 but not in EF Core.
+                There "Added | Modified" still compiles but matches nothing, so
+                this security check would allow everything.
+
+                Reason: EntityState values can't be combined in EF Core.
+            */
+#if REVIEW_NET
+            return _context.ChangeTracker.Entries()
+                .Where( e => states.Contains( e.State ) )
+                .ToList();
+#else
+            return _context.GetObjectContext()
+                .ObjectStateManager
+                .GetObjectStateEntries( states.Aggregate( ( a, b ) => a | b ) );
+#endif
         }
 
         /// <summary>
@@ -450,8 +510,14 @@ namespace Rock.Data.Internal
         {
             // Don't use the aliases of the person here. They may not be loaded,
             // and loading them fails if the context of the person is disposed.
-            return HttpContext.Current?.Items["CurrentPerson"] as Person
-                ?? RockRequestContextAccessor.Current?.CurrentPerson;
+#if NETFRAMEWORK
+            if ( HttpContext.Current?.Items["CurrentPerson"] is Person person )
+            {
+                return person;
+            }
+#endif
+
+            return RockRequestContextAccessor.Current?.CurrentPerson;
         }
 
         /// <summary>

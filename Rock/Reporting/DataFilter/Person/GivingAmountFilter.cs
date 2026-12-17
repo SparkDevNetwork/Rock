@@ -730,7 +730,7 @@ Date Range: {SlidingDateRangePicker.FormatDelimitedValues( selectionConfig.Slidi
                     slidingDateRangePicker.DateRangeModeEnd = endDate;
                     selectionConfig.SlidingDateRangePickerDelimitedValues = slidingDateRangePicker.DelimitedValues;
 #else
-                    SlidingDateRangePicker.GetDelimitedValues( SlidingDateRangePicker.SlidingDateRangeType.DateRange, dateRangeModeStart: startDate, dateRangeModeEnd: endDate );
+                    selectionConfig.SlidingDateRangePickerDelimitedValues = SlidingDateRangePicker.GetDelimitedValues( SlidingDateRangePicker.SlidingDateRangeType.DateRange, dateRangeModeStart: startDate, dateRangeModeEnd: endDate );
 #endif
                 }
 
