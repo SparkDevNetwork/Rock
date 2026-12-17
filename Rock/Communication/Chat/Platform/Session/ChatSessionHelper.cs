@@ -352,6 +352,7 @@ namespace Rock.Communication.Chat.Platform.Session
                 Session = session,
                 PointImage = isAdmitted ? ChatPointsExtension.Image : null,
                 PointPage = isAdmitted ? ChatPointsExtension.Page : null,
+                PluginWindow = isAdmitted ? ChatPluginWindow.Window : null,
                 OrganizationName = organizationName
             };
         }

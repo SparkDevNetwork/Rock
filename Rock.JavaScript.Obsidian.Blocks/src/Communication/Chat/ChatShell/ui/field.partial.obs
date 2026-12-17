@@ -1,6 +1,6 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <div class="chat-fld" :class="[`is-${size}`, { 'is-invalid': invalid }, $attrs.class]" :style="$attrs.style as StyleValue">
+    <div class="chat-fld" :class="[`is-${size}`, { 'is-invalid': invalid, 'is-multiline': isMultiline }, $attrs.class]" :style="$attrs.style as StyleValue">
         <!--
             A label around a plain input, so a press anywhere in the box puts focus in it; a box
             holding its own controls is not one. A screen's own control at the end, such as an
@@ -9,7 +9,17 @@
         <component :is="$slots.content ? 'div' : 'label'" class="chat-fld-box" :class="{ 'is-holding': !!$slots.content }">
             <Icon v-if="leadingIcon" :name="leadingIcon" size="sm" />
             <slot name="content">
-                <input ref="inputElement"
+                <textarea v-if="isMultiline"
+                          ref="inputElement"
+                          v-bind="inputAttrs"
+                          class="chat-fld-input"
+                          :value="modelValue"
+                          :placeholder="placeholder"
+                          :aria-invalid="invalid ? 'true' : undefined"
+                          :aria-describedby="describedBy"
+                          @input="onInput"></textarea>
+                <input v-else
+                       ref="inputElement"
                        v-bind="inputAttrs"
                        class="chat-fld-input"
                        :type="type"
@@ -106,6 +116,22 @@
     box-shadow: none;
 }
 
+/* Several lines fill the height the screen gives the field, at a size a phone does not zoom in on. */
+.chat-fld.is-multiline .chat-fld-box {
+    flex: 1;
+    align-items: stretch;
+    min-height: 0;
+    padding: 0;
+}
+
+.chat-fld.is-multiline .chat-fld-input {
+    height: auto;
+    padding: 14px 16px;
+    font-size: 16px;
+    line-height: 1.5;
+    resize: none;
+}
+
 .chat-fld-input:focus {
     border: 0;
     outline: 0;
@@ -183,6 +209,12 @@
             default: ""
         },
 
+        /** Whether it takes several lines, in a box that fills the height the screen gives the field. */
+        isMultiline: {
+            type: Boolean,
+            default: false
+        },
+
         /** An icon before the words, such as search; none by default. */
         leadingIcon: {
             type: String as PropType<string>,
@@ -227,7 +259,7 @@
 
     const attrs = useAttrs();
 
-    const inputElement = ref<HTMLInputElement>();
+    const inputElement = ref<HTMLInputElement | HTMLTextAreaElement>();
 
     const helperId = `chat-fld-helper-${newGuid()}`;
 
@@ -244,7 +276,7 @@
     });
 
     function onInput(event: Event): void {
-        emit("update:modelValue", (event.target as HTMLInputElement).value);
+        emit("update:modelValue", (event.target as HTMLInputElement | HTMLTextAreaElement).value);
     }
 
     /** Focus moves to the input first, since the close it was on goes with the words. */

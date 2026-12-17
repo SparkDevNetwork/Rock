@@ -9,8 +9,8 @@
                     @close="viewedId = null">
                 <template #tools>
                     <span v-if="photos.length > 1" class="chat-attach-viewer-count" data-testid="attachment-viewer-count">{{ place + 1 }} of {{ photos.length }}</span>
-                    <IconButton v-if="photos.length > 1" icon="left" label="Previous photo" data-testid="attachment-viewer-prev" @click="step(-1)" />
-                    <IconButton v-if="photos.length > 1" icon="right" label="Next photo" data-testid="attachment-viewer-next" @click="step(1)" />
+                    <IconButton v-if="photos.length > 1" icon="left" :label="`Previous ${noun}`" data-testid="attachment-viewer-prev" @click="step(-1)" />
+                    <IconButton v-if="photos.length > 1" icon="right" :label="`Next ${noun}`" data-testid="attachment-viewer-next" @click="step(1)" />
                     <a v-if="viewed && linkOf(viewed)?.downloadUrl"
                        class="chat-attach-viewer-get"
                        data-testid="attachment-viewer-download"
@@ -94,6 +94,12 @@
         isPending: {
             type: Boolean,
             default: false
+        },
+
+        /** What its steps call a photo. */
+        noun: {
+            type: String as PropType<string>,
+            default: "photo"
         }
     });
 

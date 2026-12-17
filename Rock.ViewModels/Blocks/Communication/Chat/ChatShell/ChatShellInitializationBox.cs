@@ -52,6 +52,11 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatShell
         public ChatPointPageBag PointPage { get; set; }
 
         /// <summary>
+        /// Gets or sets the optional window a plugin supplies.
+        /// </summary>
+        public ChatPluginWindowBag PluginWindow { get; set; }
+
+        /// <summary>
         /// Gets or sets the channel named by the ChannelGuid page parameter, which opens first
         /// when present, or null.
         /// </summary>

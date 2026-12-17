@@ -9898,8 +9898,131 @@ describe("a plugin's page about points", () => {
         await openRow(w, team.channel_id);
         await openPage(w);
 
-        expect(w.get("[data-testid='point-page-error']").text()).toContain("Points could not be opened.");
-        expect(w.find("[data-testid='point-page-retry']").exists()).toBe(true);
+        expect(w.get("[data-testid='plugin-part-error']").text()).toContain("Points could not be opened.");
+        expect(w.find("[data-testid='plugin-part-retry']").exists()).toBe(true);
+        quiet.mockRestore();
+    });
+});
+
+// The one window a plugin may supply: chat draws its frame and the ways to it, hands it a few calls
+// and its own parts, and knows nothing of what it holds.
+const mockPluginWindow = { props: {} as Record<string, unknown> };
+jest.mock("/Plugins/Test/window.obs.js?v=1", () => {
+    const { h } = jest.requireActual("vue");
+    return {
+        __esModule: true,
+        default: {
+            props: ["chat"],
+            setup: (props: Record<string, unknown>) => {
+                mockPluginWindow.props = props;
+                return () => h("input", { "data-testid": "plugin-window", "data-autofocus": "" });
+            }
+        }
+    };
+}, { virtual: true });
+
+describe("a window a plugin supplies", () => {
+    type Chat = { close: () => void, notify: (notice: { text: string, isFailure?: boolean, actionLabel?: string }) => void, me: { value: { name: string, nickName: string } } };
+
+    function chat(): Chat {
+        return mockPluginWindow.props.chat as Chat;
+    }
+
+    function shown(): HTMLElement | null {
+        return document.querySelector("[data-testid='plugin-window']");
+    }
+
+    /** Opens it from the button beside her name, focused first as a press in a browser does. */
+    async function openWindow(w: VueWrapper): Promise<HTMLElement> {
+        const button = w.get("[data-testid='plugin-window-button']").element as HTMLElement;
+        button.focus();
+        button.click();
+        await settle();
+        await settle();
+        return button;
+    }
+
+    beforeEach(() => {
+        mockConfig.pluginWindow = { componentUrl: "/Plugins/Test/window.obs.js?v=1", title: "Ask the team", label: "Ask", tag: "New", description: "Anything at all", tooltip: "Ask away" };
+    });
+
+    afterEach(() => {
+        delete mockConfig.pluginWindow;
+    });
+
+    test("shows nothing of itself with no plugin", async () => {
+        delete mockConfig.pluginWindow;
+        const w = await mountBlock(1200);
+
+        expect(w.find("[data-testid='plugin-window-button']").exists()).toBe(false);
+        await w.get("[data-testid='sidebar-me']").trigger("click");
+        await settle();
+        expect(document.querySelector("[role='menu'] [data-key='plugin-window']")).toBeNull();
+    });
+
+    test("opens from the button beside her name under chat's own frame, and gives focus back", async () => {
+        const w = await mountBlock(1200);
+        const button = await openWindow(w);
+
+        expect(button.textContent?.trim()).toBe("Ask");
+        expect(button.getAttribute("aria-label")).toBe("Ask the team");
+        const dialog = shown()!.closest("[role='dialog']")!;
+        expect(document.getElementById(dialog.getAttribute("aria-labelledby") ?? "")?.textContent).toContain("Ask the team");
+        expect(chat().me.value).toMatchObject({ name: "Jordan Ellis", nickName: "Jordan" });
+
+        shown()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        await settle();
+        expect(shown()).toBeNull();
+        expect(document.activeElement).toBe(button);
+    });
+
+    test("opens from About in Settings, which closes first, and gives focus back to what opened Settings", async () => {
+        const w = await mountBlock(1200);
+        const gear = w.get("[data-testid='sidebar-settings']").element as HTMLElement;
+        gear.focus();
+        gear.click();
+        await settle();
+        document.querySelector<HTMLElement>("[data-testid='settings-section'][data-section='about']")!.click();
+        await settle();
+        document.querySelector<HTMLElement>("[data-testid='plugin-window-row']")!.click();
+        await settle();
+        await settle();
+
+        expect(shown()).not.toBeNull();
+        expect(document.querySelector("[data-testid='settings-close']")).toBeNull();
+
+        chat().close();
+        await settle();
+        expect(shown()).toBeNull();
+        expect(document.activeElement).toBe(gear);
+    });
+
+    test("says what it must once closed in chat's own notice, whose button opens it again", async () => {
+        const w = await mountBlock(1200);
+        await openWindow(w);
+        chat().close();
+        await settle();
+
+        chat().notify({ text: "That did not go.", isFailure: true, actionLabel: "Open" });
+        await settle();
+        expect(document.body.textContent).toContain("That did not go.");
+
+        Array.from(document.querySelectorAll<HTMLElement>("button")).find(one => one.textContent?.trim() === "Open")!.click();
+        await settle();
+        await settle();
+        expect(shown()).not.toBeNull();
+    });
+
+    test("says so when its component cannot be loaded, and still closes", async () => {
+        const quiet = jest.spyOn(console, "error").mockImplementation(() => undefined);
+        mockConfig.pluginWindow = { componentUrl: "/Plugins/Test/missing.obs.js?v=1", title: "Ask the team", label: "Ask" };
+        const w = await mountBlock(1200);
+        await openWindow(w);
+
+        expect(document.querySelector("[data-testid='plugin-part-error']")?.textContent).toContain("Ask the team could not be opened.");
+        document.querySelector<HTMLElement>("[data-testid='plugin-window-close']")!.click();
+        await settle();
+        expect(document.querySelector("[data-testid='plugin-part-error']")).toBeNull();
         quiet.mockRestore();
     });
 });

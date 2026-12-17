@@ -157,6 +157,9 @@
         "history": [{ d: "M3 12a9 9 0 1 0 2.64-6.36L3 8.3" }, { d: "M3 3v5.3h5.3M12 7v5l3.5 2" }],
         "user-plus": [{ cx: 9, cy: 7, r: 4 }, { d: "M3 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2M19 8v6M16 11h6" }],
         "message": [{ d: "M8 9h8M8 13h6M18 4a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-5l-5 3v-3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3z" }],
+        // A plain speech bubble: a word to the people behind the chat, apart from message, which is a conversation.
+        "bubble": [{ d: "M20 11.5a7.5 7.5 0 0 1-11 6.6L4 19.5l1.4-4.6A7.5 7.5 0 1 1 20 11.5z" }],
+        "picture": [{ x: 3, y: 4, width: 18, height: 16, rx: 3 }, { cx: 8.5, cy: 9.5, r: 1.5 }, { d: "m4 17 4.5-4.5a2 2 0 0 1 2.8 0L18 19M14 15l1.6-1.6a2 2 0 0 1 2.8 0L21 16" }],
         // The composer's formatting: the button that shows the strip, then the strip's eight formats.
         "type": [{ d: "M4 7V4h16v3M9 20h6M12 4v16" }],
         "bold": [{ d: "M7 5h6a3.5 3.5 0 0 1 0 7H7zM13 12h1a3.5 3.5 0 0 1 0 7H7v-7" }],

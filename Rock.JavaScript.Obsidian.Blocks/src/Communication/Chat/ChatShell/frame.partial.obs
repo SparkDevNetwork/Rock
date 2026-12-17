@@ -784,6 +784,14 @@
                           @status="onStatusChoice"
                           @pushOn="onTurnOnPush"
                           @pushOff="shell.turnOffPush" />
+
+            <!-- The window a plugin supplies, kept mounted so closing plays the dialog's exit. -->
+            <PluginWindow v-if="pluginWindow && config.pluginWindow"
+                          :isOpen="isPluginWindowOpen"
+                          :window="config.pluginWindow"
+                          :calls="pluginWindowCalls"
+                          :nickName="personNickName"
+                          @close="pluginWindowCalls.close" />
         </div>
 
         <!-- A chat that never loaded shows the connection state centred over its frame, in its place. -->
@@ -1184,6 +1192,7 @@
     import MessageBody from "./components/messageBody.partial.obs";
     import MessageFeed from "./components/messageFeed.partial.obs";
     import NewMessage from "./components/newMessage.partial.obs";
+    import PluginWindow from "./components/pluginWindow.partial.obs";
     import PointPage from "./components/pointPage.partial.obs";
     import ProfileCard from "./components/profileCard.partial.obs";
     import ProfilePanel from "./components/profilePanel.partial.obs";
@@ -1195,6 +1204,7 @@
     import { ActivityTab } from "./composables/usePanelsView.partial";
     import { provideActionBars } from "./composables/useActionBar.partial";
     import { useComposers } from "./composables/useComposers.partial";
+    import { usePluginWindow } from "./composables/usePluginWindow.partial";
     import { usePointPage } from "./composables/usePointPage.partial";
     import { usePushPage } from "./composables/usePushPage.partial";
     import { useOverlaysView } from "./composables/useOverlaysView.partial";
@@ -1226,6 +1236,7 @@
 
     /** The reader's own name and photo, for their messages the platform has sent no name with yet. */
     const personName = ref(fullName(config.session));
+    const personNickName = ref(config.session?.personNickName ?? "");
     const personPhotoUrl = ref(config.session?.personPhotoUrl ?? null);
 
     const organizationName = config.organizationName ?? "";
@@ -1627,10 +1638,14 @@
         showNotice
     });
 
+    /** The window a plugin supplies, its ways in and what it may ask of chat. */
+    const { pluginWindow, isPluginWindowOpen, pluginWindowCalls } = usePluginWindow({ window: config.pluginWindow, isSettingsOpen, closeSettings, showNotice });
+
     provideChatSession({
         pointsEnabled: computed(() => shell.value.channels.pointsEnabled),
         pointImage: config.pointImage,
         pointPage,
+        pluginWindow,
         openQuestion: computed(() => drawnThread.value?.root ?? null),
         setHelped: (id, helped) => shell.value.threads.setHelped(id, helped),
         isPostingLocked,
@@ -1871,6 +1886,7 @@
         await shell.value.stop();
         personAliasGuid.value = outcome.session.personAliasGuid ?? "";
         personName.value = fullName(outcome.session);
+        personNickName.value = outcome.session.personNickName ?? "";
         personPhotoUrl.value = outcome.session.personPhotoUrl ?? null;
         personCampusGuid.value = outcome.session.personCampusGuid ?? null;
         isProfileLavaConfigured.value = outcome.session.isProfileLavaConfigured === true;

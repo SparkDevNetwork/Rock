@@ -33,12 +33,33 @@ export type ChatMe = {
     photoUrl: string | null;
 };
 
+/** The window a plugin supplies: the words of the ways to it, and the way in. */
+export type PluginWindowWay = {
+    title: string;
+
+    /** The short word on the button beside the person's name. */
+    label: string;
+
+    /** A word beside the title, such as a stage of testing. */
+    tag?: string;
+
+    /** The line under the title in the About settings. */
+    description?: string;
+
+    /** The button's tooltip. */
+    tooltip?: string;
+    open: () => void;
+};
+
 export type SessionContext = {
     pointsEnabled?: Readonly<Ref<boolean>>;
     pointImage?: ChatShellInitializationBox["pointImage"];
 
     /** The page about points a plugin supplies and the way to it, or null while chat offers none. */
     pointPage?: Readonly<Ref<{ title: string, open: () => void } | null>>;
+
+    /** The window a plugin supplies and the way to it, or none while no plugin does. */
+    pluginWindow?: PluginWindowWay | null;
     openQuestion?: Readonly<Ref<TimelineMessage | null>>;
     setHelped?: (id: number, helped: boolean) => Promise<boolean>;
     isPostingLocked?: (isInThread: boolean) => boolean;

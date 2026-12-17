@@ -366,7 +366,7 @@
     const searchField = ref<InstanceType<typeof Field>>();
 
     /** The search's input, which the picker opens on and returns to. */
-    const searchElement = computed((): HTMLInputElement | undefined => searchField.value?.inputElement);
+    const searchElement = computed((): HTMLElement | undefined => searchField.value?.inputElement);
     const bodyElement = ref<HTMLElement>();
     const endElement = ref<HTMLElement>();
 

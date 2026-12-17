@@ -1,0 +1,38 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <PhotoViewer ref="viewer" :photos="photos" :noun="noun" isPending />
+</template>
+
+<script setup lang="ts">
+    import { computed, PropType, provide, ref } from "vue";
+    import type { ChatPluginPicture } from "@Obsidian/Types/Communication/chatPluginWindow";
+    import { attachmentViewsKey } from "../composables/useAttachments.partial";
+    import { FileItem } from "../types.partial";
+    import PhotoViewer from "./photoViewer.partial.obs";
+
+    // The photo viewer over pictures still on this computer, which no message holds, as a plugin's
+    // window has them: each is drawn from its own address and none is signed for or downloaded.
+
+    const props = defineProps({
+        pictures: { type: Array as PropType<ChatPluginPicture[]>, required: true },
+
+        /** What its steps call a picture. */
+        noun: { type: String as PropType<string>, default: "photo" }
+    });
+
+    const viewer = ref<InstanceType<typeof PhotoViewer>>();
+
+    const photos = computed((): FileItem[] => props.pictures.map(picture => ({ id: picture.id, key: "", kind: "image", name: picture.name, size: 0, type: "" })));
+
+    provide(attachmentViewsKey, {
+        localCopyOf: id => props.pictures.find(picture => picture.id === id)?.url ?? null,
+        links: { linkOf: () => null } as never
+    });
+
+    /** Opens the viewer on a picture, by its id. */
+    function open(id: string): void {
+        viewer.value?.open(id);
+    }
+
+    defineExpose({ open });
+</script>

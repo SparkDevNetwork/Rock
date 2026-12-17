@@ -372,6 +372,39 @@ describe("a window", () => {
     });
 });
 
+// A window with no sections holds one view, which draws to the window's edges, its own foot among it.
+describe("a window with no sections", () => {
+    function drawWhole(isPhone = false): VueWrapper {
+        wrapper = mount(Dialog, {
+            props: { isOpen: true, title: "Ask the team", tag: "New", isWindow: true },
+            slots: { default: () => h("form", { "data-testid": "view" }), tools: () => h("button", "Close") },
+            global: { provide: { ...providedSession({ isPhone }) } },
+            attachTo: document.body
+        });
+        return wrapper;
+    }
+
+    test("is one column under its own title, with its tag beside it", () => {
+        const w = drawWhole();
+
+        expect(w.get("[data-testid='dialog']").classes()).toEqual(expect.arrayContaining(["is-window", "is-whole"]));
+        expect(w.find(".chat-dialog-rail").exists()).toBe(false);
+        const title = w.get(".chat-dialog-head .chat-dialog-title");
+        expect(w.get("[data-testid='dialog']").attributes("aria-labelledby")).toBe(title.attributes("id"));
+        expect(title.text()).toContain("Ask the team");
+        expect(title.get(".chat-badge").text()).toBe("New");
+        expect(ruleOf(styleOf("dialog.partial.obs"), ".chat-dialog.is-whole .chat-dialog-scroll")).toMatch(/padding:\s*0/);
+    });
+
+    test("on a phone fills the chat, left by Back, with its tag still beside the title", () => {
+        const w = drawWhole(true);
+
+        expect(w.get("[data-testid='dialog-scrim']").classes()).toContain("is-full");
+        expect(w.find("[data-testid='dialog-back']").exists()).toBe(true);
+        expect(w.get(".chat-dialog-title .chat-badge").text()).toBe("New");
+    });
+});
+
 // On a phone every dialog, a confirm, a panel or the photo viewer, holds one history entry while
 // open, so the system Back closes it as its Cancel or X would.
 describe("a dialog on a phone's Back", () => {

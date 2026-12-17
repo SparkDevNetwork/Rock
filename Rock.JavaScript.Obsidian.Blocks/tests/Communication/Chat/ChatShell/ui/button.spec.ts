@@ -42,7 +42,7 @@ describe("the text button", () => {
         expect(button.text()).toBe("Join channel");
     });
 
-    test.each(["brand", "line", "ghost", "danger"])("draws the %s kind", kind => {
+    test.each(["brand", "soft", "line", "ghost", "danger"])("draws the %s kind", kind => {
         wrapper = draw({ kind });
 
         expect(wrapper.get("button").classes()).toContain(`is-${kind}`);

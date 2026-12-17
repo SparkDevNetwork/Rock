@@ -9,7 +9,7 @@
              @click.self="onScrimClick">
             <div ref="dialogElement"
                  class="chat-dialog"
-                 :class="{ 'is-wide': isWide || isPanel, 'is-panel': isPanel || isWindow, 'is-window': isWindow, 'is-media': isMedia }"
+                 :class="{ 'is-wide': isWide || isPanel, 'is-panel': isPanel || isWindow, 'is-window': isWindow, 'is-whole': isWindow && !$slots.rail, 'is-media': isMedia }"
                  role="dialog"
                  aria-modal="true"
                  :tabindex="isPanel || isWindow ? -1 : undefined"
@@ -30,7 +30,7 @@
                     -->
                     <div class="chat-dialog-head" :class="{ 'is-turned': pages.isTurned.value }">
                         <IconButton v-if="pages.isTurned.value || isFull" icon="left" label="Back" :data-testid="pages.isTurned.value ? 'page-back' : 'dialog-back'" @click="stepBack" />
-                        <h3 :id="hasRail ? undefined : titleId" class="chat-dialog-title" :data-testid="pages.isTurned.value ? 'page-title' : undefined">{{ pages.isTurned.value ? pages.title.value : heading || title }}</h3>
+                        <h3 :id="hasRail ? undefined : titleId" class="chat-dialog-title" :data-testid="pages.isTurned.value ? 'page-title' : undefined">{{ pages.isTurned.value ? pages.title.value : heading || title }}<template v-if="tag && !pages.isTurned.value">{{ " " }}<Badge tone="tag" :label="tag" isSpoken /></template></h3>
                         <slot v-if="!isFull" name="tools" />
                     </div>
                     <!-- A panel whose rows lead to other pages draws its own body as the first of them. -->
@@ -163,6 +163,12 @@
     font-size: var(--chat-fs-title);
 }
 
+/* A tag stands beside the words it belongs to. */
+.chat-dialog-title .chat-badge {
+    margin-left: 8px;
+    vertical-align: middle;
+}
+
 /* The body never scrolls sideways while a page slides through it. */
 .chat-dialog-scroll {
     padding: 18px 20px 20px;
@@ -236,6 +242,11 @@
     padding: 20px 24px 24px;
 }
 
+/* A window with no sections is one column. */
+.chat-dialog.is-whole {
+    grid-template-columns: minmax(0, 1fr);
+}
+
 /* On a phone a window is a screen of the chat: it fills the frame, under a head as tall as a conversation's. */
 .chat-modal.is-full {
     place-items: stretch;
@@ -259,6 +270,21 @@
 
 .chat-modal.is-full .chat-dialog-scroll {
     padding: 16px 16px 32px;
+}
+
+/* Its one view fills what is under the head and draws to the edges, its own foot and its own scroll among it. */
+.chat-dialog.is-whole .chat-dialog-scroll,
+.chat-modal.is-full .is-whole .chat-dialog-scroll {
+    display: flex;
+    padding: 0;
+    overflow: hidden;
+}
+
+.chat-dialog.is-whole .chat-dialog-pages {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
 }
 
 /* On a phone a dialog that asks for it rises from the bottom as a sheet. */
@@ -345,9 +371,10 @@
 </style>
 
 <script setup lang="ts">
-    import { computed, nextTick, PropType, ref, watch } from "vue";
+    import { computed, nextTick, PropType, ref, useSlots, watch } from "vue";
     import { newGuid } from "@Obsidian/Utility/guid";
     import { useChatSession } from "../chatSession.partial";
+    import Badge from "./badge.partial.obs";
     import Button from "./button.partial.obs";
     import IconButton from "./iconButton.partial.obs";
     import SurfacePage from "./surfacePage.partial.obs";
@@ -355,6 +382,8 @@
     import { useFocusTrap } from "./focusTrap.partial";
     import { provideSurfacePages } from "./surfacePages.partial";
     import { useBackLayer } from "../composables/useBackStack.partial";
+
+    const slots = useSlots();
 
     const props = defineProps({
         isOpen: {
@@ -410,9 +439,10 @@
         },
 
         /**
-         * Whether this is a window of sections: a panel of one size whatever it shows, with the rail
-         * slot's sections down its side. On a phone it fills the frame with no rail, so its owner
-         * draws the sections as its first page and each section as a page turned to from it.
+         * Whether this is a window: a panel of one size whatever it shows. With sections in the rail
+         * slot they stand down its side, and on a phone, where it fills the frame with no rail, its
+         * owner draws the sections as its first page and each section as a page turned to from it.
+         * With none it holds one view, which draws to the window's edges.
          */
         isWindow: {
             type: Boolean,
@@ -421,6 +451,12 @@
 
         /** What the head calls what is shown, such as a window's section; the dialog's own title where empty. */
         heading: {
+            type: String,
+            default: ""
+        },
+
+        /** A word beside the title in a panel's head, such as a stage of testing. */
+        tag: {
             type: String,
             default: ""
         },
@@ -471,7 +507,7 @@
 
     /** Whether it is a window filling a phone's frame now, or one with its sections beside what it shows. */
     const isFull = computed((): boolean => props.isWindow && session.isPhone.value);
-    const hasRail = computed((): boolean => props.isWindow && !session.isPhone.value);
+    const hasRail = computed((): boolean => props.isWindow && !session.isPhone.value && !!slots.rail);
 
     /**
      * The pages a panel's row turns it into, one at a time, in this one dialog, which grows and

@@ -121,16 +121,22 @@ namespace Rock.Communication.Chat
         /// </summary>
         internal static ChatPointPageBag BuildPage( string componentPath, string title, Func<string, string> version )
         {
-            if ( title.IsNullOrWhiteSpace() || !IsLocalFile( componentPath, "js" ) )
-            {
-                return null;
-            }
+            var component = VersionedScript( componentPath, version );
 
-            var component = version( componentPath );
-
-            return component.Contains( "?v=" )
+            return component != null && title.IsNotNullOrWhiteSpace()
                 ? new ChatPointPageBag { ComponentUrl = component, Title = title.Trim() }
                 : null;
+        }
+
+        /// <summary>
+        /// The versioned address of an installed script a plugin registers for chat to load, or null where the path is
+        /// not one or the file is not there.
+        /// </summary>
+        internal static string VersionedScript( string path, Func<string, string> version )
+        {
+            var script = IsLocalFile( path, "js" ) ? version( path ) : null;
+
+            return script?.Contains( "?v=" ) == true ? script : null;
         }
 
         /// <summary>

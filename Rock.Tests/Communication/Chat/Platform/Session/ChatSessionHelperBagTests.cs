@@ -381,6 +381,61 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
         }
 
         [TestMethod]
+        public void PluginWindow_TheShellReceivesItOnlyAfterAdmission()
+        {
+            const string component = "/Plugins/ChatTest/window.obs.js";
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                try
+                {
+                    // A unit test has no ASP.NET file host. Seed its fingerprint cache entry.
+                    HttpRuntime.Cache.Insert( component, component + "?v=33" );
+                    ChatPluginWindow.Register( "~" + component, new ChatPluginWindowBag { Title = "Ask the team", Label = "Ask", Tag = "New" } );
+                    var session = new ChatShellSessionBag { Gate = "ok" };
+                    var window = ChatSessionHelper.BuildInitializationBox( session, "Church" ).PluginWindow;
+                    Assert.IsNotNull( window );
+                    Assert.AreEqual( component + "?v=33", window.ComponentUrl );
+
+                    session.Gate = "age_verification_required";
+                    Assert.IsNull( ChatSessionHelper.BuildInitializationBox( session, "Church" ).PluginWindow );
+                }
+                finally
+                {
+                    ChatPluginWindow.Register( null, null );
+                    HttpRuntime.Cache.Remove( component );
+                }
+
+                var admitted = new ChatShellSessionBag { Gate = "ok" };
+                Assert.IsNull( ChatSessionHelper.BuildInitializationBox( admitted, "Church" ).PluginWindow );
+            }
+        }
+
+        [TestMethod]
+        public void PluginWindow_OnlyAnInstalledLocalScriptWithATitleAndALabelIsAWindow()
+        {
+            string Version( string path ) => path.Substring( 1 ) + "?v=123";
+            const string component = "~/Plugins/Local/window.obs.js";
+
+            // An address given with the words is never used: the registered path alone says what is loaded.
+            var words = new ChatPluginWindowBag { ComponentUrl = "https://other.example/a.js", Title = " Ask the team ", Label = " Ask ", Tag = " ", Tooltip = "Ask away" };
+            var window = ChatPluginWindow.Build( component, words, Version );
+
+            Assert.AreEqual( "/Plugins/Local/window.obs.js?v=123", window.ComponentUrl );
+            Assert.AreEqual( "Ask the team", window.Title );
+            Assert.AreEqual( "Ask", window.Label );
+            Assert.AreEqual( "", window.Tag );
+            Assert.IsNull( window.Description );
+            Assert.AreEqual( "Ask away", window.Tooltip );
+
+            Assert.IsNull( ChatPluginWindow.Build( component, words, path => path.Substring( 1 ) ) );
+            Assert.IsNull( ChatPluginWindow.Build( component, null, Version ) );
+            Assert.IsNull( ChatPluginWindow.Build( component, new ChatPluginWindowBag { Title = "Ask the team" }, Version ) );
+            Assert.IsNull( ChatPluginWindow.Build( component, new ChatPluginWindowBag { Label = "Ask" }, Version ) );
+            Assert.IsNull( ChatPluginWindow.Build( "https://other.example/a.js", words, Version ) );
+            Assert.IsNull( ChatPluginWindow.Build( "~/Plugins/../a.js", words, Version ) );
+        }
+
+        [TestMethod]
         public void Points_OnlyAPluginCanRegisterTheOptionalDestination()
         {
             var guid = Guid.NewGuid();

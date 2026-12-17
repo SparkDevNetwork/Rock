@@ -1,0 +1,63 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <EmptyState v-if="isFailed"
+                tone="error"
+                :title="`${title} could not be opened.`"
+                actionLabel="Try again"
+                :actionAttrs="{ 'data-testid': 'plugin-part-retry' }"
+                data-testid="plugin-part-error"
+                @action="load" />
+    <component :is="component" v-else-if="component" v-bind="$attrs" :chat="chat" />
+    <div v-else class="chat-plugin-wait" aria-busy="true" data-testid="plugin-part-loading"><span class="chat-spinner"></span></div>
+</template>
+
+<style scoped>
+.chat-plugin-wait {
+    display: grid;
+    flex: 1;
+    place-items: center;
+}
+</style>
+
+<script setup lang="ts">
+    import { Component, markRaw, PropType, ref, shallowRef } from "vue";
+    import EmptyState from "../ui/emptyState.partial.obs";
+
+    // A component an installed plugin registered, loaded as it is first drawn and given what chat lets
+    // it hold. While it loads, or if it cannot be, chat says so in its place. What the host listens for
+    // lands on the component alone.
+    defineOptions({ inheritAttrs: false });
+
+    const props = defineProps({
+        /** The component's versioned address. */
+        url: { type: String as PropType<string>, required: true },
+
+        /** What the component is called, for the words of a failure. */
+        title: { type: String as PropType<string>, required: true },
+
+        /** All it holds of chat, marked raw so its refs stay refs. */
+        chat: { type: Object as PropType<Record<string, unknown>>, required: true }
+    });
+
+    const component = shallowRef<Component | null>(null);
+    const isFailed = ref(false);
+
+    /** How many times the component has been asked for. A browser keeps a failed answer under its address, so another try asks under another. */
+    let tries = 0;
+
+    async function load(): Promise<void> {
+        isFailed.value = false;
+        const url = `${props.url}${tries > 0 ? `&try=${tries}` : ""}`;
+        tries++;
+        try {
+            const loaded = await import(url);
+            component.value = markRaw(loaded.default ?? loaded);
+        }
+        catch (error) {
+            console.error(error);
+            isFailed.value = true;
+        }
+    }
+
+    void load();
+</script>

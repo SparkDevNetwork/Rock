@@ -511,7 +511,7 @@ img.chat-picker-prev {
     const searchField = ref<InstanceType<typeof Field>>();
 
     /** The search's input, which the full picker opens on and Up from the grid's top returns to. */
-    const searchElement = computed((): HTMLInputElement | undefined => searchField.value?.inputElement);
+    const searchElement = computed((): HTMLElement | undefined => searchField.value?.inputElement);
     const bodyElement = ref<HTMLElement>();
 
     const query = ref("");

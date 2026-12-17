@@ -1,0 +1,50 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <Dialog :isOpen="isOpen" :title="window.title ?? ''" :tag="window.tag ?? ''" isWindow @close="emit('close')">
+        <template #tools>
+            <IconButton icon="x" label="Close" data-testid="plugin-window-close" @click="emit('close')" />
+        </template>
+        <PluginPart :url="window.componentUrl ?? ''" :title="window.title ?? ''" :chat="chat" />
+    </Dialog>
+</template>
+
+<script setup lang="ts">
+    import { computed, markRaw, PropType } from "vue";
+    import type { ChatPluginWindow, ChatPluginWindowCalls } from "@Obsidian/Types/Communication/chatPluginWindow";
+    import type { ChatPluginWindowBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatPluginWindowBag";
+    import { useChatSession } from "../chatSession.partial";
+    import Avatar from "../ui/avatar.partial.obs";
+    import Button from "../ui/button.partial.obs";
+    import Dialog from "../ui/dialog.partial.obs";
+    import Field from "../ui/field.partial.obs";
+    import Icon from "../ui/icon.partial.obs";
+    import IconButton from "../ui/iconButton.partial.obs";
+    import PictureViewer from "./pictureViewer.partial.obs";
+    import PluginPart from "./pluginPart.partial.obs";
+
+    // The frame of the one window a plugin may supply, the settings window's size: chat owns the head,
+    // the ways out and what the window may ask of chat; everything under the head is the plugin's.
+
+    const props = defineProps({
+        isOpen: { type: Boolean, default: false },
+        window: { type: Object as PropType<ChatPluginWindowBag>, required: true },
+        calls: { type: Object as PropType<ChatPluginWindowCalls>, required: true },
+
+        /** The name the person goes by, apart from their whole one. */
+        nickName: { type: String as PropType<string>, default: "" }
+    });
+
+    const emit = defineEmits<{
+        (e: "close"): void;
+    }>();
+
+    const { isPhone, me } = useChatSession();
+
+    /** All the plugin's window holds of chat; left raw, so its refs stay refs. */
+    const chat: ChatPluginWindow = markRaw({
+        ...props.calls,
+        isPhone,
+        me: computed(() => ({ name: me.value.name, nickName: props.nickName, photoUrl: me.value.photoUrl })),
+        parts: { avatar: Avatar, button: Button, field: Field, icon: Icon, iconButton: IconButton, pictureViewer: PictureViewer }
+    });
+</script>

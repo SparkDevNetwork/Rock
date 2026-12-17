@@ -241,6 +241,7 @@
             <IconButton class="chat-me-settings" label="Settings" aria-haspopup="dialog" data-testid="sidebar-settings" @click="emit('settings')">
                 <span class="chat-me-gear"><Icon name="settings" /></span>
             </IconButton>
+            <PluginWindowButton v-if="pluginWindow" :way="pluginWindow" class="chat-me-plugin" />
         </div>
     </div>
 </template>
@@ -336,6 +337,10 @@
 
 .chat-me-settings {
     margin-right: 8px;
+}
+
+.chat-me-plugin {
+    margin-right: 4px;
 }
 
 .chat-me-gear {
@@ -510,6 +515,7 @@
     import { computed, onMounted, PropType, ref, watch } from "vue";
     import Avatar, { AvatarPerson } from "../ui/avatar.partial.obs";
     import OwnMenu from "./ownMenu.partial.obs";
+    import PluginWindowButton from "./pluginWindowButton.partial.obs";
     import Badge from "../ui/badge.partial.obs";
     import Button from "../ui/button.partial.obs";
     import Dialog from "../ui/dialog.partial.obs";
@@ -730,7 +736,7 @@
     // #region Values
 
     // Whether the block is drawn one pane at a time, as on a phone.
-    const { isPhone, connection } = useChatSession();
+    const { isPhone, connection, pluginWindow } = useChatSession();
 
     /** Whether the whole chat's connection state shows, when Mark all as read waits. */
     const isConnectionDown = computed((): boolean => (connection?.value.cause ?? "ok") !== "ok");
