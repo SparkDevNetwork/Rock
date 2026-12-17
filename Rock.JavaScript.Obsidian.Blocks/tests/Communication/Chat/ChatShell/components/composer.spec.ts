@@ -1688,6 +1688,22 @@ describe("the composer's GIFs", () => {
         expect(document.activeElement).toBe(editorOf(wrapper));
     });
 
+    test("returning to a tray after GIFs were turned off removes its GIF and explains why", async () => {
+        const gifs = fakeGifs();
+        const { wrapper, tray } = gifTray(gifs);
+        tray.stageGif(result("first"));
+        const other = createAttachments(harness().dependencies).trayFor("other", "other");
+        await wrapper.setProps({ tray: other });
+        gifs.turnOff();
+        await nextTick();
+        expect(tray.gif).not.toBeNull();
+
+        await wrapper.setProps({ tray });
+        expect(tray.gif).toBeNull();
+        expect(tray.notice).toContain("turned off");
+        expect(other.notice).toBeNull();
+    });
+
     test("a GIF waiting to go leaves the tray when GIFs are turned off, with a line saying so", async () => {
         const gifs = fakeGifs();
         const { wrapper, tray } = gifTray(gifs);
