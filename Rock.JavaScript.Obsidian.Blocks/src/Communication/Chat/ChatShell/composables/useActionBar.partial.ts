@@ -14,26 +14,25 @@
 // limitations under the License.
 // </copyright>
 //
-// A message's one box, and when it shows: its actions as a bar, the quick tray Add reaction turns
-// it into, and the emoji picker All emoji grows it into. A scrolling column of messages owns a
-// single box, so two can never be on screen in it: each row that offers one only lends it a dock,
-// and the box is placed against the dock of the message it is on, drawn in the chat's root so the
+// A message's one box, its actions as a bar, and when it shows; and the emoji picker open for a
+// reaction. A scrolling column of messages owns a single box, so two can never be on screen in it:
+// each row that offers one only lends it a dock, and the box is placed against the dock of the message it is on, drawn in the chat's root so the
 // column's edges never cut it. It first shows once the pointer rests on a message, then follows
 // the pointer from message to message at once, with no fade, and hides a moment after the pointer
-// leaves the messages and the box. A menu or the tray open from it, or a keyboard's focus inside
+// leaves the messages and the box. A menu or the picker open from it, or a keyboard's focus inside
 // it, holds it where it is; a keyboard reaching a message shows it there at once. While any other
 // floating layer is open, a menu, a card or a picker anywhere, the pointer raises no box.
 //
-// The block holds which box has grown past its bar, one at a time across the conversation and
+// The block holds which message's reaction picker is open, one at a time across the conversation and
 // the thread drawer, with what every message row reads of it. The conversation's feed and the
 // thread drawer each keep one column, binding the handlers below on their scroller, whose rows
 // each mark themselves with data-hot-id; the box marks itself with its message's, so the pointer
 // or focus on it counts as on its message.
 
 import { computed, ComputedRef, inject, InjectionKey, onScopeDispose, provide, reactive, Ref, ref, shallowReactive, shallowRef, ShallowRef, watch } from "vue";
-import { PickerOpening, PickerSource } from "../components/emojiPicker.partial.obs";
+import { PickerSource } from "../components/emojiPicker.partial.obs";
 import { ChatShell } from "../shell.partial";
-import { BoxLayer, ColumnKind, TimelineMessage } from "../types.partial";
+import { ColumnKind, TimelineMessage } from "../types.partial";
 import { isFloatingLayerOpen } from "../ui/popover.partial";
 import { isKeyboardFocus } from "../ui/tooltip.partial";
 import { topIn } from "./useNewestEnd.partial";
@@ -83,7 +82,7 @@ export type ColumnActionBar = {
     onFocusIn: (event: FocusEvent) => void;
     onFocusOut: (event: FocusEvent) => void;
 
-    /** The box reports its menu or its tray holding it, and letting go. */
+    /** The box reports its menu or its picker holding it, and letting go. */
     onHoldChange: (isHeld: boolean) => void;
 
     /** Stops every timer, as the column goes. */
@@ -91,52 +90,47 @@ export type ColumnActionBar = {
 };
 
 /**
- * A box grown past its bar: the message it reacts to, by id, in which column, the tray or the
- * picker, what it is placed beside, the control that opened it, the quick reactions that control
- * already shows, which the tray leaves out, and whether a keyboard opened it.
+ * The reaction picker open on a message: the message it reacts to, by id, in which column, what
+ * opened it, and whether a keyboard did.
  */
-export type HeldBox = {
+export type HeldPicker = {
     key: number;
     column: ColumnKind;
     channelId: string;
     messageId: number;
-    layer: Exclude<BoxLayer, "bar">;
-    anchor: HTMLElement;
+
+    /** The bar's Add reaction or a chip's smile-plus, which it opens under; the message's row where a phone's sheet asked. */
     opener: HTMLElement;
-    offered: string[];
     isKeyboard: boolean;
 };
 
-/** The block's boxes: the one grown past its bar, what the rows and every emoji picker read, and the ways to open, grow, close and choose. */
+/** The block's reaction picker, what the rows and every emoji picker read, and the ways to open, close and choose. */
 export type ActionBars = {
-    /** The box grown past its bar, at most one in the block; each opening is placed and drawn afresh. */
-    held: ShallowRef<HeldBox | null>;
+    /** The open picker, at most one in the block; each opening is placed and drawn afresh. */
+    held: ShallowRef<HeldPicker | null>;
 
     /**
      * What every message row reads of the reactions. Built once and read through, so a row follows
-     * the shell a birthdate replaces and the box growing, without every row being handed anew.
+     * the shell a birthdate replaces and the picker opening, without every row being handed anew.
      */
     reactionHost: ReactionHost;
 
     /** What every emoji picker draws: the favorites at once, the catalog once fetched, the recents, the church's name. */
     emojiSource: ComputedRef<PickerSource>;
 
-    /** The emoji the reader reacted to the held box's message with, which its tray and picker mark as theirs. */
+    /** The emoji the reader reacted to the picker's message with, which it marks as theirs. */
     pickerMine: ComputedRef<string[]>;
 
     /** Which column an element is drawn in. */
     kindOf: (element: Element | null | undefined) => ColumnKind;
 
-    /** Opens a column's box for a message, on its tray unless told; asked again by what opened it, it closes instead. */
-    openReactionPicker: (column: ColumnKind, channelId: string, message: TimelineMessage, anchor: HTMLElement, opener?: HTMLElement, opening?: PickerOpening) => void;
-
-    /** All emoji: the held tray grows into the picker. */
-    showAllEmoji: () => void;
+    /** Opens the picker for a message of a column, under what asked; asked again by the same control, it closes instead. */
+    openReactionPicker: (column: ColumnKind, channelId: string, message: TimelineMessage, opener: HTMLElement) => void;
 
     closeReactionPicker: () => void;
 
     /**
-     * Marks a message held by its box, grown or with its menu open, so the message's who-reacted
+     * Marks a message held by its picker or its bar's menu, so the message's who-reacted
      * card stays shut under it; the release given back clears the mark while it is still its own.
      */
     holdMessage: (messageId: number, anchor: HTMLElement) => () => void;
@@ -162,11 +156,11 @@ function hotIdAt(target: EventTarget | null): number | null {
 }
 
 /**
- * Tells whether what a control opened is open. Only a control carries that state: the box's place
- * in its row, which the bar's own Add reaction opens from, is no control and is left unmarked.
+ * Tells whether what a control opened is open. Only a control carries that state: a message's row,
+ * which a phone's sheet opens the picker from, is none and is left unmarked.
  *
- * @param opener What opened the box.
- * @param isOpen Whether the box it opened is open.
+ * @param opener What opened the picker.
+ * @param isOpen Whether the picker it opened is open.
  */
 function markExpanded(opener: HTMLElement, isOpen: boolean): void {
     if (opener.matches("button, [role='button']")) {
@@ -186,17 +180,17 @@ function markExpanded(opener: HTMLElement, isOpen: boolean): void {
  * @returns The block's boxes.
  */
 export function provideActionBars(shell: Readonly<Ref<ChatShell>>, churchName: string, threadPane: () => HTMLElement | undefined): ActionBars {
-    const held = shallowRef<HeldBox | null>(null);
+    const held = shallowRef<HeldPicker | null>(null);
     let heldCount = 0;
 
-    // The anchor of the box holding a message, grown or with its menu open, by the message, which
-    // every row asks about its own message alone: a
-    // reactive map tracks each message apart, so the box growing or closing wakes the rows of that
+    // What opened the picker or the menu holding a message, by the message, which every row asks
+    // about its own message alone: a
+    // reactive map tracks each message apart, so one opening or closing wakes the rows of that
     // message and leaves the rest of the feed still. One reference read by every row would redraw
     // every row on each open and close.
     const anchorsByMessage = shallowReactive(new Map<number, HTMLElement>());
 
-    /** Lets go of the grown box's mark on its message. */
+    /** Lets go of the picker's mark on its message. */
     let releaseHeld: (() => void) | null = null;
 
     const reactionHost = reactive<ReactionHost>({
@@ -214,8 +208,8 @@ export function provideActionBars(shell: Readonly<Ref<ChatShell>>, churchName: s
         churchName
     }));
 
-    // Read through the page on every change rather than from the message the box opened on,
-    // since a page merge puts a new object in that message's place while the box is up.
+    // Read through the page on every change rather than from the message the picker opened on,
+    // since a page merge puts a new object in that message's place while the picker is up.
     const pickerMine = computed((): string[] => {
         const box = held.value;
         const message = box ? heldMessage(box.channelId, box.messageId) : null;
@@ -246,11 +240,11 @@ export function provideActionBars(shell: Readonly<Ref<ChatShell>>, churchName: s
     }
 
     /**
-     * Opens a column's box for a message past its bar, closing any other first. The shell fetches
+     * Opens the picker for a message, closing any other first. The shell fetches
      * the catalog once the first conversation is drawn; asking here too covers a fetch that failed.
      * The control that opened it toggles it, as a press on a chip's smile-plus does again.
      */
-    function openReactionPicker(column: ColumnKind, channelId: string, message: TimelineMessage, anchor: HTMLElement, opener: HTMLElement = anchor, opening: PickerOpening = {}): void {
+    function openReactionPicker(column: ColumnKind, channelId: string, message: TimelineMessage, opener: HTMLElement): void {
         const isSameOpener = held.value?.opener === opener;
         closeReactionPicker();
         if (isSameOpener) {
@@ -263,20 +257,11 @@ export function provideActionBars(shell: Readonly<Ref<ChatShell>>, churchName: s
             column,
             channelId,
             messageId: message.id,
-            layer: opening.startsOn === "full" ? "picker" : "tray",
-            anchor,
             opener,
-            offered: opening.offered ?? [],
             isKeyboard: isKeyboardFocus(document.activeElement)
         };
-        releaseHeld = holdMessage(message.id, anchor);
+        releaseHeld = holdMessage(message.id, opener);
         void shell.value.reactions.loadCatalog();
-    }
-
-    function showAllEmoji(): void {
-        if (held.value?.layer === "tray") {
-            held.value = { ...held.value, layer: "picker" };
-        }
     }
 
     function closeReactionPicker(): void {
@@ -300,7 +285,7 @@ export function provideActionBars(shell: Readonly<Ref<ChatShell>>, churchName: s
         };
     }
 
-    /** A choice in the tray or the picker toggles the reader's reaction and is kept as recently used. */
+    /** A choice in the picker toggles the reader's reaction and is kept as recently used. */
     function onPickerReact(code: string): void {
         const box = held.value;
         if (!box) {
@@ -311,7 +296,7 @@ export function provideActionBars(shell: Readonly<Ref<ChatShell>>, churchName: s
         void shell.value.reactions.toggleCode(box.channelId, box.messageId, code);
     }
 
-    const bars: ActionBars = { held, reactionHost, emojiSource, pickerMine, kindOf, openReactionPicker, showAllEmoji, closeReactionPicker, holdMessage, onPickerReact };
+    const bars: ActionBars = { held, reactionHost, emojiSource, pickerMine, kindOf, openReactionPicker, closeReactionPicker, holdMessage, onPickerReact };
     provide(actionBarsKey, bars);
     return bars;
 }
@@ -367,7 +352,7 @@ export function useActionBar(timingElement: () => Element | null | undefined): C
     /** The hot message came from a keyboard's focus, which the pointer leaving does not let go of. */
     let isHotFromFocus = false;
 
-    /** A menu or the tray open from the box, as the box reports, keeps it on its message. */
+    /** A menu or the picker open from the box, as the box reports, keeps it on its message. */
     let isOpenHeld = false;
 
     /** A keyboard's focus inside the box keeps it on its message too. */
@@ -434,7 +419,7 @@ export function useActionBar(timingElement: () => Element | null | undefined): C
         }
     }
 
-    /** Keep a keyboard or open box with its row only while it is in view. A sheet has no docked box. */
+    /** Keep a keyboard or open picker with its row only while it is in view. A sheet has no docked box. */
     function onScroll(): void {
         isScrollMuted = true;
         if (isHeld() || isHotFromFocus) {
@@ -533,7 +518,7 @@ export function useActionBar(timingElement: () => Element | null | undefined): C
     /** Which column this is, read while the column is drawn and kept for when it is going. */
     let kind: ColumnKind | null = null;
 
-    /** Whether the block's held box is this column's, on a message, or on any message when none is named. */
+    /** Whether the block's open picker is this column's, on a message, or on any message when none is named. */
     function isHeldHere(messageId: number | null): boolean {
         const element = timingElement();
         if (bars && element?.isConnected) {
@@ -544,7 +529,7 @@ export function useActionBar(timingElement: () => Element | null | undefined): C
         return !!heldBox && heldBox.column === kind && (messageId === null || heldBox.messageId === messageId);
     }
 
-    /** A message that no longer offers a box takes it away at once, held or grown; focus is the frame's to place. */
+    /** A message that no longer offers a box takes it and its picker away at once; focus is the frame's to place. */
     function withdraw(messageId: number, offered: ActionBarDock): void {
         if (docks.get(messageId) !== offered) {
             return;
@@ -566,8 +551,8 @@ export function useActionBar(timingElement: () => Element | null | undefined): C
         }
     }
 
-    // A box grown on another of this column's messages, as by a chip's add reaction, brings the
-    // box's place in the row to that message, which the box is placed against. Which column holds
+    // The picker opening on another of this column's messages, as by a chip's add reaction, brings
+    // the box to that message, whose row the picker is drawn from. Which column holds
     // it is read as it changes, never as the column is set up, before its scroller exists.
     watch(() => bars?.held.value ?? null, box => {
         if (box && box.messageId !== barId.value && isHeldHere(box.messageId)) {
@@ -583,7 +568,7 @@ export function useActionBar(timingElement: () => Element | null | undefined): C
         }
     });
 
-    // A column going takes its grown box with it.
+    // A column going takes its picker with it.
     onScopeDispose(() => {
         if (isHeldHere(null)) {
             bars?.closeReactionPicker();

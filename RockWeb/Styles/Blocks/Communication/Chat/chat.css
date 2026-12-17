@@ -208,7 +208,7 @@
     --chat-emoji-jumbo: 40px;
     /* Emoji at the sizes their own parts are drawn: a reaction chip and a reactor's row, a tool in the message bar, the phone sheet's reactions. */
     --chat-emoji-chip: 15px;
-    --chat-emoji-tool: 19px;
+    --chat-emoji-tool: 17px;
     --chat-emoji-tray: 24px;
 
     /* One line of a message being written, its 21px line in its padding: the editor's least height and the composer box's resting row. */
@@ -243,6 +243,9 @@
     --chat-shadow-pop: 0 0 0 1px rgba(13, 17, 23, .06), 0 4px 8px rgba(13, 17, 23, .04), 0 16px 36px -8px rgba(30, 36, 52, .24);
     /* A floating surface's soft shadow under its one hairline, with no ring of its own. */
     --chat-shadow-float: 0 4px 8px rgba(13, 17, 23, .04), 0 16px 36px -8px rgba(30, 36, 52, .24);
+    /* The message bar, smaller than a menu, stands closer to the page: a shorter shadow, and a hairline of its own. */
+    --chat-shadow-bar: 0 1px 2px rgba(13, 17, 23, .05), 0 6px 14px -6px rgba(13, 17, 23, .16);
+    --chat-bar-line: var(--chat-line);
     --chat-shadow-day: 0 2px 10px -4px rgba(13, 17, 23, .18);
     --chat-shadow-strip: 0 6px 12px -10px rgba(13, 17, 23, .25);
     --chat-shadow-composer: 0 1px 2px rgba(13, 17, 23, .04);
@@ -444,6 +447,9 @@
     --chat-shadow-card: 0 0 0 1px rgba(255, 255, 255, .04), 0 12px 24px -4px rgba(0, 0, 0, .5);
     --chat-shadow-pop: 0 0 0 1px rgba(255, 255, 255, .08), 0 16px 40px -8px rgba(0, 0, 0, .7);
     --chat-shadow-float: 0 16px 40px -8px rgba(0, 0, 0, .7);
+    --chat-shadow-bar: 0 6px 16px -6px rgba(0, 0, 0, .6);
+    /* A dark bar stands on a dark row, so its line is the stronger one. */
+    --chat-bar-line: var(--chat-line-strong);
     color-scheme: dark;
 }
 
@@ -524,6 +530,9 @@
         --chat-shadow-card: 0 0 0 1px rgba(255, 255, 255, .04), 0 12px 24px -4px rgba(0, 0, 0, .5);
         --chat-shadow-pop: 0 0 0 1px rgba(255, 255, 255, .08), 0 16px 40px -8px rgba(0, 0, 0, .7);
         --chat-shadow-float: 0 16px 40px -8px rgba(0, 0, 0, .7);
+        --chat-shadow-bar: 0 6px 16px -6px rgba(0, 0, 0, .6);
+        /* A dark bar stands on a dark row, so its line is the stronger one. */
+        --chat-bar-line: var(--chat-line-strong);
         color-scheme: dark;
     }
 }

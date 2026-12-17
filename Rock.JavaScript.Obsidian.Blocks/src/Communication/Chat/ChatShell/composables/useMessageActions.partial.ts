@@ -34,7 +34,6 @@
 // client only keeps from offering what would be refused.
 /* eslint-disable @typescript-eslint/naming-convention */
 import { InjectionKey, reactive, toRaw } from "vue";
-import { PickerOpening } from "../components/emojiPicker.partial.obs";
 import { failedWords, inRoomKind, isRefusedForGood, messageForError } from "../errors.partial";
 import { isOwnMessage } from "../feedLayout.partial";
 import { CallResult } from "../platformCall.partial";
@@ -78,9 +77,8 @@ export type ActionNotice = {
 /**
  * What a message's bar, menu, sheet, editor, reactions or block button asks for, with the message
  * it was asked on. A block's button passes onSettled, so it stays busy until its action has
- * answered; a request for the picker passes what it is placed beside, and how the control asking
- * opens it, by what quick reactions it already offers; so does a request for a person's
- * card, made from the author's name or face or a chip, which names no message and says where the
+ * answered; a request for the picker passes the control asking, which it opens under; a request for
+ * a person's card, made from the author's name or face or a chip, names no message and says where the
  * card stands: under the row for the author, at the chip for a chip.
  */
 export type MessageActionRequest =
@@ -89,7 +87,7 @@ export type MessageActionRequest =
     | { kind: "saveEdit", message: TimelineMessage, body: string }
     | { kind: "server", message: TimelineMessage, action: MessageAction, onSettled?: () => void }
     | { kind: "react", message: TimelineMessage, code: string }
-    | { kind: "openPicker", message: TimelineMessage, anchor: HTMLElement, opener?: HTMLElement, opening?: PickerOpening }
+    | { kind: "openPicker", message: TimelineMessage, opener: HTMLElement }
     | { kind: "person", personAliasGuid: string, anchor: HTMLElement, place: CardPlace };
 
 /** What the actions reach outside themselves. */
@@ -581,7 +579,7 @@ export function isGroupStart(entries: readonly MenuEntry[], index: number): bool
     return index > 0 && entries[index].group !== entries[index - 1].group;
 }
 
-/** Where a message row's requests go, and the places on the row a picker is set beside. */
+/** Where a message row's requests go, and the place on the row a picker opens under. */
 export type MessageRowPlace = {
     /** The row's message, read at each choice; null while a send is not stored yet. */
     message: () => TimelineMessage | null;
@@ -591,8 +589,8 @@ export type MessageRowPlace = {
     /** Opens a thread, at a reply when the place names one. */
     openThread: (place: ThreadPlace) => void;
 
-    /** Where a picker asked for by a control is placed, for a control that may leave with its sheet. */
-    pickerAnchor: (anchor: HTMLElement) => HTMLElement;
+    /** What a picker asked for by a control opens under, for a control that leaves with its sheet. */
+    pickerOpener: (control: HTMLElement) => HTMLElement;
 };
 
 /** A message row's handlers for each of its parts, every choice made into a request. */
@@ -605,7 +603,7 @@ export type MessageRowRequests = {
         /** A menu entry chosen, by its key, about the message it was drawn for. */
         choose: (key: MessageMenuKey, message: TimelineMessage) => void;
         react: (message: TimelineMessage, code: string) => void;
-        openPicker: (message: TimelineMessage, anchor: HTMLElement, opening?: PickerOpening) => void;
+        openPicker: (message: TimelineMessage, control: HTMLElement) => void;
     };
 
     reactions: { toggle: (code: string) => void, openPicker: (opener: HTMLElement) => void };
@@ -623,11 +621,11 @@ export type MessageRowRequests = {
  * buttons: each choice as one request about the row's message, so every way of acting on a
  * message asks in the same words. Reply in thread opens the thread the message belongs to: its
  * own as a root, as its thread pill does, or its root's as a reply, landed on it, as its
- * "Replied to a thread" label does. A chip's add opens the box's tray at itself, which the person
- * pressed and is looking at, and focus comes back to it; the box keeps to its message should a
+ * "Replied to a thread" label does. A chip's add opens the picker at itself, which the person
+ * pressed and is looking at, and focus comes back to it; the picker keeps to its message should a
  * change take the add chip away while it is open.
  *
- * @param place Where the requests go, and the row's places a picker is set beside.
+ * @param place Where the requests go, and the place on the row a picker opens under.
  *
  * @returns The handlers for each part.
  */
@@ -656,11 +654,11 @@ export function messageRowRequests(place: MessageRowPlace): MessageRowRequests {
                 }
             },
             react: (message: TimelineMessage, code: string): void => place.request({ kind: "react", message, code }),
-            openPicker: (message: TimelineMessage, anchor: HTMLElement, opening?: PickerOpening): void => place.request({ kind: "openPicker", message, anchor: place.pickerAnchor(anchor), ...(opening ? { opening } : {}) })
+            openPicker: (message: TimelineMessage, control: HTMLElement): void => place.request({ kind: "openPicker", message, opener: place.pickerOpener(control) })
         },
         reactions: {
             toggle: (code: string): void => about(message => ({ kind: "react", message, code })),
-            openPicker: (opener: HTMLElement): void => about(message => ({ kind: "openPicker", message, anchor: opener, opener }))
+            openPicker: (opener: HTMLElement): void => about(message => ({ kind: "openPicker", message, opener }))
         },
         editor: {
             save: (body: string): void => about(message => ({ kind: "saveEdit", message, body })),

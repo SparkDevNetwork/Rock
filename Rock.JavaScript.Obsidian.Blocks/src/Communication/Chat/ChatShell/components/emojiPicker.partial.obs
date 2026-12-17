@@ -1,171 +1,116 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <component :is="pop ? Popover : 'div'" v-bind="frameProps" @keydown="onKeydown">
-        <div ref="rootElement" class="chat-picker" :class="{ 'is-tray': step === 'tray', 'is-sheet': isSheet }" :tabindex="pop ? undefined : -1">
-            <!--
-                One surface for both steps, so the tray grows into the full picker in place. Hosted
-                in the message box, the box is that surface; a sheet on a phone is the dialog itself,
-                and on a touch screen it takes focus.
-            -->
-            <div v-if="step === 'tray'" class="chat-picker-tray" role="toolbar" aria-label="Quick reactions" aria-orientation="horizontal">
-                <button v-for="(item, index) in trayItems"
-                        :key="item.code"
-                        type="button"
-                        class="chat-picker-cell"
-                        :tabindex="index === trayStop ? 0 : -1"
-                        :data-code="item.code"
-                        :aria-label="cellLabel(item)"
-                        :aria-pressed="isMine(item) ? 'true' : undefined"
-                        @click="choose(item)">
-                    <img v-if="!item.emoji && item.image_url" class="chat-picker-glyph" :src="item.image_url" alt="" />
-                    <span v-else class="chat-picker-glyph" aria-hidden="true">{{ item.emoji }}</span>
-                </button>
-                <span class="chat-picker-tray-sep" aria-hidden="true"></span>
-                <IconButton icon="plus"
-                            label="All emoji"
-                            :tabindex="trayStop === trayItems.length ? 0 : -1"
-                            @click="showAll" />
+    <Popover :popover="pop"
+             :label="mode === 'react' ? 'Add reaction' : 'Add emoji'"
+             :role="pop.isSheet.value ? '' : 'dialog'"
+             sheetHeight="picker"
+             @keydown="onKeydown">
+        <div class="chat-picker" :class="{ 'is-sheet': pop.isSheet.value }">
+            <div class="chat-picker-head">
+                <Field ref="searchField"
+                       leadingIcon="search"
+                       placeholder="Search emoji"
+                       autocomplete="off"
+                       spellcheck="false"
+                       aria-label="Search emoji"
+                       :aria-controls="gridId"
+                       :modelValue="query"
+                       @update:modelValue="onSearchInput"
+                       @keydown="onSearchKeydown" />
             </div>
 
-            <template v-else>
-                <div class="chat-picker-head">
-                    <Field ref="searchField"
-                           leadingIcon="search"
-                           placeholder="Search emoji"
-                           autocomplete="off"
-                           spellcheck="false"
-                           aria-label="Search emoji"
-                           :aria-controls="gridId"
-                           :modelValue="query"
-                           @update:modelValue="onSearchInput"
-                           @keydown="onSearchKeydown" />
+            <!-- One strip at one height: the tabs, or while searching the results' count, so nothing under the search field moves. -->
+            <div class="chat-picker-strip">
+                <div class="chat-picker-tabs" role="tablist" aria-label="Emoji categories" :hidden="isSearching">
+                    <button v-for="tab in tabs"
+                            :key="tab.id"
+                            type="button"
+                            role="tab"
+                            :aria-label="tab.label"
+                            :aria-selected="tab.id === selectedTab ? 'true' : 'false'"
+                            :aria-controls="gridId"
+                            :tabindex="tab.id === tabStop ? 0 : -1"
+                            @mouseenter="onTabEnter($event, tab.label)"
+                            @mouseleave="onTabLeave"
+                            @pointerdown="onTabPointerDown"
+                            @focus="onTabFocus($event, tab.label)"
+                            @blur="onTabBlur"
+                            @click="onTabClick(tab.id)">
+                        <Icon v-if="tab.id === recentId" name="clock" size="sm" />
+                        <span v-else class="chat-picker-tab-glyph" aria-hidden="true">{{ tab.glyph }}</span>
+                    </button>
+
+                    <!-- One tip for the tabs, moved to whichever the pointer rests on or a key reaches. -->
+                    <Tip :tip="tabTip">{{ tipText }}</Tip>
                 </div>
+                <span v-if="isSearching" class="chat-picker-results chat-section-label" data-testid="emoji-results">{{ resultsLabel }}</span>
+            </div>
 
-                <!-- One strip at one height: the tabs, or while searching the results' count, so nothing under the search field moves. -->
-                <div class="chat-picker-strip">
-                    <div class="chat-picker-tabs" role="tablist" aria-label="Emoji categories" :hidden="isSearching">
-                        <button v-for="tab in tabs"
-                                :key="tab.id"
-                                type="button"
-                                role="tab"
-                                :aria-label="tab.label"
-                                :aria-selected="tab.id === selectedTab ? 'true' : 'false'"
-                                :aria-controls="gridId"
-                                :tabindex="tab.id === tabStop ? 0 : -1"
-                                @mouseenter="onTabEnter($event, tab.label)"
-                                @mouseleave="onTabLeave"
-                                @pointerdown="onTabPointerDown"
-                                @focus="onTabFocus($event, tab.label)"
-                                @blur="onTabBlur"
-                                @click="onTabClick(tab.id)">
-                            <Icon v-if="tab.id === recentId" name="clock" size="sm" />
-                            <span v-else class="chat-picker-tab-glyph" aria-hidden="true">{{ tab.glyph }}</span>
-                        </button>
-
-                        <!-- One tip for the tabs, moved to whichever the pointer rests on or a key reaches. -->
-                        <Tip :tip="tabTip">{{ tipText }}</Tip>
-                    </div>
-                    <span v-if="isSearching" class="chat-picker-results chat-section-label" data-testid="emoji-results">{{ resultsLabel }}</span>
-                </div>
-
-                <div :id="gridId"
-                     ref="bodyElement"
-                     class="chat-picker-body"
-                     role="grid"
-                     aria-label="Emoji"
-                     :aria-busy="drawnSection === null ? 'true' : undefined"
-                     @mouseover="onCellHover"
-                     @focusin="onCellHover">
-                    <div v-if="drawnSection && drawnSection.rows.length > 0"
-                         :key="drawnSection.id"
-                         class="chat-picker-section"
-                         role="rowgroup"
-                         :aria-label="drawnSection.label">
-                        <div class="chat-picker-label chat-section-label" role="presentation">{{ drawnSection.label }}</div>
-                        <div class="chat-picker-grid">
-                            <div v-for="(row, rowIndex) in drawnSection.rows" :key="rowIndex" class="chat-picker-row" role="row">
-                                <button v-for="cell in row"
-                                        :key="cell.key"
-                                        type="button"
-                                        role="gridcell"
-                                        class="chat-picker-cell"
-                                        :class="{ 'is-first': cell.key === firstResultKey }"
-                                        :tabindex="cell.key === stopKey ? 0 : -1"
-                                        :data-code="cell.item.code"
-                                        :data-key="cell.key"
-                                        :aria-label="cellLabel(cell.item)"
-                                        :aria-pressed="isMine(cell.item) ? 'true' : undefined"
-                                        @click="choose(cell.item)">
-                                    <img v-if="!cell.item.emoji && cell.item.image_url" class="chat-picker-glyph" :src="cell.item.image_url" alt="" />
-                                    <span v-else class="chat-picker-glyph" aria-hidden="true">{{ cell.item.emoji }}</span>
-                                </button>
-                            </div>
+            <div :id="gridId"
+                 ref="bodyElement"
+                 class="chat-picker-body"
+                 role="grid"
+                 aria-label="Emoji"
+                 :aria-busy="drawnSection === null ? 'true' : undefined"
+                 @mouseover="onCellHover"
+                 @focusin="onCellHover">
+                <div v-if="drawnSection && drawnSection.rows.length > 0"
+                     :key="drawnSection.id"
+                     class="chat-picker-section"
+                     role="rowgroup"
+                     :aria-label="drawnSection.label">
+                    <div class="chat-picker-label chat-section-label" role="presentation">{{ drawnSection.label }}</div>
+                    <div class="chat-picker-grid">
+                        <div v-for="(row, rowIndex) in drawnSection.rows" :key="rowIndex" class="chat-picker-row" role="row">
+                            <button v-for="cell in row"
+                                    :key="cell.key"
+                                    type="button"
+                                    role="gridcell"
+                                    class="chat-picker-cell"
+                                    :class="{ 'is-first': cell.key === firstResultKey }"
+                                    :tabindex="cell.key === stopKey ? 0 : -1"
+                                    :data-code="cell.item.code"
+                                    :data-key="cell.key"
+                                    :aria-label="cellLabel(cell.item)"
+                                    :aria-pressed="isMine(cell.item) ? 'true' : undefined"
+                                    @click="choose(cell.item)">
+                                <img v-if="!cell.item.emoji && cell.item.image_url" class="chat-picker-glyph" :src="cell.item.image_url" alt="" />
+                                <span v-else class="chat-picker-glyph" aria-hidden="true">{{ cell.item.emoji }}</span>
+                            </button>
                         </div>
                     </div>
-
-                    <!-- A category's place while the catalog loads; the recents and the favorites need none. -->
-                    <div v-if="drawnSection === null" class="chat-picker-loading" aria-hidden="true">
-                        <div class="chat-picker-grid">
-                            <Skeleton v-for="index in 16" :key="index" shape="media" />
-                        </div>
-                    </div>
-
-                    <div v-if="isSearching && searchTotal === 0" class="chat-picker-empty" data-testid="emoji-empty">No emoji match “{{ query.trim() }}”</div>
-                    <div v-if="searchTotal > searchLimit" class="chat-picker-more" data-testid="emoji-more">Showing the first {{ searchLimit }}. Keep typing to narrow it down.</div>
                 </div>
 
-                <div class="chat-picker-foot" data-testid="emoji-preview">
-                    <template v-if="preview">
-                        <img v-if="!preview.emoji && preview.image_url" class="chat-picker-prev" :src="preview.image_url" alt="" />
-                        <span v-else class="chat-picker-prev" aria-hidden="true">{{ preview.emoji }}</span>
-                        <span class="chat-picker-name">
-                            {{ capitalized(preview.label) }}{{ isMine(preview) ? " (yours)" : "" }}
-                            <span>:{{ preview.code }}:</span>
-                        </span>
-                    </template>
-                    <span v-else class="chat-picker-name">
-                        {{ mode === "react" ? "Pick a reaction" : "Pick an emoji" }}
-                        <span>Hover or arrow to preview</span>
+                <!-- A category's place while the catalog loads; the recents and the favorites need none. -->
+                <div v-if="drawnSection === null" class="chat-picker-loading" aria-hidden="true">
+                    <div class="chat-picker-grid">
+                        <Skeleton v-for="index in 16" :key="index" shape="media" />
+                    </div>
+                </div>
+
+                <div v-if="isSearching && searchTotal === 0" class="chat-picker-empty" data-testid="emoji-empty">No emoji match “{{ query.trim() }}”</div>
+                <div v-if="searchTotal > searchLimit" class="chat-picker-more" data-testid="emoji-more">Showing the first {{ searchLimit }}. Keep typing to narrow it down.</div>
+            </div>
+
+            <div class="chat-picker-foot" data-testid="emoji-preview">
+                <template v-if="preview">
+                    <img v-if="!preview.emoji && preview.image_url" class="chat-picker-prev" :src="preview.image_url" alt="" />
+                    <span v-else class="chat-picker-prev" aria-hidden="true">{{ preview.emoji }}</span>
+                    <span class="chat-picker-name">
+                        {{ capitalized(preview.label) }}{{ isMine(preview) ? " (yours)" : "" }}
+                        <span>:{{ preview.code }}:</span>
                     </span>
-                </div>
-            </template>
+                </template>
+                <span v-else class="chat-picker-name">
+                    {{ mode === "react" ? "Pick a reaction" : "Pick an emoji" }}
+                    <span>Hover or arrow to preview</span>
+                </span>
+            </div>
         </div>
-    </component>
+    </Popover>
 </template>
 
 <style scoped>
-/*
-    Hosted in the message box, the picker takes the box's corners, which its foot rounds its fill
-    to; the box itself cuts nothing, so a focus outline at its edge is drawn whole.
-*/
-.chat-picker-host {
-    border-radius: inherit;
-}
-
-.chat-picker-host > .chat-picker {
-    border-radius: inherit;
-}
-
-/* The picker's frame is the sheet's shared one; the tray is as wide as what it holds. */
-.chat-picker.is-tray {
-    width: auto;
-}
-
-.chat-picker-tray {
-    display: flex;
-    gap: 2px;
-    align-items: center;
-    padding: 4px;
-}
-
-.chat-picker-tray-sep {
-    flex: none;
-    width: 1px;
-    height: 20px;
-    margin: 0 3px;
-    background: var(--chat-line);
-}
-
 .chat-picker-head {
     flex: none;
     padding: 10px 10px 4px;
@@ -429,25 +374,17 @@ img.chat-picker-prev {
     }
 }
 
-/* A phone too narrow for eight glyphs at 36px keeps the eight, a little smaller. */
-@media (max-width: 380px) {
-    .chat-picker-tray .chat-picker-cell {
-        width: 32px;
-        height: 32px;
-    }
-}
 </style>
 
 <script setup lang="ts">
     import { computed, getCurrentInstance, nextTick, onBeforeUnmount, onMounted, PropType, ref, watch } from "vue";
     import Field from "../ui/field.partial.obs";
     import Icon from "../ui/icon.partial.obs";
-    import IconButton from "../ui/iconButton.partial.obs";
     import Skeleton from "../ui/skeleton.partial.obs";
     import Tip from "../ui/tip.partial.obs";
     import { useTooltip } from "../ui/tooltip.partial";
     import { useAnnouncer } from "../ui/announcer.partial";
-    import { usePopover } from "../ui/popover.partial";
+    import { PopoverOptions, usePopover } from "../ui/popover.partial";
     import Popover from "../ui/popoverSurface.partial.obs";
     import { isHoverless } from "../ui/viewport.partial";
     import { useChatSession } from "../chatSession.partial";
@@ -473,18 +410,6 @@ img.chat-picker-prev {
         churchName: string;
     };
 
-    /**
-     * Where the picker opens: the quick tray of eight, the full picker one press past it, or the
-     * full picker straight away, for a control that has already offered the quick reactions.
-     */
-    export type PickerStep = "tray" | "full";
-
-    /**
-     * How a control opens the reaction picker: where it starts, the tray unless told, and the quick
-     * reactions of the bar the tray takes the place of, which the tray leads with so none is lost.
-     */
-    export type PickerOpening = { startsOn?: PickerStep, offered?: string[] };
-
     /** One drawn cell. The key tells a glyph in two sections apart, as favorites and a category. */
     type Cell = { key: string, item: PickerEmoji };
 
@@ -493,26 +418,10 @@ img.chat-picker-prev {
     // #endregion Types
 
     const props = defineProps({
-        /**
-         * Reacting, the picker is drawn inside the message box, which is its surface, places it and
-         * closes it: no popover of its own, the step it draws is the box's, and All emoji asks the
-         * box to grow. Inserting, from the composer, it is its own popover beside its anchor.
-         */
+        /** What a choice does: reacts to a message, the reader's own reactions marked, or puts the emoji in the text. */
         mode: {
             type: String as PropType<"react" | "insert">,
             default: "react"
-        },
-
-        /** Where the picker opens. The tray is for reacting; inserting always opens the full picker. */
-        startsOn: {
-            type: String as PropType<PickerStep>,
-            default: "full"
-        },
-
-        /** The quick reactions of the bar the tray takes the place of, which the tray leads with. */
-        offered: {
-            type: Array as PropType<string[]>,
-            default: () => []
         },
 
         source: {
@@ -526,10 +435,16 @@ img.chat-picker-prev {
             default: () => []
         },
 
-        /** Inserting, what the picker is placed beside and gives focus back to. */
+        /** What the picker is placed beside and gives focus back to. */
         anchor: {
             type: Object as PropType<HTMLElement | null>,
             default: null
+        },
+
+        /** Where it stands, for a host with its own rules, as the message bar; over its anchor from its start where none are given. */
+        placing: {
+            type: Object as PropType<PopoverOptions>,
+            default: undefined
         },
 
         /** Reacting on a phone's sheet, opened by a keyboard: focus starts on the first emoji, ringed. */
@@ -543,7 +458,6 @@ img.chat-picker-prev {
         (e: "react", code: string): void;
         (e: "insert", text: string, code: string): void;
         (e: "close"): void;
-        (e: "showAll"): void;
     }>();
 
     // #region Values
@@ -566,9 +480,6 @@ img.chat-picker-prev {
     const recentLimit = 8;
     const rowLength = 8;
 
-    /** The tray's glyphs, a row a reader can scan at once. */
-    const trayLength = 8;
-
     /**
      * How many search results are drawn: ten rows, about a category's worth. A letter or two can
      * match most of the catalog, and drawing every match would be the whole catalog's paint again.
@@ -579,25 +490,15 @@ img.chat-picker-prev {
     const gridId = `chat-picker-grid-${getCurrentInstance()?.uid ?? 0}`;
 
     /**
-     * Inserting, the popover the picker is drawn in: above the composer's emoji button, from its
-     * start; closed by a press outside it, focus going back to the button. On a phone it is a
-     * bottom sheet instead, as every picker there is. Reacting, the message box is its surface.
+     * The popover the picker is drawn in, closed by a press outside it, focus going back to what
+     * opened it. On a phone it is a bottom sheet instead, as every picker there is.
      */
     const session = useChatSession();
-    const pop = props.mode === "react" ? null : usePopover(computed(() => props.anchor ?? undefined), ref<HTMLElement>(), {
+    const pop = usePopover(computed(() => props.anchor ?? undefined), ref<HTMLElement>(), {
         placement: "top-start",
+        ...props.placing,
         isSheet: () => session.isPhone.value
     });
-
-    /** The surface it is drawn on: its own popover's, or the message box's. */
-    const frameProps = computed((): Record<string, unknown> => pop
-        ? { popover: pop, label: "Add emoji", role: pop.isSheet.value ? "" : "dialog", sheetHeight: "picker", tabindex: -1 }
-        : { class: "chat-picker-host" });
-
-    const isSheet = computed((): boolean => pop?.isSheet.value ?? session.isPhone.value);
-
-    const rootElement = ref<HTMLElement>();
-    const pickerElement = computed((): HTMLElement | undefined => pop?.floating.value ?? rootElement.value);
 
     /** The tab the one tip names, moved to whichever the pointer rests on or a key reaches. */
     const tipAnchor = ref<HTMLElement>();
@@ -612,12 +513,6 @@ img.chat-picker-prev {
     /** The search's input, which the full picker opens on and Up from the grid's top returns to. */
     const searchElement = computed((): HTMLInputElement | undefined => searchField.value?.inputElement);
     const bodyElement = ref<HTMLElement>();
-
-    /** The step on screen; inserting has no tray, since the composer's button offers no quick reactions. */
-    const step = ref<PickerStep>(props.mode === "react" ? props.startsOn : "full");
-
-    /** The tray's one tab stop, by place; the last place is All emoji. */
-    const trayStop = ref(0);
 
     const query = ref("");
 
@@ -661,17 +556,6 @@ img.chat-picker-prev {
         .filter((item): item is PickerEmoji => !!item));
 
     const favoriteItems = computed((): PickerEmoji[] => props.source.favorites.map(item => byCode.value.get(item.code) ?? item));
-
-    /**
-     * The tray: the quick reactions of the bar it took the place of first, so none is lost as the
-     * bar turns into it, then the reader's recents and the church's favorites, each once, eight in all.
-     */
-    const trayItems = computed((): PickerEmoji[] => {
-        const offered = props.offered
-            .map(code => byCode.value.get(code))
-            .filter((item): item is PickerEmoji => !!item);
-        return eachOnce([...offered, ...recents.value, ...favoriteItems.value]).slice(0, trayLength);
-    });
 
     const favoritesLabel = computed(() => `${props.source.churchName} favorites`);
 
@@ -814,13 +698,10 @@ img.chat-picker-prev {
     }
 
     function onKeydown(event: KeyboardEvent): void {
-        // One handler for the dialog, sent on by what has focus, since the tray, the tabs and the
-        // grid move by different keys and the search has its own.
+        // One handler for the dialog, sent on by what has focus, since the tabs and the grid move by
+        // different keys and the search has its own.
         const target = event.target as HTMLElement;
-        if (target.closest("[role='toolbar']")) {
-            onTrayKeydown(event, target);
-        }
-        else if (target.getAttribute("role") === "tab") {
+        if (target.getAttribute("role") === "tab") {
             onTabKeydown(event, target);
         }
         else if (target.getAttribute("role") === "gridcell") {
@@ -828,23 +709,9 @@ img.chat-picker-prev {
         }
     }
 
-    /** Left, Right, Home and End move along the tray, its glyphs then All emoji. */
-    function onTrayKeydown(event: KeyboardEvent, target: HTMLElement): void {
-        const all = Array.from(pickerElement.value?.querySelectorAll<HTMLElement>("[role='toolbar'] button") ?? []);
-        const index = all.indexOf(target);
-        const next = ({ ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: all.length - 1 } as Record<string, number>)[event.key];
-        if (next === undefined || !all[next]) {
-            return;
-        }
-
-        event.preventDefault();
-        trayStop.value = next;
-        all[next].focus();
-    }
-
     /** Left, Right, Home and End move between the tabs; choosing one is a press. */
     function onTabKeydown(event: KeyboardEvent, target: HTMLElement): void {
-        const all = Array.from(pickerElement.value?.querySelectorAll<HTMLElement>("[role='tab']") ?? []);
+        const all = Array.from(pop.floating.value?.querySelectorAll<HTMLElement>("[role='tab']") ?? []);
         const index = all.indexOf(target);
         const next = ({ ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: all.length - 1 } as Record<string, number>)[event.key];
         if (next === undefined || !all[next]) {
@@ -938,11 +805,6 @@ img.chat-picker-prev {
         }
 
         showSection(id);
-    }
-
-    /** All emoji: the box grows, and draws the full picker in the tray's place. */
-    function showAll(): void {
-        emit("showAll");
     }
 
     function onTabEnter(event: MouseEvent, label: string): void {
@@ -1044,39 +906,38 @@ img.chat-picker-prev {
         preview.value = cell.item;
     }
 
-    function choose(item: PickerEmoji): void {
-        // Reacting, the box gives the bar back on the choice.
-        if (!pop) {
-            emit("react", item.code);
-            return;
-        }
-
+    async function choose(item: PickerEmoji): Promise<void> {
         if (!pop.isOpen.value) {
             return;
         }
 
-        // An image emoji has no character to put in the text, so it goes in as the code the
-        // message draws it from.
-        emit("insert", item.emoji ?? `:${item.code}:`, item.code);
+        if (props.mode === "react") {
+            // A reaction redraws its message's chips, which can take the chip that opened the picker
+            // away, so it closes once that is drawn and gives focus to what is there then.
+            emit("react", item.code);
+            await nextTick();
+        }
+        else {
+            // An image emoji has no character to put in the text, so it goes in as the code the
+            // message draws it from.
+            emit("insert", item.emoji ?? `:${item.code}:`, item.code);
+        }
+
         pop.close({ isFocusReturned: true });
     }
 
     /**
-     * Focus for the step on screen: the tray's first glyph, or the full picker's search. On a touch
-     * screen the dialog itself takes it, as focus in the search would raise the keyboard over the
-     * grid, and Escape and the arrows still reach it.
+     * Focus as it opens: the search. On a touch screen the dialog itself takes it, as focus in the
+     * search would raise the keyboard over the grid, and Escape and the arrows still reach it.
      */
     function focusOnOpen(): void {
-        const isTouch = isHoverless();
-        const first = step.value === "tray" ? pickerElement.value?.querySelector<HTMLElement>("[role='toolbar'] button") : searchElement.value;
-
         // A keyboard opening a phone's sheet starts on the first emoji, so its ring says where the arrows begin.
-        if (isSheet.value && props.isKeyboardOpened && step.value === "full") {
+        if (pop.isSheet.value && props.isKeyboardOpened) {
             focusCell(results.value[0]);
             return;
         }
 
-        (isTouch ? pickerElement.value : first)?.focus({ preventScroll: true });
+        (isHoverless() ? pop.floating.value : searchElement.value)?.focus({ preventScroll: true });
     }
 
     // #endregion Functions
@@ -1084,18 +945,12 @@ img.chat-picker-prev {
     // #region Lifecycle Hooks
 
     onMounted(async () => {
-        // Reacting, the box is already drawn and placed; the picker only takes focus.
-        if (!pop) {
-            focusOnOpen();
-            return;
-        }
-
         // Only a removal anywhere on the page can take the anchor away, so that is all it watches:
         // placed beside a detached element the picker would float at the window's corner.
         if (props.anchor && typeof MutationObserver !== "undefined") {
             anchorObserver = new MutationObserver(() => {
                 if (props.anchor?.isConnected === false) {
-                    pop?.close();
+                    pop.close();
                 }
             });
             anchorObserver.observe(document.body, { childList: true, subtree: true });
@@ -1124,20 +979,16 @@ img.chat-picker-prev {
 
     // However it closes, by a choice, a key, a press elsewhere or its anchor going, the host hears
     // it at once and may remove the picker; the surface plays its own way out on the page meanwhile.
-    watch(() => pop?.isOpen.value, isOpen => {
+    watch(pop.isOpen, isOpen => {
         if (isOpen === false) {
             emit("close");
         }
     });
 
-    // Reacting, the box grows the tray into the picker in place, focus moving with it.
-    watch(() => props.startsOn, async next => {
-        if (!pop && step.value !== next) {
-            step.value = next;
-            await nextTick();
-            focusOnOpen();
-        }
-    });
-
     // #endregion Watchers
+
+    defineExpose({
+        /** Places it again now, for a host whose bar just moved. */
+        place: pop.place
+    });
 </script>

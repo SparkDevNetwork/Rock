@@ -940,7 +940,7 @@ img.chat-sheet-glyph {
         message: () => props.message,
         request: (request: MessageActionRequest) => emit("messageAction", request),
         openThread: place => emit("openThread", place),
-        pickerAnchor
+        pickerOpener
     });
 
     /**
@@ -990,30 +990,11 @@ img.chat-sheet-glyph {
         return props.message && props.reactionHost ? props.reactionHost.listReactors(props.message.id, code, after) : Promise.resolve(null);
     }
 
-    /**
-     * Where the picker is placed. The sheet's plus closes with the sheet, so a picker asked for
-     * from it is placed on the message, as the bar's own button would be: at the box's own place
-     * in the row, the dock, where a touch screen that is no phone grows it beside the message. A
-     * phone's picker is a sheet of its own, placed on the message.
-     */
-    function pickerAnchor(anchor: HTMLElement): HTMLElement {
+    /** What the picker opens under: the control asking, or the message where the sheet's plus asks, which closes with the sheet. */
+    function pickerOpener(control: HTMLElement): HTMLElement {
         const row = rowElement.value;
-        const isInSheet = !!sheet.value?.element?.contains(anchor);
-        if (!row || (row.contains(anchor) && !isInSheet)) {
-            return anchor;
-        }
-
-        return (session.isPhone.value ? null : barDock.value) ?? messageAnchor() ?? row;
+        return row && sheet.value?.element?.contains(control) ? row : control;
     }
-
-    /**
-     * The message a picker asked for from the sheet is placed on: its bubble, or the whole row in
-     * a channel, which draws no bubble, so the picker clears the name and the text.
-     */
-    function messageAnchor(): HTMLElement | null {
-        return rowElement.value?.querySelector<HTMLElement>(".chat-bubble") ?? rowElement.value ?? null;
-    }
-
 
     /** The row's element, which its column's list moves focus to as well. */
     function setRowElement(element: unknown): void {
@@ -1073,20 +1054,16 @@ img.chat-sheet-glyph {
         }
     }
 
-    /**
-     * The plus asks for the full picker, past its quick tray, which would only offer again the
-     * quick reactions the sheet has just shown. The sheet closes under it, so the picker is placed
-     * on the message rather than on this button.
-     */
+    /** The plus asks for the picker. The sheet closes under it, so the picker is placed on the message rather than on this button. */
     function onSheetMoreReactions(event: MouseEvent): void {
         const message = props.message;
         if (message) {
             // Closed first, so the picker takes focus after the row does; the sheet is drawn until
             // the next render, so the plus is still found inside it. The message itself, not the
             // props' view of it, so the host finds the very message it holds.
-            const anchor = event.currentTarget as HTMLElement;
+            const plus = event.currentTarget as HTMLElement;
             onSheetClose();
-            actionHandlers.openPicker(toRaw(message), anchor, { startsOn: "full" });
+            actionHandlers.openPicker(toRaw(message), plus);
         }
     }
 

@@ -5717,19 +5717,18 @@ describe("reactions", () => {
         expect(reactionsOf().toggleCode).toHaveBeenCalledWith(team.channel_id, 7, "pray");
     });
 
-    test("the picker opens on its quick tray beside what asked for it, fetches the catalog, and a choice reacts, is kept as recent and closes", async () => {
+    test("the picker opens on the church's favorites under what asked for it, fetches the catalog, and a choice reacts, is kept as recent and closes", async () => {
         const w = await mountBlock(1200);
         await openRow(w, team.channel_id);
-        const anchor = document.createElement("button");
-        shellRoot(w).append(anchor);
+        const opener = document.createElement("button");
+        shellRoot(w).append(opener);
 
-        w.findComponent(MessageFeedComponent).vm.$emit("messageAction", { kind: "openPicker", message: storedMessage(7), anchor });
+        w.findComponent(MessageFeedComponent).vm.$emit("messageAction", { kind: "openPicker", message: storedMessage(7), opener });
         await settle();
 
         expect(reactionsOf().loadCatalog).toHaveBeenCalledTimes(1);
-        expect(anchor.getAttribute("aria-expanded")).toBe("true");
-        expect(document.querySelector("[role='dialog'][aria-label='Add reaction'] [role='grid']")).toBeNull();
-        const cell = document.querySelector<HTMLElement>("[role='dialog'][aria-label='Add reaction'] [role='toolbar'] [data-code='pray']");
+        expect(opener.getAttribute("aria-expanded")).toBe("true");
+        const cell = pickerOf()?.querySelector<HTMLElement>("[role='grid'] [data-code='pray']");
         expect(cell).not.toBeNull();
 
         cell?.click();
@@ -5738,85 +5737,24 @@ describe("reactions", () => {
 
         expect(reactionsOf().toggleCode).toHaveBeenCalledWith(team.channel_id, 7, "pray");
         expect(reactionsOf().recordRecent).toHaveBeenCalledWith("pray");
-        expect(document.querySelector("[role='dialog'][aria-label='Add reaction']")).toBeNull();
-        expect(anchor.getAttribute("aria-expanded")).toBe("false");
+        expect(pickerOf()).toBeNull();
+        expect(opener.getAttribute("aria-expanded")).toBe("false");
     });
 
     const pickerOf = (): Element | null => document.querySelector("[role='dialog'][aria-label='Add reaction']");
 
-    test("asked for past the quick tray, as by the phone's sheet, opens on the full picker", async () => {
-        const w = await mountBlock(1200);
-        await openRow(w, team.channel_id);
-        const anchor = document.createElement("button");
-        shellRoot(w).append(anchor);
-
-        w.findComponent(MessageFeedComponent).vm.$emit("messageAction", { kind: "openPicker", message: storedMessage(7), anchor, opening: { startsOn: "full" } });
-        await settle();
-
-        expect(pickerOf()?.querySelector("[role='toolbar']")).toBeNull();
-        expect(pickerOf()?.querySelector("[role='grid'] [role='gridcell'][data-code='pray']")).not.toBeNull();
-    });
-
-    // The bar turns into the tray in place, so the tray leads with the bar's quick reactions, then
-    // the rest in their order, so none of the three is lost as the bar turns into it.
-    test("asked for by a bar's Add reaction, opens on a tray that leads with the bar's quick reactions", async () => {
-        const w = await mountBlock(1200);
-        await openRow(w, team.channel_id);
-        const anchor = document.createElement("button");
-        shellRoot(w).append(anchor);
-
-        w.findComponent(MessageFeedComponent).vm.$emit("messageAction", { kind: "openPicker", message: storedMessage(7), anchor });
-        await settle();
-        const fullTray = Array.from(pickerOf()?.querySelectorAll<HTMLElement>("[role='toolbar'] [data-code]") ?? []).map(cell => cell.dataset.code);
-        anchor.click();
-        w.findComponent(MessageFeedComponent).vm.$emit("messageAction", { kind: "openPicker", message: storedMessage(7), anchor });
-        await settle();
-        expect(pickerOf()).toBeNull();
-
-        // The bar's own, as the last of the tray, so leading with it reorders the tray.
-        expect(fullTray.length).toBeGreaterThan(1);
-        const offered = fullTray.slice(-1) as string[];
-        w.findComponent(MessageFeedComponent).vm.$emit("messageAction", { kind: "openPicker", message: storedMessage(7), anchor, opening: { offered } });
-        await settle();
-
-        const tray = Array.from(pickerOf()?.querySelectorAll<HTMLElement>("[role='toolbar'] [data-code]") ?? []).map(cell => cell.dataset.code);
-        expect(offered).toHaveLength(1);
-        expect(tray).toEqual([...offered, ...fullTray.filter(code => !offered.includes(code as string))]);
-    });
-
     test("asked for again by what opened it, closes", async () => {
         const w = await mountBlock(1200);
         await openRow(w, team.channel_id);
-        const anchor = document.createElement("button");
-        shellRoot(w).append(anchor);
-        const feed = w.findComponent(MessageFeedComponent);
-
-        feed.vm.$emit("messageAction", { kind: "openPicker", message: storedMessage(7), anchor });
-        await settle();
-        expect(pickerOf()).not.toBeNull();
-
-        feed.vm.$emit("messageAction", { kind: "openPicker", message: storedMessage(7), anchor });
-        await settle();
-
-        expect(pickerOf()).toBeNull();
-        expect(anchor.getAttribute("aria-expanded")).toBe("false");
-    });
-
-    test("asked for by an add chip and placed on its message, marks the add chip open and closes when the add chip asks again", async () => {
-        const w = await mountBlock(1200);
-        await openRow(w, team.channel_id);
-        const bubble = document.createElement("div");
         const opener = document.createElement("button");
-        shellRoot(w).append(bubble, opener);
+        shellRoot(w).append(opener);
         const feed = w.findComponent(MessageFeedComponent);
 
-        feed.vm.$emit("messageAction", { kind: "openPicker", message: storedMessage(7), anchor: bubble, opener });
+        feed.vm.$emit("messageAction", { kind: "openPicker", message: storedMessage(7), opener });
         await settle();
         expect(pickerOf()).not.toBeNull();
-        expect(opener.getAttribute("aria-expanded")).toBe("true");
-        expect(bubble.hasAttribute("aria-expanded")).toBe(false);
 
-        feed.vm.$emit("messageAction", { kind: "openPicker", message: storedMessage(7), anchor: bubble, opener });
+        feed.vm.$emit("messageAction", { kind: "openPicker", message: storedMessage(7), opener });
         await settle();
 
         expect(pickerOf()).toBeNull();
@@ -5829,10 +5767,10 @@ describe("reactions", () => {
         const timeline = timelineOf(team.channel_id);
         timeline.messages.push(storedMessage(7));
         await settle();
-        const anchor = document.createElement("button");
-        shellRoot(w).append(anchor);
+        const opener = document.createElement("button");
+        shellRoot(w).append(opener);
 
-        w.findComponent(MessageFeedComponent).vm.$emit("messageAction", { kind: "openPicker", message: timeline.messages[0], anchor });
+        w.findComponent(MessageFeedComponent).vm.$emit("messageAction", { kind: "openPicker", message: timeline.messages[0], opener });
         await settle();
         expect(pickerOf()?.querySelector("[data-code='pray']")?.getAttribute("aria-pressed")).not.toBe("true");
 
@@ -5850,15 +5788,15 @@ describe("reactions", () => {
         await settle();
         await w.get("[data-testid='frame-main'] [data-testid='thread-summary']").trigger("click");
         await settle();
-        const anchor = document.createElement("button");
-        w.get("[data-testid='frame-panel']").element.append(anchor);
+        const opener = document.createElement("button");
+        w.get("[data-testid='frame-panel']").element.append(opener);
 
-        w.findComponent(MessageFeedComponent).vm.$emit("messageAction", { kind: "openPicker", message: storedMessage(40), anchor });
+        w.findComponent(ThreadDrawerComponent).vm.$emit("messageAction", { kind: "openPicker", message: storedMessage(40), opener });
         await settle();
         expect(pickerOf()).not.toBeNull();
 
         // Focus back on what opened it, as after a quick look, so only the drawer's closing can close the picker.
-        anchor.focus();
+        opener.focus();
         await settle();
         expect(pickerOf()).not.toBeNull();
 
@@ -5869,9 +5807,8 @@ describe("reactions", () => {
     });
 });
 
-// A message's actions, its quick tray and its emoji picker are one box: the bar turns into the
-// tray, the tray grows into the picker, and each step moves focus into what is now drawn. The box
-// is drawn in the chat's root, so the feed's edges never cut it, yet it belongs to its message's
+// A message's actions are one box, and its emoji picker a surface of its own beside it, so opening
+// the picker changes nothing under the pointer. The box is drawn in the chat's root, so the feed's edges never cut it, yet it belongs to its message's
 // row: the pointer or a keyboard's focus on it holds it there. Only one floating layer shows at a
 // time, and a box whose column goes leaves focus on something drawn.
 describe("the message box", () => {
@@ -5915,31 +5852,31 @@ describe("the message box", () => {
         return !!element?.closest("[inert]");
     }
 
-    test("Add reaction turns the bar into the tray and All emoji the tray into the picker, one box throughout; Escape gives the bar back with focus on Add reaction", async () => {
+    test("Add reaction opens the picker beside the bar, which stays exactly as it was; Escape closes it with focus on Add reaction", async () => {
         const w = await mountBlock(1200, true);
         await openWithMessages(w, [7]);
         await rest(w, 7);
 
-        const box = boxes()[0];
-        expect(box).toBeDefined();
-        expect(box.dataset.layer).toBe("bar");
+        const [box] = boxes();
+        const add = box.querySelector<HTMLElement>("[data-testid='action-bar'] button[aria-label='More reactions']") as HTMLElement;
+        const labels = (): (string | null)[] => Array.from(box.querySelectorAll("button")).map(button => button.getAttribute("aria-label"));
+        const before = labels();
 
-        await press(box.querySelector("[data-testid='action-bar'] button[aria-label='More reactions']"));
+        await press(add);
         expect(boxes()).toEqual([box]);
-        expect(box.dataset.layer).toBe("tray");
-        expect(document.activeElement).toBe(box.querySelector("[role='toolbar'][aria-label='Quick reactions'] button"));
-
-        await press(box.querySelector("button[aria-label='All emoji']"));
-        expect(boxes()).toEqual([box]);
-        expect(box.dataset.layer).toBe("picker");
-        expect(document.activeElement).toBe(box.querySelector("input[aria-label='Search emoji']"));
+        expect(labels()).toEqual(before);
+        expect(add.getAttribute("aria-expanded")).toBe("true");
+        const picker = document.querySelector("[role='dialog'][aria-label='Add reaction']");
+        expect(box.contains(picker)).toBe(false);
+        expect(document.activeElement).toBe(picker?.querySelector("input[aria-label='Search emoji']"));
 
         document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
         await fadeOut();
 
+        expect(document.querySelector("[role='dialog'][aria-label='Add reaction']")).toBeNull();
         expect(boxes()).toEqual([box]);
-        expect(box.dataset.layer).toBe("bar");
-        expect(document.activeElement).toBe(box.querySelector("[data-testid='action-bar'] button[aria-label='More reactions']"));
+        expect(add.getAttribute("aria-expanded")).toBe("false");
+        expect(document.activeElement).toBe(add);
     });
 
     test("the pointer moving from the row onto the box keeps it past the grace, a keyboard's focus in it holds it, and focus on the next message takes it there", async () => {
@@ -5969,7 +5906,7 @@ describe("the message box", () => {
         expect(boxes().map(drawn => drawn.dataset.hotId)).toEqual(["8"]);
     });
 
-    test("raises nothing while another floating layer is open: the composer's emoji picker, a menu, or the drawer's tray", async () => {
+    test("raises nothing while another floating layer is open: the composer's emoji picker, a menu, or the drawer's picker", async () => {
         const w = await mountBlock(1200, true);
         await openWithMessages(w, [7]);
 
@@ -5982,7 +5919,7 @@ describe("the message box", () => {
         expect(boxes()).toHaveLength(0);
     });
 
-    test("a chip's smile-plus opens the one box at the tray on the chip's message, though the bar stood on another", async () => {
+    test("a chip's smile-plus opens the picker on the chip's message, though the bar stood on another", async () => {
         const w = await mountBlock(1200, true);
         const prayed = { reactions: [{ code: "pray", count: 2, mine: false, emoji: "🙏", image_url: null, label: "folded hands" }] } as Partial<TimelineMessage>;
         await openRow(w, team.channel_id);
@@ -5994,10 +5931,11 @@ describe("the message box", () => {
         const smilePlus = w.get<HTMLElement>("[data-testid='frame-main'] [data-message-id='8'] [data-testid='reaction-add']").element;
         await press(smilePlus);
 
-        expect(boxes().map(box => [box.dataset.hotId, box.dataset.layer])).toEqual([["8", "tray"]]);
+        expect(boxes().map(box => box.dataset.hotId)).toEqual(["8"]);
+        expect(document.querySelectorAll("[role='dialog'][aria-label='Add reaction']")).toHaveLength(1);
         expect(smilePlus.getAttribute("aria-expanded")).toBe("true");
 
-        // Placed against its place in the row, which the column moves to the chip's message.
+        // Drawn from the box's place in the row, which the column moves to the chip's message.
         const guard = document.querySelector("[data-testid='action-bar-guard']");
         expect(guard?.closest("[data-message-id]")?.getAttribute("data-message-id")).toBe("8");
     });
@@ -6026,26 +5964,27 @@ describe("the message box", () => {
         expect(isCardShut(7)).toBe(false);
     });
 
-    test("a room switch with focus in the tray takes the box away and leaves focus on something drawn and in reach", async () => {
+    test("a room switch with focus in the picker takes it and the box away and leaves focus on something drawn and in reach", async () => {
         const w = await mountBlock(1200, true);
         await openWithMessages(w, [7]);
 
-        // A keyboard reaches the message, then its box, then the tray.
+        // A keyboard reaches the message, then its box, then the picker.
         focusIsFromKeyboard(true);
         w.get<HTMLElement>("[data-testid='frame-main'] [data-message-id='7']").element.focus();
         await settle();
         await press(boxes()[0]?.querySelector("[data-testid='action-bar'] button[aria-label='More reactions']"));
-        expect(document.activeElement?.closest("[data-testid='message-box']")).not.toBeNull();
+        expect(document.activeElement?.closest("[role='dialog'][aria-label='Add reaction']")).not.toBeNull();
 
         await openRow(w, dmAnna.channel_id);
         await fadeOut();
 
         expect(boxes()).toHaveLength(0);
+        expect(document.querySelector("[role='dialog'][aria-label='Add reaction']")).toBeNull();
         expect(document.activeElement).not.toBe(document.body);
         expect(isInert(document.activeElement)).toBe(false);
     });
 
-    test("on a phone, the thread's sheet plus opens the thread's own box as a picker sheet; a touch rings nothing, a keyboard the first emoji", async () => {
+    test("on a phone, the thread's sheet plus opens the thread's own picker as a sheet; a touch rings nothing, a keyboard the first emoji", async () => {
         window.matchMedia = ((query: string) => ({ matches: query.includes("hover: none"), media: query, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
         const w = await mountBlock(375, true);
         focusIsFromKeyboard(false);
@@ -6058,7 +5997,7 @@ describe("the message box", () => {
         const anchor = document.createElement("button");
         w.get("[data-testid='frame-panel']").element.append(anchor);
 
-        drawer.vm.$emit("messageAction", { kind: "openPicker", message: storedMessage(40), anchor, opening: { startsOn: "full" } });
+        drawer.vm.$emit("messageAction", { kind: "openPicker", message: storedMessage(40), opener: anchor });
         await fadeOut();
 
         const sheet = document.querySelector<HTMLElement>("[role='dialog'][aria-label='Add reaction']");
@@ -6072,7 +6011,7 @@ describe("the message box", () => {
         focusVisible?.mockRestore();
         focusIsFromKeyboard(true);
         anchor.focus();
-        drawer.vm.$emit("messageAction", { kind: "openPicker", message: storedMessage(40), anchor, opening: { startsOn: "full" } });
+        drawer.vm.$emit("messageAction", { kind: "openPicker", message: storedMessage(40), opener: anchor });
         await fadeOut();
 
         expect(document.activeElement?.getAttribute("role")).toBe("gridcell");

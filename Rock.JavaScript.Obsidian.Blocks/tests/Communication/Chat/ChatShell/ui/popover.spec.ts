@@ -415,8 +415,7 @@ describe("the popover surface", () => {
         }
     });
 
-    // One family of floating surfaces, each with the surface's own corners: the emoji tray is now
-    // the message box's own layer, so no surface is drawn as a pill any more: the box is one 12px surface.
+    // One family of floating surfaces, each with the surface's own corners: none is drawn as a pill.
     it("draws every surface with the surface's own corners, never a pill", async () => {
         const wrapper = mount(SurfaceHost, { attachTo: document.body });
         const pop = (wrapper.vm as unknown as { pop: PopoverControl }).pop;

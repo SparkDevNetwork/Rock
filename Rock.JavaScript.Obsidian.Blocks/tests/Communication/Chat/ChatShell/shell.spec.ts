@@ -4258,8 +4258,8 @@ describe("reactions", () => {
         expect(h.shell.reactions.favorites).toEqual([thumbsUp]);
     });
 
-    // The picker's quick tray draws a recent from the catalog by its glyph, and its full picker
-    // the categories, so the catalog is on hand before the first open rather than fetched by it.
+    // The picker draws its favorites by their glyphs and its categories from the catalog, so the
+    // catalog is on hand before the first open rather than fetched by it.
     test("the emoji catalog is fetched once, after the first conversation is on screen", async () => {
         const h = build();
         const starting = h.shell.start();

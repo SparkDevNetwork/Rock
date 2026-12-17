@@ -314,7 +314,7 @@ const namedLiterals: Named[] = [
     { name: "emoji-lg", value: "28px" },
     { name: "emoji-jumbo", value: "40px" },
     { name: "emoji-chip", value: "15px" },
-    { name: "emoji-tool", value: "19px" },
+    { name: "emoji-tool", value: "17px" },
     { name: "emoji-tray", value: "24px" },
 
     // Layers, lowest first.

@@ -1736,8 +1736,6 @@ describe("the phone's action sheet", () => {
         expect(w.emitted("openThread")).toEqual([[{ rootId: 40, messageId: 51 }]]);
     });
 
-    // A bubble is the message in a direct message; a channel's message has no bubble, so the
-    // picker is placed on its whole row.
     test.each([["a direct message", false], ["a channel", true]] as const)("its plus asks for the picker placed on the message in %s, since the sheet closes under it", async (_kind, isChannel) => {
         const target = message();
         const w = onPhone({ message: target, isChannel, reactionHost: host([]) });
@@ -1746,32 +1744,7 @@ describe("the phone's action sheet", () => {
         sheet()?.querySelector<HTMLElement>("[data-testid='action-sheet-reactions'] button[aria-label='More reactions']")?.click();
         await nextTick();
 
-        const [request] = (w.emitted("messageAction") ?? [])[0] as [{ kind: string, anchor: HTMLElement, opening?: { startsOn?: string } }];
-        expect(request.kind).toBe("openPicker");
-        expect(request.anchor).toBe(isChannel ? root(w) : w.get(".chat-bubble").element);
-        expect(request.opening).toEqual({ startsOn: "full" });
-    });
-
-    // A touch screen that is no phone, a tablet, grows the picker as a box, not a sheet: asked for
-    // from the sheet's plus, it grows from the box's own place in the row, beside the message, as
-    // the bar's Add reaction does, never at the bubble's top corner.
-    test("its plus on a touch screen that is no phone places the picker at the box's own place in the row", async () => {
-        const original = window.matchMedia;
-        window.matchMedia = ((query: string) => ({ matches: query === "(hover: none)", media: query, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
-        try {
-            const w = onPhone({ message: message(), isPhone: false, reactionHost: host([]) });
-            await hold(w.element);
-
-            sheet()?.querySelector<HTMLElement>("[data-testid='action-sheet-reactions'] button[aria-label='More reactions']")?.click();
-            await nextTick();
-
-            const [request] = (w.emitted("messageAction") ?? [])[0] as [{ kind: string, anchor: HTMLElement }];
-            expect(request.kind).toBe("openPicker");
-            expect(request.anchor).toBe(w.get(".chat-tools-dock").element);
-        }
-        finally {
-            window.matchMedia = original;
-        }
+        expect(w.emitted("messageAction")).toEqual([[{ kind: "openPicker", message: target, opener: root(w) }]]);
     });
 
     // The sheet's own cells, moved here when the row came to draw it on the shared sheet: a
@@ -2095,17 +2068,15 @@ describe("the phone's action sheet", () => {
                 expect(sheet()).toBeNull();
             });
 
-            // The sheet has already offered six quick reactions, so its plus skips the picker's quick tray.
-            test("the plus asks for the full picker for the message, past the quick tray", async () => {
+            test("the plus asks for the picker for the message, and reacts with nothing", async () => {
                 const target = message();
                 const w = await openSheet({ message: target });
 
                 reactions()[6].click();
                 await nextTick();
 
-                const requests = (w.emitted("messageAction") ?? []).map(([request]) => request as { kind: string, message: TimelineMessage, opening?: unknown });
-                expect(requests.map(request => [request.kind, request.message, request.opening])).toEqual([["openPicker", target, { startsOn: "full" }]]);
-                expect(requests.some(request => request.kind === "react")).toBe(false);
+                const requests = (w.emitted("messageAction") ?? []).map(([request]) => request as { kind: string, message: TimelineMessage });
+                expect(requests.map(request => [request.kind, request.message])).toEqual([["openPicker", target]]);
             });
         });
     });
@@ -2304,18 +2275,16 @@ describe("the reactions row", () => {
         expect(w.emitted("messageAction")).toEqual([[{ kind: "react", message: target, code: "heart" }]]);
     });
 
-    // The add chip is what the person pressed and is looking at, so the message box's tray stands
-    // at it, and focus comes back to it; the box keeps to the message should the chip go.
+    // The add chip is what the person pressed and is looking at, so the picker opens at it, and focus
+    // comes back to it; the picker keeps to the message should the chip go.
     test.each([["a direct message", false], ["a channel", true]] as const)("its add chip asks for the picker placed at the add chip in %s, focus coming back to it", async (_kind, isChannel) => {
         const w = draw({ message: message({ reactions: [heart] } as Partial<TimelineMessage>), isChannel, reactionHost: host([]) });
 
         await w.get("[data-testid='reaction-add']").trigger("click");
 
-        const [request] = (w.emitted("messageAction") ?? [])[0] as [{ kind: string, anchor: HTMLElement, opener?: HTMLElement, opening?: unknown }];
+        const [request] = (w.emitted("messageAction") ?? [])[0] as [{ kind: string, opener: HTMLElement }];
         expect(request.kind).toBe("openPicker");
-        expect(request.anchor).toBe(w.get("[data-testid='reaction-add']").element);
         expect(request.opener).toBe(w.get("[data-testid='reaction-add']").element);
-        expect(request.opening).toBeUndefined();
     });
 
     test("tucks into the bubble, which grows its foot to make room", () => {

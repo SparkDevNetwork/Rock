@@ -2,20 +2,17 @@
 <template>
     <span ref="guard"
           class="chat-box-guard"
-          :tabindex="boxMessage && !pop.isSheet.value ? 0 : -1"
+          :tabindex="message && !isTouchLayout ? 0 : -1"
           data-testid="action-bar-guard"
           @focus="onGuardFocus"></span>
     <Teleport :to="overlayHost ?? 'body'" :disabled="!overlayHost">
         <div class="chat-box-layer">
             <!-- A plain element between the teleport and the fade: Vue 3.3 throws on a fading child of a teleport nested in the dock's teleport as its column moves or goes. -->
             <Transition name="chat-tools" :css="!isInstant">
-            <div v-if="isDrawn && !pop.isSheet.value"
+            <div v-if="isDrawn"
                  ref="boxElement"
                  class="chat-box"
-                 :role="layer === 'bar' ? undefined : 'dialog'"
-                 :aria-label="layer === 'bar' ? undefined : 'Add reaction'"
-                 :data-layer="layer"
-                 :data-hot-id="boxMessage?.id"
+                 :data-hot-id="message?.id"
                  data-testid="message-box"
                  :style="pop.floatingStyles.value"
                  @pointerover="onBoxPointerOver"
@@ -23,8 +20,7 @@
                  @focusin="onBoxFocusIn"
                  @focusout="onBoxFocusOut"
                  @keydown="onKeydown">
-                <div v-if="layer === 'bar'"
-                     ref="barElement"
+                <div ref="barElement"
                      class="chat-tools"
                      role="toolbar"
                      aria-orientation="horizontal"
@@ -44,7 +40,9 @@
                                 <span v-else class="chat-tool-glyph">{{ favorite.emoji }}</span>
                             </span>
                         </IconButton>
-                        <IconButton icon="smile-plus"
+                        <IconButton ref="addButton"
+                                    class="chat-tool-add"
+                                    icon="smile-plus"
                                     label="More reactions"
                                     tooltip="Add reaction"
                                     aria-haspopup="dialog"
@@ -71,29 +69,22 @@
                           @select="onMenuSelect"
                           @openChange="onMenuOpenChange" />
                 </div>
-                <EmojiPicker v-else
-                             mode="react"
-                             :startsOn="layer === 'tray' ? 'tray' : 'full'"
-                             :offered="held?.offered ?? []"
-                             :source="bars?.emojiSource.value ?? emptySource"
-                             :mine="bars?.pickerMine.value ?? []"
-                             :isKeyboardOpened="held?.isKeyboard ?? false"
-                             @react="onChoose"
-                             @showAll="bars?.showAllEmoji()" />
             </div>
             </Transition>
         </div>
     </Teleport>
 
-    <Popover v-if="pop.isSheet.value" :popover="pop" label="Add reaction" sheetHeight="picker">
-        <EmojiPicker v-if="held"
-                     mode="react"
-                     startsOn="full"
-                     :source="bars?.emojiSource.value ?? emptySource"
-                     :mine="bars?.pickerMine.value ?? []"
-                     :isKeyboardOpened="held.isKeyboard"
-                     @react="onChoose" />
-    </Popover>
+    <EmojiPicker v-if="held"
+                 ref="picker"
+                 :key="held.key"
+                 mode="react"
+                 :anchor="guard"
+                 :placing="pickerPlacing"
+                 :source="bars?.emojiSource.value ?? emptySource"
+                 :mine="bars?.pickerMine.value ?? []"
+                 :isKeyboardOpened="held.isKeyboard"
+                 @react="code => bars?.onPickerReact(code)"
+                 @close="bars?.closeReactionPicker()" />
 </template>
 
 <style scoped>
@@ -114,17 +105,19 @@
 }
 
 /*
-    One outlined surface for the bar, the tray and the picker, the popover family's look: one
-    hairline and a soft shadow. Fixed in the chat's root beside its message, so the column's edges
+    32px tall whatever it draws: a 28px button, 1px of room and a hairline. Its corners are its
+    buttons' grown by that room. Fixed in the chat's root beside its message, so the column's edges
     never cut it.
 */
 .chat-box {
+    --chat-icon-btn-s: 28px;
+    --chat-ic-size: 16px;
     z-index: var(--chat-z-popover);
     white-space: nowrap;
     background: var(--chat-raised);
-    border: 1px solid var(--chat-line);
-    border-radius: var(--chat-r-surface);
-    box-shadow: var(--chat-shadow-float);
+    border: 1px solid var(--chat-bar-line);
+    border-radius: var(--chat-r-row);
+    box-shadow: var(--chat-shadow-bar);
 }
 
 /* Pads the box's hit area, so the pointer moving onto it from the message never falls into a gap. */
@@ -138,15 +131,18 @@
 /* Each tool one shared icon button at its one size; the bar is that size and its padding. */
 .chat-tools {
     display: flex;
-    gap: 2px;
     align-items: center;
-    padding: 2px;
+    padding: 1px;
 }
 
 .chat-tools-react {
     display: flex;
-    gap: 2px;
     align-items: center;
+}
+
+/* Add reaction while its picker is open, so the eye goes back to what opened it. */
+.chat-tools .chat-tool-add[aria-expanded="true"] {
+    background: var(--chat-brand-tint);
 }
 
 /* A quick reaction's glyph fills its button, so the reader's own takes the button's whole face. */
@@ -190,8 +186,8 @@ img.chat-tool-glyph {
 .chat-tools-sep {
     flex: none;
     width: 1px;
-    height: 16px;
-    margin: 0 4px;
+    height: 14px;
+    margin: 0 3px;
     background: var(--chat-line);
 }
 
@@ -214,26 +210,25 @@ img.chat-tool-glyph {
 </style>
 
 <script setup lang="ts">
-    import { computed, nextTick, onBeforeUnmount, onMounted, PropType, ref, watch } from "vue";
+    import { ComponentPublicInstance, computed, nextTick, onBeforeUnmount, onMounted, PropType, ref, watch } from "vue";
     import Menu, { MenuItem } from "../ui/menu.partial.obs";
     import IconButton from "../ui/iconButton.partial.obs";
-    import Popover from "../ui/popoverSurface.partial.obs";
-    import { boundaryInsetPx, PopoverPlacement, tabPastEnd, usePopover } from "../ui/popover.partial";
+    import { boundaryInsetPx, PopoverOptions, PopoverPlacement, tabPastEnd, usePopover } from "../ui/popover.partial";
     import { overlayHostOf } from "../ui/tooltip.partial";
+    import { isHoverless } from "../ui/viewport.partial";
     import EmojiPicker, { PickerSource } from "./emojiPicker.partial.obs";
     import { useChatSession } from "../chatSession.partial";
     import { topIn } from "../composables/useNewestEnd.partial";
     import { useActionBars, useColumnActionBar } from "../composables/useActionBar.partial";
     import { isGroupStart, MenuEntry, messageMenu, MessageMenuContext, MessageMenuKey } from "../composables/useMessageActions.partial";
     import { timeLabel } from "../feedLayout.partial";
-    import { BoxLayer, ReactionFavorite, TimelineMessage } from "../types.partial";
+    import { ReactionFavorite, TimelineMessage } from "../types.partial";
 
-    // A message's one box: its actions as a bar, the quick tray Add reaction turns it into, and the
-    // emoji picker All emoji grows it into. Its place in the row is a guard of no size, which keeps
-    // the keyboard's way in and out and what it is placed beside; the box itself is drawn in the
-    // chat's root. Each step focuses what it draws; leaving the tray or the picker gives the bar
-    // back, focus on Add reaction. On a phone the box is the picker alone, a sheet, as every picker
-    // there is.
+    // A message's actions as a bar, and the emoji picker for a reaction to it. The bar's place in
+    // the row is a guard of no size, which keeps the keyboard's way in and out and what it is placed
+    // beside; the bar itself is drawn in the chat's root. Add reaction opens the picker under the
+    // bar, which stays exactly as it was; a chip's smile-plus opens it under itself. Closing it gives
+    // focus back to what opened it. On a phone the picker is a sheet, as every picker there is.
 
     defineOptions({ inheritAttrs: false });
 
@@ -318,7 +313,7 @@ img.chat-tool-glyph {
         /** A menu entry chosen, by its key, about the message it was drawn for. */
         (e: "choose", key: MessageMenuKey, message: TimelineMessage): void;
         (e: "react", message: TimelineMessage, code: string): void;
-        (e: "openPicker", message: TimelineMessage, anchor: HTMLElement, opening: { offered: string[] }): void;
+        (e: "openPicker", message: TimelineMessage, opener: HTMLElement): void;
         (e: "holdChange", isHeld: boolean): void;
     }>();
 
@@ -335,12 +330,15 @@ img.chat-tool-glyph {
     const besideGapPx = 6;
     const overGapPx = 4;
 
+    /** How far the picker stands off the bar, or off the chip that opened it. */
+    const pickerGapPx = 4;
+
     /**
      * A channel's box: lifted over its row's top so it straddles the edge and covers the least of
      * the words, in from the row's end, and how far inside the row it moves where the column's top
      * leaves no room for the lift.
      */
-    const channelLiftPx = 18;
+    const channelLiftPx = 16;
     const channelEndInsetPx = 14;
     const insideGapPx = 4;
 
@@ -360,6 +358,8 @@ img.chat-tool-glyph {
     const guard = ref<HTMLElement>();
     const boxElement = ref<HTMLElement>();
     const barElement = ref<HTMLElement>();
+    const addButton = ref<ComponentPublicInstance>();
+    const picker = ref<InstanceType<typeof EmojiPicker>>();
 
     const isMenuOpen = ref(false);
 
@@ -375,58 +375,63 @@ img.chat-tool-glyph {
     /** The chat's root, which the box is drawn in; null where it is drawn alone, in place. */
     const overlayHost = ref<HTMLElement | null>(null);
 
-    /** The block's grown box while it is this column's; read as the box is placed, so set before it. */
+    /** The block's open reaction picker while it is this column's. */
     const held = computed(() => {
         const box = bars?.held.value ?? null;
         return box && box.column === bars?.kindOf(guard.value) ? box : null;
     });
 
-    /**
-     * The control outside the box its grown form stands at, as the smile-plus under a message's
-     * chips, which the person pressed and is looking at, or the bubble, whose dock beside it holds
-     * the box's place rather than the bubble itself; null where the box grew from its own place in
-     * the row, as the bar's Add reaction asks, or from the row that holds that place.
-     */
-    const control = computed((): HTMLElement | null => {
-        const anchor = held.value?.anchor ?? null;
-        return anchor && guard.value && !anchor.contains(guard.value) ? anchor : null;
-    });
+    /** A phone, or a screen with no hover, whose messages act from a sheet: the bar is not drawn there. */
+    const isScreenHoverless = isHoverless();
+    const isTouchLayout = computed((): boolean => session.isPhone.value || isScreenHoverless);
 
     /**
-     * The box's floating: beside the bubble, away from the face, its top on the bubble's top; over
+     * The bar's floating: beside the bubble, away from the face, its top on the bubble's top; over
      * the bubble's top at its own edge, or under the bubble, only where the column has no room
      * beside for even the tools alone. A channel's at its row's top right, from the edge where its
-     * top goes. Grown by a control outside it, at that control instead. Kept inside its column. It
-     * is open, on the block's stack of floating layers, only while it is the tray or the picker:
-     * Escape, a press elsewhere or Tab past its end then give the bar back.
+     * top goes. Kept inside its column.
      */
     const pop = usePopover(guard, boxElement, {
         placement: placementOf,
-        offset: () => control.value ? overGapPx : props.isCommunity ? 0 : side.value === "beside" ? besideGapPx : overGapPx,
-        fallbackPlacements: fallbacksOf,
+        offset: () => props.isCommunity ? 0 : side.value === "beside" ? besideGapPx : overGapPx,
+        fallbackPlacements: () => !props.isCommunity && side.value === "over" ? [edgeOf("bottom")] : [],
         virtualAnchor: anchorBox,
         boundary: columnElement,
-        isSheet: () => session.isPhone.value,
-        returnTo: returnTarget,
-        alsoInside: () => held.value?.opener
+        isDismissable: false
     });
+
+    /**
+     * The picker's floating: under what opened it, lined up with the edge that stands clear of the
+     * face; over it where the window has no room under it; and where it has none over it either, a
+     * short window, at its side, so what opened it is never covered.
+     */
+    const pickerPlacing: PopoverOptions = {
+        placement: () => pickerEdge("bottom"),
+        fallbackPlacements: () => [pickerEdge("top"), "left-start", "right-start"],
+        offset: pickerGapPx,
+        virtualAnchor: pickerAnchorBox,
+        alsoInside: () => held.value?.opener,
+        returnTo: pickerReturn
+    };
 
     // #endregion Values
 
     // #region Computed Values
 
-    const layer = computed((): BoxLayer => held.value?.layer ?? "bar");
-
-    /** The message the box is on: the grown box's, else the one its column docks it on. */
-    const boxMessage = computed((): { id: number } | null => held.value ? { id: held.value.messageId } : props.message);
+    /** The control that opened the picker while it is still drawn, as a chip's smile-plus; none for a phone's sheet, which closed. */
+    function openControl(): HTMLElement | null {
+        const opener = held.value?.opener;
+        return opener?.isConnected && opener.matches("button") ? opener : null;
+    }
 
     /**
-     * A menu or the tray open from the box keeps it, wherever the pointer went. A keyboard's focus
-     * inside it keeps it too, which its column reads from the focus events that reach it.
+     * A menu or the picker open on the bar's message keeps the bar, wherever the pointer went. A
+     * keyboard's focus inside it keeps it too, which its column reads from the focus events that
+     * reach it.
      */
     const isHeld = computed((): boolean => isMenuOpen.value || !!held.value);
 
-    const isDrawn = computed((): boolean => !!held.value || (!!props.message && (props.isShown || isMenuOpen.value)));
+    const isDrawn = computed((): boolean => !!props.message && !isTouchLayout.value && (props.isShown || isHeld.value));
 
     /** The favorites the bar's form has room for, first first. */
     const quickReactions = computed((): ReactionFavorite[] => props.favorites.slice(0, quickCounts[form.value]));
@@ -507,36 +512,21 @@ img.chat-tool-glyph {
         }
     }
 
-    /**
-     * Add reaction turns the box into the tray, past the quick reactions the bar already shows. It
-     * asks from the box's place in the row, which is what the box stays placed beside.
-     */
-    function onOpenPicker(): void {
-        if (props.message && guard.value) {
-            emit("openPicker", props.message, guard.value, { offered: quickReactions.value.map(favorite => favorite.code) });
+    /** Add reaction opens the picker, or closes it when it is open. */
+    function onOpenPicker(event: MouseEvent): void {
+        if (props.message) {
+            emit("openPicker", props.message, event.currentTarget as HTMLElement);
         }
     }
 
     /**
-     * A choice in the tray or the picker reacts and gives the bar back, focus on what opened the
-     * box. The reaction redraws its message's chips in the patch it causes, which can take the
-     * chip that opened the box away, so the box closes once that patch is drawn and gives focus to
-     * what is there then.
-     */
-    async function onChoose(code: string): Promise<void> {
-        bars?.onPickerReact(code);
-        await nextTick();
-        pop.close({ isFocusReturned: true });
-    }
-
-    /**
-     * Tab reaching the box's place in the row goes on into the box, unless it is leaving the box.
-     * A box hidden there is shown by its column as the focus reaches its message, and focus goes
-     * in once it is drawn.
+     * Tab reaching the box's place in the row goes on into the box, unless it is leaving the box or
+     * the picker, whose way back into the page is here too. A box hidden there is shown by its
+     * column as the focus reaches its message, and focus goes in once it is drawn.
      */
     function onGuardFocus(event: FocusEvent): void {
         const from = event.relatedTarget;
-        if (from instanceof Node && boxElement.value?.contains(from)) {
+        if (held.value || (from instanceof Node && boxElement.value?.contains(from))) {
             return;
         }
 
@@ -575,7 +565,7 @@ img.chat-tool-glyph {
         const elements = toolElements();
         const index = elements.indexOf(event.target as HTMLElement);
 
-        // A key inside the open menu, the tray or the picker is theirs.
+        // A key inside the open menu is its own.
         if (index < 0) {
             return;
         }
@@ -625,9 +615,9 @@ img.chat-tool-glyph {
         return Array.from(barElement.value?.querySelectorAll<HTMLElement>(":scope > .chat-tools-react > button, :scope > button") ?? []);
     }
 
-    /** The bar's tab stop, or the first thing to focus in the tray or picker. */
+    /** The bar's tab stop. */
     function stopElement(): HTMLElement | null {
-        return toolElements().find(element => element.tabIndex === 0) ?? boxElement.value?.querySelector<HTMLElement>("button, input") ?? null;
+        return toolElements().find(element => element.tabIndex === 0) ?? null;
     }
 
     /** What the box's place in the row is placed against: the bubble, or a channel's row; the dock itself draws no box. */
@@ -649,18 +639,9 @@ img.chat-tool-glyph {
         return rect ?? null;
     }
 
-    /**
-     * What the box is placed against: the control that grew it while that control is drawn, else
-     * its message, the box going by the message's bubble or row where the control has gone, as a
-     * chip row another person's change takes away; a channel's bar hangs from its row's edge.
-     */
+    /** What the bar is placed against: its message's bubble and chips; a channel's hangs from its row's edge. */
     function anchorBox(): DOMRect | null {
-        const at = control.value;
-        if (at?.isConnected) {
-            return settledBox(at);
-        }
-
-        const bubble = props.isCommunity && !at ? channelEdge() : settledBox(hostElement());
+        const bubble = props.isCommunity ? channelEdge() : settledBox(hostElement());
         const chips = reactionRow();
         if (bubble && chips) {
             // Add reaction stands outside the row. Fit and place against its outer edge.
@@ -673,9 +654,25 @@ img.chat-tool-glyph {
         return bubble;
     }
 
-    /** A control under a message stands at the message's start, but under the reader's own bubble at its end. */
-    function controlEdge(vertical: "top" | "bottom"): PopoverPlacement {
-        return props.isOwn && !props.isCommunity ? `${vertical}-end` : `${vertical}-start`;
+    /**
+     * What the picker is placed against: the whole bar, whose edge it lines up with; the chip that
+     * opened it; or the message itself, where a phone's sheet asked or the chip has gone since, as
+     * a chip row another person's change takes away.
+     */
+    function pickerAnchorBox(): DOMRect | null {
+        const opener = openControl();
+        if (opener && boxElement.value?.contains(opener)) {
+            return boxElement.value.getBoundingClientRect();
+        }
+
+        return settledBox(opener ?? hostElement());
+    }
+
+    /** The picker's edge: a channel's bar stands at its row's end, the reader's own bubble at the column's; all else starts where it starts. */
+    function pickerEdge(vertical: "top" | "bottom"): PopoverPlacement {
+        const opener = openControl();
+        const isAtEnd = props.isCommunity ? !opener || !!boxElement.value?.contains(opener) : props.isOwn;
+        return isAtEnd ? `${vertical}-end` : `${vertical}-start`;
     }
 
     /** The scrolling column the box's message is in, which the box is kept inside. */
@@ -691,7 +688,7 @@ img.chat-tool-glyph {
     /**
      * Where a channel's box has its top right corner: lifted over its row's top, in from the row's
      * end; inside the row, under its top, where the lift would cross the column's inset. A line of
-     * no height, so the bar, the tray and the picker all hang from it and grow down from it.
+     * no height, so the bar hangs from it.
      */
     function channelEdge(): DOMRect | null {
         const row = settledBox(hostElement());
@@ -707,10 +704,6 @@ img.chat-tool-glyph {
     }
 
     function placementOf(): PopoverPlacement {
-        if (control.value) {
-            return controlEdge("top");
-        }
-
         if (props.isCommunity) {
             return "bottom-end";
         }
@@ -720,33 +713,6 @@ img.chat-tool-glyph {
         }
 
         return props.isOwn ? "left-start" : "right-start";
-    }
-
-    /**
-     * Where the box goes when its placement has no room. A channel's bar stays at its row's top,
-     * and a bar fitted beside its bubble stays there; over the bubble it goes under it where the
-     * column's top leaves no room. The tray and the picker, grown from the bar, grow up from where
-     * a channel's bar stood, or up beside a bubble's rather than down, else over or under the
-     * bubble, as room allows. Grown at a control, under it where there is no room over it.
-     */
-    function fallbacksOf(): PopoverPlacement[] {
-        if (control.value) {
-            return [controlEdge("bottom")];
-        }
-
-        if (props.isCommunity) {
-            return layer.value === "bar" ? [] : ["top-end"];
-        }
-
-        if (side.value === "over") {
-            return [edgeOf("bottom")];
-        }
-
-        if (layer.value === "bar") {
-            return [];
-        }
-
-        return [props.isOwn ? "left-end" : "right-end", edgeOf("top"), edgeOf("bottom")];
     }
 
     /** Draws the bar in a form and waits for it to be drawn, so it can be measured. */
@@ -766,8 +732,7 @@ img.chat-tool-glyph {
      * Fits the bar to the room around its message, all before the browser paints: a bubble's bar
      * takes the widest form that fits beside the bubble inside its column, measured as drawn; where
      * none fits it stands over the bubble's top in the column's form. A column of 560px or less,
-     * the thread drawer or a feed squeezed by a panel, keeps one quick reaction at most. The tray
-     * and the picker keep the side their bar stood on.
+     * the thread drawer or a feed squeezed by a panel, keeps one quick reaction at most.
      */
     async function fit(): Promise<void> {
         const box = boxElement.value;
@@ -781,7 +746,7 @@ img.chat-tool-glyph {
         const bounds = column.getBoundingClientRect();
         const widest: Form = bounds.width <= narrowColumnPx ? "one" : "full";
 
-        if (props.isCommunity || layer.value !== "bar") {
+        if (props.isCommunity) {
             await drawForm(widest);
             if (isFitting(run, box)) {
                 await pop.place();
@@ -812,40 +777,14 @@ img.chat-tool-glyph {
     }
 
     /**
-     * Where focus goes as the tray or the picker gives the bar back: the control outside the box
-     * that opened it, as a chip's smile-plus; on a phone, the message's row; else the bar's Add
-     * reaction, drawn again by then.
+     * Where focus goes as the picker closes: the control that opened it; where that has gone, as a
+     * chip the choice just took away, the bar's Add reaction; on a touch screen, the message's row.
      */
-    function returnTarget(): HTMLElement | null {
-        const opener = held.value?.opener ?? lastOpener;
-        if (opener && opener !== guard.value && opener.isConnected && !boxElement.value?.contains(opener)) {
-            return opener;
-        }
-
-        if (pop.isSheet.value) {
-            return guard.value?.closest<HTMLElement>("[data-message-id]") ?? null;
-        }
-
-        return toolElements().find(element => element.getAttribute("aria-label") === "More reactions") ?? null;
-    }
-
-    /** The opener of the grown box just closed, which the focus given back after the patch still reads. */
-    let lastOpener: HTMLElement | null = null;
-
-    /**
-     * Reveals a box that changed size from its old edges out, placed once at its new size: a clip
-     * rather than a height, so it is never placed again mid-grow. Its edges glide over the block's
-     * one move, which reduced motion takes to nothing, so there the new size is simply there.
-     */
-    function reveal(box: HTMLElement, before: DOMRect): void {
-        const after = box.getBoundingClientRect();
-        const duration = parseFloat(getComputedStyle(box).getPropertyValue("--chat-d-move"));
-        if (typeof box.animate !== "function" || !duration) {
-            return;
-        }
-
-        const inset = [before.top - after.top, after.right - before.right, after.bottom - before.bottom, before.left - after.left].map(side => `${Math.max(0, side)}px`).join(" ");
-        box.animate([{ clipPath: `inset(${inset})` }, { clipPath: "inset(0)" }], { duration, easing: getComputedStyle(box).getPropertyValue("--chat-ease-in").trim() || "ease-out" });
+    function pickerReturn(): HTMLElement | null {
+        return openControl()
+            ?? (isTouchLayout.value ? null : addButton.value?.$el as HTMLElement | undefined)
+            ?? guard.value?.closest<HTMLElement>("[data-message-id]")
+            ?? null;
     }
 
     // #endregion Functions
@@ -903,55 +842,14 @@ img.chat-tool-glyph {
         onCleanup(() => observer.disconnect());
     }, { flush: "post" });
 
-    // Grown, the box is on the stack of floating layers; given back, it leaves it. The block's
-    // grown box changing to another of this column's messages is a fresh opening.
-    watch(held, (box, previous) => {
-        if (box && previous && box.key !== previous.key) {
-            pop.close();
-        }
-
-        if (box) {
-            void pop.open();
-        }
-        else if (previous) {
-            lastOpener = previous.opener;
-            pop.close();
-        }
-    });
-
-    // Escape, a press elsewhere or Tab past its end close the grown box; the block hears it.
-    watch(pop.isOpen, isOpen => {
-        if (!isOpen && held.value) {
-            lastOpener = held.value.opener;
-            bars?.closeReactionPicker();
-        }
-    });
-
-    // Each swap is placed at its new size before it paints, and only once that place is drawn
-    // revealed from the old edges; measured sooner, a box keeping its far edge, beside the reader's
-    // own bubble or a channel row's end, would reveal from the wrong side and jump. The bar given
-    // back is fitted to its message again. A box that moved, to the control that grew it or from
-    // there back to the bar's place, shares no edges with where it was, so it is simply there.
-    watch([layer, control], async ([next, at], [, wasAt]) => {
-        const box = boxElement.value;
-        const before = box?.getBoundingClientRect();
-        await nextTick();
-        if (next === "bar") {
-            await fit();
-        }
-        else {
-            await pop.place();
-        }
-
-        if (box && before && box === boxElement.value && at === wasAt) {
-            reveal(box, before);
-        }
-    });
+    // The picker hangs from the bar, so it goes where the bar goes, in the same frame: a scroll of
+    // the column moves the bar first, and the picker's own watch would read the bar's old place.
+    watch(pop.floatingStyles, () => picker.value?.place(), { flush: "post" });
 
     /** Lets go of the open menu's mark on its message. */
     let releaseMenuHold: (() => void) | null = null;
 
-    // The menu open marks its message held, as the tray does, so the message's who-reacted card
+    // The menu open marks its message held, as the picker does, so the message's who-reacted card
     // stays shut while the menu is over it; the mark moves or goes with the menu.
     watch([isMenuOpen, () => props.message?.id], ([isOpen, id]) => {
         releaseMenuHold?.();

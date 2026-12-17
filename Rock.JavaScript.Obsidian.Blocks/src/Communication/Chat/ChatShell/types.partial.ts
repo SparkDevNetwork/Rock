@@ -1493,9 +1493,6 @@ export type RowElement = "div" | "li";
 
 // #region The message box
 
-/** What a message's one box draws: its actions, the quick tray they open, or the full emoji picker. */
-export type BoxLayer = "bar" | "tray" | "picker";
-
 /** A column of messages, with its own message box and composer: the conversation's feed or the thread drawer. */
 export type ColumnKind = "conversation" | "thread";
 

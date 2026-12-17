@@ -111,19 +111,17 @@ test("an author or chip pressed opens their card where the opener says, for the 
 
 // The message box is one per column, the conversation's or the thread drawer's, so the picker is
 // asked of the column it was asked in too.
-test("the picker opens for the room and the column it was asked in, with what opened it and where it starts", () => {
+test("the picker opens for the room and the column it was asked in, with what opened it", () => {
     const { view, openReactionPicker } = setUp(team);
-    const anchor = document.createElement("div");
     const opener = document.createElement("button");
 
-    view.onMessageAction({ kind: "openPicker", message, anchor, opener } as MessageActionRequest, null);
-    view.onMessageAction({ kind: "openPicker", message, anchor, opening: { startsOn: "full" } } as MessageActionRequest, null);
+    view.onMessageAction({ kind: "openPicker", message, opener } as MessageActionRequest, null);
 
-    expect(openReactionPicker.mock.calls).toEqual([["conversation", team, message, anchor, opener, undefined], ["conversation", team, message, anchor, undefined, { startsOn: "full" }]]);
+    expect(openReactionPicker.mock.calls).toEqual([["conversation", team, message, opener]]);
 
     const thread = setUp(null, { channelId: pair, rootId: 7 });
-    thread.view.onMessageAction({ kind: "openPicker", message, anchor, opener } as MessageActionRequest, 7);
-    expect(thread.openReactionPicker.mock.calls).toEqual([["thread", pair, message, anchor, opener, undefined]]);
+    thread.view.onMessageAction({ kind: "openPicker", message, opener } as MessageActionRequest, 7);
+    expect(thread.openReactionPicker.mock.calls).toEqual([["thread", pair, message, opener]]);
 });
 
 test("a quote waits under its place's key, and nothing is done once that place is gone", () => {

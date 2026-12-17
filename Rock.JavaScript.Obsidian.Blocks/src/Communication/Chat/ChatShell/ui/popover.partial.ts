@@ -49,7 +49,7 @@ export type PopoverOptions = {
 
     /**
      * A control apart from the anchor that a press counts as inside, as the chip that opened the
-     * message box: a press on it is its own to answer, which pressed again closes what it opened.
+     * emoji picker: a press on it is its own to answer, which pressed again closes what it opened.
      */
     alsoInside?: () => Element | null | undefined;
 
@@ -380,9 +380,8 @@ export function usePopover(anchor: Readonly<Ref<HTMLElement | undefined>>, float
             return;
         }
 
-        // A surface that turns back into the control it names, as the message box's tray into its
-        // bar's Add reaction, gives focus to that control once the patch the close causes draws it;
-        // unless what the close led to took focus first.
+        // A surface whose control is not drawn now gives focus to it once the patch the close causes
+        // draws it; unless what the close led to took focus first.
         const surface = floating.value;
         const focusedAtClose = document.activeElement;
         void nextTick(() => {

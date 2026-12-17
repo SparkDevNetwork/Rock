@@ -1305,7 +1305,7 @@
      * and what every message row and emoji picker reads of the reactions. The thread's column is the
      * one drawn in the panel.
      */
-    const { held: heldBox, reactionHost, emojiSource, openReactionPicker, closeReactionPicker } = provideActionBars(shell, organizationName, () => panelElement.value);
+    const { held: heldPicker, reactionHost, emojiSource, openReactionPicker, closeReactionPicker } = provideActionBars(shell, organizationName, () => panelElement.value);
 
     // #endregion Values
 
@@ -1933,11 +1933,10 @@
         }
     });
 
-    // The panel column keeps drawing a closing drawer while it narrows, so a box grown from the
+    // The panel column keeps drawing a closing drawer while it narrows, so a picker opened in the
     // drawer would float over it, beside a message going away; the drawer's closing closes it.
     watch(panelKind, () => {
-        const anchor = heldBox.value?.anchor;
-        if (anchor && panelElement.value?.contains(anchor)) {
+        if (heldPicker.value?.column === "thread") {
             closeReactionPicker();
         }
     });

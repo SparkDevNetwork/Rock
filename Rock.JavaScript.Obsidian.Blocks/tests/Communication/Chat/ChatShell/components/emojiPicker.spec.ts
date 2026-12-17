@@ -14,22 +14,17 @@
 // limitations under the License.
 // </copyright>
 //
-// The emoji picker, mounted. Reacting opens on a quick tray of eight glyphs, the reader's recents
-// then the church's favorites, with the full picker one press away; the composer's insert opens
-// straight on the full picker. The full picker is a search, a tab per section under it, and one
-// section drawn at a time, Recently used when there are any, the church's favorites first, then
+// The emoji picker, mounted: a search, a tab per section under it, and one section drawn at a time, Recently used when there are any, the church's favorites first, then
 // eight categories, with a foot naming the emoji in focus. Only what is on screen is in the page:
-// eight cells for the tray, one section's cells for the full picker, at most ten rows for a search.
+// one section's cells, at most ten rows for a search.
 // From a message it reacts, the reader's own reactions marked; from the composer it inserts, a
 // Unicode emoji as its glyph and an image emoji as its :code:. The grid is one tab stop moved by
-// the arrows, the tabs a tablist, the tray a toolbar, and typing on the grid goes to the search.
+// the arrows, the tabs a tablist, and typing on the grid goes to the search.
 //
 // The component these tests are written to, components/emojiPicker.partial.obs:
 //
 //   props: {
-//       mode: "react" | "insert",       react: drawn in the message box, which places and closes it; insert: its own popover
-//       startsOn: "tray" | "full",          where it opens; "full" by default, the tray in react mode only
-//       offered: string[],                 the quick reactions the control that opened it already shows, left out of the tray
+//       mode: "react" | "insert",          what a choice does
 //       source: {
 //           favorites: [{ code, label, emoji, image_url }],      the bootstrap's 24, in order
 //           catalog: [{ code, emoji, image_url, label, category, keywords }] | null,   null while it loads
@@ -37,14 +32,14 @@
 //           churchName: string
 //       },
 //       mine: string[],                    the codes the reader reacted with; marked in react mode only
-//       anchor: HTMLElement | null         inserting, what it is placed beside and gives focus back to
+//       anchor: HTMLElement | null         what it is placed beside and gives focus back to
+//       placing: PopoverOptions            where it stands, for a host with its own rules, as the message bar
 //   }
-//   emits: react(code), showAll(), insert(text, code), close()
+//   emits: react(code), insert(text, code), close()
 //
 // A category's id is the catalog's category: smileys, people, symbols, nature, food, activities,
-// travel, objects. The picker is drawn while mounted. Inserting it is role="dialog", "Add emoji"; reacting
-// the box is the dialog. The tray is role="toolbar" "Quick reactions", each glyph a button with data-code, then the
-// button "All emoji". The full picker's search is the input "Search emoji"; the tabs role="tablist"
+// travel, objects. The picker is drawn while mounted, role="dialog", "Add emoji" inserting and
+// "Add reaction" reacting. Its search is the input "Search emoji"; the tabs role="tablist"
 // "Emoji categories", one role="tab" per section named as it is, above the grid; the grid
 // role="grid", its one section a role="rowgroup" named for its heading, rows of eight role="row",
 // each emoji a role="gridcell" button with data-code. The live line is said through the announcer,
@@ -148,7 +143,7 @@ const fullCatalog: Emoji[] = fullSizes.flatMap(([category, size]) => Array.from(
 let wrapper: VueWrapper | null = null;
 let anchor: HTMLButtonElement;
 
-type PickerProps = { mode?: "react" | "insert", startsOn?: "tray" | "full", offered?: string[], recents?: string[], catalog?: Emoji[] | null, mine?: string[], isPhone?: boolean };
+type PickerProps = { mode?: "react" | "insert", recents?: string[], catalog?: Emoji[] | null, mine?: string[], isPhone?: boolean };
 
 async function settle(): Promise<void> {
     for (let i = 0; i < 3; i++) {
@@ -166,13 +161,9 @@ async function open(props: PickerProps = {}): Promise<VueWrapper> {
     wrapper = mount(EmojiPicker, {
         props: {
             mode: props.mode ?? "react",
-            ...(props.startsOn ? { startsOn: props.startsOn } : {}),
-            ...(props.offered ? { offered: props.offered } : {}),
             source: { favorites, catalog: props.catalog === undefined ? catalog : props.catalog, recents: props.recents ?? [], churchName: "Cedar Hill" },
             mine: props.mine ?? [],
-            anchor,
-            // Reacting, the picker is drawn in the message box, which grows it on All emoji.
-            onShowAll: () => wrapper?.setProps({ startsOn: "full" })
+            anchor
         },
         attachTo: document.body,
         global: { provide: providedSession({ isPhone: props.isPhone ?? false }) }
@@ -220,7 +211,7 @@ function cells(): HTMLElement[] {
     return cellsOf(document.querySelector("[role='grid']") as Element);
 }
 
-/** Every emoji button in the page, tray or grid, which is what the browser has to lay out and paint. */
+/** Every emoji button in the page, which is what the browser has to lay out and paint. */
 function drawnGlyphs(): number {
     return document.querySelectorAll(".chat-picker button[data-code]").length;
 }
@@ -267,18 +258,6 @@ function selectedTab(): string | null {
     return tabs().find(t => t.getAttribute("aria-selected") === "true")?.getAttribute("aria-label") ?? null;
 }
 
-function trayGlyphs(): HTMLElement[] {
-    return Array.from(document.querySelectorAll<HTMLElement>("[role='toolbar'][aria-label='Quick reactions'] button[data-code]"));
-}
-
-function allEmoji(): HTMLElement {
-    const button = document.querySelector<HTMLElement>("[role='toolbar'][aria-label='Quick reactions'] button[aria-label='All emoji']");
-    if (!button) {
-        throw new Error("No All emoji");
-    }
-    return button;
-}
-
 beforeAll(() => {
     // jsdom has no ResizeObserver, and floating placement keeps the popover beside its anchor with one.
     if (typeof window.ResizeObserver === "undefined") {
@@ -299,105 +278,42 @@ afterEach(() => {
 
 // #endregion Helpers
 
-describe("the quick tray", () => {
-    test("draws eight glyphs, the recents newest first then the favorites, each once, and nothing else of the picker", async () => {
-        await open({ startsOn: "tray", recents: ["fire", "grinning", "thumbsup"] });
+describe("reacting", () => {
+    test("opens on the church's favorites, its eight quick reactions first, the search focused, and says it is Add reaction", async () => {
+        await open({ recents: ["fire"] });
 
-        expect(codesOf(trayGlyphs())).toEqual(["fire", "grinning", "thumbsup", "heart", "joy", "open_mouth", "cry", "pray"]);
-        expect(drawnGlyphs()).toBe(8);
-        expect(document.querySelector("[role='grid']")).toBeNull();
-        expect(document.querySelector("input[aria-label='Search emoji']")).toBeNull();
-    });
-
-    // The bar turns into the tray in place, so the bar's quick reactions are gone from the screen
-    // once it opens: the tray leads with them, then five more, and All emoji last, so
-    // none of the three is lost as the bar turns into it.
-    test("leads with the quick reactions the control that opened it showed, then fills from the recents then the favorites", async () => {
-        await open({ startsOn: "tray", offered: ["thumbsup", "heart", "joy"], recents: ["fire", "heart", "grinning"] });
-
-        expect(codesOf(trayGlyphs())).toEqual(["thumbsup", "heart", "joy", "fire", "grinning", "open_mouth", "cry", "pray"]);
-        expect(trayGlyphs()).toHaveLength(8);
-    });
-
-    test("with no recents is the first eight favorites, and leaves out a recent it no longer knows", async () => {
-        await open({ startsOn: "tray", recents: ["retired_code"] });
-
-        expect(codesOf(trayGlyphs())).toEqual(favorites.slice(0, 8).map(f => f.code));
-    });
-
-    test("draws a recent from the catalog by its glyph, and a recent the catalog has not brought yet is left out", async () => {
-        await open({ startsOn: "tray", recents: ["wave", "pray"], catalog: null });
-
-        expect(codesOf(trayGlyphs())).toEqual(["pray", "thumbsup", "heart", "joy", "open_mouth", "cry", "tada", "raised_hands"]);
-    });
-
-    // The message box it is drawn in is the dialog named Add reaction (frame.spec reads it there).
-    test("is a toolbar, its first glyph focused on open and the one tab stop", async () => {
-        await open({ startsOn: "tray" });
-
-        expect(document.activeElement).toBe(trayGlyphs()[0]);
-        const stops = Array.from(document.querySelectorAll("[role='toolbar'] button")).filter(b => b.getAttribute("tabindex") === "0");
-        expect(stops).toEqual([trayGlyphs()[0]]);
-    });
-
-    test("Right, Left, Home and End move along it, All emoji last", async () => {
-        await open({ startsOn: "tray" });
-        const glyphs = trayGlyphs();
-
-        await press(glyphs[0], "ArrowRight");
-        expect(document.activeElement).toBe(glyphs[1]);
-
-        await press(glyphs[1], "ArrowLeft");
-        expect(document.activeElement).toBe(glyphs[0]);
-
-        await press(glyphs[0], "End");
-        expect(document.activeElement).toBe(allEmoji());
-        expect(allEmoji().getAttribute("tabindex")).toBe("0");
-
-        await press(allEmoji(), "Home");
-        expect(document.activeElement).toBe(glyphs[0]);
-    });
-
-    test("names each glyph and marks the reader's own", async () => {
-        await open({ startsOn: "tray", mine: ["heart"] });
-
-        expect(trayGlyphs()[0].getAttribute("aria-label")).toBe("Thumbs up");
-        expect(trayGlyphs()[1].getAttribute("aria-label")).toBe("Red heart, you reacted");
-        expect(trayGlyphs()[1].getAttribute("aria-pressed")).toBe("true");
-        expect(trayGlyphs()[0].getAttribute("aria-pressed")).not.toBe("true");
-    });
-
-    // Closing, by a choice or Escape, and where focus goes then, are the message box's: its cells
-    // in actionBar.spec and frame.spec.
-    test("a glyph asks to react with its code", async () => {
-        const w = await open({ startsOn: "tray" });
-
-        trayGlyphs()[5].click();
-        await settle();
-
-        expect(w.emitted("react")).toEqual([["pray"]]);
-    });
-
-    test("All emoji opens the full picker in its place, on the favorites, the search focused, nothing chosen or closed", async () => {
-        const w = await open({ startsOn: "tray" });
-
-        allEmoji().click();
-        await settle();
-
-        expect(trayGlyphs()).toHaveLength(0);
+        expect(document.querySelector("[role='dialog']")?.getAttribute("aria-label")).toBe("Add reaction");
         expect(sectionLabels()).toEqual(["Cedar Hill favorites"]);
-        expect(drawnGlyphs()).toBe(24);
+        expect(codesOf(cells()).slice(0, 8)).toEqual(favorites.slice(0, 8).map(f => f.code));
+        expect(document.querySelector("[role='toolbar']")).toBeNull();
         expect(document.activeElement).toBe(search());
-        expect(w.emitted("showAll")).toHaveLength(1);
-        expect(w.emitted("react")).toBeUndefined();
-        expect(w.emitted("close")).toBeUndefined();
     });
 
-    test("is never drawn in insert mode, which opens on the full picker", async () => {
-        await open({ mode: "insert", startsOn: "tray" });
+    // The reaction redraws its message's chips, which can take away the chip that opened the
+    // picker, so where focus goes is read once that is drawn.
+    test("a choice asks to react with its code, then closes, focus where its host says once the reaction is drawn", async () => {
+        const kept = document.createElement("button");
+        anchor = document.createElement("button");
+        document.body.append(anchor);
+        wrapper = mount(EmojiPicker, {
+            props: {
+                mode: "react",
+                source: { favorites, catalog, recents: [], churchName: "Cedar Hill" },
+                anchor,
+                placing: { returnTo: () => kept.isConnected ? kept : anchor },
+                onReact: () => void nextTick(() => document.body.append(kept))
+            },
+            attachTo: document.body,
+            global: { provide: providedSession({ isPhone: false }) }
+        });
+        await settle();
 
-        expect(trayGlyphs()).toHaveLength(0);
-        expect(sectionLabels()).toEqual(["Cedar Hill favorites"]);
+        cellAt("Cedar Hill favorites", 0, 5).click();
+        await settle();
+
+        expect(wrapper.emitted("react")).toEqual([["pray"]]);
+        expect(wrapper.emitted("close")).toHaveLength(1);
+        expect(document.activeElement).toBe(kept);
     });
 });
 
@@ -690,22 +606,10 @@ describe("the tabs", () => {
     });
 });
 
-// Every control names itself in a tip, never the browser's title, which shows late and
-// unstyled; reacting, it is drawn inside the message box and brings no popover of its own, which
-// the box already is.
-describe("its names and its host", () => {
-    test("the tabs and All emoji carry tips and no title", async () => {
-        await open({ startsOn: "tray" });
-        const all = document.querySelector<HTMLElement>("button[aria-label='All emoji']") as HTMLElement;
-        expect(all.hasAttribute("title")).toBe(false);
-        all.dispatchEvent(new MouseEvent("mouseenter"));
-        await new Promise(resolve => setTimeout(resolve, 600));
-        await settle();
-        expect(Array.from(document.querySelectorAll("[role='tooltip']")).map(tip => (tip.textContent ?? "").trim())).toEqual(["All emoji"]);
-
-        all.click();
-        await settle();
-        await settle();
+// Every control names itself in a tip, never the browser's title, which shows late and unstyled.
+describe("its names", () => {
+    test("the tabs carry tips and no title", async () => {
+        await open();
         expect(tabs().filter(t => t.hasAttribute("title"))).toHaveLength(0);
         tabs()[0].dispatchEvent(new MouseEvent("mouseenter"));
         await new Promise(resolve => setTimeout(resolve, 600));
@@ -713,27 +617,10 @@ describe("its names and its host", () => {
         expect(Array.from(document.querySelectorAll("[role='tooltip']")).map(tip => (tip.textContent ?? "").trim())).toContain("Cedar Hill favorites");
     });
 
-    // Reacting is done only from the message box, so the react mode is the form drawn in it; only
-    // inserting, from the composer, brings a popover of its own.
-    test("reacting, it is drawn in the message box: the step it is given and no popover of its own", async () => {
-        wrapper = mount(EmojiPicker, {
-            props: { mode: "react", startsOn: "tray", source: { favorites, catalog, recents: [], churchName: "Cedar Hill" } },
-            attachTo: document.body,
-            global: { provide: providedSession({ isPhone: false }) }
-        });
-        await settle();
-
-        expect(document.querySelector("[data-testid='popover']")).toBeNull();
-        expect(document.querySelector("[role='toolbar'][aria-label='Quick reactions']")).not.toBeNull();
-
-        document.querySelector<HTMLElement>("button[aria-label='All emoji']")?.click();
-        await settle();
-        expect(wrapper.emitted("showAll")).toHaveLength(1);
-    });
 });
 
-// Inserting, it is placed beside the composer's emoji button; reacting, the message box places
-// itself, away from the face on either side of a bubble (actionBar.spec, "the bar beside a bubble").
+// Inserting, it is placed over the composer's emoji button; reacting, the message bar says where
+// (actionBar.spec, "the picker").
 describe("where it is placed", () => {
     /** Opens the composer's picker beside an anchor at a given box, in a window 1000 by 800. */
     async function openAt(box: { left: number, top: number, width: number, height: number }): Promise<HTMLElement> {
@@ -780,31 +667,21 @@ describe("where it is placed", () => {
 });
 
 // On a phone every picker is a bottom sheet over a scrim, the sheet itself the dialog, as the GIF
-// picker is: the full picker at the picker's height, its grid scrolling inside it; the quick tray
-// as tall as what it holds. Beside its anchor on a wider screen it stays a popover.
+// picker is, at the picker's height, its grid scrolling inside it. Beside its anchor on a wider screen it stays a popover.
 describe("on a phone", () => {
     function sheet(): HTMLElement | null {
         return document.querySelector<HTMLElement>("[data-testid='sheet']");
     }
 
-    test("the full picker is a sheet of the picker's height, and the dialog is the sheet", async () => {
-        await open({ mode: "insert", isPhone: true });
+    test.each([["insert", "Add emoji"], ["react", "Add reaction"]] as const)("to %s it is a sheet of the picker's height, and the dialog is the sheet", async (mode, name) => {
+        await open({ mode, isPhone: true });
 
         expect(sheet()).not.toBeNull();
         expect(search().closest("[data-testid='sheet']")).toBe(sheet());
         expect(sheet()?.classList.contains("is-picker")).toBe(true);
-        expect(sheet()?.getAttribute("aria-label")).toBe("Add emoji");
+        expect(sheet()?.getAttribute("aria-label")).toBe(name);
         expect(document.querySelectorAll("[role='dialog']")).toHaveLength(1);
         expect(document.querySelector(".chat-popover")).toBeNull();
-    });
-
-    // A phone's box opens the full picker as its own sheet, named Add reaction (frame.spec), so
-    // the picker drawn in it brings no second sheet.
-    test("reacting, it draws no sheet of its own, the message box's sheet holding it", async () => {
-        await open({ isPhone: true });
-
-        expect(sheet()).toBeNull();
-        expect(document.querySelector(".chat-picker.is-sheet")).not.toBeNull();
     });
 
     test("beside its anchor on a wider screen it stays a popover", async () => {
@@ -815,8 +692,6 @@ describe("on a phone", () => {
     });
 });
 
-// Inserting, the picker closes itself; reacting, the message box closes (actionBar.spec: a
-// choice, Escape, and the control that opened it going).
 describe("closing", () => {
     test("closes once what opened it leaves the page, as when its row or drawer goes", async () => {
         const w = await open({ mode: "insert" });

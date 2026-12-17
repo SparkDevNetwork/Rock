@@ -27,7 +27,6 @@
 // so it needs the block's frame and elements, which the shell's half never sees.
 
 import { computed, getCurrentScope, nextTick, onBeforeUnmount, provide, ref, Ref, shallowRef, watch, WatchStopHandle } from "vue";
-import { PickerOpening } from "../components/emojiPicker.partial.obs";
 import { isOwnMessage } from "../feedLayout.partial";
 import type { ChatShell } from "../shell.partial";
 import { CardPlace, ChatError, ChatPerson, ColumnKind, PersonProfile, TimelineMessage } from "../types.partial";
@@ -54,8 +53,8 @@ export type OverlaysViewDependencies = {
     frame: Pick<Frame, "panelKind" | "mainView" | "panelElement" | "mainElement" | "isPhone" | "drawnThread" | "rooms"
         | "closePanel" | "notePersonOpener" | "openPersonPanel" | "openFromMainView" | "openMainView" | "onListPanel" | "focusStop">;
 
-    /** Opens the message box of the column that asked past its bar, for a message, beside what asked. */
-    openReactionPicker: (column: ColumnKind, channelId: string, message: TimelineMessage, anchor: HTMLElement, opener?: HTMLElement, opening?: PickerOpening) => void;
+    /** Opens the reaction picker in the column that asked, for a message, under what asked. */
+    openReactionPicker: (column: ColumnKind, channelId: string, message: TimelineMessage, opener: HTMLElement) => void;
 
     closeReactionPicker: () => void;
 };
@@ -496,7 +495,7 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
                 break;
 
             case "openPicker":
-                dependencies.openReactionPicker(rootId === null ? "conversation" : "thread", channelId, request.message, request.anchor, request.opener, request.opening);
+                dependencies.openReactionPicker(rootId === null ? "conversation" : "thread", channelId, request.message, request.opener);
                 break;
 
             // the person is read for the room the author or chip was pressed in

@@ -34,10 +34,9 @@
 //       isShown: boolean                   the column shows its bar on this message
 //       isInstant: boolean                 the column showed or hid it without a fade
 //       favorites: [{ code, label, emoji, image_url }]   the bootstrap's favorites; the first three are quick
-//       pickerAnchor: HTMLElement | null   what the open picker is placed beside; the bar holding it stays
 //   }
 //   emits: replyInThread(message), quote(message), edit(message), copy(message),
-//          delete(message), serverAction(action), react(message, code), openPicker(message, anchor),
+//          delete(message), serverAction(action), react(message, code), openPicker(message, opener),
 //          holdChange(isHeld)
 //
 // The bar is the element marked data-testid="action-bar", with role="toolbar"; it is in the page
@@ -115,7 +114,6 @@ type BarProps = {
     isShown?: boolean;
     canPin?: boolean;
     favorites?: unknown[];
-    pickerAnchor?: HTMLElement | null;
 };
 
 let wrapper: VueWrapper | null = null;
@@ -530,9 +528,7 @@ describe("the bar's quick reactions", () => {
         expect(w.emitted("react")).toEqual([[target, "thumbsup"], [target, "heart"]]);
     });
 
-    // The box is placed against its place in the message's row, a guard of no size, which the
-    // grown box stays beside, so the bar can turn into it in place; so Add reaction asks from there.
-    test("Add reaction opens the picker from the box's own place, its tooltip saying Add reaction", async () => {
+    test("Add reaction asks for the picker under itself, its tooltip saying Add reaction", async () => {
         const target = message();
         const w = await shown({ message: target });
         const add = w.get("[data-testid='action-bar'] button[aria-label='More reactions']");
@@ -544,9 +540,7 @@ describe("the bar's quick reactions", () => {
         expect(Array.from(document.querySelectorAll("[role='tooltip']")).map(tip => (tip.textContent ?? "").trim())).toEqual(["Add reaction"]);
 
         await add.trigger("click");
-        const guard = document.querySelector("[data-testid='action-bar-guard']");
-        expect(guard).not.toBeNull();
-        expect(w.emitted("openPicker")).toEqual([[target, guard, { offered: favorites.slice(0, 3).map(favorite => favorite.code) }]]);
+        expect(w.emitted("openPicker")).toEqual([[target, add.element]]);
     });
 
     /**
@@ -584,27 +578,38 @@ describe("the bar's quick reactions", () => {
         return document.querySelector<HTMLElement>("[data-testid='message-box']");
     }
 
-    test("the box stays while the tray its Add reaction opened is up, and goes once it closes", async () => {
-        const { w, bars } = await shownInBlock();
-        const guard = document.querySelector<HTMLElement>("[data-testid='action-bar-guard']") as HTMLElement;
-        const add = document.querySelector<HTMLElement>("[data-testid='action-bar'] button[aria-label='More reactions']") as HTMLElement;
+    function picker(): HTMLElement | null {
+        return document.querySelector<HTMLElement>("[role='dialog'][aria-label='Add reaction']");
+    }
 
-        bars.openReactionPicker("conversation", "c1", message(), guard, add, { offered: ["thumbsup", "heart", "joy"] });
+    function barAdd(): HTMLElement {
+        return document.querySelector<HTMLElement>("[data-testid='action-bar'] button[aria-label='More reactions']") as HTMLElement;
+    }
+
+    test("the bar stays as it was while the picker its Add reaction opened is up, and goes once it closes", async () => {
+        const { w, bars } = await shownInBlock();
+        const drawn = box();
+        const tools = toolLabels(w.findComponent(ActionBar) as unknown as VueWrapper);
+
+        bars.openReactionPicker("conversation", "c1", message(), barAdd());
         await w.setProps({ isShown: false });
         jest.advanceTimersByTime(500);
         await settle();
-        expect(box()?.getAttribute("data-layer")).toBe("tray");
+        expect(picker()).not.toBeNull();
+        expect(box()).toBe(drawn);
+        expect(toolLabels(w.findComponent(ActionBar) as unknown as VueWrapper)).toEqual(tools);
 
         bars.closeReactionPicker();
         await settle();
+        expect(picker()).toBeNull();
         expect(box()).toBeNull();
     });
 
-    test("a box grown in the other column does not hold this one", async () => {
+    test("a picker open in the other column does not hold this bar", async () => {
         const { w, bars } = await shownInBlock();
         const elsewhere = document.createElement("button");
 
-        bars.openReactionPicker("thread", "c1", message(), elsewhere, elsewhere);
+        bars.openReactionPicker("thread", "c1", message(), elsewhere);
         await w.setProps({ isShown: false });
         jest.advanceTimersByTime(500);
         await settle();
@@ -612,64 +617,71 @@ describe("the bar's quick reactions", () => {
         expect(box()).toBeNull();
     });
 
-    // A chip's smile-plus opens the box from outside it. Pressed again it closes the box: the press
-    // on it counts as inside the box, not as a press elsewhere that would close the box first and
-    // leave the click to open a fresh one.
-    test("the control outside the box that opened it closes it when pressed again", async () => {
-        const { bars } = await shownInBlock();
-        const guard = document.querySelector<HTMLElement>("[data-testid='action-bar-guard']") as HTMLElement;
-        const chipAdd = document.createElement("button");
-        document.body.append(chipAdd);
+    // Pressed again, what opened the picker closes it: the press on it counts as inside the picker,
+    // not as a press elsewhere that would close it first and leave the click to open a fresh one.
+    test.each(["a chip's smile-plus", "the bar's Add reaction"])("%s closes the picker it opened when pressed again", async from => {
+        const { bars } = await shownInBlock("kept");
+        const opener = from.startsWith("the bar") ? barAdd() : document.querySelector<HTMLElement>("[data-testid='chip-add']") as HTMLElement;
 
-        bars.openReactionPicker("conversation", "c1", message(), guard, chipAdd);
+        bars.openReactionPicker("conversation", "c1", message(), opener);
         await settle();
-        expect(box()?.getAttribute("data-layer")).toBe("tray");
+        expect(picker()).not.toBeNull();
 
-        chipAdd.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+        opener.dispatchEvent(new Event("pointerdown", { bubbles: true }));
         await settle();
-        bars.openReactionPicker("conversation", "c1", message(), guard, chipAdd);
+        bars.openReactionPicker("conversation", "c1", message(), opener);
         await settle();
 
         expect(bars.held.value).toBeNull();
-        expect(box()?.getAttribute("data-layer")).toBe("bar");
+        expect(picker()).toBeNull();
+        expect(box()).not.toBeNull();
     });
 
-    /** Opens the box from the chip smile-plus outside it, focused as a press leaves it, and hands it back. */
+    // Another tool of the bar is elsewhere, though it stands beside the picker.
+    test("a press on another of the bar's tools closes the picker and leaves the bar", async () => {
+        const { bars } = await shownInBlock();
+        bars.openReactionPicker("conversation", "c1", message(), barAdd());
+        await settle();
+
+        document.querySelector("[data-testid='action-bar'] button[aria-label='Quote']")?.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+        await settle();
+
+        expect(picker()).toBeNull();
+        expect(box()).not.toBeNull();
+    });
+
+    /** Opens the picker from the chip's smile-plus, focused as a press leaves it, and hands it back. */
     async function openedFromChip(bars: ActionBars): Promise<HTMLElement> {
-        const guard = document.querySelector<HTMLElement>("[data-testid='action-bar-guard']") as HTMLElement;
         const chipAdd = document.querySelector<HTMLElement>("[data-testid='chip-add']") as HTMLElement;
         chipAdd.focus();
 
-        bars.openReactionPicker("conversation", "c1", message(), guard, chipAdd);
+        bars.openReactionPicker("conversation", "c1", message(), chipAdd);
         await settle();
         await settle();
         return chipAdd;
     }
 
-    function trayGlyph(code: string): HTMLElement {
-        return document.querySelector<HTMLElement>(`[data-testid='message-box'] [role='toolbar'][aria-label='Quick reactions'] [data-code='${code}']`) as HTMLElement;
+    function glyph(code: string): HTMLElement {
+        return picker()?.querySelector<HTMLElement>(`[data-code='${code}']`) as HTMLElement;
     }
 
-    // The picker drawn in the box only asks to react; the box is what closes, and gives focus back
-    // to the control that opened it, as the picker's own popover once did.
-    test("a choice in the tray reacts, gives the bar back, and gives focus to the control outside the box that opened it", async () => {
+    test("a choice reacts, closes the picker, and gives focus to the chip that opened it", async () => {
         const { bars } = await shownInBlock("kept");
         const chipAdd = await openedFromChip(bars);
-        expect(box()?.getAttribute("data-layer")).toBe("tray");
 
-        trayGlyph("pray").click();
+        glyph("pray").click();
         await settle();
         await settle();
 
         expect(bars.held.value).toBeNull();
-        expect(box()?.getAttribute("data-layer")).toBe("bar");
+        expect(picker()).toBeNull();
         expect(document.activeElement).toBe(chipAdd);
     });
 
-    test("Escape gives the bar back and focus to the control outside the box that opened it", async () => {
+    test("Escape closes the picker and gives focus to the chip that opened it", async () => {
         const { bars } = await shownInBlock("kept");
         const chipAdd = await openedFromChip(bars);
-        expect(document.activeElement).toBe(trayGlyph("thumbsup"));
+        expect(picker()?.contains(document.activeElement)).toBe(true);
 
         document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
         await settle();
@@ -680,12 +692,12 @@ describe("the bar's quick reactions", () => {
     });
 
     // A choice can take the chip row away as the page redraws, the smile-plus with it. The bar is
-    // drawn again on the message, so its Add reaction is where focus goes, never the page's body.
+    // on the message, so its Add reaction is where focus goes, never the page's body.
     test("a choice that takes the control that opened it away gives focus to the bar's Add reaction", async () => {
         const { bars } = await shownInBlock("taken");
         await openedFromChip(bars);
 
-        trayGlyph("pray").click();
+        glyph("pray").click();
         await settle();
         await settle();
 
@@ -694,66 +706,20 @@ describe("the bar's quick reactions", () => {
         expect(document.activeElement).toBe(document.querySelector("[data-testid='action-bar'] button[aria-label='More reactions']"));
     });
 
-    test("stays when the control outside the box that opened it goes, and Escape then gives focus to the bar's Add reaction", async () => {
+    test("stays when the chip that opened it goes, and Escape then gives focus to the bar's Add reaction", async () => {
         const { bars, row } = await shownInBlock("kept");
         await openedFromChip(bars);
 
         row.isDrawn = false;
         await settle();
-        expect(box()?.getAttribute("data-layer")).toBe("tray");
+        expect(picker()).not.toBeNull();
 
-        trayGlyph("thumbsup").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        glyph("thumbsup").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
         await settle();
         await settle();
 
         expect(bars.held.value).toBeNull();
         expect(document.activeElement).toBe(document.querySelector("[data-testid='action-bar'] button[aria-label='More reactions']"));
-    });
-
-    // The box grows from the bar's edges to the tray's over the block's one move, the
-    // approved grow (220ms, easing in); asked for less motion, the token sheet takes that move to
-    // nothing and the tray is simply there.
-    describe("growing", () => {
-        const animate = jest.fn();
-        let sheet: HTMLStyleElement;
-
-        beforeEach(() => {
-            animate.mockClear();
-            (HTMLElement.prototype as unknown as { animate: unknown }).animate = animate;
-            sheet = document.createElement("style");
-            document.head.append(sheet);
-        });
-
-        afterEach(() => {
-            delete (HTMLElement.prototype as unknown as { animate?: unknown }).animate;
-            sheet.remove();
-        });
-
-        /** Opens the tray from a bar whose box reads the durations given. */
-        async function grownWith(durations: string): Promise<void> {
-            sheet.textContent = `.chat-box { --chat-t-base: 180ms; ${durations} }`;
-            const { bars } = await shownInBlock();
-            const guard = document.querySelector<HTMLElement>("[data-testid='action-bar-guard']") as HTMLElement;
-            bars.openReactionPicker("conversation", "c1", message(), guard, guard, { offered: ["thumbsup", "heart", "joy"] });
-            // The grow is revealed once the grown box is placed, a chain of promises settled a turn at a time.
-            for (let i = 0; i < 40; i++) {
-                await settle();
-            }
-            expect(box()?.getAttribute("data-layer")).toBe("tray");
-        }
-
-        test("over the one move", async () => {
-            await grownWith("--chat-d-move: 220ms;");
-
-            expect(animate).toHaveBeenCalledTimes(1);
-            expect(animate.mock.calls[0][1]).toMatchObject({ duration: 220 });
-        });
-
-        test("at once where the one move is nothing, as under reduced motion", async () => {
-            await grownWith("--chat-d-move: 0ms;");
-
-            expect(animate).not.toHaveBeenCalled();
-        });
     });
 
     test("are set apart from the tools by a separator", async () => {
@@ -818,10 +784,9 @@ function barRules(): Map<string, Record<string, string>> {
 // kept 4px inside its column, as every box drawn in its own layer is kept inside the feed,
 // so the room it fits in is measured from 4px inside the column's edges.
 describe("the bar beside a bubble", () => {
-    /** The bar's width as these tests lay it out: 6px of padding, 32px a quick reaction, 28px a tool, 9px the separator, 2px between. */
+    /** The bar's width as it is drawn: 1px of line and 1px of room at either end, 28px a button, 7px the separator. */
     function widthOf(glyphs: number, tools: number, hasSeparator: boolean): number {
-        const parts = glyphs + tools + (hasSeparator ? 1 : 0);
-        return 6 + glyphs * 32 + tools * 28 + (hasSeparator ? 9 : 0) + 2 * (parts - 1);
+        return 4 + (glyphs + tools) * 28 + (hasSeparator ? 7 : 0);
     }
 
     /** The bar's three forms; each keeps the four tools: Add reaction, Reply in thread, Quote and More. */
@@ -832,7 +797,7 @@ describe("the bar beside a bubble", () => {
     /** How far the bar stands off the bubble beside it, and over or under it, its height, and how far inside its column it is kept. */
     const gap = 6;
     const overGap = 4;
-    const height = 34;
+    const height = 32;
     const inset = 4;
 
     /** The bubbles these tests draw are this tall. */
@@ -1063,14 +1028,13 @@ describe("the bar beside a bubble", () => {
     });
 
     // A channel's flat row has no bubble to stand beside: its box stands at the row's top right,
-    // 14px in from the row's end and lifted 18px over the row's top, so it straddles the row's top
-    // edge and covers the least of the words; only where the column's top leaves no room for that
-    // lift does it move inside the row, 4px under the row's top. The approved design places it
-    // so, where the box has always stood on a channel's row: the row's top less 18, or the top plus 4
-    // near the feed's top edge, kept 4px inside the column as every box is.
+    // 14px in from the row's end and lifted 16px over the row's top, half its height, so it
+    // straddles the row's top edge and covers the least of the words; only where the column's top
+    // leaves no room for that lift does it move inside the row, 4px under the row's top. The
+    // approved design places it so: the row's top less 16, or the top plus 4 near the feed's top edge, kept 4px inside the column as every box is.
     describe("on a channel's row", () => {
         /** How far the box is lifted over a channel row's top, in from the row's end, and inside the row near the column's top. */
-        const lift = 18;
+        const lift = 16;
         const endInset = 14;
         const insideGap = 4;
 
@@ -1268,9 +1232,9 @@ describe("the bar's parts", () => {
     });
 
     // A tool's focus outline is drawn outside the tool, past the box's edge, and the box's hit pad
-    // reaches 6px past it; a box that cut what overflows it would cut both. Only the grown picker's
-    // foot has a fill that meets the box's corners, so the foot takes the box's corners as its own.
-    test("the box cuts nothing that overflows it, and the grown picker's foot rounds its own corners", () => {
+    // reaches 6px past it; a box that cut what overflows it would cut both. The picker's foot has a
+    // fill that meets its surface's corners, so the foot takes those corners as its own.
+    test("the box cuts nothing that overflows it, and the picker's foot rounds its own corners", () => {
         const sheetOf = (file: string): string => {
             const source = readFileSync(join(__dirname, `../../../../../src/Communication/Chat/ChatShell/components/${file}`), "utf8");
             return source.slice(source.indexOf("<style"), source.indexOf("</style>")).replace(/\/\*[\s\S]*?\*\//g, "");
@@ -1279,17 +1243,12 @@ describe("the bar's parts", () => {
 
         expect(ruleOf(sheetOf("actionBar.partial.obs"), ".chat-box")).not.toContain("overflow");
         const picker = sheetOf("emojiPicker.partial.obs");
-        expect(ruleOf(picker, ".chat-picker-host")).toMatch(/border-radius:\s*inherit;/);
-        expect(ruleOf(picker, ".chat-picker-host > .chat-picker")).toMatch(/border-radius:\s*inherit;/);
         expect(ruleOf(picker, ".chat-picker-foot")).toMatch(/border-bottom-right-radius:\s*inherit;[\s\S]*border-bottom-left-radius:\s*inherit;/);
     });
 });
 
-// The block's one held box: where it opens, the quick tray unless the control that asked has
-// offered the quick reactions already, and what the message rows read of it while it is up.
-// Every row asks about its own message, so opening and closing it reaches the rows of that
-// message and no other. The shell is faked with only what the box reads. Moved from the old
-// picker host's own tests, which the box took over.
+// The block's one open reaction picker, and what the message rows read of it while it is up. Every row asks about its own message, so opening and closing it reaches the rows of that
+// message and no other. The shell is faked with only what the picker reads.
 describe("the block's boxes", () => {
     const team = "c0000001-0000-4000-8000-000000000000";
 
@@ -1321,18 +1280,6 @@ describe("the block's boxes", () => {
         return { id, body: "Hello" } as TimelineMessage;
     }
 
-    test("opens on the quick tray, or on the full picker when the control that asked says so", () => {
-        const picker = setUp();
-        const anchor = document.createElement("button");
-        const sheetPlus = document.createElement("button");
-
-        picker.openReactionPicker("conversation", team, stored(7), anchor);
-        expect(picker.held.value?.layer).toBe("tray");
-
-        picker.openReactionPicker("conversation", team, stored(7), sheetPlus, sheetPlus, { startsOn: "full" });
-        expect(picker.held.value?.layer).toBe("picker");
-    });
-
     // A message far back is drawn from the window a landing opened, which the live timeline does
     // not hold, so the picker reads the person's own reactions from the conversation's copies.
     test("draws as the person's own the reactions of a message held only in a window far back", () => {
@@ -1356,23 +1303,11 @@ describe("the block's boxes", () => {
         expect(picker.pickerMine.value).toEqual(["heart"]);
     });
 
-    test("keeps the quick reactions the control that asked already shows, for its tray to leave out", () => {
+    // Only a control says whether what it opens is open; a message's row, which a phone's sheet asks
+    // from, is no control, so it carries no such state.
+    test("marks the control that opened it expanded while it is open, and never a message's row", () => {
         const picker = setUp();
-        const add = document.createElement("button");
-
-        picker.openReactionPicker("conversation", team, stored(7), add, add, { offered: ["thumbsup", "heart", "joy"] });
-        expect(picker.held.value).toMatchObject({ layer: "tray", offered: ["thumbsup", "heart", "joy"] });
-
-        picker.closeReactionPicker();
-        picker.openReactionPicker("conversation", team, stored(7), add);
-        expect(picker.held.value?.offered).toEqual([]);
-    });
-
-    // Only a control says whether what it opens is open; the box's place in the row, which the
-    // bar's Add reaction asks from, is no control, so it carries no such state.
-    test("marks the control that opened it expanded while it is open, and never the box's place in the row", () => {
-        const picker = setUp();
-        const place = document.createElement("span");
+        const place = document.createElement("div");
 
         picker.openReactionPicker("conversation", team, stored(7), place);
         expect(place.hasAttribute("aria-expanded")).toBe(false);
@@ -1380,7 +1315,7 @@ describe("the block's boxes", () => {
         expect(place.hasAttribute("aria-expanded")).toBe(false);
 
         const chipAdd = document.createElement("button");
-        picker.openReactionPicker("conversation", team, stored(7), place, chipAdd);
+        picker.openReactionPicker("conversation", team, stored(7), chipAdd);
         expect(chipAdd.getAttribute("aria-expanded")).toBe("true");
         picker.closeReactionPicker();
         expect(chipAdd.getAttribute("aria-expanded")).toBe("false");
@@ -1489,154 +1424,47 @@ describe("the column's box under a closing layer", () => {
     });
 });
 
-// The box grows from where the bar stood. It is placed at the tray's size first and only then
-// revealed from the bar's edges, so beside the reader's own bubble, where the box keeps its edge
-// by the bubble, it opens out away from the bubble and never jumps sideways as it grows.
-describe("growing beside the reader's own bubble", () => {
-    const animate = jest.fn();
-    let sheet: HTMLStyleElement;
-
-    /** The box's width and height for each layer, as these tests lay it out. */
-    const sizes: Record<string, [number, number]> = { bar: [200, 38], tray: [320, 44] };
+// The picker hangs under what opened it and is kept in the window: under the bar, lined up with the
+// edge that stands clear of the face, and over it or at its side where the window has no room; at a
+// chip, from the chip's start. The bar itself never moves as it opens.
+describe("where the picker stands", () => {
+    const barSize = [207, 32];
+    const pickerSize = [330, 366];
 
     const offsetWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth");
     const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
     const rectOf = Element.prototype.getBoundingClientRect;
 
-    function sizeOf(element: HTMLElement): [number, number] {
-        return element.getAttribute("data-testid") === "message-box" ? sizes[element.getAttribute("data-layer") ?? "bar"] : [0, 0];
+    function sizeOf(element: Element): number[] {
+        return element.getAttribute("data-testid") === "message-box" ? barSize : element.classList.contains("chat-popover") ? pickerSize : [0, 0];
     }
 
     function rect(left: number, right: number, top: number, bottom: number): DOMRect {
         return { x: left, y: top, top, left, right, bottom, width: right - left, height: bottom - top, toJSON: () => ({}) } as DOMRect;
     }
 
-    beforeEach(() => {
-        animate.mockClear();
-        (HTMLElement.prototype as unknown as { animate: unknown }).animate = animate;
-        sheet = document.createElement("style");
-        sheet.textContent = ".chat-box { --chat-d-move: 220ms; }";
-        document.head.append(sheet);
-        Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get(this: HTMLElement) { return sizeOf(this)[0]; } });
-        Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get(this: HTMLElement) { return sizeOf(this)[1]; } });
-        // The box is where its floating styles put it, at its layer's size.
-        Element.prototype.getBoundingClientRect = function (this: Element): DOMRect {
-            if (this instanceof HTMLElement && this.getAttribute("data-testid") === "message-box") {
-                const [width, height] = sizeOf(this);
-                const left = parseFloat(this.style.left) || 0;
-                const top = parseFloat(this.style.top) || 0;
-                return rect(left, left + width, top, top + height);
-            }
-            return rectOf.call(this);
-        };
+    function windowTall(height: number): void {
         Object.defineProperty(document.documentElement, "clientWidth", { configurable: true, value: 1200 });
-        Object.defineProperty(document.documentElement, "clientHeight", { configurable: true, value: 800 });
-    });
-
-    afterEach(() => {
-        delete (HTMLElement.prototype as unknown as { animate?: unknown }).animate;
-        sheet.remove();
-        Object.defineProperty(HTMLElement.prototype, "offsetWidth", offsetWidth as PropertyDescriptor);
-        Object.defineProperty(HTMLElement.prototype, "offsetHeight", offsetHeight as PropertyDescriptor);
-        Element.prototype.getBoundingClientRect = rectOf;
-        delete (document.documentElement as unknown as Record<string, unknown>).clientWidth;
-        delete (document.documentElement as unknown as Record<string, unknown>).clientHeight;
-    });
-
-    test("reveals the tray from the bar's edges, opening away from the bubble", async () => {
-        const scroller = document.createElement("div");
-        scroller.setAttribute("data-chat-scroller", "");
-        scroller.getBoundingClientRect = () => rect(0, 900, 0, 600);
-        Object.defineProperty(scroller, "clientWidth", { value: 900 });
-        Object.defineProperty(scroller, "clientHeight", { value: 600 });
-        const host = document.createElement("div");
-        scroller.append(host);
-        document.body.append(scroller);
-
-        let bars: ActionBars | null = null;
-        const shell = shallowRef({
-            reactions: { favorites, state: reactive({ catalog: null, recents: [] }), loadCatalog: jest.fn(async () => null), recordRecent: jest.fn(), toggleCode: jest.fn() },
-            timelines: { state: () => ({ messages: [] }), copies: () => [] },
-            threads: { state: { thread: null } }
-        } as unknown as ChatShell);
-        const Host = defineComponent({
-            props: { id: { type: Number, default: 42 } },
-            setup(props) {
-                bars = provideActionBars(shell, "Cedar Hill", () => undefined);
-                return () => h(ActionBar, { message: own({ id: props.id }), isOwn: true, isShown: true, favorites });
-            }
-        });
-        wrapper = mount(Host, { attachTo: host });
-        await settle();
-
-        // The reader's bubble, at the column's right; the bar stands 6px left of it, level with its top.
-        const guard = document.querySelector<HTMLElement>("[data-testid='action-bar-guard']") as HTMLElement;
-        (guard.parentElement?.parentElement as HTMLElement).getBoundingClientRect = () => rect(600, 880, 200, 260);
-        await wrapper.setProps({ id: 43 });
-        for (let i = 0; i < 40; i++) {
-            await settle();
-        }
-        const drawn = document.querySelector<HTMLElement>("[data-testid='message-box']") as HTMLElement;
-        expect([drawn.style.left, drawn.style.top]).toEqual(["394px", "200px"]);
-
-        (bars as unknown as ActionBars).openReactionPicker("conversation", "c1", own({ id: 43 }), guard, guard, { offered: ["thumbsup", "heart", "joy"] });
-        for (let i = 0; i < 40; i++) {
-            await settle();
-        }
-
-        // Placed with its right edge where the bar's was, then revealed from the bar's 200 by 38:
-        // 120px to its left and 6px at its foot grow in, nothing on its right.
-        expect([drawn.style.left, drawn.style.top]).toEqual(["274px", "200px"]);
-        expect(animate).toHaveBeenCalledTimes(1);
-        expect(animate.mock.calls[0][0][0]).toEqual({ clipPath: "inset(0px 0px 6px 120px)" });
-    });
-});
-
-// The box's tray opened by a control outside it, as the smile-plus under a message's chips,
-// stands at that control, from its start, over it where there is room; the hover bar's own Add
-// reaction keeps growing the box where the bar stands. A control that goes while the tray is up
-// leaves the tray by its message rather than at the window's corner.
-describe("grown from a control outside the box", () => {
-    const animate = jest.fn();
-    let sheet: HTMLStyleElement;
-    const sizes: Record<string, [number, number]> = { bar: [200, 38], tray: [320, 44] };
-
-    const offsetWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth");
-    const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
-    const rectOf = Element.prototype.getBoundingClientRect;
-
-    function sizeOf(element: HTMLElement): [number, number] {
-        return element.getAttribute("data-testid") === "message-box" ? sizes[element.getAttribute("data-layer") ?? "bar"] : [0, 0];
-    }
-
-    function rect(left: number, right: number, top: number, bottom: number): DOMRect {
-        return { x: left, y: top, top, left, right, bottom, width: right - left, height: bottom - top, toJSON: () => ({}) } as DOMRect;
+        Object.defineProperty(document.documentElement, "clientHeight", { configurable: true, value: height });
     }
 
     beforeEach(() => {
-        animate.mockClear();
-        (HTMLElement.prototype as unknown as { animate: unknown }).animate = animate;
-        sheet = document.createElement("style");
-        sheet.textContent = ".chat-box { --chat-d-move: 220ms; }";
-        document.head.append(sheet);
         Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get(this: HTMLElement) { return sizeOf(this)[0]; } });
         Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get(this: HTMLElement) { return sizeOf(this)[1]; } });
+        // Each floating surface is where its styles put it, at its size.
         Element.prototype.getBoundingClientRect = function (this: Element): DOMRect {
-            if (this instanceof HTMLElement && this.getAttribute("data-testid") === "message-box") {
-                const [width, height] = sizeOf(this);
-                const left = parseFloat(this.style.left) || 0;
-                const top = parseFloat(this.style.top) || 0;
-                return rect(left, left + width, top, top + height);
+            const [width, height] = sizeOf(this);
+            if (width === 0) {
+                return rectOf.call(this);
             }
-            return rectOf.call(this);
+            const left = parseFloat((this as HTMLElement).style.left) || 0;
+            const top = parseFloat((this as HTMLElement).style.top) || 0;
+            return rect(left, left + width, top, top + height);
         };
-        Object.defineProperty(document.documentElement, "clientWidth", { configurable: true, value: 1200 });
-        Object.defineProperty(document.documentElement, "clientHeight", { configurable: true, value: 800 });
+        windowTall(900);
     });
 
     afterEach(() => {
-        delete (HTMLElement.prototype as unknown as { animate?: unknown }).animate;
-        sheet.remove();
         Object.defineProperty(HTMLElement.prototype, "offsetWidth", offsetWidth as PropertyDescriptor);
         Object.defineProperty(HTMLElement.prototype, "offsetHeight", offsetHeight as PropertyDescriptor);
         Element.prototype.getBoundingClientRect = rectOf;
@@ -1650,19 +1478,16 @@ describe("grown from a control outside the box", () => {
         }
     }
 
-    /**
-     * Draws another person's bubble at 60 to 500 across and 200 to 260 down a 900 by 600 column,
-     * the bar beside it, and the smile-plus under its chips at 70 to 98 across, 266 to 290 down.
-     */
-    async function drawn(): Promise<{ bars: ActionBars, guard: HTMLElement, chipAdd: HTMLElement }> {
+    /** Draws the bar on a message standing at a box in a 900px wide column, with a chip's smile-plus under it. */
+    async function drawn(box: DOMRect, look: { isOwn?: boolean, isCommunity?: boolean } = {}): Promise<{ bars: ActionBars, add: HTMLElement, chipAdd: HTMLElement }> {
         const scroller = document.createElement("div");
         scroller.setAttribute("data-chat-scroller", "");
-        scroller.getBoundingClientRect = () => rect(0, 900, 0, 600);
+        scroller.getBoundingClientRect = () => rect(0, 900, 0, 800);
         Object.defineProperty(scroller, "clientWidth", { value: 900 });
-        Object.defineProperty(scroller, "clientHeight", { value: 600 });
+        Object.defineProperty(scroller, "clientHeight", { value: 800 });
         const host = document.createElement("div");
         const chipAdd = document.createElement("button");
-        chipAdd.getBoundingClientRect = () => rect(70, 98, 266, 290);
+        chipAdd.getBoundingClientRect = () => rect(70, 98, box.bottom + 6, box.bottom + 30);
         scroller.append(host, chipAdd);
         document.body.append(scroller);
 
@@ -1676,66 +1501,91 @@ describe("grown from a control outside the box", () => {
             props: { id: { type: Number, default: 42 } },
             setup(props) {
                 bars = provideActionBars(shell, "Cedar Hill", () => undefined);
-                return () => h(ActionBar, { message: message({ id: props.id }), isShown: true, favorites });
+                return () => h(ActionBar, { message: message({ id: props.id }), isShown: true, favorites, ...look });
             }
         });
         wrapper = mount(Host, { attachTo: host });
         await settle();
 
         const guard = document.querySelector<HTMLElement>("[data-testid='action-bar-guard']") as HTMLElement;
-        (guard.parentElement?.parentElement as HTMLElement).getBoundingClientRect = () => rect(60, 500, 200, 260);
+        const anchor = guard.parentElement?.parentElement as HTMLElement;
+        Object.defineProperty(anchor, "offsetTop", { configurable: true, value: box.top });
+        anchor.getBoundingClientRect = () => box;
         await wrapper.setProps({ id: 43 });
         await settled();
-        return { bars: bars as unknown as ActionBars, guard, chipAdd };
+        return { bars: bars as unknown as ActionBars, add: document.querySelector<HTMLElement>("[data-testid='action-bar'] button[aria-label='More reactions']") as HTMLElement, chipAdd };
     }
 
-    function boxAt(): [string, string] {
-        const box = document.querySelector<HTMLElement>("[data-testid='message-box']") as HTMLElement;
-        return [box.style.left, box.style.top];
+    const at = (selector: string): DOMRect => (document.querySelector(selector) as HTMLElement).getBoundingClientRect();
+    const barAt = (): DOMRect => at("[data-testid='message-box']");
+    const pickerAt = (): DOMRect => at(".chat-popover");
+
+    async function openFrom(bars: ActionBars, opener: HTMLElement): Promise<void> {
+        bars.openReactionPicker("conversation", "c1", message({ id: 43 }), opener);
+        await settled();
     }
 
-    test("stands over that control, from its start, 4px off it", async () => {
-        const { bars, chipAdd } = await drawn();
-        expect(boxAt()).toEqual(["506px", "200px"]);
+    test.each([
+        ["a channel's row, at its end", { isCommunity: true }, rect(0, 900, 200, 244), "right"],
+        ["their bubble, from its start", {}, rect(60, 300, 200, 234), "left"],
+        ["the reader's own bubble, at its end", { isOwn: true }, rect(600, 880, 200, 234), "right"]
+    ] as const)("4px under the bar of %s, which does not move", async (_kind, look, box, edge) => {
+        const { bars, add } = await drawn(box, look);
+        const before = barAt();
 
-        bars.openReactionPicker("conversation", "c1", message({ id: 43 }), chipAdd, chipAdd);
-        await settled();
+        await openFrom(bars, add);
 
-        expect(boxAt()).toEqual(["70px", `${266 - 4 - 44}px`]);
+        expect(barAt()).toMatchObject({ left: before.left, top: before.top, width: 207, height: 32 });
+        expect(pickerAt().top).toBe(before.bottom + 4);
+        expect(pickerAt()[edge]).toBe(before[edge]);
     });
 
-    // Revealed from the bar's edges beside the bubble, a box now far from them would sweep in
-    // from nowhere; it moved, so it is simply there, and so is the bar it gives back.
-    test("appears there whole, as the bar it gives back does beside the bubble, neither revealed from the other's edges", async () => {
-        const { bars, chipAdd } = await drawn();
+    test("over the bar near the window's foot", async () => {
+        const { bars, add } = await drawn(rect(0, 900, 700, 744), { isCommunity: true });
 
-        bars.openReactionPicker("conversation", "c1", message({ id: 43 }), chipAdd, chipAdd);
-        await settled();
-        bars.closeReactionPicker();
-        await settled();
+        await openFrom(bars, add);
 
-        expect(boxAt()).toEqual(["506px", "200px"]);
-        expect(animate).not.toHaveBeenCalled();
+        expect(pickerAt().bottom).toBe(barAt().top - 4);
     });
 
-    test("the bar's own Add reaction still grows the box where the bar stands", async () => {
-        const { bars, guard } = await drawn();
+    test("at the bar's side, whole and never over it, in a window too short for either", async () => {
+        windowTall(560);
+        const { bars, add } = await drawn(rect(0, 900, 300, 344), { isCommunity: true });
 
-        bars.openReactionPicker("conversation", "c1", message({ id: 43 }), guard, guard);
-        await settled();
+        await openFrom(bars, add);
 
-        expect(boxAt()).toEqual(["506px", "200px"]);
+        expect(pickerAt().right).toBe(barAt().left - 4);
+        expect(pickerAt().top).toBeGreaterThanOrEqual(8);
+        expect(pickerAt().bottom).toBeLessThanOrEqual(560 - 8);
     });
 
-    test("stays by its message, not at the window's corner, once that control goes", async () => {
-        const { bars, chipAdd } = await drawn();
-        bars.openReactionPicker("conversation", "c1", message({ id: 43 }), chipAdd, chipAdd);
-        await settled();
+    test("under the chip that opened it, from its start, and by its message once that chip goes", async () => {
+        const { bars, chipAdd } = await drawn(rect(60, 500, 200, 260));
+        const before = barAt();
+
+        await openFrom(bars, chipAdd);
+        expect(barAt()).toMatchObject({ left: before.left, top: before.top });
+        expect([pickerAt().left, pickerAt().top]).toEqual([70, 260 + 30 + 4]);
 
         chipAdd.remove();
         window.dispatchEvent(new Event("resize"));
         await settled();
+        expect([pickerAt().left, pickerAt().top]).toEqual([60, 260 + 4]);
+    });
 
-        expect(boxAt()).toEqual(["60px", `${200 - 4 - 44}px`]);
+    // A scroll of the column moves the bar with its message; the picker goes with it.
+    test("goes with the bar as the bar moves", async () => {
+        const { bars, add } = await drawn(rect(60, 300, 200, 234));
+        await openFrom(bars, add);
+
+        const guard = document.querySelector<HTMLElement>("[data-testid='action-bar-guard']") as HTMLElement;
+        const anchor = guard.parentElement?.parentElement as HTMLElement;
+        Object.defineProperty(anchor, "offsetTop", { value: 150, configurable: true });
+        anchor.getBoundingClientRect = () => rect(60, 300, 150, 184);
+        window.dispatchEvent(new Event("resize"));
+        await settled();
+
+        expect(barAt().top).toBe(150);
+        expect(pickerAt().top).toBe(150 + 32 + 4);
     });
 });
