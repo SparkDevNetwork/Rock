@@ -390,6 +390,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
     // The mentions each row counted live since its last fresh sidebar or mark, by message, so a
     // read short of the newest drops those it passed; the platform's own counts name no message,
     // and wait for the next save to the newest or sidebar read. A plain map, since nothing draws it.
+    const openRoomAll = new Set<number>();
     let liveMentions = new Map<string, Array<{ id: number, isAll: boolean }>>();
 
     /** The row of a channel, if the sidebar holds it. */
@@ -473,7 +474,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
     }
 
     /**
-     * A room past 100 members rang. Nothing for the room open here, whose own topic shows it, nor
+     * A room past 100 members rang. Defer its @all badge while open. Nothing
      * when its newest is at or below the read position. Bold when it covers news: more writers than
      * it lists, or a writer above the read position who is not the reader typing (a post Rock made
      * in their name is news, as a small room's signal holds) and not someone they blocked. Each
@@ -483,7 +484,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
      */
     function applyRing(payload: unknown): void {
         const ring = payload as Partial<Record<keyof RoomRangEvent, unknown>> | null;
-        if (!ring || typeof ring.channel_id !== "string" || typeof ring.newest_message_id !== "number" || ring.channel_id === store.activeChannelId) {
+        if (!ring || typeof ring.channel_id !== "string" || typeof ring.newest_message_id !== "number") {
             return;
         }
 
@@ -498,11 +499,12 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
             .filter((w): w is RoomRangEvent["writers"][number] => typeof w?.alias === "string" && typeof w.message_id === "number");
         const isNews = ring.more === true || writers.some(writer => (row.read_cursor === null || writer.message_id > row.read_cursor)
             && !isReaderTyping(writer.alias, writer.by_rock) && dependencies.isBlocked?.(writer.alias) !== true);
-        if (isNews) {
+        const active = ring.channel_id === store.activeChannelId;
+        if (!active && isNews) {
             unhideOnNew(row);
             row.is_unread = true;
         }
-        if (row.last_message_id === null || newest > row.last_message_id) {
+        if (!active && (row.last_message_id === null || newest > row.last_message_id)) {
             const writer = writers.find(w => w.message_id === newest);
             row.last_message_id = newest;
             movedAt.set(row.channel_id, ++moves);
@@ -516,6 +518,10 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
             const id = entry?.message_id;
             if (typeof id !== "number" || (row.read_cursor !== null && id <= row.read_cursor) || (typeof answered === "number" && id <= answered)
                 || counted.some(m => m.id === id) || isReader(entry.alias) || dependencies.isBlocked?.(entry.alias ?? "") === true) {
+                continue;
+            }
+            if (active) {
+                openRoomAll.add(id);
                 continue;
             }
             row.all_mention_count++;
@@ -820,6 +826,10 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         setActive: (channelId: string | null): void => {
             // The room held among the unread goes back to its place now, and the one opening is
             // held there if it is unread as it opens; its read, which follows, moves nothing.
+            if (channelId !== store.activeChannelId) {
+                openRoomAll.forEach(id => applyMention({ channel_id: store.activeChannelId, message_id: id, in_channel: true, all: true }, true));
+                openRoomAll.clear();
+            }
             const opening = channelId ? find(channelId) : undefined;
             store.heldUnreadId = opening && isUnreadPlaced(opening, null, null) ? opening.channel_id : null;
             store.activeChannelId = channelId;

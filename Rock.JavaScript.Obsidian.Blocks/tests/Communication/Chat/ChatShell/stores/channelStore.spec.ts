@@ -1361,6 +1361,15 @@ describe("room.rang", () => {
         expect(s.rowOf(one)).toEqual(expect.objectContaining({ is_unread: false, last_message_id: 10, all_mention_count: 0 }));
     });
 
+    test("leaving a large room counts only the @all messages still unseen", () => {
+        const { store: s } = ringStore();
+        s.setActive(one);
+        s.applyPersonalEvent("room.rang", ring({ all_ids: [all(11), all(12)] }));
+        s.applyMarkRead(one, { read_cursor: 11, last_message_id: 12 });
+        s.setActive(two);
+        expect(s.rowOf(one)?.all_mention_count).toBe(1);
+    });
+
     test("a ring for a room the sidebar does not hold reads nothing", () => {
         const { store: s, reloads } = ringStore();
 
