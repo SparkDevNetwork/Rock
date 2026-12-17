@@ -15,79 +15,6 @@
     </div>
 </template>
 
-<style scoped>
-.grouped-board-view {
-    display: flex;
-    gap: var(--spacing-large);
-    overflow-x: auto;
-    height: 100%;
-    padding-bottom: var(--spacing-xsmall);
-}
-</style>
-
-<style>
-/* Dragula mirror and transit styles — must not be scoped. */
-.gu-mirror {
-    cursor: grabbing;
-    box-shadow: 0 0 0 1px var(--color-primary);
-    border-radius: var(--rounded-small);
-    transform: rotate(-5deg);
-}
-
-.gu-transit {
-    opacity: 0.3;
-    pointer-events: none;
-}
-
-body.is-dragging,
-body.is-dragging * {
-    cursor: grabbing !important;
-}
-
-/* Let the pointer fall through the drag mirror so edge auto-scroll can resolve
-   the column beneath the cursor via elementFromPoint. Dragula hides the mirror
-   during its own hit testing, so this does not affect drop detection. */
-body.is-dragging .gu-mirror {
-    pointer-events: none;
-}
-
-/* Group-drag styling — only applied when multiple selected cards are moving together. */
-.gu-mirror.multi-drag-preview {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background-color: var(--color-interface-softest);
-    border: 1px solid var(--color-primary);
-    border-radius: var(--rounded-small);
-    color: var(--color-primary);
-    opacity: 0.9;
-    pointer-events: none;
-}
-
-.gu-mirror.multi-drag-preview .multi-drag-icon {
-    font-size: var(--font-size-h3);
-}
-
-.gu-mirror.multi-drag-preview .multi-drag-badge {
-    position: absolute;
-    top: -10px;
-    right: -10px;
-    min-width: 26px;
-    height: 26px;
-    padding: 0 var(--spacing-xsmall);
-    border-radius: 999px;
-    background-color: var(--color-primary);
-    color: var(--color-primary-text, #fff);
-    font-size: var(--font-size-xsmall);
-    font-weight: var(--font-weight-semibold);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    pointer-events: none;
-    z-index: 1;
-}
-</style>
-
 <script setup lang="ts">
     import { computed, nextTick, onBeforeUnmount, PropType, ref } from "vue";
     import { IDragSourceOptions } from "@Obsidian/Directives/dragDrop";
@@ -199,7 +126,7 @@ body.is-dragging .gu-mirror {
      * The column body currently under the pointer, or null when the pointer is
      * not over one. Resolved via elementFromPoint so the correct column scrolls
      * as the cursor crosses between columns; the drag mirror has pointer-events
-     * disabled (see the stylesheet) so it never masks the column beneath it.
+     * disabled (see rock-components/_grouped-panel.scss) so it never masks the column beneath it.
      */
     function getColumnUnderPointer(): HTMLElement | null {
         const elementUnderPointer = document.elementFromPoint(autoScrollPointerX, autoScrollPointerY);

@@ -1,38 +1,39 @@
 <template>
-    <Panel :hasTitle="false"
+    <Panel class="grouped-panel"
+           :hasTitle="false"
            v-model:isFullscreen="isFullscreen"
            :type="isBoardView ? 'block' : 'default'"
            :panelBodyCssClass="panelBodyCssClasses"
            :worksurfaceMode="isBoardView">
         <template #panelHeader>
-            <div class="panel-header grouped-grid-panel-header flex-shrink-0">
+            <div class="panel-header grouped-grid-panel-header">
                 <h1 class="panel-title grouped-grid-panel-title">
                     <i v-if="titleIconCssClass" :class="titleIconCssClass"></i>
                     <span class="grouped-grid-panel-title-text">{{ title }}</span>
                 </h1>
 
                 <div v-if="groupingFields.length > 1"
-                     class="d-flex align-items-center gap-xs mr-3">
+                     class="grouped-grid-panel-grouping">
                     <ButtonDropDownList v-if="groupingFields.length > 1"
                                         v-model="groupingKey"
                                         :items="groupingFields"
                                         :btnSize="BtnSize.ExtraSmall">
                         <template #selectionPrepend>
-                            <i class="ti ti-list-details mr-spacing-tiny"></i>
-                            <span class="group-label">Group By:</span>
+                            <i class="ti ti-list-details grouped-grid-panel-grouping-icon"></i>
+                            <span class="grouped-grid-panel-grouping-label">Group By:</span>
                         </template>
                     </ButtonDropDownList>
                 </div>
 
-                <div class="grouped-grid-panel-badges mr-3">
+                <div class="grouped-grid-panel-badges">
                     <HighlightLabel>
                         {{ countMessage }}
                     </HighlightLabel>
                 </div>
 
-                <!-- Forces the header actions onto their own row below the title and count at widths under 610px. Hidden at 610px and up by the scoped media query below. -->
+                <!-- Forces the header actions onto their own row below the title and count at widths under 610px. Hidden at 610px and up by the media query in rock-components/_grouped-panel.scss. -->
                 <div style="height: 0; border-bottom: 1px solid var(--color-interface-soft); flex-basis: 100%;" class="grouped-grid-panel-header-separator"></div>
-                <div class="flex-grow-1 grouped-grid-panel-header-fill" style="min-width: 1px;"></div>
+                <div class="grouped-grid-panel-header-fill" style="min-width: 1px;"></div>
 
                 <div class="panel-header-actions">
                     <QuickFilter v-model="internalQuickFilterValue"
@@ -101,9 +102,9 @@
                         <slot name="snapshot" />
                     </div>
                 </TransitionVerticalCollapse>
-                <transition name="action-toolbar-slide">
-                    <div v-if="isSelectedView" class="action-toolbar-slide">
-                        <div class="action-toolbar-slide-inner">
+                <transition name="grouped-panel-action-toolbar-slide">
+                    <div v-if="isSelectedView" class="grouped-panel-action-toolbar-slide">
+                        <div class="grouped-panel-action-toolbar-slide-inner">
                             <ActionToolbar :isSelectedView="isSelectedView">
                                 <template #selectedActionToolbar>
                                     <slot name="selectedActionToolbar" />
@@ -152,137 +153,6 @@
         </template>
     </Panel>
 </template>
-
-<style scoped>
-:deep(.contentsection-list) {
-    gap: var(--spacing-medium);
-}
-
-.gap-xs {
-    gap: var(--spacing-xsmall);
-}
-
-/*
-    Animates to content size via grid-template-rows 0fr <-> 1fr, driven by
-    Vue's <Transition> enter/leave classes. Vue applies the enter-from class
-    atomically with DOM insertion, so the toolbar never paints at natural
-    height in the panel's fixed-height flex layout.
-
-    This is needed because the groupedBoardView renders the panel with a fixed
-    height, causing the standard TransitionVerticalCollapse pattern to not
-    function correctly
-*/
-.action-toolbar-slide {
-    display: grid;
-    grid-template-rows: 1fr;
-}
-
-.action-toolbar-slide-inner {
-    overflow: hidden;
-    min-height: 0;
-}
-
-.action-toolbar-slide-enter-active,
-.action-toolbar-slide-leave-active {
-    transition: grid-template-rows 0.2s ease-in-out;
-}
-
-.action-toolbar-slide-enter-from,
-.action-toolbar-slide-leave-to {
-    grid-template-rows: 0fr;
-}
-
-/*
-    Allow the header to wrap so the full-width break separator can force the
-    actions onto their own line below the title and count on narrow (< 610px)
-    screens, mirroring the standard Obsidian grid header. At 610px and up the
-    separator and fill are hidden (see the media query below) and everything stays
-    on one line, with the title's flex-grow pushing the count and actions right.
-*/
-.grouped-grid-panel-header {
-    flex-wrap: wrap;
-}
-
-/*
-    Free up space for the panel header when we reach smaller screen widths.
-*/
-@media (max-width: 610px) {
-    .group-label {
-        display: none;
-    }
-
-    /*
-        Board view (type="block") pins the header to a fixed height of 56px. Once the
-        header snaps below 610px and the actions wrap onto their own row, that fixed
-        height clips the wrapped content, because the panel hides vertical overflow in
-        worksurface mode. Let the header grow to fit while keeping 56px as the minimum
-        so the single-row bar height is unchanged. Scoped to .panel-block so only board
-        view is affected.
-    */
-    .panel-block > .grouped-grid-panel-header {
-        height: auto;
-        min-height: 56px;
-    }
-}
-
-/*
-    Hide the header break separator and fill at 610px and up so the title, count and
-    actions sit on one line. Below 610px they are visible and force the actions onto
-    their own row. Uses a custom 610px cutoff (matching the action toolbar) rather
-    than the d-md-none utility's 768px.
-*/
-@media (min-width: 610px) {
-
-    .grouped-grid-panel-header-separator,
-    .grouped-grid-panel-header-fill {
-        display: none;
-    }
-}
-
-/* Match the grid's badge row: vertically centered and tall enough to give the
-   title row a consistent height when the actions wrap beneath it. The count
-   must not shrink so that a long title truncates before the count does. */
-.grouped-grid-panel-badges {
-    display: flex;
-    align-items: center;
-    height: 56px;
-    flex-shrink: 0;
-}
-
-/*
-    Truncate the title with an ellipsis instead of letting it grow the header.
-    flex-basis: 0 makes the title claim only the space left over after the count
-    and actions, so a long title ellipsizes within that space rather than pushing
-    the count label (or actions) onto a new line. min-width: 0 is required for a
-    flex item to shrink below its content width.
-*/
-.grouped-grid-panel-title {
-    flex-basis: 0;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-/*
-    Let the actions wrap when they no longer fit on one line - most notably when
-    the quick filter search box expands - the same way the grid's flat header
-    actions wrap.
-
-    height: auto overrides the panel-flex rule that sets the actions to
-    height: 100%. Outside of fullscreen the panel has no definite height, so that
-    100% already collapses to auto; but in fullscreen the panel height is definite
-    and, once the header wraps to multiple rows, the 100% resolves to the full
-    (multi-row) header height. That stretches the actions container over the whole
-    header and floats the buttons in its vertical center. Sizing to content keeps
-    the actions on their own row. The selector is qualified with .panel.panel-flex
-    so it outweighs the equally-structured global rule it is overriding.
-*/
-.panel.panel-flex > .panel-header.grouped-grid-panel-header .panel-header-actions {
-    flex-wrap: wrap;
-    height: auto;
-}
-</style>
 
 <script setup lang="ts">
     import { computed, ref, watch, PropType } from "vue";

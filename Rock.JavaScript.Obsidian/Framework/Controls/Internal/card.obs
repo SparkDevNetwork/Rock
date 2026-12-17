@@ -7,15 +7,6 @@
     </div>
 </template>
 
-<style scoped>
-.simple-card {
-    display: flex;
-    flex-direction: column;
-    border: 1px solid var(--color-interface-soft);
-    background-color: var(--color-interface-softest);
-}
-</style>
-
 <script setup lang="ts">
     defineOptions({});
 </script>

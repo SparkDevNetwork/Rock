@@ -1,12 +1,12 @@
 <template>
     <Card class="person-card">
         <template #header>
-            <div class="d-flex p-spacing-sm justify-content-between align-items-center gap-tiny">
-                <div class="d-flex align-items-center gap-sm min-w-0">
+            <div class="person-card-header">
+                <div class="person-card-identity">
                     <PersonAvatar :photoUrl="photoUrl" marginRight="0" />
-                    <div class="text-md text-semibold text-truncate" v-tooltip="nameTooltip">{{ name }}</div>
+                    <div class="person-card-name" v-tooltip="nameTooltip">{{ name }}</div>
                 </div>
-                <div class="d-flex align-items-center gap-tiny">
+                <div class="person-card-actions">
                     <span v-if="!hideCampusLabel && !isNullOrWhiteSpace(campusShortCode)"
                           class="label label-default"
                           :style="campusLabelStyle()"
@@ -15,9 +15,9 @@
                     </span>
                     <DropDownContent v-model="isSecondaryActionDropdownOpen" enableFlip placement="bottom-end" preventAnchorClickPropagation>
                         <template #anchor>
-                            <i class="ti ti-dots-vertical cursor-pointer"></i>
+                            <i class="ti ti-dots-vertical person-card-menu-toggle"></i>
                         </template>
-                        <div class="d-flex flex-column bg-interface-softest dropdown-content text-sm"
+                        <div class="dropdown-content person-card-menu"
                              @click.stop="isSecondaryActionDropdownOpen = false">
                             <slot name="secondaryHeaderActions" />
                         </div>
@@ -36,16 +36,6 @@
         </template>
     </Card>
 </template>
-
-<style scoped>
-.gap-sm {
-    gap: var(--spacing-small);
-}
-
-.gap-tiny {
-    gap: var(--spacing-tiny);
-}
-</style>
 
 <script setup lang="ts">
     import Card from "./card.obs";

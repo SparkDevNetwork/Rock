@@ -1,0 +1,76 @@
+// Drop Down Content - Floating drop down panel anchored to a trigger element (Rock Component)
+// Styles Controls/dropDownContent.obs. Mirrored in RockWeb/Styles/rock-components/dropdown-content.less
+// because external blocks such as Group Finder and Library Viewer use the control.
+
+// =============================================================
+// Table of Content
+//  + Content
+//  + Floating Drop Down
+// =============================================================
+
+
+// ======================== CONTENT ========================
+
+// Shared styles that can be used on any implementation of the control.
+.dropdown-content {
+    min-width: 200px;
+    border: 1px solid var(--color-interface-soft);
+    border-radius: var(--rounded-small);
+}
+
+.dropdown-content-item {
+    cursor: pointer;
+    border-radius: var(--rounded-small);
+}
+
+// The class is doubled on purpose. These styles used to be injected by the control after the theme
+// stylesheets, so the hover color beat the .selected background in blocks/_blocks-connections.scss.
+// Block styles now load after this file, and the extra class keeps the hover winning, while the
+// .disabled hover rule there (same weight, loaded later) still wins over it.
+.dropdown-content-item.dropdown-content-item:hover {
+    background-color: var(--color-interface-softer);
+}
+
+// The default anchor when no anchor slot is given.
+.dropdown-content-anchor-icon {
+    cursor: pointer;
+}
+
+// ====================== END CONTENT ======================
+
+
+// ======================== FLOATING DROP DOWN ========================
+
+.floating-dropdown {
+    z-index: 3;
+    box-shadow: none;
+    padding-top: 5px;
+
+    > .body {
+        background-color: var(--color-interface-softer);
+        margin-top: 6px;
+        border-radius: var(--rounded-xsmall);
+        box-shadow: var(--box-shadow);
+
+        &.is-rounded {
+            border-radius: var(--rounded-large);
+        }
+
+        &.is-raised {
+            box-shadow: var(--box-shadow-strong);
+        }
+    }
+
+    &:not(.allow-overflow) > .body {
+        overflow: clip;
+    }
+
+    > .arrow {
+        position: absolute;
+        width: 10px;
+        height: 7px;
+        fill: var(--color-interface-softer);
+    }
+}
+
+// ====================== END FLOATING DROP DOWN ======================
