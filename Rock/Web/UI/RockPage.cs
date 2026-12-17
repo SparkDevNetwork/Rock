@@ -801,6 +801,13 @@ namespace Rock.Web.UI
                 return;
             }
 
+            var desktopRequest = Request.Unvalidated.QueryString["DesktopSignIn"];
+            if ( desktopRequest != null && ChatDesktopSignInHelper.NeedsLogin( RequestContext, desktopRequest ) )
+            {
+                Site.RedirectToLoginPage( true );
+                return;
+            }
+
             // Get current user/person info
             Page.Trace.Warn( "Getting CurrentUser" );
             Rock.Model.UserLogin user = RequestContext.CurrentUser;

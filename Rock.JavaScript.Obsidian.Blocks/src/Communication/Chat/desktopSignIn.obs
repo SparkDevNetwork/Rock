@@ -9,10 +9,13 @@
             <button type="submit" class="btn btn-link" name="SwitchAccount" value="1">Use a different account</button>
             <p>Once Rock Chat opens, you can close this tab.</p>
         </form>
-        <p v-else>This sign-in is unavailable. Try again from Rock Chat.</p>
+        <p v-else>This sign-in has expired. Try again by pressing Sign in in Rock Chat.</p>
     </div>
 </template>
 
 <script setup lang="ts">
-    defineProps<{ account: string; token: string }>();
+    import { useConfigurationValues } from "@Obsidian/Utility/block";
+    import type { ChatShellInitializationBox } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatShellInitializationBox";
+
+    const { desktopAccount: account, desktopRequestToken: token } = useConfigurationValues<ChatShellInitializationBox>();
 </script>

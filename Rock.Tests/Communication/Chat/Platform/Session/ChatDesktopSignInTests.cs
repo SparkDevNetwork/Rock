@@ -16,13 +16,18 @@
 //
 
 using System;
+using System.Linq;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Communication.Chat.Platform.Session;
+using Rock.Configuration;
 using Rock.Enums.Security;
 using Rock.Model;
+using Rock.Net;
 using Rock.Security;
+using Rock.Tests.Shared.TestFramework;
+using Rock.Tests.Shared.Utility;
 
 namespace Rock.Tests.Communication.Chat.Platform.Session
 {
@@ -41,6 +46,71 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
             PersonAlias = new PersonAlias { PersonId = 3, Person = new Person { Id = 3 } },
             IssuedDateTime = RockDateTime.Now.AddHours( -2 )
         };
+
+        private sealed class Browser : RockRequestContext
+        {
+            internal Browser( TrackingResponseContext response ) : base( response )
+            {
+                RequestUri = new Uri( "https://church.example/chat" );
+                QueryString["DesktopState"] = new string( 'A', 43 );
+                QueryString["DesktopChallenge"] = new string( 'A', 43 );
+            }
+        }
+
+        [TestMethod]
+        public void BrowserExpiryUsesUtcRegardlessOfTheChurchTimeZone()
+        {
+            using var scope = TestHelper.CreateScopedRockApp();
+            var response = new TrackingResponseContext();
+            var before = DateTime.UtcNow;
+            ChatDesktopSignInHelper.Begin( new Browser( response ) );
+            var expiry = response.AddedCookies.Single().Expires.Value;
+            Assert.AreEqual( DateTimeKind.Utc, expiry.Kind );
+            Assert.IsTrue( expiry >= before.AddMinutes( 30 ) && expiry <= DateTime.UtcNow.AddMinutes( 30 ) );
+        }
+
+        [TestMethod]
+        public void InvalidBrowserIdentityRequiresLoginAndAStaleFormReturnsToChat()
+        {
+            using var scope = TestHelper.CreateScopedRockApp();
+            var response = new TrackingResponseContext();
+            Rock.Web.Cache.RockCache.AddOrUpdate( SecuritySettingsService.SecuritySettingsCacheKey, _settings );
+            var browser = new Browser( response );
+            ChatDesktopSignInHelper.Begin( browser );
+            var cookie = response.AddedCookies.Single();
+            browser.SetCookie( cookie );
+            var payload = Encryption.DecryptStringForPurpose( cookie.Value, "Rock.Chat.Desktop.Request" );
+            var id = Newtonsoft.Json.Linq.JObject.Parse( payload )["Id"].ToObject<Guid>().ToString( "N" );
+            browser.SetPersonSession( _browser );
+            _browser.CreationSource = PersonSessionCreationSource.UserToken;
+            Assert.IsTrue( ChatDesktopSignInHelper.NeedsLogin( browser, id ) );
+            _browser.CreationSource = PersonSessionCreationSource.Component;
+            Assert.IsFalse( ChatDesktopSignInHelper.NeedsLogin( browser, id ) );
+            var form = ChatDesktopSignInHelper.Approval( browser, id );
+            Assert.IsNotNull( form.DesktopRequestToken );
+            browser.RemoveCookie( cookie );
+            var redirect = ChatDesktopSignInHelper.Open( browser, scope.App.CreateRockContext(), form.DesktopRequestToken, false );
+            Assert.AreEqual( "https://church.example/chat?DesktopSignIn=expired", redirect?.AbsoluteUri );
+        }
+
+        [TestMethod]
+        public void MalformedCodeIsARefusal()
+        {
+            using var scope = TestHelper.CreateScopedRockApp();
+            var request = new Browser( new TrackingResponseContext() );
+            var context = scope.App.CreateRockContext();
+            var broken = Encryption.EncryptStringForPurpose( "{", "Rock.Chat.Desktop.Code" );
+            Assert.IsFalse( ChatDesktopSignInHelper.SignIn( request, context, broken, null ) );
+            Assert.IsFalse( ChatDesktopSignInHelper.SignIn( request, context, "broken.bad", null ) );
+        }
+
+        [TestMethod]
+        public void ProxyRefusalExplainsTheMissingForwardedHost()
+        {
+            Assert.IsTrue( ChatDesktopSignInHelper.IsMissingForwardedHost( new Uri( "http://internal/chat" ), "https" ) );
+            Assert.IsFalse( ChatDesktopSignInHelper.IsMissingForwardedHost( new Uri( "https://church.example" ), "https" ) );
+            Assert.IsFalse( ChatDesktopSignInHelper.IsMissingForwardedHost( new Uri( "http://internal/chat" ), null ) );
+        }
 
         [TestMethod]
         public void SwapChecksTheSessionAgain()
@@ -142,7 +212,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
             // RFC 7636, Appendix B.
             const string verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
             const string challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
-            var now = RockDateTime.Now;
+            var now = DateTime.UtcNow;
             Assert.IsTrue( ChatDesktopSignInHelper.IsProofValid( verifier, challenge, now.AddSeconds( 1 ) ) );
             Assert.IsFalse( ChatDesktopSignInHelper.IsProofValid( verifier, challenge, now ) );
             Assert.IsFalse( ChatDesktopSignInHelper.IsProofValid( challenge, challenge, now.AddSeconds( 1 ) ) );

@@ -32,11 +32,6 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatShell
         public ChatShellSessionBag Session { get; set; }
 
         /// <summary>
-        /// Gets or sets whether this page is approving a desktop sign-in.
-        /// </summary>
-        public bool IsDesktopSignIn { get; set; }
-
-        /// <summary>
         /// Gets or sets the name and username of the person approving the sign-in.
         /// </summary>
         public string DesktopAccount { get; set; }

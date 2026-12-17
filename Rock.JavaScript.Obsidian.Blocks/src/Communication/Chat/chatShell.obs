@@ -1,7 +1,6 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <DesktopSignIn v-if="config.isDesktopSignIn" :account="config.desktopAccount ?? ''" :token="config.desktopRequestToken ?? ''" />
-    <div v-else ref="rootElement"
+    <div ref="rootElement"
          class="chat-shell chat-page"
          data-testid="chat-shell"
          :data-phase="shell.state.phase"
@@ -1133,7 +1132,6 @@
 
 <script setup lang="ts">
     import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
-    import DesktopSignIn from "./ChatShell/components/desktopSignIn.partial.obs";
     import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
     import { AlertType } from "@Obsidian/Enums/Controls/alertType";
     import { useConfigurationValues, useInvokeBlockAction } from "@Obsidian/Utility/block";
@@ -1969,19 +1967,11 @@
             }
         }
 
-        if (config.isDesktopSignIn) {
-            return;
-        }
-
         pushPage.attach();
         void shell.value.start();
     });
 
     onBeforeUnmount(() => {
-        if (config.isDesktopSignIn) {
-            return;
-        }
-
         resizeObserver?.disconnect();
         activityHeadObserver?.disconnect();
         pushPage.detach();

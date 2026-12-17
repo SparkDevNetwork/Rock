@@ -120,7 +120,7 @@ namespace Rock.Rest.v2
                     verifier = proof.GetString();
                 }
             }
-            catch ( JsonException )
+            catch ( Exception ex ) when ( ex is JsonException || ex is InvalidOperationException )
             {
                 return DesktopRefused();
             }
@@ -148,7 +148,7 @@ namespace Rock.Rest.v2
                 return false;
             }
 #endif
-            return RockRequestContext.RequestUri.Scheme == Uri.UriSchemeHttps
+            return ChatDesktopSignInHelper.Origin( RockRequestContext ) != null
                 && Request.Content != null && !( Request.Content.Headers.ContentLength > 8192 );
         }
 

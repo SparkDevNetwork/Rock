@@ -116,6 +116,12 @@ namespace Rock.Blocks.Communication.Chat
 
         #region RockBlockType Implementation
 
+        // The normal shell reconciles drafts with its signed-in owner on creation.
+        // Approval has no chat session and must never construct that shell.
+        public override string ObsidianFileUrl => PageParameter( PageParameterKey.DesktopSignIn ).IsNotNullOrWhiteSpace()
+            ? "~/Obsidian/Blocks/Communication/Chat/desktopSignIn.obs"
+            : base.ObsidianFileUrl;
+
         /// <inheritdoc/>
         public override object GetObsidianBlockInitialization()
         {

@@ -40,9 +40,6 @@ export type ChatShellInitializationBox = {
     /** Gets or sets whether chat may open for this person and, if so, where the platform is. */
     session?: ChatShellSessionBag | null;
 
-    /** Gets or sets whether this page is approving a desktop sign-in. */
-    isDesktopSignIn: boolean;
-
     /** Gets or sets the name and username of the person approving the sign-in. */
     desktopAccount?: string | null;
 

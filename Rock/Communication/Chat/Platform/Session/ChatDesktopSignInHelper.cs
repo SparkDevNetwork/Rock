@@ -23,8 +23,11 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
+using Microsoft.Extensions.Logging;
+
 using Rock.Data;
 using Rock.Enums.Net;
+using Rock.Logging;
 using Rock.Model;
 using Rock.Net;
 using Rock.Security;
@@ -70,13 +73,35 @@ namespace Rock.Communication.Chat.Platform.Session
                 return null;
             }
 
-            var json = Encryption.DecryptStringForPurpose( token, purpose );
-            var grant = json == null ? null : JsonSerializer.Deserialize<Grant>( json );
-            return grant != null && grant.Expires > RockDateTime.Now && grant.Origin == Origin( request ) ? grant : null;
+            try
+            {
+                var json = Encryption.DecryptStringForPurpose( token, purpose );
+                var grant = json == null ? null : JsonSerializer.Deserialize<Grant>( json );
+
+                // An authentic but expired form still identifies the safe page to return to.
+                return grant != null && grant.Origin == Origin( request )
+                    && ( purpose == FormPurpose || grant.Expires > DateTime.UtcNow ) ? grant : null;
+            }
+            catch ( Exception ex ) when ( ex is JsonException || ex is FormatException || ex is CryptographicException )
+            {
+                return null;
+            }
         }
 
-        private static string Origin( RockRequestContext request )
+        internal static bool IsMissingForwardedHost( Uri uri, string forwardedProto )
         {
+            return uri.Scheme != Uri.UriSchemeHttps && string.Equals( forwardedProto, "https", StringComparison.OrdinalIgnoreCase );
+        }
+
+        internal static string Origin( RockRequestContext request )
+        {
+            if ( IsMissingForwardedHost( request.RequestUri, request.GetHeader( "X-Forwarded-Proto" ).FirstOrDefault() ) )
+            {
+                RockLogger.LoggerFactory.CreateLogger( typeof( ChatDesktopSignInHelper ).FullName )
+                    .LogWarning( "Desktop sign-in refused. Rock received X-Forwarded-Proto without a usable HTTPS origin. Forward X-Forwarded-Host and configure the site domain." );
+                return null;
+            }
+
             return request.RequestUri.Scheme == Uri.UriSchemeHttps
                 ? request.RequestUri.GetLeftPart( UriPartial.Authority )
                 : null;
@@ -109,7 +134,7 @@ namespace Rock.Communication.Chat.Platform.Session
                 IsTest = request.QueryString["DesktopTest"] == "1",
                 Origin = origin,
                 Path = request.RequestUri.AbsolutePath,
-                Expires = RockDateTime.Now.AddMinutes( 30 )
+                Expires = DateTime.UtcNow.AddMinutes( 30 )
             };
             request.Response.AddCookie( new BrowserCookie
             {
@@ -132,6 +157,26 @@ namespace Rock.Communication.Chat.Platform.Session
             return $"{grant.Origin}{grant.Path}?DesktopSignIn={grant.Id:N}";
         }
 
+        private static Grant PendingRequest( RockRequestContext request, string id )
+        {
+            var grant = Read( request.GetCookieValue( CookieName ), RequestPurpose, request );
+            return grant != null && grant.Id.ToString( "N" ) == id && grant.Path == request.RequestUri.AbsolutePath ? grant : null;
+        }
+
+        private static bool HasLogin( RockRequestContext request )
+        {
+            return ChatSessionHelper.MayUseChat( request )
+                && CanContinue( request.PersonSession, new SecuritySettingsService().SecuritySettings );
+        }
+
+        /// <summary>
+        /// A live request can resume after login. A stale tab should only explain how to start again.
+        /// </summary>
+        internal static bool NeedsLogin( RockRequestContext request, string id )
+        {
+            return PendingRequest( request, id ) != null && !HasLogin( request );
+        }
+
         /// <summary>
         /// Only a real login gets an account name and a form bound to that session.
         /// </summary>
@@ -141,11 +186,9 @@ namespace Rock.Communication.Chat.Platform.Session
             request.Response.SetHttpHeader( "X-Frame-Options", "DENY" );
             request.Response.SetHttpHeader( "Referrer-Policy", "same-origin" );
             request.Response.SetHttpHeader( "Cache-Control", "no-store" );
-            var box = new ChatShellInitializationBox { IsDesktopSignIn = true };
-            var grant = Read( request.GetCookieValue( CookieName ), RequestPurpose, request );
-            if ( grant != null && grant.Id.ToString( "N" ) == id && grant.Path == request.RequestUri.AbsolutePath
-                && ChatSessionHelper.MayUseChat( request )
-                && CanContinue( request.PersonSession, new SecuritySettingsService().SecuritySettings ) )
+            var box = new ChatShellInitializationBox();
+            var grant = PendingRequest( request, id );
+            if ( grant != null && HasLogin( request ) )
             {
                 grant.Session = request.PersonSession.Guid;
                 box.DesktopAccount = $"{request.CurrentPerson.FullName} ({request.CurrentUser.UserName})";
@@ -161,12 +204,16 @@ namespace Rock.Communication.Chat.Platform.Session
         internal static Uri Open( RockRequestContext request, RockContext context, string token, bool switchAccount )
         {
             var grant = Read( token, FormPurpose, request );
-            if ( grant == null || grant.Session != request.PersonSession?.Guid
-                || grant.Id != Read( request.GetCookieValue( CookieName ), RequestPurpose, request )?.Id
-                || !ChatSessionHelper.MayUseChat( request )
-                || !CanContinue( request.PersonSession, new SecuritySettingsService().SecuritySettings ) )
+            if ( grant == null )
             {
                 return null;
+            }
+
+            if ( grant.Expires <= DateTime.UtcNow || grant.Session != request.PersonSession?.Guid
+                || grant.Id != Read( request.GetCookieValue( CookieName ), RequestPurpose, request )?.Id
+                || !HasLogin( request ) )
+            {
+                return new Uri( $"{grant.Origin}{grant.Path}?DesktopSignIn=expired" );
             }
 
             if ( switchAccount )
@@ -181,7 +228,7 @@ namespace Rock.Communication.Chat.Platform.Session
             grant.Id = Guid.NewGuid();
             grant.State = null;
             grant.Path = null;
-            grant.Expires = RockDateTime.Now.AddSeconds( 60 );
+            grant.Expires = DateTime.UtcNow.AddSeconds( 60 );
             var code = grant.Protect( CodePurpose );
             return new Uri( $"{scheme}:/signed-in?code={Uri.EscapeDataString( code )}&state={Uri.EscapeDataString( state )}&site={Uri.EscapeDataString( grant.Origin )}" );
         }
@@ -199,7 +246,7 @@ namespace Rock.Communication.Chat.Platform.Session
         /// </summary>
         internal static bool IsProofValid( string verifier, string challenge, DateTime expires )
         {
-            if ( expires <= RockDateTime.Now || !IsRandomValue( verifier ) || !IsRandomValue( challenge ) )
+            if ( expires <= DateTime.UtcNow || !IsRandomValue( verifier ) || !IsRandomValue( challenge ) )
             {
                 return false;
             }
@@ -257,7 +304,7 @@ namespace Rock.Communication.Chat.Platform.Session
             var desktop = sessions.StartComponentSession( request, browser.PersonAliasId, browser.UserLoginId.Value,
                 browser.AuthenticationComponentId ?? browser.UserLogin.EntityTypeId.Value, isPersistent: true );
             ApplyGrant( desktop, browser, grant.Id );
-            if ( grant.Expires <= RockDateTime.Now )
+            if ( grant.Expires <= DateTime.UtcNow )
             {
                 return false;
             }
