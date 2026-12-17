@@ -201,7 +201,7 @@ function isAllQuery(query: string): boolean {
 
 /**
  * The people held who still match a longer or different query, by the platform's own rule: a
- * nick or last name starting with the text, in any letter case.
+ * full name or last name starting with the text, ignoring case, spaces and punctuation.
  *
  * @param people The people held.
  * @param query The text after the @.
@@ -209,8 +209,16 @@ function isAllQuery(query: string): boolean {
  * @returns The people who match it.
  */
 function narrowPeople(people: MentionPerson[], query: string): MentionPerson[] {
-    const typed = query.trim().toLowerCase();
-    return people.filter(person => (person.nick_name ?? "").toLowerCase().startsWith(typed) || (person.last_name ?? "").toLowerCase().startsWith(typed));
+    const compact = (name: string): string => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+    const typed = compact(query);
+    if (!typed) {
+        return query ? [] : people;
+    }
+
+    return people.filter(person => {
+        const last = compact(person.last_name ?? "");
+        return last.startsWith(typed) || (compact(person.nick_name ?? "") + last).startsWith(typed);
+    });
 }
 
 /**

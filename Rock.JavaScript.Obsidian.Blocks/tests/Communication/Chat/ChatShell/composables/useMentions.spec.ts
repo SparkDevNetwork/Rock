@@ -442,6 +442,22 @@ describe("the picker's search", () => {
         const priyaPerson = { person_alias_guid: priya, nick_name: "Priya", last_name: "Shah" };
         const annaKim = { person_alias_guid: "a0000006-0000-4000-8000-000000000000", nick_name: "Anna", last_name: "Kim" };
 
+        test.each([
+            ["Kyle", "Henning", "kYleHenn"],
+            ["Mary Jo", "O'Brien-Smith", "maryjoobriens"],
+            ["Mary Jo", "O'Brien-Smith", "obrien"]
+        ])("keeps %s %s while typing %s", async (nick_name, last_name, query) => {
+            const h = setup();
+            const person = { ...annaKim, nick_name, last_name };
+            h.answers.chat_search_mentionable = [peopleAnswer([person, benPerson])];
+            h.mentions.search(room, "");
+            await settle();
+            h.mentions.search(room, query);
+            expect(h.mentions.state.picker.people).toEqual([person]);
+            h.mentions.search(room, "brien");
+            expect(h.mentions.state.picker.people).toEqual([]);
+        });
+
         test("narrows the people it holds to each keystroke at once, by the platform's rule, so the first row always matches what was typed", async () => {
             const h = setup();
             h.answers.chat_search_mentionable = [peopleAnswer([annaKim, benPerson, priyaPerson])];
