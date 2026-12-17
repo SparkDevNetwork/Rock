@@ -21,10 +21,10 @@
 // reply composer's key and its strip of failed replies are worked out here beside the
 // conversation's. Quotes and the editor are the message actions' and stay there.
 
-import { computed, ref, Ref, watch } from "vue";
+import { computed, Ref, watch } from "vue";
 import { MentionPickerSource } from "../components/mentionPicker.partial.obs";
 import type { ChatShell } from "../shell.partial";
-import { ColumnKind, DisplayPiece, PendingMessage, SidebarRow } from "../types.partial";
+import { DisplayPiece, PendingMessage, SidebarRow } from "../types.partial";
 import { AttachmentTray, canAttach } from "./useAttachments.partial";
 import { ComposerDraft } from "./useDrafts.partial";
 import { quoteKey } from "./useMessageActions.partial";
@@ -101,19 +101,6 @@ export function useComposers(dependencies: ComposersDependencies) {
     /** Whether the conversation's box draws the control for files, which takes its place from the editor. */
     const isAttachOffered = computed((): boolean => canAttach(shell.value.state.limits));
 
-    /** The box focus is in, if either. */
-    const focusedComposer = ref<ColumnKind | null>(null);
-
-    // The drafts are told the place being typed in, as the room or thread under a focused box
-    // changes or a birthdate builds a new shell, so another tab's write never replaces the text
-    // the person is typing.
-    watch([focusedComposer, conversationQuoteKey, threadQuoteKey, shell], () => {
-        const place = focusedComposer.value === "conversation" ? conversationQuoteKey.value
-            : focusedComposer.value === "thread" ? threadQuoteKey.value
-                : null;
-        shell.value.drafts.focus(place ?? null);
-    });
-
     /**
      * The sends whose failure the conversation's strip speaks for: those it draws, and a reply
      * only when also sent there and not while the drawer shows its thread, whose own strip has it.
@@ -164,15 +151,10 @@ export function useComposers(dependencies: ComposersDependencies) {
      * A composer took focus: the @ picker's first people are fetched now, so the first @ draws
      * them at once. Focus, not opening, so a person who only reads asks nothing.
      */
-    function onComposerFocus(row: SidebarRow | null, box: ColumnKind): void {
-        focusedComposer.value = box;
+    function onComposerFocus(row: SidebarRow | null): void {
         if (row) {
             shell.value.mentions.warm(row);
         }
-    }
-
-    function onComposerBlur(): void {
-        focusedComposer.value = null;
     }
 
     /**
@@ -284,7 +266,7 @@ export function useComposers(dependencies: ComposersDependencies) {
 
     return {
         conversationTray, threadTray, conversationDraft, threadDraft, openingDraft, isAttachOffered, conversationSends, conversationFailure, threadSends, threadFailure, threadComposerKey, conversationTyping, threadTyping,
-        onMentionQuery, onComposerFocus, onComposerBlur, onDraftText, onDraftAlsoSent, onDraftMention, onConversationDragOver, onConversationDrop,
+        onMentionQuery, onComposerFocus, onDraftText, onDraftAlsoSent, onDraftMention, onConversationDragOver, onConversationDrop,
         onSendReply, onEmojiPickerOpen, onEmojiChosen, onRetry, onRetryFailed, onDiscardFailed, mentionSourceFor
     };
 }

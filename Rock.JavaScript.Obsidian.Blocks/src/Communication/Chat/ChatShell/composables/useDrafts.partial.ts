@@ -140,9 +140,6 @@ export type Drafts = {
     /** Puts held text after what a place's box holds, a blank line between, as refused text comes back. */
     append: (place: string, text: string) => void;
 
-    /** The place whose box has focus, or null: another tab's writes never replace what is being typed. */
-    focus: (place: string | null) => void;
-
     /** Writes what is waiting and stops listening to the page. */
     stop: () => void;
 };
@@ -203,9 +200,6 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
     const waiting = new Set<string>();
 
     let writeTimer: ReturnType<typeof setTimeout> | null = null;
-
-    /** The place whose box has focus, whose text another tab's write leaves alone. */
-    let focusedPlace: string | null = null;
 
     function checkOwner(): void {
         const owner = dependencies.signInMark?.()?.owner;
@@ -427,8 +421,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
 
     /**
      * Another tab wrote the device's storage. A draft of this person's this tab holds takes the
-     * other's text, or empties as the other sent or cleared it, unless its box is being typed in
-     * or this tab has a change of its own still to write: that write comes after and wins.
+     * other's text or clears on send unless this tab has an unsaved edit of its own.
      */
     function onStorage(event: unknown): void {
         const { key = null, newValue = null } = event as { key?: string | null, newValue?: string | null };
@@ -441,7 +434,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         const places = key === null ? Array.from(drafts.keys()) : [key.slice(personPrefix.length)];
         for (const place of places) {
             const draft = drafts.get(place);
-            if (!draft || place === focusedPlace || waiting.has(place)) {
+            if (!draft || waiting.has(place)) {
                 continue;
             }
 
@@ -469,7 +462,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         if (!draft || !later?.asked || later.asked.id !== id) {
             return;
         }
-        // A focused box can miss another tab's hand-back or a replacement draft.
+        // Another tab may have written before its storage event arrives.
         const stored = storage && read(place);
         const isStored = stored && stored.later?.asked?.id === id && stored.text === later.asked.body;
         const returned = later.returned ?? (isStored ? stored.later?.returned : undefined);
@@ -579,10 +572,6 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
                 draft.text = joined(draft.text, text);
             }
             scheduleWrite(place);
-        },
-
-        focus: (place: string | null): void => {
-            focusedPlace = place;
         },
 
         stop: (): void => {

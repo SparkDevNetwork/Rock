@@ -334,7 +334,6 @@ describe("in two tabs of the same person", () => {
         const storage = memoryStorage();
         const window = page();
         const d = tab(storage, window);
-        d.focus(team);
         d.write(team, "typing here");
 
         window.send(storedKey(team), JSON.stringify({ text: "from the other tab", mentions: [], at: now }));
@@ -344,13 +343,13 @@ describe("in two tabs of the same person", () => {
         expect(JSON.parse(storage.items.get(storedKey(team)) ?? "null")?.text).toBe("typing here");
     });
 
-    test("once the box loses focus, the other tab's changes show again", () => {
+    test("once typing is saved, the other tab's changes show again", () => {
         const storage = memoryStorage();
         const window = page();
         const d = tab(storage, window);
         expect(d.of(team).text).toBe("");
-        d.focus(team);
-        d.focus(null);
+        d.write(team, "saved here");
+        d.flush();
 
         window.send(storedKey(team), JSON.stringify({ text: "from the other tab", mentions: [], at: now }));
 

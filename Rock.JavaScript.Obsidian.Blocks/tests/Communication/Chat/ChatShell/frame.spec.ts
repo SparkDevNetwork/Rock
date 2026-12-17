@@ -220,6 +220,7 @@ function fakeShell(): Record<string, unknown> {
 
     // the real drafts, on a storage that outlives the block as a browser's does
     const drafts = createDrafts({
+        window,
         storage: {
             get length(): number {
                 return mockStorage.size;
@@ -1120,6 +1121,25 @@ describe("drafts", () => {
         await settle();
     }
 
+    test("a focused box with no unsaved typing follows a send in another tab, even after reopening", async () => {
+        const w = await mountBlock(1200);
+        await openRow(w, team.channel_id);
+        await typeInto(w, "frame-main", "one copy");
+        (mockShell!.drafts as ReturnType<typeof createDrafts>).flush();
+        const key = Array.from(mockStorage.keys()).find(k => k.endsWith(team.channel_id))!;
+        const input = w.get("[data-testid='frame-main'] [data-testid='composer-input']").element as HTMLElement;
+        input.focus();
+        await settle();
+        expect(document.activeElement).toBe(input);
+        mockStorage.delete(key);
+        window.dispatchEvent(new StorageEvent("storage", { key, newValue: null }));
+        await settle();
+        expect(boxText(w, "frame-main")).toBe("");
+        await openRow(w, dmAnna.channel_id);
+        await openRow(w, team.channel_id);
+        expect(boxText(w, "frame-main")).toBe("");
+    });
+
     test("stays with its conversation: the next conversation's box is its own, and coming back finds the text", async () => {
         const w = await mountBlock(1200);
         await openRow(w, team.channel_id);
@@ -1171,30 +1191,30 @@ describe("drafts", () => {
         expect(boxText(w, "frame-main")).toBe("before the reload");
     });
 
-    // Another tab's write to the same draft never replaces the text of the box being typed in.
-    test("are told the place whose box has focus, as it moves to the thread and away", async () => {
+    test("a focused thread keeps unsaved typing, then follows the saved draft even after blur", async () => {
         const w = await mountBlock(1200);
-        const focus = jest.spyOn(mockShell!.drafts as { focus: (place: string | null) => void }, "focus");
         await openRow(w, team.channel_id);
-        const root = { reply_count: 2, last_reply_at: new Date().toISOString(), repliers: [] } as Partial<TimelineMessage>;
-        timelineOf(team.channel_id).messages.push(storedMessage(40, root));
+        timelineOf(team.channel_id).messages.push(storedMessage(40, { reply_count: 2 }));
         await settle();
-        const outside = document.createElement("button");
-        document.body.append(outside);
-
-        (w.get("[data-testid='frame-main'] [data-testid='composer-input']").element as HTMLElement).focus();
+        await openThread(w);
+        const input = w.get("[data-testid='frame-panel'] [data-testid='composer-input']").element as HTMLElement;
+        input.focus();
+        await typeInto(w, "frame-panel", "reply");
+        const drafts = mockShell!.drafts as ReturnType<typeof createDrafts>;
+        const key = `rock-chat:draft:t0000001-0000-4000-8000-000000000000:${(mockConfig.session as { personAliasGuid: string }).personAliasGuid.toLowerCase()}:${team.channel_id}/40`;
+        const newValue = JSON.stringify({ text: "another tab", mentions: [], at: Date.now() });
+        window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
         await settle();
-        expect(focus).toHaveBeenLastCalledWith(team.channel_id);
-
-        await openThread(w, 0);
-        (w.get("[data-testid='frame-panel'] [data-testid='composer-input']").element as HTMLElement).focus();
+        expect(boxText(w, "frame-panel")).toBe("reply");
+        drafts.flush();
+        window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
         await settle();
-        expect(focus).toHaveBeenLastCalledWith(`${team.channel_id}/40`);
-
-        outside.focus();
+        expect(boxText(w, "frame-panel")).toBe("another tab");
+        input.blur();
+        window.dispatchEvent(new StorageEvent("storage", { key }));
         await settle();
-        expect(focus).toHaveBeenLastCalledWith(null);
-        outside.remove();
+        expect(boxText(w, "frame-panel")).toBe("");
+        expect(boxText(w, "frame-main")).toBe("");
     });
 });
 
@@ -8267,41 +8287,20 @@ describe("a shell rebuilt by a birthdate save", () => {
         expect(partOf(old, "gifs").covers).not.toHaveBeenCalled();
     });
 
-    test("the new shell's drafts are told the place of a composer focused before the save", async () => {
-        const draftsModule = await import("../../../../src/Communication/Chat/ChatShell/composables/useDrafts.partial");
-        const realCreate = draftsModule.createDrafts;
-        // Each shell's drafts keep their own list, so a place told to the stopped shell shows as its own.
-        const focused = new Map<unknown, Array<string | null>>();
-        const create = jest.spyOn(draftsModule, "createDrafts").mockImplementation(dependencies => {
-            const places: Array<string | null> = [];
-            const drafts = { ...realCreate(dependencies), focus: (place: string | null) => void places.push(place) };
-            focused.set(drafts, places);
-            return drafts;
-        });
-
-        try {
-            mockConfig.channelGuid = team.channel_id;
-            const w = await mountBlock(1200);
-            const old = mockShell!;
-            w.findComponent(ComposerComponent).vm.$emit("focus");
-            await settle();
-            focused.get(old.drafts)!.length = 0;
-
-            Object.assign(old.state as Record<string, unknown>, { phase: "refused", gate: "age_verification_required" });
-            await settle();
-            mockInvoke.mockResolvedValue({ isSuccess: true, statusCode: 200, data: { session: mockConfig.session } });
-            const prompt = (await import("../../../../src/Communication/Chat/ChatShell/components/birthdatePrompt.partial.obs")).default;
-            w.findComponent(prompt).vm.$emit("save", { year: 1990, month: 1, day: 1 });
-            await settle();
-            await settle();
-
-            expect(mockShell).not.toBe(old);
-            expect(focused.get(mockShell!.drafts)).toEqual([team.channel_id]);
-            expect(focused.get(old.drafts)).toEqual([]);
-        }
-        finally {
-            create.mockRestore();
-        }
+    test("a focused composer follows storage in the new shell alone", async () => {
+        const { w, old } = await mountRebuilt();
+        const drafts = mockShell!.drafts as ReturnType<typeof createDrafts>;
+        const previous = (old.drafts as ReturnType<typeof createDrafts>).of(team.channel_id);
+        w.findComponent(ComposerComponent).vm.$emit("focus");
+        drafts.write(team.channel_id, "saved");
+        drafts.flush();
+        await settle();
+        const key = Array.from(mockStorage.keys()).find(k => k.endsWith(team.channel_id))!;
+        const newValue = JSON.stringify({ text: "updated", mentions: [], at: Date.now() });
+        window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
+        await settle();
+        expect(w.findComponent(ComposerComponent).props("text")).toBe("updated");
+        expect(previous.text).toBe("");
     });
 
     test("opening Chat settings reads the new shell's blocked people", async () => {

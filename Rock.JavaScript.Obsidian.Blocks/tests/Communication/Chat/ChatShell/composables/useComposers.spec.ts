@@ -56,8 +56,7 @@ function build() {
             of: (place: string) => ({ text: drafts[place] ?? "", mentions: [], isAlsoSent: false }),
             write: (place: string, text: string) => {
                 drafts[place] = text;
-            },
-            focus: () => undefined
+            }
         },
         presence: {
             typed: (channelId: string, rootId: number | null, text: string) => typed.push([channelId, rootId, text]),

@@ -245,8 +245,7 @@
                               @retryFailed="onRetryFailed(conversationSends)"
                               @discardFailed="onDiscardFailed(conversationSends)"
                               @mentionQuery="onMentionQuery(activeRow, $event)"
-                              @focus="onComposerFocus(activeRow, 'conversation')"
-                              @blur="onComposerBlur"
+                              @focus="onComposerFocus(activeRow)"
                               @send="onSend"
                               @update:text="onConversationText"
                               @mention="onDraftMention(conversationQuoteKey, $event)"
@@ -583,8 +582,7 @@
                                           @emojiPickerOpen="onEmojiPickerOpen"
                                           @emojiChosen="onEmojiChosen"
                                           @mentionQuery="onMentionQuery(threadRow, $event)"
-                                          @focus="onComposerFocus(threadRow, 'thread')"
-                                          @blur="onComposerBlur"
+                                          @focus="onComposerFocus(threadRow)"
                                           @overLimit="onOverLimit" />
                             </template>
                         </ThreadDrawer>
@@ -1476,7 +1474,7 @@
 
     const {
         conversationTray, threadTray, conversationDraft, threadDraft, openingDraft, isAttachOffered, conversationSends, conversationFailure, threadSends, threadFailure, threadComposerKey, conversationTyping, threadTyping,
-        onMentionQuery, onComposerFocus, onComposerBlur, onDraftText, onDraftAlsoSent, onDraftMention, onConversationDragOver, onConversationDrop,
+        onMentionQuery, onComposerFocus, onDraftText, onDraftAlsoSent, onDraftMention, onConversationDragOver, onConversationDrop,
         onSendReply, onEmojiPickerOpen, onEmojiChosen, onRetry, onRetryFailed, onDiscardFailed, mentionSourceFor
     } = useComposers({ shell, activeChannelId, activeRow, isJoinBarShown, drawnThread, panelKind, isPanelHidden, conversationQuoteKey, threadQuoteKey });
 
