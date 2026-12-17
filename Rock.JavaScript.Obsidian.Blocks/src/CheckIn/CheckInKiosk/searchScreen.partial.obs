@@ -80,9 +80,23 @@
 
     // #region Computed Values
 
+    /**
+     * The family search type to use on this screen. A kiosk in registration
+     * mode (allows adding or editing families) can search by phone or name
+     * no matter which search type the check-in configuration uses. This
+     * matches how legacy check-in handles the Registration Mode setting.
+     */
+    const familySearchType = computed((): FamilySearchMode | undefined => {
+        if (props.configuration.kiosk?.isRegistrationModeEnabled) {
+            return FamilySearchMode.NameAndPhone;
+        }
+
+        return props.configuration.template?.familySearchType;
+    });
+
     /** Determines if we have a number pad on this screen. */
     const hasNumberPad = computed((): boolean => {
-        return props.configuration.template?.familySearchType !== FamilySearchMode.Name;
+        return familySearchType.value !== FamilySearchMode.Name;
     });
 
     /** Determines if the search button is currently disabled. */
@@ -99,7 +113,7 @@
 
         // If we are searching for phone number only and they entered any
         // non-numeric characters then disable.
-        if (template.familySearchType === FamilySearchMode.PhoneNumber && isAlpha) {
+        if (familySearchType.value === FamilySearchMode.PhoneNumber && isAlpha) {
             return true;
         }
 
@@ -126,13 +140,13 @@
      * Updates the text values displayed on the screen.
      */
     function updateText(): void {
-        if (props.configuration.template?.familySearchType === FamilySearchMode.Name) {
+        if (familySearchType.value === FamilySearchMode.Name) {
             title.value = "Search By Name";
             subtitle.value = "Please enter part of a name.";
         }
-        else if (props.configuration.template?.familySearchType === FamilySearchMode.NameAndPhone) {
+        else if (familySearchType.value === FamilySearchMode.NameAndPhone) {
             title.value = "Search By Phone Or Name";
-            subtitle.value = `Enter at least ${props.configuration.template.minimumPhoneNumberLength} digits of a phone number or part of a name.`;
+            subtitle.value = `Enter at least ${props.configuration.template?.minimumPhoneNumberLength} digits of a phone number or part of a name.`;
         }
         else {
             title.value = "Search By Phone";
@@ -191,7 +205,7 @@
         try {
             isSearching.value = true;
 
-            const newSession = await props.session.withFamilySearch(searchValue, props.configuration.template?.familySearchType ?? FamilySearchMode.NameAndPhone);
+            const newSession = await props.session.withFamilySearch(searchValue, familySearchType.value ?? FamilySearchMode.NameAndPhone);
 
             if (!newSession.families || newSession.families.length === 0) {
                 if (newSession.configuration.kiosk?.isAddingFamiliesEnabled) {
@@ -236,7 +250,7 @@
     // #endregion
 
     onMounted(() => {
-        if (props.configuration.template?.familySearchType === FamilySearchMode.Name) {
+        if (familySearchType.value === FamilySearchMode.Name) {
             (screenElement.value?.querySelector("input.search-term") as HTMLElement)?.focus();
         }
     });

@@ -187,16 +187,20 @@ namespace Rock.Rest.v2
         {
             var configuration = GroupTypeCache.GetByIdKey( options.ConfigurationTemplateId, _rockContext )?.GetCheckInConfiguration( _rockContext );
             CampusCache sortByCampus = null;
+            DeviceCache kiosk = null;
 
             if ( configuration == null )
             {
                 return BadRequest( "Configuration was not found." );
             }
 
+            if ( options.KioskId.IsNotNullOrWhiteSpace() )
+            {
+                kiosk = DeviceCache.GetByIdKey( options.KioskId, _rockContext );
+            }
+
             if ( options.KioskId.IsNotNullOrWhiteSpace() && options.PrioritizeKioskCampus )
             {
-                var kiosk = DeviceCache.GetByIdKey( options.KioskId, _rockContext );
-
                 if ( kiosk == null )
                 {
                     return BadRequest( "Kiosk was not found." );
@@ -214,6 +218,12 @@ namespace Rock.Rest.v2
             {
                 var director = new CheckInDirector( _rockContext );
                 var session = director.CreateSession( configuration );
+
+                // A kiosk in registration mode can search by phone or name.
+                session.IsRegistrationModeEnabled = kiosk != null
+                    && ( kiosk.GetAttributeValue( SystemKey.DeviceAttributeKey.DEVICE_KIOSK_ALLOW_ADDING_FAMILIES ).AsBoolean()
+                        || kiosk.GetAttributeValue( SystemKey.DeviceAttributeKey.DEVICE_KIOSK_ALLOW_EDITING_FAMILIES ).AsBoolean() );
+
                 var families = session.SearchForFamilies( options.SearchTerm,
                     options.SearchType,
                     sortByCampus );

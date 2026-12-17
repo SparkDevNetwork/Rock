@@ -74,10 +74,25 @@ namespace Rock.CheckIn.v2
         /// <returns>A queryable for <see cref="Group"/> objects that match the search criteria.</returns>
         public virtual IQueryable<Group> GetFamilySearchQuery( string searchTerm, FamilySearchMode searchType )
         {
+            /*
+                12/17/2026 - ZK
+
+                A kiosk in registration mode (allows adding or editing families)
+                can search by phone or name no matter which search type the
+                check-in configuration uses. This matches how legacy check-in
+                handles the Registration Mode device setting, and lets assisted
+                kiosks and self check-in kiosks share one configuration.
+
+                Reason: Registration mode kiosks need phone or name search.
+            */
+            var allowedSearchType = Session.IsRegistrationModeEnabled
+                ? FamilySearchMode.NameAndPhone
+                : TemplateConfiguration.FamilySearchType;
+
             switch ( searchType )
             {
                 case FamilySearchMode.PhoneNumber:
-                    if ( TemplateConfiguration.FamilySearchType != FamilySearchMode.PhoneNumber && TemplateConfiguration.FamilySearchType != FamilySearchMode.NameAndPhone )
+                    if ( allowedSearchType != FamilySearchMode.PhoneNumber && allowedSearchType != FamilySearchMode.NameAndPhone )
                     {
                         throw new CheckInMessageException( "Searching by phone number is not allowed by the check-in configuration." );
                     }
@@ -85,7 +100,7 @@ namespace Rock.CheckIn.v2
                     return SearchForFamiliesByPhoneNumber( searchTerm );
 
                 case FamilySearchMode.Name:
-                    if ( TemplateConfiguration.FamilySearchType != FamilySearchMode.Name && TemplateConfiguration.FamilySearchType != FamilySearchMode.NameAndPhone )
+                    if ( allowedSearchType != FamilySearchMode.Name && allowedSearchType != FamilySearchMode.NameAndPhone )
                     {
                         throw new CheckInMessageException( "Searching by phone number is not allowed by the check-in configuration." );
                     }
@@ -93,7 +108,7 @@ namespace Rock.CheckIn.v2
                     return SearchForFamiliesByName( searchTerm );
 
                 case FamilySearchMode.NameAndPhone:
-                    if ( TemplateConfiguration.FamilySearchType != FamilySearchMode.NameAndPhone )
+                    if ( allowedSearchType != FamilySearchMode.NameAndPhone )
                     {
                         throw new CheckInMessageException( "Searching by phone number is not allowed by the check-in configuration." );
                     }
