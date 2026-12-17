@@ -405,7 +405,8 @@ export type SenderDependencies = {
     reupload?: (channelId: string, attachments: AttachmentItem[]) => Promise<AttachmentItem[] | null>;
 
     /** The timelines a confirmed message is put into. */
-    timelines: Pick<Timelines, "upsert">;
+    timelines: Pick<Timelines, "upsert" | "copies">;
+    threadCopy?: (channelId: string, id: number) => TimelineMessage | undefined;
 
     /** A confirmed reply, for the open thread to put in place without waiting for its live copy. */
     onReplyConfirmed?: (channelId: string, message: TimelineMessage) => void;
@@ -734,12 +735,19 @@ export function createSender(dependencies: SenderDependencies): Sender {
             return false;
         }
 
-        if (!result.ok) {
-            // A copy already landed, so the message is posted: the answer was lost after the
-            // commit, or a replay was refused, and the row has already gone.
-            if (landedKeys.has(row.localId)) {
-                return true;
+        // A page or live copy may already reflect an edit or deletion. Only the notice is new.
+        if (landedKeys.has(row.localId)) {
+            if (result.ok && result.notice && result.id === landedKeys.get(row.localId)) {
+                const held = dependencies.timelines.copies(row.channelId, result.id);
+                const thread = dependencies.threadCopy?.(row.channelId, result.id);
+                for (const copy of thread ? held.concat(thread) : held) {
+                    copy.notice = result.notice;
+                }
             }
+            return true;
+        }
+
+        if (!result.ok) {
             // Another try is coming on its own, so the row is not offered for a retry yet.
             if (!isLast) {
                 return false;

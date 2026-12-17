@@ -3491,6 +3491,7 @@ describe("the person's own live copy while their send is out", () => {
         h.saves[h.saves.length - 1].answer.resolve(fakeResponse(200, { root, messages: [], read_cursor: null, unread_count: 0, following: true, has_more: false }));
         await opening;
 
+        h.sendRefusals.value = [{ status: 200, body: { id: 901, created_at: "2026-10-06T10:00:00Z", notice: "Waiting for review." } }];
         h.heldSends.value = [];
         let isSent = false;
         const sending = (h.shell as unknown as { sendReply: (rootId: number, body: string, isShownInChannel: boolean) => Promise<void> })
@@ -3510,6 +3511,7 @@ describe("the person's own live copy while their send is out", () => {
         h.heldSends.value[0].resolve();
         await sending;
         await settle();
+        expect(h.shell.threads.state.thread?.replies[0].notice).toBe("Waiting for review.");
         expect(h.shell.threads.state.thread?.replies.map(r => r.id)).toEqual([901]);
         expect(h.shell.timelines.state(channelA).messages.map(m => m.id)).toEqual([10]);
     });

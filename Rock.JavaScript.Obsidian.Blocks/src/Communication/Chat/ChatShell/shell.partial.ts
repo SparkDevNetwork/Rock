@@ -1256,6 +1256,10 @@ export function createChatShell(options: ShellOptions): ChatShell {
         },
         reupload: (channelId, files) => attachments.reupload(channelId, files),
         timelines,
+        threadCopy: (channelId, id) => {
+            const thread = threads.state.thread;
+            return thread?.channelId !== channelId ? undefined : thread.root?.id === id ? thread.root : thread.replies.find(reply => reply.id === id);
+        },
         onReplyConfirmed: (channelId, message) => threads.upsertReply(channelId, message),
         join: joinChannel,
         waitBeforeResend: attempt => new Promise(resolve => setTimeout(resolve,

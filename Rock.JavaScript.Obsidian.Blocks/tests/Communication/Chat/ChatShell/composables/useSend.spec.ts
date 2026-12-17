@@ -1030,7 +1030,7 @@ describe("a send settles on the first copy of its message", () => {
         pages: Array<{ messages: TimelineMessage[] }>
     };
 
-    async function harness(answers: Array<SendResult | Deferred<SendResult>>): Promise<Harness> {
+    async function harness(answers: Array<SendResult | Deferred<SendResult>>, quote?: TimelineMessage): Promise<Harness> {
         const sent: Array<{ body: string, key: string | undefined }> = [];
         const pages: Array<{ messages: TimelineMessage[] }> = [{ messages: [] }];
         let next = 0;
@@ -1051,6 +1051,7 @@ describe("a send settles on the first copy of its message", () => {
                 return "promise" in answer ? answer.promise : Promise.resolve(answer);
             },
             timelines,
+            quoteTaken: () => quote,
             personAliasGuid: me,
             newLocalId: () => `local-${++next}`
         });
@@ -1131,6 +1132,24 @@ describe("a send settles on the first copy of its message", () => {
         expect(await sending).toBe(true);
         expect(h.sender.pending(channel)).toEqual([]);
         expect(ids(h)).toEqual([44]);
+    });
+
+    test("a late answer adds only its notice after history brings a deleted quote", async () => {
+        const answer = deferred<SendResult>();
+        const original = { id: 40, message_type: "text" as const, person_alias_guid: me, body: "Meet by the willow", created_at: "2026-10-14T09:00:00Z" };
+        const h = await harness([answer], original);
+        const sending = h.sender.send(channel, "I'll be there", undefined, undefined, 40);
+        const deleted = { ...original, body: null, deleted_at: "2026-10-14T10:01:00Z" };
+        h.pages.push({ messages: [{
+            id: 44, person_alias_guid: me, message_type: "text", body: "I'll be there", created_at: "2026-10-14T10:00:00Z",
+            client_key: "local-1", quoted_message_id: 40, quoted: deleted
+        }] });
+        await h.timelines.loadNewest(channel);
+        expect(await sending).toBe(true);
+
+        answer.resolve({ ok: true, id: 44, createdAt: "2026-10-14T10:00:00Z", notice: "Waiting for review." });
+        await settle();
+        expect(h.timelines.state(channel).messages).toMatchObject([{ quoted: deleted, notice: "Waiting for review." }]);
     });
 
     test("an answer that fails after the platform stored the message: the row fails, and a later copy settles it", async () => {
