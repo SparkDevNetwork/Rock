@@ -478,12 +478,13 @@ describe("badges", () => {
         return w.findAll("[data-testid='profile-badge']").map(pill => pill.text().trim());
     }
 
-    test("lists the person's badges under a rule in the church's order", () => {
+    test("lists the person's badges with the identity in the church's order", () => {
         const w = mountCard(profile({ details: { badge_keys: ["member", "serving", "baptized"] } }), { badges: [member, baptized, serving] });
 
         const list = w.get("[data-testid='profile-badges']");
         expect(list.element.tagName).toBe("UL");
         expect(list.attributes("aria-label")).toBe("Badges");
+        expect(w.get("[data-testid='profile-identity']").element.contains(list.element)).toBe(true);
         expect(pillNames(w)).toEqual(["Baptized", "Member", "Serving"]);
     });
 

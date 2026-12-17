@@ -295,8 +295,9 @@
     overflow-wrap: anywhere;
 }
 
-.chat-cm-pill + .chat-cm-badge {
-    margin-left: -4px;
+/* Keep wrapped badges flush with the name, even when the next badge starts a line. */
+.chat-cm-head:has(.chat-cm-badge) {
+    column-gap: 6px;
 }
 
 .chat-cm-name {

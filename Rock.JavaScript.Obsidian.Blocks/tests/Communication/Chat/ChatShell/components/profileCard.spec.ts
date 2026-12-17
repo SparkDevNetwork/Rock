@@ -18,7 +18,7 @@
 // them. A glance that leaves the person's message readable: their face, name with no pill, the
 // status words and campus line, and one row of actions, Message and Details at equal widths and a
 // square More holding Block, or Unblock for someone blocked. The person's own card offers Chat
-// settings in Message's place and no More. Their contact, badges and the church's template are
+// settings in Message's place and no More. Their contact and the church's template are
 // the profile panel's, which Details opens. Opened from a message's author, it stands 8 px under
 // the whole row with its left edge on the face, and above the row only where there is no room
 // below; opened from a person's chip in the words, it stands 8 px under the chip. The
@@ -305,7 +305,7 @@ describe("the look", () => {
         expect(identity.find("[data-testid='profile-campus']").exists()).toBe(true);
     });
 
-    test("holds no details: Rock's rows, the badges and the church's template are the panel's", () => {
+    test("keeps Rock's contact rows and the church's template on the panel", () => {
         const w = mountCard(profile());
 
         expect(w.find("[data-testid='profile-details']").exists()).toBe(false);

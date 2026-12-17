@@ -14,7 +14,7 @@
 // limitations under the License.
 // </copyright>
 
-import { computed, inject, InjectionKey, reactive, ref, shallowReactive, watch, watchEffect } from "vue";
+import { computed, inject, InjectionKey, reactive, Ref, ref, shallowReactive, watch, watchEffect } from "vue";
 import type { ChatBadge } from "../types.partial";
 import type { ShellCall } from "../shellCall.partial";
 import type { RealtimeClientLike } from "./useRealtimeHub.partial";
@@ -36,7 +36,7 @@ type Reader = {
 export const nameBadgesKey: InjectionKey<Reader> = Symbol("nameBadges");
 
 /** Names in a feed and its thread share a registration for each distinct author. */
-export function useNameBadges(author: () => string | null): Readonly<import("vue").Ref<ChatBadge[]>> {
+export function useNameBadges(author: () => string | null): Readonly<Ref<ChatBadge[]>> {
     const reader = inject(nameBadgesKey, null);
     if (reader) {
         watch(author, (alias, _, cleanup) => {

@@ -78,14 +78,14 @@ export function provideShellReaders(shell: Readonly<Ref<ChatShell>>): void {
         scope: () => shell.value.motion.scope()
     });
 
-    // Every face that draws a status reads it here, from whichever shell is current. A face
-    // registers its people with the shell it mounted under; the frame is drawn again for a new
-    // shell, so no face outlives the store it registered with. Read only: presence alone writes it.
     provide(nameBadgesKey, {
         register: alias => shell.value.nameBadges.register(alias),
         of: alias => shell.value.nameBadges.of(alias)
     });
 
+    // Every face that draws a status reads it here, from whichever shell is current. A face
+    // registers its people with the shell it mounted under; the frame is drawn again for a new
+    // shell, so no face outlives the store it registered with. Read only: presence alone writes it.
     provide(presenceStatusKey, {
         statusOf: guid => shell.value.presence.status.statusOf(guid),
         register: (people, rank) => shell.value.presence.status.register(people, rank),
