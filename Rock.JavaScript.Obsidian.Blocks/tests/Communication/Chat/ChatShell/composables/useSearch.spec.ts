@@ -418,6 +418,21 @@ describe("filters", () => {
         expect(searchDateSince("year", now.getTime())).toBe(new Date(now.getTime() - 365 * 86400000).toISOString());
     });
 
+    test("an invalid query on a room switch clears the old results and cancels its pending read", async () => {
+        const s = setup();
+        const slow = deferred<CallResult>();
+        s.answers.push(answer([row(3)]), slow);
+        await s.search.begin({ scope: "conversation", channelId: channel, query: "hike" });
+        const refresh = s.search.refresh();
+        s.search.setQuery("one two three four five six seven eight nine");
+        await s.search.channelShown(otherChannel);
+        expect(s.search.state.fieldNote).toBeTruthy();
+        expect(s.search.state.rows).toEqual([]);
+        slow.resolve(answer([row(4)]));
+        await refresh;
+        expect(s.search.state.rows).toEqual([]);
+    });
+
     test("a room switch runs the search again there while scoped to the conversation", async () => {
         const s = setup();
         await s.search.begin({ scope: "conversation", channelId: channel, query: "hike" });

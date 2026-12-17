@@ -513,10 +513,10 @@ export function createSearch(dependencies: SearchDependencies): Search {
      * when the field holds too few to search, so a filter never changes its chip but not the rows.
      * Before any search has run, nothing is asked.
      */
-    function rerun(): Promise<void> {
+    function rerun(previous = state.ranQuery): Promise<void> {
         const typed = state.query.trim();
-        const query = typed.length >= searchQueryMin ? typed : state.ranQuery;
-        return state.ranQuery !== null && query !== null ? runQuery(query) : Promise.resolve();
+        const query = typed.length >= searchQueryMin ? typed : previous;
+        return previous !== null && query !== null ? runQuery(query) : Promise.resolve();
     }
 
     /** Whether a person is someone the reader blocked, by the alias a file names them under. */
@@ -851,14 +851,16 @@ export function createSearch(dependencies: SearchDependencies): Search {
                 return;
             }
 
-            if (!channelId) {
-                leaveConversation();
+            if (state.scope !== "conversation") {
+                state.channelId = channelId;
                 return;
             }
 
-            state.channelId = channelId;
-            if (state.scope === "conversation") {
-                await Promise.all([rerun(), filesFollow()]);
+            const previous = state.ranQuery;
+            leaveConversation();
+            if (channelId) {
+                state.channelId = channelId;
+                await Promise.all([rerun(previous), filesFollow()]);
             }
         },
 
