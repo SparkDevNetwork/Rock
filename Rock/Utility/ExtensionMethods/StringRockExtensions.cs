@@ -36,7 +36,7 @@ namespace Rock
         public static string XxHash( this string str )
         {
 #if REVIEW_NET
-            var hash = K4os.Hash.xxHash.XXH32.DigestOf( Encoding.UTF8.GetBytes( str ) );
+            var hash = System.IO.Hashing.XxHash32.HashToUInt32( Encoding.UTF8.GetBytes( str ) );
 #else
             var hash = xxHashSharp.xxHash.CalculateHash( Encoding.UTF8.GetBytes( str ) );
 #endif

@@ -33,6 +33,11 @@ using System.Data.Entity;
 using System.Data.Entity.Infrastructure;
 #endif
 
+// LinqKit uses internal EF Core types on purpose, there is no public way to do this.
+#pragma warning disable EF1001
+// LinqKit puts a default value on an explicit interface method, which has no effect.
+#pragma warning disable CS1066
+
 namespace Rock.Data.LinqKit
 {
     /// <summary>

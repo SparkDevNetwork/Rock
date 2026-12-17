@@ -1,75 +1,103 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net472</TargetFramework>
+    <TargetFrameworks>net472;net10.0</TargetFrameworks>
     <PackageId>RockRMS.Rock</PackageId>
     <GenerateDocumentationFile>True</GenerateDocumentationFile>
     <RockWebPath>..\RockWeb</RockWebPath>
     <CopyToRockWeb>True</CopyToRockWeb>
   </PropertyGroup>
 
+  <!--
+    Some XML comments link to WebForms and EF6 types that don't exist on .NET. Those
+    links are only ignored for .NET, so .NET Framework still reports links that are
+    really broken. This is temporary, see "Broken documentation links" in the gap audit.
+  -->
+  <PropertyGroup Condition="'$(TargetFramework)' != 'net472'">
+    <NoWarn>$(NoWarn);CS0419;CS1574;CS1580</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' != 'net472'">
+    <Compile Remove="**\*.WebForms.cs" />
+    <Compile Remove="CheckIn\*.cs" />
+    <Compile Remove="RealTime\AspNet\**\*.cs" />
+    <Compile Remove="Web\UI\**\*.cs" />
+    <Compile Include="CheckIn\CheckinConfigurationHelper.cs" />
+    <Compile Include="CheckIn\CheckinManagerHelper.cs" />
+    <Compile Include="CheckIn\CheckInTemplateSettings.cs" />
+    <Compile Include="CheckIn\CheckInGroupLocationSchedule.cs" />
+    <Compile Include="CheckIn\ControlOptions.cs" />
+    <Compile Include="CheckIn\PinAttemptLimiter.cs" />
+    <Compile Include="CheckIn\RosterAttendee.cs" />
+    <Compile Include="CheckIn\RosterAttendeeAttendance.cs" />
+    <Compile Include="Model\Core\PersonToken\PersonToken.WebForms.cs" />
+    <Compile Include="Model\Group\GroupMember\GroupMemberService.WebForms.cs" />
+    <Compile Include="Model\Reporting\Report\Report.WebForms.cs" />
+    <Compile Include="Web\UI\ContextAttribute.cs" />
+    <Compile Include="Web\UI\Controls\Chart\ChartStyle.cs" />
+    <Compile Include="Web\UI\Controls\Grid\CustomActionConfig.cs" />
+    <Compile Include="Web\UI\Controls\Pickers\TreeViewItem.cs" />
+    <Compile Include="Web\UI\Controls\Workflow Controls\WorkflowFormEditor.cs" />
+    <Compile Include="Web\UI\Controls\Captcha.cs" />
+    <Compile Include="Web\UI\Controls\FilterExpression.cs" />
+    <Compile Include="Web\UI\Controls\ComparisonFilterExpression.cs" />
+    <Compile Include="Web\UI\Controls\CompoundFilterExpression.cs" />
+    <Compile Include="Web\UI\ICustomGridColumns.cs" />
+    <Compile Include="Web\UI\ICustomGridOptions.cs" />
+    <Compile Include="Web\UI\IDisallowReturnUrlBlock.cs" />
+    <Compile Include="Web\UI\CustomColumnConfig.cs" />
+    <Compile Include="Web\UI\RockTheme.cs" />
+    <!-- Exclude all legacy check-in workflow actions. -->
+    <Compile Remove="Workflow\Action\CheckIn\CalculateLastAttended.cs" />
+    <Compile Remove="Workflow\Action\CheckIn\CheckInActionComponent.cs" />
+    <Compile Remove="Workflow\Action\CheckIn\CreateCheckoutLabels.cs" />
+    <Compile Remove="Workflow\Action\CheckIn\CreateLabels.cs" />
+    <Compile Remove="Workflow\Action\CheckIn\Filter*.cs" />
+    <Compile Remove="Workflow\Action\CheckIn\Find*.cs" />
+    <Compile Remove="Workflow\Action\CheckIn\Load*.cs" />
+    <Compile Remove="Workflow\Action\CheckIn\ParseZebraLabel.cs" />
+    <Compile Remove="Workflow\Action\CheckIn\PreSelectRecentAttendance.cs" />
+    <Compile Remove="Workflow\Action\CheckIn\RemoveEmpty*.cs" />
+    <Compile Remove="Workflow\Action\CheckIn\SaveAttendance.cs" />
+    <Compile Remove="Workflow\Action\CheckIn\SetAvailableSchedules.cs" />
+  </ItemGroup>
+
+  <!-- Packages used by both frameworks. -->
   <ItemGroup>
     <PackageReference Include="AngleSharp" Version="1.5.2" />
-    <PackageReference Include="Antlr" Version="3.5.0.2" />
     <PackageReference Include="AWSSDK.Core" Version="4.0.3.3" />
     <PackageReference Include="AWSSDK.S3" Version="4.0.13.1" />
     <PackageReference Include="Azure.AI.DocumentIntelligence" Version="1.0.0" />
     <PackageReference Include="Azure.Core" Version="1.50.0" />
-    <PackageReference Include="Azure.Identity" Version="1.17.1" />
     <PackageReference Include="Azure.Storage.Blobs" Version="12.26.0" />
-    <PackageReference Include="BCrypt-Official" Version="0.1.109" />
-    <PackageReference Include="CacheManager.SystemRuntimeCaching" Version="1.2.0" />
     <PackageReference Include="CommonMark.NET" Version="0.15.1" />
-    <PackageReference Include="CS-Script" Version="3.13.2" />
     <PackageReference Include="DistributedLock.SqlServer" Version="1.0.7" />
     <PackageReference Include="DocumentFormat.OpenXml" Version="3.3.0" />
-    <PackageReference Include="dotless" Version="1.5.2" />
-    <PackageReference Include="EF6.TagWith" Version="1.2.1" />
-    <PackageReference Include="EntityFramework" Version="6.4.4" />
     <PackageReference Include="FirebaseAdmin" Version="2.4.0" />
     <PackageReference Include="Google.Cloud.Storage.V1" Version="4.13.0" />
-    <PackageReference Include="Google.Protobuf" Version="3.33.1" />
     <PackageReference Include="Hashids.net" Version="1.7.0" />
     <PackageReference Include="HtmlAgilityPack" Version="1.12.4" />
     <PackageReference Include="Ical.Net" Version="4.2.0" />
     <PackageReference Include="IdentityModel" Version="3.0.0" />
-    <PackageReference Include="ImageResizer" Version="4.2.8" />
-    <PackageReference Include="jQuery" Version="1.12.4" />
     <PackageReference Include="Lucene.Net.Expressions" Version="4.8.0-beta00005" />
     <PackageReference Include="Lucene.Net.QueryParser" Version="4.8.0-beta00005" />
     <PackageReference Include="MassTransit.Azure.ServiceBus.Core" Version="8.2.5" />
-    <PackageReference Include="MassTransit.AzureServiceBus" Version="5.5.2" />
     <PackageReference Include="MassTransit.RabbitMQ" Version="8.2.5" />
     <PackageReference Include="MaxMind.GeoIP2" Version="5.4.1" />
-    <PackageReference Include="MessagePack" Version="3.1.8" />
-    <PackageReference Include="Microsoft.AspNet.SignalR" Version="2.4.3" />
-    <PackageReference Include="Microsoft.AspNet.Web.Optimization" Version="1.1.3" />
-    <PackageReference Include="Microsoft.AspNet.WebApi.WebHost" Version="5.2.9" />
-    <PackageReference Include="Microsoft.Azure.SignalR.AspNet" Version="1.4.3" />
     <PackageReference Include="Microsoft.Azure.Storage.Blob" Version="11.2.3" />
-    <PackageReference Include="Microsoft.Bcl.HashCode" Version="6.0.0" />
     <PackageReference Include="Microsoft.Data.SqlClient" Version="6.1.4" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.0" />
     <PackageReference Include="Microsoft.Extensions.FileProviders.Abstractions" Version="10.0.0" />
     <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="10.0.0" />
     <PackageReference Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" Version="8.15.0" />
-    <PackageReference Include="Microsoft.Net.Http.Headers" Version="2.3.4" />
-    <PackageReference Include="Microsoft.Owin" Version="4.2.2" />
-    <PackageReference Include="Microsoft.Owin.Cors" Version="4.2.2" />
-    <PackageReference Include="Microsoft.Owin.Host.SystemWeb" Version="4.2.2" />
-    <PackageReference Include="Microsoft.Owin.Security" Version="4.2.2" />
     <PackageReference Include="Microsoft.SemanticKernel.Abstractions" Version="1.67.1" />
-    <PackageReference Include="Microsoft.SqlServer.Types" Version="11.0.2" />
     <PackageReference Include="Microsoft.Web.Xdt" Version="3.2.0" />
     <PackageReference Include="NEST.JsonNetSerializer" Version="7.17.5" />
-    <PackageReference Include="Newtonsoft.Json.Bson" Version="1.0.3" />
     <PackageReference Include="OpenTelemetry" Version="1.14.0" />
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.11.1" />
-    <PackageReference Include="OpenXmlPowerTools" Version="4.5.3.2" />
     <PackageReference Include="PreMailer.Net" Version="2.7.2" />
     <PackageReference Include="PuppeteerSharp" Version="20.2.4" />
     <PackageReference Include="QRCoder" Version="1.7.0" />
-    <PackageReference Include="RestSharp" Version="105.2.3" />
     <PackageReference Include="ReverseMarkdown" Version="6.1.0" />
     <PackageReference Include="Serilog.Extensions.Logging" Version="10.0.0" />
     <PackageReference Include="Serilog.Formatting.Compact" Version="3.0.0" />
@@ -77,23 +105,87 @@
     <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />
     <PackageReference Include="SixLabors.ImageSharp" Version="2.1.12" />
     <PackageReference Include="SixLabors.ImageSharp.Drawing" Version="1.0.0" />
-    <PackageReference Include="SparkDevNetwork.Rock.Analyzers" Version="1.0.12" />
-    <PackageReference Include="System.ClientModel" Version="1.8.1" />
-    <PackageReference Include="System.ComponentModel.Annotations" Version="5.0.0" />
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.15.0" />
-    <PackageReference Include="System.IO.Compression" Version="4.3.0" />
-    <PackageReference Include="System.IO.Pipelines" Version="10.0.0" />
     <PackageReference Include="System.Linq.Dynamic.Core" Version="1.7.0" />
-    <PackageReference Include="System.Memory.Data" Version="10.0.0" />
-    <PackageReference Include="System.Reflection.Emit" Version="4.7.0" />
-    <PackageReference Include="System.Reflection.Emit.Lightweight" Version="4.7.0" />
     <PackageReference Include="System.Text.Json" Version="10.0.0" />
-    <PackageReference Include="System.Threading.Channels" Version="10.0.0" />
     <PackageReference Include="TimeZoneConverter" Version="7.2.0" />
     <PackageReference Include="Twilio" Version="7.13.7" />
     <PackageReference Include="UAParser" Version="3.1.47" />
+  </ItemGroup>
+
+  <!-- Packages only used by .NET Framework, or that need a different version there. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net472'">
+    <PackageReference Include="Antlr" Version="3.5.0.2" />
+    <PackageReference Include="Azure.Identity" Version="1.17.1" />
+    <PackageReference Include="BCrypt-Official" Version="0.1.109" />
+    <PackageReference Include="CacheManager.SystemRuntimeCaching" Version="1.2.0" />
+    <PackageReference Include="CS-Script" Version="3.13.2" />
+    <PackageReference Include="dotless" Version="1.5.2" />
+    <PackageReference Include="EF6.TagWith" Version="1.2.1" />
+    <PackageReference Include="EntityFramework" Version="6.4.4" />
+    <PackageReference Include="Google.Protobuf" Version="3.33.1" />
+    <PackageReference Include="ImageResizer" Version="4.2.8" />
+    <PackageReference Include="jQuery" Version="1.12.4" />
+    <PackageReference Include="MassTransit.AzureServiceBus" Version="5.5.2" />
+    <PackageReference Include="MessagePack" Version="3.1.8" />
+    <PackageReference Include="Microsoft.AspNet.SignalR" Version="2.4.3" />
+    <PackageReference Include="Microsoft.AspNet.Web.Optimization" Version="1.1.3" />
+    <PackageReference Include="Microsoft.AspNet.WebApi.WebHost" Version="5.2.9" />
+    <PackageReference Include="Microsoft.Azure.SignalR.AspNet" Version="1.4.3" />
+    <PackageReference Include="Microsoft.Bcl.HashCode" Version="6.0.0" />
+    <PackageReference Include="Microsoft.Net.Http.Headers" Version="2.3.4" />
+    <PackageReference Include="Microsoft.Owin" Version="4.2.2" />
+    <PackageReference Include="Microsoft.Owin.Cors" Version="4.2.2" />
+    <PackageReference Include="Microsoft.Owin.Host.SystemWeb" Version="4.2.2" />
+    <PackageReference Include="Microsoft.Owin.Security" Version="4.2.2" />
+    <PackageReference Include="Microsoft.SqlServer.Types" Version="11.0.2" />
+    <PackageReference Include="Newtonsoft.Json.Bson" Version="1.0.3" />
+    <PackageReference Include="OpenXmlPowerTools" Version="4.5.3.2" />
+    <PackageReference Include="RestSharp" Version="105.2.3" />
+    <PackageReference Include="SparkDevNetwork.Rock.Analyzers" Version="1.0.12" />
+    <PackageReference Include="System.ClientModel" Version="1.8.1" />
+    <PackageReference Include="System.ComponentModel.Annotations" Version="5.0.0" />
+    <PackageReference Include="System.IO.Compression" Version="4.3.0" />
+    <PackageReference Include="System.IO.Pipelines" Version="10.0.0" />
+    <PackageReference Include="System.Memory.Data" Version="10.0.0" />
+    <PackageReference Include="System.Reflection.Emit" Version="4.7.0" />
+    <PackageReference Include="System.Reflection.Emit.Lightweight" Version="4.7.0" />
+    <PackageReference Include="System.Threading.Channels" Version="10.0.0" />
     <PackageReference Include="xxHashSharp" Version="1.0.0" />
     <PackageReference Include="Z.EntityFramework.Plus.EF6" Version="5.1.31" />
+  </ItemGroup>
+
+  <!-- Packages only used by .NET, or that need a different version there. -->
+  <ItemGroup Condition="'$(TargetFramework)' != 'net472'">
+    <PackageReference Include="BCrypt.Net-Next" Version="4.0.3" />
+    <PackageReference Include="CacheManager.SystemRuntimeCaching" Version="2.0.0" />
+    <PackageReference Include="FCM.Net.Core" Version="1.0.0.1" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Core" Version="2.2.5" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.0" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Proxies" Version="10.0.0" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.0" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer.NetTopologySuite" Version="10.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Configuration" Version="10.0.0" />
+    <PackageReference Include="NetTopologySuite.IO.GeoJSON" Version="4.0.0" />
+    <PackageReference Include="OpenXmlPowerTools.NetStandard" Version="4.6.0" />
+    <PackageReference Include="Quartz" Version="3.6.0" />
+    <PackageReference Include="RestSharp" Version="106.15.0" />
+    <PackageReference Include="stream-chat-net" Version="2.17.0" />
+    <PackageReference Include="System.ComponentModel.Composition" Version="5.0.0" />
+    <PackageReference Include="System.Configuration.ConfigurationManager" Version="10.0.0" />
+    <PackageReference Include="System.Data.SqlClient" Version="4.8.6" />
+    <PackageReference Include="System.Diagnostics.PerformanceCounter" Version="9.0.6" />
+    <PackageReference Include="System.IO.Hashing" Version="9.0.6" />
+    <PackageReference Include="System.Runtime.Caching" Version="9.0.6" />
+    <PackageReference Include="Z.EntityFramework.Plus.EFCore" Version="10.105.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="Rock.Common.Mobile, Version=0.3.13.0, Culture=neutral, processorArchitecture=MSIL">
+      <SpecificVersion>False</SpecificVersion>
+      <HintPath>..\RockWeb\Bin\Rock.Common.Mobile.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
   </ItemGroup>
 
   <ItemGroup>
@@ -107,7 +199,7 @@
     <ProjectReference Include="..\Rock.ViewModels\Rock.ViewModels.csproj" />
   </ItemGroup>
 
-  <ItemGroup>
+  <ItemGroup Condition=" '$(TargetFramework)' == 'net472' ">
     <Reference Include="EntityFramework.Utilities">
       <HintPath>..\libs\EFUtilities\EntityFramework.Utilities.dll</HintPath>
     </Reference>
@@ -126,11 +218,6 @@
     <Reference Include="PresentationFramework" />
     <Reference Include="Quartz">
       <HintPath>..\libs\Quartz\Quartz.dll</HintPath>
-    </Reference>
-    <Reference Include="Rock.Common.Mobile, Version=0.3.13.0, Culture=neutral, processorArchitecture=MSIL">
-      <SpecificVersion>False</SpecificVersion>
-      <HintPath>..\RockWeb\Bin\Rock.Common.Mobile.dll</HintPath>
-      <Private>False</Private>
     </Reference>
     <Reference Include="Rock.Common.Tv, Version=1.0.0.0, Culture=neutral, processorArchitecture=MSIL">
       <SpecificVersion>False</SpecificVersion>
