@@ -4711,6 +4711,38 @@ describe("the live sidebar", () => {
         expect(rowOf(h, channelB)).toEqual(expect.objectContaining({ last_message_id: 11, read_cursor: 11, is_unread: false }));
     });
 
+    test.each(["deleted", "hidden"])("a source %s elsewhere changes only its quotes in the open conversation", async change => {
+        const h = await startedLive();
+        const open = h.shell.selectChannel(dmD);
+        await settle();
+        const answer = page(50);
+        const source = page(40).messages[0];
+        const other = page(51).messages[0];
+        Object.assign(answer.messages[0], { quoted_message_id: source.id, quoted: { ...source, kind: "reply" }, reply_count: 3 });
+        Object.assign(other, { quoted_message_id: source.id, quoted: { ...source, kind: "forward" } });
+        answer.messages.push(other, page(52).messages[0]);
+        h.history[dmD].shift()!.resolve(fakeResponse(200, { ...answer, rev: 7 }));
+        await open;
+        const timeline = h.shell.timelines.state(dmD);
+        expect(timeline.messages.map(row => row.quoted?.body)).toEqual(["m40", "m40", undefined]);
+        const sidebar = JSON.stringify(h.shell.channels.rows);
+        const before = JSON.parse(JSON.stringify(timeline));
+
+        const deleted = change === "deleted";
+        const when = "2026-10-19T10:00:00Z";
+        topicOf(h, channelTopic(tenant, dmD)).listeners["broadcast"]?.({
+            event: deleted ? "message.deleted" : "message.visibility",
+            payload: deleted ? { id: source.id, deleted_at: when } : { id: source.id, state: "hidden", notice: "Under review" }
+        });
+        for (const row of before.messages.slice(0, 2)) {
+            Object.assign(row.quoted, { body: null, pieces: null, attachments: null },
+                deleted ? { deleted_at: when } : { visibility: "hidden" });
+        }
+        expect(timeline).toEqual(before);
+        expect(JSON.stringify(h.shell.channels.rows)).toBe(sidebar);
+        await h.shell.stop();
+    });
+
     test("a read revoked from the open room is reported with that room's kind, so a conversation is not called a channel", async () => {
         const h = build();
         const rows = snapshot();
