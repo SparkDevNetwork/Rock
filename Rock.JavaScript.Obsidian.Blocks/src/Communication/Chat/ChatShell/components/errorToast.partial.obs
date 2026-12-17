@@ -1,6 +1,8 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <Notice data-testid="error-toast" />
+    <Teleport :to="place ?? 'body'" :disabled="!place">
+        <Notice data-testid="error-toast" />
+    </Teleport>
 </template>
 
 <script setup lang="ts">
@@ -36,6 +38,9 @@
     // chat reaches its server is the whole chat's strip's to say, not here. Two failures under one
     // code with different sentences are two notices, since each says something the other does not.
     const props = defineProps({
+        // Vue reads a Teleport owner's bound CSS while patching. Keep that read out of the shell,
+        // whose feed lift changes during a scroll, and keep one host for timers and announcements.
+        place: Object as PropType<HTMLElement>,
         errors: {
             type: Array as PropType<ChatError[]>,
             required: true

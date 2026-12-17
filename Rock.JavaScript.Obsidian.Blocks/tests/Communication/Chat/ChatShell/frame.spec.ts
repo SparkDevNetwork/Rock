@@ -5408,6 +5408,63 @@ describe("a link to a message", () => {
 // block: with a panel open beside it, a toast over the block would sit off the conversation. The
 // toast's status region is drawn inside that column.
 describe("the toasts", () => {
+    test("one phone notice follows the visible composer from the room into a thread", async () => {
+        const w = await mountBlock(390);
+        await openRow(w, team.channel_id);
+        timelineOf(team.channel_id).messages.push(storedMessage(40, { reply_count: 1 }));
+        mockShellOptions!.notify!({ code: "room.left", text: "You left Volunteers", icon: "door" });
+        await settle();
+
+        const notice = w.get("[data-testid='error-toast']").element;
+        expect(notice.parentElement?.nextElementSibling?.matches(".chat-composer:not(.is-thread)")).toBe(true);
+        await w.get("[data-testid='thread-summary']").trigger("click");
+        await settle();
+
+        expect(w.findAll("[data-testid='error-toast']")).toHaveLength(1);
+        expect(notice.parentElement?.nextElementSibling?.matches(".chat-composer.is-thread")).toBe(true);
+
+        // An overlaid drawer still owns the note. Side by side the conversation owns it again.
+        FakeResizeObserver.resize(700);
+        await settle();
+        expect(notice.parentElement?.nextElementSibling?.matches(".chat-composer.is-thread")).toBe(true);
+        FakeResizeObserver.resize(1440);
+        await settle();
+        expect(notice.parentElement?.nextElementSibling?.matches(".chat-composer:not(.is-thread)")).toBe(true);
+        expect(notice.textContent).toContain("You left Volunteers");
+    });
+
+    test.each([390, 1440])("the same notice clears the New message box when it opens at %i", async width => {
+        const w = await mountBlock(width);
+        mockShellOptions!.notify!({ code: "room.left", text: "You left Volunteers", icon: "door" });
+        await settle();
+        const notice = w.get("[data-testid='error-toast']").element;
+        await w.get("[data-testid='new-message']").trigger("click");
+        Object.assign(directMessagesOf(), {
+            chosen: [annaPerson],
+            lookup: { status: "new", channelId: null, isSlow: false },
+            draft: { people: [annaPerson], status: "draft", body: "", channelGuid: null, phase: null }
+        });
+        await settle();
+
+        expect(notice.parentElement?.nextElementSibling).toBe(w.get("[data-testid='new-message-view'] .chat-composer").element);
+        expect(notice.textContent).toContain("You left Volunteers");
+    });
+
+    test("a preview notice stands above the Join footer", async () => {
+        const w = await mountBlock(390);
+        await w.get("[data-testid='sidebar-browse']").trigger("click");
+        const directory = roomsOf().state.directory;
+        directory.rows = [{ ...team, is_member: false }];
+        directory.total = 1;
+        directory.emptyKind = null;
+        await settle();
+        await w.get("[data-testid='directory-row-open']").trigger("click");
+        mockShellOptions!.notify!({ code: "room.left", text: "You left Worship Team", icon: "door" });
+        await settle();
+
+        expect(w.get("[data-testid='directory-preview-feed']").text()).toContain("You left Worship Team");
+    });
+
     test("are drawn inside the conversation's column, with a conversation open", async () => {
         const w = await mountBlock(1200);
         await openRow(w, team.channel_id);
@@ -5447,6 +5504,8 @@ describe("the toasts", () => {
         // the value the place's style binds; the Node build of Vue sets no bound style variables, so
         // the value is read where the style reads it from
         const lift = (): string => (w.vm as unknown as { noticeLift: string }).noticeLift;
+        // Stand in for the browser build reading the owner's CSS variables when it patches a Teleport.
+        Object.assign(w.vm.$, { ut: lift });
         expect(w.find(".chat-feed-frame").exists()).toBe(false);
         expect(lift()).toBe("0px");
 

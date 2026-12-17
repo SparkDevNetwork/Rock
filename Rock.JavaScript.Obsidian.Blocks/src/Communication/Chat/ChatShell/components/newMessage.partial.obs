@@ -130,6 +130,7 @@
                     </div>
                 </div>
 
+                <slot name="notice" />
                 <!-- The conversation's own composer, this view's hint in its foot in place of the key hint. -->
                 <Composer :title="isFound ? foundTitle : startTitle"
                           :isDisabled="isLocked"

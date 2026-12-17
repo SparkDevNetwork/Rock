@@ -118,7 +118,18 @@ describe("the toast's pill", () => {
 
         expect(wrapper.find("[data-code='back-online'] button").exists()).toBe(false);
 
-        jest.advanceTimersByTime(2599);
+        // Moving the same notice to another pane neither says it again nor starts its life over.
+        const pill = wrapper.get("[data-code='back-online']").element;
+        jest.advanceTimersByTime(1300);
+        const region = document.querySelector("[data-testid='announcer-polite']")!;
+        expect(region.textContent).toBe(notice.text);
+        const spoken = region.firstChild;
+        const place = document.createElement("div");
+        await wrapper.setProps({ place });
+        expect(place.querySelector("[data-code='back-online']")).toBe(pill);
+        expect(region.firstChild).toBe(spoken);
+
+        jest.advanceTimersByTime(1299);
         expect(wrapper.emitted("dismissNotice")).toBeUndefined();
 
         jest.advanceTimersByTime(1);

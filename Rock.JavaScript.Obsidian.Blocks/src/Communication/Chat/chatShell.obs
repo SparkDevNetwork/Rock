@@ -204,9 +204,7 @@
                         The notices' place: a line of no height on the composer's top edge, which
                         they stand 14px above, so nothing covers the conversation's first lines.
                     -->
-                    <div v-if="!isPhone && !mainView" class="chat-notice-place">
-                        <ErrorToast :errors="shell.state.errors" :notices="notices" @dismiss="shell.dismissError" @dismissNotice="onDismissNotice" />
-                    </div>
+                    <div ref="roomNoticePlace" class="chat-notice-place"></div>
 
                     <!-- A channel the person is previewing has the join bar in the composer's place. -->
                     <JoinBar v-if="roomBar" ref="joinBar" v-bind="roomBar" />
@@ -306,6 +304,7 @@
                                          :loadOlder="() => shell.loadOlder(channelId)"
                                          isPreviewing
                                          @openThread="openPreviewThread(channelId, $event)" />
+                            <div ref="viewNoticePlace" class="chat-notice-place"></div>
                         </template>
                     </ChannelDirectory>
 
@@ -339,6 +338,9 @@
                                 @discard="shell.directMessages.discardFailed"
                                 @emojiPickerOpen="onEmojiPickerOpen"
                                 @emojiChosen="onEmojiChosen">
+                        <template #notice>
+                            <div ref="viewNoticePlace" class="chat-notice-place"></div>
+                        </template>
                         <!-- The conversation found, drawn as its own feed draws it, with nothing to act on, under the view's To and notice rather than a header. -->
                         <template #history>
                             <MessageFeed v-if="foundTimeline"
@@ -353,9 +355,6 @@
                         </template>
                     </NewMessage>
                 </div>
-
-                <!-- Over a full view, which has no composer, at the column's foot; centred on the column, so a panel open beside it never pulls a notice off it. -->
-                <ErrorToast v-if="!isPhone && mainView" :errors="shell.state.errors" :notices="notices" @dismiss="shell.dismissError" @dismissNotice="onDismissNotice" />
             </section>
 
             <!-- Under the sidebar or the panel laid over the conversation, the shade that puts it away, as a sheet's does. -->
@@ -549,6 +548,7 @@
                                       @jump="onJump($event, true)"
                                       @messageAction="onMessageAction($event, drawnThread.rootId)">
                             <template #composer>
+                                <div ref="threadNoticePlace" class="chat-notice-place"></div>
                                 <JoinBar v-if="roomBar" ref="threadJoinBar" v-bind="roomBar" />
                                 <Composer v-else
                                           isThread
@@ -782,8 +782,7 @@
                          :state="shell.state.connection"
                          @retry="shell.connection.retry" />
 
-        <!-- A phone shows one pane at a time, so its toasts sit over the whole block; so do those of a block with no frame. -->
-        <ErrorToast v-if="isPhone || isPromptShown || isRefused" :errors="shell.state.errors" :notices="notices" @dismiss="shell.dismissError" @dismissNotice="onDismissNotice" />
+        <ErrorToast :place="noticePlace" :errors="shell.state.errors" :notices="notices" @dismiss="shell.dismissError" @dismissNotice="onDismissNotice" />
     </div>
 </template>
 
@@ -1326,7 +1325,7 @@
      * the reader scrolls, a landing included, and a value the template read would draw the whole shell
      * again each time, handing the feed fresh lists in the middle of its scroll.
      */
-    const noticeLift = computed((): string => `${mainFeed.value?.footReach ?? 0}px`);
+    const noticeLift = computed((): string => noticePlace.value === roomNoticePlace.value ? `${mainFeed.value?.footReach ?? 0}px` : "0px");
 
     const draft = computed((): DirectMessageDraft | null => shell.value.directMessages.draft);
 
@@ -1363,6 +1362,19 @@
         threadList, drawerFollowError, listFollowError, onThreadsRefresh, loadMoreThreads, onFollowFromList, onFollowThread,
         onPinOpen, onPinUnpin
     } = frame;
+
+    const roomNoticePlace = ref<HTMLElement>();
+    const viewNoticePlace = ref<HTMLElement>();
+    const threadNoticePlace = ref<HTMLElement>();
+    const noticePlace = computed(() => {
+        if ((isPhone.value || isPanelOver.value) && !isPanelHidden.value && panelKind.value === "thread") {
+            return threadNoticePlace.value;
+        }
+        if (isPhone.value && pane.value !== "conversation") {
+            return undefined;
+        }
+        return mainView.value ? viewNoticePlace.value ?? mainElement.value : roomNoticePlace.value;
+    });
 
     // The phone's history entries, one per step deep: every layer opened over the frame holds one
     // through the session, so the system Back takes one step.
