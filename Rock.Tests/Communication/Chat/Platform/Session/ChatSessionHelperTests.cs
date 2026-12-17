@@ -26,12 +26,16 @@ using Moq;
 
 using Newtonsoft.Json.Linq;
 
+using Rock.Communication.Chat;
 using Rock.Communication.Chat.Platform.Session;
 using Rock.Data;
 using Rock.Enums.Crm;
+using Rock.Enums.Security;
 using Rock.Model;
+using Rock.Net;
 using Rock.Tests.Communication.Chat.Platform.Events;
 using Rock.Tests.Shared.TestFramework;
+using Rock.Tests.Shared.Utility;
 
 using static Rock.Tests.Communication.Chat.Platform.Session.ChatSessionFixture;
 
@@ -250,6 +254,59 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
 
             Assert.AreEqual( ChatMintGate.GateUnavailable, result.Gate );
             Assert.IsNull( result.ChurchToken );
+        }
+
+        [TestMethod]
+        public void PointsPage_AnswersOnlyThoseChatAdmits()
+        {
+            var configuration = ValidConfig().Configuration;
+            var child = Adult();
+            child.BirthYear = RockDateTime.Now.Year - 5;
+
+            bool IsAdmitted( Person person, PersonSessionCreationSource source = PersonSessionCreationSource.Component )
+            {
+                return ChatPointsExtension.IsAdmitted( SignedInRequest( person, source ), configuration, _rockContext );
+            }
+
+            Assert.IsTrue( IsAdmitted( Adult() ) );
+            Assert.IsFalse( ChatPointsExtension.IsAdmitted( new RockRequestContext( new TrackingResponseContext() ), configuration, _rockContext ), "signed out" );
+            Assert.IsFalse( IsAdmitted( Adult(), PersonSessionCreationSource.UserToken ), "an emailed person link" );
+            Assert.IsFalse( IsAdmitted( Adult(), PersonSessionCreationSource.Impersonation ), "an impersonation" );
+            Assert.IsFalse( IsAdmitted( Adult(), PersonSessionCreationSource.ApiKey ), "an API key" );
+            Assert.IsFalse( IsAdmitted( child ), "under age" );
+
+            AddBanListMember( _rockContext, PersonId );
+            Assert.IsFalse( IsAdmitted( Adult() ), "banned" );
+        }
+
+        /// <summary>
+        /// A request carrying a stored login's session of the person, created the way given.
+        /// </summary>
+        private static RockRequestContext SignedInRequest( Person person, PersonSessionCreationSource source )
+        {
+            var request = new RockRequestContext( new TrackingResponseContext() );
+            request.SetPersonSession( new PersonSession
+            {
+                CreationSource = source,
+                UserLoginId = 7,
+                UserLogin = new Rock.Model.UserLogin { Id = 7, UserName = "ted.decker", PersonId = person.Id, IsConfirmed = true },
+                PersonAliasId = 8,
+                PersonAlias = new PersonAlias { Id = 8, PersonId = person.Id, Person = person }
+            } );
+
+            return request;
+        }
+
+        [TestMethod]
+        public void PointsPage_IsToldOfActiveBansOnly_AndNullWhereTheListIsMissing()
+        {
+            AddBanListMember( _rockContext, 21 );
+            AddBanListMember( _rockContext, 22, GroupMemberStatus.Inactive );
+            AddBanListMember( _rockContext, 23, isArchived: true );
+            var withoutList = CreateRockContextMock( withInactiveRecordStatus: true, withBanListGroup: false ).Object;
+
+            CollectionAssert.AreEqual( new[] { 21 }, ChatPointsExtension.GetBannedPersonIds( _rockContext ).ToArray() );
+            Assert.IsNull( ChatPointsExtension.GetBannedPersonIds( withoutList ) );
         }
 
         [TestMethod]

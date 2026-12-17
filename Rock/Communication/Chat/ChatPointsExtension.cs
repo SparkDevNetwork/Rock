@@ -15,9 +15,14 @@
 // </copyright>
 //
 using System;
+using System.Linq;
 using System.Text.RegularExpressions;
 
+using Rock.Communication.Chat.Platform.Configuration;
+using Rock.Communication.Chat.Platform.Session;
 using Rock.Configuration;
+using Rock.Data;
+using Rock.Net;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatShell;
 using Rock.Web;
 
@@ -57,6 +62,39 @@ namespace Rock.Communication.Chat
         public static void RegisterPage( string componentPath, string title )
         {
             Page = BuildPage( componentPath, title, path => Fingerprint.Tag( RockApp.Current.ResolveRockUrl( path ) ) );
+        }
+
+        /// <summary>
+        /// Whether chat would open for a request now, by the checks its own page makes: signed in as the person, not
+        /// through an emailed person link or an API key, not on the Chat Ban List, not inactive or deceased, and old
+        /// enough. The server half of a points page asks this before it answers.
+        /// </summary>
+        /// <param name="request">The request being answered.</param>
+        /// <param name="rockContext">The context the gates read in.</param>
+        /// <returns>True when chat admits them. False as well where Rock cannot say.</returns>
+        public static bool IsAdmitted( RockRequestContext request, RockContext rockContext )
+        {
+            return IsAdmitted( request, ChatPlatformConfigurationService.Read(), rockContext );
+        }
+
+        /// <summary>
+        /// Whether chat set up this way would open for a request now.
+        /// </summary>
+        internal static bool IsAdmitted( RockRequestContext request, ChatPlatformConfiguration configuration, RockContext rockContext )
+        {
+            var person = ChatSessionHelper.MayUseChat( request ) ? request.CurrentPerson : null;
+
+            return ChatSessionHelper.Evaluate( person, new ChatSessionContext { Configuration = configuration }, rockContext ).Success;
+        }
+
+        /// <summary>
+        /// The people on the Chat Ban List, whom a points page must not name.
+        /// </summary>
+        /// <param name="rockContext">The context read in.</param>
+        /// <returns>The person ids, to run or to build on, or null where the list is missing. Nobody is admitted then.</returns>
+        public static IQueryable<int> GetBannedPersonIds( RockContext rockContext )
+        {
+            return ChatSessionHelper.GetBannedPersonIds( rockContext );
         }
 
         /// <summary>

@@ -1081,6 +1081,18 @@ namespace Rock.Communication.Chat.Platform.Session
         /// <returns>Whether they are banned from chat, or null where Rock cannot say.</returns>
         internal static bool? IsOnBanList( Person person, RockContext rockContext )
         {
+            return GetBannedPersonIds( rockContext )?.Any( personId => personId == person.Id );
+        }
+
+        /// <summary>
+        /// The people with an Active, not-archived Chat Ban List membership, and null when the
+        /// Ban List group itself is absent, so that a caller never reads an absent list as an
+        /// empty one.
+        /// </summary>
+        /// <param name="rockContext">The context read in.</param>
+        /// <returns>The person ids, to run or to build on, or null where Rock cannot say.</returns>
+        internal static IQueryable<int> GetBannedPersonIds( RockContext rockContext )
+        {
             var banGuid = Guid.Parse( Rock.SystemGuid.Group.GROUP_CHAT_BAN_LIST );
             var banGroup = rockContext.Set<Group>().FirstOrDefault( g => g.Guid == banGuid );
             if ( banGroup == null )
@@ -1088,11 +1100,11 @@ namespace Rock.Communication.Chat.Platform.Session
                 return null;
             }
 
-            return rockContext.Set<GroupMember>().Any( m =>
-                m.GroupId == banGroup.Id
-                && m.PersonId == person.Id
-                && m.GroupMemberStatus == GroupMemberStatus.Active
-                && !m.IsArchived );
+            return rockContext.Set<GroupMember>()
+                .Where( m => m.GroupId == banGroup.Id
+                    && m.GroupMemberStatus == GroupMemberStatus.Active
+                    && !m.IsArchived )
+                .Select( m => m.PersonId );
         }
 
         /// <summary>
