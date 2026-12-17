@@ -6933,6 +6933,25 @@ describe("New message", () => {
         expect(feed().classList.contains("is-entering")).toBe(true);
     });
 
+    test("a failed conversation lookup stops waiting and offers to look up the same people again", async () => {
+        const w = await mountBlock(1200);
+        await openNewMessage(w);
+        const retryLookup = jest.fn();
+        Object.assign(directMessagesOf(), {
+            chosen: [annaPerson], error: "Couldn't look up the conversation.", retryLookup,
+            lookup: { status: "failed", channelId: null, isSlow: false }
+        });
+        await settle();
+
+        const body = w.get(".chat-nd-body");
+        expect(body.find("[aria-busy='true']").exists()).toBe(false);
+        expect(body.text()).toContain("Couldn't look up the conversation.");
+        expect(body.find("[data-testid='composer-input']").exists()).toBe(false);
+        await body.get("button").trigger("click");
+        expect(retryLookup).toHaveBeenCalledTimes(1);
+        expect(directMessagesOf().sendFirst).not.toHaveBeenCalled();
+    });
+
     test("hands a chip's remove and the message sent to the direct messages", async () => {
         const w = await mountBlock(1200);
         await openNewMessage(w);

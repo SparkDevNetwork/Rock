@@ -65,6 +65,10 @@
             <!-- Nothing yet: the focused field and the subtitle say what to do. -->
             <div v-if="chosen.length === 0" class="chat-nd-scroll" data-testid="nd-empty"></div>
 
+            <div v-else-if="lookup.status === 'failed' && error" class="chat-nd-refused-wrap">
+                <InlineNotice :note="{ kind: 'error', text: error, retry: () => emit('retryLookup') }" />
+            </div>
+
             <!-- While the lookup is out nothing is guessed: a quiet line only once it is slow. -->
             <div v-else-if="!isAnswered" class="chat-nd-scroll" aria-busy="true">
                 <div v-if="lookup.isSlow" class="chat-nd-look" data-testid="nd-looking"><span class="chat-spinner"></span>Looking for your conversation…</div>
@@ -454,6 +458,7 @@
     import { computed, nextTick, PropType, ref, watch } from "vue";
     import { newGuid } from "@Obsidian/Utility/guid";
     import { ChatCampusBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatCampusBag";
+    import InlineNotice from "../ui/inlineNotice.partial.obs";
     import Composer from "./composer.partial.obs";
     import { PickerSource } from "./emojiPicker.partial.obs";
     import FailedMarker from "./failedMarker.partial.obs";
@@ -580,6 +585,7 @@
         /** The message: to the conversation found, or the first of a new one. */
         (e: "send", body: string): void,
         (e: "edit", body: string): void,
+        (e: "retryLookup"): void,
         /** Send the failed first message again. */
         (e: "retry"): void,
         /** Drop the failed first message. */

@@ -117,10 +117,10 @@ export type DraftPhase = "asking" | "waiting" | "trying" | "failed" | null;
 
 /**
  * What New message knows of the conversation the people chosen already have: nobody chosen, a
- * lookup on its way (slow once it has run a moment), found with its id, or new.
+ * lookup on its way, a failed lookup, a conversation found by id, or a new one.
  */
 export type DirectMessageLookup = {
-    status: "idle" | "waiting" | "found" | "new";
+    status: "idle" | "waiting" | "failed" | "found" | "new";
     channelId: string | null;
     isSlow: boolean;
 };
@@ -190,6 +190,9 @@ export type DirectMessages = {
 
     /** The conversation the people chosen already have, as New message last looked it up. */
     lookup: DirectMessageLookup;
+
+    /** Look up the current selection again after a failure. */
+    retryLookup: () => void;
 
     /** The last few messages of the conversation found, oldest first; null until read, or when the read failed. */
     recent: TimelineMessage[] | null;
@@ -868,8 +871,7 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
 
             cancelSlow();
             if (!result.ok) {
-                // Nothing is known, so nothing can be sent until the people change or are chosen again.
-                state.lookup = { status: "waiting", channelId: null, isSlow: false };
+                state.lookup = { status: "failed", channelId: null, isSlow: false };
                 state.error = result.error.text ?? failedWords("Couldn't look up the conversation.").alone;
                 return;
             }
@@ -901,6 +903,8 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
     }
 
     return Object.assign(state, {
+        retryLookup: lookUp,
+
         remask: (): void => {
             if (state.recent) {
                 maskHeld(state.recent, mask);
