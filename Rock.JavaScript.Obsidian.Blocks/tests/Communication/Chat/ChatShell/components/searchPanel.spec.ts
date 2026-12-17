@@ -311,6 +311,26 @@ describe("the results", () => {
         expect(times[0]).toMatch(/^\d{1,2}:\d{2}\s?[AP]M$/);
     });
 
+    test("Activity search speaks the name in the chip and leaves hidden messages at their notice", () => {
+        const message: Partial<TimelineMessage> = {
+            body: `Morning hike <@${me}>`,
+            pieces: [{ type: "text", text: "Morning hike " }, { type: "mention", text: "@Jamie Ellis", person_alias_guid: me }]
+        };
+        const rows = [
+            result(3, today, {}, message),
+            result(2, today, { parent_id: 1 }, { ...message, visibility: "hidden", visibility_notice: "Message hidden." })
+        ];
+        const w = draw(state({ scope: "all", rows }));
+        const [shown, hidden] = w.findAll("[data-testid='search-row-open']").map(row => row.attributes("aria-label"));
+
+        expect(w.get("[data-testid='search-row']").text()).toContain("Jamie Ellis");
+        expect(shown).toContain("Morning hike @Jamie Ellis. Go to message");
+        expect(shown).not.toContain(me);
+        expect(hidden).toContain("Message hidden. Open thread");
+        expect(hidden).not.toContain("Jamie Ellis");
+        expect(hidden).not.toContain(me);
+    });
+
     test("name the room on All only, from the answer's rooms", () => {
         const rows = [result(3, today, { channel_id: hikers })];
         const rooms = { [hikers]: { channel_id: hikers, room_kind: "channel" as const, channel_type: "shared", is_public: true, title: "Hikers", people: [], icon_url: null } };

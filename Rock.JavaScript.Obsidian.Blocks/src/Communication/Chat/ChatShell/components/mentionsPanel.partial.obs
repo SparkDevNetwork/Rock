@@ -164,8 +164,8 @@
     import { placeSentence } from "../errors.partial";
     import { isHeldByConnection } from "../connection.partial";
     import { dayLabel, timeLabel } from "../feedLayout.partial";
-    import { messageDisplay, pointSuffix } from "../heldMessage.partial";
-    import { ChatError, DisplayPiece, MentionRow, MessageBlock, RoomKind, TimelineMessage } from "../types.partial";
+    import { messageDisplay, spokenText } from "../heldMessage.partial";
+    import { ChatError, DisplayPiece, MentionRow, MessageBlock, RoomKind } from "../types.partial";
     import { useListKeys } from "../composables/useListKeys.partial";
     import { useAnnouncer } from "../ui/announcer.partial";
     import { useChatSession } from "../chatSession.partial";
@@ -397,24 +397,6 @@
         return day === "Today" ? timeLabel(date) : day === "Yesterday" ? "yesterday" : day;
     }
 
-    /** The message as a sentence: its text, or the sentence shown in its place, ending in a stop. */
-    function spokenText(message: TimelineMessage): string {
-        const display = messageDisplay(message);
-        let text = display.text ?? "";
-        if ((display.kind === "message" || display.kind === "system") && Array.isArray(message.pieces) && message.pieces.length > 0) {
-            text = message.pieces.map((piece, index, pieces) => {
-                const previous = pieces[index - 1];
-                const amount = previous?.point && previous.type === "mention" && piece.type === "text" && pointsEnabled?.value
-                    ? pointSuffix(previous.point, piece.text)
-                    : null;
-                return amount ? amount.words + piece.text.slice(amount.length) : piece.text;
-            }).join("");
-        }
-
-        text = text.replace(/\s+/g, " ").trim();
-        return /[.!?…]$/.test(text) ? text : `${text}.`;
-    }
-
     /**
      * The pieces a row draws: a mention of the reader leading the words is left off, since every
      * row here is one, and the words after it start with a capital. A mention that is the whole
@@ -454,7 +436,7 @@
         // named as the reader's conversation rather than as "Sam Ortiz in Sam Ortiz".
         const where = roomKind === "person" ? "your conversation" : room;
         const thread = row.parent_id !== null ? ", in a thread" : "";
-        const label = `${isNew ? "New. " : ""}${who} in ${where}${thread}, ${spokenWhen(message.created_at, now)}: ${spokenText(message)} ${row.parent_id !== null ? "Open thread" : "Go to message"}`;
+        const label = `${isNew ? "New. " : ""}${who} in ${where}${thread}, ${spokenWhen(message.created_at, now)}: ${spokenText(display, message.pieces, pointsEnabled?.value)} ${row.parent_id !== null ? "Open thread" : "Go to message"}`;
 
         return {
             messageId: message.id,

@@ -437,7 +437,7 @@
     import { peopleSearchFailed, placeSentence } from "../errors.partial";
     import { isHeldByConnection } from "../connection.partial";
     import { timeLabel } from "../feedLayout.partial";
-    import { messageDisplay } from "../heldMessage.partial";
+    import { messageDisplay, spokenText } from "../heldMessage.partial";
     import { ChatError, ChatPerson, DisplayPiece, FileItem, FileRow, MessageBlock, PersonRow, RoomKind } from "../types.partial";
     import { FilesState, FileType, SearchDate, SearchState, SearchSubject } from "../composables/useSearch.partial";
     import { attachmentViewsKey, formatFileSize, isStoredPreview, photoSource, useFileDownloads } from "../composables/useAttachments.partial";
@@ -568,7 +568,7 @@
     const uid = `chat-sp-${newGuid()}`;
     const searchFailed = "Couldn't search right now.";
     const filesFailed = "Couldn't load files.";
-    const { isPhone, me, connection: session } = useChatSession();
+    const { isPhone, me, pointsEnabled, connection: session } = useChatSession();
 
     /** The whole chat's connection state, which speaks for a failure the connection caused while it shows. */
     const connection = computed(() => session?.value);
@@ -716,7 +716,7 @@
                 marks: row.highlights,
                 isConversation: kind === "person" || kind === "group",
                 isCurrent: props.search.currentId === message.id,
-                label: `${who}${isAll.value && room ? ` in ${room}` : ""}${row.parent_id !== null ? ", in a thread" : ""}, ${time}: ${display.text ?? ""} ${row.parent_id !== null ? "Open thread" : "Go to message"}`
+                label: `${who}${isAll.value && room ? ` in ${room}` : ""}${row.parent_id !== null ? ", in a thread" : ""}, ${time}: ${spokenText(display, message.pieces, pointsEnabled?.value)} ${row.parent_id !== null ? "Open thread" : "Go to message"}`
             };
         });
     });

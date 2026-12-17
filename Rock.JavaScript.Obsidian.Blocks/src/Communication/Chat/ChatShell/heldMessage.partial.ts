@@ -171,6 +171,23 @@ export function messageDisplay(message: TimelineMessage): MessageDisplay {
     return { kind: message.message_type === "system" ? "system" : "message", text: message.body };
 }
 
+/** The message as a sentence: its text, or the sentence shown in its place, ending in a stop. */
+export function spokenText(display: MessageDisplay, pieces: DisplayPiece[] | null | undefined, pointsEnabled = false): string {
+    let text = display.text ?? "";
+    if ((display.kind === "message" || display.kind === "system") && Array.isArray(pieces) && pieces.length > 0) {
+        text = pieces.map((piece, index) => {
+            const previous = pieces[index - 1];
+            const amount = previous?.point && previous.type === "mention" && piece.type === "text" && pointsEnabled
+                ? pointSuffix(previous.point, piece.text)
+                : null;
+            return amount ? amount.words + piece.text.slice(amount.length) : piece.text;
+        }).join("");
+    }
+
+    text = text.replace(/\s+/g, " ").trim();
+    return /[.!?…]$/.test(text) ? text : `${text}.`;
+}
+
 /**
  * The preview card a message draws under its words: the one the platform stored for its first
  * link, on a message shown as itself that carries no files, and none once its sender removed it.
