@@ -6102,6 +6102,80 @@ describe("the live sidebar", () => {
             expect(rowOf(h, dmD)?.title).toBe("Hike crew");
         });
 
+        describe("the room and its members", () => {
+            const leader = { person_alias_guid: person, nick_name: "Jamie", last_name: "Ellis", avatar_url: null, is_leader: true, details: null, can_message: false };
+            const ben = { ...leader, person_alias_guid: "ben", nick_name: "Ben", is_leader: false, can_message: true };
+            const guest = { ...ben, person_alias_guid: anna, nick_name: "Anna" };
+
+            function answerRoom(h: ReturnType<typeof build>, withAnna: boolean): void {
+                const faces = withAnna ? [guest, ben] : [ben];
+                h.channelFacts[channelA] = memberFacts(channelA, { member_count: faces.length + 1, leaders: [leader], faces });
+                h.listAnswers.chat_list_members = { members: [leader, ...faces] };
+            }
+
+            function expectRoom(frame: Frame, withAnna: boolean): void {
+                const names = withAnna ? ["Anna", "Ben"] : ["Ben"];
+                const count = names.length + 1;
+                // Header and Channel details share activeFacts. The panel subtitle and Add people
+                // receive their totals separately, even when the dialog is closed.
+                const facts = frame.rooms.activeFacts.value;
+                expect(facts?.member_count).toBe(count);
+                expect(facts?.faces?.map(p => p.nick_name)).toEqual(names);
+                expect(facts?.leaders.map(p => p.nick_name)).toEqual(["Jamie"]);
+                expect(frame.membersView.value.memberCount).toBe(count);
+                expect(frame.addView.value.memberCount).toBe(count);
+                expect(frame.membersView.value.members.map(p => p.nick_name)).toEqual(["Jamie", ...names]);
+            }
+
+            test("Add and Remove refresh the count and faces wherever the room is shown", async () => {
+                const door = async () => ({ code: "ok", isPending: false });
+                const h = await startedLive({ addMembers: door, removeMember: door });
+                const { host, frame } = mountFrame(h);
+                const members = h.shell.members;
+                answerRoom(h, false);
+                await h.shell.rooms.channelOpened(channelA);
+                const before = h.channelReads.length;
+                await members.open(channelA);
+                await settle();
+                expectRoom(frame, false);
+
+                answerRoom(h, true);
+                members.openAdd();
+                await members.add([guest]);
+                await settle();
+                expectRoom(frame, true);
+
+                answerRoom(h, false);
+                members.askRemove(anna);
+                await members.remove();
+                await settle();
+                expectRoom(frame, false);
+                expect(h.channelReads.slice(before)).toEqual([channelA, channelA, channelA]);
+                expect(h.listCalls.filter(c => c.name === "chat_list_members")).toHaveLength(2);
+                host.unmount();
+            });
+
+            test("reopening Members after another leader's change replaces the whole view even if the previous facts arrive last", async () => {
+                const h = await startedLive();
+                const { host, frame } = mountFrame(h);
+                const members = h.shell.members;
+                answerRoom(h, false);
+                const old = h.channelFacts[channelA];
+                const facts = h.heldFacts[channelA] = deferred<Response>();
+                await members.open(channelA);
+                members.close();
+                delete h.heldFacts[channelA];
+
+                answerRoom(h, true);
+                await members.open(channelA);
+                await settle();
+                facts.resolve(fakeResponse(200, old));
+                await settle();
+                expectRoom(frame, true);
+                host.unmount();
+            });
+        });
+
         test("the members panel asks Rock's doors: its rights on open, and a remove of someone on the roster", async () => {
             const doorCalls: unknown[][] = [];
             const h = await startedLive({

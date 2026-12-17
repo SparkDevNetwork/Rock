@@ -175,6 +175,9 @@ export type MemberDoors = {
 export type MembersDependencies = {
     call: (name: string, args: Record<string, unknown>) => Promise<CallResult>;
 
+    /** The room supplies the count, leaders and header faces separately from the roster. */
+    refreshFacts?: (channelId: string) => void;
+
     /** Rock's doors; without them nothing is offered and nothing changes. */
     doors?: MemberDoors;
 
@@ -714,6 +717,7 @@ export function createMembers(dependencies: MembersDependencies): Members {
             // only its foot for them.
             reset();
             state.channelId = channelId;
+            dependencies.refreshFacts?.(channelId);
             const held = heldRights.get(channelId);
             if (held) {
                 showRights(channelId);
@@ -942,6 +946,7 @@ export function createMembers(dependencies: MembersDependencies): Members {
                 state.isSuccessorAsked = false;
             }
             dropRow(personAliasGuid);
+            dependencies.refreshFacts?.(channelId);
             if (!replacement) {
                 notify({ code: "member.removed", text: `Removed ${fullNameOf(target)}`, icon: "user-minus" });
                 return;
@@ -1065,6 +1070,7 @@ export function createMembers(dependencies: MembersDependencies): Members {
             state.adding = noAdding();
             const text = people.length === 1 ? `Added ${fullNameOf(people[0])}` : `Added ${joinNames(people.map(person => person.nick_name || fullNameOf(person)), 0)}`;
             notify({ code: "member.added", text, icon: "user-plus" });
+            dependencies.refreshFacts?.(channelId);
             await refreshRoster(channelId);
         }
     };

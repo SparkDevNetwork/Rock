@@ -1114,6 +1114,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
     const profile = createProfile({ getPerson, getProfileDetails: options.getProfileDetails });
     const members = createMembers({
         call,
+        refreshFacts: rooms.roomChanged,
         doors: {
             getRights: options.getMemberRights,
             addMembers: addMembers && (async (channelId, people) => inRoomWords(channelId, await addMembers(channelId, people))),
