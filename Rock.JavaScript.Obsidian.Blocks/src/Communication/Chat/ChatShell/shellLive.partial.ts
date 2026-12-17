@@ -383,6 +383,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         // what each timeline held as the read was asked, so a row that live events have since
         // passed is not taken for a room whose history went backwards
         const heldAtAsk = timelines.revsHeld();
+        const saved = prefs.savedThrough();
         const asksStatus = !isStatusRead;
         const result = await call("chat_get_bootstrap", { p_campus_only: dependencies.isCampusLimited, p_status: asksStatus });
         if (isStopped()) {
@@ -431,11 +432,11 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
                 .map(([alias, status]) => ({ person_alias_guid: alias, status })));
         }
         // through the settings, which keep any room setting whose save is still out
-        prefs.setRooms(rows);
+        prefs.setRooms(rows, saved);
         // every load restates the unread mentions, so one read elsewhere stops lighting the dot
         mentions.setUnread(answer?.me?.unread_mentions ?? []);
         // the person's own switches, as another device may have changed them since
-        prefs.setMe(answer?.me);
+        prefs.setMe(answer?.me, saved);
         // Only the sidebar call names whom they blocked: chat_set_prefs answers its own part of me
         // and never this, so the set is the blocks' own.
         blocks.setAliases(answer?.me?.blocked_aliases);

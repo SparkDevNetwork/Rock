@@ -236,11 +236,13 @@ export type PrefsDependencies = {
 export type Prefs = {
     state: PrefsState;
 
+    savedThrough: () => number;
+
     /** The bootstrap's me, read at every sidebar load. */
-    setMe: (me: Partial<MeSettings> | null | undefined) => void;
+    setMe: (me: Partial<MeSettings> | null | undefined, asked?: number) => void;
 
     /** The bootstrap's rooms, read at every sidebar load, into the sidebar. */
-    setRooms: (rows: SidebarRow[]) => void;
+    setRooms: (rows: SidebarRow[], asked?: number) => void;
 
     /** A room's place, idle when it has saved nothing. */
     roomOf: (channelId: string) => RoomPrefs;
@@ -513,7 +515,8 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
     const prefs: Prefs = {
         state,
 
-        setMe: (me: Partial<MeSettings> | null | undefined): void => {
+        savedThrough: rule.savedThrough,
+        setMe: (me, asked = rule.savedThrough()) => {
             if (!me) {
                 return;
             }
@@ -529,44 +532,45 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
 
             // A switch whose save is out keeps what the person chose; its own answer settles it.
             for (const key of Object.keys(meFields) as MeKey[]) {
-                if (!rule.isOut(`me:${key}`)) {
+                if (!rule.isOut(`me:${key}`, asked)) {
                     state.me[meFields[key]] = read[meFields[key]];
                 }
             }
             // Her notification settings, each kept as she chose it while its own save is out.
             const notify = readNotify(me as Record<string, unknown>);
             for (const key of Object.keys(notify) as NotifyKey[]) {
-                if (!rule.isOut(`notify:${key}`)) {
+                if (!rule.isOut(`notify:${key}`, asked)) {
                     (state.notify as Record<NotifyKey, unknown>)[key] = notify[key];
                 }
             }
             // Her sidebar choices, the same way, told to the store and the device as they now stand.
             const sidebar = readSidebar(me as Record<string, unknown>);
             for (const key of Object.keys(sidebar) as SidebarKey[]) {
-                if (!rule.isOut(`sidebar:${key}`)) {
+                if (!rule.isOut(`sidebar:${key}`, asked)) {
                     (state.sidebar as Record<SidebarKey, unknown>)[key] = sidebar[key];
                 }
             }
             sidebarShown();
 
-            // Every load states her status as the platform holds it, a choice pending or not, since
-            // what her faces show is the pending choice until it settles; a save landing later replaces it.
-            state.me.busy_until = read.busy_until;
-            state.me.appear_offline = read.appear_offline;
-            status.sidebarRead();
+            // Pending status is displayed separately. Only a settled choice supersedes the read.
+            if (!rule.isOut("settledStatus", asked)) {
+                state.me.busy_until = read.busy_until;
+                state.me.appear_offline = read.appear_offline;
+                status.sidebarRead();
+            }
             // last, so what reads her choice once it is read never sees the defaults as hers
             state.isMeRead = true;
         },
 
-        setRooms: (rows: SidebarRow[]): void => {
+        setRooms: (rows, asked = rule.savedThrough()) => {
             // What the person chose in each room whose save is out, as the rows show it now.
             const chosen = new Map<string, RowPrefs>();
             for (const row of dependencies.channels.rows) {
                 const kept: RowPrefs = {};
-                if (rule.isOut(`${row.channel_id}:notify`)) {
+                if (rule.isOut(`${row.channel_id}:notify`, asked)) {
                     kept.notify_mode = row.notify_mode;
                 }
-                if (rule.isOut(`${row.channel_id}:sidebar`)) {
+                if (rule.isOut(`${row.channel_id}:sidebar`, asked)) {
                     kept.is_favorite = row.is_favorite;
                     kept.hidden = row.hidden ?? false;
                 }

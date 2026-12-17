@@ -613,6 +613,7 @@ export function createStatusTabs(state: PrefsState, rule: SaveRule, dependencies
             if (saved.choiceAt >= meStamp) {
                 state.me.busy_until = saved.me.busy_until;
                 state.me.appear_offline = saved.me.appear_offline;
+                rule.confirm("settledStatus", saved.me);
                 meStamp = saved.choiceAt;
                 tab.isMeKnown = true;
             }

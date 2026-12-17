@@ -609,6 +609,18 @@ describe("a sidebar load", () => {
         expect(s.channels.rows[0].channel_id).toBe(prayer);
     });
 
+    test("a room setting saved during a sidebar read survives until the next read", async () => {
+        const s = setup();
+        const asked = s.prefs.savedThrough();
+        const saving = s.prefs.setStarred(prayer, true, false);
+        s.prefCalls[0].answer.resolve(written(prayer, { is_favorite: true }));
+        await saving;
+        s.prefs.setRooms([sidebarRow(prayer, { hidden: true })], asked);
+        expect(rowOf(s, prayer)).toMatchObject({ is_favorite: true, hidden: false });
+        s.prefs.setRooms([sidebarRow(prayer)], s.prefs.savedThrough());
+        expect(rowOf(s, prayer)?.is_favorite).toBe(false);
+    });
+
     test("once the saves are answered takes the rooms as read", async () => {
         const s = setup();
 
@@ -1391,6 +1403,21 @@ describe("her status across her tabs", () => {
         expect(saved).toEqual([{ kind: "saved", choiceAt: expect.any(Number), me: busy }]);
         expect(shown(t2)).toEqual(settled(busy));
         expect(shown(a)).toEqual(settled(busy));
+    });
+
+    test("both tabs keep a settled choice over an earlier sidebar read", async () => {
+        const b = statusBrowser();
+        const a = b.open();
+        const peer = b.open();
+        const asked = peer.prefs.savedThrough();
+        await a.prefs.setStatus(hidden);
+        await after(1000);
+        b.calls[0].answer.resolve(landed);
+        await after(0);
+        peer.prefs.setMe(automatic, asked);
+        expect(shown(peer)).toEqual(settled(hidden));
+        peer.prefs.setMe(automatic, peer.prefs.savedThrough());
+        expect(shown(peer)).toEqual(settled(automatic));
     });
 
     test("the saved post goes before the lock is released", async () => {

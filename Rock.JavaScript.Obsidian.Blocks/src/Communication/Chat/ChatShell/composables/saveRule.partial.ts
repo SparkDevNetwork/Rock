@@ -96,8 +96,10 @@ export type SaveRule = {
     /** Shows a change at once and writes it; true once it is the newest and has landed. */
     save: <T>(key: string, change: SaveChange<T>) => Promise<boolean>;
 
-    /** Whether a save of a setting is out or waiting, so a load leaves what the person chose. */
-    isOut: (key: string) => boolean;
+    /** A save still pending, or settled since the calling read began. */
+    isOut: (key: string, since?: number) => boolean;
+    savedThrough: () => number;
+    confirm: (key: string, value: unknown) => void;
 
     /**
      * Ends a setting's named wait now, as when the network or the platform is back: what waits is
@@ -122,7 +124,7 @@ export type SaveRule = {
 };
 
 /** A change waiting to be asked, with the promise its save answers. */
-type Waiting = { change: SaveChange<unknown>, madeAt: number, resolve: (isNewestLanded: boolean) => void };
+type Waiting = { key: string, change: SaveChange<unknown>, madeAt: number, resolve: (isNewestLanded: boolean) => void };
 
 /**
  * One setting's saves: the value last known saved, whether a save is out, the newest change
@@ -160,6 +162,18 @@ function isWait(retryInMs: number | undefined): retryInMs is number {
 export function createSaveRule(isStopped: () => boolean): SaveRule {
     /** Each setting's saves, by a key naming it. */
     const tracks = new Map<string, SaveTrack>();
+
+    const savedAt = new Map<string, number>();
+    let sequence = 0;
+
+    /** A receipt can arrive through another tab or a live event before the call returns. */
+    function confirm(key: string, value: unknown): void {
+        savedAt.set(key, ++sequence);
+        const track = tracks.get(key);
+        if (track) {
+            track.saved = value;
+        }
+    }
 
     /** Drops a setting's waiting change, resolving false, and clears its timer. */
     function dropWaiting(track: SaveTrack): void {
@@ -216,7 +230,7 @@ export function createSaveRule(isStopped: () => boolean): SaveRule {
             // what the server now holds is what was sent, which may be newer than this change
             const sent = "sent" in outcome ? outcome.sent : change.value;
             if (sent !== null) {
-                track.saved = sent;
+                confirm(asked.key, sent);
             }
             track.notBefore = -Infinity;
             if (isNewest) {
@@ -260,15 +274,18 @@ export function createSaveRule(isStopped: () => boolean): SaveRule {
             change.show(change.value);
             return new Promise<boolean>(resolve => {
                 current.waiting?.resolve(false);
-                current.waiting = { change: change as SaveChange<unknown>, madeAt: change.madeAt ?? performance.now(), resolve };
+                current.waiting = { key, change: change as SaveChange<unknown>, madeAt: change.madeAt ?? performance.now(), resolve };
                 next(current);
             });
         },
 
-        isOut: (key: string): boolean => {
+        isOut: (key, since = sequence) => {
             const track = tracks.get(key);
-            return !!track && (track.isFlying || track.waiting !== null);
+            return (savedAt.get(key) ?? 0) > since || !!track && (track.isFlying || track.waiting !== null);
         },
+
+        savedThrough: () => sequence,
+        confirm,
 
         wake: (key: string): void => {
             const track = tracks.get(key);
