@@ -733,6 +733,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
     };
 
     const timelines = createTimelines({
+        onReadLost: channelId => live.readLost(channelId),
         fetchPage: async (channelId, page): Promise<HistoryPage> => {
             const result = await call("chat_get_history", {
                 p_channel_id: channelId,

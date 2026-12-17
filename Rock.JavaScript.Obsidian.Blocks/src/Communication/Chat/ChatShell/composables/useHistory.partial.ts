@@ -161,6 +161,8 @@ const windowHalf = 25;
 
 /** What the timeline reaches outside itself. */
 export type TimelineDependencies = {
+    onReadLost?: (channelId: string) => void;
+
     /** Fetches a page: the newest, the page before an id, or the page after one. */
     fetchPage: (channelId: string, options: { limit: number, beforeId?: number, afterId?: number }) => Promise<HistoryPage>;
 
@@ -839,9 +841,21 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
         // what was applied when asked, so a page is called backwards only against that, not against
         // live changes that arrived while it was out
         const heldRev = state(channelId).rev;
-        const page = await dependencies.fetchPage(channelId, options);
-
-        return sync(channelId).epoch === epoch ? { page, readAt, askedAt, heldRev } : null;
+        try {
+            const page = await dependencies.fetchPage(channelId, options);
+            return sync(channelId).epoch === epoch ? { page, readAt, askedAt, heldRev } : null;
+        }
+        catch (error) {
+            // The opener handles first reads. A refusal on recovery belongs only to this visit.
+            if (sync(channelId).epoch !== epoch) {
+                return null;
+            }
+            if (dependencies.onReadLost && state(channelId).isLoaded && classifyPlatformError(error).code === "authz.not_readable") {
+                dependencies.onReadLost(channelId);
+                return null;
+            }
+            throw error;
+        }
     }
 
     /**

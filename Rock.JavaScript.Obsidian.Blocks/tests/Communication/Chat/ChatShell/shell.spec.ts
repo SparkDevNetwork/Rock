@@ -4711,6 +4711,68 @@ describe("the live sidebar", () => {
         expect(rowOf(h, channelB)).toEqual(expect.objectContaining({ last_message_id: 11, read_cursor: 11, is_unread: false }));
     });
 
+    describe("withdrawn words", () => {
+        const denied = () => fakeResponse(403, { code: "42501", message: "authz.not_readable" });
+
+        function loseRoom(h: ReturnType<typeof build>, room: string): void {
+            const refreshed = snapshot();
+            refreshed.channels = refreshed.channels.filter(row => row.channel_id !== room);
+            h.bootstrap.value = refreshed;
+            h.heldFacts[room] = deferred<Response>();
+            h.heldFacts[room].resolve(denied());
+        }
+
+        test("a private room refused on recovery closes and its cached words go", async () => {
+            jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+            try {
+                const h = await startedLive();
+                expect(h.shell.timelines.state(channelA).messages[0].body).toBe("m10");
+                h.fireOffline();
+                loseRoom(h, channelA);
+                h.isRockReached.value = true;
+                h.fireOnline();
+                topicOf(h, channelTopic(tenant, channelA)).status?.("CHANNEL_ERROR",
+                    new Error("Unauthorized: You do not have permissions to read from this Channel topic: x"));
+                await jest.advanceTimersByTimeAsync(1000);
+                for (const read of h.history[channelA]) {
+                    read.resolve(denied());
+                }
+                await settle();
+
+                expect(rowOf(h, channelA)).toBeUndefined();
+                expect(h.shell.state.activeChannelId).toBeNull();
+                expect(h.shell.timelines.state(channelA).messages).toEqual([]);
+                expect(h.shell.state.errors.map(error => error.code)).toEqual(["rt.read_revoked"]);
+                await h.shell.stop();
+            }
+            finally {
+                jest.useRealTimers();
+            }
+        });
+
+        test("a late refusal cannot take a newly opened visit away", async () => {
+            const h = await startedLive();
+            for (const read of h.history[channelA].splice(0)) {
+                read.resolve(fakeResponse(200, { ...page(10), messages: [] }));
+            }
+            await settle();
+            personal(h, "resync", {});
+            await settle();
+            const old = h.history[channelA].shift()!;
+            for (const room of [channelB, channelA]) {
+                const opening = h.shell.selectChannel(room);
+                await settle();
+                answerHistory(h, room, 45);
+                await opening;
+            }
+            old.resolve(denied());
+            await settle();
+            expect(h.shell.state.activeChannelId).toBe(channelA);
+            expect(h.shell.timelines.state(channelA).messages.map(m => m.body)).toContain("m45");
+            await h.shell.stop();
+        });
+    });
+
     test.each(["deleted", "hidden"])("a source %s elsewhere changes only its quotes in the open conversation", async change => {
         const h = await startedLive();
         const open = h.shell.selectChannel(dmD);

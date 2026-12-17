@@ -128,6 +128,8 @@ export type ShellLive = {
     /** Fetches the sidebar, or while a read is out, has one more read follow it. */
     loadSidebar: () => Promise<SidebarRow[]>;
 
+    readLost: (channelId: string) => void;
+
     /** Reads the sidebar again, unless a rejoin's wait is pending, whose read this then is. */
     reloadSidebar: () => void;
 
@@ -580,6 +582,16 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         presence.status.blockChanged(added, asOf);
     }
 
+    function readLost(channelId: string): void {
+        if (state.activeChannelId === channelId) {
+            const kind = roomKindOf(channelId);
+            closeActive();
+            report(inRoomKind({ code: "rt.read_revoked", severity: "permission" }, kind));
+        }
+        timelines.forget(channelId);
+        delete rooms.state.facts[channelId];
+    }
+
     const handlers: ShellLive["handlers"] = {
         onChannelEvent: (channelId, event, rawPayload) => {
             // The revision first, whatever the event's name and whatever a handler then makes of it,
@@ -749,12 +761,8 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         onStatus: error => {
             // The hub has already left a channel whose read was revoked; the person is told, and the
             // list is loaded again without it.
-            if (error?.code === "rt.read_revoked") {
-                // Only the shell knows which room was open, so it names its kind before closing it;
-                // choosing it again, once the person may read it, opens it afresh.
-                const roomKind = state.activeChannelId ? roomKindOf(state.activeChannelId) : null;
-                closeActive();
-                report(inRoomKind(error, roomKind));
+            if (error?.code === "rt.read_revoked" && state.activeChannelId) {
+                readLost(state.activeChannelId);
                 void loadSidebar().catch(() => undefined);
                 return;
             }
@@ -772,6 +780,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
 
     return {
         loadSidebar,
+        readLost,
         reloadSidebar,
         mendIfDue,
         noteSave: (channelId, result, sentAt) => {
