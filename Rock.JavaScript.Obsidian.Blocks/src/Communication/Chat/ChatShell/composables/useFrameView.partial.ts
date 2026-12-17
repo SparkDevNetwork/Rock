@@ -151,6 +151,7 @@ export type Frame = MembersPanelViews & ThreadsPanelWiring & PinsPanelWiring & S
     isSidebarGone: Ref<boolean>;
 
     isConversationGone: Ref<boolean>;
+    visits: Ref<number>;
 
     isPanelGone: Ref<boolean>;
 
@@ -433,6 +434,9 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     // Safari Rock supports ignores inert and would still let Tab walk into it.
     const isSidebarGone = ref(false);
     const isConversationGone = ref(false);
+
+    /** Counts returns to the open room from a phone's list, each a new visit of it. */
+    const visits = ref(0);
     const isPanelGone = ref(true);
     // Only the keyboard fallback needs inherited visibility. A moving feed can retain it after the pane returns.
     const goneStyle: StyleValue = "inert" in HTMLElement.prototype ? { opacity: 0 } : { visibility: "hidden" };
@@ -620,6 +624,8 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         // there is the person coming back to it, which the shell hears.
         if (isPhone.value && pane.value !== "conversation" && channelId === activeChannelId.value) {
             shell.value.cameBack(channelId);
+            landings.leaveWindow(channelId);
+            visits.value++;
         }
         leaveMainView();
         if (from === "activity") {
@@ -1731,6 +1737,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         isPanelInert,
         isSidebarGone,
         isConversationGone,
+        visits,
         isPanelGone,
         goneStyle,
         panelKind,

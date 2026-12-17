@@ -323,7 +323,7 @@ export function isTypedByReader(row: Pick<SidebarRow, "last_message_is_own" | "l
  *
  * @returns True when the own-last rule leaves the row read.
  */
-function isReadByOwnLast(row: SidebarRow): boolean {
+export function isReadByOwnLast(row: Pick<SidebarRow, "last_message_is_own" | "last_message_posted_by_rock" | "is_marked_unread">): boolean {
     return isTypedByReader(row) && row.is_marked_unread !== true;
 }
 

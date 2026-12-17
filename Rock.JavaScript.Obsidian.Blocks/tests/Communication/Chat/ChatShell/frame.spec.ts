@@ -206,6 +206,7 @@ function fakeShell(): Record<string, unknown> {
         connection: { cause: "ok", isFirstLoad: false, isTrying: false },
         errors: [],
         activeChannelId: null as string | null,
+        conversationChoice: null as { channelId: string, position: "resume" } | null,
         banner: null,
         isComposerOpen: true,
         limits: { dm_max_others: 8, dm_name_max_length: 100 },
@@ -325,6 +326,7 @@ function fakeShell(): Record<string, unknown> {
                 return "refused";
             }
 
+            state.conversationChoice = { channelId, position: "resume" };
             state.activeChannelId = channelId;
             return "opened";
         }),
@@ -1422,6 +1424,84 @@ describe("focus when choosing a conversation", () => {
     });
 });
 
+describe("returning to a conversation with a standing New line", () => {
+    async function openUnread(width: number): Promise<VueWrapper> {
+        const w = await mountBlock(width);
+        const state = timelineOf(team.channel_id);
+        state.messages.push(...Array.from({ length: 60 }, (_, i) => storedMessage(i + 1)));
+        Object.assign(state, { readCursor: 30, firstUnreadId: 31, unreadCount: 30 });
+        const channels = mockShell!.channels as { rows: SidebarRow[] };
+        channels.rows = channels.rows.map(row => row.channel_id === team.channel_id ? { ...row, read_cursor: 30 } : row);
+        await openRow(w, team.channel_id);
+        channels.rows.find(row => row.channel_id === team.channel_id)!.read_cursor = 60;
+        await settle();
+        return w;
+    }
+
+    function expectLine(w: VueWrapper, first: number, count: number): void {
+        const main = w.get("[data-testid='frame-main']");
+        const line = main.get("[data-testid='unread-divider']").element;
+        const next = main.findAll("[data-message-id]").find(m => line.compareDocumentPosition(m.element) & Node.DOCUMENT_POSITION_FOLLOWING);
+        expect(next?.attributes("data-message-id")).toBe(String(first));
+        expect(main.get(".chat-strip-jump b").text()).toBe(count === 1 ? "1 new message" : `${count} new messages`);
+    }
+
+    test("clicking the open row on a wide block keeps the feed, reading place and line", async () => {
+        const w = await openUnread(1400);
+        const feed = w.get(".chat-feed").element;
+        feed.scrollTop = 77;
+        await openRow(w, team.channel_id);
+        expect(w.get(".chat-feed").element === feed).toBe(true);
+        expect(feed.scrollTop).toBe(77);
+        expectLine(w, 31, 30);
+    });
+
+    test("a find in the open conversation reaches the message without losing New", async () => {
+        const w = await openUnread(1400);
+        await mockShellOptions!.mentionViews!.landInConversation(team.channel_id, 45);
+        await settle();
+        expect(w.findComponent(MessageFeedComponent).props("landOnId")).toBe(45);
+        expectLine(w, 31, 30);
+    });
+
+    test("a find awaiting older history leaves the current messages and New on screen", async () => {
+        const w = await openUnread(1400);
+        const { openWindow } = mockShell!.timelines as { openWindow: jest.Mock };
+        let answer!: (result: string) => void;
+        openWindow.mockReturnValueOnce(new Promise<string>(resolve => answer = resolve));
+        const landing = mockShellOptions!.mentionViews!.landInConversation(team.channel_id, 1000);
+        await settle();
+        expect(openWindow).toHaveBeenCalled();
+        expect(w.get("[data-testid='frame-main']").findAll("[data-message-id]")).toHaveLength(60);
+        expectLine(w, 31, 30);
+        answer("stop");
+        await landing;
+        await settle();
+        expectLine(w, 31, 30);
+    });
+
+    test.each([0, 1, 5])("choosing the room from the phone list after a find opens at the newest with %i arrivals", async count => {
+        const w = await openUnread(390);
+        await mockShellOptions!.mentionViews!.landInConversation(team.channel_id, 10);
+        await settle();
+        expect(w.findComponent(MessageFeedComponent).props("landOnId")).toBe(10);
+        await w.get("[data-testid='header-back']").trigger("click");
+        await settle();
+        timelineOf(team.channel_id).messages.push(...Array.from({ length: count }, (_, i) => storedMessage(61 + i)));
+        await settle();
+        await openRow(w, team.channel_id);
+        expect(w.findComponent(MessageFeedComponent).props("landOnId")).toBeNull();
+        expect(w.find(".is-flashing").exists()).toBe(false);
+        expect(document.activeElement?.closest("[data-message-id='10']")).toBeNull();
+        if (count) {
+            expectLine(w, 61, count);
+        }
+        else {
+            expect(w.find("[data-testid='unread-divider']").exists()).toBe(false);
+        }
+    });
+});
+
 // On a phone the panes are a stack of screens, each one history entry deep, so the system Back,
 // an edge swipe and the on-screen arrows all go one screen back, to the screen under, drawn as it
 // was left.
@@ -1520,6 +1600,49 @@ describe("the phone's Back, one screen at a time", () => {
 
         expect(paneOf(w)).toBe("list");
         expect(depthNow()).toBe(0);
+    });
+
+    test("choosing the same room from the phone list starts New before the 30 arrivals even after the visible rows save", async () => {
+        const w = await mountBlock(390);
+        const channels = mockShell!.channels as { rows: SidebarRow[] };
+        const state = timelineOf(team.channel_id);
+        state.messages.push(storedMessage(29), storedMessage(30));
+        Object.assign(state, { readCursor: 29, firstUnreadId: 30, unreadCount: 1 });
+        channels.rows = channels.rows.map(row => row.channel_id === team.channel_id ? { ...row, read_cursor: 29 } : row);
+        await openRow(w, team.channel_id);
+        const row = channels.rows.find(r => r.channel_id === team.channel_id)!;
+        row.read_cursor = 30;
+        await w.get("[data-testid='header-back']").trigger("click");
+        await settle();
+        state.messages.push(...Array.from({ length: 30 }, (_, i) => storedMessage(31 + i)));
+        await settle();
+        await openRow(w, team.channel_id);
+        row.read_cursor = 60;
+        await settle();
+
+        const feed = w.get("[data-testid='frame-main']");
+        const line = feed.get("[data-testid='unread-divider']").element;
+        const next = feed.findAll("[data-message-id]").find(m => line.compareDocumentPosition(m.element) & Node.DOCUMENT_POSITION_FOLLOWING);
+        expect(next?.attributes("data-message-id")).toBe("31");
+        expect(feed.get(".chat-strip-jump").text()).toContain("30 new messages");
+    });
+
+    test.each([
+        [false, false, false],
+        [true, false, true],
+        [false, true, true]
+    ])("opening after a reply under the reader’s name respects a saved mark (%s) and a post by Rock (%s)", async (marked, posted, hasLine) => {
+        const w = await mountBlock(390);
+        const channels = mockShell!.channels as { rows: SidebarRow[] };
+        const state = timelineOf(team.channel_id);
+        state.messages.push(storedMessage(31), storedMessage(32, { is_own: true }));
+        Object.assign(state, { readCursor: 30, firstUnreadId: 31, unreadCount: 1 });
+        channels.rows = channels.rows.map(row => row.channel_id === team.channel_id
+            ? { ...row, read_cursor: 30, last_message_id: 32, last_message_is_own: true, last_message_posted_by_rock: posted, is_marked_unread: marked }
+            : row);
+
+        await openRow(w, team.channel_id);
+        expect(w.find("[data-testid='unread-divider']").exists()).toBe(hasLine);
     });
 
     // Back leaves the room open under the list, its visit going on; tapping it again is the person

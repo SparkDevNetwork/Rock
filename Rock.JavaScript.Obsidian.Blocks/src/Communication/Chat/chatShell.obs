@@ -153,16 +153,16 @@
                                 @back="stepBack"
                                 @details="openDetails" />
 
-                    <!-- Drawn afresh when a window far back opens or closes, never when scrolling down joins it to the newest. -->
                     <MessageFeed v-if="activeChannelId"
                                  ref="mainFeed"
-                                 :key="`${activeChannelId}:${shell.timelines.windowCount(activeChannelId)}`"
+                                 :key="`${activeChannelId}:${visits}:${shell.timelines.windowCount(activeChannelId)}`"
                                  :timeline="shell.timelines.state(activeChannelId)"
                                  :feedWindow="shell.timelines.windowOf(activeChannelId)"
                                  :loadNewer="shell.loadNewer"
                                  :pending="shell.sender.pending(activeChannelId)"
                                  :isPersonLeader="activeRow?.is_leader ?? false"
                                  :readCursor="activeRow?.read_cursor ?? null"
+                                 :sidebarRow="activeRow"
                                  :isReadHeld="shell.isReadHeld(activeChannelId)"
                                  :isChannel="look === 'community'"
                                  :isDirectMessage="isActiveDirectMessage"
@@ -1351,7 +1351,7 @@
     });
 
     const {
-        isPhone, isCompact, paneOrder, paneMove, pane, stepBack, askFocus, isSidebarInert, isMainInert, isPanelHidden, isPanelInert, isSidebarGone, isConversationGone, isPanelGone, goneStyle,
+        isPhone, isCompact, paneOrder, paneMove, pane, stepBack, askFocus, isSidebarInert, isMainInert, isPanelHidden, isPanelInert, isSidebarGone, isConversationGone, isPanelGone, goneStyle, visits,
         panelKind, shownPanel, shownList, isActivitySearch, activityTab, sidebarFold, isPanelOver, isShadeShown, onShade, isMembersOffered, panelElement, sidebarElement, mainElement, mainViewElement, drawnThread, threadOrigin, personOrigin,
         onResize, onFocusIn, onFocusOut, onSelect, onListPanel, openScheduled, onActivityTab, onPanelLeave, onSidebarOver, onSidebarAway, onThreadsTab, openThreadFromList, onOpenThread, onThreadBack, onPersonBack, onMentionOpen,
         openThreadFromMentions, openPlace, onFrameClick, closeThreadDrawer, closePanel, closePersonPanel,

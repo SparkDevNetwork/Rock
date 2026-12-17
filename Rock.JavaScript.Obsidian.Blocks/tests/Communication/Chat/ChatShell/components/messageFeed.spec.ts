@@ -4386,6 +4386,70 @@ describe("Mark unread in the open conversation", () => {
             delete (document as { visibilityState?: string }).visibilityState;
         });
 
+        test.each(["tab", "thread", "panel"])("returning from a %s keeps the visit’s line with and without an arrival", async away => {
+            const { wrapper, timelines } = await opened(1, 2);
+            await wrapper.setProps({ readCursor: 3 });
+            FakeIntersectionObserver.report(divider(wrapper).element, false);
+            for (const arrivals of [0, 1]) {
+                if (away === "tab") {
+                    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+                    document.dispatchEvent(new Event("visibilitychange"));
+                }
+                else {
+                    await wrapper.setProps({ isHidden: true, isCovered: away === "panel" });
+                }
+                if (arrivals) {
+                    timelines.applyEvent("c1", "message.created", message(4, anna, at(11, 32)));
+                    await nextTick();
+                    await nextTick();
+                }
+                const told = wrapper.emitted("seen")?.length ?? 0;
+                FakeIntersectionObserver.report(wrapper.get(`[data-message-id='${3 + arrivals}']`).element, true);
+                expect(wrapper.emitted("seen")?.length ?? 0).toBe(told);
+                Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+                document.dispatchEvent(new Event("visibilitychange"));
+                await wrapper.setProps({ isHidden: false, isCovered: false });
+                expect(wrapper.emitted("seen")?.slice(-1)).toEqual([[3 + arrivals]]);
+                expect(isBefore(wrapper.get("[data-message-id='1']").element, divider(wrapper).element)).toBe(true);
+                expect(isBefore(divider(wrapper).element, wrapper.get("[data-message-id='2']").element)).toBe(true);
+                expect(isShown(wrapper, "[data-testid='unread-strip']")).toBe(true);
+                expect(wrapper.get(".chat-strip-jump").text()).toContain(`${2 + arrivals} new messages`);
+                expect(wrapper.get(".chat-strip-jump").text()).toContain("since 11:30 AM");
+            }
+        });
+
+        test("returning from another room starts at the unseen arrivals, skipping own and blocked messages", async () => {
+            const state = timeline([message(1, anna, at(10, 0)), message(2, anna, at(10, 1))], { readCursor: 1, firstUnreadId: 2, unreadCount: 1 });
+            const first = draw({ timeline: state, readCursor: 1 });
+            await first.setProps({ readCursor: 2 });
+            first.unmount();
+            state.messages.push(message(3, me, at(11, 0)), message(4, anna, at(11, 1), { blocked: true }),
+                message(5, anna, at(11, 2)), message(6, anna, at(11, 3)));
+            const wrapper = draw({ timeline: state, readCursor: 2 });
+            await wrapper.setProps({ readCursor: 6 });
+            expect(isBefore(wrapper.get("[data-message-id='4']").element, divider(wrapper).element)).toBe(true);
+            expect(isBefore(divider(wrapper).element, wrapper.get("[data-message-id='5']").element)).toBe(true);
+            FakeIntersectionObserver.report(divider(wrapper).element, false);
+            await nextTick();
+            expect(wrapper.get(".chat-strip-jump").attributes("aria-label")).toBe("2 new messages since 11:02 AM. Jump to the first");
+        });
+
+        test("a visible arrival starts no line and a reply from another device leaves none on reopening unless marked unread", async () => {
+            const { wrapper, timelines } = await opened(3, null);
+            timelines.applyEvent("c1", "message.created", message(4, anna, at(11, 32)));
+            await nextTick();
+            expect(wrapper.find("[data-testid='unread-divider']").exists()).toBe(false);
+            wrapper.unmount();
+            timelines.applyEvent("c1", "message.created", message(5, me, at(11, 33)));
+            const state = timelines.state("c1");
+            const returned = draw({ timeline: state, readCursor: 3 });
+            expect(returned.find("[data-testid='unread-divider']").exists()).toBe(false);
+            returned.unmount();
+            timelines.markUnread("c1", 4, 3);
+            const marked = draw({ timeline: state, readCursor: 3, isReadHeld: true });
+            expect(isBefore(divider(marked).element, marked.get("[data-message-id='4']").element)).toBe(true);
+        });
+
         test("tells no row seen while covered, and the rows on screen once uncovered", async () => {
             const { wrapper } = await opened(1, 2);
             await wrapper.setProps({ isHidden: true });
