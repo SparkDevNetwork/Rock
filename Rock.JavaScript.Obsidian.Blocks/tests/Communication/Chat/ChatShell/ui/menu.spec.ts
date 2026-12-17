@@ -480,10 +480,73 @@ describe("the menu's focused item", () => {
         expect(itemRules.filter(rule => /outline\s*:\s*(none|0)/.test(rule.body)).map(rule => rule.selector)).toEqual([]);
     });
 
-    test("is tinted under the pointer only, never under focus", () => {
+    test("is tinted under the pointer, or while the menu it leads to is open, never under focus", () => {
         const tinted = itemRules.filter(rule => /background\s*:\s*var\(--chat-hover\)/.test(rule.body)).flatMap(rule => rule.selector.split(",").map(part => part.trim()));
 
-        expect(tinted).toEqual([".chat-menu-item:hover"]);
+        expect(tinted).toEqual([".chat-menu-item:hover", ".chat-menu-item[aria-expanded=\"true\"]"]);
+    });
+});
+
+// An item may say what it stands at and lead to a menu of its own, as Status does in the person's
+// own menu: choosing it leaves this menu open and tells the owner, which opens the other beside it.
+describe("an item that leads to more", () => {
+    let wrapper: VueWrapper | null = null;
+
+    const own = [
+        { key: "status", label: "Status", value: "Online", hasMark: true, hasMore: true, isOpen: false },
+        { key: "settings", label: "Settings", icon: "settings" }
+    ];
+
+    afterEach(() => {
+        wrapper?.unmount();
+        wrapper = null;
+        document.body.innerHTML = "";
+    });
+
+    async function openOwn(): Promise<VueWrapper> {
+        wrapper = mount(Menu, { props: { icon: "dots", label: "Your menu", items: own }, slots: { lead: "<i class='mark'></i>" }, attachTo: document.body });
+        (wrapper.get("button").element as HTMLElement).click();
+        await settle();
+        return wrapper;
+    }
+
+    test("says what it stands at, with its owner's mark in the icon's place", async () => {
+        await openOwn();
+
+        const [status, settings] = menuItems();
+        expect(status.querySelector("[data-testid='menu-value']")!.textContent!.trim()).toBe("Online");
+        expect(status.querySelector(".mark")).not.toBeNull();
+        expect(settings.querySelector("[data-testid='menu-value'], .mark")).toBeNull();
+        expect(status.getAttribute("aria-haspopup")).toBe("menu");
+        expect(status.getAttribute("aria-expanded")).toBe("false");
+        expect(settings.hasAttribute("aria-haspopup")).toBe(false);
+    });
+
+    test.each(["press", "Enter", "ArrowRight"])("a %s tells the owner with the item and leaves the menu open", async how => {
+        const w = await openOwn();
+
+        if (how === "press") {
+            menuItems()[0].click();
+        }
+        else {
+            menuItems()[0].dispatchEvent(new KeyboardEvent("keydown", { key: how, bubbles: true }));
+        }
+        await settle();
+
+        expect(w.emitted("more")).toEqual([["status", menuItems()[0]]]);
+        expect(w.emitted("select")).toBeUndefined();
+        expect(menu()).not.toBeNull();
+    });
+
+    test("ArrowRight on an item that leads nowhere does nothing", async () => {
+        const w = await openOwn();
+
+        menuItems()[1].focus();
+        menuItems()[1].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+        await settle();
+
+        expect(w.emitted("more")).toBeUndefined();
+        expect(w.emitted("select")).toBeUndefined();
     });
 });
 

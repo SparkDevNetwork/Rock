@@ -39,9 +39,9 @@
 </template>
 
 <style scoped>
-/* Space from what comes before, none at the top of what holds it: a page that opens on a group starts at its surface's padding. */
+/* Space from what comes before, wider where what holds it says so, none at the top of what holds it: a page that opens on a group starts at its surface's padding. */
 .chat-sg-sec:not(:first-child) {
-    margin-top: 16px;
+    margin-top: var(--chat-sg-gap, 16px);
 }
 
 /* Rock's theme styles every heading, so this one states its whole face. */
@@ -77,7 +77,8 @@
     border-radius: var(--chat-r-surface);
 }
 
-.chat-modal.is-sheet .chat-sg {
+.chat-modal.is-sheet .chat-sg,
+.chat-modal.is-full .chat-sg {
     --chat-sg-row-min: 48px;
 }
 </style>

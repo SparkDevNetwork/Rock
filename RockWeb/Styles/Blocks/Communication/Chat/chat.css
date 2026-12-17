@@ -60,6 +60,8 @@
     --chat-pill-bg: #ECECED;
     /* The threads list's tab track, text at 6 percent over the surface. */
     --chat-tab-track: #EFEFEF;
+    /* The chosen option's pill on that track; in dark a step lighter than a raised surface, which would sink into it. */
+    --chat-tab-pill: var(--chat-raised);
     /* A quote's ghost is edged by the line in light; in dark its fill alone sets it apart. */
     --chat-quote-hairline: var(--chat-line);
 
@@ -194,13 +196,16 @@
 
     /*
         The type scale, by job: a badge's count, a timestamp or secondary line, the interface's own
-        labels, a message's text, a title, an empty state's line. A face's initials are not on it;
-        they are sized from the face. Emoji drawn as pictures have their own steps.
+        labels, a row's name, a message's text, a title. A face's initials are not on it; they are
+        sized from the face. Emoji drawn as pictures have their own steps. A message's text alone
+        follows the person's text size, set on the root, with the line it stands on.
     */
     --chat-fs-badge: 11px;
     --chat-fs-small: 12px;
     --chat-fs-ui: 13px;
     --chat-fs-body: 14.5px;
+    --chat-fs-message: 14.5px;
+    --chat-message-line: 22px;
     --chat-fs-title: 16px;
     --chat-emoji-sm: 16px;
     --chat-emoji-md: 22px;
@@ -370,6 +375,22 @@
 }
 
 /*
+    The person's text size, kept in this browser: a message's text wherever one is read or written,
+    and the line the editor stands on for it.
+*/
+.chat-shell[data-text-size="small"] {
+    --chat-fs-message: 13px;
+    --chat-message-line: 20px;
+    --chat-editor-line: 33px;
+}
+
+.chat-shell[data-text-size="large"] {
+    --chat-fs-message: 17px;
+    --chat-message-line: 26px;
+    --chat-editor-line: 39px;
+}
+
+/*
     Dark, under the same two conditions as Rock's own dark theme. CSS cannot share one block across
     a media query, so the two rules below hold the same values. The values are written out rather
     than read from Rock's variables, because a page can ask for dark on a Rock theme whose variables
@@ -413,6 +434,7 @@
     --chat-scrim: rgba(0, 0, 0, .55);
     --chat-pill-bg: #1D2127;
     --chat-tab-track: #1B1F25;
+    --chat-tab-pill: var(--chat-line-strong);
     --chat-quote-hairline: transparent;
     --chat-code-fill: rgba(248, 248, 252, .08);
     --chat-syn-keyword: #FFADA6;
@@ -496,6 +518,7 @@
         --chat-scrim: rgba(0, 0, 0, .55);
         --chat-pill-bg: #1D2127;
         --chat-tab-track: #1B1F25;
+        --chat-tab-pill: var(--chat-line-strong);
         --chat-quote-hairline: transparent;
         --chat-code-fill: rgba(248, 248, 252, .08);
         --chat-syn-keyword: #FFADA6;
@@ -1645,6 +1668,11 @@ button.chat-mn.is-reached:hover {
 .chat-shell .chat-composer.is-phone {
     --chat-editor-line: 37px;
     padding: 0 10px 10px;
+}
+
+/* Large message text is larger than the title size, so a phone's line grows with it. */
+.chat-shell[data-text-size="large"] .chat-composer.is-phone {
+    --chat-editor-line: 39px;
 }
 
 .chat-shell .chat-composer-box {

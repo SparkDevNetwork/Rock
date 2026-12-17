@@ -1,33 +1,18 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
     <span class="chat-status-menu" :class="`is-${trigger}`">
-        <!-- On a phone Chat settings is a sheet: Change turns it to the Status page, never a second sheet over it. -->
-        <Button v-if="isTurn"
-                size="sm"
-                :aria-label="label"
-                data-testid="status-change"
-                @click="emit('turn')">Change</Button>
-        <Menu v-else
+        <Menu ref="menu"
               :label="label"
               :items="items"
-              :placement="trigger === 'face' ? 'top-start' : 'bottom-end'"
+              :placement="trigger === 'item' ? 'right-end' : 'bottom-end'"
+              :beside="trigger === 'item' ? beside : undefined"
               :note="note"
               :noteIcon="closedReason ? 'lock' : 'alert'"
               :isPage="trigger === 'page'"
               @openChange="onOpenChange"
               @select="onSelect">
-            <template v-if="trigger !== 'page'" #trigger="{ attrs, isOpen }">
-                <IconButton v-if="trigger === 'face'"
-                            v-bind="attrs"
-                            class="chat-status-face"
-                            :label="label"
-                            tooltip="Set status"
-                            :isTooltipDisabled="isOpen"
-                            data-testid="status-face">
-                    <Avatar :people="[{ name: me.name, photoUrl: me.photoUrl }]" :size="36" :status="ownStatus" own :hasStatusTip="false" />
-                </IconButton>
-                <Button v-else
-                        v-bind="attrs"
+            <template v-if="trigger === 'change'" #trigger="{ attrs }">
+                <Button v-bind="attrs"
                         size="sm"
                         :aria-label="label"
                         data-testid="status-change">Change</Button>
@@ -42,48 +27,19 @@
     flex: none;
 }
 
-/* As Chat settings' Status page it is the page's one column, so its rows run the sheet's width. */
+/* As a sheet's Status page it is the page's one column, so its rows run the sheet's width. */
 .chat-status-menu.is-page {
     display: flex;
     flex-direction: column;
-}
-
-/*
-    The foot's face: its own round button, a hover disc a touch wider than the face, so lighting it
-    never lights the settings button beside it. The badge is ringed in the sidebar's fill, which the
-    foot sets, and over it in whatever fill the button takes, hovered, pressed or open, in the
-    button's own order, so the ring always reads as the disc behind it. The shared icon button is a
-    square with the control's corners, so the face's own button states its disc, which its fills
-    and its focus ring then follow, never a square box around the round face.
-*/
-.chat-status-menu .chat-status-face {
-    width: 40px;
-    height: 40px;
-    border-radius: var(--chat-r-full);
-}
-
-.chat-status-menu .chat-status-face:hover {
-    --chat-av-ring-over: var(--chat-hover);
-}
-
-.chat-status-menu .chat-status-face:active {
-    --chat-av-ring-over: var(--chat-press);
-}
-
-.chat-status-menu .chat-status-face[aria-expanded="true"] {
-    --chat-av-ring-over: var(--chat-brand-wash);
 }
 </style>
 
 <script setup lang="ts">
     import { computed, PropType, ref } from "vue";
-    import { useChatSession } from "../chatSession.partial";
-    import Avatar from "../ui/avatar.partial.obs";
     import Button from "../ui/button.partial.obs";
-    import IconButton from "../ui/iconButton.partial.obs";
     import Menu, { MenuItem } from "../ui/menu.partial.obs";
     import { untilWords } from "../ui/face.partial";
-    import { useFaceStatus, useStatusClock } from "../composables/usePresenceStatus.partial";
+    import { useStatusClock } from "../composables/usePresenceStatus.partial";
     import { busyEndOf, StatusChoice } from "../composables/usePrefs.partial";
     import { statusRetryingWords } from "../composables/statusTabs.partial";
 
@@ -102,12 +58,19 @@
         },
 
         /**
-         * What opens the menu: the sidebar foot's face, or the Chat settings group's Change; or
-         * "page", the Status page Chat settings turns to on a phone, which draws the items in place.
+         * What opens the menu: Settings' Change; "item", Status in her own menu, which it opens
+         * beside; or "page", the Status page either turns to on a phone, which draws the items in
+         * place.
          */
         trigger: {
-            type: String as PropType<"face" | "change" | "page">,
+            type: String as PropType<"change" | "item" | "page">,
             required: true
+        },
+
+        /** The item of her own menu it opens beside; null until it is first opened there. */
+        beside: {
+            type: Object as PropType<HTMLElement | null>,
+            default: null
         },
 
         /**
@@ -135,18 +98,13 @@
         /** A choice, with any end as a server time, for the host to save. */
         (e: "choose", choice: StatusChoice): void;
 
-        /** Change on a phone: its sheet, Chat settings, turns to the Status page. */
-        (e: "turn"): void;
+        /** The menu opened or closed, which the item it opens beside says. */
+        (e: "openChange", isOpen: boolean): void;
     }>();
 
     // #region Values
 
-    const session = useChatSession();
-
-    /** Who is signed in, whose own face the foot draws and whose status it reads. */
-    const me = session.me;
-
-    const statusOf = useFaceStatus(() => props.trigger === "face" && me.value.personAliasGuid ? [me.value.personAliasGuid] : [], 0);
+    const menu = ref<InstanceType<typeof Menu>>();
 
     /** The server's time, which her Busy's end and its lengths are read by, as her face reads them. */
     const serverNow = useStatusClock();
@@ -159,35 +117,14 @@
 
     const oneHour = 3_600_000;
 
+    const label = "Change your status";
+
     // #endregion Values
 
     // #region Computed Values
 
-    /** Whether Change turns its sheet to the Status page, as it does on a phone, rather than opening the menu. */
-    const isTurn = computed((): boolean => props.trigger === "change" && session.isPhone.value);
-
-    /** Her own face's status, which the foot's face draws and is named by. */
-    const ownStatus = computed(() => props.trigger === "face" && me.value.personAliasGuid ? statusOf(me.value.personAliasGuid) : null);
-
     /** The menu's note: read only's words, since then nothing in it can be chosen, or that her choice is not saved yet. */
     const note = computed((): string => props.closedReason ?? (props.isRetrying ? statusRetryingWords : ""));
-
-    const label = computed((): string => {
-        if (props.trigger !== "face") {
-            return "Change your status";
-        }
-
-        if (!ownStatus.value) {
-            return "Set status";
-        }
-
-        // The menu's note says the choice is not saved yet; a screen reader on the face hears it too.
-        const words = props.isRetrying
-            ? `, ${statusRetryingWords.charAt(0).toLowerCase()}${statusRetryingWords.slice(1)}`
-            : ".";
-
-        return `Your status: ${ownStatus.value.tip}${words} Set status`;
-    });
 
     /**
      * The items, named from the clock as the menu opened, Busy's lengths short to long as a clock
@@ -230,6 +167,7 @@
         if (isOpen) {
             openedAt.value = { server: serverNow(), day: new Date() };
         }
+        emit("openChange", isOpen);
     }
 
     /** A choice, its end worked out again from the clock now, so a menu left open names no end already passed. */
@@ -290,4 +228,10 @@
     }
 
     // #endregion Functions
+
+    // Opened and closed by the menu whose item it opens beside.
+    defineExpose({
+        open: () => menu.value?.open(),
+        close: () => menu.value?.close()
+    });
 </script>

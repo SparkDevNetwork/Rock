@@ -226,31 +226,21 @@
         </Teleport>
 
         <!--
-            Who the person is, and their settings; with online status, their face sets their status.
-            Drawn final from the first paint with no veil over it, so the first load's reveal does
-            not hold its face: the photo shows with the name, at once when cached.
+            Who the person is, which opens their own menu, and the gear, which opens settings. Drawn
+            final from the first paint with no veil over it, so the first load's reveal does not
+            hold its face: the photo shows with the name, at once when cached.
         -->
         <div class="chat-side-me" data-unveiled>
-            <StatusMenu v-if="isStatusShown"
-                        trigger="face"
-                        :choice="statusChoice"
-                        :closedReason="statusClosedReason"
-                        :isRetrying="isStatusRetrying"
-                        @choose="emit('status', $event)" />
-            <button type="button"
-                    class="chat-me-btn"
-                    aria-haspopup="dialog"
-                    :aria-label="`Chat settings, ${me.name}`"
-                    data-testid="sidebar-me"
-                    data-focus-stop="sidebar-me"
-                    @click="emit('settings')">
-                <Avatar v-if="!isStatusShown" :people="[{ name: me.name, photoUrl: me.photoUrl }]" :size="36" />
-                <span class="chat-me-who">
-                    <b data-testid="sidebar-me-name">{{ me.name }}</b>
-                    <span v-if="personCampusName" data-testid="sidebar-me-campus">{{ personCampusName }}</span>
-                </span>
-                <span class="chat-me-gear" aria-hidden="true"><Icon name="settings" /></span>
-            </button>
+            <OwnMenu :campusName="personCampusName"
+                     :isStatusShown="isStatusShown"
+                     :statusChoice="statusChoice"
+                     :statusClosedReason="statusClosedReason"
+                     :isStatusRetrying="isStatusRetrying"
+                     @settings="emit('settings')"
+                     @status="emit('status', $event)" />
+            <IconButton class="chat-me-settings" label="Settings" aria-haspopup="dialog" data-testid="sidebar-settings" @click="emit('settings')">
+                <span class="chat-me-gear"><Icon name="settings" /></span>
+            </IconButton>
         </div>
     </div>
 </template>
@@ -332,85 +322,28 @@
     scrollbar-width: thin;
 }
 
-/*
-    The foot: one button for who the person is and their settings, its gear turning on hover; with
-    online status, their face is a button of its own before it, whose badge is ringed in the
-    sidebar's fill, so the settings button's hover starts after the face.
-*/
+/* The foot: who the person is, whose badge is ringed in the sidebar's fill, and the gear, turning on hover. */
 .chat-side-me {
     --chat-av-ring: var(--chat-sidebar);
 
     display: flex;
     flex: none;
-    gap: 2px;
+    gap: 4px;
     align-items: center;
     padding: 8px;
     border-top: 1px solid var(--chat-line);
 }
 
-.chat-me-btn {
-    display: flex;
-    flex: 1;
-    gap: 10px;
-    align-items: center;
-    width: 100%;
-    min-width: 0;
-    padding: 6px 8px;
-    font: inherit;
-    color: var(--chat-text);
-    text-align: left;
-    background: transparent;
-    border: 0;
-    border-radius: var(--chat-r-surface);
-    transition: background-color var(--chat-t-fast) var(--chat-ease-state);
-}
-
-.chat-me-btn:hover {
-    background: var(--chat-hover);
-}
-
-.chat-me-btn:active {
-    background: var(--chat-press);
-}
-
-.chat-me-who {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-width: 0;
-    line-height: 1.25;
-}
-
-.chat-me-who b,
-.chat-me-who span {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-}
-
-.chat-me-who b {
-    font-size: var(--chat-fs-ui);
-    font-weight: 600;
-}
-
-.chat-me-who span {
-    font-size: var(--chat-fs-small);
-    color: var(--chat-muted);
+.chat-me-settings {
+    margin-right: 8px;
 }
 
 .chat-me-gear {
     display: grid;
-    flex: none;
-    place-items: center;
-    width: 32px;
-    height: 32px;
-    color: var(--chat-icon);
-    border-radius: var(--chat-r-full);
-    transition: color var(--chat-t-fast) var(--chat-ease-state), transform var(--chat-t-base) var(--chat-ease-in);
+    transition: transform var(--chat-t-base) var(--chat-ease-in);
 }
 
-.chat-me-btn:hover .chat-me-gear {
-    color: var(--chat-text);
+.chat-me-settings:hover .chat-me-gear {
     transform: rotate(var(--chat-turn));
 }
 
@@ -576,7 +509,7 @@
 <script setup lang="ts">
     import { computed, onMounted, PropType, ref, watch } from "vue";
     import Avatar, { AvatarPerson } from "../ui/avatar.partial.obs";
-    import StatusMenu from "./statusMenu.partial.obs";
+    import OwnMenu from "./ownMenu.partial.obs";
     import Badge from "../ui/badge.partial.obs";
     import Button from "../ui/button.partial.obs";
     import Dialog from "../ui/dialog.partial.obs";
@@ -662,7 +595,7 @@
             default: null
         },
 
-        /** Whether online status is on, which splits the foot: the face sets the status, the rest opens Chat settings. */
+        /** Whether online status is on, which gives the foot's face its badge and the person's menu its Status. */
         isStatusShown: {
             type: Boolean,
             default: false
@@ -680,7 +613,7 @@
             default: null
         },
 
-        /** Whether her status choice has failed to save and is being asked again, which her face's menu says. */
+        /** Whether her status choice has failed to save and is being asked again, which her own menu says. */
         isStatusRetrying: {
             type: Boolean,
             default: false
@@ -776,7 +709,7 @@
         (e: "select", channelId: string): void,
         (e: "newMessage"): void,
         (e: "browse"): void,
-        /** The foot was pressed: Chat settings. */
+        /** The foot's gear, or Settings in the person's own menu. */
         (e: "settings"): void,
         /** A choice in the foot's status menu, for the block to save. */
         (e: "status", choice: StatusChoice): void,
@@ -796,9 +729,8 @@
 
     // #region Values
 
-    // Whether the block is drawn one pane at a time, as on a phone; and the signed-in person, whose
-    // own status the foot's face draws.
-    const { isPhone, me, connection } = useChatSession();
+    // Whether the block is drawn one pane at a time, as on a phone.
+    const { isPhone, connection } = useChatSession();
 
     /** Whether the whole chat's connection state shows, when Mark all as read waits. */
     const isConnectionDown = computed((): boolean => (connection?.value.cause ?? "ok") !== "ok");

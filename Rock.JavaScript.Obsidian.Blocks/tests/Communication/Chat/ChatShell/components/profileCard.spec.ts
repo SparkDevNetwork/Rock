@@ -438,7 +438,7 @@ describe("the person's own switch", () => {
         expect(off.find("[data-testid='switch-profile_details']").exists()).toBe(false);
     });
 
-    test("leaves their own card Chat settings and Details at equal widths, with no More", () => {
+    test("leaves their own card Settings and Details at equal widths, with no More", () => {
         const w = mountCard(profile({ is_self: true, can_message: false }));
 
         expect(actionIds(w)).toEqual(["profile-settings", "profile-details-open"]);
@@ -484,13 +484,13 @@ describe("Message", () => {
 });
 
 // The church's badges as the bootstrap lists them; a person's details name theirs by key.
-describe("Chat settings", () => {
+describe("Settings", () => {
     test("is offered on the person's own card, and asks for the settings", async () => {
         const w = mountCard(profile({ is_self: true, can_message: false }));
 
         const settings = w.get("[data-testid='profile-settings']");
         expect(settings.element.tagName).toBe("BUTTON");
-        expect(settings.text()).toBe("Chat settings");
+        expect(settings.text()).toBe("Settings");
         await settings.trigger("click");
 
         expect(w.emitted("settings")).toHaveLength(1);

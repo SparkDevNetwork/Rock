@@ -59,7 +59,7 @@ import { createGifs, Gifs } from "./composables/useGifs.partial";
 import { createPresence, Presence } from "./composables/usePresence.partial";
 import { createPageReveal, createRoomOpener, forgetRememberedRooms, OpenOutcome, PageReveal, readRememberedChannel, readRememberedDensity, readRememberedKind, readRememberedStatus, readRememberedStatusShown, rememberedChannelKey, writeRememberedDensity, writeRememberedStatus, writeRememberedStatusShown } from "./pageLoad.partial";
 import { ChannelStore, createChannelStore, ReadSave } from "./stores/channelStore.partial";
-import { ChannelFacts, ChatError, DirectoryPage, DisplayPiece, FindDmAnswer, HistoryPage, MarkReadResult, PeopleSearchAnswer, PersonProfile, PersonRow, ReactionFavorite, RoomKind, SendAnswer, TimelineMessage } from "./types.partial";
+import { AppSignOut, ChannelFacts, ChatError, DirectoryPage, DisplayPiece, FindDmAnswer, HistoryPage, MarkReadResult, PeopleSearchAnswer, PersonProfile, PersonRow, ReactionFavorite, RoomKind, SendAnswer, TimelineMessage } from "./types.partial";
 import type { Politeness } from "./ui/announcer.partial";
 import { createShellLive } from "./shellLive.partial";
 import { createShellSession, MintActionResult, tokenPerson } from "./shellSession.partial";
@@ -128,6 +128,9 @@ export type ShellOptions = {
     removeMember?: MemberDoors["removeMember"];
     /** Asks Rock's door to save one of the person's two privacy switches; without it, they are refused. */
     savePersonSetting?: (setting: PersonSettingKey, value: boolean) => Promise<PersonSettingResult>;
+
+    /** Asks Rock's door to end the person's sign-ins in the desktop app on every computer; without it, none end. */
+    endDesktopSignIns?: () => Promise<{ code: string }>;
 
     /**
      * Whether the page narrows the sidebar's pinned rooms and the people search to the person's
@@ -247,6 +250,9 @@ export type ShellState = {
 
     /** This browser's push as Chat settings draws it. */
     push: PushState;
+
+    /** Her sign-out of every desktop app. */
+    appSignOut: AppSignOut;
     isPersonalJoined?: boolean;
 
     /** A late press belongs only to the church and person the alert was drawn for. */
@@ -434,6 +440,16 @@ export type ChatShell = {
     /** The person turned off notifications for this browser. */
     turnOffPush: () => Promise<void>;
 
+    /**
+     * Signs the person out of the desktop app on every computer, the app around this page too, so
+     * chat leaves as it does for any sign-in that ended. One Rock did not confirm changes nothing
+     * and is held in the state, so it is said wherever the person has gone meanwhile.
+     */
+    signOutApps: () => Promise<void>;
+
+    /** Lets go of a sign-out that was refused. */
+    dismissAppSignOut: () => void;
+
     /** A pointer or key press anywhere in the page, the first of which lets it play sounds. */
     notePress: () => void;
 
@@ -512,6 +528,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         isPushOffered: false,
         // known once push starts after the first channel is on screen
         push: "unavailable",
+        appSignOut: "none",
         isPersonalJoined: false,
         alertOwner: options.push?.desktopDevice && tenantId && personAliasGuid ? `${tenantId.toLowerCase()}:${personAliasGuid.toLowerCase()}` : undefined,
         hiddenPanes: { conversation: false, thread: false },
@@ -1082,6 +1099,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
     const addMembers = observedDoor(options.addMembers);
     const removeMember = observedDoor(options.removeMember);
     const savePersonSetting = observedDoor(options.savePersonSetting);
+    const endDesktopSignIns = observedDoor(options.endDesktopSignIns);
     const startDirectMessage = observedDoor(options.startDirectMessage);
 
     const rooms = createRooms({
@@ -1812,6 +1830,33 @@ export function createChatShell(options: ShellOptions): ChatShell {
         previewSound: shellPush.previewSound,
 
         turnOffPush: shellPush.turnOff,
+
+        signOutApps: async (): Promise<void> => {
+            if (state.appSignOut === "busy") {
+                return;
+            }
+            state.appSignOut = "busy";
+            // The app closes the page as soon as chat leaves, so what is being written is kept now,
+            // while the sign-in is still hers, and again with whatever she wrote meanwhile.
+            drafts.flush();
+            const answer = await endDesktopSignIns?.();
+            // A sign-in found ended meanwhile has already closed chat.
+            if (isStopped) {
+                state.appSignOut = "none";
+                return;
+            }
+            if (answer?.code !== "ok") {
+                state.appSignOut = "failed";
+                return;
+            }
+            state.appSignOut = "none";
+            drafts.flush();
+            session.signedOut();
+        },
+
+        dismissAppSignOut: (): void => {
+            state.appSignOut = "none";
+        },
 
         // Only while its pane is the one in view: a phone's list or thread can cover it.
         isChannelOnScreen: (channelId: string): boolean => {

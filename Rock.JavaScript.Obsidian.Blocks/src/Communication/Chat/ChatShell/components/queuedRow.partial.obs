@@ -131,7 +131,7 @@
 .chat-queued-name {
     max-width: 100%;
     overflow: hidden;
-    font-size: var(--chat-fs-body);
+    font-size: var(--chat-fs-message);
     font-weight: 700;
     color: var(--chat-text);
     white-space: nowrap;
@@ -152,7 +152,7 @@
 
 .chat-queued-words {
     max-width: 100%;
-    font-size: var(--chat-fs-body);
+    font-size: var(--chat-fs-message);
     line-height: 1.5;
     color: var(--chat-text);
     overflow-wrap: anywhere;

@@ -1,0 +1,251 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <Menu ref="menu"
+          label="Your menu"
+          :items="items"
+          placement="top-start"
+          :minWidth="256"
+          @openChange="onOpenChange"
+          @select="onSelect"
+          @more="onMore">
+        <template #trigger="{ attrs }">
+            <button v-bind="attrs"
+                    type="button"
+                    class="chat-own"
+                    :aria-label="label"
+                    data-testid="sidebar-me"
+                    data-focus-stop="sidebar-me">
+                <Avatar :people="[{ name: me.name, photoUrl: me.photoUrl }]" :size="36" :status="status" own :hasStatusTip="false" />
+                <span class="chat-own-who">
+                    <b data-testid="sidebar-me-name">{{ me.name }}</b>
+                    <span v-if="line" data-testid="sidebar-me-campus">{{ line }}</span>
+                </span>
+            </button>
+        </template>
+        <template #lead>
+            <StatusBadge v-if="status" :status="status" :hasTip="false" />
+        </template>
+        <template v-if="isPhone && isStatusShown" #pages>
+            <SurfacePage :isOpen="isStatusOpen" title="Status" @back="isStatusOpen = false">
+                <StatusMenu trigger="page" v-bind="statusProps" @choose="onStatusChosen" />
+            </SurfacePage>
+        </template>
+    </Menu>
+    <StatusMenu v-if="!isPhone && isStatusShown"
+                ref="statusMenu"
+                trigger="item"
+                :beside="statusItem"
+                v-bind="statusProps"
+                @openChange="isStatusOpen = $event"
+                @choose="onStatusChosen" />
+</template>
+
+<style scoped>
+/*
+    Who the person is, one button: their face, whose badge is ringed in the sidebar's fill and over
+    it in whatever the button is filled with, then their name and a line under it.
+*/
+.chat-own {
+    display: flex;
+    flex: 1;
+    gap: 12px;
+    align-items: center;
+    min-width: 0;
+    height: 44px;
+    padding: 4px 8px 4px 2px;
+    font: inherit;
+    color: var(--chat-text);
+    text-align: left;
+    background: transparent;
+    border: 0;
+    border-radius: var(--chat-r-surface);
+    transition: background-color var(--chat-t-fast) var(--chat-ease-state);
+}
+
+.chat-own:hover {
+    --chat-av-ring-over: var(--chat-hover);
+    background: var(--chat-hover);
+}
+
+.chat-own:active {
+    --chat-av-ring-over: var(--chat-press);
+    background: var(--chat-press);
+}
+
+.chat-own[aria-expanded="true"] {
+    --chat-av-ring-over: var(--chat-brand-wash);
+    background: var(--chat-brand-wash);
+}
+
+.chat-own-who {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.25;
+}
+
+.chat-own-who b,
+.chat-own-who span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.chat-own-who b {
+    font-size: var(--chat-fs-ui);
+    font-weight: 600;
+}
+
+.chat-own-who span {
+    font-size: var(--chat-fs-small);
+    color: var(--chat-muted);
+}
+</style>
+
+<script setup lang="ts">
+    import { computed, PropType, ref } from "vue";
+    import { useChatSession } from "../chatSession.partial";
+    import { useFaceStatus } from "../composables/usePresenceStatus.partial";
+    import { StatusChoice } from "../composables/usePrefs.partial";
+    import { statusRetryingWords } from "../composables/statusTabs.partial";
+    import Avatar from "../ui/avatar.partial.obs";
+    import { cardStatusWords } from "../ui/face.partial";
+    import Menu, { MenuItem } from "../ui/menu.partial.obs";
+    import StatusBadge from "../ui/statusBadge.partial.obs";
+    import SurfacePage from "../ui/surfacePage.partial.obs";
+    import StatusMenu from "./statusMenu.partial.obs";
+
+    // The person's own menu, at the sidebar's foot: their face and name open it, and each row is a
+    // thing of theirs. A row that leads to more, as Status does, opens it beside the menu, or turns
+    // the sheet to it on a phone; every other is told to the host by its key and closes the menu.
+
+    const props = defineProps({
+        /** The person's campus by name, the line under theirs; null where they have none. */
+        campusName: {
+            type: String as PropType<string | null>,
+            default: null
+        },
+
+        /** Whether the church's online status is on, which gives the face its badge and the menu its Status. */
+        isStatusShown: {
+            type: Boolean,
+            default: false
+        },
+
+        /** Her status as her settings show it, which the status menu checks. */
+        statusChoice: {
+            type: Object as PropType<StatusChoice>,
+            default: () => ({ busy_until: null, appear_offline: false })
+        },
+
+        /** Why her status cannot be set now, the banner's words while the church is read only; null while it can. */
+        statusClosedReason: {
+            type: String as PropType<string | null>,
+            default: null
+        },
+
+        /** Whether her status choice has failed to save and is being asked again, which the status menu says. */
+        isStatusRetrying: {
+            type: Boolean,
+            default: false
+        }
+    });
+
+    const emit = defineEmits<{
+        /** Settings was chosen. */
+        (e: "settings"): void;
+
+        /** A choice of status, for the block to save. */
+        (e: "status", choice: StatusChoice): void;
+    }>();
+
+    // #region Values
+
+    const { me, isPhone } = useChatSession();
+
+    const menu = ref<InstanceType<typeof Menu>>();
+    const statusMenu = ref<InstanceType<typeof StatusMenu>>();
+
+    /** The Status row, which the status menu opens beside. */
+    const statusItem = ref<HTMLElement | null>(null);
+
+    /** Whether the status choices are open: beside the menu, or on a phone the sheet's page. */
+    const isStatusOpen = ref(false);
+
+    const statusOf = useFaceStatus(() => props.isStatusShown && me.value.personAliasGuid ? [me.value.personAliasGuid] : [], 0);
+
+    // #endregion Values
+
+    // #region Computed Values
+
+    /** Her own status, which her face and the Status row draw; null while it is not known, or the church's is off. */
+    const status = computed(() => props.isStatusShown && me.value.personAliasGuid ? statusOf(me.value.personAliasGuid) : null);
+
+    /** Her status in short, as her card says it: Online, Busy until 3:00 PM, Appear offline. */
+    const statusWords = computed((): string => status.value ? cardStatusWords(status.value, new Date()) : "");
+
+    /** Under her name: a status she set, which she may have forgotten, else her campus. */
+    const line = computed((): string => status.value?.state === "busy" || status.value?.state === "hidden"
+        ? statusWords.value
+        : props.campusName ?? "");
+
+    /** The button's name: who it is, then her status, since her badge is only seen, and that it is not saved yet. */
+    const label = computed((): string => {
+        const retrying = props.isStatusRetrying ? `, ${statusRetryingWords.charAt(0).toLowerCase()}${statusRetryingWords.slice(1)}` : "";
+        return status.value ? `${me.value.name}, your menu. Your status: ${status.value.tip}${retrying}` : `${me.value.name}, your menu`;
+    });
+
+    const items = computed((): MenuItem[] => [
+        ...(props.isStatusShown ? [{ key: "status", label: "Status", value: statusWords.value, hasMark: true, hasMore: true, isOpen: isStatusOpen.value }] : []),
+        { key: "settings", label: "Settings", icon: "settings" }
+    ]);
+
+    const statusProps = computed(() => ({
+        choice: props.statusChoice,
+        closedReason: props.statusClosedReason,
+        isRetrying: props.isStatusRetrying
+    }));
+
+    // #endregion Computed Values
+
+    // #region Event Handlers
+
+    function onOpenChange(isOpen: boolean): void {
+        if (!isOpen) {
+            isStatusOpen.value = false;
+        }
+    }
+
+    function onSelect(key: string): void {
+        if (key === "settings") {
+            emit("settings");
+        }
+    }
+
+    /** Status: its choices open beside it, and pressed again go; on a phone the sheet turns to them. */
+    function onMore(_key: string, item: HTMLElement): void {
+        statusItem.value = item;
+        if (isPhone.value) {
+            isStatusOpen.value = true;
+        }
+        else if (isStatusOpen.value) {
+            statusMenu.value?.close();
+        }
+        else {
+            void statusMenu.value?.open();
+        }
+    }
+
+    /**
+     * A status chosen closes the whole menu, as any choice in it does: the choices first, each
+     * giving focus back to what opened it, so focus ends on the button.
+     */
+    function onStatusChosen(choice: StatusChoice): void {
+        emit("status", choice);
+        statusMenu.value?.close();
+        menu.value?.close();
+    }
+
+    // #endregion Event Handlers
+</script>

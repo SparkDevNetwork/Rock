@@ -25,6 +25,7 @@ import type { MentionPickerSource } from "./components/mentionPicker.partial.obs
 import { SidebarRow, TimelineMessage } from "./types.partial";
 import { BackStack, noBackStack } from "./composables/useBackStack.partial";
 import type { ConnectionState } from "./connection.partial";
+import type { ComputerChoices } from "./composables/useComputerChoices.partial";
 
 export type ChatMe = {
     personAliasGuid: string;
@@ -90,6 +91,12 @@ export type SessionContext = {
      * reach; absent, as for a part drawn alone, she does not.
      */
     canDirectMessage?: Readonly<Ref<boolean>>;
+
+    /**
+     * What she set for this computer, the text size and whether Enter sends; absent, as for a part
+     * drawn alone, the text is its default size and Enter sends.
+     */
+    computer?: ComputerChoices;
 };
 
 /** Exported so a spec can mount a part under a session. */

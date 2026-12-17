@@ -22,7 +22,7 @@
 // made here, which is what lets a scroll this owner did not make be known as the person's. The
 // view's tail asks it whether the reader follows, so an arrival plays the same way in both views.
 
-import { onBeforeUnmount, onMounted, readonly, Ref, ref } from "vue";
+import { onBeforeUnmount, onMounted, readonly, Ref, ref, watch } from "vue";
 import { isMotionReduced } from "../ui/viewport.partial";
 import { nearBottomPx, endSlackPx } from "../feedLayout.partial";
 
@@ -94,6 +94,13 @@ export type NewestEnd = {
      * which stays the one held.
      */
     keepTop: (attribute: string) => (() => void) | null;
+
+    /**
+     * Keeps the reader's place through a change that draws every row at another height, as the
+     * text size does: at the newest message they stay there, and anywhere else the first row on
+     * screen among those carrying the attribute given stays where it stood.
+     */
+    keepThrough: (change: () => unknown, attribute: string) => void;
 
     /**
      * Jump to latest: takes the reader to the newest message, smoothly unless the person asked for
@@ -201,6 +208,32 @@ export function useNewestEnd(scroller: () => HTMLElement | null, content: Ref<HT
         place(element);
     }
 
+    function keepTop(attribute: string): (() => void) | null {
+        const element = scroller();
+        if (!element || held) {
+            return null;
+        }
+        const top = element.scrollTop;
+        for (const row of element.querySelectorAll<HTMLElement>(`[${attribute}]`)) {
+            const at = topIn(element, row);
+            if (at + row.offsetHeight > top) {
+                const name = `[${attribute}='${row.getAttribute(attribute)}']`;
+                return () => hold(name, at - top);
+            }
+        }
+        return null;
+    }
+
+    function keepThrough(change: () => unknown, attribute: string): void {
+        let keep: (() => void) | null = null;
+        // read the moment it changes, before any row is drawn again, and held once they all are;
+        // a reader at the newest message is kept there as every change of size keeps them
+        watch(change, () => {
+            keep = isAtNewest.value && isEndNewest() ? null : keepTop(attribute);
+        }, { flush: "sync" });
+        watch(change, () => keep?.(), { flush: "post" });
+    }
+
     function toNewest(): void {
         const element = scroller();
         if (element) {
@@ -300,21 +333,9 @@ export function useNewestEnd(scroller: () => HTMLElement | null, content: Ref<HT
 
         hold,
 
-        keepTop: attribute => {
-            const element = scroller();
-            if (!element || held) {
-                return null;
-            }
-            const top = element.scrollTop;
-            for (const row of element.querySelectorAll<HTMLElement>(`[${attribute}]`)) {
-                const at = topIn(element, row);
-                if (at + row.offsetHeight > top) {
-                    const name = `[${attribute}='${row.getAttribute(attribute)}']`;
-                    return () => hold(name, at - top);
-                }
-            }
-            return null;
-        },
+        keepTop,
+
+        keepThrough,
 
         glideToNewest: () => {
             const element = scroller();

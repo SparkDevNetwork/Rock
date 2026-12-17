@@ -322,7 +322,9 @@ export function usePopover(anchor: Readonly<Ref<HTMLElement | undefined>>, float
     /**
      * Tab past either end closes it and hands focus to its anchor without taking the key, so the
      * browser goes on from the anchor rather than from the chat's root, where the surface is drawn.
-     * A sheet is modal and keeps Tab inside, through its own trap.
+     * An anchor that is itself at the end of an older popover, as a menu's item that opened another,
+     * hands the key on to it, so the two close together. A sheet is modal and keeps Tab inside,
+     * through its own trap.
      */
     function onTab(event: KeyboardEvent): void {
         if (isSheet.value) {
@@ -334,6 +336,10 @@ export function usePopover(anchor: Readonly<Ref<HTMLElement | undefined>>, float
         tabPastEnd(event, tabbable, () => {
             close({ isFocusReturned: false });
             anchor.value?.focus({ preventScroll: true });
+            const under = openStack[openStack.length - 1];
+            if (anchor.value && under?.contains(anchor.value)) {
+                under.onTab(event);
+            }
         });
     }
 

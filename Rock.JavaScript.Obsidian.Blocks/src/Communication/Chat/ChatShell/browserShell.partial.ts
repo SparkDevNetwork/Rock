@@ -290,6 +290,11 @@ export function createBrowserShellBuilder(options: BrowserShellOptions): (sessio
             // Rock answered without the door's result, or not at all, which decided nothing; the switch goes back.
             return { code: undecidedCode(result), isPending: false, message: result.errorMessage ?? null };
         },
+        endDesktopSignIns: async () => {
+            const result = await invokeBlockAction<boolean>("EndMyDesktopSignIns");
+            // A page in the answer's place, as a proxy's or a sign-in's, comes back as a success too.
+            return { code: result.isSuccess && result.data === true ? "ok" : undecidedCode(result) };
+        },
         createPlatformClient: (url, key, accessToken, realtime) => createClient(url, key, { accessToken, realtime }) as unknown as PlatformClientLike,
         probeWorker: probeHeartbeatWorker,
         fetch: (url, init) => window.fetch(url, init),

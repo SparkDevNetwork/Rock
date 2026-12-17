@@ -123,7 +123,7 @@
 }
 
 .chat-cm-name.chat-person-opener {
-    font-size: var(--chat-fs-body);
+    font-size: var(--chat-fs-message);
     font-weight: 700;
 }
 
@@ -233,7 +233,7 @@
 .chat-cm-gutter-state {
     display: flex;
     justify-content: center;
-    line-height: 22px;
+    line-height: var(--chat-message-line);
     color: var(--chat-muted);
 }
 
@@ -241,7 +241,7 @@
     width: 100%;
     font-size: var(--chat-fs-badge);
     font-variant-numeric: tabular-nums;
-    line-height: 22px;
+    line-height: var(--chat-message-line);
     color: var(--chat-muted);
     text-align: center;
     white-space: nowrap;
@@ -320,7 +320,7 @@
 .chat-cm-name {
     max-width: 100%;
     overflow: hidden;
-    font-size: var(--chat-fs-body);
+    font-size: var(--chat-fs-message);
     font-weight: 700;
     color: var(--chat-text);
     white-space: nowrap;
@@ -372,7 +372,7 @@
 
 .chat-cm-text {
     max-width: 100%;
-    font-size: var(--chat-fs-body);
+    font-size: var(--chat-fs-message);
     line-height: 1.5;
     color: var(--chat-text);
     overflow-wrap: anywhere;

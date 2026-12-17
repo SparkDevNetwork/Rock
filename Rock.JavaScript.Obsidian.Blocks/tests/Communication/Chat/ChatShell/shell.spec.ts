@@ -118,6 +118,7 @@ function build(options: {
     removeMember?: ShellOptions["removeMember"],
     isChatAdministrator?: boolean,
     savePersonSetting?: ShellOptions["savePersonSetting"],
+    endDesktopSignIns?: ShellOptions["endDesktopSignIns"],
     areSharedChannelsFilteredByCampus?: boolean,
     push?: ShellOptions["push"],
     pushSettings?: Record<string, unknown>,
@@ -565,6 +566,7 @@ function build(options: {
         addMembers: options.addMembers,
         removeMember: options.removeMember,
         savePersonSetting: options.savePersonSetting,
+        endDesktopSignIns: options.endDesktopSignIns,
         push: options.push,
         areSharedChannelsFilteredByCampus: options.areSharedChannelsFilteredByCampus,
         mentionViews: options.mentionViews,
@@ -2061,6 +2063,52 @@ describe("the live cut", () => {
         expect(h.removed.sort()).toEqual([channelTopic(tenant, channelA), personalTopic(tenant, person)].sort());
         expect(h.shell.state.phase).toBe("refused");
         expect(h.shell.state.gate).toBe("banned");
+    });
+
+    // The person signs out of every desktop app, this one with them. Rock ended the sign-in, so chat
+    // leaves at once: a refresh out since before that still gets a good token, which must not keep
+    // chat open. What was being written stays for the same person's next sign-in.
+    test("signing out of the desktop apps closes chat at once, whatever a refresh already out answers, and keeps the drafts", async () => {
+        const ended = deferred<{ code: string }>();
+        const h = await started({ endDesktopSignIns: () => ended.promise, signInMark: () => ({ owner: person, kept: true }) });
+        h.shell.drafts.write(channelA, "half a thought");
+        const held = h.heldExchange.value = deferred<void>();
+        personal(h, "session.recheck", {});
+        await settle();
+
+        const signingOut = h.shell.signOutApps();
+        expect(h.shell.state.appSignOut).toBe("busy");
+        ended.resolve({ code: "ok" });
+        await signingOut;
+        await settle();
+        expect([h.shell.state.phase, h.shell.state.gate]).toEqual(["refused", "sign_in_required"]);
+
+        const before = { ...h.counts };
+        held.resolve();
+        await settle();
+        expect([h.shell.state.phase, h.shell.state.gate]).toEqual(["refused", "sign_in_required"]);
+        expect([h.counts.mints, h.counts.setAuths]).toEqual([before.mints, before.setAuths]);
+        expect(JSON.stringify(h.stored)).toContain("half a thought");
+    });
+
+    test.each(["door.unavailable", "door.unreachable"])("a sign-out Rock did not confirm (%s) leaves chat as it was and is held until it is asked again or let go", async code => {
+        const asked = jest.fn(async () => ({ code }));
+        const h = await started({ endDesktopSignIns: asked });
+        const before = h.counts.mints;
+
+        await h.shell.signOutApps();
+
+        expect([h.shell.state.phase, h.shell.state.appSignOut, h.counts.mints]).toEqual(["ready", "failed", before]);
+
+        const again = h.shell.signOutApps();
+        expect(h.shell.state.appSignOut).toBe("busy");
+        void h.shell.signOutApps();
+        await again;
+        expect(asked).toHaveBeenCalledTimes(2);
+        expect(h.shell.state.appSignOut).toBe("failed");
+
+        h.shell.dismissAppSignOut();
+        expect(h.shell.state.appSignOut).toBe("none");
     });
 
     test("a refreshed token that names another person, after a merge, reloads the page", async () => {

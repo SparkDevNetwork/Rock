@@ -1228,20 +1228,23 @@ describe("a live message, which moves a row and never washes it", () => {
     });
 });
 
-// The sidebar's foot is one button for who the person is and their settings: their face, name and
-// campus, and a gear, opening Chat settings.
+// The sidebar's foot is two buttons: who the person is, their face, name and campus, opening their
+// own menu, and a gear opening the settings window.
 describe("the sidebar's foot", () => {
-    test("names the person, their campus, and opens Chat settings", async () => {
+    test("names the person and their campus, and its gear opens Settings", async () => {
         const w = mountSidebar({ personName: "Jordan Lee", personPhotoUrl: null, personCampusName: "Downtown Campus" });
 
         const me = w.get("[data-testid='sidebar-me']");
         expect(me.element.tagName).toBe("BUTTON");
-        expect(me.attributes("aria-label")).toBe("Chat settings, Jordan Lee");
-        expect(me.attributes("aria-haspopup")).toBe("dialog");
+        expect(me.attributes("aria-label")).toBe("Jordan Lee, your menu");
+        expect(me.attributes("aria-haspopup")).toBe("menu");
         expect(me.get("[data-testid='sidebar-me-name']").text()).toBe("Jordan Lee");
         expect(me.get("[data-testid='sidebar-me-campus']").text()).toBe("Downtown Campus");
 
-        await me.trigger("click");
+        const gear = w.get("[data-testid='sidebar-settings']");
+        expect(gear.attributes("aria-label")).toBe("Settings");
+        expect(gear.attributes("aria-haspopup")).toBe("dialog");
+        await gear.trigger("click");
         expect(w.emitted("settings")).toHaveLength(1);
     });
 
@@ -1260,12 +1263,12 @@ describe("the sidebar's foot", () => {
 
     // The foot is drawn final from the first paint, with no veil over it, so the first load's
     // reveal does not hold its face while the list's veil waits beside it.
-    test("is a region with no veil over it, the face in it and in its status face both inside", () => {
+    test("is a region with no veil over it, the face and the gear both inside", () => {
         const w = mountSidebar({ personName: "Jordan Lee", isStatusShown: true });
 
-        const foot = w.get("[data-testid='sidebar-me']").element.closest(`[${unveiledAttribute}]`);
+        const foot = w.get("[data-testid='sidebar-me'] .chat-av").element.closest(`[${unveiledAttribute}]`);
         expect(foot).not.toBeNull();
-        expect(foot!.contains(w.get("[data-testid='status-face']").element)).toBe(true);
+        expect(foot!.contains(w.get("[data-testid='sidebar-settings']").element)).toBe(true);
         expect(w.get(".chat-side-list").element.closest(`[${unveiledAttribute}]`)).toBeNull();
     });
 });
@@ -1449,13 +1452,14 @@ describe("online status", () => {
         expect(badgesIn(rowOf(w, dmPair.channel_id).element)).toEqual([]);
     });
 
-    test("the foot draws her own face once, Online from her own page, in its face button, and the settings button says no status", () => {
+    test("the foot draws her own face once, Online from her own page, in the button that says so, and the settings button says no status", () => {
         const w = mountSidebar({ rows: [], personName: "Ted Decker", personAliasGuid: viewer, isStatusShown: true });
         const foot = w.get(".chat-side-me");
 
         expect(badgesIn(foot.element)).toEqual([{ state: "online", isMoving: false }]);
-        expect(badgesIn(w.get("[data-testid='status-face']").element)).toEqual([{ state: "online", isMoving: false }]);
-        expect(w.get("[data-testid='sidebar-me']").attributes("aria-label")).toBe("Chat settings, Ted Decker");
+        expect(badgesIn(w.get("[data-testid='sidebar-me']").element)).toEqual([{ state: "online", isMoving: false }]);
+        expect(w.get("[data-testid='sidebar-me']").attributes("aria-label")).toBe("Ted Decker, your menu. Your status: Online");
+        expect(w.get("[data-testid='sidebar-settings']").attributes("aria-label")).toBe("Settings");
     });
 
     test("the foot's face draws her hollow ring under Appear offline, since it is her own face", async () => {
@@ -1465,15 +1469,15 @@ describe("online status", () => {
         await nextTick();
 
         expect(badgesIn(w.get(".chat-side-me").element).map(badge => badge.state)).toEqual(["hidden"]);
-        expect(badgesIn(w.get("[data-testid='status-face']").element).map(badge => badge.state)).toEqual(["hidden"]);
-        expect(w.get("[data-testid='sidebar-me']").attributes("aria-label")).toBe("Chat settings, Ted Decker");
+        expect(badgesIn(w.get("[data-testid='sidebar-me']").element).map(badge => badge.state)).toEqual(["hidden"]);
+        expect(w.get("[data-testid='sidebar-me']").attributes("aria-label")).toBe("Ted Decker, your menu. Your status: Appear offline");
     });
 
     test("the foot draws no status with the online switch off", () => {
         const w = mountSidebar({ rows: [], personName: "Ted Decker", personAliasGuid: viewer, isStatusShown: false });
 
         expect(badgesIn(w.get(".chat-side-me").element)).toEqual([]);
-        expect(w.get("[data-testid='sidebar-me']").attributes("aria-label")).toBe("Chat settings, Ted Decker");
+        expect(w.get("[data-testid='sidebar-me']").attributes("aria-label")).toBe("Ted Decker, your menu");
     });
 
     test("rings a row's badge in its fill", () => {
@@ -1481,11 +1485,10 @@ describe("online status", () => {
     });
 });
 
-// With the online switch on, the foot is two buttons in one row: her face, carrying her own badge,
-// opens her status menu above it, and the rest of the row (name, campus, gear) opens Chat settings
-// as before. Each has its own hover, so lighting one never lights the other. With the switch off
-// the foot is the one button it always was. While the church is read only, the face still opens its
-// menu, which says why nothing in it can be chosen.
+// The foot is two buttons in one row: her face, carrying her own badge, with her name opens her own
+// menu above it, whose Status leads to her status choices, and the gear opens Settings. Each has its
+// own hover, so lighting one never lights the other. While the church is read only, Status still
+// opens, and says why nothing in it can be chosen.
 describe("the sidebar's foot with online status", () => {
     const self = "a0000001-0000-4000-8000-000000000000";
     const busy: FaceStatus = { state: "busy", label: ", busy, notifications paused", tip: "Busy, notifications paused", busyUntil: null, revision: 3 };
@@ -1529,85 +1532,96 @@ describe("the sidebar's foot with online status", () => {
         return rule?.[2] ?? "";
     }
 
-    test("is her face, opening her status menu, beside the button for Chat settings", async () => {
+    /** Her menu opened from her face, then Status in it, as a person opens them. */
+    async function openStatus(w: VueWrapper): Promise<void> {
+        for (const selector of ["[data-testid='sidebar-me']", "[role='menu'] [data-key='status']"]) {
+            document.querySelector<HTMLElement>(selector)!.click();
+            await nextTick();
+            await nextTick();
+        }
+        expect(w.emitted("settings")).toBeUndefined();
+    }
+
+    test("is her face and name in one button, whose Status sets hers, beside the gear for Settings", async () => {
         const w = mountFoot();
 
         const foot = w.get(".chat-side-me");
-        const face = foot.get("[data-testid='status-face']");
         const me = foot.get("[data-testid='sidebar-me']");
-        expect(face.element.closest(".chat-status-menu")?.nextElementSibling).toBe(me.element);
-        expect(face.attributes("aria-label")).toBe("Your status: Busy, notifications paused. Set status");
-        expect(face.attributes("aria-haspopup")).toBe("menu");
-        expect(face.get("[data-testid='status-badge']").attributes("data-state")).toBe("busy");
-        // her face is drawn once, in its own button; the settings button keeps her name and campus
+        expect(me.attributes("aria-label")).toBe("Jordan Lee, your menu. Your status: Busy, notifications paused");
+        expect(me.get("[data-testid='status-badge']").attributes("data-state")).toBe("busy");
+        // her face is drawn once, and the gear after it
         expect(foot.findAllComponents(Avatar)).toHaveLength(1);
-        expect(me.findAllComponents(Avatar)).toHaveLength(0);
-        expect(me.attributes("aria-label")).toBe("Chat settings, Jordan Lee");
-        expect(me.get("[data-testid='sidebar-me-campus']").text()).toBe("Downtown Campus");
+        expect(foot.element.lastElementChild!.matches("[data-testid='sidebar-settings']")).toBe(true);
 
-        (face.element as HTMLElement).click();
-        await nextTick();
-        await nextTick();
+        await openStatus(w);
         expect(document.querySelector("[role='menu'] [aria-checked='true']")?.getAttribute("data-key")).toBe("busy-off");
-        expect(w.emitted("settings")).toBeUndefined();
 
         (document.querySelector<HTMLElement>("[role='menu'] [data-key='auto']"))!.click();
         await nextTick();
         expect(w.emitted("status")).toEqual([[{ busy_until: null, appear_offline: false }]]);
 
-        await me.trigger("click");
+        await w.get("[data-testid='sidebar-settings']").trigger("click");
         expect(w.emitted("settings")).toHaveLength(1);
     });
 
-    test("rings her badge in the sidebar's fill, and in the face button's own hover under the pointer", () => {
+    test("Settings in her menu opens the same window as the gear", async () => {
+        const w = mountFoot();
+
+        await w.get("[data-testid='sidebar-me']").trigger("click");
+        await nextTick();
+        document.querySelector<HTMLElement>("[role='menu'] [data-key='settings']")!.click();
+        await nextTick();
+
+        expect(w.emitted("settings")).toHaveLength(1);
+    });
+
+    test("rings her badge in the sidebar's fill", () => {
         expect(ruleBody("../../../../../src/Communication/Chat/ChatShell/components/channelSidebar.partial.obs", ".chat-side-me")).toMatch(/--chat-av-ring:\s*var\(--chat-sidebar\)/);
-        expect(ruleBody("../../../../../src/Communication/Chat/ChatShell/components/statusMenu.partial.obs", ".chat-status-face:hover")).toMatch(/--chat-av-ring-over:\s*var\(--chat-hover\)/);
     });
 
     test.each([
-        [".chat-status-face:active", /background:\s*var\(--chat-press\)/, /--chat-av-ring-over:\s*var\(--chat-press\)/],
-        [".chat-status-face[aria-expanded=\"true\"]", /background:\s*var\(--chat-brand-wash\)/, /--chat-av-ring-over:\s*var\(--chat-brand-wash\)/]
-    ])("rings her badge in the face button's own fill while %s, as the button fills it", (selector, fill, ring) => {
-        const statusMenu = "../../../../../src/Communication/Chat/ChatShell/components/statusMenu.partial.obs";
-        const iconButton = "../../../../../src/Communication/Chat/ChatShell/ui/iconButton.partial.obs";
+        [".chat-own:hover", "hover"],
+        [".chat-own:active", "press"],
+        [".chat-own[aria-expanded=\"true\"]", "brand-wash"]
+    ])("rings her badge in the button's own fill while %s", (selector, fill) => {
+        const body = ruleBody("../../../../../src/Communication/Chat/ChatShell/components/ownMenu.partial.obs", selector);
 
-        // the icon button presses only while within reach, so its press is read from that rule
-        const pressed = selector.replace(".chat-status-face", ".chat-icon-btn").replace(":active", ":where(:not([aria-disabled=\"true\"])):active");
-        expect(ruleBody(iconButton, pressed)).toMatch(fill);
-        expect(ruleBody(statusMenu, selector)).toMatch(ring);
+        expect(body).toContain(`background: var(--chat-${fill})`);
+        expect(body).toContain(`--chat-av-ring-over: var(--chat-${fill})`);
     });
 
-    test("is the one button it always was with the online switch off", () => {
+    test("draws no status with the online switch off, and her menu offers none", async () => {
         const w = mountFoot({ isStatusShown: false });
 
-        expect(w.find("[data-testid='status-face']").exists()).toBe(false);
         const me = w.get("[data-testid='sidebar-me']");
+        expect(me.find("[data-testid='status-badge']").exists()).toBe(false);
         expect(me.findAllComponents(Avatar)).toHaveLength(1);
-        expect(w.get(".chat-side-me").element.children).toHaveLength(1);
+        await me.trigger("click");
+        await nextTick();
+        expect(Array.from(document.querySelectorAll<HTMLElement>("[role='menu'] [role='menuitem']")).map(item => item.dataset.key)).toEqual(["settings"]);
     });
 
-    test("while her choice keeps failing to save, her face's menu says it is not saved yet", async () => {
+    test("while her choice keeps failing to save, Status in her menu says it is not saved yet", async () => {
         const w = mountFoot({ isStatusRetrying: true });
 
-        (w.get("[data-testid='status-face']").element as HTMLElement).click();
-        await nextTick();
-        await nextTick();
+        await openStatus(w);
+
         expect(document.querySelector("[role='menu'] [data-testid='menu-note']")?.textContent?.trim()).toBe("Not saved yet. Trying again.");
     });
 
-    test("while the church is read only, keeps her face live, its menu saying why nothing in it can be chosen", async () => {
+    test("while the church is read only, keeps her face live, its Status saying why nothing in it can be chosen", async () => {
         const reason = "Chat is read-only while we do some maintenance. You can read messages but not send them.";
         const w = mountFoot({ statusClosedReason: reason });
 
-        const face = w.get("[data-testid='status-face']").element as HTMLElement;
-        expect(face.hasAttribute("aria-disabled")).toBe(false);
-        face.click();
-        await nextTick();
-        await nextTick();
+        expect(w.get("[data-testid='sidebar-me']").element.hasAttribute("aria-disabled")).toBe(false);
+        await openStatus(w);
+
         expect(document.querySelector("[role='menu'] [data-testid='menu-note']")?.textContent?.trim()).toBe(reason);
-        expect(Array.from(document.querySelectorAll("[role='menu'] [role='menuitemradio']")).every(item => item.getAttribute("aria-disabled") === "true")).toBe(true);
-        // Chat settings still opens beside it
-        await w.get("[data-testid='sidebar-me']").trigger("click");
+        const choices = Array.from(document.querySelectorAll("[role='menu'] [role='menuitemradio']"));
+        expect(choices).toHaveLength(6);
+        expect(choices.every(item => item.getAttribute("aria-disabled") === "true")).toBe(true);
+        // Settings still opens beside it
+        await w.get("[data-testid='sidebar-settings']").trigger("click");
         expect(w.emitted("settings")).toHaveLength(1);
     });
 });

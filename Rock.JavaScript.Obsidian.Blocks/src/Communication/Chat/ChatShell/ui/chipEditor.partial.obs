@@ -39,7 +39,7 @@
     flex: 1;
     min-width: 0;
     padding: var(--chat-ed-pad-y) var(--chat-ed-pad-x);
-    font-size: var(--chat-fs-body);
+    font-size: var(--chat-fs-message);
     line-height: 1.45;
     color: var(--chat-text);
     caret-color: var(--chat-text);
@@ -59,11 +59,11 @@
     On a phone the text is the 16px title size: iOS zooms the page into a box whose text is smaller.
     Its leading makes the line a whole 23px, 37px in the padding, the editor line the sheet names
     for a phone's composer, so the box and the veil's stand-in for it stand as tall as the editor.
-    Kept as a ratio of the font size, as the desktop line is, so the leading follows the size token
-    and the line keeps its proportion if that size is ever changed.
+    Kept as a ratio of the font size, as the desktop line is, so the leading follows the size and
+    the line keeps its proportion. Larger message text is larger here too.
 */
 .chat-ed-host .chat-ed.is-phone {
-    font-size: var(--chat-fs-title);
+    font-size: max(var(--chat-fs-title), var(--chat-fs-message));
     line-height: 1.4375;
 }
 
@@ -106,6 +106,7 @@
     import { onBeforeUnmount, onMounted, onUpdated, PropType, ref, useAttrs, watch } from "vue";
     import { Annotation, Compartment, Decoration, DecorationSet, EditorState, EditorView, Extension, history, invertedEffects, isolateHistory, KeyBinding, keymap, Prec, Range, RangeSet, redo, runScopeHandlers, StateEffect, StateField, Transaction, TransactionSpec, undo, ViewUpdate } from "@Obsidian/Libs/codemirror";
     import { useChatSession } from "../chatSession.partial";
+    import { isApple, useIsEnterSending } from "../shortcuts.partial";
     import { DisplayPiece, MentionPerson } from "../types.partial";
     import { bareHost, FormatDoc, formatPieces, labelledLink, labelHost, parseFormat, pieceCap } from "../formatGrammar.partial";
     import { MentionChip } from "./mentionChip.partial";
@@ -242,10 +243,11 @@
 
     /**
      * Whether the chat is a phone's, where the text is drawn large enough that focusing the box
-     * does not zoom the page. A phone's keyboard is told besides that Enter sends, so its key
-     * reads Send, and that each sentence starts with a capital.
+     * does not zoom the page. A phone's keyboard is told besides what Enter does, so its key
+     * reads as it acts, and that each sentence starts with a capital.
      */
     const { isPhone, emojiSource } = useChatSession();
+    const isEnterSending = useIsEnterSending();
     const attrs = useAttrs();
 
     /**
@@ -740,14 +742,15 @@
      * What Enter does, decided here for every way it is pressed. It reaches the page as a key each
      * time, so a list over the box, which hears keys first, has already taken the one it wants. A
      * key that is the input method's own, numbered 229 even after its word has ended, only chooses
-     * the word. Any other sends, or with Shift makes a line, and ends a word still underlined.
+     * the word. Any other ends a word still underlined, and sends, or with Shift makes a line;
+     * where Enter does not send, it makes a line unless Cmd or Ctrl is held.
      */
     function enter(event: KeyboardEvent): boolean {
         if (props.isDisabled || event.isComposing || event.keyCode === 229) {
             return false;
         }
         finishComposition();
-        if (event.shiftKey) {
+        if (event.shiftKey || !(isEnterSending.value || event.metaKey || event.ctrlKey)) {
             change(readEdit(), { line: true });
         }
         else {
@@ -840,8 +843,7 @@
      * case, retaining the key code fallback for layouts that report a non-Latin letter.
      */
     function historyForKey(event: KeyboardEvent): typeof undo | null {
-        const isMac = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
-        if (event.ctrlKey === event.metaKey || event.metaKey !== isMac) {
+        if (event.ctrlKey === event.metaKey || event.metaKey !== isApple()) {
             return null;
         }
         const letter = /^[a-z]$/i.test(event.key) ? event.key.toUpperCase() : String.fromCharCode(event.keyCode);
@@ -1078,7 +1080,7 @@
             spellcheck: "true",
             autocorrect: "on",
             autocapitalize: "sentences",
-            enterkeyhint: "send"
+            enterkeyhint: isEnterSending.value ? "send" : "enter"
         };
     }
 
@@ -1441,7 +1443,7 @@
     });
 
     // An empty change has CodeMirror ask for the element's attributes again.
-    watch([() => props.placeholder, isPhone], () => view?.dispatch({}));
+    watch([() => props.placeholder, isPhone, isEnterSending], () => view?.dispatch({}));
 
     // #endregion Watchers
 

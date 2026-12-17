@@ -19,6 +19,7 @@
 import { computed, ref } from "vue";
 import { ChatMe, chatSessionKey, SessionContext } from "../../../../src/Communication/Chat/ChatShell/chatSession.partial";
 import { BackStack, noBackStack } from "../../../../src/Communication/Chat/ChatShell/composables/useBackStack.partial";
+import { ComputerChoices, TextSize } from "../../../../src/Communication/Chat/ChatShell/composables/useComputerChoices.partial";
 import { EmojiGlyph } from "../../../../src/Communication/Chat/ChatShell/types.partial";
 
 /** What a spec sets of the session; the rest reads as a wide window with no one signed in. */
@@ -51,6 +52,9 @@ export type SessionShape = {
 
     /** Whether the reader has DM Access, which Forward and Reply in direct message need; not by default. */
     canDirectMessage?: boolean;
+
+    /** This computer's text size and Enter choice; the defaults when not given. */
+    computer?: ComputerChoices;
 };
 
 /**
@@ -80,7 +84,8 @@ export function providedSession(shape: SessionShape = {}): Record<symbol, Sessio
             isChatAdministrator: ref(shape.isChatAdministrator ?? false),
             campusNames: ref(shape.campusNames ?? {}),
             connection: ref({ cause: shape.connection ?? "ok", isFirstLoad: false, isTrying: false }),
-            canDirectMessage: ref(shape.canDirectMessage ?? false)
+            canDirectMessage: ref(shape.canDirectMessage ?? false),
+            computer: shape.computer
         }
     };
 }
@@ -118,4 +123,28 @@ export function recordingBackStack(): RecordedBackStack {
         rewriteAddress: () => undefined
     };
     return { stack, held, back: () => held[held.length - 1]?.back() };
+}
+
+/**
+ * A computer's choices as plain refs, for a spec to set and a part to change.
+ *
+ * @param isEnterSending Whether Enter sends.
+ * @param textSize How large message text is.
+ *
+ * @returns The choices, which keep nothing.
+ */
+export function computerOf(isEnterSending = true, textSize: TextSize = "default"): ComputerChoices {
+    const enter = ref(isEnterSending);
+    const size = ref<TextSize>(textSize);
+    return {
+        isEnterSending: enter,
+        textSize: size,
+        unkept: ref({ textSize: false, enterSending: false }),
+        setEnterSending: isOn => {
+            enter.value = isOn;
+        },
+        setTextSize: value => {
+            size.value = value;
+        }
+    };
 }

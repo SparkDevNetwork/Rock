@@ -3,34 +3,40 @@
     <Transition leave-active-class="is-leaving">
         <div v-if="isOpen"
              class="chat-modal"
-             :class="{ 'is-sheet': isSheet, 'is-placed-top': placement === 'top' && !isSheet }"
+             :class="{ 'is-sheet': isSheet, 'is-full': isFull, 'is-placed-top': placement === 'top' && !isSheet }"
              data-testid="dialog-scrim"
              @mousedown.self="onScrimDown"
              @click.self="onScrimClick">
             <div ref="dialogElement"
                  class="chat-dialog"
-                 :class="{ 'is-wide': isWide || isPanel, 'is-panel': isPanel, 'is-media': isMedia }"
+                 :class="{ 'is-wide': isWide || isPanel, 'is-panel': isPanel || isWindow, 'is-window': isWindow, 'is-media': isMedia }"
                  role="dialog"
                  aria-modal="true"
-                 :tabindex="isPanel ? -1 : undefined"
+                 :tabindex="isPanel || isWindow ? -1 : undefined"
                  :aria-labelledby="titleId"
                  data-testid="dialog"
                  @keydown="onKeydown">
                 <!-- A panel: a fixed head with its tools, and a body that scrolls under it. -->
-                <template v-if="isPanel">
+                <template v-if="isPanel || isWindow">
+                    <!-- A window's sections stand beside the one shown, under the window's own title, which names it. -->
+                    <div v-if="hasRail" class="chat-dialog-rail">
+                        <h3 :id="titleId" class="chat-dialog-title">{{ title }}</h3>
+                        <slot name="rail" />
+                    </div>
                     <!--
                         Turned to another page, the head gains Back before the page's title, which names the
                         dialog meanwhile; its tools, Close among them, stay beside the title, so one tap still leaves.
+                        A window that fills a phone is left by Back alone, as the chat's other screens are.
                     -->
                     <div class="chat-dialog-head" :class="{ 'is-turned': pages.isTurned.value }">
-                        <IconButton v-if="pages.isTurned.value" icon="left" label="Back" data-testid="page-back" @click="pages.back()" />
-                        <h3 :id="titleId" class="chat-dialog-title" :data-testid="pages.isTurned.value ? 'page-title' : undefined">{{ pages.isTurned.value ? pages.title.value : title }}</h3>
-                        <slot name="tools" />
+                        <IconButton v-if="pages.isTurned.value || isFull" icon="left" label="Back" :data-testid="pages.isTurned.value ? 'page-back' : 'dialog-back'" @click="stepBack" />
+                        <h3 :id="hasRail ? undefined : titleId" class="chat-dialog-title" :data-testid="pages.isTurned.value ? 'page-title' : undefined">{{ pages.isTurned.value ? pages.title.value : heading || title }}</h3>
+                        <slot v-if="!isFull" name="tools" />
                     </div>
                     <!-- A panel whose rows lead to other pages draws its own body as the first of them. -->
                     <div ref="scrollElement" class="chat-dialog-scroll">
                         <div v-if="$slots.pages" ref="contentElement" class="chat-dialog-pages">
-                            <SurfacePage isFirst>
+                            <SurfacePage v-if="$slots.default" isFirst>
                                 <slot />
                             </SurfacePage>
                             <slot name="pages" />
@@ -187,6 +193,74 @@
     overflow: hidden;
 }
 
+/*
+    A window: one size whatever it shows, its sections down its side and the one shown beside them,
+    the two heads level. In a frame smaller than itself it shrinks, and its page scrolls.
+*/
+.chat-dialog.is-window {
+    display: grid;
+    grid-template: 59px minmax(0, 1fr) / 208px minmax(0, 1fr);
+    width: min(800px, 100%);
+    height: min(560px, 100%);
+    max-height: none;
+}
+
+.chat-dialog-rail {
+    display: flex;
+    flex-direction: column;
+    grid-row: 1 / -1;
+    padding: 0 8px 8px;
+    overflow-y: auto;
+    background: var(--chat-sidebar);
+    border-right: 1px solid var(--chat-line);
+}
+
+.chat-dialog-rail .chat-dialog-title {
+    display: flex;
+    flex: none;
+    align-items: center;
+    height: 59px;
+    padding: 0 8px;
+    margin: 0;
+}
+
+.chat-dialog.is-window .chat-dialog-head {
+    padding: 0 12px 0 24px;
+}
+
+.chat-dialog.is-window .chat-dialog-head.is-turned {
+    padding-left: 16px;
+}
+
+.chat-dialog.is-window .chat-dialog-scroll {
+    padding: 20px 24px 24px;
+}
+
+/* On a phone a window is a screen of the chat: it fills the frame, under a head as tall as a conversation's. */
+.chat-modal.is-full {
+    place-items: stretch;
+    padding: 0 0 var(--chat-page-foot, 0px);
+}
+
+.chat-modal.is-full .chat-dialog {
+    grid-template: 64px minmax(0, 1fr) / minmax(0, 1fr);
+    width: 100%;
+    height: 100%;
+    background: var(--chat-surface);
+    border-radius: 0;
+    animation: chat-slide-in var(--chat-t-panel) var(--chat-ease-in);
+}
+
+.chat-modal.is-full .chat-dialog-head,
+.chat-modal.is-full .chat-dialog-head.is-turned {
+    gap: 4px;
+    padding: 0 12px 0 4px;
+}
+
+.chat-modal.is-full .chat-dialog-scroll {
+    padding: 16px 16px 32px;
+}
+
 /* On a phone a dialog that asks for it rises from the bottom as a sheet. */
 .chat-modal.is-sheet {
     place-items: end stretch;
@@ -271,7 +345,7 @@
 </style>
 
 <script setup lang="ts">
-    import { computed, PropType, ref } from "vue";
+    import { computed, nextTick, PropType, ref, watch } from "vue";
     import { newGuid } from "@Obsidian/Utility/guid";
     import { useChatSession } from "../chatSession.partial";
     import Button from "./button.partial.obs";
@@ -335,6 +409,22 @@
             default: false
         },
 
+        /**
+         * Whether this is a window of sections: a panel of one size whatever it shows, with the rail
+         * slot's sections down its side. On a phone it fills the frame with no rail, so its owner
+         * draws the sections as its first page and each section as a page turned to from it.
+         */
+        isWindow: {
+            type: Boolean,
+            default: false
+        },
+
+        /** What the head calls what is shown, such as a window's section; the dialog's own title where empty. */
+        heading: {
+            type: String,
+            default: ""
+        },
+
         /** Whether the panel shows a photo: it fills the frame and holds its body centred. */
         isMedia: {
             type: Boolean,
@@ -379,6 +469,10 @@
     /** Whether it is drawn as a sheet now. */
     const isSheet = computed((): boolean => props.sheet === "always" || (props.sheet === "phone" && session.isPhone.value));
 
+    /** Whether it is a window filling a phone's frame now, or one with its sections beside what it shows. */
+    const isFull = computed((): boolean => props.isWindow && session.isPhone.value);
+    const hasRail = computed((): boolean => props.isWindow && !session.isPhone.value);
+
     /**
      * The pages a panel's row turns it into, one at a time, in this one dialog, which grows and
      * shrinks to each, each page scrolled from its own top and the first kept at its place.
@@ -391,7 +485,6 @@
         content: () => isSheet.value ? contentElement.value : undefined
     });
 
-
     /** Whether the press that ends in a click began on the scrim, so a drag out of the dialog does not close it. */
     let isScrimPress = false;
 
@@ -401,15 +494,19 @@
 
     function onKeydown(event: KeyboardEvent): void {
         if (event.key === "Escape") {
-            // The dialog's Escape is its own, never also the panel's or the menu's behind it: back
-            // one page while turned, else close.
+            // The dialog's Escape is its own, never also the panel's or the menu's behind it.
             event.stopPropagation();
-            if (pages.isTurned.value) {
-                pages.back();
-            }
-            else {
-                emit("close");
-            }
+            stepBack();
+        }
+    }
+
+    /** Back one page while turned, else out of the dialog. */
+    function stepBack(): void {
+        if (pages.isTurned.value) {
+            pages.back();
+        }
+        else {
+            emit("close");
         }
     }
 
@@ -443,6 +540,16 @@
     }
 
     // #endregion Functions
+
+    // Another section in the same window starts at its own top, after any page over the last one has
+    // gone back and given its place. On a phone each is a page, whose place is the pages' to keep.
+    watch(() => props.heading, () => {
+        void nextTick(() => {
+            if (hasRail.value && scrollElement.value) {
+                scrollElement.value.scrollTop = 0;
+            }
+        });
+    }, { flush: "post" });
 
     // Focus is kept inside while open and goes back to what opened it the moment the dialog closes,
     // not after its fade, so a keyboard user is never left on a vanishing control; quietly, since

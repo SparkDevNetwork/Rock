@@ -579,7 +579,7 @@ describe("a face's status badge", () => {
     // profile card and the profile panel both draw the person's status beside their words.
     // The composer asks it for the Busy note's words alone, so its faces still draw none.
     test("only the places that show status read it: every other face is passed none", () => {
-        const hosts = ["channelSidebar", "chatHeader", "chatSettings", "conversationDetails", "membersPanel", "newMessage", "profileCard", "profilePanel", "peoplePicker", "statusMenu"];
+        const hosts = ["channelSidebar", "chatHeader", "chatSettings", "conversationDetails", "membersPanel", "newMessage", "profileCard", "profilePanel", "peoplePicker", "ownMenu"];
         const wordsOnly = ["composer"];
         const shell = join(__dirname, "../../../../../src/Communication/Chat/ChatShell");
         const parts = ["components", "ui"].flatMap(folder => readdirSync(join(shell, folder)).filter(name => name.endsWith(".obs")).map(name => join(shell, folder, name)));

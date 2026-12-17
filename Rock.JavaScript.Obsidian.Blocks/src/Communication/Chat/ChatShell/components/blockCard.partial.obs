@@ -20,7 +20,7 @@
 /* A card from its sender, or from the church when nobody sent it, drawn by the look around it. */
 .chat-card {
     overflow: hidden;
-    font-size: var(--chat-fs-body);
+    font-size: var(--chat-fs-message);
     background: var(--chat-raised);
     border: 1px solid var(--chat-line);
     border-radius: var(--chat-r-surface);

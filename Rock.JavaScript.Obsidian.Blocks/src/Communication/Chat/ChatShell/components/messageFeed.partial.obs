@@ -1023,6 +1023,7 @@
      * reactions settle. The day label is placed again after, since the pills moved with no scroll.
      */
     const reader = useNewestEnd(() => feed.value, content, placeTopDay, () => !props.feedWindow);
+    reader.keepThrough(() => session.computer?.textSize.value, "data-message-id");
     const isAtNewest = reader.isAtNewest;
 
     const isScrolledUp = computed((): boolean => !isAtNewest.value);

@@ -172,7 +172,7 @@ describe("the segmented control's look", () => {
     test("is a pill track with a raised pill that slides on the thumb's time, which reduced motion makes instant", () => {
         expect(ruleOf(style, ".chat-seg")).toMatch(/background:\s*var\(--chat-tab-track\)/);
         expect(ruleOf(style, ".chat-seg")).toMatch(/border-radius:\s*var\(--chat-r-full\)/);
-        expect(ruleOf(style, ".chat-seg-pill")).toMatch(/background:\s*var\(--chat-raised\)/);
+        expect(ruleOf(style, ".chat-seg-pill")).toMatch(/background:\s*var\(--chat-tab-pill\)/);
         expect(ruleOf(style, ".chat-seg-pill")).toMatch(/transform:\s*translateX\(calc\(var\(--chat-seg-i\) \* 100%\)\)/);
         expect(ruleOf(style, ".chat-seg-pill")).toMatch(/transition:\s*transform var\(--chat-d-tab-thumb\)/);
     });

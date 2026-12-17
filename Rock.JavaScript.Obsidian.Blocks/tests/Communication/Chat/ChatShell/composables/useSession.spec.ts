@@ -486,6 +486,31 @@ describe("createSession", () => {
 
         expect(session.currentToken()).toBe("platform-for-church-1");
     });
+
+    // Rock signed the refresh's church token before it ended the sign-in, so the exchange still
+    // answers it; keeping that token would leave chat open after the person signed out.
+    test("a sign-out ends the session at once, and a refresh out since before it gives it nothing back", async () => {
+        let answer!: (result: ExchangeResult) => void;
+        let ended = 0;
+        const f = fakes({ onEnded: () => ended++ });
+        const session = createSession(f.dependencies);
+        await session.start();
+        f.dependencies.exchange = () => new Promise(resolve => answer = resolve);
+
+        const refreshing = session.refresh("scheduled");
+        await settle();
+        session.signedOut();
+
+        expect([ended, session.currentToken(), session.state.gate]).toEqual([1, null, "sign_in_required"]);
+
+        const mints = f.mints;
+        answer({ ok: true, accessToken: "platform-late", expiresInSeconds: 300 });
+        expect(await refreshing).toBe(false);
+        expect(await session.refresh("recheck")).toBe(false);
+        session.signedOut();
+
+        expect([ended, session.currentToken(), f.mints]).toEqual([1, null, mints]);
+    });
 });
 
 describe("settings from the token exchange", () => {

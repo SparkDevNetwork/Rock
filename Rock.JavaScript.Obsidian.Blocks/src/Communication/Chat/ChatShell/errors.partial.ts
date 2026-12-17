@@ -440,6 +440,9 @@ export function finalWords(sentence: string): FailureWords {
     return { alone: sentence, besideRetry: sentence, canRetry: false };
 }
 
+/** A sign-out of every desktop app that Rock did not confirm, as Settings and the chat under it both say it. */
+export const appSignOutFailed = "Couldn't sign out your desktop apps.";
+
 /**
  * What a place says for its failure: its own words, as "Couldn't load files.", for a failure that
  * may be the connection when the owner's check found chat reached, since nothing answered with a

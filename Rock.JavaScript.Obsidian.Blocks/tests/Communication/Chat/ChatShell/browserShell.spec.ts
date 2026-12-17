@@ -274,6 +274,21 @@ describe("Rock's doors", () => {
         expect(await faulted.savePersonSetting?.("receive_from_anyone" as never, true)).toEqual({ code: "door.unavailable", message: null, isPending: false });
     });
 
+    // A sign-in page or a proxy's page comes back as a 200 too, so only Rock's own word that the
+    // sign-ins ended counts as that.
+    test.each([
+        ["Rock's word", { isSuccess: true, statusCode: 200, data: true }, "ok"],
+        ["a page in the answer's place", { isSuccess: true, statusCode: 200, data: "<html></html>" }, "door.unavailable"],
+        ["an empty answer", { isSuccess: true, statusCode: 200, data: null }, "door.unavailable"],
+        ["a fault", { isSuccess: false, statusCode: 503, data: null }, "door.unavailable"],
+        ["no answer at all", { isSuccess: false, statusCode: 0, data: null }, "door.unreachable"]
+    ])("ending the desktop sign-ins takes %s as %p", async (_name, answer, code) => {
+        const { options, invokeBlockAction } = optionsAnswering(answer);
+
+        expect(await options.endDesktopSignIns?.()).toEqual({ code });
+        expect(invokeBlockAction).toHaveBeenCalledWith("EndMyDesktopSignIns", undefined);
+    });
+
     // No call waits forever: a door Rock has not answered in 15 seconds decided nothing the
     // person can see, so it answers as unreached, which they may ask again.
     test("a door Rock has not answered in 15 seconds answers as unreached, and not a moment before", async () => {

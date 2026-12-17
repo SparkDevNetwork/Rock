@@ -1,139 +1,288 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
     <Dialog :isOpen="isOpen"
-            title="Chat settings"
-            isPanel
-            sheet="phone"
+            title="Settings"
+            :heading="sectionName"
+            isWindow
             @close="emit('close')">
         <template #tools>
             <IconButton icon="x" label="Close" data-testid="settings-close" @click="emit('close')" />
         </template>
 
-        <div class="chat-ms-id">
-            <Avatar :people="[{ name: viewer.name, photoUrl: viewer.photoUrl }]" :size="44" :status="ownStatus" own />
-            <span class="chat-ms-main">
-                <b class="chat-ms-name" data-testid="settings-name">{{ viewer.name }}</b>
-                <span v-if="campusName" class="chat-ms-meta" data-testid="settings-meta">{{ campusName }}</span>
-            </span>
-        </div>
+        <template #rail>
+            <nav class="chat-ms-nav" aria-label="Settings sections">
+                <SideRow v-for="one in sections"
+                         :key="one.key"
+                         :name="one.name"
+                         isOneLine
+                         isCompact
+                         :isCurrent="one.key === shownSection"
+                         :hitRef="railKeys.itemRef(one.key)"
+                         v-bind="railKeys.itemAttrs(one.key)"
+                         :data-autofocus="one.key === shownSection || undefined"
+                         :data-section="one.key"
+                         data-testid="settings-section"
+                         @click="openSection(one.key)">
+                    <template #face>
+                        <Avatar v-if="one.key === 'you'" :people="[{ name: me.name, photoUrl: me.photoUrl }]" :size="20" />
+                        <Icon v-else :name="one.icon" class="chat-ms-nav-ic" />
+                    </template>
+                </SideRow>
+            </nav>
+        </template>
 
-        <SettingGroup label="Status" data-testid="settings-status">
-            <SettingRow icon="clock" :title="statusLine" :note="statusNote" data-testid="status-row">
-                <StatusMenu trigger="change"
-                            :choice="statusChoice"
-                            :closedReason="statusClosedReason"
-                            :isRetrying="isStatusRetrying"
-                            @choose="emit('status', $event)"
-                            @turn="isStatusOpen = true" />
-            </SettingRow>
-        </SettingGroup>
+        <!-- On a phone the sections are the first page, and each is a page turned to from it. -->
+        <template v-if="isPhone" #default>
+            <InlineNotice v-if="signOutNote && shownSection === null" class="chat-ms-info" :note="signOutNote" data-testid="sign-out-failed" />
+            <SettingGroup>
+                <SettingRow :title="me.name"
+                            :sub="campusName"
+                            isLink
+                            class="chat-ms-me"
+                            data-section="you"
+                            data-testid="settings-section"
+                            @click="openSection('you')">
+                    <template #lead>
+                        <Avatar :people="[{ name: me.name, photoUrl: me.photoUrl }]" :size="44" :status="ownStatus" own />
+                    </template>
+                </SettingRow>
+            </SettingGroup>
+            <SettingGroup v-for="(group, index) in listGroups" :key="index">
+                <SettingRow v-for="one in group"
+                            :key="one.key"
+                            :icon="one.icon"
+                            :title="one.name"
+                            :value="one.key === 'notifications' ? pushValue : null"
+                            isLink
+                            :data-section="one.key"
+                            data-testid="settings-section"
+                            @click="openSection(one.key)" />
+            </SettingGroup>
+        </template>
 
-        <SettingGroup label="Privacy" data-testid="settings-privacy">
-            <SettingSwitch name="profile_details"
-                           icon="id-card"
-                           :title="meTitles.profile_details"
-                           description="Shows your email, mobile phone and badges on your card"
-                           :isOn="me.show_profile_details"
-                           :note="notes.profile_details ?? null"
-                           @toggle="onToggle('profile_details', $event)" />
-            <SettingSwitch name="open_dm"
-                           icon="message"
-                           :title="meTitles.open_dm"
-                           description="When off, only people in a private channel with you"
-                           :isOn="me.is_open_dm_allowed"
-                           :note="notes.open_dm ?? null"
-                           @toggle="onToggle('open_dm', $event)" />
-            <SettingRow icon="ban"
-                        title="Blocked people"
-                        :value="blockedCount"
-                        isLink
-                        data-testid="blocked-people"
-                        @click="isBlockedOpen = true" />
-        </SettingGroup>
-
-        <!-- How her own list draws, the same on every device of hers; nobody else's list changes. -->
-        <SettingGroup label="Conversation list" data-testid="settings-list">
-            <SettingSwitch name="sidebar_density"
-                           icon="list"
-                           title="Compact"
-                           description="Shows your list as one line for each conversation, without previews"
-                           :isOn="sidebar.sidebar_density === 'compact'"
-                           :note="sidebarNotes.sidebar_density ?? null"
-                           @toggle="emit('sidebar', 'sidebar_density', $event ? 'compact' : 'comfortable')" />
-            <SettingSwitch name="sidebar_unread_first"
-                           icon="message-dot"
-                           title="Unread on top"
-                           description="Puts your conversations with new messages first, with Mark all as read"
-                           :isOn="sidebar.sidebar_unread_first"
-                           :note="sidebarNotes.sidebar_unread_first ?? null"
-                           @toggle="emit('sidebar', 'sidebar_unread_first', $event)" />
-        </SettingGroup>
-
-        <SettingGroup ref="notificationsGroup" label="Notifications" data-testid="settings-notifications">
-            <SettingRow icon="monitor"
-                         :title="deviceTitle"
-                        :sub="pushRow.sub"
-                        :data-state="push"
-                        data-testid="push-row">
-                <span v-if="pushRow.status" class="chat-push-status" :data-state="push" data-testid="push-status">{{ pushRow.status }}</span>
-                <Button v-if="showPushTurnOn"
-                        kind="brand"
-                        size="sm"
-                        :busy="isPushTurningOn"
-                        :aria-label="`Turn on notifications for ${deviceTitle.toLowerCase()}`"
-                        data-autofocus
-                        @click="emit('pushOn')">Turn on</Button>
-                <Button v-else-if="push === 'on'"
-                        size="sm"
-                        :aria-label="`Turn off notifications for ${deviceTitle.toLowerCase()}`"
-                        @click="emit('pushOff')">Turn off</Button>
-            </SettingRow>
-            <SettingRow icon="speaker"
-                        title="Sounds"
-                        :value="soundsValue"
-                        isLink
-                        data-testid="sounds-row"
-                        @click="isSoundsOpen = true" />
-            <SettingRow icon="at"
-                        title="Highlight words"
-                        :value="wordsValue"
-                        isLink
-                        data-testid="words-row"
-                        @click="isWordsOpen = true" />
-            <SettingSwitch name="reaction_push"
-                           icon="smile"
-                           :title="meTitles.reaction_push"
-                           :isOn="me.reaction_push"
-                           :note="notes.reaction_push ?? null"
-                           @toggle="onToggle('reaction_push', $event)" />
-            <SettingSwitch name="missed_email"
-                           icon="mail"
-                           title="Email when I'm away"
-                           :description="emailLine"
-                           :isOn="notify.missed_email"
-                           :isDisabled="isEmailGreyed"
-                           :note="notifyNotes.missed_email ?? null"
-                           @toggle="emit('notify', 'missed_email', $event)" />
-        </SettingGroup>
-
-        <!-- Her default for every channel with no level of its own, on the details' one control. -->
-        <SettingGroup label="Channels" isBare data-testid="settings-channels">
-            <template #default="{ labelId }">
-                <Segmented :options="channelSegments"
-                           :modelValue="notify.notify_default"
-                           optionTestId="channels-option"
-                           :aria-labelledby="labelId"
-                           @update:modelValue="emit('notify', 'notify_default', $event as NotifyDefault)" />
-                <p class="chat-ms-cap" data-testid="channels-caption">{{ channelsCaption }}</p>
-                <p class="chat-ms-cap" data-testid="channels-scope">Direct messages keep their own setting. A channel you set yourself keeps its own.</p>
-                <InlineNotice v-if="notifyNotes.notify_default"
-                              class="chat-ms-cap"
-                              :note="notifyNotes.notify_default"
-                              data-testid="channels-error" />
-            </template>
-        </SettingGroup>
-
+        <!-- The section shown is the window's own first page beside its rail, a page over the list on a phone; the pages its rows lead to follow it. A refused sign-out is said over whichever section is shown, and in Desktop app by its own row. -->
         <template #pages>
+            <SurfacePage :key="isPhone ? 'page' : 'first'"
+                         ref="sectionPage"
+                         :isFirst="!isPhone"
+                         :isOpen="shownSection !== null"
+                         :title="sectionName"
+                         class="chat-ms-sec"
+                         @back="section = null">
+                <InlineNotice v-if="signOutNote && shownSection !== 'desktop'" class="chat-ms-info" :note="signOutNote" data-testid="sign-out-failed" />
+                <template v-if="shownSection === 'you'">
+                    <div class="chat-ms-id">
+                        <Avatar :people="[{ name: me.name, photoUrl: me.photoUrl }]" :size="44" :status="ownStatus" own />
+                        <span class="chat-ms-main">
+                            <b class="chat-ms-name" data-testid="settings-name">{{ me.name }}</b>
+                            <span v-if="campusName" class="chat-ms-meta" data-testid="settings-meta">{{ campusName }}</span>
+                        </span>
+                    </div>
+                    <SettingGroup label="Status" data-testid="settings-status">
+                        <SettingRow :title="statusLine.title"
+                                    :sub="statusLine.sub"
+                                    :note="statusNote"
+                                    :isLink="isPhone"
+                                    data-testid="status-row"
+                                    @click="isStatusOpen = isPhone">
+                            <StatusMenu v-if="!isPhone"
+                                        trigger="change"
+                                        :choice="statusChoice"
+                                        :closedReason="statusClosedReason"
+                                        :isRetrying="isStatusRetrying"
+                                        @choose="emit('status', $event)" />
+                        </SettingRow>
+                    </SettingGroup>
+                    <SettingGroup label="What others see" data-testid="settings-profile">
+                        <SettingSwitch name="profile_details"
+                                       :title="meTitles.profile_details"
+                                       description="Your email, mobile phone and badges on your card"
+                                       :isOn="switches.show_profile_details"
+                                       :note="notes.profile_details ?? null"
+                                       @toggle="onToggle('profile_details', $event)" />
+                    </SettingGroup>
+                    <SettingGroup label="Who can reach you" data-testid="settings-reach">
+                        <SettingSwitch name="open_dm"
+                                       :title="meTitles.open_dm"
+                                       description="When off, only people in a private channel with you"
+                                       :isOn="switches.is_open_dm_allowed"
+                                       :note="notes.open_dm ?? null"
+                                       @toggle="onToggle('open_dm', $event)" />
+                        <SettingRow title="Blocked people"
+                                    :value="blockedCount"
+                                    isLink
+                                    data-testid="blocked-people"
+                                    @click="isBlockedOpen = true" />
+                    </SettingGroup>
+                </template>
+
+                <template v-else-if="shownSection === 'notifications'">
+                    <SettingGroup :label="deviceTitle" data-testid="settings-device">
+                        <SettingSwitch name="push"
+                                       title="Notifications"
+                                       :description="pushRow.sub"
+                                       :isOn="pushRow.isOn"
+                                       :isDisabled="pushRow.isHeld"
+                                       :data-state="push"
+                                       @toggle="onPushToggle" />
+                    </SettingGroup>
+                    <SettingGroup label="Every device" data-testid="settings-devices">
+                        <SettingRow title="Channels"
+                                    sub="Unless you set a channel yourself"
+                                    :note="notifyNotes.notify_default ?? null"
+                                    :isStacked="isPhone"
+                                    data-testid="settings-channels">
+                            <template #default="{ ids }">
+                                <Segmented class="chat-ms-seg"
+                                           :class="{ 'is-phone': isPhone }"
+                                           :options="channelSegments"
+                                           :modelValue="notify.notify_default"
+                                           optionTestId="channels-option"
+                                           :aria-labelledby="ids.title ?? undefined"
+                                           :aria-describedby="ids.sub ?? undefined"
+                                           @update:modelValue="emit('notify', 'notify_default', $event as NotifyDefault)" />
+                            </template>
+                        </SettingRow>
+                        <SettingRow title="Highlight words"
+                                    :value="wordsValue"
+                                    isLink
+                                    data-testid="words-row"
+                                    @click="isWordsOpen = true" />
+                        <SettingSwitch name="reaction_push"
+                                       :title="meTitles.reaction_push"
+                                       :isOn="switches.reaction_push"
+                                       :note="notes.reaction_push ?? null"
+                                       @toggle="onToggle('reaction_push', $event)" />
+                        <SettingRow title="Sounds"
+                                    :value="soundsValue"
+                                    isLink
+                                    data-testid="sounds-row"
+                                    @click="isSoundsOpen = true" />
+                        <SettingSwitch name="missed_email"
+                                       title="Email when I'm away"
+                                       :description="emailLine"
+                                       :isOn="notify.missed_email"
+                                       :isDisabled="isEmailGreyed"
+                                       :note="notifyNotes.missed_email ?? null"
+                                       @toggle="emit('notify', 'missed_email', $event)" />
+                    </SettingGroup>
+                </template>
+
+                <template v-else-if="shownSection === 'appearance'">
+                    <SettingGroup v-if="desktop.appearance.value" label="Light or dark" isBare data-testid="settings-appearance">
+                        <template #default="{ labelId }">
+                            <Segmented :options="appearances"
+                                       :modelValue="desktop.appearance.value"
+                                       optionTestId="appearance-option"
+                                       :aria-labelledby="labelId"
+                                       @update:modelValue="desktop.setAppearance($event as DesktopAppearance)" />
+                            <p class="chat-ms-cap">For this app only. Chat in your browser keeps its own.</p>
+                        </template>
+                    </SettingGroup>
+                    <SettingGroup label="Messages">
+                        <div class="chat-ms-try" aria-hidden="true" data-testid="text-size-sample">
+                            <!-- A message as one is drawn in a channel, to try a size on before reading by it. -->
+                            <Avatar :people="[{ name: 'Anna Kim', photoUrl: null }]" :size="36" />
+                            <div>
+                                <b>Anna Kim</b><time>6:30 AM</time>
+                                <p>Morning team! Setlist for Sunday is up.</p>
+                            </div>
+                        </div>
+                        <SettingRow title="Text size" :sub="keptHere" :note="textSizeNote" :isStacked="isPhone" data-testid="text-size">
+                            <template #default="{ ids }">
+                                <Segmented class="chat-ms-seg"
+                                           :class="{ 'is-phone': isPhone }"
+                                           :options="textSizes"
+                                           :modelValue="computer?.textSize.value ?? 'default'"
+                                           optionTestId="text-size-option"
+                                           :aria-labelledby="ids.title ?? undefined"
+                                           :aria-describedby="ids.sub ?? undefined"
+                                           @update:modelValue="computer?.setTextSize($event as TextSize)" />
+                            </template>
+                        </SettingRow>
+                    </SettingGroup>
+                    <p v-if="!isApp" class="chat-ms-cap is-apart">Light or dark follows Rock.</p>
+                </template>
+
+                <template v-else-if="shownSection === 'conversations'">
+                    <!-- How her own list draws, the same on every device of hers; nobody else's list changes. -->
+                    <SettingGroup label="Your list" data-testid="settings-list">
+                        <SettingSwitch name="sidebar_density"
+                                       title="Compact"
+                                       description="One line for each conversation, without previews"
+                                       :isOn="sidebar.sidebar_density === 'compact'"
+                                       :note="sidebarNotes.sidebar_density ?? null"
+                                       @toggle="emit('sidebar', 'sidebar_density', $event ? 'compact' : 'comfortable')" />
+                        <SettingSwitch name="sidebar_unread_first"
+                                       title="Unread on top"
+                                       description="New messages first, with Mark all as read"
+                                       :isOn="sidebar.sidebar_unread_first"
+                                       :note="sidebarNotes.sidebar_unread_first ?? null"
+                                       @toggle="emit('sidebar', 'sidebar_unread_first', $event)" />
+                    </SettingGroup>
+                    <!-- A phone's keyboard has no Cmd or Ctrl to send with, so the choice is a computer's. -->
+                    <SettingGroup v-if="!isPhone" label="Writing">
+                        <SettingSwitch name="enter_sends"
+                                       title="Enter sends the message"
+                                       :description="`${keptHere}. When off, ${modifierKey()} + Enter sends`"
+                                       :isOn="computer?.isEnterSending.value ?? true"
+                                       :note="enterSendsNote"
+                                       @toggle="computer?.setEnterSending($event)" />
+                    </SettingGroup>
+                </template>
+
+                <template v-else-if="shownSection === 'desktop'">
+                    <SettingGroup label="This computer">
+                        <SettingSwitch v-if="desktop.isOpenedAtStart.value !== null"
+                                       name="startup"
+                                       title="Open when my computer starts"
+                                       :isOn="desktop.isOpenedAtStart.value"
+                                       @toggle="desktop.setOpenedAtStart($event)" />
+                        <SettingRow title="Notifications"
+                                    :value="pushValue"
+                                    isLink
+                                    data-testid="desktop-notifications"
+                                    @click="goToNotifications" />
+                    </SettingGroup>
+                    <SettingGroup label="Sign-in">
+                        <SettingRow :title="isSignOutAsked ? 'Sign out your desktop apps?' : 'Desktop apps'"
+                                    :sub="isSignOutAsked ? 'On every computer, this one too.' : 'Signs you out of Rock Chat on every computer'"
+                                    :note="signOutNote"
+                                    :isAsking="isSignOutAsked"
+                                    data-testid="sign-out-apps"
+                                    @keydown.esc="onSignOutEscape">
+                            <template v-if="isSignOutAsked">
+                                <Button ref="signOutCancel" size="sm" @click="askSignOut(false)">Cancel</Button>
+                                <Button kind="brand" size="sm" data-testid="sign-out-yes" @click="onSignOut">Sign out</Button>
+                            </template>
+                            <Button v-else
+                                    ref="signOutButton"
+                                    size="sm"
+                                    :busy="appSignOut === 'busy'"
+                                    aria-label="Sign out of every desktop app"
+                                    data-testid="sign-out-ask"
+                                    @click="askSignOut(true)">Sign out</Button>
+                        </SettingRow>
+                    </SettingGroup>
+                </template>
+
+                <template v-else-if="shownSection === 'about'">
+                    <div class="chat-ms-id">
+                        <RockChatLogo />
+                        <span class="chat-ms-main">
+                            <b class="chat-ms-name">Rock Chat</b>
+                            <span class="chat-ms-meta">{{ isApp ? "Desktop app" : "In your browser" }}</span>
+                        </span>
+                    </div>
+                    <SettingGroup v-if="!isPhone">
+                        <SettingRow title="Keyboard shortcuts"
+                                    isLink
+                                    data-testid="shortcuts-row"
+                                    @click="isShortcutsOpen = true" />
+                    </SettingGroup>
+                </template>
+            </SurfacePage>
+
             <SurfacePage :isOpen="isSoundsOpen" title="Sounds" @back="isSoundsOpen = false">
                 <InlineNotice v-if="push !== 'on'" class="chat-ms-info" :note="soundsNeedPush" data-testid="sounds-info">
                     <template v-if="showPushTurnOn" #end>
@@ -147,7 +296,6 @@
                 <SettingGroup ariaLabel="Sounds">
                     <template v-for="sound in sounds" :key="sound.key">
                         <SettingSwitch :name="sound.key"
-                                       :icon="sound.icon"
                                        :title="sound.title"
                                        :description="sound.description"
                                        :isOn="notify[sound.key]"
@@ -167,7 +315,8 @@
                 <p class="chat-ms-lead" data-testid="words-lead">A message with one of these words notifies you like a mention, except in a conversation set to Off. Case is ignored; whole words only.</p>
                 <div data-testid="word-field">
                     <!-- Add sits inside the field at its end, as the details' rename row holds its Save. -->
-                    <Field v-model="wordDraft"
+                    <Field ref="wordField"
+                           v-model="wordDraft"
                            placeholder="Add a word or phrase"
                            aria-label="Add a highlight word"
                            :maxlength="String(wordMaxLength)"
@@ -181,10 +330,11 @@
                 </div>
                 <InlineNotice v-if="notifyNotes.highlight_words" class="chat-ms-cap" :note="notifyNotes.highlight_words" data-testid="words-error" />
                 <p v-if="notify.highlight_words.length === 0" class="chat-ms-empty" data-testid="words-empty">No highlight words yet.</p>
-                <SettingGroup v-else ariaLabel="Highlight words" isList>
+                <SettingGroup v-else ref="wordsList" ariaLabel="Highlight words" isList>
                     <SettingRow v-for="word in notify.highlight_words"
                                 :key="word"
                                 :title="word"
+                                :data-word="word"
                                 data-testid="word-row">
                         <Button size="sm" :aria-label="`Remove ${word}`" @click="onRemoveWord(word)">Remove</Button>
                     </SettingRow>
@@ -248,12 +398,101 @@
                     </SettingRow>
                 </SettingGroup>
             </SurfacePage>
+
+            <SurfacePage :isOpen="isShortcutsOpen" title="Keyboard shortcuts" class="chat-ms-sec" @back="isShortcutsOpen = false">
+                <SettingGroup v-for="group in shortcuts" :key="group.label" :label="group.label">
+                    <SettingRow v-for="one in group.rows" :key="one.title" :title="one.title" data-testid="shortcut">
+                        <span class="chat-ms-keys"><kbd v-for="key in one.keys" :key="key">{{ key }}</kbd></span>
+                    </SettingRow>
+                </SettingGroup>
+            </SurfacePage>
         </template>
     </Dialog>
 </template>
 
 <style scoped>
-/* Her own face's badge, ringed in the dialog's fill. */
+.chat-ms-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.chat-ms-nav-ic {
+    color: var(--chat-icon);
+}
+
+[aria-current="true"] .chat-ms-nav-ic {
+    color: var(--chat-text);
+}
+
+/* A section's groups stand further apart than a page's, so each reads as a subject of its own. */
+.chat-ms-sec {
+    --chat-sg-gap: 24px;
+}
+
+/* Who the person is, first in a phone's list: a taller row, its face's badge ringed in the group's fill. */
+.chat-ms-me {
+    --chat-av-ring: var(--chat-surface);
+    --chat-av-ring-over: transparent;
+
+    padding-top: 12px;
+    padding-bottom: 12px;
+}
+
+/* Under its words on a phone, the control runs the row's width. */
+.chat-ms-seg.is-phone {
+    width: 100%;
+}
+
+/* The message a text size is tried on, drawn as a channel draws one. */
+.chat-ms-try {
+    display: flex;
+    gap: 12px;
+    padding: 14px;
+    border-bottom: 1px solid var(--chat-line);
+}
+
+.chat-ms-try b {
+    font-size: var(--chat-fs-message);
+    font-weight: 650;
+}
+
+.chat-ms-try time {
+    margin-left: 8px;
+    font-size: var(--chat-fs-small);
+    color: var(--chat-muted);
+}
+
+.chat-ms-try p {
+    margin: 0;
+    font-size: var(--chat-fs-message);
+    line-height: var(--chat-message-line);
+}
+
+/* A shortcut's keys, each on its own cap. */
+.chat-ms-keys {
+    display: inline-flex;
+    flex: none;
+    gap: 4px;
+    align-items: center;
+}
+
+.chat-ms-keys kbd {
+    min-width: 24px;
+    padding: 2px 6px;
+    font: inherit;
+    font-size: var(--chat-fs-small);
+    font-weight: 500;
+    line-height: 1.4;
+    color: var(--chat-text-2);
+    text-align: center;
+    background: var(--chat-pill-bg);
+    border: 0;
+    border-radius: var(--chat-r-inline);
+    box-shadow: none;
+}
+
+/* Her own face's badge, ringed in what it stands on: the window's fill, or on a phone the screen's. */
 .chat-ms-id {
     --chat-av-ring: var(--chat-raised);
     --chat-av-ring-over: transparent;
@@ -284,43 +523,20 @@
     color: var(--chat-muted);
 }
 
-/* This browser's state in words beside a dot: success when on, warning when blocked. */
-.chat-push-status {
-    display: inline-flex;
-    flex: none;
-    gap: 5px;
-    align-items: center;
-    font-size: var(--chat-fs-ui);
-    color: var(--chat-muted);
-    white-space: nowrap;
-}
-
-.chat-push-status::before {
-    width: 7px;
-    height: 7px;
-    content: "";
-    background: var(--chat-line-strong);
-    border-radius: var(--chat-r-full);
-}
-
-.chat-push-status[data-state="on"]::before {
-    background: var(--chat-success);
-}
-
-.chat-push-status[data-state="blocked"]::before {
-    background: var(--chat-warning);
-}
-
-/* A caption under a control, as the details' notify caption is drawn. */
+/* A caption under a control, or a section's last line, standing off its groups as one of them would. */
 .chat-ms-cap {
-    margin: 6px 0 0 2px;
-    font-size: var(--chat-fs-ui);
+    margin: 8px 0 0 2px;
+    font-size: var(--chat-fs-small);
     color: var(--chat-muted);
+}
+
+.chat-ms-cap.is-apart {
+    margin-top: 24px;
 }
 
 /*
-    The Sounds page's lead note. The group under it stands its own 16px off, as every group in the
-    dialog does, so the note adds no gap of its own.
+    The Sounds page's lead note. The group under it stands its own 16px off, so the note adds no gap
+    of its own.
 */
 .chat-ms-info {
     display: flex;
@@ -342,8 +558,13 @@
 
 <script setup lang="ts">
     import { computed, nextTick, onBeforeUnmount, PropType, ref, watch } from "vue";
-    import { busyEndOf, MeKey, MeSettings, meTitles, notifyDefaults, NotifyDefault, NotifyKey, notifyIconFor, NotifySettings, SidebarKey, sidebarDefaults, SidebarSettings, StatusChoice } from "../composables/usePrefs.partial";
-    import { PushSound } from "../composables/usePush.partial";
+    import { busyEndOf, MeKey, MeSettings, meTitles, notifyDefaults, NotifyDefault, NotifyKey, NotifySettings, SidebarKey, sidebarDefaults, SidebarSettings, StatusChoice } from "../composables/usePrefs.partial";
+    import { PushSound, PushState } from "../composables/usePush.partial";
+    import { DesktopAppearance } from "../composables/usePushPage.partial";
+    import { TextSize } from "../composables/useComputerChoices.partial";
+    import { useDesktopApp } from "../composables/useDesktopApp.partial";
+    import { useListKeys } from "../composables/useListKeys.partial";
+    import { formatShortcuts, modifierKey, useSendKeys } from "../shortcuts.partial";
     import Field from "../ui/field.partial.obs";
     import InlineNotice from "../ui/inlineNotice.partial.obs";
     import Segmented, { SegmentedOption } from "../ui/segmented.partial.obs";
@@ -351,40 +572,51 @@
     import { longestTimerMs, nextMidnight } from "../feedLayout.partial";
     import { BlocksState, unnamedBlocked } from "../composables/useBlocks.partial";
     import { useFaceStatus, useStatusClock } from "../composables/usePresenceStatus.partial";
-    import { ChatPerson } from "../types.partial";
-    import { ownStatusWords, personFace, personName as nameOf } from "../ui/face.partial";
-    import { PushState } from "../composables/usePush.partial";
+    import { AppSignOut, ChatPerson } from "../types.partial";
+    import { cardStatusWords, personFace, personName as nameOf } from "../ui/face.partial";
     import { PlatformLimits } from "../composables/useSession.partial";
     import { useAnnouncer } from "../ui/announcer.partial";
+    import { focusableSelector, focusQuietly } from "../ui/focusTrap.partial";
+    import { appSignOutFailed } from "../errors.partial";
     import Avatar from "../ui/avatar.partial.obs";
     import Button from "../ui/button.partial.obs";
     import Dialog from "../ui/dialog.partial.obs";
     import EmptyState from "../ui/emptyState.partial.obs";
+    import Icon from "../ui/icon.partial.obs";
     import IconButton from "../ui/iconButton.partial.obs";
+    import RockChatLogo from "../ui/rockChatLogo.partial.obs";
     import SettingGroup from "../ui/settingGroup.partial.obs";
     import { useChatSession } from "../chatSession.partial";
     import { isHeldByConnection, waitingSentence } from "../connection.partial";
     import { Note } from "../ui/inlineNotice.partial.obs";
     import SettingRow from "../ui/settingRow.partial.obs";
     import SettingSwitch from "../ui/settingSwitch.partial.obs";
+    import SideRow from "../ui/sideRow.partial.obs";
     import Skeleton from "../ui/skeleton.partial.obs";
     import SurfacePage from "../ui/surfacePage.partial.obs";
     import StatusMenu from "./statusMenu.partial.obs";
     import { statusRetryingWords } from "../composables/statusTabs.partial";
 
+    // #region Types
+
+    /** A section of the window: what the person changes, by what it is about. */
+    type SectionKey = "you" | "notifications" | "appearance" | "conversations" | "desktop" | "about";
+
+    // #endregion Types
+
     const props = defineProps({
-        /** Whether the dialog is shown; kept mounted and closed, it plays its exit and gives focus back. */
+        /** Whether the window is shown; kept mounted and closed, it plays its exit and gives focus back. */
         isOpen: {
             type: Boolean,
             default: false
         },
 
         /**
-         * The group an opening starts at, brought to the top of the dialog as it opens: a link's
-         * Notifications, where a missed-message email is turned off. Null opens at the top.
+         * The section an opening starts at: a link's Notifications, where a missed-message email is
+         * turned off. Null opens at the first, or on a phone at the list of them.
          */
         section: {
-            type: String as PropType<"notifications" | null>,
+            type: String as PropType<SectionKey | null>,
             default: null
         },
 
@@ -395,12 +627,12 @@
         },
 
         /** The person's own switches as they stand. */
-        me: {
+        switches: {
             type: Object as PropType<MeSettings>,
             required: true
         },
 
-        /** Her status as her settings show it, which the Status group says and its menu checks. */
+        /** Her status as her settings show it, which the Status row says and its menu checks. */
         statusChoice: {
             type: Object as PropType<StatusChoice>,
             default: () => ({ busy_until: null, appear_offline: false })
@@ -483,6 +715,12 @@
         blocked: {
             type: Object as PropType<Pick<BlocksState, "people" | "listState" | "listError" | "busy" | "notes">>,
             default: () => ({ people: [], listState: "idle", listError: null, busy: {}, notes: {} })
+        },
+
+        /** Her sign-out of every desktop app, as the shell holds it. */
+        appSignOut: {
+            type: String as PropType<AppSignOut>,
+            default: "none"
         }
     });
 
@@ -493,7 +731,7 @@
         /** A switch was pressed: its key and the value it asks for. */
         (e: "toggle", key: MeKey, value: boolean): void;
 
-        /** Turn on or Turn off for this browser. */
+        /** Notifications turned on or off for this browser. */
         (e: "pushOn"): void;
         (e: "pushOff"): void;
 
@@ -501,7 +739,7 @@
         (e: "unblock", person: ChatPerson): void;
         (e: "retryBlocked"): void;
 
-        /** A choice in the Status group's menu, for the block to save. */
+        /** A choice of status, for the block to save. */
         (e: "status", choice: StatusChoice): void;
         /** One of her notification settings changed, for the block to save. */
         (e: "notify", key: NotifyKey, value: NotifySettings[NotifyKey]): void;
@@ -509,54 +747,117 @@
         (e: "sidebar", key: SidebarKey, value: SidebarSettings[SidebarKey]): void;
         /** Play on a sound's volume row, to hear it at that volume. */
         (e: "play", sound: PushSound, volume: number): void;
+        /** Her sign-out of the desktop app on every computer, once its row has asked and had its yes; and Try again on one refused. */
+        (e: "signOutApps"): void;
     }>();
 
-    // Centred in the frame as every dialog is; a page turn grows or shrinks it about its middle.
-    // Blocked people is a page the one dialog turns to and back from, where Unblock asks in the
-    // person's row, naming what changes, and only its yes unblocks.
+    // The person's own settings in one window that never changes size: its sections down its side, the
+    // one picked beside them, and what a row leads to as a page in the same place. On a phone it is
+    // a screen of the chat: the list of sections, then a section. Blocked people is one such page,
+    // where Unblock asks in the person's row, naming what changes, and only its yes unblocks.
 
     // #region Values
+
+    const { me, isPhone, computer, connection } = useChatSession();
+
+    /** The app around the page, and what of it can be changed here; in a browser, nothing. */
+    const isApp = !!window.rockChatDesktop;
+    const desktop = useDesktopApp();
+
+    /** The sections in their order; the desktop app's own is drawn in it alone. */
+    const sections: Array<{ key: SectionKey, name: string, icon: string }> = [
+        { key: "you", name: "You", icon: "" },
+        { key: "notifications", name: "Notifications", icon: "bell" },
+        { key: "appearance", name: "Appearance", icon: "palette" },
+        { key: "conversations", name: "Conversations", icon: "message" },
+        ...(isApp ? [{ key: "desktop" as const, name: "Desktop app", icon: "monitor" }] : []),
+        { key: "about", name: "About", icon: "info" }
+    ];
+
+    /** A phone's list under the person's own row: what chat does, then what chat is. */
+    const listGroups = [sections.slice(1, 4), sections.slice(4)];
+
+    /** The section picked, none on a phone's list. */
+    const section = ref<SectionKey | null>(null);
+
+    /** The section drawn: the one picked, else the first where the sections stand beside it. */
+    const shownSection = computed((): SectionKey | null => section.value ?? (isPhone.value ? null : "you"));
+
+    const sectionName = computed((): string => sections.find(one => one.key === shownSection.value)?.name ?? "");
+
+    const sectionPage = ref<InstanceType<typeof SurfacePage>>();
+
+    /** The sections are one tab stop, on the one shown; the arrows move along them and Enter picks. */
+    const railKeys = useListKeys<SectionKey>(() => sections.map(one => one.key), { defaultKey: () => shownSection.value });
 
     /** The list of blocked people, whose rows focus moves along as one leaves. */
     const blockedList = ref<InstanceType<typeof SettingGroup>>();
 
-    /** The Notifications group, which a link opens the dialog at. */
-    const notificationsGroup = ref<InstanceType<typeof SettingGroup>>();
-
     /** The empty page, which focus lands on once the last person is unblocked. */
     const blockedEmpty = ref<InstanceType<typeof EmptyState>>();
 
-    /** Whether the dialog is turned to the Blocked people page. */
+    /** Whether the window is turned to the Blocked people page. */
     const isBlockedOpen = ref(false);
 
-    /** Whether the sheet is turned to the Status page, as Change turns it on a phone. */
+    /** Whether the window is turned to the Status page, as its row turns it on a phone. */
     const isStatusOpen = ref(false);
 
-    /** Whether the dialog is turned to the Sounds page, or the Highlight words page. */
+    /** Whether the window is turned to the Sounds page, the Highlight words page or the shortcuts. */
     const isSoundsOpen = ref(false);
     const isWordsOpen = ref(false);
+    const isShortcutsOpen = ref(false);
+
+    /** Whether the Desktop apps row asks before it signs them out. */
+    const isSignOutAsked = ref(false);
+    const signOutCancel = ref<InstanceType<typeof Button>>();
+    const signOutButton = ref<InstanceType<typeof Button>>();
 
     /** The word being typed into Add a word or phrase. */
     const wordDraft = ref("");
+    const wordField = ref<InstanceType<typeof Field>>();
+    const wordsList = ref<InstanceType<typeof SettingGroup>>();
 
     /**
      * Leads the Sounds page while this browser's push is not on, since the page plays a sound
      * only when push hands it one, with Turn on where the browser can still be asked.
      */
-    const deviceTitle = window.rockChatDesktop ? "This computer" : "This browser";
+    const deviceTitle = isApp ? "This computer" : "This browser";
     const soundsNeedPush: Note = { kind: "info", text: `Sounds play when ${deviceTitle.toLowerCase()}'s notifications are on.` };
 
     /** The two sounds, each with its switch, and while it is on, its volume and Play on a row under it. */
     const sounds = [
-        { key: "message_sound", volume: "message_volume", kind: "message", icon: "bell", title: "Messages", description: null },
-        { key: "mention_sound", volume: "mention_volume", kind: "mention", icon: "at", title: "Mentions and direct messages", description: "Also your highlight words" }
+        { key: "message_sound", volume: "message_volume", kind: "message", title: "Messages", description: null },
+        { key: "mention_sound", volume: "mention_volume", kind: "mention", title: "Mentions and direct messages", description: "Also your highlight words" }
     ] as const;
 
     /** Her default's two choices: an Off default would mute the look of every channel row, so it is not offered. */
     const channelSegments: SegmentedOption[] = [
-        { value: "all", label: "All messages", icon: notifyIconFor("all") },
-        { value: "mentions", label: "Mentions only", icon: notifyIconFor("mentions") }
+        { value: "all", label: "All messages" },
+        { value: "mentions", label: "Mentions only" }
     ];
+
+    /** Said of what is kept where it is chosen rather than with her settings, in a browser and in the app alike. */
+    const keptHere = computed((): string => isPhone.value ? "On this device" : "On this computer");
+
+    const textSizes: SegmentedOption[] = [
+        { value: "small", label: "Small" },
+        { value: "default", label: "Default" },
+        { value: "large", label: "Large" }
+    ];
+
+    const sendKeys = useSendKeys();
+
+    /** The sign-out of the desktop apps that was refused, until it is asked again. */
+    const signOutNote = computed((): Note | null => props.appSignOut === "failed"
+        ? { kind: "error", text: appSignOutFailed, retry: () => emit("signOutApps") }
+        : null);
+
+    /** Said under a choice this computer could not keep, which Try again asks for once more. */
+    function unkeptNote(isUnkept: boolean | undefined, retry: () => void): Note | null {
+        return isUnkept ? { kind: "error", text: `Couldn't save this ${keptHere.value.toLowerCase()}, so it lasts until you reload.`, retry } : null;
+    }
+    const textSizeNote = computed((): Note | null => unkeptNote(computer?.unkept.value.textSize, () => computer?.setTextSize(computer.textSize.value)));
+    const enterSendsNote = computed((): Note | null => unkeptNote(computer?.unkept.value.enterSending, () => computer?.setEnterSending(computer.isEnterSending.value)));
 
     /** The one row asking whether to unblock its person, by alias guid in lower case; null for none. */
     const askingGuid = ref<string | null>(null);
@@ -582,8 +883,7 @@
     /** The chat's one voice, which speaks from inside the dialog while it is open. */
     const { announce } = useAnnouncer();
 
-    const { me: viewer, connection } = useChatSession();
-    const statusOf = useFaceStatus(() => viewer.value.personAliasGuid ? [viewer.value.personAliasGuid] : [], 0);
+    const statusOf = useFaceStatus(() => me.value.personAliasGuid ? [me.value.personAliasGuid] : [], 0);
 
     /** The server's time, which her Busy's end is read by, as her face reads it. */
     const serverNow = useStatusClock();
@@ -595,7 +895,7 @@
 
     // #region Computed Values
 
-    const ownStatus = computed(() => viewer.value.personAliasGuid ? statusOf(viewer.value.personAliasGuid) : null);
+    const ownStatus = computed(() => me.value.personAliasGuid ? statusOf(me.value.personAliasGuid) : null);
 
     /**
      * Whether no missed chat email can go now: the church's are off, or its online status is, since
@@ -615,60 +915,83 @@
         return props.isOnlineStatusOn ? "Mentions and direct messages you missed" : "Your church has online status off";
     });
 
-    /** Whether a Turn on is on its way, the browser's box up or not: Turn on is held, with its spinner. */
+    /** Whether a Turn on is on its way, the browser's box up or not: its switch stands on and is not asked again. */
     const isPushTurningOn = computed((): boolean => props.push === "asking" || props.push === "turning_on");
     const showPushTurnOn = computed((): boolean => props.push === "off" || props.push === "offered" || isPushTurningOn.value);
 
+    /** This browser's notifications in a word, for the rows that lead to them. */
+    const pushValue = computed((): string => props.push === "on" ? "On" : "Off");
+
     /**
-     * What the browser row says in each of push's states: the state in words beside its dot, and a
-     * line under the label only where the person has something to do or would wonder why.
+     * The Notifications switch in each of push's states: whether it stands on, the line under it,
+     * which says what off means here or what the person has to do, and whether it is greyed, since
+     * nothing here can turn it on.
      */
-    const pushRow = computed((): { status: string | null, sub: string | null } => {
+    const pushRow = computed((): { isOn: boolean, sub: string | null, isHeld: boolean } => {
         switch (props.push) {
-            case "off":
-            case "offered":
-                return { status: "Off", sub: null };
+            case "on":
+            case "turning_on":
+                return { isOn: true, sub: null, isHeld: false };
 
             case "asking":
-                return { status: null, sub: "Choose Allow in your browser" };
+                return { isOn: true, sub: "Choose Allow in your browser", isHeld: false };
 
-            // the spinner on Turn on says it is on its way
-            case "turning_on":
-                return { status: null, sub: null };
-
-            case "on":
-                return { status: "On", sub: null };
+            case "off":
+            case "offered":
+                return { isOn: false, sub: `Nothing pops up on ${deviceTitle.toLowerCase()}`, isHeld: false };
 
             case "blocked":
-                return { status: "Blocked", sub: window.rockChatDesktop ? "Allow it in this computer’s settings, then reload" : "Allow it in browser settings, then reload" };
+                return { isOn: false, sub: isApp ? "Allow it in this computer’s settings, then reload" : "Allow it in browser settings, then reload", isHeld: true };
 
             // Says why, and asks nothing: a phone-number sign-in has no Keep me logged in box.
             case "not_kept":
-                return { status: "Off", sub: "Your sign-in here ends when the browser closes" };
+                return { isOn: false, sub: "Your sign-in here ends when the browser closes", isHeld: true };
 
             // the reason it is not set up is nothing the person can act on
             default:
-                return { status: "Not available", sub: null };
+                return { isOn: false, sub: "Not available", isHeld: true };
         }
     });
 
+    /** The app's light or dark, its first choice in fewer words where a phone's width holds no more. */
+    const appearances = computed((): SegmentedOption[] => [
+        { value: "system", label: isPhone.value ? "Match" : "Match my computer" },
+        { value: "light", label: "Light" },
+        { value: "dark", label: "Dark" }
+    ]);
+
+    /** Every shortcut, its keys as this computer names them and sends by them now. */
+    const shortcuts = computed(() => [
+        {
+            label: "Messages",
+            rows: [
+                { title: "Send", keys: sendKeys.value.send.split(" + ") },
+                { title: "New line", keys: sendKeys.value.line.split(" + ") },
+                { title: "Mark all as read", keys: ["Shift", "Esc"] }
+            ]
+        },
+        {
+            label: "Formatting",
+            rows: formatShortcuts.map(one => ({ title: one.label, keys: `${modifierKey()}${one.keys}`.split("+") }))
+        }
+    ]);
+
     /**
-     * Her status in her own words, in a group of its own right under her face, whose badge it
-     * changes, and kept with online status off, since a Busy still pauses her notifications. It
-     * says what she chose rather than what her activity draws: Automatic,
-     * a Busy saying what it does to her, or Appear offline. A Busy whose end has passed is
-     * Automatic again, by the line's own clock, which moves it on at the end.
+     * Her status as she set it, under her face, whose badge it changes, and kept with online status
+     * off, since a Busy still pauses her notifications: Automatic, a Busy with its end, or Appear
+     * offline, and under it what that does. A Busy whose end has passed is Automatic again, by the
+     * line's own clock, which moves it on at the end.
      */
-    const statusLine = computed((): string => {
+    const statusLine = computed((): { title: string, sub: string } => {
         const now = new Date(statusNow.value);
         const end = busyEndOf(props.statusChoice, statusNow.value + clockOffset());
         if (props.statusChoice.appear_offline) {
-            return ownStatusWords("hidden", null, now);
+            return { title: cardStatusWords({ state: "hidden", busyUntil: null }, now), sub: "Messages still arrive" };
         }
         if (end === null) {
-            return "Automatic";
+            return { title: "Automatic", sub: "Follows whether you are using chat" };
         }
-        return ownStatusWords("busy", end === Infinity ? null : new Date(end), now);
+        return { title: cardStatusWords({ state: "busy", busyUntil: end === Infinity ? null : end }, now), sub: "Notifications are paused" };
     });
 
     /**
@@ -717,11 +1040,6 @@
         return count === 0 ? "None" : `${count.toLocaleString()} ${count === 1 ? "word" : "words"}`;
     });
 
-    /** What her default means, under the control. */
-    const channelsCaption = computed((): string => props.notify.notify_default === "mentions"
-        ? "Only your name, @all and your highlight words."
-        : "Every new message, unless a channel is set to less.");
-
     const wordMaxCount = computed((): number => props.limits.highlight_words_max);
     const wordMaxLength = computed((): number => props.limits.highlight_word_max_length);
 
@@ -743,7 +1061,7 @@
     /** The rows of blocked people, once the list is read and holds anyone. */
     const shownBlocked = computed((): ChatPerson[] => props.blocked.listState === "loaded" ? props.blocked.people : []);
 
-    /** The Privacy row's value: how many are blocked, None, or nothing before the list is read. */
+    /** The Blocked people row's value: how many are blocked, None, or nothing before the list is read. */
     const blockedCount = computed((): string | null => {
         if (props.blocked.listState !== "loaded") {
             return null;
@@ -754,6 +1072,55 @@
     // #endregion Computed Values
 
     // #region Event Handlers
+
+    /** A section picked: whatever page the last one had turned to goes back with it. */
+    function openSection(key: SectionKey): void {
+        closePages();
+        section.value = key;
+    }
+
+    /** From the desktop app's section to the switch itself, with the keyboard on it, as the row pressed has gone. */
+    function goToNotifications(): void {
+        openSection("notifications");
+        void nextTick(() => {
+            const first = (sectionPage.value?.$el as HTMLElement | undefined)?.querySelector<HTMLElement>(focusableSelector);
+            if (first) {
+                focusQuietly(first);
+            }
+        });
+    }
+
+    function onPushToggle(isOn: boolean): void {
+        if (isPushTurningOn.value) {
+            return;
+        }
+        if (isOn) {
+            emit("pushOn");
+        }
+        else {
+            emit("pushOff");
+        }
+    }
+
+    /** Sign out asks in its row first, on Cancel, so a stray Enter signs nothing out; the answer gives focus back. */
+    function askSignOut(isAsked: boolean): void {
+        isSignOutAsked.value = isAsked;
+        void nextTick(() => (isAsked ? signOutCancel : signOutButton).value?.buttonElement?.focus());
+    }
+
+    /** Escape while the row asks answers no; anywhere else it is the window's, which goes back. */
+    function onSignOutEscape(event: KeyboardEvent): void {
+        if (isSignOutAsked.value) {
+            event.stopPropagation();
+            askSignOut(false);
+        }
+    }
+
+    /** The row's yes. Signed out, this app leaves chat for its own sign-in page. */
+    function onSignOut(): void {
+        askSignOut(false);
+        emit("signOutApps");
+    }
 
     /** A blocked person's name, or words for one the church no longer lists, who has none. */
     function blockedName(person: ChatPerson): string {
@@ -830,7 +1197,7 @@
         });
     }
 
-    /** A choice on the Status page is told to the block, and the sheet turns back to Change, as a menu closes on a choice. */
+    /** A choice on the Status page is told to the block, and the window turns back to its row, as a menu closes on a choice. */
     function onStatusChosen(choice: StatusChoice): void {
         emit("status", choice);
         isStatusOpen.value = false;
@@ -859,31 +1226,64 @@
         }
     }
 
+    /** The row goes with the button pressed, so focus goes to the next word's, else the one before, else to the field. */
     function onRemoveWord(word: string): void {
-        emit("notify", "highlight_words", props.notify.highlight_words.filter(kept => kept !== word));
+        const words = props.notify.highlight_words;
+        const at = words.indexOf(word);
+        const next = words[at + 1] ?? words[at - 1];
+        emit("notify", "highlight_words", words.filter(kept => kept !== word));
+        void nextTick(() => {
+            if (props.notify.highlight_words.includes(word)) {
+                return;
+            }
+            const rows = Array.from((wordsList.value?.$el as HTMLElement | undefined)?.querySelectorAll<HTMLElement>("[data-word]") ?? []);
+            const row = rows.find(one => one.dataset.word === next);
+            (row?.querySelector("button") ?? (wordField.value?.$el as HTMLElement | undefined)?.querySelector("input"))?.focus();
+        });
     }
 
     // #endregion Event Handlers
 
-    // #region Watchers
+    // #region Functions
 
-    // Each opening starts on the dialog's own page, with no unblock out, at the group it was
-    // opened at once that page is drawn; a dialog mounted open is an opening too.
-    watch(() => props.isOpen, isOpen => {
-        unblocking.value = [];
+    /** Goes back from whatever page a section's row turned to. */
+    function closePages(): void {
         isBlockedOpen.value = false;
         isStatusOpen.value = false;
         isSoundsOpen.value = false;
         isWordsOpen.value = false;
+        isShortcutsOpen.value = false;
+    }
+
+    // #endregion Functions
+
+    // #region Watchers
+
+    // Each opening starts at the section it was opened at, else at the first, with no page over it and
+    // no unblock out; a window mounted open is an opening too.
+    watch(() => props.isOpen, isOpen => {
+        unblocking.value = [];
+        closePages();
         wordDraft.value = "";
-        if (isOpen && props.section === "notifications") {
-            void nextTick(() => (notificationsGroup.value?.$el as HTMLElement | undefined)?.scrollIntoView({ block: "start" }));
+        section.value = isOpen ? props.section : null;
+        railKeys.current.value = null;
+        isSignOutAsked.value = false;
+        if (isOpen) {
+            desktop.read();
         }
     }, { immediate: true });
 
-    // Leaving the page drops its question.
+    // Leaving the page, or the section, drops its question.
     watch(isBlockedOpen, () => {
         askingGuid.value = null;
+    });
+    watch(shownSection, () => {
+        isSignOutAsked.value = false;
+    });
+
+    // A failure the window draws is said once, as it happens, and not again each time it is opened on.
+    watch([signOutNote, textSizeNote, enterSendsNote], (notes, before) => {
+        notes.filter((note, index) => note && !before[index] && props.isOpen).forEach(note => announce(note!.text, "assertive"));
     });
 
     // An unblock that lands takes its row, and the button focused with it, out of the list: it is

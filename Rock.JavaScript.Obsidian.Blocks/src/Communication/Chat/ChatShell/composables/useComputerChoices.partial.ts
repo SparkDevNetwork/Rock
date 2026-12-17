@@ -1,0 +1,125 @@
+// <copyright>
+// Copyright by the Spark Development Network
+//
+// Licensed under the Rock Community License (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.rockrms.com/license
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+// </copyright>
+//
+
+// What a person sets for one computer rather than for themselves: how large message text is drawn,
+// and whether Enter sends. Kept in the browser, not on the server, since a screen and a keyboard are
+// the computer's; another tab of chat here follows a change at once. Not a person's key, so signing
+// out clears neither: the desktop app empties what an account left here, and spares what is named
+// rock-chat:computer.
+
+import { onScopeDispose, readonly, Ref, ref } from "vue";
+
+/** How large a message's text is drawn, wherever one is read or written. */
+export type TextSize = "small" | "default" | "large";
+
+/** This computer's own choices, and what changes them. */
+export type ComputerChoices = {
+    textSize: Readonly<Ref<TextSize>>;
+
+    /** Whether Enter sends; otherwise it starts a new line, and Enter with Cmd or Ctrl sends. */
+    isEnterSending: Readonly<Ref<boolean>>;
+
+    /** Which of them the browser could not keep, as when it is full: those hold until the page goes. */
+    unkept: Readonly<Ref<Readonly<{ textSize: boolean, enterSending: boolean }>>>;
+
+    setTextSize: (size: TextSize) => void;
+    setEnterSending: (isOn: boolean) => void;
+};
+
+const textSizeKey = "rock-chat:computer:text-size";
+const enterSendsKey = "rock-chat:computer:enter-sends";
+
+/** What this computer keeps under a key; null where nothing is kept, or the browser keeps nothing. */
+function kept(key: string): string | null {
+    try {
+        return localStorage.getItem(key);
+    }
+    catch {
+        return null;
+    }
+}
+
+/**
+ * Keeps a choice, or forgets one that is the default.
+ *
+ * @returns Whether the next page opened here will have it.
+ */
+function keep(key: string, value: string | null): boolean {
+    try {
+        if (value === null) {
+            localStorage.removeItem(key);
+        }
+        else {
+            localStorage.setItem(key, value);
+        }
+    }
+    catch {
+        // what is kept now answers below
+    }
+    return kept(key) === value;
+}
+
+/**
+ * This computer's choices, read as the page opens and followed as another tab changes them.
+ *
+ * @returns The choices and what changes them.
+ */
+export function useComputerChoices(): ComputerChoices {
+    const textSize = ref<TextSize>("default");
+    const isEnterSending = ref(true);
+    const unkept = ref({ textSize: false, enterSending: false });
+
+    function readTextSize(): void {
+        const size = kept(textSizeKey);
+        textSize.value = size === "small" || size === "large" ? size : "default";
+        unkept.value.textSize = false;
+    }
+
+    function readEnterSending(): void {
+        isEnterSending.value = kept(enterSendsKey) !== "off";
+        unkept.value.enterSending = false;
+    }
+
+    /** Another tab changed one of them, or cleared them all, which names no key. */
+    function onStorage(event: StorageEvent): void {
+        if (event.key === null || event.key === textSizeKey) {
+            readTextSize();
+        }
+        if (event.key === null || event.key === enterSendsKey) {
+            readEnterSending();
+        }
+    }
+
+    readTextSize();
+    readEnterSending();
+    window.addEventListener("storage", onStorage);
+    onScopeDispose(() => window.removeEventListener("storage", onStorage));
+
+    return {
+        textSize: readonly(textSize),
+        isEnterSending: readonly(isEnterSending),
+        unkept: readonly(unkept),
+        setTextSize: size => {
+            textSize.value = size;
+            unkept.value.textSize = !keep(textSizeKey, size === "default" ? null : size);
+        },
+        setEnterSending: isOn => {
+            isEnterSending.value = isOn;
+            unkept.value.enterSending = !keep(enterSendsKey, isOn ? null : "off");
+        }
+    };
+}

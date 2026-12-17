@@ -76,7 +76,7 @@
 /* The words at a message's own size, never clamped: a forward carries the whole message. */
 .chat-fwd-body {
     margin-top: 2px;
-    font-size: var(--chat-fs-body);
+    font-size: var(--chat-fs-message);
     line-height: 1.45;
 }
 

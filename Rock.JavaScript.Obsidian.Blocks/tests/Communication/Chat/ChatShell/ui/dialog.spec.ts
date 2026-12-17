@@ -307,13 +307,79 @@ describe("a panel turned into another page", () => {
     });
 });
 
+// A window holds many sections in one box of one size: what it holds changes, its edges never do, so
+// nothing a person aims at moves as they go from one to the next. A phone has no room for two
+// columns, so there it fills the chat and is left by Back.
+describe("a window", () => {
+    function drawWindow(isPhone = false): { heading: { value: string }, w: VueWrapper } {
+        const heading = ref("You");
+        wrapper = mount(defineComponent({
+            setup() {
+                return () => h(Dialog, { isOpen: true, title: "Settings", heading: isPhone ? "" : heading.value, isWindow: true }, {
+                    tools: () => h("button", { "data-testid": "settings-close" }, "Close"),
+                    rail: () => h("button", { "data-testid": "section" }, "You"),
+                    pages: () => h(SurfacePage, { isFirst: true }, () => h("p", heading.value))
+                });
+            }
+        }), { global: { provide: { ...providedSession({ isPhone }) } }, attachTo: document.body });
+        return { heading, w: wrapper };
+    }
+
+    test("is named by its own title over its sections, the head saying the one shown", async () => {
+        const { heading, w } = drawWindow();
+        const dialog = w.get("[data-testid='dialog']");
+
+        const name = document.getElementById(dialog.attributes("aria-labelledby") ?? "");
+        expect(name?.textContent).toBe("Settings");
+        expect(name?.closest(".chat-dialog-rail")?.contains(w.get("[data-testid='section']").element)).toBe(true);
+        expect(w.get(".chat-dialog-head .chat-dialog-title").text()).toBe("You");
+
+        heading.value = "Notifications";
+        await nextTick();
+        expect(w.get(".chat-dialog-head .chat-dialog-title").text()).toBe("Notifications");
+        expect(document.getElementById(dialog.attributes("aria-labelledby") ?? "")?.textContent).toBe("Settings");
+    });
+
+    test("is one size whatever it holds, less only where the chat has less room", () => {
+        const rule = ruleOf(styleOf("dialog.partial.obs"), ".chat-dialog.is-window");
+
+        expect(rule).toMatch(/(?:^|[\s;])width:\s*min\(800px,/);
+        expect(rule).toMatch(/(?:^|[\s;])height:\s*min\(560px,/);
+    });
+
+    test("starts each section at its top", async () => {
+        const { heading, w } = drawWindow();
+        await nextTick();
+        const scroll = w.get(".chat-dialog-scroll").element;
+        scroll.scrollTop = 120;
+
+        heading.value = "Notifications";
+        await nextTick();
+        await nextTick();
+        expect(scroll.scrollTop).toBe(0);
+    });
+
+    test("on a phone fills the chat with no sections beside it, and Back in its head leaves it", async () => {
+        const { w } = drawWindow(true);
+
+        expect(w.get("[data-testid='dialog-scrim']").classes()).toContain("is-full");
+        expect(w.find("[data-testid='section']").exists()).toBe(false);
+        expect(w.find("[data-testid='settings-close']").exists()).toBe(false);
+        expect(w.get("[data-testid='dialog']").attributes("aria-labelledby")).toBe(w.get(".chat-dialog-head .chat-dialog-title").attributes("id"));
+
+        await w.get("[data-testid='dialog-back']").trigger("click");
+        expect(w.findComponent(Dialog).emitted("close")).toHaveLength(1);
+    });
+});
+
 // On a phone every dialog, a confirm, a panel or the photo viewer, holds one history entry while
 // open, so the system Back closes it as its Cancel or X would.
 describe("a dialog on a phone's Back", () => {
     test.each([
         ["a confirm", { confirmLabel: "Delete", isDestructive: true }],
         ["a panel drawn as a sheet", { isPanel: true, sheet: "phone" }],
-        ["the photo viewer", { isPanel: true, isMedia: true }]
+        ["the photo viewer", { isPanel: true, isMedia: true }],
+        ["a window", { isWindow: true }]
     ])("%s holds one entry while open, and Back closes it", async (_what, props) => {
         const recorded = recordingBackStack();
         const isOpen = ref(true);

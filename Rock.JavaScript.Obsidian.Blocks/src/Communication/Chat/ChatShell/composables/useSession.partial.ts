@@ -456,6 +456,13 @@ export type ChatSession = {
     stop: () => void;
 
     /**
+     * Rock has ended this sign-in because the person asked it to, so the session ends now, as one
+     * refused as signed out does, rather than asking Rock. A refresh already out may hold a church
+     * token signed before the sign-in ended, so it is given up and whatever it answers is not kept.
+     */
+    signedOut: () => void;
+
+    /**
      * Hands a try to the session's one wait, the clock every retry of the page rides: a wait
      * pending keeps its time and runs this instead; otherwise a new wait begins, as long as the
      * failures in a row say.
@@ -949,6 +956,17 @@ export function createSession(dependencies: SessionDependencies): ChatSession {
         return owedRecheck?.answer ?? refreshing;
     }
 
+    /** Asks and schedules nothing more. */
+    function stop(): void {
+        isStopped = true;
+        // Whatever awaits the try or the wait is let go now, and finds the session stopped.
+        current?.abandon();
+        const run = waiting?.run;
+        clear();
+        run?.();
+        answerOwed(false);
+    }
+
     return {
         start,
         currentToken: () => token,
@@ -983,14 +1001,16 @@ export function createSession(dependencies: SessionDependencies): ChatSession {
             waiting.isNudged = true;
             bringForward();
         },
-        stop: (): void => {
-            isStopped = true;
-            // Whatever awaits the try or the wait is let go now, and finds the session stopped.
-            current?.abandon();
-            const run = waiting?.run;
-            clear();
-            run?.();
-            answerOwed(false);
+        stop,
+        signedOut: (): void => {
+            if (isStopped) {
+                return;
+            }
+            stop();
+            token = null;
+            held = null;
+            state.gate = "sign_in_required";
+            dependencies.onEnded?.();
         },
         backoff,
         retryOn: (run: () => void): void => {

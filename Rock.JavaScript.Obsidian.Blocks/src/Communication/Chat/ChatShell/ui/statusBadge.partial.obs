@@ -124,10 +124,10 @@
             required: true
         },
 
-        /** The face's size in pixels, which places the badge on its rim. */
+        /** The face's size in pixels, which places the badge on its rim; 0 for a badge standing alone, as in a menu's item. */
         faceSize: {
             type: Number as PropType<number>,
-            required: true
+            default: 0
         },
 
         /** Whether the badge shows its words on a resting pointer; not inside a control whose own tip and name carry them. */
@@ -160,6 +160,11 @@
      * sits 0.146 of the face in from its corner, less half the badge.
      */
     const place = computed(() => {
+        // alone, it stands in its line at an icon's weight, with nothing to be ringed from
+        if (props.faceSize === 0) {
+            return { "position": "relative" as const, "--chat-status-s": "14px", "--chat-status-ring": "0px" };
+        }
+
         const isSmall = props.faceSize < 32;
         const size = isSmall ? Math.round(props.faceSize / 3) : Math.max(12, Math.round(props.faceSize * 12 / 44));
         const ring = isSmall ? "1px" : props.faceSize >= 64 ? "3px" : "2px";

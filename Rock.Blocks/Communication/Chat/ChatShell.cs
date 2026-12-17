@@ -190,6 +190,10 @@ namespace Rock.Blocks.Communication.Chat
         /// <summary>
         /// Ends the signed-in person's desktop logins on every device.
         /// </summary>
+        /// <returns>
+        /// True once they have ended, so a page answered in this action's place is never
+        /// taken for that.
+        /// </returns>
         [BlockAction]
         public BlockActionResult EndMyDesktopSignIns()
         {
@@ -200,7 +204,7 @@ namespace Rock.Blocks.Communication.Chat
             }
 
             ChatDesktopSignInHelper.EndSignIns( RockContext, person.Id );
-            return ActionOk();
+            return ActionOk( true );
         }
 
         /// <summary>

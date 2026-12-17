@@ -126,7 +126,7 @@
                          aria-orientation="horizontal"
                          data-testid="composer-format-strip"
                          @keydown="onFormatKeydown">
-                        <IconButton v-for="tool in formatTools"
+                        <IconButton v-for="tool in formatShortcuts"
                                     :key="tool.kind"
                                     :isOpen="activeFormats.includes(tool.kind)"
                                     :aria-pressed="activeFormats.includes(tool.kind) ? 'true' : 'false'"
@@ -241,7 +241,7 @@
                 </label>
                 <span v-else-if="isLeadersOnly" class="chat-composer-hint">Members can react but can’t reply.</span>
                 <!-- How Enter sends, unless the view gives its own words for it, as New message does. -->
-                <span v-else-if="!isPhone && !later?.retry" class="chat-composer-hint" data-testid="composer-hint"><template v-if="later?.at"><kbd>Enter</kbd> to schedule, <kbd>Shift + Enter</kbd> for a new line</template><slot v-else name="hint"><kbd>Enter</kbd> to send, <kbd>Shift + Enter</kbd> for a new line</slot></span>
+                <span v-else-if="!isPhone && !later?.retry" class="chat-composer-hint" data-testid="composer-hint"><template v-if="later?.at"><kbd>{{ sendKeys.send }}</kbd> to schedule, <kbd>{{ sendKeys.line }}</kbd> for a new line</template><slot v-else name="hint"><kbd>{{ sendKeys.send }}</kbd> to send, <kbd>{{ sendKeys.line }}</kbd> for a new line</slot></span>
                 <span class="chat-composer-count" data-testid="composer-count" :data-tone="count?.tone">{{ count?.text ?? "" }}</span>
             </div>
 
@@ -648,6 +648,7 @@
     import LinkRow, { EditingLink } from "../ui/linkRow.partial.obs";
     import ChipEditor, { FormatKind } from "../ui/chipEditor.partial.obs";
     import Icon from "../ui/icon.partial.obs";
+    import { formatShortcuts, modifierKey, useSendKeys } from "../shortcuts.partial";
     import IconButton from "../ui/iconButton.partial.obs";
     import InlineNotice, { Note } from "../ui/inlineNotice.partial.obs";
     import Menu, { MenuItem } from "../ui/menu.partial.obs";
@@ -938,20 +939,9 @@
     /** The format holding the strip's one tab stop: where the arrows left it. */
     const formatStop = ref<FormatKind>("bold");
 
-    /** The strip's formats, in order, each tip naming its shortcut after the modifier key. */
-    const formatTools: ReadonlyArray<{ kind: FormatKind, label: string, icon: string, keys: string }> = [
-        { kind: "bold", label: "Bold", icon: "bold", keys: "+B" },
-        { kind: "italic", label: "Italic", icon: "italic", keys: "+I" },
-        { kind: "strike", label: "Strikethrough", icon: "strikethrough", keys: "+Shift+X" },
-        { kind: "code", label: "Code", icon: "code", keys: "+E" },
-        { kind: "codeBlock", label: "Code block", icon: "code-block", keys: "+Shift+E" },
-        { kind: "quote", label: "Block quote", icon: "blockquote", keys: "+Shift+9" },
-        { kind: "bullet", label: "Bulleted list", icon: "list", keys: "+Shift+8" },
-        { kind: "numbered", label: "Numbered list", icon: "list-numbers", keys: "+Shift+7" }
-    ];
-
-    /** The modifier the shortcuts are named with: Cmd on Apple's systems, Ctrl elsewhere. */
-    const shortcutKey = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent) ? "Cmd" : "Ctrl";
+    /** The modifier the formats' tips name their shortcuts with, and the keys the hint under the box names. */
+    const shortcutKey = modifierKey();
+    const sendKeys = useSendKeys();
 
     // #endregion Values
 
@@ -1428,7 +1418,7 @@
         }
 
         event.preventDefault();
-        formatStop.value = formatTools[next].kind;
+        formatStop.value = formatShortcuts[next].kind;
         buttons[next].focus();
     }
 

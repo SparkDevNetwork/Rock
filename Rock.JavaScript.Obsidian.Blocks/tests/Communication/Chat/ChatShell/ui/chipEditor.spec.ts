@@ -38,7 +38,7 @@ import { EditorView, redo, undo } from "@Obsidian/Libs/codemirror";
 import { mount, VueWrapper } from "@vue/test-utils";
 import { nextTick } from "vue";
 import ChipEditor from "../../../../../src/Communication/Chat/ChatShell/ui/chipEditor.partial.obs";
-import { providedSession } from "../sessionShapes";
+import { computerOf, providedSession } from "../sessionShapes";
 import { ruleOf, styleOf } from "./partStyle";
 import { caretOf, caretToEnd, selectedText, selectText, typeText } from "../../messageBox";
 
@@ -349,6 +349,45 @@ describe("the keys", () => {
         expect(w.emitted("send")).toEqual([["ab"]]);
     });
 
+    // A person can set that Enter starts a line instead, for this computer: the box then sends only
+    // with Cmd or Ctrl held, and a phone's key says a line rather than Send.
+    describe("where the person set that Enter does not send", () => {
+        function drawLining(text: string): VueWrapper {
+            wrapper = mount(ChipEditor, { props: { text, pieces: null }, global: { provide: providedSession({ computer: computerOf(false) }) }, attachTo: document.body });
+            return wrapper;
+        }
+
+        test("Enter makes a line, and so does Shift and Enter", async () => {
+            const w = drawLining("ab");
+            caretAtEnd(w);
+
+            await key(w, "Enter");
+            await key(w, "Enter", { shiftKey: true });
+
+            expect(w.emitted("send")).toBeUndefined();
+            expect(textOf(w)).toBe("ab\n\n");
+        });
+
+        test.each([["Cmd", { metaKey: true }], ["Ctrl", { ctrlKey: true }]])("%s and Enter sends", async (_name, held) => {
+            const w = drawLining("ab");
+
+            await key(w, "Enter", held);
+
+            expect(w.emitted("send")).toEqual([["ab"]]);
+        });
+
+        test("the keyboard's own Enter key follows the choice as it changes", async () => {
+            const computer = computerOf(false);
+            wrapper = mount(ChipEditor, { props: { text: "", pieces: null }, global: { provide: providedSession({ computer }) }, attachTo: document.body });
+            expect(editor(wrapper).getAttribute("enterkeyhint")).toBe("enter");
+
+            computer.setEnterSending(true);
+            await nextTick();
+
+            expect(editor(wrapper).getAttribute("enterkeyhint")).toBe("send");
+        });
+    });
+
     test("an input method's own Enter sends nothing, before its first letter or after its end", async () => {
         const w = draw("before ", null);
         caretAtEnd(w);
@@ -455,26 +494,42 @@ describe("the keys", () => {
     });
 });
 
-// A phone's keyboard fits the box: its Enter key reads Send, as Enter sends; a sentence starts
-// with a capital; and the text is the 16px title size, below which iOS zooms the page into a
-// field it focuses. The composer and edit in place share this box, so both get it.
+// A phone's keyboard fits the box: its Enter key starts a line and reads so, since it has no Shift
+// and Enter to start one with and the Send button is beside it; a sentence starts with a capital;
+// and the text is the 16px title size, below which iOS zooms the page into a field it focuses. The
+// composer and edit in place share this box, so both get it.
 describe("the phone's keyboard", () => {
-    test("is told Enter sends and a sentence starts with a capital", () => {
-        const box = editor(draw("", null));
-
-        expect(box.getAttribute("enterkeyhint")).toBe("send");
-        expect(box.getAttribute("autocapitalize")).toBe("sentences");
+    test("is told that a sentence starts with a capital", () => {
+        expect(editor(draw("", null)).getAttribute("autocapitalize")).toBe("sentences");
     });
 
-    test("draws the text at the 16px title size on a phone, the 14.5px message size elsewhere", () => {
+    test.each([["as it comes", true], ["turned off, as on a computer", false]])("Enter makes a line and its key says so, with Enter sends %s", async (_name, isEnterSending) => {
+        const w = wrapper = mount(ChipEditor, { props: { text: "unfinished", pieces: null }, global: { provide: providedSession({ isPhone: true, computer: computerOf(isEnterSending) }) }, attachTo: document.body });
+        caretAtEnd(w);
+        expect(editor(w).getAttribute("enterkeyhint")).toBe("enter");
+
+        await key(w, "Enter");
+        expect(w.emitted("send")).toBeUndefined();
+        expect(textOf(w)).toBe("unfinished\n");
+
+        // a keyboard joined to a tablet or a narrow window still sends as everywhere
+        await key(w, "Enter", { ctrlKey: true });
+        expect(w.emitted("send")).toHaveLength(1);
+    });
+
+    test("is told Enter sends where the box is not at a phone's width", () => {
+        expect(editor(draw("", null)).getAttribute("enterkeyhint")).toBe("send");
+    });
+
+    test("draws the text at the 16px title size on a phone, or larger where the person's text is, the message size elsewhere", () => {
         wrapper = mount(ChipEditor, { props: { text: "", pieces: null }, global: { provide: { ...providedSession({ isPhone: true }) } }, attachTo: document.body });
         expect(editor(wrapper).classList.contains("is-phone")).toBe(true);
         wrapper.unmount();
 
         expect(editor(draw("", null)).classList.contains("is-phone")).toBe(false);
         const style = styleOf("chipEditor.partial.obs");
-        expect(ruleOf(style, ".chat-ed-host .chat-ed")).toMatch(/font-size:\s*var\(--chat-fs-body\)/);
-        expect(ruleOf(style, ".chat-ed-host .chat-ed.is-phone")).toMatch(/font-size:\s*var\(--chat-fs-title\)/);
+        expect(ruleOf(style, ".chat-ed-host .chat-ed")).toMatch(/font-size:\s*var\(--chat-fs-message\)/);
+        expect(ruleOf(style, ".chat-ed-host .chat-ed.is-phone")).toMatch(/font-size:\s*max\(var\(--chat-fs-title\), var\(--chat-fs-message\)\)/);
     });
 });
 

@@ -14,15 +14,15 @@
 // limitations under the License.
 // </copyright>
 //
-// Chat settings, mounted: the person's own settings dialog, opened from the sidebar's foot or their
-// own profile card. A grouped list: who they are and where their name and photo come from, then
-// Privacy's two switches, then Notifications' browser row in each of push's states and the
-// reaction switch, each row a short label with at most a short line under it. Each switch is told
-// to the block at once, which saves it; a save that lands shows nothing more, and a refused one
-// shows the server's sentence and Try again under its switch.
+// Settings, mounted: the person's own settings in one window, opened from the sidebar's gear, their
+// own menu or their own profile card. Its sections stand down its side, and on a phone are the list
+// it opens at: You, Notifications, Appearance, Conversations, Desktop app in the desktop app alone,
+// and About, each row a short label with at most a short line under it. Each switch is told to the
+// block at once, which saves it; a save that lands shows nothing more, and a refused one shows the
+// server's sentence and Try again under its switch.
 /* eslint-disable @typescript-eslint/naming-convention */
 import { mount, VueWrapper } from "@vue/test-utils";
-import { defineComponent, nextTick } from "vue";
+import { defineComponent, nextTick, Ref, ref } from "vue";
 import ChatSettings from "../../../../../src/Communication/Chat/ChatShell/components/chatSettings.partial.obs";
 import { Politeness, useAnnouncer } from "../../../../../src/Communication/Chat/ChatShell/ui/announcer.partial";
 import Button from "../../../../../src/Communication/Chat/ChatShell/ui/button.partial.obs";
@@ -35,25 +35,36 @@ import { join } from "path";
 import { ruleOf, styleOf } from "../ui/partStyle";
 import { badgesIn, createStatusStore, provideStatus, setsBothRings, shellFolder, StatusStore, viewer } from "../statusStore";
 import { providedSession } from "../sessionShapes";
+import { ComputerChoices, TextSize } from "../../../../../src/Communication/Chat/ChatShell/composables/useComputerChoices.partial";
+import { DesktopAppearance } from "../../../../../src/Communication/Chat/ChatShell/composables/usePushPage.partial";
 
 // #region Helpers
 
 let wrapper: VueWrapper | null = null;
 
-const me = { show_profile_details: true, is_open_dm_allowed: false, reaction_push: true };
+const switches = { show_profile_details: true, is_open_dm_allowed: false, reaction_push: true };
+
+/** This computer's choices as the shell provides them, what is asked of them recorded. */
+let computer: ComputerChoices;
+
+/** Which of them the browser could not keep. */
+let unkept: Ref<{ textSize: boolean, enterSending: boolean }>;
 
 /**
- * Mounts the dialog; on a phone, as the session reads its width, it rises as a sheet. The blocked
- * list's rows leave as they do in a browser, by its own transition, which the empty page follows.
+ * Mounts the window, at its first section unless a section is given; on a phone, as the session
+ * reads its width, it is a screen of the chat that opens at the list of sections. The blocked list's
+ * rows leave as they do in a browser, by its own transition, which the empty page follows.
  */
 function mountSettings(props: Record<string, unknown> = {}, isPhone = false, connection?: "ok" | "offline" | "ourSide"): VueWrapper {
     wrapper = mount(ChatSettings, {
-        global: { stubs: { "transition-group": false }, provide: providedSession({ isPhone, connection, me: { personAliasGuid: viewer, name: "Jordan Lee", photoUrl: null } }) },
+        global: {
+            stubs: { "transition-group": false },
+            provide: providedSession({ isPhone, connection, computer, me: { personAliasGuid: viewer, name: "Jordan Lee" } })
+        },
         props: {
             isOpen: true,
             campusName: "Downtown Campus",
-            organizationName: "Cedar Hill",
-            me,
+            switches,
             notes: {},
             push: "offered",
             // the platform's word limits, as its token exchange answers them
@@ -107,38 +118,66 @@ async function leaveEnds(): Promise<void> {
     await settle();
 }
 
+/** A section's row: down the window's side, or in a phone's list. */
+function sectionRow(w: VueWrapper, key: string): ReturnType<VueWrapper["get"]> {
+    return w.get(`[data-testid='settings-section'][data-section='${key}']`);
+}
+
+async function openSection(w: VueWrapper, key: string): Promise<void> {
+    await sectionRow(w, key).trigger("click");
+    await settle();
+}
+
+/** The section the window says it shows, by its head. */
+function heading(w: VueWrapper): string {
+    return plain(w.get(".chat-dialog-head .chat-dialog-title").text());
+}
+
+/** A key pressed where focus is, as a keyboard sends it. */
+async function press(key: string): Promise<void> {
+    (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    await settle();
+}
+
 // #endregion Helpers
+
+beforeEach(() => {
+    const textSize = ref<TextSize>("default");
+    const isEnterSending = ref(true);
+    unkept = ref({ textSize: false, enterSending: false });
+    computer = {
+        textSize,
+        isEnterSending,
+        unkept,
+        setTextSize: jest.fn(size => void (textSize.value = size)),
+        setEnterSending: jest.fn(isOn => void (isEnterSending.value = isOn))
+    };
+});
 
 afterEach(() => {
     wrapper?.unmount();
     wrapper = null;
     document.body.innerHTML = "";
+    delete window.rockChatDesktop;
 });
 
 describe("the dialog", () => {
-    test("is a settings dialog named Chat settings, closed from its head", async () => {
+    test("is the settings window, named Settings, closed from its head", async () => {
         const w = mountSettings();
 
         const dialog = w.get("[role='dialog']");
-        expect(document.getElementById(dialog.attributes("aria-labelledby") ?? "")?.textContent?.trim()).toBe("Chat settings");
-        expect(dialog.classes()).toContain("is-panel");
+        expect(document.getElementById(dialog.attributes("aria-labelledby") ?? "")?.textContent?.trim()).toBe("Settings");
+        expect(dialog.classes()).toContain("is-window");
 
         await w.get("[data-testid='settings-close']").trigger("click");
         expect(w.emitted("close")).toHaveLength(1);
     });
 
-    test("puts focus on Turn on as it opens while this browser's notifications can be turned on", async () => {
-        const w = mountSettings({ push: "offered" });
-        await settle();
-
-        expect(document.activeElement).toBe(w.get("[data-testid='push-row'] button").element);
-    });
-
-    test("otherwise puts focus on its Close button, whose tooltip does not show unasked", async () => {
+    test("puts focus on the section shown as it opens, with no tooltip unasked", async () => {
         const w = mountSettings({ push: "on" });
         await settle();
 
-        expect(document.activeElement).toBe(w.get("[data-testid='settings-close']").element);
+        expect(document.activeElement).toBe(sectionRow(w, "you").element);
         await new Promise(resolve => setTimeout(resolve, 600));
         expect(document.querySelector("[role='tooltip']")).toBeNull();
     });
@@ -163,53 +202,437 @@ describe("the dialog", () => {
         expect(w.find("[data-testid='settings-meta']").exists()).toBe(false);
     });
 
-    test("keeps a helper line only where a person would otherwise be surprised, and no other", () => {
+    test("keeps a helper line only where a person would otherwise be surprised, and no other", async () => {
         // Blocked is the one browser state whose line is the only way out, so every kept line shows.
         const w = mountSettings({ push: "blocked" });
 
         // the Status group's line is her status as it stands, not help, so it is not counted
-        const help = w.findAll(".chat-sg-sub").filter(line => !line.element.closest("[data-testid='status-row']")).map(line => plain(line.text()));
-        expect(help).toEqual([
-            "Shows your email, mobile phone and badges on your card",
-            "When off, only people in a private channel with you",
-            // each list choice says it is the person's own list and what it changes
-            "Shows your list as one line for each conversation, without previews",
-            "Puts your conversations with new messages first, with Mark all as read",
+        const help = (): string[] => w.findAll(".chat-sg-sub").filter(line => !line.element.closest("[data-testid='status-row']")).map(line => plain(line.text()));
+        expect(help()).toEqual([
+            "Your email, mobile phone and badges on your card",
+            "When off, only people in a private channel with you"
+        ]);
+
+        await openSection(w, "notifications");
+        expect(help()).toEqual([
             "Allow it in browser settings, then reload",
+            "Unless you set a channel yourself",
             // the email switch says what is emailed, since "away" alone does not
             "Mentions and direct messages you missed"
         ]);
+
+        // what this computer keeps says so, since the rest follows the person everywhere
+        await openSection(w, "appearance");
+        expect(help()).toEqual(["On this computer"]);
+
+        await openSection(w, "conversations");
+        expect(help()).toEqual([
+            "One line for each conversation, without previews",
+            "New messages first, with Mark all as read",
+            "On this computer. When off, Ctrl + Enter sends"
+        ]);
+
+        await openSection(w, "about");
+        expect(help()).toEqual([]);
         expect(w.find("[data-testid='settings-foot']").exists()).toBe(false);
     });
 
-    test("draws every button with the shared button part, small as a row's are, and none of its own", () => {
-        const pushButton = (w: VueWrapper): ReturnType<VueWrapper["getComponent"]> | undefined => w.findAllComponents(Button).find(button => !!button.element.closest("[data-testid='push-row']"));
-        const offered = mountSettings({ push: "offered" });
-        expect(pushButton(offered)?.props("kind")).toBe("brand");
-        expect(pushButton(offered)?.props("size")).toBe("sm");
-        expect(offered.find(".chat-ms-btn").exists()).toBe(false);
-        offered.unmount();
+    test("draws every button with the shared button part, small as a row's are, and none of its own", async () => {
+        const w = mountSettings({ push: "on" });
 
-        const on = mountSettings({ push: "on" });
-        expect(pushButton(on)?.props("kind")).toBe("line");
-        expect(pushButton(on)?.props("size")).toBe("sm");
-        // every button is a part's: the button, the icon button, a switch, a whole settings row, or the segmented control's option
-        expect(on.findAll("button").every(button => ["chat-btn", "chat-icon-btn", "chat-switch", "chat-sg-row", "chat-seg-opt"].some(part => button.classes(part)))).toBe(true);
+        for (const key of ["you", "notifications", "appearance", "conversations", "about"]) {
+            await openSection(w, key);
+            // every button is a part's: the button, the icon button, a switch, a whole settings row, a section's row, or the segmented control's option
+            expect(w.findAll("button").filter(button => !["chat-btn", "chat-icon-btn", "chat-switch", "chat-sg-row", "chat-row", "chat-seg-opt"].some(part => button.classes(part))).map(button => button.html())).toEqual([]);
+            expect(w.findAllComponents(Button).every(button => button.props("size") === "sm")).toBe(true);
+        }
+        expect(w.find(".chat-ms-btn").exists()).toBe(false);
     });
 });
 
-describe("Privacy", () => {
-    test("is a group of the two switches under its label, each as the person's own setting stands", () => {
+// One window for everything: its sections down its side, the one picked beside them, and what a row
+// leads to as a page in the same place, which Back and Escape leave one step at a time.
+describe("the sections", () => {
+    test("stand in their order down the window's side, the first shown, its name in the head", () => {
         const w = mountSettings();
 
-        const group = w.get("[data-testid='settings-privacy'] [role='group']");
-        expect(document.getElementById(group.attributes("aria-labelledby") ?? "")?.textContent?.trim()).toBe("Privacy");
+        const nav = w.get("nav[aria-label='Settings sections']");
+        expect(nav.findAll("[data-testid='settings-section'] [data-testid='row-name']").map(name => plain(name.text()))).toEqual(["You", "Notifications", "Appearance", "Conversations", "About"]);
+        expect(heading(w)).toBe("You");
+        expect(w.findAll("[aria-current='true']").map(row => row.attributes("data-section"))).toEqual(["you"]);
+    });
+
+    test("a section pressed takes the place of the one shown, in the one window", async () => {
+        const w = mountSettings();
+        const dialog = w.get("[role='dialog']").element;
+
+        await openSection(w, "conversations");
+
+        expect(heading(w)).toBe("Conversations");
+        expect(w.find("[data-testid='settings-list']").exists()).toBe(true);
+        expect(w.find("[data-testid='settings-status']").exists()).toBe(false);
+        expect(w.get("[aria-current='true']").text()).toBe("Conversations");
+        expect(w.get("[role='dialog']").element).toBe(dialog);
+        expect(w.find("[data-testid='page-back']").exists()).toBe(false);
+    });
+
+    test("are one tab stop: the arrows go from one to the next, and only the one shown is tabbed to", async () => {
+        const w = mountSettings();
+        await settle();
+        const stops = (): string[] => w.findAll("[data-testid='settings-section']").filter(row => row.attributes("tabindex") === "0").map(row => row.attributes("data-section") ?? "");
+        expect(stops()).toEqual(["you"]);
+
+        await press("ArrowDown");
+        expect(document.activeElement).toBe(sectionRow(w, "notifications").element);
+        await press("End");
+        expect(document.activeElement).toBe(sectionRow(w, "about").element);
+
+        (document.activeElement as HTMLElement).click();
+        await settle();
+        expect(heading(w)).toBe("About");
+        expect(stops()).toEqual(["about"]);
+    });
+
+    test("opens at Notifications for a link that asks for it, and at the first again the next time", async () => {
+        const w = mountSettings({ section: "notifications" });
+        await settle();
+        expect(heading(w)).toBe("Notifications");
+        expect(document.activeElement).toBe(sectionRow(w, "notifications").element);
+
+        await w.setProps({ isOpen: false });
+        await w.setProps({ isOpen: true, section: null });
+        await settle();
+        expect(heading(w)).toBe("You");
+    });
+
+    test("Escape leaves a page for its section, then closes", async () => {
+        const w = mountSettings({ section: "notifications" });
+        await openNotifyPage(w, "words-row");
+        expect(w.get("[data-testid='page-title']").text()).toBe("Highlight words");
+
+        await press("Escape");
+        expect(heading(w)).toBe("Notifications");
+        expect(w.emitted("close")).toBeUndefined();
+
+        await press("Escape");
+        expect(w.emitted("close")).toHaveLength(1);
+    });
+
+    test("a section picked while a page is over the last one leaves that page", async () => {
+        const w = mountSettings({ section: "notifications" });
+        await openNotifyPage(w, "sounds-row");
+
+        await openSection(w, "you");
+        expect(heading(w)).toBe("You");
+        await openSection(w, "notifications");
+        expect(w.find("[data-testid='page-title']").exists()).toBe(false);
+        expect(heading(w)).toBe("Notifications");
+    });
+});
+
+describe("on a phone", () => {
+    test("opens at the list: the person first, then each section, with no section beside it", async () => {
+        const w = mountSettings({ push: "on" }, true);
+        await settle();
+
+        expect(heading(w)).toBe("Settings");
+        expect(w.findAll("[data-testid='settings-section']").map(row => plain(row.get(".chat-sg-title").text()))).toEqual(["Jordan Lee", "Notifications", "Appearance", "Conversations", "About"]);
+        expect(plain(sectionRow(w, "you").text())).toContain("Downtown Campus");
+        expect(plain(sectionRow(w, "notifications").get("[data-testid='setting-value']").text())).toBe("On");
+        expect(w.find("[data-testid='settings-status']").exists()).toBe(false);
+        expect(w.find("nav").exists()).toBe(false);
+    });
+
+    test("a row turns to its section; Back, then Back again, leave it and then settings", async () => {
+        const w = mountSettings({}, true);
+        await settle();
+        (sectionRow(w, "conversations").element as HTMLElement).focus();
+        await openSection(w, "conversations");
+        expect(w.get("[data-testid='page-title']").text()).toBe("Conversations");
+        expect(w.find("[data-testid='settings-list']").exists()).toBe(true);
+
+        await w.get("[data-testid='page-back']").trigger("click");
+        await settle();
+        expect(w.find("[data-testid='page-title']").exists()).toBe(false);
+        expect(document.activeElement).toBe(sectionRow(w, "conversations").element);
+        expect(w.emitted("close")).toBeUndefined();
+
+        await w.get("[data-testid='dialog-back']").trigger("click");
+        expect(w.emitted("close")).toHaveLength(1);
+    });
+
+    test("a link to Notifications opens there, the list behind it", async () => {
+        const w = mountSettings({ section: "notifications" }, true);
+        await settle();
+        expect(w.get("[data-testid='page-title']").text()).toBe("Notifications");
+
+        await w.get("[data-testid='page-back']").trigger("click");
+        await settle();
+        expect(heading(w)).toBe("Settings");
+    });
+
+    // A phone's keyboard has no Cmd or Ctrl to send with, and no keys to list.
+    test("offers no Enter choice and no shortcuts", async () => {
+        const w = mountSettings({ section: "conversations" }, true);
+        await settle();
+        expect(w.find("[data-testid='switch-enter_sends']").exists()).toBe(false);
+        w.unmount();
+
+        const about = mountSettings({ section: "about" }, true);
+        await settle();
+        expect(about.find("[data-testid='shortcuts-row']").exists()).toBe(false);
+    });
+
+    test("says a text size is kept on this device, a phone being no computer", async () => {
+        const w = mountSettings({ section: "appearance" }, true);
+        await settle();
+        expect(w.get("[data-testid='text-size']").text()).toContain("On this device");
+    });
+});
+
+describe("what this computer keeps", () => {
+    test("Text size is picked on the segmented control and kept by the computer, not told to the block", async () => {
+        const w = mountSettings({ section: "appearance" });
+
+        const sizes = w.findAll("[data-testid='text-size-option']");
+        expect(sizes.map(size => plain(size.text()))).toEqual(["Small", "Default", "Large"]);
+        expect(sizes.map(size => size.attributes("aria-checked"))).toEqual(["false", "true", "false"]);
+
+        await sizes[2].trigger("click");
+        expect(computer.setTextSize).toHaveBeenCalledWith("large");
+        expect(w.findAll("[data-testid='text-size-option']").map(size => size.attributes("aria-checked"))).toEqual(["false", "false", "true"]);
+        expect(Object.keys(w.emitted()).filter(name => ["notify", "toggle", "sidebar"].includes(name))).toEqual([]);
+        // the message it is tried on is a picture, not something to read out
+        expect(w.get("[data-testid='text-size-sample']").attributes("aria-hidden")).toBe("true");
+    });
+
+    test("Enter sends is on until turned off, and kept by the computer", async () => {
+        const w = mountSettings({ section: "conversations" });
+        expect(switchOf(w, "enter_sends").attributes("aria-checked")).toBe("true");
+
+        await switchOf(w, "enter_sends").trigger("click");
+        expect(computer.setEnterSending).toHaveBeenCalledWith(false);
+        expect(switchOf(w, "enter_sends").attributes("aria-checked")).toBe("false");
+    });
+
+    // A full browser refuses the write: the choice holds on the page, and would be gone without a word after a reload.
+    test("a choice the browser could not keep says it lasts until a reload, with Try again", async () => {
+        const w = mountSettings({ section: "appearance" });
+        await settle();
+        expect(w.find("[data-testid='text-size'] [data-testid='switch-note']").exists()).toBe(false);
+
+        unkept.value.textSize = true;
+        await settle();
+        const note = w.get("[data-testid='text-size'] [data-testid='switch-note']");
+        expect(plain(note.text())).toBe("Couldn't save this on this computer, so it lasts until you reload. Try again");
+        expect(said("assertive")).toBe("Couldn't save this on this computer, so it lasts until you reload.");
+        await note.get("[data-testid='note-retry']").trigger("click");
+        expect(computer.setTextSize).toHaveBeenCalledWith("default");
+
+        unkept.value.enterSending = true;
+        await openSection(w, "conversations");
+        await w.get("[data-testid='switch-enter_sends'] [data-testid='note-retry']").trigger("click");
+        expect(computer.setEnterSending).toHaveBeenCalledWith(true);
+    });
+
+    test("the shortcuts page names the keys as they send now", async () => {
+        const w = mountSettings({ section: "about" });
+        await w.get("[data-testid='shortcuts-row']").trigger("click");
+        await settle();
+
+        const keysOf = (title: string): string[] => {
+            const row = w.findAll("[data-testid='shortcut']").find(one => plain(one.get(".chat-sg-title").text()) === title)!;
+            return row.findAll("kbd").map(key => key.text());
+        };
+        expect(w.get("[data-testid='page-title']").text()).toBe("Keyboard shortcuts");
+        expect(keysOf("Send")).toEqual(["Enter"]);
+        expect(keysOf("New line")).toEqual(["Shift", "Enter"]);
+        expect(keysOf("Bold")).toEqual(["Ctrl", "B"]);
+
+        computer.setEnterSending(false);
+        await nextTick();
+        expect(keysOf("Send")).toEqual(["Ctrl", "Enter"]);
+        expect(keysOf("New line")).toEqual(["Enter"]);
+    });
+});
+
+// The desktop app holds its own light or dark and whether it opens with the computer. A browser has
+// neither, so it offers neither.
+describe("the desktop app", () => {
+    let appearance: DesktopAppearance;
+    let isAtStart: boolean;
+
+    /** The app around the page, as its preload answers; a refused change answers what still holds. */
+    function standInApp(isRefusing = false): void {
+        appearance = "system";
+        isAtStart = false;
+        window.rockChatDesktop = {
+            appearance: jest.fn((value?: DesktopAppearance) => Promise.resolve(value && !isRefusing ? appearance = value : appearance)),
+            startup: jest.fn((value?: boolean) => Promise.resolve(value !== undefined && !isRefusing ? isAtStart = value : isAtStart))
+        } as unknown as Window["rockChatDesktop"];
+    }
+
+    test("in a browser there is no such section, no light or dark to pick, and the line says what decides it", async () => {
+        const w = mountSettings({ section: "appearance" });
+        await settle();
+
+        expect(w.find("[data-section='desktop']").exists()).toBe(false);
+        expect(w.find("[data-testid='settings-appearance']").exists()).toBe(false);
+        expect(w.text()).toContain("Light or dark follows Rock.");
+    });
+
+    test("an app older than these choices offers neither, and still signs out", async () => {
+        window.rockChatDesktop = {} as Window["rockChatDesktop"];
+        const w = mountSettings({ section: "desktop" });
+        await settle();
+
+        expect(w.find("[data-testid='switch-startup']").exists()).toBe(false);
+        expect(w.find("[data-testid='sign-out-ask']").exists()).toBe(true);
+        await openSection(w, "appearance");
+        expect(w.find("[data-testid='settings-appearance']").exists()).toBe(false);
+    });
+
+    test("Light or dark is the app's own, read from it and set in it", async () => {
+        standInApp();
+        const w = mountSettings({ section: "appearance" });
+        await settle();
+
+        const options = (): Array<[string, string | undefined]> => w.findAll("[data-testid='appearance-option']").map(option => [plain(option.text()), option.attributes("aria-checked")]);
+        expect(options()).toEqual([["Match my computer", "true"], ["Light", "false"], ["Dark", "false"]]);
+        expect(w.text()).toContain("For this app only. Chat in your browser keeps its own.");
+        expect(w.text()).not.toContain("Light or dark follows Rock.");
+
+        await w.findAll("[data-testid='appearance-option']")[2].trigger("click");
+        await settle();
+        expect(appearance).toBe("dark");
+        expect(options().map(option => option[1])).toEqual(["false", "false", "true"]);
+    });
+
+    test("Open when my computer starts is the app's, and one it refuses goes back", async () => {
+        standInApp();
+        const w = mountSettings({ section: "desktop" });
+        await settle();
+        expect(switchOf(w, "startup").attributes("aria-checked")).toBe("false");
+        await switchOf(w, "startup").trigger("click");
+        await settle();
+        expect(isAtStart).toBe(true);
+        expect(switchOf(w, "startup").attributes("aria-checked")).toBe("true");
+        w.unmount();
+
+        standInApp(true);
+        const refused = mountSettings({ section: "desktop" });
+        await settle();
+        await switchOf(refused, "startup").trigger("click");
+        await settle();
+        expect(switchOf(refused, "startup").attributes("aria-checked")).toBe("false");
+    });
+
+    test("reads both again on each opening, since the tray changes them too", async () => {
+        standInApp();
+        const w = mountSettings({ section: "desktop" });
+        await settle();
+        isAtStart = true;
+
+        await w.setProps({ isOpen: false });
+        await w.setProps({ isOpen: true });
+        await settle();
+        expect(switchOf(w, "startup").attributes("aria-checked")).toBe("true");
+    });
+
+    test("its Notifications row goes to the switch itself, with the keyboard on it", async () => {
+        standInApp();
+        const w = mountSettings({ section: "desktop", push: "on" });
+        await settle();
+        expect(plain(w.get("[data-testid='desktop-notifications'] [data-testid='setting-value']").text())).toBe("On");
+
+        await w.get("[data-testid='desktop-notifications']").trigger("click");
+        await settle();
+        expect(heading(w)).toBe("Notifications");
+        expect(document.activeElement).toBe(switchOf(w, "push").element);
+    });
+
+    test("Sign out of every desktop app asks first, on Cancel, and only its yes signs out", async () => {
+        standInApp();
+        const w = mountSettings({ section: "desktop" });
+        await settle();
+
+        const row = w.get("[data-testid='sign-out-apps']");
+        expect(row.get("button").attributes("aria-label")).toBe("Sign out of every desktop app");
+        await row.get("button").trigger("click");
+        await settle();
+        expect(plain(row.get(".chat-sg-title").text())).toBe("Sign out your desktop apps?");
+        expect(plain(document.activeElement?.textContent ?? "")).toBe("Cancel");
+
+        // Escape answers no, and the window stays
+        await press("Escape");
+        expect(w.find("[data-testid='sign-out-yes']").exists()).toBe(false);
+        expect(document.activeElement).toBe(w.get("[data-testid='sign-out-ask']").element);
+        expect(w.emitted("close")).toBeUndefined();
+        expect(w.emitted("signOutApps")).toBeUndefined();
+
+        await w.get("[data-testid='sign-out-ask']").trigger("click");
+        await w.get("[data-testid='sign-out-yes']").trigger("click");
+        await settle();
+        expect(w.emitted("signOutApps")).toHaveLength(1);
+        expect(w.find("[data-testid='sign-out-apps'] [data-testid='switch-note']").exists()).toBe(false);
+    });
+
+    // The shell holds how it went, so the window draws it whenever and wherever it is open.
+    test("a sign-out that failed says so in its row, with Try again, and is busy while it is asked", async () => {
+        standInApp();
+        const w = mountSettings({ section: "desktop", appSignOut: "failed" });
+        await settle();
+
+        const note = w.get("[data-testid='sign-out-apps'] [data-testid='switch-note']");
+        expect(plain(note.text())).toBe("Couldn't sign out your desktop apps. Try again");
+        await note.get("[data-testid='note-retry']").trigger("click");
+        expect(w.emitted("signOutApps")).toHaveLength(1);
+
+        await w.setProps({ appSignOut: "busy" });
+        expect(w.find("[data-testid='sign-out-apps'] [data-testid='switch-note']").exists()).toBe(false);
+        expect(w.get("[data-testid='sign-out-ask']").attributes("aria-busy")).toBe("true");
+    });
+
+    test("a sign-out that fails while another section is shown says so there, once", async () => {
+        standInApp();
+        const w = mountSettings({ section: "you", appSignOut: "busy" });
+        await settle();
+        expect(w.find("[data-testid='sign-out-failed']").exists()).toBe(false);
+
+        await w.setProps({ appSignOut: "failed" });
+        expect(plain(w.get("[data-testid='sign-out-failed']").text())).toBe("Couldn't sign out your desktop apps. Try again");
+        expect(said("assertive")).toBe("Couldn't sign out your desktop apps.");
+
+        await openSection(w, "desktop");
+        expect(w.find("[data-testid='sign-out-failed']").exists()).toBe(false);
+        expect(w.find("[data-testid='sign-out-apps'] [data-testid='switch-note']").exists()).toBe(true);
+    });
+
+    test("leaving the section drops the sign-out's question", async () => {
+        standInApp();
+        const w = mountSettings({ section: "desktop" });
+        await settle();
+        await w.get("[data-testid='sign-out-ask']").trigger("click");
+        expect(w.find("[data-testid='sign-out-yes']").exists()).toBe(true);
+
+        await openSection(w, "you");
+        await openSection(w, "desktop");
+
+        expect(w.find("[data-testid='sign-out-yes']").exists()).toBe(false);
+    });
+});
+
+describe("what others see, and who can reach her", () => {
+    test("are the two switches, each under its own label, as the person's own setting stands", () => {
+        const w = mountSettings();
+
+        const labelOf = (id: string): string | undefined => document.getElementById(w.get(`[data-testid='${id}'] [role='group']`).attributes("aria-labelledby") ?? "")?.textContent?.trim();
+        expect(labelOf("settings-profile")).toBe("What others see");
+        expect(labelOf("settings-reach")).toBe("Who can reach you");
         expect(switchOf(w, "profile_details").attributes("aria-checked")).toBe("true");
         expect(switchOf(w, "open_dm").attributes("aria-checked")).toBe("false");
-        expect(plain(w.get("[data-testid='switch-profile_details']").text())).toBe("Show public profile details Shows your email, mobile phone and badges on your card");
-        expect(plain(w.get("[data-testid='switch-open_dm']").text())).toBe("Anyone can message me When off, only people in a private channel with you");
-        expect(hasIcon(w, w.get("[data-testid='switch-profile_details']"), "id-card")).toBe(true);
-        expect(hasIcon(w, w.get("[data-testid='switch-open_dm']"), "message")).toBe(true);
+        expect(plain(w.get("[data-testid='settings-profile'] [data-testid='switch-profile_details']").text())).toBe("Show public profile details Your email, mobile phone and badges on your card");
+        expect(plain(w.get("[data-testid='settings-reach'] [data-testid='switch-open_dm']").text())).toBe("Anyone can message me When off, only people in a private channel with you");
     });
 
     test("names each switch by its label and describes it by the line under it", () => {
@@ -220,7 +643,7 @@ describe("Privacy", () => {
         expect(document.getElementById(openDm.attributes("aria-describedby") ?? "")?.textContent?.trim()).toBe("When off, only people in a private channel with you");
         const details = switchOf(w, "profile_details");
         expect(document.getElementById(details.attributes("aria-labelledby") ?? "")?.textContent).toBe("Show public profile details");
-        expect(document.getElementById(details.attributes("aria-describedby") ?? "")?.textContent?.trim()).toBe("Shows your email, mobile phone and badges on your card");
+        expect(document.getElementById(details.attributes("aria-describedby") ?? "")?.textContent?.trim()).toBe("Your email, mobile phone and badges on your card");
     });
 
     test("a press on a row's words toggles its switch, as a label does", async () => {
@@ -269,46 +692,44 @@ describe("Privacy", () => {
 // conversations with news in a first section with Mark all as read. Each is off until she turns it
 // on, and each is hers alone, saved for every device of hers; nobody else's list changes.
 describe("Conversation list", () => {
+    const section = "conversations";
+
     function listGroup(w: VueWrapper): ReturnType<VueWrapper["get"]> {
         return w.get("[data-testid='settings-list']");
     }
 
-    test("is a group of two switches right after Privacy, before Notifications", () => {
-        const w = mountSettings();
+    test("is a group of two switches, first in Conversations", () => {
+        const w = mountSettings({ section });
 
-        const order = w.findAll("[data-testid^='settings-']").map(group => group.attributes("data-testid") ?? "")
-            .filter(id => ["settings-privacy", "settings-list", "settings-notifications"].includes(id));
-        expect(order).toEqual(["settings-privacy", "settings-list", "settings-notifications"]);
+        expect(w.get("[role='group'][aria-labelledby]").element).toBe(listGroup(w).get("[role='group']").element);
         const group = listGroup(w).get("[role='group']");
-        expect(document.getElementById(group.attributes("aria-labelledby") ?? "")?.textContent?.trim()).toBe("Conversation list");
+        expect(document.getElementById(group.attributes("aria-labelledby") ?? "")?.textContent?.trim()).toBe("Your list");
         expect(listGroup(w).findAll("[data-testid^='switch-']").map(row => row.attributes("data-testid"))).toEqual(["switch-sidebar_density", "switch-sidebar_unread_first"]);
     });
 
-    test("words each switch as the person's own, with the sprite's list and message-dot glyphs", () => {
-        const w = mountSettings();
+    test("says under each switch what it does to the list", () => {
+        const w = mountSettings({ section });
 
-        expect(plain(w.get("[data-testid='switch-sidebar_density']").text())).toBe("Compact Shows your list as one line for each conversation, without previews");
-        expect(plain(w.get("[data-testid='switch-sidebar_unread_first']").text())).toBe("Unread on top Puts your conversations with new messages first, with Mark all as read");
-        expect(hasIcon(w, w.get("[data-testid='switch-sidebar_density']"), "list")).toBe(true);
-        expect(hasIcon(w, w.get("[data-testid='switch-sidebar_unread_first']"), "message-dot")).toBe(true);
+        expect(plain(w.get("[data-testid='switch-sidebar_density']").text())).toBe("Compact One line for each conversation, without previews");
+        expect(plain(w.get("[data-testid='switch-sidebar_unread_first']").text())).toBe("Unread on top New messages first, with Mark all as read");
     });
 
     test("draws both off for a person with no stored choice", () => {
-        const w = mountSettings();
+        const w = mountSettings({ section });
 
         expect(switchOf(w, "sidebar_density").attributes("aria-checked")).toBe("false");
         expect(switchOf(w, "sidebar_unread_first").attributes("aria-checked")).toBe("false");
     });
 
     test("draws each as her settings stand", () => {
-        const w = mountSettings({ sidebar: { sidebar_density: "compact", sidebar_unread_first: true } });
+        const w = mountSettings({ section, sidebar: { sidebar_density: "compact", sidebar_unread_first: true } });
 
         expect(switchOf(w, "sidebar_density").attributes("aria-checked")).toBe("true");
         expect(switchOf(w, "sidebar_unread_first").attributes("aria-checked")).toBe("true");
     });
 
     test("tells the block the choice: Compact by its density, Unread on top as a switch", async () => {
-        const w = mountSettings();
+        const w = mountSettings({ section });
 
         await switchOf(w, "sidebar_density").trigger("click");
         await switchOf(w, "sidebar_unread_first").trigger("click");
@@ -320,7 +741,7 @@ describe("Conversation list", () => {
 
     test("a refused save's note stands under its switch, as every settings row shows one", () => {
         const retry = jest.fn();
-        const w = mountSettings({ sidebarNotes: { sidebar_unread_first: { kind: "error", text: "Chat is not available to you right now.", retry } } });
+        const w = mountSettings({ section, sidebarNotes: { sidebar_unread_first: { kind: "error", text: "Chat is not available to you right now.", retry } } });
 
         const refused = w.get("[data-testid='switch-sidebar_unread_first'] [data-testid='switch-note']");
         expect(plain(refused.text())).toBe("Chat is not available to you right now. Try again");
@@ -360,90 +781,83 @@ describe("what is said aloud", () => {
 });
 
 describe("this browser's notifications", () => {
-    // The state in words beside its dot, and a line under the label only where there is something to do.
-    const rows: Array<[string, string | null, string | null, string | null]> = [
-        ["offered", "Off", null, "Turn on"],
-        ["off", "Off", null, "Turn on"],
-        ["asking", null, "Choose Allow in your browser", "Turn on"],
+    const section = "notifications";
+
+    // Whether its switch stands on, the line under it, which says what off means here or what there
+    // is to do, and whether it is greyed, since nothing here can turn it on.
+    const rows: Array<[string, boolean, string | null, boolean]> = [
+        ["offered", false, "Nothing pops up on this browser", false],
+        ["off", false, "Nothing pops up on this browser", false],
+        ["asking", true, "Choose Allow in your browser", false],
         // from the click until the register settles, with the browser's box closed or never shown
-        ["turning_on", null, null, "Turn on"],
-        ["on", "On", null, "Turn off"],
-        ["blocked", "Blocked", "Allow it in browser settings, then reload", null],
-        // A sign-in that ends with the browser session gets none, and nothing to click: a phone-number
+        ["turning_on", true, null, false],
+        ["on", true, null, false],
+        ["blocked", false, "Allow it in browser settings, then reload", true],
+        // A sign-in that ends with the browser session gets none, and nothing to press: a phone-number
         // sign-in has no Keep me logged in box to point at.
-        ["not_kept", "Off", "Your sign-in here ends when the browser closes", null],
+        ["not_kept", false, "Your sign-in here ends when the browser closes", true],
         // the reason it is not set up is nothing a person can act on
-        ["unavailable", "Not available", null, null]
+        ["unavailable", false, "Not available", true]
     ];
 
-    test.each(rows)("in its %s state says so and offers what it can", (state, status, description, action) => {
-        const w = mountSettings({ push: state });
+    test.each(rows)("in its %s state says so and offers what it can", async (state, isOn, description, isGreyed) => {
+        const w = mountSettings({ section, push: state });
 
-        const row = w.get("[data-testid='push-row']");
+        const row = w.get("[data-testid='switch-push']");
         expect(row.attributes("data-state")).toBe(state);
-        expect(row.get("b").text()).toBe("This browser");
-        expect(hasIcon(w, row, "monitor")).toBe(true);
-        const statusElement = row.find("[data-testid='push-status']");
-        expect(statusElement.exists() ? statusElement.text() : null).toBe(status);
+        expect(row.get(".chat-sg-title").text()).toBe("Notifications");
+        expect(switchOf(w, "push").attributes("aria-checked")).toBe(String(isOn));
         const desc = row.find(".chat-sg-sub");
         expect(desc.exists() ? desc.text() : null).toBe(description);
-        const button = row.find("button");
-        expect(button.exists() ? plain(button.text()) : null).toBe(action);
+        expect(switchOf(w, "push").attributes("aria-disabled")).toBe(isGreyed ? "true" : undefined);
+
+        if (isGreyed) {
+            await switchOf(w, "push").trigger("click");
+            expect(w.emitted("pushOn")).toBeUndefined();
+        }
     });
 
-    test("names the browser's Turn on and Turn off for this browser, for a screen reader", () => {
-        const offered = mountSettings({ push: "offered" });
-        expect(offered.get("[data-testid='push-row'] button").attributes("aria-label")).toBe("Turn on notifications for this browser");
-        offered.unmount();
+    test("stands first, in a group named for this browser, or this computer in the desktop app", () => {
+        const labelOf = (w: VueWrapper): string | undefined => document.getElementById(w.get("[data-testid='settings-device'] [role='group']").attributes("aria-labelledby") ?? "")?.textContent?.trim();
+        const w = mountSettings({ section });
+        expect(labelOf(w)).toBe("This browser");
+        expect(w.get("[data-testid='settings-device']").find("[data-testid='switch-push']").exists()).toBe(true);
+        expect(w.get("[data-testid='settings-devices']").find("[data-testid='switch-reaction_push']").exists()).toBe(true);
+        w.unmount();
 
-        const on = mountSettings({ push: "on" });
-        expect(on.get("[data-testid='push-row'] button").attributes("aria-label")).toBe("Turn off notifications for this browser");
+        window.rockChatDesktop = {} as Window["rockChatDesktop"];
+        expect(labelOf(mountSettings({ section }))).toBe("This computer");
     });
 
-    test("is in the Notifications group with the reaction switch", () => {
-        const w = mountSettings();
+    test("turning it on asks the block, and asks nothing more while the browser is asking", async () => {
+        const w = mountSettings({ section, push: "offered" });
 
-        const group = w.get("[data-testid='settings-notifications'] [role='group']");
-        expect(document.getElementById(group.attributes("aria-labelledby") ?? "")?.textContent?.trim()).toBe("Notifications");
-        expect(group.find("[data-testid='push-row']").exists()).toBe(true);
-        expect(group.find("[data-testid='switch-reaction_push']").exists()).toBe(true);
-    });
-
-    test("Turn on asks the block, and is held while the browser is asking", async () => {
-        const w = mountSettings({ push: "offered" });
-
-        await w.get("[data-testid='push-row'] button").trigger("click");
+        await switchOf(w, "push").trigger("click");
         expect(w.emitted("pushOn")).toHaveLength(1);
 
-        // Held as the button part holds a busy press: it keeps its focus, says it is busy, and passes no click on.
-        await w.setProps({ push: "asking" });
-        expect(w.get("[data-testid='push-row'] button").attributes("aria-busy")).toBe("true");
-        expect(w.find("[data-testid='push-row'] .chat-spinner").exists()).toBe(true);
-        await w.get("[data-testid='push-row'] button").trigger("click");
-        expect(w.emitted("pushOn")).toHaveLength(1);
-
-        // and held, with its spinner, until the register settles, whether or not the browser asked
-        await w.setProps({ push: "turning_on" });
-        expect(w.get("[data-testid='push-row'] button").attributes("aria-busy")).toBe("true");
-        expect(w.find("[data-testid='push-row'] .chat-spinner").exists()).toBe(true);
-        await w.get("[data-testid='push-row'] button").trigger("click");
-        expect(w.emitted("pushOn")).toHaveLength(1);
+        // it stands on at once and passes no press on until the register settles, whether or not the browser asked
+        for (const push of ["asking", "turning_on"]) {
+            await w.setProps({ push });
+            expect(switchOf(w, "push").attributes("aria-checked")).toBe("true");
+            await switchOf(w, "push").trigger("click");
+            expect(w.emitted("pushOn")).toHaveLength(1);
+            expect(w.emitted("pushOff")).toBeUndefined();
+        }
     });
 
-    test("Turn off asks the block", async () => {
-        const w = mountSettings({ push: "on" });
+    test("turning it off asks the block", async () => {
+        const w = mountSettings({ section, push: "on" });
 
-        await w.get("[data-testid='push-row'] button").trigger("click");
+        await switchOf(w, "push").trigger("click");
 
         expect(w.emitted("pushOff")).toHaveLength(1);
     });
 
     test("the reaction switch is its title alone, with this browser off or on, since a line beside Off read as a contradiction", async () => {
-        const w = mountSettings({ push: "offered" });
+        const w = mountSettings({ section, push: "offered" });
 
         expect(switchOf(w, "reaction_push").attributes("aria-checked")).toBe("true");
         expect(plain(w.get("[data-testid='switch-reaction_push']").text())).toBe("Reactions to my messages");
-        expect(hasIcon(w, w.get("[data-testid='switch-reaction_push']"), "smile")).toBe(true);
 
         await w.setProps({ push: "on" });
         expect(plain(w.get("[data-testid='switch-reaction_push']").text())).toBe("Reactions to my messages");
@@ -453,7 +867,7 @@ describe("this browser's notifications", () => {
     });
 
     test("says nothing of where each conversation's own setting lives, which is not here", () => {
-        const w = mountSettings();
+        const w = mountSettings({ section });
 
         expect(w.text()).not.toContain("Each conversation sets its own");
     });
@@ -465,16 +879,16 @@ describe("Blocked people", () => {
     const ben = { person_alias_guid: "a0000008-0000-4000-8000-000000000000", nick_name: "Ben", last_name: "Okafor", avatar_url: null };
     const list = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({ people: [sam, gone], listState: "loaded", busy: {}, notes: {}, ...extra });
 
-    /** The Privacy row that turns the dialog into the page. */
-    function privacyRow(w: VueWrapper): ReturnType<VueWrapper["get"]> {
-        return w.get("[data-testid='settings-privacy'] [data-testid='blocked-people']");
+    /** The row, under Who can reach you, that turns the window into the page. */
+    function blockedRow(w: VueWrapper): ReturnType<VueWrapper["get"]> {
+        return w.get("[data-testid='settings-reach'] [data-testid='blocked-people']");
     }
 
-    /** Turns the dialog to the Blocked people page, from its Privacy row, focused first as a keyboard would be. */
+    /** Turns the window to the Blocked people page, from its row, focused first as a keyboard would be. */
     async function openPage(w: VueWrapper): Promise<void> {
         await settle();
-        (privacyRow(w).element as HTMLElement).focus();
-        await privacyRow(w).trigger("click");
+        (blockedRow(w).element as HTMLElement).focus();
+        await blockedRow(w).trigger("click");
         await settle();
     }
 
@@ -490,30 +904,29 @@ describe("Blocked people", () => {
         await settle();
     }
 
-    test("is a row under Privacy with how many are blocked and a chevron, not a group of its own", () => {
+    test("is a row under Who can reach you with how many are blocked and a chevron, not a group of its own", () => {
         const w = mountSettings({ blocked: list() });
 
         expect(w.find("[data-testid='settings-blocked']").exists()).toBe(false);
-        const row = privacyRow(w);
+        const row = blockedRow(w);
         expect(row.element.tagName).toBe("BUTTON");
         expect(row.get(".chat-sg-title").text()).toBe("Blocked people");
         expect(plain(row.get("[data-testid='setting-value']").text())).toBe("2");
-        expect(hasIcon(w, row, "ban")).toBe(true);
         expect(hasIcon(w, row, "right")).toBe(true);
         expect(w.find("[data-testid='blocked-row']").exists()).toBe(false);
     });
 
     test("says None on the row when nobody is blocked, and no count before the list is read", () => {
-        expect(plain(privacyRow(mountSettings({ blocked: list({ people: [] }) })).get("[data-testid='setting-value']").text())).toBe("None");
+        expect(plain(blockedRow(mountSettings({ blocked: list({ people: [] }) })).get("[data-testid='setting-value']").text())).toBe("None");
         wrapper?.unmount();
 
-        expect(plain(privacyRow(mountSettings({ blocked: list({ listState: "loading" }) })).get("[data-testid='setting-value']").text())).toBe("");
+        expect(plain(blockedRow(mountSettings({ blocked: list({ listState: "loading" }) })).get("[data-testid='setting-value']").text())).toBe("");
     });
 
     test("keeps its chevron while the list loads and after it failed, since it still leads to the page", () => {
         for (const listState of ["loading", "failed"]) {
             const w = mountSettings({ blocked: list({ listState }) });
-            expect(hasIcon(w, privacyRow(w), "right")).toBe(true);
+            expect(hasIcon(w, blockedRow(w), "right")).toBe(true);
             w.unmount();
         }
     });
@@ -532,7 +945,7 @@ describe("Blocked people", () => {
         await settle();
         expect(w.find("[data-testid='page-title']").exists()).toBe(false);
         expect(w.emitted("close")).toBeUndefined();
-        expect(document.activeElement).toBe(privacyRow(w).element);
+        expect(document.activeElement).toBe(blockedRow(w).element);
     });
 
     test("draws each person with their face and Unblock, one the church no longer lists as someone no longer in chat", async () => {
@@ -821,7 +1234,7 @@ describe("online status", () => {
 
             status.store.clockFrom(Date.now() / 1000 - 600);
             const behind = mountSettings({ statusChoice: { busy_until: end, appear_offline: false } });
-            expect(plain(behind.get("[data-testid='status-row'] .chat-sg-title").text())).toMatch(/^Busy, notifications paused until 2:05\sPM$/u);
+            expect(plain(behind.get("[data-testid='status-row'] .chat-sg-title").text())).toMatch(/^Busy until 2:05\sPM$/u);
             jest.advanceTimersByTime(5 * 60_000 + 1000);
             await nextTick();
             expect(plain(behind.get("[data-testid='status-row'] .chat-sg-title").text())).toMatch(/^Busy/u);
@@ -864,12 +1277,20 @@ describe("Status", () => {
     });
 
     function groups(w: VueWrapper): string[] {
-        return w.findAll("[data-testid^='settings-']").map(group => group.attributes("data-testid") ?? "").filter(id => ["settings-status", "settings-privacy", "settings-notifications"].includes(id));
+        return w.findAll("[data-testid^='settings-']").map(group => group.attributes("data-testid") ?? "").filter(id => ["settings-status", "settings-profile", "settings-reach"].includes(id));
     }
 
     function statusLine(w: VueWrapper): string {
         // the line is the row's title: the label above it said only what the line does
         return plain(w.get("[data-testid='status-row'] .chat-sg-title").text());
+    }
+
+    /** On a phone, the window turned to the Status page: from the list to You, then by the Status row. */
+    async function openStatusPage(w: VueWrapper): Promise<void> {
+        await settle();
+        (w.get("[data-testid='status-row']").element as HTMLElement).focus();
+        (w.get("[data-testid='status-row']").element as HTMLElement).click();
+        await settle();
     }
 
     async function openChange(w: VueWrapper): Promise<void> {
@@ -884,22 +1305,23 @@ describe("Status", () => {
     test("is the first group, right under who she is", () => {
         const w = mountSettings();
 
-        expect(groups(w)).toEqual(["settings-status", "settings-privacy", "settings-notifications"]);
+        expect(groups(w)).toEqual(["settings-status", "settings-profile", "settings-reach"]);
         const id = w.get(".chat-ms-id").element;
         expect(id.nextElementSibling).toBe(w.get("[data-testid='settings-status']").element);
     });
 
     test.each([
-        ["Automatic", { busy_until: null, appear_offline: false }],
-        ["Busy, notifications paused until 3:00 PM", { busy_until: new Date(2026, 10, 10, 15, 0).toISOString(), appear_offline: false }],
-        ["Busy, notifications paused", { busy_until: "infinity", appear_offline: false }],
-        ["Appear offline", { busy_until: null, appear_offline: true }],
-        ["Automatic", { busy_until: new Date(2026, 10, 10, 11, 0).toISOString(), appear_offline: false }]
-    ])("says %s as her own words say it", (words, statusChoice) => {
+        ["Automatic", "Follows whether you are using chat", { busy_until: null, appear_offline: false }],
+        ["Busy until 3:00 PM", "Notifications are paused", { busy_until: new Date(2026, 10, 10, 15, 0).toISOString(), appear_offline: false }],
+        ["Busy", "Notifications are paused", { busy_until: "infinity", appear_offline: false }],
+        ["Appear offline", "Messages still arrive", { busy_until: null, appear_offline: true }],
+        ["Automatic", "Follows whether you are using chat", { busy_until: new Date(2026, 10, 10, 11, 0).toISOString(), appear_offline: false }]
+    ])("says %s as her own words say it, and under it what that does", (words, meaning, statusChoice) => {
         jest.useFakeTimers({ now: new Date(2026, 10, 10, 12, 0), doNotFake: ["nextTick", "queueMicrotask", "setImmediate", "setTimeout", "clearTimeout", "setInterval", "clearInterval", "requestAnimationFrame", "cancelAnimationFrame"] });
         const w = mountSettings({ statusChoice });
 
         expect(statusLine(w)).toBe(words);
+        expect(plain(w.get("[data-testid='status-row'] .chat-sg-sub").text())).toBe(meaning);
     });
 
     test("Change opens the status menu, and a choice is told to the block", async () => {
@@ -916,15 +1338,14 @@ describe("Status", () => {
         expect(w.emitted("status")).toEqual([[{ busy_until: null, appear_offline: true }]]);
     });
 
-    // On a phone the dialog is a sheet, and a second sheet over it would hide where she came from:
-    // Change turns the one sheet into Status, as the Privacy row turns it into Blocked people.
-    test("on a phone, Change turns the one sheet into Status, starting on what is checked; Back returns to Change", async () => {
-        const w = mountSettings({ statusChoice: { busy_until: null, appear_offline: true } }, true);
+    // On a phone settings are a screen of the chat, and a sheet over it would hide where she came
+    // from: the row itself turns the one screen into Status, as Blocked people's does.
+    test("on a phone, the row turns the one screen into Status, starting on what is checked; Back returns to the row", async () => {
+        const w = mountSettings({ section: "you", statusChoice: { busy_until: null, appear_offline: true } }, true);
         await settle();
-        (w.get("[data-testid='status-change']").element as HTMLElement).focus();
-        await openChange(w);
+        expect(w.find("[data-testid='status-change']").exists()).toBe(false);
+        await openStatusPage(w);
 
-        expect(w.get("[data-testid='dialog-scrim']").classes()).toContain("is-sheet");
         expect(document.querySelectorAll("[role='dialog']")).toHaveLength(1);
         expect(document.querySelector("[data-testid='sheet']")).toBeNull();
         expect(w.get("[data-testid='page-title']").text()).toBe("Status");
@@ -934,38 +1355,33 @@ describe("Status", () => {
 
         await w.get("[data-testid='page-back']").trigger("click");
         await settle();
-        expect(w.find("[data-testid='page-title']").exists()).toBe(false);
+        expect(w.get("[data-testid='page-title']").text()).toBe("You");
         expect(document.querySelector("[role='menu']")).toBeNull();
         expect(w.emitted("close")).toBeUndefined();
-        expect(document.activeElement).toBe(w.get("[data-testid='status-change']").element);
+        expect(document.activeElement).toBe(w.get("[data-testid='status-row']").element);
     });
 
-    test("on a phone, a choice on the Status page is told to the block and turns back to Change", async () => {
-        const w = mountSettings({ statusChoice: { busy_until: null, appear_offline: false } }, true);
-        await settle();
-        (w.get("[data-testid='status-change']").element as HTMLElement).focus();
-        await openChange(w);
+    test("on a phone, a choice on the Status page is told to the block and turns back to its row", async () => {
+        const w = mountSettings({ section: "you", statusChoice: { busy_until: null, appear_offline: false } }, true);
+        await openStatusPage(w);
 
         document.querySelector<HTMLElement>("[role='menu'] [data-key='appear_offline']")!.click();
         await settle();
 
         expect(w.emitted("status")).toEqual([[{ busy_until: null, appear_offline: true }]]);
-        expect(w.find("[data-testid='page-title']").exists()).toBe(false);
-        expect(document.activeElement).toBe(w.get("[data-testid='status-change']").element);
+        expect(w.get("[data-testid='page-title']").text()).toBe("You");
+        expect(document.activeElement).toBe(w.get("[data-testid='status-row']").element);
     });
 
-    test("on a phone, Escape on the Status page goes back to settings, not out of them", async () => {
-        const w = mountSettings({}, true);
-        await settle();
-        (w.get("[data-testid='status-change']").element as HTMLElement).focus();
-        await openChange(w);
+    test("on a phone, Escape on the Status page goes back to its section, not out of settings", async () => {
+        const w = mountSettings({ section: "you" }, true);
+        await openStatusPage(w);
 
-        (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-        await settle();
+        await press("Escape");
 
-        expect(w.find("[data-testid='page-title']").exists()).toBe(false);
+        expect(w.get("[data-testid='page-title']").text()).toBe("You");
         expect(w.emitted("close")).toBeUndefined();
-        expect(document.activeElement).toBe(w.get("[data-testid='status-change']").element);
+        expect(document.activeElement).toBe(w.get("[data-testid='status-row']").element);
     });
 
     test("reads no online switch, so with it off the group stays with every choice in it", async () => {
@@ -1017,11 +1433,11 @@ describe("Status", () => {
         test("reads Automatic once her Busy ends", async () => {
             jest.setSystemTime(new Date(2026, 10, 10, 14, 59));
             const w = mountSettings({ statusChoice: { busy_until: new Date(2026, 10, 10, 15, 0).toISOString(), appear_offline: false } });
-            expect(statusLine(w)).toBe("Busy, notifications paused until 3:00 PM");
+            expect(statusLine(w)).toBe("Busy until 3:00 PM");
 
             jest.advanceTimersByTime(60_000 - 1);
             await nextTick();
-            expect(statusLine(w)).toBe("Busy, notifications paused until 3:00 PM");
+            expect(statusLine(w)).toBe("Busy until 3:00 PM");
             jest.advanceTimersByTime(1);
             await nextTick();
             expect(statusLine(w)).toBe("Automatic");
@@ -1030,11 +1446,11 @@ describe("Status", () => {
         test("says an end on the next day as today's from midnight", async () => {
             jest.setSystemTime(new Date(2026, 10, 10, 23, 59));
             const w = mountSettings({ statusChoice: { busy_until: new Date(2026, 10, 11, 8, 0).toISOString(), appear_offline: false } });
-            expect(statusLine(w)).toBe("Busy, notifications paused until tomorrow, 8:00 AM");
+            expect(statusLine(w)).toBe("Busy until tomorrow, 8:00 AM");
 
             jest.advanceTimersByTime(60_000);
             await nextTick();
-            expect(statusLine(w)).toBe("Busy, notifications paused until 8:00 AM");
+            expect(statusLine(w)).toBe("Busy until 8:00 AM");
         });
 
         test("keeps no clock while the dialog is closed or for a choice with no end", async () => {
@@ -1063,23 +1479,24 @@ const notify = {
     missed_email: true
 };
 
-function notificationsGroup(w: VueWrapper): ReturnType<VueWrapper["get"]> {
-    return w.get("[data-testid='settings-notifications']");
+/** The window open at Notifications. */
+function mountNotifications(props: Record<string, unknown>): VueWrapper {
+    return mountSettings({ section: "notifications", ...props });
 }
 
-/** Opens one of the Notifications group's pages by its row. */
+/** Opens one of the Notifications section's pages by its row. */
 async function openNotifyPage(w: VueWrapper, row: "sounds-row" | "words-row"): Promise<void> {
     await settle();
     await w.get(`[data-testid='${row}']`).trigger("click");
     await settle();
 }
 
-describe("the Notifications group", () => {
-    test("holds, in order, this browser, Sounds, Highlight words, Reactions and Email when I'm away", () => {
-        const w = mountSettings({ notify, push: "on" });
+describe("the Notifications section", () => {
+    test("holds, in order, this browser, then Channels, Highlight words, Reactions, Sounds and Email when I'm away", () => {
+        const w = mountNotifications({ notify, push: "on" });
 
-        const rows = notificationsGroup(w).findAll("[data-testid='push-row'], [data-testid='sounds-row'], [data-testid='words-row'], [data-testid='switch-reaction_push'], [data-testid='switch-missed_email']");
-        expect(rows.map(row => row.attributes("data-testid"))).toEqual(["push-row", "sounds-row", "words-row", "switch-reaction_push", "switch-missed_email"]);
+        const rows = w.findAll("[data-testid='switch-push'], [data-testid='settings-channels'], [data-testid='sounds-row'], [data-testid='words-row'], [data-testid='switch-reaction_push'], [data-testid='switch-missed_email']");
+        expect(rows.map(row => row.attributes("data-testid"))).toEqual(["switch-push", "settings-channels", "words-row", "switch-reaction_push", "sounds-row", "switch-missed_email"]);
         expect(plain(w.get("[data-testid='sounds-row'] .chat-sg-title").text())).toBe("Sounds");
         expect(plain(w.get("[data-testid='words-row'] .chat-sg-title").text())).toBe("Highlight words");
         expect(plain(w.get("[data-testid='switch-missed_email']").text())).toBe("Email when I'm away Mentions and direct messages you missed");
@@ -1087,7 +1504,7 @@ describe("the Notifications group", () => {
 
     test("Sounds says which play, and that they need this browser's notifications while those are off", () => {
         const value = (props: Record<string, unknown>): string => {
-            const w = mountSettings(props);
+            const w = mountNotifications(props);
             const text = plain(w.get("[data-testid='sounds-row'] [data-testid='setting-value']").text());
             w.unmount();
             return text;
@@ -1103,7 +1520,7 @@ describe("the Notifications group", () => {
 
     test("Highlight words counts them, or says None", () => {
         const value = (words: string[]): string => {
-            const w = mountSettings({ notify: { ...notify, highlight_words: words } });
+            const w = mountNotifications({ notify: { ...notify, highlight_words: words } });
             const text = plain(w.get("[data-testid='words-row'] [data-testid='setting-value']").text());
             w.unmount();
             return text;
@@ -1115,7 +1532,7 @@ describe("the Notifications group", () => {
     });
 
     test("the email switch is told to the block, which saves it", async () => {
-        const w = mountSettings({ notify });
+        const w = mountNotifications({ notify });
 
         await switchOf(w, "missed_email").trigger("click");
 
@@ -1138,7 +1555,7 @@ describe("the Notifications group", () => {
             // the church's own off says more than online status does, so it wins
             [{ isChurchEmailOn: false, isOnlineStatusOn: false }, "Chat emails are off for your church"]
         ])("%o greys the switch and says why", (flags, line) => {
-            const w = mountSettings({ notify, ...flags });
+            const w = mountNotifications({ notify, ...flags });
 
             const sw = switchOf(w, "missed_email");
             expect(sw.attributes("aria-disabled")).toBe("true");
@@ -1150,20 +1567,20 @@ describe("the Notifications group", () => {
         // A caller that says nothing of the church's switch gets it off, as the shell starts before
         // its first token exchange answers: greyed is the safe guess, live is not.
         test("with no word of the church's switch, it reads as off", () => {
-            const w = mountSettings({ notify, isChurchEmailOn: undefined });
+            const w = mountNotifications({ notify, isChurchEmailOn: undefined });
 
             expect(switchOf(w, "missed_email").attributes("aria-disabled")).toBe("true");
             expect(emailLine(w)).toBe("Chat emails are off for your church");
         });
 
         test("still shows her choice when it is off", () => {
-            const w = mountSettings({ notify: { ...notify, missed_email: false }, isChurchEmailOn: false });
+            const w = mountNotifications({ notify: { ...notify, missed_email: false }, isChurchEmailOn: false });
 
             expect(switchOf(w, "missed_email").attributes("aria-checked")).toBe("false");
         });
 
         test("a press on the switch or its words changes nothing", async () => {
-            const w = mountSettings({ notify, isChurchEmailOn: false });
+            const w = mountNotifications({ notify, isChurchEmailOn: false });
 
             await switchOf(w, "missed_email").trigger("click");
             await w.get("[data-testid='switch-missed_email']").trigger("click");
@@ -1172,7 +1589,7 @@ describe("the Notifications group", () => {
         });
 
         test("with both on, the switch is live and keeps its own line", async () => {
-            const w = mountSettings({ notify, isChurchEmailOn: true, isOnlineStatusOn: true });
+            const w = mountNotifications({ notify, isChurchEmailOn: true, isOnlineStatusOn: true });
 
             expect(switchOf(w, "missed_email").attributes("aria-disabled")).toBeUndefined();
             expect(emailLine(w)).toBe("Mentions and direct messages you missed");
@@ -1182,10 +1599,13 @@ describe("the Notifications group", () => {
             expect(w.emitted("notify")).toEqual([["missed_email", false]]);
         });
 
-        test("only the email switch is greyed", () => {
-            const w = mountSettings({ notify, isChurchEmailOn: false, isOnlineStatusOn: false });
+        test("only the email switch is greyed", async () => {
+            const w = mountNotifications({ notify, isChurchEmailOn: false, isOnlineStatusOn: false });
 
-            for (const key of ["profile_details", "open_dm", "reaction_push"]) {
+            expect(w.findAll("[role='switch'][aria-disabled]").map(one => one.element)).toEqual([switchOf(w, "missed_email").element]);
+            expect(switchOf(w, "reaction_push").attributes("aria-disabled")).toBeUndefined();
+            await openSection(w, "you");
+            for (const key of ["profile_details", "open_dm"]) {
                 expect(switchOf(w, key).attributes("aria-disabled")).toBeUndefined();
             }
         });
@@ -1198,34 +1618,29 @@ describe("the Notifications group", () => {
         });
     });
 
-    test("Channels chooses her default on the shared segmented control, its caption saying what it means", async () => {
-        const w = mountSettings({ notify });
+    test("Channels chooses her default on the shared segmented control, its line saying what keeps its own", async () => {
+        const w = mountNotifications({ notify });
 
         const channels = w.get("[data-testid='settings-channels']");
-        expect(plain(channels.get(".chat-sg-lbl").text())).toBe("Channels");
+        expect(plain(channels.get(".chat-sg-title").text())).toBe("Channels");
+        expect(plain(channels.get(".chat-sg-sub").text())).toBe("Unless you set a channel yourself");
+        const control = channels.get("[role='radiogroup']");
+        expect(document.getElementById(control.attributes("aria-labelledby") ?? "")?.textContent?.trim()).toBe("Channels");
         const options = channels.findAll("[role='radio']");
         expect(options.map(option => plain(option.text()))).toEqual(["All messages", "Mentions only"]);
         expect(options.map(option => option.attributes("aria-checked"))).toEqual(["true", "false"]);
-        // The line that changes with the choice and the fixed line on what the default reaches are
-        // two parts, each with its own name.
-        expect(channels.findAll("[data-testid='channels-caption']").map(line => plain(line.text()))).toEqual([
-            "Every new message, unless a channel is set to less."
-        ]);
-        expect(channels.findAll("[data-testid='channels-scope']").map(line => plain(line.text()))).toEqual([
-            "Direct messages keep their own setting. A channel you set yourself keeps its own."
-        ]);
 
         await options[1].trigger("click");
         expect(w.emitted("notify")).toEqual([["notify_default", "mentions"]]);
 
         await w.setProps({ notify: { ...notify, notify_default: "mentions" } });
-        expect(plain(channels.findAll("[data-testid='channels-caption']")[0].text())).toBe("Only your name, @all and your highlight words.");
+        expect(channels.findAll("[role='radio']").map(option => option.attributes("aria-checked"))).toEqual(["false", "true"]);
     });
 });
 
 describe("the Sounds page", () => {
     test("holds the two sounds' switches, each with its volume and Play under it while it is on", async () => {
-        const w = mountSettings({ notify: { ...notify, message_sound: false }, push: "on" });
+        const w = mountNotifications({ notify: { ...notify, message_sound: false }, push: "on" });
         await openNotifyPage(w, "sounds-row");
 
         expect(w.get("[data-testid='page-title']").text()).toBe("Sounds");
@@ -1243,7 +1658,7 @@ describe("the Sounds page", () => {
     });
 
     test("a volume is saved where the slider is let go, and Play plays that sound at it", async () => {
-        const w = mountSettings({ notify, push: "on" });
+        const w = mountNotifications({ notify, push: "on" });
         await openNotifyPage(w, "sounds-row");
 
         const slider = w.get("[data-testid='volume-message'] input[type='range']");
@@ -1256,7 +1671,7 @@ describe("the Sounds page", () => {
     });
 
     test.each(["offered", "off"])("when notifications are %s, Sounds leads with Turn on", async push => {
-        const w = mountSettings({ notify, push });
+        const w = mountNotifications({ notify, push });
         await openNotifyPage(w, "sounds-row");
 
         const info = w.get("[data-testid='sounds-info']");
@@ -1299,7 +1714,7 @@ describe("the notify pages' spacing", () => {
 
         // The word field's wrapper as the page renders it: any class it carries is read from the
         // page's style, so a class that brought a bottom margin back would widen the gap above the list.
-        const w = mountSettings({ notify });
+        const w = mountNotifications({ notify });
         await openNotifyPage(w, "words-row");
         const field = w.get("[data-testid='word-field']");
         const margins = field.classes().map(name => `${name}: ${marginsOf(ruleOf(style, `.${name}`)).bottom}`);
@@ -1309,7 +1724,7 @@ describe("the notify pages' spacing", () => {
 
 describe("the Highlight words page", () => {
     test("says what a word does, lists each with Remove, and Remove saves the list without it", async () => {
-        const w = mountSettings({ notify });
+        const w = mountNotifications({ notify });
         await openNotifyPage(w, "words-row");
 
         expect(w.get("[data-testid='page-title']").text()).toBe("Highlight words");
@@ -1322,8 +1737,29 @@ describe("the Highlight words page", () => {
         expect(w.emitted("notify")).toEqual([["highlight_words", ["pushpay", "sound board"]]]);
     });
 
+    // The button pressed goes with its row, so a keyboard is handed the next Remove, then the one
+    // before, then the field, rather than being dropped outside the window.
+    test("Remove hands focus to the next word's Remove, and after the last word to the field", async () => {
+        const w = mountNotifications({
+            notify,
+            onNotify: (_key: string, words: string[]) => void w.setProps({ notify: { ...notify, highlight_words: words } })
+        });
+        await openNotifyPage(w, "words-row");
+        const remove = async (word: string): Promise<string | null> => {
+            const button = w.get<HTMLButtonElement>(`[aria-label='Remove ${word}']`);
+            button.element.focus();
+            await button.trigger("click");
+            await settle();
+            return document.activeElement?.getAttribute("aria-label") ?? null;
+        };
+
+        expect(await remove("my well")).toBe("Remove sound board");
+        expect(await remove("sound board")).toBe("Remove pushpay");
+        expect(await remove("pushpay")).toBe("Add a highlight word");
+    });
+
     test("Add treats repeated spaces in a highlight phrase as one", async () => {
-        const w = mountSettings({ notify });
+        const w = mountNotifications({ notify });
         await openNotifyPage(w, "words-row");
         await w.get("[data-testid='word-field'] input").setValue("  Sound   Board ");
         await w.get("[data-testid='word-add']").trigger("click");
@@ -1335,7 +1771,7 @@ describe("the Highlight words page", () => {
     });
 
     test("Enter adds a word trimmed and in lower case, once; one too short or already listed adds nothing", async () => {
-        const w = mountSettings({ notify });
+        const w = mountNotifications({ notify });
         await openNotifyPage(w, "words-row");
 
         const input = w.get("[data-testid='word-field'] input");
@@ -1355,7 +1791,7 @@ describe("the Highlight words page", () => {
     });
 
     test("Add sits inside the field's box at its end, the small brand button, as the details' rename row holds its Save", async () => {
-        const w = mountSettings({ notify });
+        const w = mountNotifications({ notify });
         await openNotifyPage(w, "words-row");
 
         const add = w.findAllComponents(Button).find(button => button.attributes("data-testid") === "word-add")!;
@@ -1367,7 +1803,7 @@ describe("the Highlight words page", () => {
     // The platform counts a word's characters, not the browser's UTF-16 units, and one emoji is
     // two of those: counted as the platform counts, so the field never sends one it refuses.
     test("a word's length is counted in characters as the platform counts, so one emoji is too short", async () => {
-        const w = mountSettings({ notify: { ...notify, highlight_words: [] } });
+        const w = mountNotifications({ notify: { ...notify, highlight_words: [] } });
         await openNotifyPage(w, "words-row");
         const input = w.get("[data-testid='word-field'] input");
 
@@ -1381,12 +1817,12 @@ describe("the Highlight words page", () => {
     });
 
     test("with none, says so; at the limit the field is held and says how many", async () => {
-        const empty = mountSettings({ notify: { ...notify, highlight_words: [] } });
+        const empty = mountNotifications({ notify: { ...notify, highlight_words: [] } });
         await openNotifyPage(empty, "words-row");
         expect(plain(empty.get("[data-testid='words-empty']").text())).toBe("No highlight words yet.");
         empty.unmount();
 
-        const full = mountSettings({ notify: { ...notify, highlight_words: Array.from({ length: 20 }, (_, i) => `word ${i}`) } });
+        const full = mountNotifications({ notify: { ...notify, highlight_words: Array.from({ length: 20 }, (_, i) => `word ${i}`) } });
         await openNotifyPage(full, "words-row");
         expect(full.get("[data-testid='word-field'] input").attributes("disabled")).toBeDefined();
         expect(full.get("[data-testid='word-add']").attributes("disabled")).toBeDefined();
@@ -1395,13 +1831,13 @@ describe("the Highlight words page", () => {
 
     test("the limits are the platform's, not the client's: the count, the shortest and the longest word", async () => {
         const limits = { highlight_words_max: 3, highlight_word_min_length: 4, highlight_word_max_length: 12 };
-        const full = mountSettings({ limits, notify: { ...notify, highlight_words: ["one1", "two2", "six6"] } });
+        const full = mountNotifications({ limits, notify: { ...notify, highlight_words: ["one1", "two2", "six6"] } });
         await openNotifyPage(full, "words-row");
         expect(full.get("[data-testid='word-field'] input").attributes("disabled")).toBeDefined();
         expect(plain(full.get("[data-testid='word-field']").text())).toContain("3 of 3 words");
         full.unmount();
 
-        const w = mountSettings({ limits, notify: { ...notify, highlight_words: [] } });
+        const w = mountNotifications({ limits, notify: { ...notify, highlight_words: [] } });
         await openNotifyPage(w, "words-row");
         const input = w.get("[data-testid='word-field'] input");
         expect(input.attributes("maxlength")).toBe("12");

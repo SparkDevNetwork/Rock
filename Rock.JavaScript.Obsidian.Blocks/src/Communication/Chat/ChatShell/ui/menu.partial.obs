@@ -1,6 +1,6 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <template v-if="!isPage">
+    <template v-if="!isPage && beside === undefined">
         <span v-if="$slots.trigger" ref="triggerHost" class="chat-menu-trigger">
             <!-- A trigger of the screen's own, such as a face or a button with words, in the icon button's place. -->
             <slot name="trigger" :attrs="triggerAttrs" :isOpen="isOpen"></slot>
@@ -24,7 +24,7 @@
                role="menu"
                :aria-describedby="note ? noteId : undefined"
                @keydown="onKeydown">
-        <div :class="isRows ? 'chat-menu-rows' : 'chat-menu'">
+        <div :class="isRows ? 'chat-menu-rows' : 'chat-menu'" :style="isRows || !minWidth ? undefined : { minWidth: `${minWidth}px` }">
             <div v-if="heading" class="chat-menu-head chat-section-label" role="presentation">{{ heading }}</div>
             <template v-for="item in items" :key="item.key">
                 <div v-if="item.isSeparatorBefore" class="chat-menu-sep" role="separator"></div>
@@ -39,14 +39,18 @@
                         :tabindex="item === pageStart ? 0 : -1"
                         :data-autofocus="item === pageStart || undefined"
                         :aria-disabled="item.isDisabled || undefined"
-                        @click="choose(item)">
-                    <Icon v-if="item.icon" class="chat-menu-ic" :name="item.icon" />
+                        :aria-haspopup="item.hasMore ? 'menu' : undefined"
+                        :aria-expanded="item.hasMore ? (item.isOpen ? 'true' : 'false') : undefined"
+                        @click="choose(item, $event)">
+                    <span v-if="item.hasMark" class="chat-menu-lead" aria-hidden="true"><slot name="lead" :item="item"></slot></span>
+                    <Icon v-else-if="item.icon" class="chat-menu-ic" :name="item.icon" />
                     <span v-if="item.description" class="chat-menu-label is-stacked">
                         <span class="chat-menu-title">{{ item.label }}</span>
                         <span class="chat-menu-desc">{{ item.description }}</span>
                     </span>
                     <span v-else class="chat-menu-label">{{ item.label }}</span>
                     <kbd v-if="item.hint" class="chat-menu-hint">{{ item.hint }}</kbd>
+                    <span v-if="item.value || item.hasMore" class="chat-menu-value" data-testid="menu-value">{{ item.value }}<Icon v-if="item.hasMore" name="right" size="xs" /></span>
                     <span v-if="item.hasDot" class="chat-menu-dot"><Dot /><span class="chat-sr-only">new</span></span>
                     <span v-if="item.isChecked" class="chat-menu-check" data-testid="menu-check"><Icon class="chat-menu-check-ic" name="check" size="sm" /></span>
                 </button>
@@ -57,6 +61,10 @@
                 <div :id="noteId" class="chat-menu-note" data-testid="menu-note"><Icon class="chat-menu-note-ic" :name="noteIcon" size="xs" />{{ note }}</div>
             </template>
         </div>
+        <!-- As a sheet, the pages its items turn it to. -->
+        <template v-if="$slots.pages" #pages>
+            <slot name="pages"></slot>
+        </template>
     </component>
 </template>
 
@@ -140,6 +148,28 @@
     box-shadow: none;
 }
 
+/* An item's mark of its own, such as her status's badge, in an icon's place. */
+.chat-menu-lead {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    --chat-av-ring: var(--chat-raised);
+}
+
+/* What an item stands at now, muted at its end, with a chevron where it leads to more. */
+.chat-menu-value {
+    display: inline-flex;
+    flex: none;
+    gap: 6px;
+    align-items: center;
+    font-size: var(--chat-fs-ui);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.3;
+    color: var(--chat-muted);
+}
+
 /* The dot's place at the item's end, holding the word a screen reader hears for it. */
 .chat-menu-dot {
     display: inline-flex;
@@ -173,6 +203,11 @@
     pointer moves and the keyboard's item is marked by the ring alone.
 */
 .chat-menu-item:hover {
+    background: var(--chat-hover);
+}
+
+/* The item whose own menu stands open beside this one keeps its tint, so the two read as one way. */
+.chat-menu-item[aria-expanded="true"] {
     background: var(--chat-hover);
 }
 
@@ -213,6 +248,21 @@
 
         /** A line under the label saying what the item means. */
         description?: string;
+
+        /** What the item stands at now, muted at its end, such as Online for Status. */
+        value?: string;
+
+        /**
+         * Leads to more choices: a menu its owner opens beside this one, or on a phone a page its
+         * sheet turns to. A chevron says so, and choosing it leaves this menu open.
+         */
+        hasMore?: boolean;
+
+        /** Whether the menu an item leads to is open now. */
+        isOpen?: boolean;
+
+        /** Drawn with a mark of its owner's in the lead slot, in an icon's place. */
+        hasMark?: boolean;
 
         /** Makes the item one of a set of choices, checked when it is the one chosen. */
         isChecked?: boolean;
@@ -285,11 +335,27 @@
         /**
          * Where the menu opens from its button: below it at its end by default; above it at its
          * start, as at the foot of the chat, or at its end, as at the end of the composer's box; or
-         * below it at its start, as for a button that leads a row, such as Browse channels' campus.
+         * below it at its start, as for a button that leads a row, such as Browse channels' campus;
+         * or beside it with their feet level, as for a menu an item of another leads to.
          */
         placement: {
-            type: String as PropType<"bottom-end" | "top-start" | "top-end" | "bottom-start">,
+            type: String as PropType<"bottom-end" | "top-start" | "top-end" | "bottom-start" | "right-end">,
             default: "bottom-end"
+        },
+
+        /**
+         * The item of another menu this one opens beside, in place of a button of its own: null
+         * until it is first opened, and left out for a menu with its own button.
+         */
+        beside: {
+            type: Object as PropType<HTMLElement | null>,
+            default: undefined
+        },
+
+        /** The least width it takes beside its button, in pixels, where its items' own is too narrow. */
+        minWidth: {
+            type: Number,
+            default: 0
         },
 
         /**
@@ -314,6 +380,9 @@
 
     const emit = defineEmits<{
         (e: "select", key: string): void;
+
+        /** An item that leads to more was chosen, with its button, which the menu it leads to opens beside. */
+        (e: "more", key: string, item: HTMLElement): void;
         (e: "openChange", isOpen: boolean): void;
     }>();
 
@@ -325,7 +394,8 @@
     /** What holds a trigger of the screen's own, whose first element is the button. */
     const triggerHost = ref<HTMLElement>();
 
-    const anchorElement = computed((): HTMLElement | undefined => anchor.value?.buttonElement
+    const anchorElement = computed((): HTMLElement | undefined => props.beside
+        ?? anchor.value?.buttonElement
         ?? (triggerHost.value?.firstElementChild as HTMLElement | null)
         ?? undefined);
 
@@ -381,7 +451,10 @@
         }
     }
 
-    /** Up and Down cycle through the items, Home and End go to the ends, a letter to its item. */
+    /**
+     * Up and Down cycle through the items, Home and End go to the ends, a letter to its item. Right
+     * opens the menu an item leads to, and Left goes back from it to that item.
+     */
     function onKeydown(event: KeyboardEvent): void {
         const items = menuItems();
         const current = items.indexOf(document.activeElement as HTMLElement);
@@ -394,6 +467,14 @@
         else if (event.key === "Home" || event.key === "End") {
             event.preventDefault();
             items[event.key === "Home" ? 0 : items.length - 1]?.focus();
+        }
+        else if (event.key === "ArrowRight" && items[current]?.getAttribute("aria-haspopup")) {
+            event.preventDefault();
+            items[current].click();
+        }
+        else if (event.key === "ArrowLeft" && props.beside) {
+            event.preventDefault();
+            pop.close({ isFocusReturned: true });
         }
         else if ((event.key === "Enter" || event.key === " ") && current >= 0) {
             // Handled here so the choice does not depend on the browser turning a key into a click.
@@ -430,15 +511,25 @@
         return Array.from(list?.querySelectorAll<HTMLElement>("[role='menuitem'], [role='menuitemradio']") ?? []);
     }
 
-    function choose(item: MenuItem): void {
+    function choose(item: MenuItem, event: MouseEvent): void {
         if (item.isDisabled) {
+            return;
+        }
+
+        if (item.hasMore) {
+            emit("more", item.key, event.currentTarget as HTMLElement);
             return;
         }
 
         emit("select", item.key);
         if (!props.isPage) {
-            pop.close({ isFocusReturned: true });
+            close();
         }
+    }
+
+    /** Closes it with focus back on what opened it. */
+    function close(): void {
+        pop.close({ isFocusReturned: true });
     }
 
     // #endregion Functions
@@ -467,6 +558,7 @@
     /** The button that opens the menu, for what it opens next to be placed by and hand focus back to. */
     const buttonElement = computed((): HTMLElement | null => anchorElement.value ?? null);
 
-    // Opened from outside by what a choice led to, as Back from the picker that took the menu's place.
-    defineExpose({ buttonElement, open });
+    // Opened from outside by what a choice led to, as Back from the picker that took the menu's place,
+    // and closed by a choice made in the menu one of its items led to.
+    defineExpose({ buttonElement, open, close });
 </script>

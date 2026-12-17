@@ -51,7 +51,7 @@
     left: 3px;
     width: calc((100% - 6px) / var(--chat-seg-n));
     pointer-events: none;
-    background: var(--chat-raised);
+    background: var(--chat-tab-pill);
     border-radius: var(--chat-r-full);
     box-shadow: var(--chat-shadow-thumb);
     transform: translateX(calc(var(--chat-seg-i) * 100%));

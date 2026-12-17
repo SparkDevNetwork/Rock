@@ -20,7 +20,7 @@
                 <div class="chat-pc-who">
                     <!--
                         No Leader pill: a leader shows under the Members panel's Leaders heading, and a card
-                        that is the reader's own says so by its Chat settings. A bot's card says what it is,
+                        that is the reader's own says so by its Settings. A bot's card says what it is,
                         with its description under, as Rock gives it in plain text.
                     -->
                     <div v-if="isBot" class="chat-pc-title">
@@ -43,7 +43,7 @@
 
             <!--
                 One row: the way to the person, Details for their full profile at the same width, and a
-                square More for Block and Report. Their own card leads to Chat settings, where their details'
+                square More for Block and Report. Their own card leads to Settings, where their details'
                 switch is; a blocked person's card says so and keeps only the More, with Unblock and Report.
             -->
             <div class="chat-pc-acts" data-testid="profile-actions">
@@ -61,7 +61,7 @@
                         <Button block
                                 icon="settings"
                                 data-testid="profile-settings"
-                                @click="emit('settings')">Chat settings</Button>
+                                @click="emit('settings')">Settings</Button>
                     </span>
                     <span v-else-if="person.can_message" class="chat-pc-wide">
                         <Button kind="brand"
@@ -337,7 +337,7 @@
     const emit = defineEmits<{
         (e: "close"): void;
         (e: "message", person: PersonProfile): void;
-        /** The person's own card's Chat settings. */
+        /** The person's own card's Settings. */
         (e: "settings"): void;
         /** The person's full profile, in the side panel. */
         (e: "details", person: PersonProfile): void;

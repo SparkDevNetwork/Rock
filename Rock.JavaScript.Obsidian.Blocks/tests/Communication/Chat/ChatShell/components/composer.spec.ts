@@ -33,7 +33,8 @@ import { presenceStatusKey } from "../../../../../src/Communication/Chat/ChatShe
 import { SendFailure, SendFailureNews } from "../../../../../src/Communication/Chat/ChatShell/composables/useSend.partial";
 import { ChatPerson, FaceStatus, GifResult } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 import { harness, Harness, picked, settle } from "../attachmentFakes";
-import { providedSession } from "../sessionShapes";
+import IconButton from "../../../../../src/Communication/Chat/ChatShell/ui/iconButton.partial.obs";
+import { computerOf, providedSession } from "../sessionShapes";
 import { busyNow, chatSheet, createStatusStore, onlineNow, shellFolder, StatusStore, styleRules, told, viewer } from "../statusStore";
 import { selectText, typeOver, typeText } from "../../messageBox";
 
@@ -310,6 +311,12 @@ describe("the composer's key hint", () => {
         const wrapper = mountComposer({ props: { title: "Anna Reyes" } });
 
         expect(wrapper.get("[data-testid='composer-hint']").text()).toBe("Enter to send, Shift + Enter for a new line");
+    });
+
+    test("says the keys as the person set them, where Enter does not send", () => {
+        const wrapper = mountComposer({ props: { title: "Anna Reyes" }, global: { provide: providedSession({ computer: computerOf(false) }) } });
+
+        expect(wrapper.get("[data-testid='composer-hint']").text()).toMatch(/^(Cmd|Ctrl) \+ Enter to send, Enter for a new line$/);
     });
 
     test("is left out on a phone, which has no Enter key worth naming", () => {
@@ -2117,10 +2124,11 @@ describe("the Formatting button", () => {
         expect(formatButtons(wrapper).map(button => button.getAttribute("aria-label"))).toEqual([
             "Bold", "Italic", "Strikethrough", "Code", "Code block", "Block quote", "Bulleted list", "Numbered list"
         ]);
-        const source = composerSource();
-        for (const shortcut of ["B", "I", "Shift+X", "E", "Shift+E", "Shift+9", "Shift+8", "Shift+7"]) {
-            expect(source).toContain(`+${shortcut}`);
-        }
+        const tips = wrapper.findAllComponents(IconButton).filter(button => strip.element.contains(button.element)).map(button => button.props("tooltip") as string);
+        expect(tips.map(tip => tip.replace(/\((?:Cmd|Ctrl)/, "(Mod"))).toEqual([
+            "Bold (Mod+B)", "Italic (Mod+I)", "Strikethrough (Mod+Shift+X)", "Code (Mod+E)",
+            "Code block (Mod+Shift+E)", "Block quote (Mod+Shift+9)", "Bulleted list (Mod+Shift+8)", "Numbered list (Mod+Shift+7)"
+        ]);
         wrapper.unmount();
     });
 
@@ -2264,9 +2272,13 @@ describe("the formatting strip", () => {
         wrapper.unmount();
     });
 
-    test("uses its own block quote mark, not the quote reply's", () => {
-        expect(composerSource()).toMatch(/icon: "blockquote"/);
-        expect(composerSource()).not.toMatch(/key: "quote", label: "Block quote", icon: "quote"/);
+    test("uses its own block quote mark, not the quote reply's", async () => {
+        const wrapper = mountComposer({ attachTo: document.body });
+        await wrapper.get("[data-testid='composer-format']").trigger("click");
+
+        const quote = wrapper.findAllComponents(IconButton).find(button => button.props("label") === "Block quote");
+        expect(quote?.props("icon")).toBe("blockquote");
+        wrapper.unmount();
     });
 });
 

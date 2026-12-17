@@ -15,7 +15,7 @@
 // </copyright>
 //
 // The person's own status menu, mounted: Automatic, Busy with its ends, and Appear offline, one
-// flat set of radio items opened from the sidebar foot's face or the Chat settings group's Change.
+// flat set of radio items opened from Status in her own menu or Chat settings' Change.
 // The check sits on what her settings say, never on the item pressed last, so another tab's choice
 // or a refused one shows as it stands. The ends are the viewer's own clock, worked out as the menu
 // opens and again at the choice. While the church is read only both buttons still open it, every
@@ -46,9 +46,16 @@ const reason = "Cedar Hill's chat is read only until 9.";
 
 let wrapper: VueWrapper | null = null;
 
+/** Status in her own menu, for the trigger that opens beside it. */
+let statusRow: HTMLElement | null = null;
+
 /** Mounts the menu for Jordan Lee, signed in; `isPhone` is the session's width, the rest the menu's inputs. */
 function mountMenu(props: Record<string, unknown> = {}, statusOf: (guid: string) => FaceStatus | null = () => null, now: () => number = Date.now): VueWrapper {
     const { isPhone, ...own } = props;
+    if (own.trigger === "item") {
+        statusRow = document.body.appendChild(document.createElement("button"));
+        own.beside = statusRow;
+    }
     wrapper = mount(StatusMenu, {
         props: {
             choice: automatic,
@@ -66,8 +73,9 @@ function mountMenu(props: Record<string, unknown> = {}, statusOf: (guid: string)
     return wrapper;
 }
 
+/** What opens it: Change, or in her own menu the Status row, which its owner draws. */
 function trigger(w: VueWrapper): HTMLElement {
-    return w.get("[data-testid='status-change'], [data-testid='status-face']").element as HTMLElement;
+    return w.props("trigger") === "item" ? statusRow! : w.get("[data-testid='status-change']").element as HTMLElement;
 }
 
 async function settle(): Promise<void> {
@@ -77,7 +85,12 @@ async function settle(): Promise<void> {
 
 async function openMenu(w: VueWrapper): Promise<void> {
     trigger(w).focus();
-    trigger(w).click();
+    if (w.props("trigger") === "item") {
+        void (w.vm as unknown as { open: () => Promise<void> }).open();
+    }
+    else {
+        trigger(w).click();
+    }
     await settle();
 }
 
@@ -404,7 +417,7 @@ describe("the keyboard", () => {
 describe("while her choice keeps failing to save", () => {
     const retrying = "Not saved yet. Trying again.";
 
-    test.each(["change", "face"])("the %s button's menu says so as its note, every item still open", async (kind) => {
+    test.each(["change", "item"])("the %s button's menu says so as its note, every item still open", async (kind) => {
         const w = mountMenu({ trigger: kind, isRetrying: true });
         await openMenu(w);
 
@@ -439,15 +452,16 @@ describe("while her choice keeps failing to save", () => {
 });
 
 describe("while the church is read only", () => {
-    test.each(["change", "face"])("the %s button opens the menu as ever, its items drawn but never chosen and the banner's words as its note", async (kind) => {
+    test.each(["change", "item"])("the %s button opens the menu as ever, its items drawn but never chosen and the banner's words as its note", async (kind) => {
         const w = mountMenu({ trigger: kind, closedReason: reason });
 
         const button = trigger(w);
         // a live button, on a phone too, where no tooltip is ever shown
         expect(button.hasAttribute("aria-disabled")).toBe(false);
-        // the face names itself in its tooltip; Change says its words and is named in full
-        expect(kind === "face" ? w.findComponent(IconButton).props("tooltip") : button.getAttribute("aria-label")).toBe(kind === "face" ? "Set status" : "Change your status");
+        // Change says its word and is named in full, as the menu either opens is
+        expect(button.getAttribute("aria-label")).toBe(kind === "item" ? null : "Change your status");
         await openMenu(w);
+        expect(menu()!.getAttribute("aria-label")).toBe("Change your status");
 
         expect(items().map(item => item.getAttribute("aria-disabled"))).toEqual(Array(6).fill("true"));
         expect(checked()).toEqual(["auto"]);
@@ -494,7 +508,7 @@ describe("while the church is read only", () => {
 
 describe("its triggers", () => {
     // Change was an icon button restyled from outside into a pill; it is the one small line
-    // button every other row's words use, and the face a trigger the menu draws as its own.
+    // button every other row's words use.
     test("draws Change as the shared small line button with its word", () => {
         const w = mountMenu({ trigger: "change" });
         const change = w.findComponent(Button);
@@ -507,61 +521,26 @@ describe("its triggers", () => {
         expect(w.findComponent(IconButton).exists()).toBe(false);
     });
 
-    test("styles its face and its Change itself, reaching into no other part", () => {
+    test("styles its own place alone, reaching into no other part", () => {
         const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/statusMenu.partial.obs"), "utf8");
         const style = source.slice(source.indexOf("<style"), source.indexOf("</style>"));
 
         expect(style).not.toMatch(/:deep\(/);
     });
-
-    // The face's 40px disc and its ring over each fill are the menu's own scoped rules, which
-    // reach the button only when the button carries the menu's scope. The test build compiles no
-    // scope, so the menu is given one here.
-    test("sizes and rings its face by its own rules, which reach the face's button", () => {
-        const scoped = StatusMenu as unknown as { __scopeId?: string };
-        scoped.__scopeId = "data-v-status";
-        try {
-            const face = trigger(mountMenu({ trigger: "face" }));
-
-            expect(face.tagName).toBe("BUTTON");
-            expect(face.classList).toContain("chat-status-face");
-            expect(face.hasAttribute("data-v-status")).toBe(true);
-        }
-        finally {
-            delete scoped.__scopeId;
-        }
-    });
-
-    // The shared icon button is a square with the control's corners; the face's button is a disc,
-    // so its hover, pressed and open fills and its focus ring follow the round face, never a
-    // square box around it.
-    test("draws its face's button as a disc, so its fills and focus ring follow the face", () => {
-        const style = styleOf("../components/statusMenu.partial.obs");
-
-        expect(ruleOf(style, ".chat-status-menu .chat-status-face")).toMatch(/border-radius:\s*var\(--chat-r-full\)/);
-    });
 });
 
-// On a phone Chat settings is a sheet, so its Change turns that sheet into a Status page rather
-// than raising a second sheet over it; the page draws the same items in place.
-describe("on a phone, inside Chat settings", () => {
-    test("Change asks its sheet to turn to Status, opening no menu or sheet of its own", async () => {
-        const w = mountMenu({ trigger: "change", isPhone: true });
+// In Settings on a desktop, Change opens the menu beside itself. On a phone Settings is a screen of
+// the chat whose Status row turns it into a Status page rather than raising a sheet over it; the
+// page draws the same items in place.
+describe("inside Settings", () => {
+    test("Change opens the menu beside itself", async () => {
+        const w = mountMenu({ trigger: "change" });
 
-        expect(trigger(w).hasAttribute("aria-haspopup")).toBe(false);
+        expect(trigger(w).getAttribute("aria-haspopup")).toBe("menu");
         expect(trigger(w).getAttribute("aria-label")).toBe("Change your status");
         await openMenu(w);
 
-        expect(w.emitted("turn")).toHaveLength(1);
-        expect(menu()).toBeNull();
-        expect(document.querySelector("[data-testid='sheet']")).toBeNull();
-    });
-
-    test("Change on a desktop opens the menu beside itself and asks for no page", async () => {
-        const w = mountMenu({ trigger: "change" });
-        await openMenu(w);
-
-        expect(w.emitted("turn")).toBeUndefined();
+        expect(menu()).not.toBeNull();
         expect(keys()).toHaveLength(6);
     });
 
@@ -607,78 +586,30 @@ describe("on a phone, inside Chat settings", () => {
     });
 });
 
-describe("the sidebar foot's face", () => {
-    const online: FaceStatus = { state: "online", label: ", online", tip: "Online", busyUntil: null, revision: 1 };
-
-    test("is a round face button named by her status, carrying her own badge", async () => {
-        const w = mountMenu({ trigger: "face" }, guid => guid === "a0000001-0000-4000-8000-000000000000" ? online : null);
-
-        const button = trigger(w);
-        expect(button.getAttribute("aria-label")).toBe("Your status: Online. Set status");
-        expect(button.getAttribute("aria-haspopup")).toBe("menu");
-        expect(button.querySelectorAll(".chat-av")).toHaveLength(1);
-        expect(button.querySelector("[data-testid='status-badge']")?.getAttribute("data-state")).toBe("online");
+// The face at the sidebar's foot opens her own menu, whose Status leads here: the same six items,
+// beside that row rather than a button of their own.
+describe("beside Status in her own menu", () => {
+    test("draws no button of its own, and opens beside the row while Settings' Change opens below itself", async () => {
+        const w = mountMenu({ trigger: "item" });
+        expect(w.find("button").exists()).toBe(false);
+        expect(w.findComponent(Menu).props("placement")).toBe("right-end");
 
         await openMenu(w);
         expect(keys()).toHaveLength(6);
-    });
-
-    // The button's tip and name already carry it, so resting on the badge shows one tip, not two.
-    test("its badge holds no tip of its own inside the button", async () => {
-        jest.useFakeTimers();
-        try {
-            const w = mountMenu({ trigger: "face" }, guid => guid === "a0000001-0000-4000-8000-000000000000" ? online : null);
-
-            trigger(w).querySelector("[data-testid='status-badge']")!.dispatchEvent(new MouseEvent("mouseenter"));
-            jest.advanceTimersByTime(1000);
-            await nextTick();
-
-            expect(Array.from(document.querySelectorAll("[role='tooltip']")).map(tip => tip.textContent?.trim())).not.toContain("Online");
-        }
-        finally {
-            jest.useRealTimers();
-        }
-    });
-
-    test("draws her Appear offline as the hollow ring, her own face being the only one that shows it", () => {
-        const hidden: FaceStatus = { state: "hidden", label: ", appear offline", tip: "Appear offline", busyUntil: null, revision: 2 };
-        const w = mountMenu({ trigger: "face" }, () => hidden);
-
-        expect(trigger(w).querySelector("[data-testid='status-badge']")?.getAttribute("data-state")).toBe("hidden");
-        expect(trigger(w).getAttribute("aria-label")).toBe("Your status: Appear offline. Set status");
-    });
-
-    test("carries the menu's not saved words in her face's name while a save keeps failing", async () => {
-        const hidden: FaceStatus = { state: "hidden", label: ", appear offline", tip: "Appear offline", busyUntil: null, revision: 2 };
-        const w = mountMenu({ trigger: "face", isRetrying: true }, () => hidden);
-
-        expect(trigger(w).getAttribute("aria-label")).toBe("Your status: Appear offline, not saved yet. Trying again. Set status");
-
-        await w.setProps({ isRetrying: false });
-
-        expect(trigger(w).getAttribute("aria-label")).toBe("Your status: Appear offline. Set status");
-    });
-
-    test("is named Set status alone while her status is not yet known", () => {
-        const w = mountMenu({ trigger: "face" });
-
-        expect(trigger(w).getAttribute("aria-label")).toBe("Set status");
-        expect(trigger(w).querySelector("[data-testid='status-badge']")).toBeNull();
-    });
-
-    test("opens above itself, at the foot of the chat, and the settings group's Change below itself", () => {
-        const w = mountMenu({ trigger: "face" });
-        expect(w.findComponent(Menu).props("placement")).toBe("top-start");
 
         wrapper!.unmount();
         const change = mountMenu({ trigger: "change" });
         expect(change.findComponent(Menu).props("placement")).toBe("bottom-end");
     });
 
-    test("opens as a sheet on a phone, as the chat's other menus do", async () => {
-        const w = mountMenu({ trigger: "face", isPhone: true });
+    test("Left goes back to the row, and the host hears it open and close", async () => {
+        const w = mountMenu({ trigger: "item" });
         await openMenu(w);
 
-        expect(menu()?.closest("[data-testid='sheet']")).not.toBeNull();
+        await press("ArrowLeft");
+
+        expect(menu()).toBeNull();
+        expect(document.activeElement).toBe(statusRow);
+        expect(w.emitted("openChange")).toEqual([[true], [false]]);
     });
 });

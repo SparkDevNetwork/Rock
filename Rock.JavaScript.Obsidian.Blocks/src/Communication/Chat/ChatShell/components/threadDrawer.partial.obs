@@ -473,6 +473,7 @@
      * settle, and changed only by the reader's own scroll.
      */
     const reader = useNewestEnd(scroller, bodyElement);
+    reader.keepThrough(() => session.computer?.textSize.value, "data-reply-id");
 
     // Only members have a read position. Joining reports the replies already on screen.
     const seen = useSeenObserver(scroller, row => emit("seen", Number(row.dataset.replyId)), () => props.isPreviewing);

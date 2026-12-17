@@ -196,6 +196,8 @@ const tokens: Token[] = [
     { name: "icon", light: "#7A7A94", dark: "#8B8BA7", darkRock: "color-interface-medium" },
     { name: "line", light: "#E4E4EC", dark: "#22272F" },
     { name: "line-strong", light: "#D9D9E3", dark: "#30363D", rock: "color-interface-soft" },
+    // A segmented control's chosen option: raised off its track in light, a step lighter than it in dark.
+    { name: "tab-pill", light: "var(--chat-raised)", dark: "var(--chat-line-strong)" },
     // A typed quote's bar: translucent, as code's fill is, so it reads on the neutral bubble, the
     // church's tint bubble and Community's surface alike, where line-strong vanished on a tint.
     { name: "quote-bar", light: "rgba(13,17,23,.24)", dark: "rgba(248,248,252,.28)" },
@@ -1544,7 +1546,7 @@ describe("the composer's resting place", () => {
         expect([valueIn(host, "--chat-ed-pad-y"), valueIn(host, "--chat-ed-pad-x")]).toEqual(["7px", "4px"]);
 
         // the editor's leading as each kind draws it, a phone's own where it states one
-        const desktopLine = token("--chat-fs-body") * Number(valueIn(editor, "line-height"));
+        const desktopLine = token("--chat-fs-message") * Number(valueIn(editor, "line-height"));
         const phoneLine = token("--chat-fs-title") * Number(valueIn(phoneEditor, "line-height") || valueIn(editor, "line-height"));
         const phoneToken = px(valueIn(rule(sheetPath, /^\.chat-composer\.is-phone$/), "--chat-editor-line"));
 

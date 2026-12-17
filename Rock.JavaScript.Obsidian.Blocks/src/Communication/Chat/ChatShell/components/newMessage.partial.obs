@@ -153,7 +153,7 @@
                     <template #hint>
                         <span data-testid="nd-hint">
                             <template v-if="isLocked">You can send more once the conversation starts.</template>
-                            <template v-else-if="isFound"><kbd>Enter</kbd> sends to your conversation with {{ foundTitle }}</template>
+                            <template v-else-if="isFound"><kbd>{{ sendKeys.send }}</kbd> sends to your conversation with {{ foundTitle }}</template>
                             <template v-else>Your first message starts the conversation.</template>
                         </span>
                     </template>
@@ -388,7 +388,7 @@
     min-width: 0;
     max-width: 100%;
     padding: 6px 13px 7px;
-    font-size: var(--chat-fs-body);
+    font-size: var(--chat-fs-message);
     line-height: 1.45;
     color: var(--chat-text);
     white-space: pre-wrap;
@@ -468,6 +468,7 @@
     import { SendFailure, SendFailureNews, useSlowSend } from "../composables/useSend.partial";
     import { isConnectionCause, peopleSearchFailed } from "../errors.partial";
     import { startedTitle } from "../stores/channelStore.partial";
+    import { useSendKeys } from "../shortcuts.partial";
     import { ChatError, TimelineMessage } from "../types.partial";
     import { isHeldByConnection, waitingSentence } from "../connection.partial";
     import { useFaceStatus } from "../composables/usePresenceStatus.partial";
@@ -576,6 +577,9 @@
 
     /** Drawn at a phone's width: Back in Close's place, and the message box takes no first focus. */
     const session = useChatSession();
+
+    /** The keys the hint under the box names. */
+    const sendKeys = useSendKeys();
     const isPhone = session.isPhone;
 
     const emit = defineEmits<{

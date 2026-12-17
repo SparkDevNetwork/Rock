@@ -1437,6 +1437,9 @@ export type PendingMessage = {
     confirmedId?: number;
 };
 
+/** Where a person's sign-out of every desktop app stands: not asked, being asked, or refused and neither asked again nor let go. */
+export type AppSignOut = "none" | "busy" | "failed";
+
 /**
  * How bad a failure is, which decides where it is shown. A quota refusal is Realtime turning the
  * whole connection away because the project is over one of its limits.

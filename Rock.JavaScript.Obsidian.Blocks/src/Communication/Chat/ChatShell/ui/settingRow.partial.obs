@@ -3,7 +3,7 @@
     <component :is="isButton || isLink ? 'button' : 'div'"
                :type="isButton || isLink ? 'button' : undefined"
                class="chat-sg-row"
-               :class="{ 'is-button': isButton || isLink, 'is-danger': isDanger, 'is-asking': isAsking }"
+               :class="{ 'is-button': isButton || isLink, 'is-danger': isDanger, 'is-asking': isAsking, 'is-stacked': isStacked }"
                :role="isListItem ? 'listitem' : undefined">
         <slot name="lead"><Icon v-if="icon" :name="icon" class="chat-sg-ic" /></slot>
         <span class="chat-sg-txt">
@@ -57,9 +57,19 @@
     background: var(--chat-press);
 }
 
-/* The group clips what overflows its corners, so the ring is drawn inside the row. */
+/* The group clips what overflows its corners, so the ring is drawn inside the row and turns with them. */
 .chat-sg-row.is-button:focus-visible {
     outline-offset: -2px;
+}
+
+.chat-sg-row.is-button:first-child {
+    border-top-left-radius: var(--chat-r-surface);
+    border-top-right-radius: var(--chat-r-surface);
+}
+
+.chat-sg-row.is-button:last-child {
+    border-bottom-right-radius: var(--chat-r-surface);
+    border-bottom-left-radius: var(--chat-r-surface);
 }
 
 .chat-sg-ic {
@@ -108,6 +118,17 @@
     max-width: 60%;
     font-size: var(--chat-fs-ui);
     color: var(--chat-muted);
+}
+
+/* A control too wide to stand beside its words stands under them, the row's width. */
+.chat-sg-row.is-stacked {
+    flex-wrap: wrap;
+    padding-top: 12px;
+    padding-bottom: 12px;
+}
+
+.chat-sg-row.is-stacked .chat-sg-txt {
+    flex-basis: 100%;
 }
 
 /*
@@ -200,6 +221,12 @@
 
         /** The row asks a question in place, its answer at its end, as Unblock asks in a person's row. */
         isAsking: {
+            type: Boolean,
+            default: false
+        },
+
+        /** The row's control stands under its words, the row's width, as a choice of a few does on a phone. */
+        isStacked: {
             type: Boolean,
             default: false
         },

@@ -300,6 +300,7 @@ describe("a settings group", () => {
         const style = styleOf("settingGroup.partial.obs");
 
         expect(ruleOf(style, ".chat-sg-sec")).not.toMatch(/margin-top/);
-        expect(ruleOf(style, ".chat-sg-sec:not(:first-child)")).toMatch(/margin-top:\s*16px/);
+        // 16px unless the surface sets its own, as the settings window's sections do
+        expect(ruleOf(style, ".chat-sg-sec:not(:first-child)")).toMatch(/margin-top:\s*var\(--chat-sg-gap, 16px\)/);
     });
 });

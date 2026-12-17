@@ -3,6 +3,7 @@
     <div ref="rootElement"
          class="chat-shell chat-page"
          data-testid="chat-shell"
+         :data-text-size="computer.textSize.value"
          :data-phase="shell.state.phase"
          :data-phone="isPhone ? 'true' : 'false'">
         <slot />
@@ -748,7 +749,7 @@
             <ChatSettings :isOpen="isSettingsOpen"
                           :section="settingsSection"
                           :campusName="personCampusName"
-                          :me="shell.prefs.state.me"
+                          :switches="shell.prefs.state.me"
                           :statusChoice="statusChoice"
                           :statusClosedReason="statusClosedReason"
                           :isStatusRetrying="isStatusRetrying"
@@ -762,7 +763,9 @@
                           :push="shell.state.push"
                           :limits="shell.state.limits"
                           :blocked="shell.blocks.state"
+                          :appSignOut="shell.state.appSignOut"
                           @close="closeSettings"
+                          @signOutApps="shell.signOutApps"
                           @unblock="onSettingsUnblock"
                           @retryBlocked="shell.blocks.load"
                           @toggle="shell.prefs.setSwitch"
@@ -780,7 +783,7 @@
                          :state="shell.state.connection"
                          @retry="shell.connection.retry" />
 
-        <ErrorToast :place="noticePlace" :errors="shell.state.errors" :notices="notices" @dismiss="shell.dismissError" @dismissNotice="onDismissNotice" />
+        <ErrorToast :place="noticePlace" :errors="shell.state.errors" :notices="shownNotices" @dismiss="shell.dismissError" @dismissNotice="onDismissNotice" />
     </div>
 </template>
 
@@ -1188,10 +1191,11 @@
     import { lockedReason } from "./composables/useSend.partial";
     import { refusalMessage, startWaitMessage } from "./shellSession.partial";
     import { blockSentence } from "./composables/useBlocks.partial";
-    import { placeSentence } from "./errors.partial";
+    import { appSignOutFailed, placeSentence } from "./errors.partial";
     import { ChatCampusBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatCampusBag";
     import { applyChatTheme } from "./ui/brand.partial";
     import { provideChatSession } from "./chatSession.partial";
+    import { useComputerChoices } from "./composables/useComputerChoices.partial";
     import { createBackStack } from "./composables/useBackStack.partial";
     import { unlinkedAddressOf } from "./messageLink.partial";
     import { Announcer, provideAnnouncer } from "./ui/announcer.partial";
@@ -1222,11 +1226,14 @@
     const personCampusGuid = ref(config.session?.personCampusGuid ?? null);
 
     /**
-     * The part of Chat settings a link to this page named, which the dialog opens at once chat is
+     * The section of Settings a link to this page named, which the window opens at once chat is
      * ready: only Notifications, where a missed-message email is turned off. Only that opening is
-     * at it; closed and opened again, the dialog opens at its top.
+     * at it; closed and opened again, the window opens at its first.
      */
     const settingsSection = ref<"notifications" | null>(config.chatSettingsSection === "notifications" ? "notifications" : null);
+
+    /** This computer's own choices, which the chat draws and sends by. */
+    const computer = useComputerChoices();
 
     /** Whether the church has a profile card template, whose lines a card reserves while Rock renders it. */
     const isProfileLavaConfigured = ref(config.session?.isProfileLavaConfigured === true);
@@ -1280,6 +1287,9 @@
      */
     const notices = ref<ToastNotice[]>([]);
 
+    /** The refused sign-out's notice, which is the shell's to let go rather than the list's. */
+    const signOutCode = "app-sign-out";
+
     const rootElement = ref<HTMLElement>();
 
     // The block's own width, not the window's or a container query's, since the oldest Safari Rock
@@ -1317,6 +1327,17 @@
     // #endregion Values
 
     // #region Computed Values
+
+    /**
+     * The notices as they stand, with a refused sign-out of the desktop apps among them while
+     * Settings, which says it itself, is closed.
+     */
+    const shownNotices = computed((): ToastNotice[] => {
+        if (shell.value.state.appSignOut !== "failed" || isSettingsOpen.value) {
+            return notices.value;
+        }
+        return [...notices.value, { code: signOutCode, text: appSignOutFailed, icon: "alert", tone: "failure", action: { label: "Try again", onPress: onSignOutAgain } }];
+    });
 
     const activeChannelId = computed((): string | null => shell.value.state.activeChannelId);
 
@@ -1606,7 +1627,9 @@
         // whether chat reaches its server, which pauses sending and keeps each place quiet while it shows
         connection: computed(() => shell.value.state.connection),
         // DM Access, which a message's Forward and Reply in direct message reach as New message does
-        canDirectMessage: computed(() => shell.value.isNewMessageShown)
+        canDirectMessage: computed(() => shell.value.isNewMessageShown),
+        // how large message text is and what Enter does, which this computer keeps
+        computer
     });
 
     /**
@@ -1764,7 +1787,16 @@
         notices.value = [...notices.value.filter(n => n.code !== notice.code), notice];
     }
 
+    /** Try again on a refused sign-out of the desktop apps, as Settings has it. */
+    function onSignOutAgain(): void {
+        void shell.value.signOutApps();
+    }
+
     function onDismissNotice(notice: ToastNotice): void {
+        if (notice.code === signOutCode) {
+            shell.value.dismissAppSignOut();
+            return;
+        }
         notices.value = notices.value.filter(n => n.code !== notice.code);
     }
 

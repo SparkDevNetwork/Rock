@@ -212,6 +212,7 @@ function fakeShell(): Record<string, unknown> {
         limits: { dm_max_others: 8, dm_name_max_length: 100 },
         isPushOffered: false,
         push: "offered",
+        appSignOut: "none",
         // Browse's preview, none until a row is chosen
         preview: { channelId: null as string | null, isLoading: false, error: null as Record<string, unknown> | null }
     });
@@ -348,6 +349,12 @@ function fakeShell(): Record<string, unknown> {
         send: jest.fn(),
         turnOnPush: jest.fn(),
         turnOffPush: jest.fn(),
+        signOutApps: jest.fn(async () => {
+            state.appSignOut = "busy";
+        }),
+        dismissAppSignOut: jest.fn(() => {
+            state.appSignOut = "none";
+        }),
         notePress: jest.fn(),
         playPushSound: jest.fn(() => false),
         previewSound: jest.fn(),
@@ -5364,22 +5371,8 @@ describe("a push about a thread reply", () => {
 // where the person turns those emails off. Rock hands the block what the link named through the
 // init box, a settings part only once it is one the chat knows.
 describe("a missed-message email's links", () => {
-    let scrolledTo: Element[] = [];
-    const scrollIntoViewBefore = Element.prototype.scrollIntoView;
-
-    beforeEach(() => {
-        // jsdom lays nothing out and has no scrollIntoView, so where the block scrolls to is recorded.
-        scrolledTo = [];
-        Element.prototype.scrollIntoView = function (this: Element): void {
-            scrolledTo.push(this);
-        };
-    });
-
-    afterEach(() => {
-        Element.prototype.scrollIntoView = scrollIntoViewBefore;
-    });
-
-    const notificationsGroup = (): Element | null => document.querySelector("[data-testid='settings-notifications']");
+    /** The section the settings window shows, by the row it marks; null while it is closed. */
+    const shownSection = (): string | null => document.querySelector<HTMLElement>("[data-testid='settings-section'][aria-current='true']")?.dataset.section ?? null;
     const isSettingsOpen = (): boolean => document.querySelector("[data-testid='settings-close']") !== null;
 
     test("a page opened at a message's link with no thread root opens its conversation landed on the message", async () => {
@@ -5393,7 +5386,7 @@ describe("a missed-message email's links", () => {
         expect((mockShell!.threads as Record<string, jest.Mock>).openThread).not.toHaveBeenCalled();
     });
 
-    test("a page opened at Chat settings' Notifications opens the dialog once chat is ready, the Notifications group brought into view", async () => {
+    test("a page opened at Settings' Notifications opens the window at that section once chat is ready", async () => {
         mockStarting = true;
         Object.assign(mockConfig, { chatSettingsSection: "notifications" });
         await mountBlock(1200);
@@ -5404,8 +5397,8 @@ describe("a missed-message email's links", () => {
         await settle();
 
         expect(isSettingsOpen()).toBe(true);
-        expect(notificationsGroup()).not.toBeNull();
-        expect(scrolledTo).toContain(notificationsGroup());
+        expect(shownSection()).toBe("notifications");
+        expect(document.querySelector("[data-testid='switch-missed_email']")).not.toBeNull();
     });
 
     test("any other settings part a link carries opens nothing", async () => {
@@ -5439,7 +5432,7 @@ describe("a missed-message email's links", () => {
         expect(emailRow()).toContain("Mentions and direct messages you missed");
     });
 
-    test("only the link's opening is at Notifications: closed and opened again from the sidebar's foot, the dialog opens at its top", async () => {
+    test("only the link's opening is at Notifications: closed and opened again from the sidebar's foot, the window opens at its first section", async () => {
         Object.assign(mockConfig, { chatSettingsSection: "notifications" });
         const w = await mountBlock(1200);
         await settle();
@@ -5448,13 +5441,12 @@ describe("a missed-message email's links", () => {
         document.querySelector<HTMLElement>("[data-testid='settings-close']")!.click();
         await fadeOut();
         expect(isSettingsOpen()).toBe(false);
-        scrolledTo = [];
 
         w.findComponent(ChannelSidebarComponent).vm.$emit("settings");
         await settle();
 
         expect(isSettingsOpen()).toBe(true);
-        expect(scrolledTo).not.toContain(notificationsGroup());
+        expect(shownSection()).toBe("you");
     });
 });
 
@@ -8735,19 +8727,27 @@ describe("settings", () => {
         expect(mockShell!.turnOnPush).toHaveBeenCalled();
     });
 
-    test("Chat settings opens from the sidebar's foot, and its switches and browser row reach the shell", async () => {
+    async function openSection(key: string): Promise<void> {
+        document.querySelector<HTMLElement>(`[data-testid='settings-section'][data-section='${key}']`)!.click();
+        await settle();
+    }
+
+    test("Settings opens from the sidebar's gear, and its switches reach the shell", async () => {
         const w = await mountBlock(1200);
 
-        await w.get("[data-testid='sidebar-me']").trigger("click");
+        // focused first, as a press on it in a browser does
+        (w.get("[data-testid='sidebar-settings']").element as HTMLElement).focus();
+        await w.get("[data-testid='sidebar-settings']").trigger("click");
         await settle();
 
         const dialog = settingsDialog();
         expect(dialog).not.toBeNull();
-        expect(document.getElementById(dialog!.getAttribute("aria-labelledby") ?? "")?.textContent?.trim()).toBe("Chat settings");
+        expect(document.getElementById(dialog!.getAttribute("aria-labelledby") ?? "")?.textContent?.trim()).toBe("Settings");
 
         document.querySelector<HTMLElement>("[data-testid='switch-open_dm'] [role='switch']")!.click();
+        await openSection("notifications");
         document.querySelector<HTMLElement>("[data-testid='switch-reaction_push'] [role='switch']")!.click();
-        document.querySelector<HTMLElement>("[data-testid='push-row'] button")!.click();
+        document.querySelector<HTMLElement>("[data-testid='switch-push'] [role='switch']")!.click();
         await settle();
 
         expect(prefsOf().setSwitch.mock.calls).toEqual([["open_dm", true], ["reaction_push", false]]);
@@ -8755,14 +8755,95 @@ describe("settings", () => {
 
         mockShell!.state.push = "on";
         await settle();
-        document.querySelector<HTMLElement>("[data-testid='push-row'] button")!.click();
+        document.querySelector<HTMLElement>("[data-testid='switch-push'] [role='switch']")!.click();
         await settle();
         expect(mockShell!.turnOffPush).toHaveBeenCalled();
 
         document.querySelector<HTMLElement>("[data-testid='settings-close']")!.click();
         await settle();
         expect(settingsDialog()).toBeNull();
-        expect(document.activeElement).toBe(w.get("[data-testid='sidebar-me']").element);
+        expect(document.activeElement).toBe(w.get("[data-testid='sidebar-settings']").element);
+    });
+
+    test("Settings opens from her own menu too", async () => {
+        const w = await mountBlock(1200);
+
+        await w.get("[data-testid='sidebar-me']").trigger("click");
+        await settle();
+        document.querySelector<HTMLElement>("[role='menu'] [data-key='settings']")!.click();
+        await settle();
+
+        expect(settingsDialog()).not.toBeNull();
+        expect(document.querySelector("[role='menu']")).toBeNull();
+    });
+
+    // Text size is this computer's: the block draws the whole chat by it, and it is still there after a reload.
+    test("a text size picked in Settings is the whole chat's at once, and the next page's", async () => {
+        const w = await mountBlock(1200);
+        expect(w.get("[data-testid='chat-shell']").attributes("data-text-size")).toBe("default");
+
+        await w.get("[data-testid='sidebar-settings']").trigger("click");
+        await settle();
+        await openSection("appearance");
+        document.querySelectorAll<HTMLElement>("[data-testid='text-size-option']")[2].click();
+        await settle();
+        expect(w.get("[data-testid='chat-shell']").attributes("data-text-size")).toBe("large");
+        w.unmount();
+
+        const again = await mountBlock(1200);
+        expect(again.get("[data-testid='chat-shell']").attributes("data-text-size")).toBe("large");
+        localStorage.clear();
+    });
+
+    // The shell asks Rock and holds how it went, so a refusal that comes after Settings was closed is
+    // said over the conversation, and one not yet let go is still there when Settings opens again.
+    test("Sign out of every desktop app is the shell's, and a refusal is said wherever the person is until it is let go", async () => {
+        window.rockChatDesktop = { live: jest.fn(), badge: jest.fn(), dismiss: jest.fn(), notify: jest.fn(), listen: () => () => undefined } as unknown as Window["rockChatDesktop"];
+        try {
+            const w = await mountBlock(1200);
+            const state = mockShell!.state as { appSignOut: string };
+            const refusal = (): Element | null => document.querySelector("[data-testid='error-toast'] [data-code='app-sign-out']");
+            await w.get("[data-testid='sidebar-settings']").trigger("click");
+            await settle();
+            await openSection("desktop");
+            document.querySelector<HTMLElement>("[data-testid='sign-out-ask']")!.click();
+            await settle();
+            document.querySelector<HTMLElement>("[data-testid='sign-out-yes']")!.click();
+            await settle();
+            expect(mockShell!.signOutApps).toHaveBeenCalledTimes(1);
+
+            document.querySelector<HTMLElement>("[data-testid='settings-close']")!.click();
+            await fadeOut();
+            expect(refusal()).toBeNull();
+            state.appSignOut = "failed";
+            await settle();
+            expect(refusal()?.textContent).toContain("Couldn't sign out your desktop apps.");
+
+            // one voice: the window says it while it is open, the toast while it is not
+            await w.get("[data-testid='sidebar-settings']").trigger("click");
+            await settle();
+            expect(refusal()).toBeNull();
+            await openSection("desktop");
+            expect(document.querySelector("[data-testid='sign-out-apps'] [data-testid='switch-note']")?.textContent).toContain("Couldn't sign out your desktop apps.");
+            document.querySelector<HTMLElement>("[data-testid='settings-close']")!.click();
+            await fadeOut();
+
+            const button = (label: string): HTMLElement => Array.from(refusal()!.querySelectorAll<HTMLElement>("button")).find(one => (one.getAttribute("aria-label") ?? one.textContent!.trim()) === label)!;
+            button("Try again").click();
+            await settle();
+            expect(mockShell!.signOutApps).toHaveBeenCalledTimes(2);
+            expect(refusal()).toBeNull();
+
+            state.appSignOut = "failed";
+            await settle();
+            button("Dismiss").click();
+            await settle();
+            expect(state.appSignOut).toBe("none");
+            expect(refusal()).toBeNull();
+        }
+        finally {
+            delete window.rockChatDesktop;
+        }
     });
 
     // Unblock asks in the row itself, on the Blocked people page, so only its yes reaches the shell;
@@ -8774,7 +8855,7 @@ describe("settings", () => {
         blocks.state.people = [sam];
         blocks.state.listState = "loaded";
 
-        await w.get("[data-testid='sidebar-me']").trigger("click");
+        await w.get("[data-testid='sidebar-settings']").trigger("click");
         await settle();
         expect(blocks.load).toHaveBeenCalledTimes(1);
 
@@ -8990,7 +9071,7 @@ describe("a shell rebuilt by a birthdate save", () => {
     test("opening Chat settings reads the new shell's blocked people", async () => {
         const { w, old } = await mountRebuilt();
 
-        await w.get("[data-testid='sidebar-me']").trigger("click");
+        await w.get("[data-testid='sidebar-settings']").trigger("click");
         await settle();
 
         expect(partOf(mockShell!, "blocks").load).toHaveBeenCalledTimes(1);
@@ -9250,7 +9331,7 @@ describe("the person a composer's Busy note is about", () => {
     });
 });
 
-// Her own status is set from her face at the sidebar's foot and from Chat settings' Status group,
+// Her own status is set from her own menu at the sidebar's foot and from Settings' Status group,
 // one menu in both places. Each tab closes its choices once that tab has learned the church is read
 // only, from its own exchange or its own refused call, as its composer closes: the menu still
 // opens, every item drawn but never chosen and the banner's words as its note. A tab that has not
@@ -9258,8 +9339,12 @@ describe("the person a composer's Busy note is about", () => {
 describe("her own status", () => {
     const banner = "Cedar Hill's chat is read only until 9.";
 
-    function face(w: VueWrapper): HTMLElement {
-        return w.get("[data-testid='status-face']").element as HTMLElement;
+    /** Opens her own menu by her face, then its Status row, which lists the choices. */
+    async function openOwnStatus(w: VueWrapper): Promise<void> {
+        (w.get("[data-testid='sidebar-me']").element as HTMLElement).click();
+        await settle();
+        document.querySelector<HTMLElement>("[role='menu'] [data-key='status']")!.click();
+        await settle();
     }
 
     function shellState(shell: Record<string, unknown>): Record<string, unknown> {
@@ -9267,18 +9352,17 @@ describe("her own status", () => {
     }
 
     async function openSettingsChange(w: VueWrapper): Promise<HTMLElement> {
-        await w.get("[data-testid='sidebar-me']").trigger("click");
+        await w.get("[data-testid='sidebar-settings']").trigger("click");
         await settle();
         return document.querySelector<HTMLElement>("[role='dialog'] [data-testid='status-change']")!;
     }
 
-    test("is set from her face at the foot, and from Chat settings, by one save", async () => {
+    test("is set from her own menu at the foot, and from Settings, by one save", async () => {
         const w = await mountBlock(1200);
         shellState(mockShell!).isStatusShown = true;
         await settle();
 
-        face(w).click();
-        await settle();
+        await openOwnStatus(w);
         document.querySelector<HTMLElement>("[role='menu'] [data-key='appear_offline']")!.click();
         await settle();
         const prefs = mockShell!.prefs as { setStatus: jest.Mock };
@@ -9298,34 +9382,49 @@ describe("her own status", () => {
         Object.assign((mockShell!.prefs as { state: { me: Record<string, unknown> } }).state.me, { busy_until: "infinity" });
         await settle();
 
-        face(w).click();
-        await settle();
+        await openOwnStatus(w);
 
         expect(document.querySelector("[role='menu'] [aria-checked='true']")?.getAttribute("data-key")).toBe("busy-off");
     });
 
-    test("with online status off, the foot is the one settings button and Chat settings still holds the Status group", async () => {
+    test("with online status off, her own menu has no Status and Settings still holds the Status group", async () => {
         const w = await mountBlock(1200);
 
-        expect(w.find("[data-testid='status-face']").exists()).toBe(false);
+        (w.get("[data-testid='sidebar-me']").element as HTMLElement).click();
+        await settle();
+        expect(Array.from(document.querySelectorAll<HTMLElement>("[role='menu'] [data-key]")).map(item => item.dataset.key)).toEqual(["settings"]);
+        (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        await settle();
+
         const change = await openSettingsChange(w);
         expect(change).not.toBeNull();
         expect(change.hasAttribute("aria-disabled")).toBe(false);
     });
 
-    /** Opens the menu from a button and reads it, its note or null and whether every item is drawn but never chosen, then closes it. */
-    async function readMenu(button: HTMLElement): Promise<{ note: string | null, isClosed: boolean }> {
-        button.click();
-        await settle();
-        const menuElement = document.querySelector("[role='menu']")!;
+    /** Reads the status menu as it is open, its note or null and whether every item is drawn but never chosen, then closes it and any menu it opened from. */
+    async function readOpenMenu(): Promise<{ note: string | null, isClosed: boolean }> {
+        const menuElement = document.querySelector("[role='menu'] [role='menuitemradio']")!.closest("[role='menu']")!;
         const radios = Array.from(menuElement.querySelectorAll("[role='menuitemradio']"));
         const read = {
             note: menuElement.querySelector("[data-testid='menu-note']")?.textContent?.trim() ?? null,
             isClosed: radios.length > 0 && radios.every(radio => radio.getAttribute("aria-disabled") === "true")
         };
-        (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-        await settle();
+        while (document.querySelector("[role='menu']")) {
+            (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+            await settle();
+        }
         return read;
+    }
+
+    async function readMenu(button: HTMLElement): Promise<{ note: string | null, isClosed: boolean }> {
+        button.click();
+        await settle();
+        return readOpenMenu();
+    }
+
+    async function readOwnStatus(w: VueWrapper): Promise<{ note: string | null, isClosed: boolean }> {
+        await openOwnStatus(w);
+        return readOpenMenu();
     }
 
     test("is closed in the tab that has learned the church is read only, the other tab's left open, and opens again after", async () => {
@@ -9346,10 +9445,10 @@ describe("her own status", () => {
             Object.assign(shellState(shellB), { isComposerOpen: false, service: { state: "read_only", banner } });
             await settle();
 
-            // the face still opens, on a phone too, and the menu says why nothing in it can be chosen
-            expect(face(tabB).hasAttribute("aria-disabled")).toBe(false);
-            expect(await readMenu(face(tabB))).toEqual({ note: banner, isClosed: true });
-            expect(await readMenu(face(tabA))).toEqual({ note: null, isClosed: false });
+            // her menu still opens, on a phone too, and its choices say why none of them can be chosen
+            expect(tabB.get("[data-testid='sidebar-me']").attributes("aria-disabled")).toBeUndefined();
+            expect(await readOwnStatus(tabB)).toEqual({ note: banner, isClosed: true });
+            expect(await readOwnStatus(tabA)).toEqual({ note: null, isClosed: false });
 
             // B's settings group is closed the same way
             const change = await openSettingsChange(tabB);
@@ -9358,31 +9457,31 @@ describe("her own status", () => {
             // the church's banner gone, the sentence read only always has
             Object.assign(shellState(shellB), { service: { state: "read_only", banner: null } });
             await settle();
-            expect(await readMenu(face(tabB))).toEqual({ note: "Chat is read-only while we do some maintenance. You can read messages but not send them.", isClosed: true });
+            expect(await readOwnStatus(tabB)).toEqual({ note: "Chat is read-only while we do some maintenance. You can read messages but not send them.", isClosed: true });
 
             // maintenance leaves it open: a choice there is sent once the platform takes it
             Object.assign(shellState(shellB), { service: { state: "maintenance", banner: null } });
             await settle();
-            expect(await readMenu(face(tabB))).toEqual({ note: null, isClosed: false });
+            expect(await readOwnStatus(tabB)).toEqual({ note: null, isClosed: false });
             expect(await readMenu(change)).toEqual({ note: null, isClosed: false });
 
             Object.assign(shellState(shellB), { isComposerOpen: true, service: { state: "normal", banner: null } });
             await settle();
-            expect(await readMenu(face(tabB))).toEqual({ note: null, isClosed: false });
+            expect(await readOwnStatus(tabB)).toEqual({ note: null, isClosed: false });
         }
         finally {
             tabA.unmount();
         }
     });
 
-    test("while her choice keeps failing to save, her face's menu and the Status group say so, until it lands", async () => {
+    test("while her choice keeps failing to save, her own menu's choices and the Status group say so, until it lands", async () => {
         const w = await mountBlock(1200);
         shellState(mockShell!).isStatusShown = true;
         const prefsState = (mockShell!.prefs as { state: { isStatusRetrying: boolean } }).state;
         prefsState.isStatusRetrying = true;
         await settle();
 
-        expect(await readMenu(face(w))).toEqual({ note: "Not saved yet. Trying again.", isClosed: false });
+        expect(await readOwnStatus(w)).toEqual({ note: "Not saved yet. Trying again.", isClosed: false });
         const change = await openSettingsChange(w);
         expect(document.querySelector("[role='dialog'] [data-testid='status-row'] [data-testid='switch-note']")?.textContent?.trim()).toBe("Not saved yet. Trying again.");
         expect(await readMenu(change)).toEqual({ note: "Not saved yet. Trying again.", isClosed: false });
@@ -9414,7 +9513,6 @@ describe("her own status", () => {
         expect(document.querySelector("[role='menu']")).toBeNull();
         expect(document.querySelector("[role='dialog']")).toBe(dialog);
         expect(document.activeElement).toBe(change);
-        expect(w.find("[data-testid='status-face']").exists()).toBe(false);
     });
 
     test("draws the sidebar again only when what it shows moves, not on every render of the block", async () => {
@@ -9464,17 +9562,28 @@ describe("an administrator's Browse and settings", () => {
         expect(w.findAll("[data-testid='directory-show-option']").map(option => option.text())).toEqual(["All", "Not joined"]);
     });
 
-    test("Privacy is followed by the person's own list and Notifications", async () => {
+    test("Settings shows an administrator the same sections as anyone, and the same groups in each", async () => {
         const w = await mountBlock(1200);
+        const sections = (): HTMLElement[] => Array.from(document.querySelectorAll<HTMLElement>("[data-testid='settings-section']"));
+
+        /** Every section's groups, by their labels, as the window shows them one after another. */
+        async function readSections(): Promise<string[][]> {
+            const read: string[][] = [];
+            for (const section of sections()) {
+                section.click();
+                await settle();
+                read.push([section.dataset.section ?? "", ...Array.from(document.querySelectorAll("[role='dialog'] .chat-sg-lbl")).map(label => label.textContent?.trim() ?? "")]);
+            }
+            return read;
+        }
+
+        await w.get("[data-testid='sidebar-settings']").trigger("click");
+        await settle();
+        const asAnyone = await readSections();
+        expect(asAnyone[0]).toEqual(["you", "Status", "What others see", "Who can reach you"]);
+
         asAdministrator();
         await settle();
-
-        await w.get("[data-testid='sidebar-me']").trigger("click");
-        await settle();
-
-        const privacy = document.querySelector("[data-testid='settings-privacy']");
-        expect(privacy).not.toBeNull();
-        expect(privacy!.nextElementSibling).toBe(document.querySelector("[data-testid='settings-list']"));
-        expect(privacy!.nextElementSibling!.nextElementSibling).toBe(document.querySelector("[data-testid='settings-notifications']"));
+        expect(await readSections()).toEqual(asAnyone);
     });
 });

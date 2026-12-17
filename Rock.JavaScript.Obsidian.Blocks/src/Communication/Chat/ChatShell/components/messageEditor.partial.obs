@@ -38,7 +38,7 @@
                     <Button v-bind="attrs" :disabled="isSaving" kind="ghost" size="sm" icon="clock" class="chat-editor-time" data-testid="edit-time">{{ laterTitle(at, later.now()) }}</Button>
                 </template>
             </LaterMenu>
-            <span v-if="!isPhone" class="chat-editor-hint"><kbd>Esc</kbd> to cancel, <kbd>Enter</kbd> to save</span>
+            <span v-if="!isPhone" class="chat-editor-hint"><kbd>Esc</kbd> to cancel, <kbd>{{ sendKeys.send }}</kbd> to save</span>
             <Button kind="ghost" size="sm" data-testid="edit-cancel" :disabled="isSaving" @click="emit('cancel')">Cancel</Button>
             <!-- Held while the save is out, so a second press does not send the same edit twice, while there is nothing to save, and while chat cannot reach its server. -->
             <Button kind="brand"
@@ -174,6 +174,7 @@
     import { isMotionReduced } from "../ui/viewport.partial";
     import { messageForError } from "../errors.partial";
     import { isHeldByConnection } from "../connection.partial";
+    import { useSendKeys } from "../shortcuts.partial";
     import { ChatError, DisplayPiece, TimelineMessage } from "../types.partial";
     import { laterRefusal, laterTitle, SendLater, WallTime } from "../sendLater.partial";
     import LaterMenu from "./laterMenu.partial.obs";
@@ -241,6 +242,9 @@
     }
 
     const { isPhone, connection } = useChatSession();
+
+    /** The keys the hint under the box names. */
+    const sendKeys = useSendKeys();
 
     /** Saving waits while the whole chat's connection state shows, as sending does; the words stay. */
     const isSavePaused = computed((): boolean => (connection?.value.cause ?? "ok") !== "ok");

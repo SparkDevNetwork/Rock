@@ -31,7 +31,7 @@
             <!--
                 Message first, then View profile, Rock's page for this person in a new tab where Rock
                 found this viewer may view it, then a square More for Block and Report. Their own panel leads to
-                Chat settings alone; a blocked person's says so and keeps the More, with Unblock and Report.
+                Settings alone; a blocked person's says so and keeps the More, with Unblock and Report.
             -->
             <div class="chat-pp-acts" data-testid="profile-actions">
                 <div v-if="person.is_blocked" class="chat-pp-muted" data-testid="profile-blocked">
@@ -48,7 +48,7 @@
                         <Button block
                                 icon="settings"
                                 data-testid="profile-settings"
-                                @click="emit('settings')">Chat settings</Button>
+                                @click="emit('settings')">Settings</Button>
                     </span>
                     <template v-else>
                         <span v-if="person.can_message" class="chat-pp-wide">
@@ -531,7 +531,7 @@
         (e: "close"): void;
         (e: "back"): void;
         (e: "message", person: PersonProfile): void;
-        /** The person's own panel's Chat settings. */
+        /** The person's own panel's Settings. */
         (e: "settings"): void;
         /** Block, which a confirmation asks first, and Unblock, which needs none. */
         (e: "block", person: PersonProfile): void;

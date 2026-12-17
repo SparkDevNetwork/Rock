@@ -25,10 +25,10 @@
 import { flushPromises, mount, VueWrapper } from "@vue/test-utils";
 import { readFileSync } from "fs";
 import { join } from "path";
-import { defineComponent, h, nextTick, reactive } from "vue";
+import { defineComponent, h, nextTick, reactive, watch } from "vue";
 import ChannelIntro from "../../../../../src/Communication/Chat/ChatShell/components/channelIntro.partial.obs";
 import MessageFeed from "../../../../../src/Communication/Chat/ChatShell/components/messageFeed.partial.obs";
-import { providedSession } from "../sessionShapes";
+import { computerOf, providedSession } from "../sessionShapes";
 import ActionBar from "../../../../../src/Communication/Chat/ChatShell/components/actionBar.partial.obs";
 import MessageRow from "../../../../../src/Communication/Chat/ChatShell/components/messageRow.partial.obs";
 import Skeleton from "../../../../../src/Communication/Chat/ChatShell/ui/skeleton.partial.obs";
@@ -3517,6 +3517,45 @@ describe("loading older messages", () => {
             await nextTick();
 
             expect(scroller.scrollTop).toBe(600);
+        }
+        finally {
+            rows.mockRestore();
+            heights.mockRestore();
+        }
+    });
+});
+
+// Another text size draws every row at another height at once, which the browser's own anchoring
+// does not hold through, so the feed keeps the row being read where it stands.
+describe("the text size changing", () => {
+    test("keeps the message being read where it stands", async () => {
+        const computer = computerOf();
+        const wrapper = mount(MessageFeed, inSession({
+            props: { pending: [], personAliasGuid: me, timeline: timeline([1, 2, 3, 4, 5, 6].map(id => message(id, anna, at(14, 40 + id)))) },
+            global: { provide: providedSession({ computer, me: { personAliasGuid: me } }) }
+        }));
+        // the rows grow as the chat's root is drawn again with the new size, not as it is chosen
+        let isLargeDrawn = false;
+        watch(computer.textSize, size => isLargeDrawn = size === "large");
+        const rowHeight = (): number => isLargeDrawn ? 400 : 300;
+        const drawn = (): Element[] => wrapper.findAll("[data-message-id]").map(row => row.element);
+        const rows = jest.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
+            return drawn().includes(this) ? rowHeight() * drawn().indexOf(this) : 0;
+        });
+        const heights = jest.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+            return this.dataset.messageId ? rowHeight() : 0;
+        });
+        try {
+            // the third message's top, 100px above the top of what shows
+            placeScroll(wrapper, 700, 1800, 500);
+            const scroller = wrapper.get("[data-testid='message-feed']").element as HTMLElement;
+            Object.defineProperty(scroller, "scrollHeight", { configurable: true, get: () => 6 * rowHeight() });
+            layContent(wrapper, () => 6 * rowHeight());
+
+            computer.setTextSize("large");
+            await nextTick();
+
+            expect(scroller.scrollTop).toBe(900);
         }
         finally {
             rows.mockRestore();

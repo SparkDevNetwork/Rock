@@ -259,7 +259,7 @@
     min-width: 0;
     max-width: 100%;
     padding: 6px 13px 7px;
-    font-size: var(--chat-fs-body);
+    font-size: var(--chat-fs-message);
     line-height: 1.45;
     color: var(--chat-text);
     background: var(--chat-bubble);
