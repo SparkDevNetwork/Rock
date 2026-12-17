@@ -294,6 +294,12 @@
             default: () => []
         },
 
+        /** Whether Report is offered: a person is reported in the room their card was opened from. */
+        canReport: {
+            type: Boolean,
+            default: true
+        },
+
         /** A block or unblock of this person is out, so its item waits for it. */
         isBlockBusy: {
             type: Boolean,
@@ -430,13 +436,14 @@
     /**
      * Block for anyone else, Unblock for someone blocked, held while either is out; then Report
      * either way, since blocking first and reporting later is the common order. A bot is never
-     * reported as a person, which the platform refuses too; its posts are reported as messages.
+     * reported as a person, which the platform refuses too; its posts are reported as messages. Nor
+     * is anyone from a card no room was open under, since a report belongs to a room.
      */
     const moreItems = computed((): MenuItem[] => [
         props.person.is_blocked
             ? { key: "unblock", label: "Unblock", icon: "ban", isDisabled: props.isBlockBusy }
             : { key: "block", label: "Block", icon: "ban", isDanger: true, isDisabled: props.isBlockBusy },
-        ...(isBot.value ? [] : [{ key: "report", label: "Report", icon: "flag" }])
+        ...(isBot.value || !props.canReport ? [] : [{ key: "report", label: "Report", icon: "flag" }])
     ]);
 
     /** Where the popover places the card and grows it from, toward what opened it; in place where nothing did. */

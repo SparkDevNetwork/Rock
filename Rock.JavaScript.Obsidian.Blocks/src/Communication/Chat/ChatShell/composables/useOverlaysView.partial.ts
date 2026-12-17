@@ -346,14 +346,11 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
         openCard(who, personAliasGuid, channelId, "panel", face);
     }
 
-    /** A person pressed on a plugin's page, which stands over no one room: their card is read in the open room, else the first one listed. */
+    /** A person pressed on a plugin's page, which stands over the open room, or over none: their card is read for either. */
     function onPagePerson(personAliasGuid: string, opener: HTMLElement): void {
-        const channelId = activeChannelId.value ?? shell.value.channels.rows[0]?.channel_id;
-        if (channelId) {
-            // as a member row's press: Safari leaves a pressed button unfocused
-            opener.focus({ preventScroll: true });
-            openCard(opener, personAliasGuid, channelId, "opener");
-        }
+        // as a member row's press: Safari leaves a pressed button unfocused
+        opener.focus({ preventScroll: true });
+        openCard(opener, personAliasGuid, activeChannelId.value, "opener");
     }
 
     /** The details dialog's member count gives way to the members panel, which takes focus. */
@@ -550,8 +547,8 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
 
     // #region Functions
 
-    /** Opens a person's card for a room where what asked says it stands, drawn afresh each time. */
-    function openCard(anchor: HTMLElement, personAliasGuid: string, channelId: string, place: CardPlace, face: HTMLElement | null = null): void {
+    /** Opens a person's card for a room, or for none, where what asked says it stands, drawn afresh each time. */
+    function openCard(anchor: HTMLElement, personAliasGuid: string, channelId: string | null, place: CardPlace, face: HTMLElement | null = null): void {
         cardAnchor.value = anchor;
         cardPlace.value = place;
         cardFace.value = face;

@@ -1058,8 +1058,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
         return { ok: true, page: { channels: page.channels ?? [], total: page.total ?? 0 } };
     }
 
-    /** One person for the profile card, as the room the card was opened from shows them. */
-    async function getPerson(personAliasGuid: string, channelId: string): Promise<PersonProfileResult> {
+    /** One person for the profile card, as the room the card was opened from shows them, or as no room does. */
+    async function getPerson(personAliasGuid: string, channelId: string | null): Promise<PersonProfileResult> {
         const result = await call("chat_get_person", { p_person_alias_guid: personAliasGuid, p_channel_id: channelId });
         if (!result.ok) {
             return { ok: false, error: result.error };

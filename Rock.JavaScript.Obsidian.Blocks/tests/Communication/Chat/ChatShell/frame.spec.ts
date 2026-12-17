@@ -9800,6 +9800,30 @@ describe("a plugin's page about points", () => {
         expect(w.find("[data-testid='main-view']").exists()).toBe(true);
     });
 
+    test.each([1200, 390])("opens a person's profile at %i with no conversation open, nor any to open, and no Report without a room", async width => {
+        const w = await mountBlock(width);
+        setPoints(true);
+        (mockShell!.channels as { rows: SidebarRow[] }).rows = [];
+        (w.vm as unknown as { openMainView: (kind: string) => void }).openMainView("points");
+        await settle();
+        await settle();
+
+        await w.get("[data-testid='plugin-page']").trigger("click");
+
+        expect(profileOf().openCard).toHaveBeenLastCalledWith("anna-kim", null);
+        profileOf().state.card = {
+            personAliasGuid: "anna-kim", channelId: null, rock: { kind: "failed" },
+            person: { person_alias_guid: "anna-kim", nick_name: "Anna", last_name: "Kim", avatar_url: null, is_self: false, is_leader: false, details: null, can_message: true, dm_channel_id: null, chat_points: 3 }
+        } as never;
+        await settle();
+        const profile = document.querySelector<HTMLElement>(`[data-testid='${width === 390 ? "profile-panel" : "profile-card"}']`)!;
+        expect(profile.textContent).toContain("Anna Kim");
+        profile.querySelector<HTMLElement>("[data-testid='profile-more']")!.click();
+        await settle();
+        const items = [...document.querySelectorAll("[role='menuitem']")].map(item => item.textContent?.trim());
+        expect(items).toEqual(["Block"]);
+    });
+
     test("begins a point in the open channel's box and sends nothing", async () => {
         const w = await mountBlock(1200);
         setPoints(true);

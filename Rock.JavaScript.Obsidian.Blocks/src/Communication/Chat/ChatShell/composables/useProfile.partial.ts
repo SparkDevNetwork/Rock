@@ -34,10 +34,10 @@ export type ProfileRockState =
     | { kind: "answered", details: ChatProfileDetailsBag }
     | { kind: "failed" };
 
-/** The open profile card: whom it is for, the room it was opened from, the person once read, and Rock's half. */
+/** The open profile card: whom it is for, the room it was opened from if one was, the person once read, and Rock's half. */
 export type ProfileCardState = {
     personAliasGuid: string;
-    channelId: string;
+    channelId: string | null;
     person: PersonProfile | null;
     rock: ProfileRockState;
     /** While details are unverified, a cleared answer says nothing about the person's choice. */
@@ -60,7 +60,7 @@ export type ProfileState = {
 /** What the profile reaches outside itself. */
 export type ProfileDependencies = {
     /** Reads one person for the profile card, chat_get_person through the shell's call path. */
-    getPerson: (personAliasGuid: string, channelId: string) => Promise<PersonProfileResult>;
+    getPerson: (personAliasGuid: string, channelId: string | null) => Promise<PersonProfileResult>;
 
     /** Rock's half of a profile card, or null when Rock gave no answer; without it, the card has none. */
     getProfileDetails?: (personAliasGuid: string) => Promise<ChatProfileDetailsBag | null>;
@@ -70,11 +70,11 @@ export type ProfileDependencies = {
 export type Profile = {
     state: ProfileState;
 
-    /** Opens the profile card for a person, read for the room it was opened from. */
-    openCard: (personAliasGuid: string, channelId: string) => void;
+    /** Opens the profile card for a person, read for the room it was opened from, or for none. */
+    openCard: (personAliasGuid: string, channelId: string | null) => void;
 
     /** Reads a person's current profile and the conversation they already share with the reader. */
-    readPerson: (personAliasGuid: string, channelId: string) => Promise<PersonProfile | null>;
+    readPerson: (personAliasGuid: string, channelId: string | null) => Promise<PersonProfile | null>;
 
     /** Closes the profile card; an answer still on its way is dropped. */
     closeCard: () => void;
@@ -142,7 +142,7 @@ export function createProfile(dependencies: ProfileDependencies): Profile {
     let rockAsk = 0;
 
     /** The card and a member's Message share the platform's current profile and messaging rights. */
-    async function readPerson(personAliasGuid: string, channelId: string): Promise<PersonProfile | null> {
+    async function readPerson(personAliasGuid: string, channelId: string | null): Promise<PersonProfile | null> {
         if (isStopped) {
             return null;
         }
@@ -221,7 +221,7 @@ export function createProfile(dependencies: ProfileDependencies): Profile {
     return {
         state,
 
-        openCard: (personAliasGuid: string, channelId: string): void => {
+        openCard: (personAliasGuid: string, channelId: string | null): void => {
             if (isStopped) {
                 return;
             }
