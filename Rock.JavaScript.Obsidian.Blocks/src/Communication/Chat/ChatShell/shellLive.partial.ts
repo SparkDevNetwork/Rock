@@ -68,7 +68,7 @@ export type ShellLiveDependencies = {
     onScheduledArrival?: (channel: string) => void;
 
     /** The shell's modules, each made before this. */
-    modules: Pick<ChatShell, "reveal" | "channels" | "timelines" | "threads" | "messageActions" | "pins" | "reactions" | "mentions" | "search" | "rooms" | "roomKindOf" | "members" | "prefs" | "blocks" | "sender" | "directMessages" | "problems" | "presence" | "profile">;
+    modules: Pick<ChatShell, "reveal" | "channels" | "timelines" | "threads" | "messageActions" | "pins" | "reactions" | "mentions" | "search" | "rooms" | "roomKindOf" | "members" | "prefs" | "blocks" | "sender" | "directMessages" | "problems" | "presence" | "profile" | "nameBadges">;
 
     /** The shell's one call path. */
     call: (name: string, args: Record<string, unknown>) => Promise<CallResult>;
@@ -176,7 +176,7 @@ const recentSidebarMs = 5_000;
  */
 export function createShellLive(dependencies: ShellLiveDependencies): ShellLive {
     const { state, modules, call, report, thrown, applySave, favorites, connection, recheck, mendMs, personAliasGuid, closeActive, mark, isStopped } = dependencies;
-    const { reveal, channels, timelines, threads, messageActions, pins, reactions, mentions, search, rooms, roomKindOf, members, prefs, blocks, sender, directMessages, problems, presence, profile } = modules;
+    const { reveal, channels, timelines, threads, messageActions, pins, reactions, mentions, search, rooms, roomKindOf, members, prefs, blocks, sender, directMessages, problems, presence, profile, nameBadges } = modules;
 
     /** The pending wait before a recheck, so a stopped or ended shell can cancel it. */
     let recheckTimer: ReturnType<typeof setTimeout> | null = null;
@@ -562,6 +562,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         rooms.resync();
         search.resync();
         profile.resync();
+        nameBadges.resync();
         if (channelId && isUnopened) {
             dependencies.reopen(channelId);
         }

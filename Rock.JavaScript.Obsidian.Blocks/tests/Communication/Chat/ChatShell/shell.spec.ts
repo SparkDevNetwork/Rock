@@ -2213,6 +2213,7 @@ describe("what the platform may send a released client", () => {
 
     test.each(["personal", "channel"])("a resync on the %s topic reloads the sidebar and the open channel", async where => {
         const h = await started();
+        const refreshBadges = jest.spyOn(h.shell.nameBadges, "resync");
         const before = { ...h.counts };
         const pendingBefore = h.history[channelA]?.length ?? 0;
 
@@ -2224,6 +2225,7 @@ describe("what the platform may send a released client", () => {
         }
         await settle();
 
+        expect(refreshBadges).toHaveBeenCalledTimes(1);
         expect(h.counts.bootstraps).toBe(before.bootstraps + 1);
         expect(h.history[channelA]?.length ?? 0).toBe(pendingBefore + 1);
         expect(h.counts.mints).toBe(before.mints);

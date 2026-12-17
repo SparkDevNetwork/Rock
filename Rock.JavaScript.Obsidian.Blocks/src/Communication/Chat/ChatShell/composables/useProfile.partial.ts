@@ -40,6 +40,8 @@ export type ProfileCardState = {
     channelId: string;
     person: PersonProfile | null;
     rock: ProfileRockState;
+    /** While details are unverified, a cleared answer says nothing about the person's choice. */
+    detailsCheck?: "checking" | "failed";
 };
 
 /**
@@ -126,7 +128,6 @@ export function createProfile(dependencies: ProfileDependencies): Profile {
     let cardRefresh = 0;
     // Each read of the open card's person moves this on, so only the newest lands, whatever asked for it.
     let personRead = 0;
-    let detailsVersion = 0;
     // The person's points changed while the card's first read was out, so its answer may be from before.
     let isChangedWhileOpening = false;
     let cardWaitTimer: ReturnType<typeof setTimeout> | null = null;
@@ -160,9 +161,19 @@ export function createProfile(dependencies: ProfileDependencies): Profile {
 
         const generation = cardGeneration;
         const read = ++personRead;
+        if (card.detailsCheck) {
+            card.detailsCheck = "checking";
+        }
         void readPerson(card.personAliasGuid, card.channelId).then(person => {
-            if (person && !isStopped && generation === cardGeneration && read === personRead && state.card) {
-                state.card = { ...state.card, person };
+            if (isStopped || generation !== cardGeneration || read !== personRead || !state.card) {
+                return;
+            }
+
+            if (person) {
+                state.card = { ...state.card, person, detailsCheck: undefined };
+            }
+            else if (state.card.detailsCheck) {
+                state.card.detailsCheck = "failed";
             }
         });
     }
@@ -217,7 +228,6 @@ export function createProfile(dependencies: ProfileDependencies): Profile {
 
             cancelCardWait();
             const generation = ++cardGeneration;
-            const version = detailsVersion;
             isChangedWhileOpening = false;
             const kept = rockAnswers.get(personAliasGuid.toLowerCase());
             const card: ProfileCardState = {
@@ -254,7 +264,7 @@ export function createProfile(dependencies: ProfileDependencies): Profile {
                 }
 
                 cancelCardWait();
-                state.card = { ...current, person: version === detailsVersion ? read : { ...read, details: null } };
+                state.card = { ...current, person: current.detailsCheck ? { ...read, details: null } : read };
                 read = undefined;
                 if (isChangedWhileOpening) {
                     rereadCard();
@@ -333,11 +343,14 @@ export function createProfile(dependencies: ProfileDependencies): Profile {
         resync: refreshOpenCard,
 
         invalidateDetails: (): void => {
-            detailsVersion++;
-            if (state.card?.person) {
-                state.card.person = { ...state.card.person, details: null };
+            const card = state.card;
+            if (card) {
+                card.detailsCheck = "checking";
+                if (card.person) {
+                    card.person = { ...card.person, details: null };
+                }
+                refreshOpenCard();
             }
-            refreshOpenCard();
         },
 
         stop: (): void => {

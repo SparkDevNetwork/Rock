@@ -66,6 +66,30 @@ test("two columns with repeated authors share batches, including empty answers",
     expect(removeChannel).toHaveBeenCalledTimes(1);
 });
 
+test("resync clears a missed privacy change and retries a failed batch", async () => {
+    const { reader, status, replies, call } = setup();
+    reader.register("anna");
+    status("SUBSCRIBED");
+    await nextTick();
+    const answer = { ok: true, data: { anna: ["key"] } } as const;
+    replies[0](answer);
+    await nextTick();
+    expect(reader.of("anna")).toHaveLength(1);
+    reader.resync();
+    expect(reader.of("anna")).toEqual([]);
+    await nextTick();
+    replies[1]({ ok: false, status: 503, error: { code: "rpc.transport", severity: "failed" }, retryAfterSeconds: null });
+    await nextTick();
+    expect(reader.of("anna")).toEqual([]);
+    expect(call).toHaveBeenCalledTimes(2);
+    reader.resync();
+    await nextTick();
+    replies[2](answer);
+    await nextTick();
+    expect(reader.of("anna")).toHaveLength(1);
+    reader.stop();
+});
+
 test("opt-out, another room or loss of the private topic drops stale answers, even in flight", async () => {
     const { reader, status, signal, room, replies } = setup();
     reader.register("anna");

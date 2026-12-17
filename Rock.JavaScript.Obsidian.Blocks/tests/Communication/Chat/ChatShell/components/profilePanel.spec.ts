@@ -312,6 +312,13 @@ describe("shared conversations", () => {
 });
 
 describe("the private note", () => {
+    test.each(["checking", "failed"])("does not claim privacy or show old contact rows while a check is %s", detailsCheck => {
+        const w = mountPanel(profile({ details: null }), { detailsCheck, rock: answered() });
+        expect(w.text().includes("Couldn’t refresh profile details.")).toBe(detailsCheck === "failed");
+        expect(w.find("[data-testid='profile-note']").exists()).toBe(false);
+        expect(w.find("[data-testid='profile-details']").exists()).toBe(false);
+    });
+
     test("says a person who keeps their details private does, by their first name, with no details block", () => {
         const w = mountCard(profile({ details: null }), { rock: { kind: "answered", details: { isShown: false } } });
 

@@ -587,6 +587,7 @@
                                       :person="shell.profile.state.card.person"
                                       :campuses="campuses"
                                       :badges="shell.channels.badges"
+                                      :detailsCheck="shell.profile.state.card.detailsCheck"
                                       :rock="shell.profile.state.card.rock"
                                       :isLavaConfigured="isProfileLavaConfigured"
                                       :mayViewProfile="config.mayViewProfile === true"

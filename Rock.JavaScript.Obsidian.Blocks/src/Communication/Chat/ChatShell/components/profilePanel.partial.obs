@@ -122,7 +122,8 @@
                      data-testid="profile-lava"
                      v-html="rockDetails.lavaHtml"></div>
             </div>
-            <p v-else-if="!person.is_self && !isBot" class="chat-pp-note" data-testid="profile-note"><Icon class="chat-pp-ic" name="eye-off" size="xs" />{{ sentenceName }} keeps profile details private.</p>
+            <p v-else-if="detailsCheck === 'failed' && !isBot" class="chat-pp-note">Couldn’t refresh profile details.</p>
+            <p v-else-if="!detailsCheck && !person.is_self && !isBot" class="chat-pp-note" data-testid="profile-note"><Icon class="chat-pp-ic" name="eye-off" size="xs" />{{ sentenceName }} keeps profile details private.</p>
 
             <!-- The rooms the two are both in, newest activity first as the platform sends them, each opening its room. -->
             <section v-if="sharedRooms.length > 0" class="chat-pp-sec" data-testid="profile-shared">
@@ -453,7 +454,7 @@
     import ProfilePoints from "./profilePoints.partial.obs";
     import PanelHost from "../ui/panelHost.partial.obs";
     import { calledName, cardStatusWords, personName, shownStatus } from "../ui/face.partial";
-    import { ProfileRockState } from "../composables/useProfile.partial";
+    import { ProfileCardState, ProfileRockState } from "../composables/useProfile.partial";
     import { useFaceStatus } from "../composables/usePresenceStatus.partial";
     import { ChatBadge, PersonProfile, SharedConversation } from "../types.partial";
 
@@ -465,6 +466,8 @@
             type: Object as PropType<PersonProfile>,
             required: true
         },
+
+        detailsCheck: String as PropType<ProfileCardState["detailsCheck"]>,
 
         /** The church's campuses from the init box, to name the person's campus by. */
         campuses: {

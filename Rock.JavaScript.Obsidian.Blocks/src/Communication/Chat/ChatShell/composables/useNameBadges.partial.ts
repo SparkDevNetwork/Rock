@@ -54,6 +54,7 @@ export function useNameBadges(author: () => string | null): Readonly<Ref<ChatBad
 
 export type NameBadges = Reader & {
     start: (client: RealtimeClientLike, rejoin: (tries: number) => number) => void;
+    resync: () => void;
     stop: () => void;
 };
 
@@ -141,6 +142,7 @@ export function createNameBadges(tenant: string, channel: () => string | null, c
                 });
             }, { immediate: true });
         },
+        resync: clear,
         stop() {
             stopAuthors();
             stopRoom();

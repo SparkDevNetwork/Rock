@@ -1457,7 +1457,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             }
         },
         state,
-        modules: { reveal, channels, timelines, threads, messageActions, pins, reactions, mentions, search, rooms, roomKindOf, members, prefs, blocks, sender, directMessages, problems, presence, profile },
+        modules: { reveal, channels, timelines, threads, messageActions, pins, reactions, mentions, search, rooms, roomKindOf, members, prefs, blocks, sender, directMessages, problems, presence, profile, nameBadges },
         call,
         report,
         thrown,

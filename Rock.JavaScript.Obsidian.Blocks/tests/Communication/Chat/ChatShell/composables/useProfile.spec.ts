@@ -98,6 +98,28 @@ describe("the profile card", () => {
         };
     }
 
+    test("a recheck drops details immediately and only a successful answer can say they are private", async () => {
+        const s = setup({ hasDetailsDoor: false });
+        s.profile.openCard(anna, team);
+        s.personCalls[0].answer.resolve({ ok: true, person: profile(anna, "Anna", { details: { badge_keys: ["member"] } }) });
+        await settle();
+        expect(s.profile.state.card?.person?.details?.badge_keys).toEqual(["member"]);
+
+        s.profile.invalidateDetails();
+        expect(s.profile.state.card?.person?.details).toBeNull();
+        expect(s.profile.state.card?.detailsCheck).toBe("checking");
+        s.personCalls[1].answer.reject(new Error("offline"));
+        await settle();
+        expect(s.profile.state.card?.detailsCheck).toBe("failed");
+        expect(s.profile.state.card?.person?.details).toBeNull();
+
+        s.profile.resync();
+        s.personCalls[2].answer.resolve({ ok: true, person: profile(anna, "Anna") });
+        await settle();
+        expect(s.profile.state.card?.detailsCheck).toBeUndefined();
+        expect(s.profile.state.card?.person?.details).toBeNull();
+    });
+
     test("a change before the first read discards the old badges and checks the person again", async () => {
         const s = setup();
         s.profile.openCard(anna, team);
@@ -107,6 +129,7 @@ describe("the profile card", () => {
         s.detailsCalls[0].answer.resolve(null);
         await settle();
         expect(s.profile.state.card?.person?.details).toBeNull();
+        expect(s.profile.state.card?.detailsCheck).toBe("checking");
         expect(s.personCalls).toHaveLength(2);
     });
 
@@ -230,6 +253,7 @@ describe("the profile card's details from Rock", () => {
         s.detailsCalls[0].answer.resolve(null);
         await settle();
         expect(s.profile.state.card?.person?.details).toBeNull();
+        expect(s.profile.state.card?.detailsCheck).toBe("checking");
         expect(s.personCalls).toHaveLength(2);
     });
 
