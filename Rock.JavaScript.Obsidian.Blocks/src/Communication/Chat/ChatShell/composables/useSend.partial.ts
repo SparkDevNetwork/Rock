@@ -705,12 +705,30 @@ export function createSender(dependencies: SenderDependencies): Sender {
         try {
             return await Promise.race([answer(row, isLast, opening), copyLanded]);
         }
+        catch (error) {
+            console.error("Chat error completing a send", error);
+            // A copy may already have settled this try. Otherwise keep the original key
+            // for Retry, since the server may have accepted the message before we failed.
+            if (landedKeys.has(row.localId)) {
+                return true;
+            }
+            if (!isStopped && isLast && row.status === "sending") {
+                row.status = "failed";
+                tellFailure(row);
+            }
+            return false;
+        }
         finally {
             // a later try under the same key has its own
             if (inFlight.get(row.localId) === endTry) {
                 inFlight.delete(row.localId);
             }
         }
+    }
+
+    /** Tell the strip once the row has its failure words. */
+    function tellFailure(row: PendingMessage): void {
+        failures.last = { localId: row.localId, count: (failures.last?.count ?? 0) + 1, reason: row.reason?.alone ?? null, isRefused: !!row.refusal };
     }
 
     /** Sends a row's text and settles the row by the platform's answer. */
@@ -792,8 +810,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
             if (reason) {
                 row.reason = reason;
             }
-            // Told once its words are on the row, so a refusal, which draws no strip, is said in them.
-            failures.last = { localId: row.localId, count: (failures.last?.count ?? 0) + 1, reason: row.reason?.alone ?? null, isRefused: isFinal };
+            tellFailure(row);
             return false;
         }
 
@@ -918,8 +935,15 @@ export function createSender(dependencies: SenderDependencies): Sender {
                 // Store the handoff before clearing the box, so a later write from another tab survives.
                 dependencies.drafts?.updateSend(row, attempt ? "keep" : "submit");
             }
-            finally {
+            catch (error) {
+                console.error("Chat error saving a pending message", error);
+            }
+            // The row owns the send now. Neither storage nor clearing the box can cancel it.
+            try {
                 onQueued?.();
+            }
+            catch (error) {
+                console.error("Chat error clearing the message box", error);
             }
             const ahead = retrying.get(channelId);
             if (ahead) {

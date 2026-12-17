@@ -3416,6 +3416,51 @@ describe("a direct message's first message", () => {
         await fresh.shell.stop();
     });
 
+    test("a first send without a row after leaving New message goes to the room Rock made", async () => {
+        const door = deferred<DoorResult>();
+        const signInMark = () => ({ owner: person, kept: true });
+        const h = await started({ signInMark, startDirectMessage: () => door.promise });
+        const problem = new Error("before the first row");
+        const log = jest.spyOn(console, "error").mockImplementation(() => undefined);
+        const sent = jest.spyOn(h.shell.motion, "sent").mockImplementationOnce(() => { throw problem; });
+        try {
+            h.shell.directMessages.begin([other]);
+            await settle();
+            const sending = h.shell.directMessages.sendFirst("First words");
+            await settle();
+            h.shell.directMessages.close();
+            h.shell.drafts.write(channelA, "Still here");
+            door.resolve({ code: "ok", channelGuid: created, isPending: false, message: null, personAliasGuid: null });
+            expect(await sending).toBe(false);
+            expect(log).toHaveBeenCalledWith(expect.any(String), problem);
+            expect(h.shell.sender.pending(created)).toEqual([]);
+            expect(h.shell.drafts.of(channelA).text).toBe("Still here");
+            expect(h.shell.drafts.of(created).text).toBe("First words");
+            expect(h.shell.state.errors.map(error => error.text)).toEqual([expect.stringContaining("message box")]);
+
+            // The next lookup finds a conversation, so there will be no new first-message draft.
+            h.foundDm.value = created;
+            h.shell.directMessages.begin([other]);
+            await settle();
+            answerHistory(h, created, 20);
+            await settle();
+            const second = h.shell.directMessages.sendFirst("Second words");
+            await settle();
+            answerHistory(h, created, 20);
+            expect(await second).toBe(true);
+            expect(h.sent.map(call => call.args.p_body)).toEqual(["Second words"]);
+            expect(h.shell.drafts.of(created).text).toBe("First words");
+        }
+        finally {
+            sent.mockRestore();
+            log.mockRestore();
+            await h.shell.stop();
+        }
+        const fresh = await started({ signInMark, stored: h.stored });
+        expect(fresh.shell.drafts.of(created).text).toBe("First words");
+        await fresh.shell.stop();
+    });
+
     test.each([true, false])("a first send that cannot make its row keeps the words in the intended room, found %s", async found => {
         const target = found ? channelB : created;
         const h = await started({
@@ -3601,6 +3646,72 @@ describe("a thread's live counts", () => {
 
 describe("unsent messages on this device", () => {
     const signInMark = () => ({ owner: person, kept: true });
+
+    test.each(["save", "clear"])("a throw during %s after the row appears still sends exactly once", async stage => {
+        const h = await started({ signInMark });
+        h.shell.drafts.write(channelA, "Row words");
+        const problem = new Error(stage);
+        const log = jest.spyOn(console, "error").mockImplementation(() => undefined);
+        const fail = (): never => { throw problem; };
+        const fault = stage === "save"
+            ? jest.spyOn(h.shell.drafts, "updateSend").mockImplementationOnce(fail)
+            : jest.spyOn(h.shell.messageActions, "cancelQuote").mockImplementationOnce(fail);
+        try {
+            await h.shell.send("Row words");
+            expect(log).toHaveBeenCalledWith(expect.any(String), problem);
+            expect(h.sent.map(call => call.args.p_body)).toEqual(["Row words"]);
+            expect(h.shell.sender.pending(channelA)).toEqual([]);
+            expect(h.shell.drafts.of(channelA).text).toBe("");
+        }
+        finally {
+            fault.mockRestore();
+            log.mockRestore();
+            await h.shell.stop();
+        }
+        const fresh = await started({ signInMark, stored: h.stored });
+        expect(fresh.shell.sender.pending(channelA)).toEqual([]);
+        expect(fresh.shell.drafts.of(channelA).text).toBe("");
+        await fresh.shell.stop();
+    });
+
+    test("a throw applying the answer makes the row retryable under its original key", async () => {
+        const h = await started({ signInMark });
+        const problem = new Error("apply answer");
+        const log = jest.spyOn(console, "error").mockImplementation(() => undefined);
+        const upsert = jest.spyOn(h.shell.timelines, "upsert").mockImplementationOnce(() => { throw problem; });
+        try {
+            await h.shell.send("Row words");
+            const key = h.sent[0].args.p_client_key as string;
+            expect(log).toHaveBeenCalledWith(expect.any(String), problem);
+            expect(h.shell.sender.pending(channelA)).toMatchObject([{ status: "failed", localId: key, body: "Row words" }]);
+            expect(await h.shell.sender.retryAll([key])).toBe(true);
+            expect(h.sent.map(call => call.args.p_client_key)).toEqual([key, key]);
+            expect(h.shell.sender.pending(channelA)).toEqual([]);
+        }
+        finally {
+            upsert.mockRestore();
+            log.mockRestore();
+            await h.shell.stop();
+        }
+    });
+
+    test("only an ordinary send from the box clears its schedule warning", async () => {
+        const h = await started({ signInMark });
+        const { drafts, scheduled } = h.shell;
+        drafts.write(channelA, "Words");
+        drafts.setLater(channelA, {
+            sendAt: "2030-01-01T00:00:00Z",
+            asked: { id: "c0000009-0000-4000-8000-000000000001", body: "Words" }
+        });
+        scheduled.stopChecking(channelA);
+        expect(scheduled.choice(channelA).error).toContain("This message may still be scheduled");
+        await h.shell.sendReply(10, "Thread reply", false);
+        expect(scheduled.choice(channelA).error).toContain("This message may still be scheduled");
+        await h.shell.send("Words");
+        expect(drafts.of(channelA).text).toBe("");
+        expect(scheduled.choice(channelA).error).toBeNull();
+        await h.shell.stop();
+    });
 
     test("a send refused as the sign-in ends comes back for the same person without sending again", async () => {
         const h = await started({ signInMark });

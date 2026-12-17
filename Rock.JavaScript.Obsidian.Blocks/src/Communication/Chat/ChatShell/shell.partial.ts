@@ -1333,6 +1333,9 @@ export function createChatShell(options: ShellOptions): ChatShell {
             await sender.send(channelId, body, undefined, reply, quote?.id, files ?? undefined, crossing, () => {
                 queued = true;
                 drafts.write(place, "");
+                if (!reply) {
+                    scheduled.edited(channelId);
+                }
                 drafts.setAlsoSent(place, false);
                 messageActions.cancelQuote(place);
                 // Keep the original for a refusal that returns the message to the box.
@@ -1403,12 +1406,15 @@ export function createChatShell(options: ShellOptions): ChatShell {
             }
         },
         checkFailedSend: (channelId, localId, body) => {
-            if (!sender.hasQueued(localId)) {
-                const text = "Your message couldn't be sent. It's back in the message box.";
-                if (returnWords(quoteKey(channelId), body, text)) {
-                    report({ code: "door.first_message_failed", severity: "failed", text });
-                }
+            if (sender.hasQueued(localId)) {
+                return false;
             }
+            const text = "Your message couldn't be sent. It's back in that conversation's message box.";
+            if (returnWords(quoteKey(channelId), body, text)) {
+                report({ code: "door.first_message_failed", severity: "failed", text });
+            }
+            // A changed login also ends the attempt. Never keep its words for a later retry.
+            return true;
         },
         retryDelay: () => ({ baseMs: session.settings().limits.reconnect_base_ms, capMs: session.settings().limits.reconnect_cap_ms }),
         limits: () => session.settings().limits,

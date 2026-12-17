@@ -153,8 +153,8 @@ export type DirectMessageDependencies = {
      */
     send: (channelId: string, body: string, attempt?: SendTry) => Promise<boolean>;
 
-    /** A failed send has left New message for its room. Make sure its row took the words. */
-    checkFailedSend?: (channelId: string, localId: string, body: string) => void;
+    /** Return true when no row took the words and the room's box handles them instead. */
+    checkFailedSend?: (channelId: string, localId: string, body: string) => boolean;
 
     /** The first wait before a try and the longest; the history's by default. */
     retryDelay?: () => { baseMs: number, capMs: number };
@@ -561,15 +561,18 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
         if (isStopped) {
             return;
         }
-        if (message.isShown) {
-            dependencies.checkFailedSend?.(message.channelId as string, message.localId, message.body);
-            return;
-        }
 
         // The platform still does not hold it: the draft keeps the text and is its retry.
         if (isOnScreen(message) && message.draft) {
             message.draft.status = "draft";
             state.error = notReadySentence;
+            return;
+        }
+
+        // Rock made the room even if the person left while it was being made. The next
+        // lookup finds that room, so words without a row belong in its box, never on a retry.
+        const handled = dependencies.checkFailedSend?.(message.channelId as string, message.localId, message.body);
+        if (message.isShown || handled) {
             return;
         }
 
