@@ -10,6 +10,7 @@
 //  + Electronic Signatures
 //  + Rapid Attendance
 //  + Reminder List
+//  + Reminder Links
 //  + Notifications
 //  + Webfarm Settings
 //  + Exception Detail
@@ -17,6 +18,7 @@
 //  + Exception Occurrence List
 //  + Campus Detail
 //  + Tags By Letter
+//  + Category List
 // =============================================================
 
 .rock-fullscreen-toggle {
@@ -1283,6 +1285,30 @@ body.hide-block-role-secondary .block-instance.block-role-secondary:not(.block-r
 
 // ====================== END REMINDER LIST ======================
 
+// ====================== REMINDER LINKS ======================
+
+// From reminderLinks.obs
+.dropdown-menu-reminders .reminder-link-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+// From ReminderLinks/existingReminders.partial.obs
+.reminder-card .reminder-type-dot {
+  background: transparent;
+  padding: 0;
+  border: 0;
+
+  i {
+    color: var(--reminder-type-color, currentColor);
+    font-size: 1.25em;
+  }
+}
+
+// ====================== END REMINDER LINKS ======================
+
 // ====================== MY DASHBOARD - NOTIFICATIONS ======================
 
 .notification-messages {
@@ -1485,3 +1511,12 @@ body.hide-block-role-secondary .block-instance.block-role-secondary:not(.block-r
 }
 
 // ====================== END TAGS BY LETTER ======================
+
+// ======================== CATEGORY LIST ========================
+
+// From categoryList.obs
+.category-list-entity-type-filter .control-label {
+  margin-right: var(--spacing-small);
+}
+
+// ====================== END CATEGORY LIST ======================
