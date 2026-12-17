@@ -3275,6 +3275,65 @@ describe("a direct message's first message", () => {
         await h.shell.stop();
     });
 
+    test.each([
+        { kind: "only the new words" },
+        { kind: "a saved draft", saved: "Already here" },
+        { kind: "a GIF waiting in the conversation", gif: true },
+        { kind: "a phone", phone: true },
+        { kind: "the conversation already underneath", underneath: true }
+    ])("Open from New message keeps the words unsent ($kind)", async ({ saved, gif, phone, underneath }) => {
+        const signInMark = () => ({ owner: person, kept: true });
+        const h = await started({ signInMark });
+        answerHistory(h, channelA, 10);
+        await settle();
+        const { host, frame } = mountFrame(h);
+        const target = underneath ? channelA : channelB;
+        const place = quoteKey(target);
+        h.foundDm.value = target;
+        if (phone) {
+            frame.onResize([{ contentRect: { width: 390 } } as ResizeObserverEntry]);
+            await frame.onBack();
+        }
+        if (saved) {
+            h.shell.drafts.write(place, saved);
+            h.shell.drafts.flush();
+        }
+        if (gif) {
+            h.shell.trayOf(target).stageGif({
+                slug: "wave", title: "Wave", url: "https://static.klipy.com/wave.mp4",
+                still: "https://static.klipy.com/wave.jpg", width: 400, height: 300, token: "wave"
+            });
+        }
+
+        await frame.openMainView("newdm", [other]);
+        await settle();
+        answerHistory(h, target, 10);
+        await settle();
+        expect(h.shell.directMessages.lookup.channelId).toBe(target);
+        h.shell.directMessages.edit("See you soon");
+        await frame.openFromMainView(target, "See you soon");
+        await settle();
+        if (!underneath) {
+            answerHistory(h, target, 10);
+            await settle();
+        }
+
+        expect(frame.mainView.value).toBeNull();
+        expect(frame.pane.value).toBe("conversation");
+        expect(h.shell.state.activeChannelId).toBe(target);
+        expect(h.sent).toHaveLength(0);
+        expect(h.shell.trayOf(target).gif?.slug).toBe(gif ? "wave" : undefined);
+        const expected = saved ? "Already here\n\nSee you soon" : "See you soon";
+        expect(h.shell.drafts.of(place).text).toBe(expected);
+        host.unmount();
+        await h.shell.stop();
+
+        const fresh = await started({ signInMark, stored: h.stored });
+        expect(fresh.shell.drafts.of(place).text).toBe(expected);
+        expect(fresh.sent).toHaveLength(0);
+        await fresh.shell.stop();
+    });
+
     test("a found conversation whose history fails keeps the message for retry in that conversation", async () => {
         const signInMark = () => ({ owner: person, kept: true });
         const h = await started({ signInMark });

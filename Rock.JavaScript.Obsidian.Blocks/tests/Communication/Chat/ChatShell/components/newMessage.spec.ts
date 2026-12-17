@@ -563,7 +563,16 @@ describe("the body", () => {
         expect(plain(w.get("[data-testid='nd-hint']").text())).toBe("Enter sends to your conversation with Anna Reyes");
 
         await w.get("[data-testid='nd-open']").trigger("click");
-        expect(w.emitted("open")).toEqual([[existing]]);
+        expect(w.emitted("open")).toEqual([[existing, ""]]);
+    });
+
+    test("Open from New message carries the visible words with the found conversation", async () => {
+        const w = mountView({ chosen: [anna], lookup: found, foundTitle: "Anna Reyes" });
+        await typeMessage(w, "See you soon");
+        await w.get("[data-testid='nd-open']").trigger("click");
+
+        expect(w.emitted("open")).toEqual([[existing, "See you soon"]]);
+        expect(w.emitted("send")).toBeUndefined();
     });
 
     // The view's words stand where a conversation's key hint does, in the composer's own foot, so

@@ -47,6 +47,7 @@ import { isMotionReduced } from "../ui/viewport.partial";
 import { firstDrawn, FocusTarget, FocusStopOptions, useFrameFocus } from "./useFrameFocus.partial";
 import { Landings, messageMissingNotice, ReplyCheck, ReplyLanding, useLandings } from "./useLandings.partial";
 import { tooFarBackNotice } from "./useMentions.partial";
+import { quoteKey } from "./useMessageActions.partial";
 import { ActivityTab, ColumnList, isConversationList, isListPanel, ListPanelKind, MembersPanelViews, membersPanelViews, PanelKind, panelLists, PersonOrigin, PinsPanelWiring, pinsPanelWiring, SearchPanelWiring, searchPanelWiring, ShownList, tabList, ThreadOrigin, ThreadsPanelWiring, threadsPanelWiring } from "./usePanelsView.partial";
 import { useRoomsView } from "./useRoomsView.partial";
 import { OpenThreadState, ThreadListTab, ThreadPlace } from "./useThreads.partial";
@@ -322,7 +323,7 @@ export type Frame = MembersPanelViews & ThreadsPanelWiring & PinsPanelWiring & S
     closeMainView: () => void;
 
     /** A room chosen in the full view: previewed if it has no sidebar row, opened, and the view closed. */
-    openFromMainView: (channelId: string) => Promise<void>;
+    openFromMainView: (channelId: string, text?: string) => Promise<void>;
 
     /** Browse previews a room beside its list, or none, reading the room's history for the preview. */
     onPreview: (channelId: string | null) => void;
@@ -941,7 +942,12 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
      * one already underneath. Focus lands on Join, the preview's one action, else on the composer,
      * or on a phone the title, since a focused composer would raise the keyboard.
      */
-    async function openFromMainView(channelId: string): Promise<void> {
+    async function openFromMainView(channelId: string, text?: string): Promise<void> {
+        // Open takes the words in New message along as a draft, after any already in the box.
+        if (text?.trim()) {
+            shell.value.drafts.append(quoteKey(channelId), text);
+        }
+
         shell.value.rooms.previewRoom(channelId);
         const isPreviewed = mainView.value === "directory";
         leaveMainView(true);

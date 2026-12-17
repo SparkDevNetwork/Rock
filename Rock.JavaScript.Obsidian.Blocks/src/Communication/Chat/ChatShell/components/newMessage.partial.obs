@@ -83,7 +83,7 @@
                         <b>You already have this conversation</b>
                         <span>{{ foundTitle }}<span v-if="onlyStatus" class="chat-sr-only">{{ onlyStatus.label }}</span>. What you send goes there.</span>
                     </span>
-                    <Button size="sm" data-testid="nd-open" @click="emit('open', lookup.channelId as string)">Open</Button>
+                    <Button size="sm" data-testid="nd-open" @click="emit('open', lookup.channelId as string, boxText)">Open</Button>
                 </div>
 
                 <!--
@@ -581,7 +581,7 @@
         (e: "choose", person: PersonRow): void,
         (e: "unchoose", personAliasGuid: string): void,
         /** Open the conversation the people chosen already have. */
-        (e: "open", channelId: string): void,
+        (e: "open", channelId: string, text: string): void,
         /** The message: to the conversation found, or the first of a new one. */
         (e: "send", body: string): void,
         (e: "edit", body: string): void,
