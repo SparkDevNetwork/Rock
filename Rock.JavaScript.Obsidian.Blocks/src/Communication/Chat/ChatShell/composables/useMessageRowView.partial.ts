@@ -63,6 +63,7 @@ export type MessageRowViewSource = {
 
     /** Drawn in the thread drawer, where a thread pill or label would only open the thread on screen. */
     isInThread: boolean;
+    areThreadLinksHidden?: boolean;
     threadRoot?: TimelineMessage | null;
 
     /** A room the person has not joined. */
@@ -402,13 +403,15 @@ export function useMessageRowView(props: Readonly<MessageRowViewSource>) {
         return count >= 1 && count <= 6;
     });
 
+    const canOpenThread = computed(() => !props.isInThread && !props.areThreadLinksHidden);
+
     /**
      * A root with a reply draws its thread under it, a deleted or hidden root included, since
      * its replies are still there.
      */
     const hasThread = computed((): boolean => {
         const message = props.message;
-        return !!message && !props.isInThread && !message.parent_id && (message.reply_count ?? 0) > 0
+        return !!message && canOpenThread.value && !message.parent_id && (message.reply_count ?? 0) > 0
             && state.value !== "system" && state.value !== "card";
     });
 
@@ -420,7 +423,7 @@ export function useMessageRowView(props: Readonly<MessageRowViewSource>) {
     const isReactable = computed((): boolean => !!props.message && !isTomb.value && state.value !== "system" && state.value !== "card" && state.value !== "blocked");
 
     /** A reply also sent to the conversation, which says so above it and opens its thread. */
-    const isThreadReply = computed((): boolean => !props.isInThread && (props.pending
+    const isThreadReply = computed((): boolean => canOpenThread.value && (props.pending
         ? typeof props.pending.parentId === "number" && props.pending.isShownInChannel === true
         : !!props.message?.parent_id && !!props.message.shown_in_channel));
 

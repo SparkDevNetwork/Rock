@@ -347,6 +347,7 @@
                                          :pending="[]"
                                          :isDirectMessage="foundRow ? foundRow.room_kind === 'person' : shell.directMessages.chosen.length === 1"
                                          isPreviewing
+                                         areThreadLinksHidden
                                          isTopOpen />
                         </template>
                     </NewMessage>

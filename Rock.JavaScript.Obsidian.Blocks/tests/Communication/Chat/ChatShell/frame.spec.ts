@@ -7273,6 +7273,29 @@ describe("New message", () => {
         expect(history.get(".chat-feed-frame").classes()).toContain("is-top-open");
     });
 
+    test("the inert New message history offers no reply button until the conversation opens", async () => {
+        const w = await mountBlock(1200);
+        await openNewMessage(w);
+        const root = storedMessage(41, { channel_id: dmAnna.channel_id, body: "See you Saturday", reply_count: 2 });
+        timelineOf(dmAnna.channel_id).messages.push(root);
+        Object.assign(directMessagesOf(), {
+            chosen: [annaPerson],
+            lookup: { status: "found", channelId: dmAnna.channel_id, isSlow: false },
+            recent: [root]
+        });
+        await settle();
+
+        const history = w.get("[data-testid='nd-history']");
+        expect(history.text()).toContain("See you Saturday");
+        expect(history.find("button[data-testid='thread-summary']").exists()).toBe(false);
+
+        await w.get("[data-testid='nd-open']").trigger("click");
+        await settle();
+        await w.get("[data-testid='frame-conversation'] [data-testid='thread-summary']").trigger("click");
+        await settle();
+        expect((mockShell!.threads as Record<string, jest.Mock>).openThread).toHaveBeenCalledWith(dmAnna.channel_id, 41);
+    });
+
     test("the conversation found opens from its strip, closing the view", async () => {
         const w = await mountBlock(1200);
         await openNewMessage(w);

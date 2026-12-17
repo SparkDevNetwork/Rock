@@ -632,6 +632,12 @@ img.chat-sheet-glyph {
             default: false
         },
 
+        /** An inert history cannot open threads. */
+        areThreadLinksHidden: {
+            type: Boolean,
+            default: false
+        },
+
         /** A room the person has not joined, where its messages draw no bar. */
         isPreviewing: {
             type: Boolean,

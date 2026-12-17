@@ -92,6 +92,7 @@
                             </div>
 
                             <MessageRow v-else-if="item.kind === 'blocked'"
+                                        :areThreadLinksHidden="areThreadLinksHidden"
                                         :message="item.messages[item.messages.length - 1]"
                                         :blockedRun="item.messages"
                                         :isChannel="isChannel"
@@ -127,6 +128,7 @@
                                             :isSendingSlow="!!row.pending && slowSendKeys.has(row.pending.localId)"
                                             :isFlashing="!!row.message && row.message.id === flashingId"
                                             :senderNames="senderNames"
+                                            :areThreadLinksHidden="areThreadLinksHidden"
                                             :isPreviewing="isPreviewing"
                                             :isEditing="!!row.message && row.message.id === editingId"
                                             :editError="editError"
@@ -744,6 +746,12 @@
          * notice; no line marks that top once scrolled, so the holder's content draws no band.
          */
         isTopOpen: {
+            type: Boolean,
+            default: false
+        },
+
+        /** An inert history cannot open threads. */
+        areThreadLinksHidden: {
             type: Boolean,
             default: false
         },
