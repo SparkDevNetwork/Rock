@@ -6253,6 +6253,20 @@ describe("Browse channels", () => {
         return w;
     }
 
+    test("a reply count in Browse opens the thread over the previewed conversation", async () => {
+        const w = await previewVolunteers();
+        timelineOf(volunteers.channel_id).messages.push(storedMessage(41, { channel_id: volunteers.channel_id, reply_count: 1 }));
+        await settle();
+
+        await w.get("[data-testid='directory-preview'] [data-testid='thread-summary']").trigger("click");
+        await settle();
+
+        expect(w.find("[data-testid='main-view']").exists()).toBe(false);
+        expect(mockShell!.state.activeChannelId).toBe(volunteers.channel_id);
+        expect((mockShell!.threads as Record<string, jest.Mock>).openThread).toHaveBeenCalledWith(volunteers.channel_id, 41);
+        expect(w.get("[data-testid='frame-panel'] [data-testid='panel-title']").text()).toBe("Thread");
+    });
+
     test("hands the search, the filters, and the preview's Join and Leave on to the rooms", async () => {
         const w = await previewVolunteers();
 

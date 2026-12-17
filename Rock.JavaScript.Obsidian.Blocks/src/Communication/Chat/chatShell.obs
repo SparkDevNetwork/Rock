@@ -312,7 +312,8 @@
                                          :facts="shell.rooms.factsOf(channelId)"
                                          :campuses="campuses"
                                          :loadOlder="() => shell.loadOlder(channelId)"
-                                         isPreviewing />
+                                         isPreviewing
+                                         @openThread="openPreviewThread(channelId, $event)" />
                         </template>
                     </ChannelDirectory>
 
@@ -1191,6 +1192,7 @@
     import { useComposers } from "./ChatShell/composables/useComposers.partial";
     import { usePushPage } from "./ChatShell/composables/usePushPage.partial";
     import { useOverlaysView } from "./ChatShell/composables/useOverlaysView.partial";
+    import type { ThreadPlace } from "./ChatShell/composables/useThreads.partial";
     import { lockedReason } from "./ChatShell/composables/useSend.partial";
     import { refusalMessage, startWaitMessage } from "./ChatShell/shellSession.partial";
     import { blockSentence } from "./ChatShell/composables/useBlocks.partial";
@@ -1635,6 +1637,14 @@
     function onEditLast(): void {
         toNewest();
         editNewestOwn();
+    }
+
+    /** Leave Browse through its room door before opening the thread in the conversation. */
+    async function openPreviewThread(channelId: string, place: ThreadPlace): Promise<void> {
+        await openFromMainView(channelId);
+        if (activeChannelId.value === channelId) {
+            onOpenThread(place);
+        }
     }
 
     function onJoin(): void {
