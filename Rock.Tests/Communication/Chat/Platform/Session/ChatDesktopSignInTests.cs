@@ -131,14 +131,19 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
                 return Send( HttpMethod.Post, "/api/v2/chat/desktop/open", form, site, mode, dest );
             }
 
-            internal Task<HttpResponseMessage> Launch( string site = "same-origin", string mode = "navigate", string dest = "document" )
+            internal Task<HttpResponseMessage> Launch( string site = "same-origin", string mode = "navigate", string dest = "document", string purpose = null )
             {
-                return Send( HttpMethod.Get, "/api/v2/chat/desktop/launch", null, site, mode, dest );
+                return Send( HttpMethod.Get, "/api/v2/chat/desktop/launch", null, site, mode, dest, purpose );
             }
 
-            private async Task<HttpResponseMessage> Send( HttpMethod method, string path, HttpContent content, string site, string mode, string dest )
+            private async Task<HttpResponseMessage> Send( HttpMethod method, string path, HttpContent content, string site, string mode, string dest, string purpose = null )
             {
                 var request = new HttpRequestMessage( method, "https://church.example" + path ) { Content = content };
+                if ( purpose != null )
+                {
+                    request.Headers.Add( purpose.Split( ':' )[0], purpose.Split( ':' )[1].Trim() );
+                }
+
                 request.Properties["RockServiceProvider"] = this;
                 if ( method == HttpMethod.Post )
                 {
@@ -267,6 +272,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
             Assert.AreEqual( "text/html", opened.Content.Headers.ContentType.MediaType );
             StringAssert.Contains( page, "<meta http-equiv=\"refresh\" content=\"0;url=/api/v2/chat/desktop/launch\">" );
             StringAssert.Contains( page, "press Sign in again" );
+            StringAssert.Contains( page, "<a href=\"/api/v2/chat/desktop/launch\">Open Rock Chat</a>" );
             StringAssert.Contains( opened.Headers.GetValues( "Content-Security-Policy" ).Single(), "default-src 'none'; frame-ancestors 'none'" );
 
             Assert.IsTrue( cookie.HttpOnly && cookie.Secure );
@@ -326,6 +332,20 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
             await site.Press( token );
             site.KeepCookies();
             await Refusal( await site.Launch( from, mode, dest ) );
+            Assert.IsNotNull( Code( await site.Launch() ) );
+        }
+
+        [TestMethod]
+        [DataRow( "Sec-Purpose: prefetch" )]
+        [DataRow( "Sec-Purpose: prefetch;prerender" )]
+        [DataRow( "Purpose: prefetch" )]
+        public async Task APrefetchNeverSpendsTheApproval( string purpose )
+        {
+            using var site = new Site( _browser );
+            await site.Press( site.Approve() );
+            site.KeepCookies();
+            await Refusal( await site.Launch( purpose: purpose ) );
+            Assert.IsFalse( site.Response.RemovedCookies.Any() );
             Assert.IsNotNull( Code( await site.Launch() ) );
         }
 

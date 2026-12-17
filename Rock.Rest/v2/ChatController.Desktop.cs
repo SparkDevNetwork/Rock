@@ -85,7 +85,7 @@ namespace Rock.Rest.v2
 
                 return ResponseMessage( DesktopPage( HttpStatusCode.OK,
                     "<h1>Open Rock Chat</h1><p>Choose Open if your browser asks. Once Rock Chat opens, you can close this tab.</p>"
-                    + "<p>If nothing happens, return to Rock Chat and press Sign in again.</p>",
+                    + $"<p>If nothing happens, <a href=\"{ChatDesktopSignInHelper.LaunchPath}\">Open Rock Chat</a> here, or return to Rock Chat and press Sign in again.</p>",
                     $"<meta http-equiv=\"refresh\" content=\"0;url={ChatDesktopSignInHelper.LaunchPath}\">" ) );
             }
         }
@@ -134,6 +134,12 @@ namespace Rock.Rest.v2
                 // Every current browser sends this header, so trying again in this one cannot work.
                 return DesktopOpenFailed( HttpStatusCode.Unauthorized,
                     "This browser is too old to open Rock Chat. Update it or make a newer browser your default, then press Sign in in Rock Chat." );
+            }
+
+            // A browser's prefetch would spend the approval before the person's own visit.
+            if ( Request.Headers.Contains( "Sec-Purpose" ) || Request.Headers.Contains( "Purpose" ) )
+            {
+                return DesktopOpenFailed( HttpStatusCode.Unauthorized );
             }
 
             return HeaderEquals( "Sec-Fetch-Site", "same-origin" )
