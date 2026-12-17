@@ -33,11 +33,13 @@
 //   emits: close()
 //   marks: tabs role="tab" data-testid="reactors-tab" with data-code; the list
 //          data-testid="reactors-list"; rows "reactors-row"; held rows "reactors-reserved".
+import { join } from "path";
 import { mount, VueWrapper } from "@vue/test-utils";
 import { nextTick } from "vue";
 import ReactorsList from "../../../../../src/Communication/Chat/ChatShell/components/reactorsList.partial.obs";
 import Skeleton from "../../../../../src/Communication/Chat/ChatShell/ui/skeleton.partial.obs";
 import { chatSessionKey } from "../../../../../src/Communication/Chat/ChatShell/chatSession.partial";
+import { shellFolder, styleRules } from "../statusStore";
 import { providedSession } from "../sessionShapes";
 
 const me = "a0000001-0000-4000-8000-000000000000";
@@ -132,6 +134,18 @@ describe("the dialog", () => {
 });
 
 describe("the tabs", () => {
+    test("the list keeps its height when switching to a tab with fewer people", async () => {
+        const w = draw({});
+        const list = w.get("[data-testid='reactors-list']");
+        await w.get("[data-code='heart']").trigger("click");
+        expect(names(w)).toEqual(["Cara Lin"]);
+        expect(w.get("[data-testid='reactors-list']").element).toBe(list.element);
+
+        // jsdom does not lay out the dialog. Check the height on the scroller it drew.
+        const rule = styleRules(join(shellFolder, "components/reactorsList.partial.obs"), /^\.chat-rl-list$/).join(";");
+        expect(rule).toMatch(/\sheight:\s*min\(320px, 55vh\)/);
+    });
+
     test("are every emoji first, then one per chip in chip order with its count, opened on the chip's own", () => {
         const w = draw({});
 
