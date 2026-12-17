@@ -706,7 +706,15 @@ namespace Rock.Communication.Chat.Platform.Session
         internal static bool MayUseChat( RockRequestContext request )
         {
             var session = request?.PersonSession;
-            return IsChatSession( session ) && MatchesLogin( session, request.CurrentUser, request.CurrentPerson );
+            return session != null && MayUseChatSession( session, request.CurrentUser, request.CurrentPerson );
+        }
+
+        /// <summary>
+        /// Checks a loaded session and its owner, including at desktop redemption.
+        /// </summary>
+        internal static bool MayUseChatSession( PersonSession session, UserLogin login, Person person )
+        {
+            return IsChatSession( session ) && MatchesLogin( session, login, person );
         }
 
         private static bool MatchesLogin( PersonSession session, UserLogin login, Person person )

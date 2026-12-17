@@ -645,6 +645,14 @@ namespace Rock.Web.UI
         {
             var stopwatchInitEvents = Stopwatch.StartNew();
 
+            // Keep the app's state out of page interactions and login return addresses.
+            if ( Request.HttpMethod == "GET" && Request.Unvalidated.QueryString["DesktopState"] != null
+                && WebRequestHelper.IsSecureConnection( Context )
+                && _pageCache?.Blocks.Any( b => b.BlockType.Guid == ChatDesktopSignInHelper.ChatBlockTypeGuid.AsGuid() ) == true )
+            {
+                ChatDesktopSignInHelper.Begin( RequestContext );
+            }
+
             // Register shortcut keys
             RegisterShortcutKeys();
 

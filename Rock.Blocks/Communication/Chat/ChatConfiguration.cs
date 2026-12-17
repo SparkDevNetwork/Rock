@@ -107,6 +107,30 @@ namespace Rock.Blocks.Communication.Chat
         #region Block Actions
 
         /// <summary>
+        /// Lets a Rock administrator end a person's desktop logins without ending their browser sessions.
+        /// </summary>
+        [BlockAction]
+        public BlockActionResult EndDesktopSignIns( Guid personGuid )
+        {
+            var actor = RequestContext.CurrentPerson;
+            if ( !ChatSessionHelper.MayUseChat( RequestContext )
+                || !BlockCache.IsAuthorized( Authorization.ADMINISTRATE, actor )
+                || RoleCache.Get( Rock.SystemGuid.Group.GROUP_ADMINISTRATORS.AsGuid() )?.IsPersonInRole( actor.Guid ) != true )
+            {
+                return ActionForbidden( "You are not authorized to end desktop sign-ins." );
+            }
+
+            var person = new PersonService( RockContext ).Get( personGuid );
+            if ( person == null )
+            {
+                return ActionBadRequest( "Person not found." );
+            }
+
+            ChatDesktopSignInHelper.EndSignIns( RockContext, person.Id );
+            return ActionOk();
+        }
+
+        /// <summary>
         /// Stores the church-owned settings. The half issued when chat was enabled, and
         /// the signing key, are left where they are: this writes the fields an
         /// administrator owns and cannot reach the rest, whatever the browser sends.

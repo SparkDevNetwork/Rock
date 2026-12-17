@@ -880,7 +880,7 @@ public partial class PersonSessionService
     /// </summary>
     /// <param name="ex">The exception to check.</param>
     /// <returns><c>true</c> if the exception is a unique-constraint violation; otherwise, <c>false</c>.</returns>
-    private static bool IsUniqueConstraintViolation( DbUpdateException ex )
+    internal static bool IsUniqueConstraintViolation( DbUpdateException ex )
     {
         if ( ex.GetBaseException() is not SqlException sqlException )
         {
@@ -1950,9 +1950,7 @@ public partial class PersonSessionService
             .SecuritySettings?
             .RejectAuthenticationCookiesIssuedBefore;
 
-        if ( killSwitchThreshold.HasValue
-            && killSwitchThreshold.Value <= RockDateTime.Now
-            && session.IssuedDateTime < killSwitchThreshold.Value )
+        if ( IsRejectedByIssueDate( session, killSwitchThreshold ) )
         {
             // Mark inactive (SaveHook stamps InactiveDateTime) and clear the cookie.
             session.IsActive = false;
@@ -2000,13 +1998,21 @@ public partial class PersonSessionService
     }
 
     /// <summary>
+    /// A future threshold takes effect only when the scheduled time arrives.
+    /// </summary>
+    internal static bool IsRejectedByIssueDate( PersonSession session, DateTime? threshold )
+    {
+        return threshold.HasValue && threshold.Value <= RockDateTime.Now && session.IssuedDateTime < threshold.Value;
+    }
+
+    /// <summary>
     /// Determines whether the <see cref="UserLogin"/> that started the session
     /// may no longer be used, because it was deleted, is locked out or is not
     /// confirmed.
     /// </summary>
     /// <param name="session">The <see cref="PersonSession"/> to check, with its <see cref="PersonSession.UserLogin"/> loaded.</param>
     /// <returns><c>true</c> if the session must be rejected; otherwise <c>false</c>.</returns>
-    private static bool IsUserLoginRevoked( PersonSession session )
+    internal static bool IsUserLoginRevoked( PersonSession session )
     {
         /*
             12/15/26 - CLAUDE

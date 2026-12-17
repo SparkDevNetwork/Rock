@@ -62,7 +62,7 @@ namespace Rock.Blocks.Communication.Chat
     #endregion Block Attributes
 
     [Rock.SystemGuid.EntityTypeGuid( "31F2556F-3BF1-4D8A-85B5-D6B3DD3646B6" )]
-    [Rock.SystemGuid.BlockTypeGuid( "079E31A8-F2EF-4A1B-A0F7-23AA0E28CF90" )]
+    [Rock.SystemGuid.BlockTypeGuid( ChatDesktopSignInHelper.ChatBlockTypeGuid )]
     public class ChatShell : RockBlockType
     {
         #region Keys
@@ -105,6 +105,11 @@ namespace Rock.Blocks.Communication.Chat
             /// emails off names it.
             /// </summary>
             public const string ChatSettings = "ChatSettings";
+
+            /// <summary>
+            /// The request identifier left after Rock protected the app's state.
+            /// </summary>
+            public const string DesktopSignIn = "DesktopSignIn";
         }
 
         #endregion Keys
@@ -117,6 +122,12 @@ namespace Rock.Blocks.Communication.Chat
             // The chat's token sheet: every color, radius and timing its components draw with. A
             // stylesheet rather than a component, so it loads with the page and not with the script.
             RequestContext.Response.AddCssLink( RequestContext.ResolveRockUrl( "~/Styles/Blocks/Communication/Chat/chat.css" ), true );
+
+            var desktopRequest = PageParameter( PageParameterKey.DesktopSignIn );
+            if ( desktopRequest.IsNotNullOrWhiteSpace() )
+            {
+                return ChatDesktopSignInHelper.Approval( RequestContext, desktopRequest );
+            }
 
             // The library the message box is built on, asked for with the page rather than once the block that
             // names it has arrived, so the box can be typed in as early.
@@ -169,6 +180,22 @@ namespace Rock.Blocks.Communication.Chat
         #endregion Methods
 
         #region Block Actions
+
+        /// <summary>
+        /// Ends the signed-in person's desktop logins on every device.
+        /// </summary>
+        [BlockAction]
+        public BlockActionResult EndMyDesktopSignIns()
+        {
+            var person = GetChatPerson();
+            if ( person == null )
+            {
+                return ActionForbidden( "Sign in to end your desktop sign-ins." );
+            }
+
+            ChatDesktopSignInHelper.EndSignIns( RockContext, person.Id );
+            return ActionOk();
+        }
 
         /// <summary>
         /// Signs a church token for the person, after running every gate again, so a person who

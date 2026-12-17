@@ -1,0 +1,18 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <div class="chat-shell chat-page text-center">
+        <form v-if="account && token" action="/api/v2/chat/desktop/open" method="post" @submit.stop>
+            <input type="hidden" name="RequestToken" :value="token">
+            <h2>Continue as {{ account }}</h2>
+            <p>Only continue if you just pressed Sign in in Rock Chat.</p>
+            <button type="submit" class="btn btn-primary">Open Rock Chat</button>
+            <button type="submit" class="btn btn-link" name="SwitchAccount" value="1">Use a different account</button>
+            <p>Once Rock Chat opens, you can close this tab.</p>
+        </form>
+        <p v-else>This sign-in is unavailable. Try again from Rock Chat.</p>
+    </div>
+</template>
+
+<script setup lang="ts">
+    defineProps<{ account: string; token: string }>();
+</script>

@@ -40,6 +40,15 @@ export type ChatShellInitializationBox = {
     /** Gets or sets whether chat may open for this person and, if so, where the platform is. */
     session?: ChatShellSessionBag | null;
 
+    /** Gets or sets whether this page is approving a desktop sign-in. */
+    isDesktopSignIn: boolean;
+
+    /** Gets or sets the name and username of the person approving the sign-in. */
+    desktopAccount?: string | null;
+
+    /** Gets or sets the protected form value bound to this browser login. */
+    desktopRequestToken?: string | null;
+
     /** Gets or sets the optional local artwork for a point. */
     pointImage?: ChatPointImageBag | null;
 

@@ -45,6 +45,7 @@ namespace Rock.Tests.Model
         [DataRow( "?client_secret=x", "?client_secret=obfuscated" )]
         [DataRow( "?cc=x", "?cc=obfuscated" )]
         [DataRow( "?State=s&Code=1", "?State=s&Code=obfuscated" )]
+        [DataRow( "?DesktopState=s&verifier=v", "?DesktopState=obfuscated&verifier=obfuscated" )]
         [DataRow( "?zipcode=1", "?zipcode=1" )]
         [DataRow( "PersonId=2", "PersonId=2" )]
         [DataRow( "rckipid=abc", "rckipid=obfuscated" )]
@@ -67,6 +68,7 @@ namespace Rock.Tests.Model
 
         [TestMethod]
         [DataRow( "?returnurl=%2Fpage%3Frckipid%3DDDD", "?returnurl=%2Fpage%3Frckipid%3Dobfuscated" )]
+        [DataRow( "?returnurl=%2Fpage%3FDesktopState%3Ds", "?returnurl=%2Fpage%3FDesktopState%3Dobfuscated" )]
         [DataRow( "?redirect=/page?rckipid=CCC&x=1", "?redirect=/page?rckipid=obfuscated&x=1" )]
         [DataRow( "?a=1?rckipid=BBB", "?a=1?rckipid=obfuscated" )]
         [DataRow( "?x=a%26rckipid%3DMMM", "?x=a%26rckipid%3Dobfuscated" )]
