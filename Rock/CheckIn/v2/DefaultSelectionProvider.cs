@@ -124,7 +124,13 @@ namespace Rock.CheckIn.v2
                 // Just try to pick anything valid.
                 if ( TryGetAnyValidSelection( person, out var opportunities ) )
                 {
-                    selectedOpportunities.Add( opportunities );
+                    // If we matched a schedule that we already have a
+                    // selection for, such as a scheduled pre-selection,
+                    // then skip it.
+                    if ( !selectedOpportunities.Any( o => o.Schedule.Id == opportunities.Schedule.Id ) )
+                    {
+                        selectedOpportunities.Add( opportunities );
+                    }
                 }
 
                 return selectedOpportunities;
