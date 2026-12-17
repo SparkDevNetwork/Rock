@@ -136,6 +136,7 @@
     import Button from "../ui/button.partial.obs";
     import EmptyState from "../ui/emptyState.partial.obs";
     import IconButton from "../ui/iconButton.partial.obs";
+    import InlineNotice from "../ui/inlineNotice.partial.obs";
     import LoadMoreRow from "../ui/loadMoreRow.partial.obs";
     import Segmented from "../ui/segmented.partial.obs";
     import PointMark from "./pointMark.partial.obs";
@@ -164,7 +165,7 @@
         isPhone,
         me,
         headerEnd,
-        parts: { avatar: Avatar, button: Button, emptyState: EmptyState, loadMoreRow: LoadMoreRow, segmented: Segmented }
+        parts: { avatar: Avatar, button: Button, emptyState: EmptyState, inlineNotice: InlineNotice, loadMoreRow: LoadMoreRow, segmented: Segmented }
     });
     const component = shallowRef<Component | null>(null);
     const subtitle = ref("");

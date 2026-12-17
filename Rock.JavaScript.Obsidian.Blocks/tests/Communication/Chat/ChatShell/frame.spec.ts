@@ -9694,7 +9694,7 @@ jest.mock("/Plugins/Test/points.obs.js?v=1", () => {
 }, { virtual: true });
 
 describe("a plugin's page about points", () => {
-    type Calls = { read: (period: number | null, limit: number, after?: unknown) => Promise<unknown>, startPoint: () => void, close: () => void };
+    type Calls = { read: (period: number | null, limit: number) => Promise<unknown>, startPoint: () => void, close: () => void };
 
     function pageCalls(): Calls {
         return mockPointPage.props.chat as Calls;
@@ -9774,18 +9774,18 @@ describe("a plugin's page about points", () => {
         readPoints.mockResolvedValueOnce({
             ok: true,
             data: {
-                points: 3, people_count: 2, has_more: true, mine: { points: 1, place: 2, is_tied: false },
+                points: 3, people_count: 2, mine: { points: 1, place: 2, is_tied: false },
                 people: [{ person_alias_guid: "anna-kim", nick_name: "Anna", last_name: "Kim", avatar_url: "https://x/anna.jpg", points: 2, place: 1 }]
             }
         });
 
         const anna = { personAliasGuid: "anna-kim", name: "Anna Kim", photoUrl: "https://x/anna.jpg", points: 2, place: 1 };
-        await expect(pageCalls().read(7, 20)).resolves.toEqual({ points: 3, peopleCount: 2, hasMore: true, mine: { points: 1, place: 2, isTied: false }, people: [anna] });
-        expect(readPoints).toHaveBeenLastCalledWith({ p_days: 7, p_limit: 20, p_after_points: null, p_after: null });
+        await expect(pageCalls().read(7, 20)).resolves.toEqual({ points: 3, peopleCount: 2, mine: { points: 1, place: 2, isTied: false }, people: [anna] });
+        expect(readPoints).toHaveBeenLastCalledWith({ p_days: 7, p_limit: 20 });
 
         readPoints.mockResolvedValueOnce({ ok: false, error: { code: "rpc.transport", severity: "failed" } });
-        await expect(pageCalls().read(null, 50, anna)).resolves.toBeNull();
-        expect(readPoints).toHaveBeenLastCalledWith({ p_days: null, p_limit: 50, p_after_points: 2, p_after: "anna-kim" });
+        await expect(pageCalls().read(null, 2000)).resolves.toBeNull();
+        expect(readPoints).toHaveBeenLastCalledWith({ p_days: null, p_limit: 2000 });
     });
 
     test("opens a person's profile from what was pressed", async () => {

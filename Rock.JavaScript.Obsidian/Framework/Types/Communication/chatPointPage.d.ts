@@ -33,12 +33,14 @@ export type ChatPointStanding = ChatPointPerson & {
     place: number;
 };
 
-/** One page of a period's people, most points first, with the totals every page carries. */
+/**
+ * A period's first people, most points first. The people, the totals and the reader's own place are of
+ * one moment, so a page shows one reading at a time and never joins two.
+ */
 export type ChatPointReading = {
     points: number;
     peopleCount: number;
     people: ChatPointStanding[];
-    hasMore: boolean;
 
     /** The reader's own, with no place while they have no points. */
     mine: {
@@ -50,8 +52,8 @@ export type ChatPointReading = {
 
 /** All a page about points can ask of chat. It is given no token and no other way to the platform. */
 export type ChatPointPageCalls = {
-    /** Reads a period's people, or those after the last one held. Null when it could not be read. */
-    read: (period: ChatPointPeriod, limit: number, after?: ChatPointStanding) => Promise<ChatPointReading | null>;
+    /** Reads a period's first people, up to 2,000. Null when they could not be read. */
+    read: (period: ChatPointPeriod, limit: number) => Promise<ChatPointReading | null>;
 
     /** Opens a person's profile beside what was pressed, as a name anywhere in chat does. */
     openPerson: (personAliasGuid: string, opener: HTMLElement) => void;
@@ -75,6 +77,9 @@ export type ChatPointPageParts = {
 
     /** title, text, tone ("error"), actionLabel, and an action event. */
     emptyState: Component;
+
+    /** A line about a failure in place: note, with kind ("error" or "info"), text, and retry for its Try again. */
+    inlineNotice: Component;
 
     /** The end of a growing list: name, label, load, isFailed and failure. */
     loadMoreRow: Component;

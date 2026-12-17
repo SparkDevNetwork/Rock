@@ -397,8 +397,8 @@ export type ChatShell = {
      */
     readPreview: (channelId: string | null) => Promise<void>;
 
-    /** One page of the people with the most points in a period, for a plugin's page about them. */
-    readPoints: (args: { p_days: number | null, p_limit: number, p_after_points: number | null, p_after: string | null }) => Promise<CallResult>;
+    /** The people with the most points in a period, for a plugin's page about them. */
+    readPoints: (args: { p_days: number | null, p_limit: number }) => Promise<CallResult>;
 
     /** A message of the open channel was on screen, in its live timeline or a window far back. */
     seen: (messageId: number) => void;

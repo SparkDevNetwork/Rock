@@ -17,7 +17,7 @@
 // The one page about points a plugin may supply, as the block wires it: whether chat offers it, the
 // way in, and the few things it may ask of chat. What it shows is the plugin's alone.
 import { computed, nextTick, Ref, watch } from "vue";
-import type { ChatPointPageCalls, ChatPointPeriod, ChatPointReading, ChatPointStanding } from "@Obsidian/Types/Communication/chatPointPage";
+import type { ChatPointPageCalls, ChatPointPeriod, ChatPointReading } from "@Obsidian/Types/Communication/chatPointPage";
 import type { ChatPointPageBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatPointPageBag";
 import type { ToastNotice } from "../components/errorToast.partial.obs";
 import type { ChatShell } from "../shell.partial";
@@ -49,7 +49,6 @@ type PointList = {
     points: number;
     people_count: number;
     people: Array<ChatPerson & { points: number, place: number }>;
-    has_more: boolean;
     mine: { points: number, place: number | null, is_tied: boolean };
 };
 
@@ -71,8 +70,8 @@ export function usePointPage(dependencies: PointPageDependencies) {
         void frame.openMainView("points");
     }
 
-    async function read(period: ChatPointPeriod, limit: number, after?: ChatPointStanding): Promise<ChatPointReading | null> {
-        const result = await shell.value.readPoints({ p_days: period, p_limit: limit, p_after_points: after?.points ?? null, p_after: after?.personAliasGuid ?? null });
+    async function read(period: ChatPointPeriod, limit: number): Promise<ChatPointReading | null> {
+        const result = await shell.value.readPoints({ p_days: period, p_limit: limit });
         if (!result.ok) {
             return null;
         }
@@ -82,7 +81,6 @@ export function usePointPage(dependencies: PointPageDependencies) {
             points: list.points,
             peopleCount: list.people_count,
             people: list.people.map(person => ({ personAliasGuid: person.person_alias_guid, ...personFace(person), points: person.points, place: person.place })),
-            hasMore: list.has_more,
             mine: { points: list.mine.points, place: list.mine.place, isTied: list.mine.is_tied }
         };
     }
