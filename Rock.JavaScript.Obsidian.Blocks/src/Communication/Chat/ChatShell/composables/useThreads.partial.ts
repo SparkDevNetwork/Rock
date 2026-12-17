@@ -37,6 +37,7 @@
 // reason, and Try again where another try can pass.
 /* eslint-disable @typescript-eslint/naming-convention */
 import { reactive } from "vue";
+import { isOwnMessage } from "../feedLayout.partial";
 import { CallResult } from "../platformCall.partial";
 import {
     ChatError,
@@ -393,8 +394,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
     function followedRoots(rootId: number): TimelineMessage[] {
         const thread = state.thread;
         const rowChannelId = state.list.rows.find(r => r.root.id === rootId)?.channel_id;
-        return timelineRoots(thread?.rootId === rootId ? thread.channelId : rowChannelId ?? state.list.channelId ?? "", rootId)
-            .filter(root => root.thread_following !== null && root.thread_following !== undefined);
+        return timelineRoots(thread?.rootId === rootId ? thread.channelId : rowChannelId ?? state.list.channelId ?? "", rootId);
     }
 
     /**
@@ -772,7 +772,11 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
 
     /** Moves one held copy of a root by a thread's new counts: its counts and faces, and its marks by the one rule. */
     function moveRoot(root: TimelineMessage, counts: ThreadCounts, isOpen: boolean): void {
-        const marks = marksAfter(counts, { count: root.reply_count ?? 0, isFollowing: root.thread_following === true, isUnread: root.thread_unread === true }, isOpen);
+        // History leaves following unset until the first reply. The platform then follows the
+        // author unless they chose otherwise. An explicit Follow or Unfollow takes precedence.
+        const count = root.reply_count ?? 0;
+        const isFollowing = root.thread_following ?? (count === 0 && counts.reply_count > 0 && isOwnMessage(root, me));
+        const marks = marksAfter(counts, { count, isFollowing, isUnread: root.thread_unread === true }, isOpen);
         Object.assign(root, countsOf(counts));
 
         // a mark the root does not carry stays unset until it changes

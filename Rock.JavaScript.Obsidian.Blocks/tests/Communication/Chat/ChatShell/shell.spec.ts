@@ -3424,6 +3424,32 @@ describe("the page a send names", () => {
 });
 
 describe("a thread's live counts", () => {
+    test.each(["followed", "author", "unfollowed", "other"])("the first live reply respects the reader's follow status (%s)", async kind => {
+        const h = await started();
+        const root = h.shell.timelines.state(channelA).messages[0];
+        Object.assign(root, { reply_count: 0, thread_following: null, thread_unread: null, is_own: kind === "author" || kind === "unfollowed" });
+
+        if (kind === "followed" || kind === "unfollowed") {
+            h.listAnswers.chat_get_thread_history = { root: { ...root }, messages: [], has_more: false, following: false, read_cursor: null };
+            await h.shell.threads.openThread(channelA, root.id);
+            h.listAnswers.chat_follow_thread = { following: true };
+            expect(await h.shell.threads.follow(root.id, true)).toBe(true);
+            if (kind === "unfollowed") {
+                h.listAnswers.chat_follow_thread = { following: false };
+                expect(await h.shell.threads.follow(root.id, false)).toBe(true);
+            }
+            await h.shell.threads.closeThread();
+        }
+
+        const ben = { person_alias_guid: "a0000003-0000-4000-8000-000000000000", nick_name: "Ben", last_name: "Okafor", avatar_url: null };
+        topicOf(h, channelTopic(tenant, channelA)).listeners["broadcast"]?.({
+            event: "thread.updated",
+            payload: { channel_id: channelA, root_id: root.id, reply_count: 1, last_reply_at: "2026-09-23T10:05:00Z", participant_count: 1, repliers: [ben], rev: 2 }
+        });
+        expect(root.reply_count).toBe(1);
+        expect(!!root.thread_unread).toBe(kind === "followed" || kind === "author");
+    });
+
     test("reach the conversation's timeline, so a page read before them does not take them back", async () => {
         const h = await started();
         const live = topicOf(h, channelTopic(tenant, channelA));
