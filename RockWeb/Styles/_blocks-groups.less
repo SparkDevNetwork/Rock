@@ -4,6 +4,7 @@
     1. Group Viewer - styles for the group viewer block.
     2. Group Scheduler v2 - styles for the Obsidian group scheduler block.
     3. Group Finder - styles for the Obsidian group finder block.
+    4. Group Attendance List - styles for the Obsidian group attendance list block.
 */
 
 // 1. Group Viewer
@@ -1671,3 +1672,21 @@
   color:                    var(--color-interface-medium);
 }
 
+
+// 4. Group Attendance List
+// -------------------------
+// From groupAttendanceList.obs. Wraps multi-word column titles such as "Attendance Entered" at the
+// space instead of mid-word when the column is squeezed (for example the external Group Toolbox).
+// Qualified with .grid-column-header so it outweighs the grid's word-break: break-word, which is
+// imported after the block styles.
+.grid-column-header.group-attendance-list-header {
+  word-break: normal;
+}
+
+// The parent location path under the location name in the Location column.
+.group-attendance-list-location-path {
+  display: block;
+  margin-top: .25rem;
+  color: @text-muted;
+  opacity: .8;
+}

@@ -38,7 +38,7 @@
                 <template #format="{ row }">
                     <div>
                         <span>{{ row.locationName }}</span>
-                        <small v-if="row.parentLocationPath" class="d-block text-muted mt-1">{{ row.parentLocationPath }}</small>
+                        <small v-if="row.parentLocationPath" class="group-attendance-list-location-path">{{ row.parentLocationPath }}</small>
                     </div>
                 </template>
             </Column>
@@ -54,29 +54,29 @@
                            title="Attendance Entered"
                            field="attendanceEntered"
                            width="180px"
-                           headerClass="break-word"
+                           headerClass="group-attendance-list-header"
                            :filter="booleanValueFilter" />
 
             <BooleanColumn name="didNotOccur"
                            title="Didn't Meet"
                            field="didNotOccur"
                            width="160px"
-                           headerClass="break-word"
+                           headerClass="group-attendance-list-header"
                            :filter="booleanValueFilter" />
 
             <NumberColumn name="didAttendCount"
                           title="Attendance Count"
                           field="didAttendCount"
                           width="180px"
-                          headerClass="break-word"
+                          headerClass="group-attendance-list-header"
                           :filter="numberValueFilter" />
 
             <Column name="attendanceRate"
                     title="Attendance Rate"
                     field="attendanceRate"
                     width="180px"
-                    :headerClass="'grid-column-header-number break-word'"
-                    :itemClass="'justify-content-end text-right'"
+                    :headerClass="'grid-column-header-number group-attendance-list-header'"
+                    itemClass="grid-cell-number"
                     :filter="numberValueFilter"
                     :filterValue="getAttendanceRateFilterValue"
                     :quickFilterValue="getAttendanceRateQuickFilterValue">
@@ -98,7 +98,7 @@
                         title="Attendance Type"
                         field="attendanceType"
                         width="180px"
-                        headerClass="break-word"
+                        headerClass="group-attendance-list-header"
                         :filter="textValueFilter" />
 
             <DeleteColumn v-if="config.isDeleteEnabled"
@@ -116,15 +116,6 @@
                            @close="onCloseGridSettings" />
     </template>
 </template>
-
-<style>
-/* Override the grid's default word-break: break-word on column headers so multi-word
-   titles like "Attendance Entered" wrap at the space rather than mid-word when the
-   column is squeezed on narrow viewports (e.g., the external Group Toolbox). */
-.break-word {
-    word-break: normal;
-}
-</style>
 
 <script setup lang="ts">
     import { useConfigurationValues, useInvokeBlockAction, usePersonPreferences, onConfigurationValuesChanged, useReloadBlock } from "@Obsidian/Utility/block";
