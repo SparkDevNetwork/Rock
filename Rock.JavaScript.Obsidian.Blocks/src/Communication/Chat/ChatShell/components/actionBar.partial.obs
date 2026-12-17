@@ -222,6 +222,7 @@ img.chat-tool-glyph {
     import { overlayHostOf } from "../ui/tooltip.partial";
     import EmojiPicker, { PickerSource } from "./emojiPicker.partial.obs";
     import { useChatSession } from "../chatSession.partial";
+    import { topIn } from "../composables/useNewestEnd.partial";
     import { useActionBars, useColumnActionBar } from "../composables/useActionBar.partial";
     import { isGroupStart, MenuEntry, messageMenu, MessageMenuContext, MessageMenuKey } from "../composables/useMessageActions.partial";
     import { timeLabel } from "../feedLayout.partial";
@@ -634,6 +635,20 @@ img.chat-tool-glyph {
         return guard.value?.parentElement?.parentElement ?? null;
     }
 
+    function reactionRow(): HTMLElement | null {
+        return props.isCommunity ? null : hostElement()?.closest("[data-hot-id]")?.querySelector(".chat-reacts") ?? null;
+    }
+
+    /** Read the same settled top as the column, even on the first frame of an arrival. */
+    function settledBox(target: HTMLElement | null): DOMRect | null {
+        const rect = target?.getBoundingClientRect();
+        const column = columnElement();
+        if (target && rect && column) {
+            rect.y = column.getBoundingClientRect().top + topIn(column, target) - column.scrollTop;
+        }
+        return rect ?? null;
+    }
+
     /**
      * What the box is placed against: the control that grew it while that control is drawn, else
      * its message, the box going by the message's bubble or row where the control has gone, as a
@@ -642,10 +657,20 @@ img.chat-tool-glyph {
     function anchorBox(): DOMRect | null {
         const at = control.value;
         if (at?.isConnected) {
-            return at.getBoundingClientRect();
+            return settledBox(at);
         }
 
-        return props.isCommunity && !at ? channelEdge() : hostElement()?.getBoundingClientRect() ?? null;
+        const bubble = props.isCommunity && !at ? channelEdge() : settledBox(hostElement());
+        const chips = reactionRow();
+        if (bubble && chips) {
+            // Add reaction stands outside the row. Fit and place against its outer edge.
+            const edge = (chips.querySelector(".chat-rx.is-add") ?? chips).getBoundingClientRect();
+            const right = Math.max(bubble.right, edge.right);
+            bubble.x = Math.min(bubble.left, edge.left);
+            bubble.width = right - bubble.x;
+            bubble.height = Math.max(bubble.height, settledBox(chips)!.bottom - bubble.top);
+        }
+        return bubble;
     }
 
     /** A control under a message stands at the message's start, but under the reader's own bubble at its end. */
@@ -669,7 +694,7 @@ img.chat-tool-glyph {
      * no height, so the bar, the tray and the picker all hang from it and grow down from it.
      */
     function channelEdge(): DOMRect | null {
-        const row = hostElement()?.getBoundingClientRect();
+        const row = settledBox(hostElement());
         if (!row) {
             return null;
         }
@@ -765,7 +790,7 @@ img.chat-tool-glyph {
         }
 
         side.value = "beside";
-        const anchor = host.getBoundingClientRect();
+        const anchor = anchorBox()!;
         const room = (props.isOwn ? anchor.left - bounds.left : bounds.right - anchor.right) - boundaryInsetPx - besideGapPx;
         for (const candidate of forms.slice(forms.indexOf(widest))) {
             await drawForm(candidate);
@@ -849,26 +874,32 @@ img.chat-tool-glyph {
     // move, since the box's place in the row has no size to watch, so the box, fixed in the chat's
     // root, would stay where the wider column ended, over the panel. The observer's first report,
     // the size it starts at, changes nothing.
-    watch(boxElement, (element, _previous, onCleanup) => {
+    watch([boxElement, () => props.message?.id, () => !!props.message?.reactions?.length], ([element], _previous, onCleanup) => {
         const column = element ? columnElement() : null;
         if (!column || typeof ResizeObserver === "undefined") {
             return;
         }
 
+        const chips = reactionRow();
         const sizeOf = (): string => {
             const bounds = column.getBoundingClientRect();
             return `${bounds.width}x${bounds.height}`;
         };
 
         let size = sizeOf();
+        let chipsWidth = chips?.offsetWidth;
         const observer = new ResizeObserver(() => {
             const next = sizeOf();
-            if (next !== size) {
+            if (next !== size || (chips?.offsetWidth !== chipsWidth && !element?.matches(":hover, :focus-within"))) {
                 size = next;
+                chipsWidth = chips?.offsetWidth;
                 void fit();
             }
         });
         observer.observe(column);
+        if (chips) {
+            observer.observe(chips);
+        }
         onCleanup(() => observer.disconnect());
     }, { flush: "post" });
 

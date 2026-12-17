@@ -3838,6 +3838,39 @@ describe("the action bar", () => {
         expect(barOn(w)).toBe(3);
     });
 
+    test.each(["row", "bar", "menu"])("a keyboard bar follows its visible message and leaves focus there when scrolled away from the %s", async from => {
+        focusIsKeyboard();
+        const w = drawFour(true);
+        const feed = w.get("[data-testid='message-feed']").element;
+        const row = w.get("[data-hot-id='2']").element as HTMLElement;
+        // A glide still draws the message where it was. Its settled place moves with scrollTop.
+        layOutRows({ "2": { top: 100, height: 40 } });
+        placeScroll(w, 0);
+        feed.getBoundingClientRect = () => ({ top: 50, bottom: 550, width: 600, height: 500 } as DOMRect);
+        row.getBoundingClientRect = () => ({ top: 150, bottom: 190, width: 600, height: 40 } as DOMRect);
+        row.focus();
+        await settle();
+        if (from === "menu") {
+            await w.get("[data-testid='action-bar'] button[aria-label='More actions']").trigger("click");
+            await settle();
+            expect(document.querySelector("[role='menu']")).not.toBeNull();
+        }
+        else if (from === "bar") {
+            (w.get("[data-testid='action-bar'] button").element as HTMLElement).focus();
+            await settle();
+        }
+
+        placeScroll(w, 50);
+        await settle();
+        expect(barOn(w)).toBe(2);
+
+        placeScroll(w, 140);
+        await settle();
+        expect(barOn(w)).toBeNull();
+        expect(document.querySelector("[role='menu']")).toBeNull();
+        expect(document.activeElement).toBe(row);
+    });
+
     test("a scroll hides it at once", async () => {
         const w = drawFour(true);
         await pointTo(w, 2);

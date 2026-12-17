@@ -36,6 +36,7 @@ import { ChatShell } from "../shell.partial";
 import { BoxLayer, ColumnKind, TimelineMessage } from "../types.partial";
 import { isFloatingLayerOpen } from "../ui/popover.partial";
 import { isKeyboardFocus } from "../ui/tooltip.partial";
+import { topIn } from "./useNewestEnd.partial";
 import { useHoverIntent } from "./useHoverIntent.partial";
 import { ReactionHost } from "./useReactions.partial";
 
@@ -426,20 +427,39 @@ export function useActionBar(timingElement: () => Element | null | undefined): C
         }
 
         isScrollMuted = false;
+        isHotFromFocus = false;
         hotId = hotIdAt(event.target);
         if (!isHeld()) {
             raise(hotId);
         }
     }
 
-    /** A scroll hides the box at once, since its message is sliding away under it. */
+    /** Keep a keyboard or open box with its row only while it is in view. A sheet has no docked box. */
     function onScroll(): void {
         isScrollMuted = true;
+        if (isHeld() || isHotFromFocus) {
+            const row = dock.value?.element.closest<HTMLElement>("[data-message-id]");
+            const view = row?.closest<HTMLElement>("[data-chat-scroller]");
+            if (hotIdAt(box.value ?? null) === null || !row || !view) {
+                return;
+            }
+
+            const top = topIn(view, row) - view.scrollTop;
+            if (top + row.offsetHeight > 0 && top < view.clientHeight) {
+                return;
+            }
+
+            if (isHeld()) {
+                row.focus({ preventScroll: true });
+                if (isHeldHere(barId.value)) {
+                    bars?.closeReactionPicker();
+                }
+                barId.value = null;
+            }
+        }
         hotId = null;
         isHotFromFocus = false;
-        if (!isHeld()) {
-            hide(true);
-        }
+        hide(true);
     }
 
     /**

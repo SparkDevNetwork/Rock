@@ -1386,6 +1386,27 @@ describe("the thread's action bar", () => {
             expect(barOn(w)).toBeNull();
         });
 
+        test("the keyboard bar leaves when its reply scrolls past the drawer viewport", async () => {
+            const w = draw();
+            await settle();
+            const sizes = { scrollHeight: 1000, clientHeight: 400, scrollTop: 0 };
+            layOut(w, sizes);
+            const body = w.get(".chat-th-body").element;
+            Object.defineProperty(body, "clientHeight", { value: sizes.scrollHeight });
+            const row = w.get("[data-message-id='41']").element as HTMLElement;
+            Object.defineProperties(row, { offsetTop: { value: 100 }, offsetHeight: { value: 40 } });
+            const matches = row.matches.bind(row);
+            jest.spyOn(row, "matches").mockImplementation(selector => selector === ":focus-visible" || matches(selector));
+            row.focus();
+            await settle();
+            expect(barOn(w)).toBe(41);
+
+            sizes.scrollTop = 140;
+            w.get(".chat-panel-body").element.dispatchEvent(new Event("scroll"));
+            await settle();
+            expect(barOn(w)).toBeNull();
+        });
+
         test("a scroll of the thread hides it at once", async () => {
             const w = draw();
             await settle();

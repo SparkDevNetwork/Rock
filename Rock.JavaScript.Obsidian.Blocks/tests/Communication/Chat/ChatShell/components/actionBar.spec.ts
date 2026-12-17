@@ -876,8 +876,12 @@ describe("the bar beside a bubble", () => {
     type Bubble = { left: number, right: number, top: number };
 
     /** Mounts the bar in a bubble's dock, the bubble and the column at the boxes given. */
-    async function shownBeside(bubble: Bubble, isOwn = false, columnWidth = 900): Promise<VueWrapper> {
-        const rect = (left: number, right: number, top: number, bottom: number): DOMRect => ({ x: left, y: top, top, left, right, bottom, width: right - left, height: bottom - top, toJSON: () => ({}) }) as DOMRect;
+    async function shownBeside(bubble: Bubble, isOwn = false, columnWidth = 900, chips?: Bubble): Promise<VueWrapper> {
+        const rect = (left: number, right: number, top: number, bottom: number): DOMRect => ({
+            x: left, y: top, width: right - left, height: bottom - top, toJSON: () => ({}),
+            get top() { return this.y; }, get bottom() { return this.y + this.height; },
+            get left() { return this.x; }, get right() { return this.x + this.width; }
+        }) as DOMRect;
         const scroller = document.createElement("div");
         scroller.setAttribute("data-chat-scroller", "");
         scroller.getBoundingClientRect = () => rect(0, columnWidth, 0, 600);
@@ -895,6 +899,20 @@ describe("the bar beside a bubble", () => {
         // bubble's; the bar is placed again as it moves to the next message.
         const guard = wrapper.get("[data-testid='action-bar-guard']").element as HTMLElement;
         const anchor = guard.parentElement?.parentElement as HTMLElement;
+        if (chips) {
+            scroller.dataset.hotId = "43";
+            const reactions = document.createElement("div");
+            reactions.className = "chat-reacts";
+            // Add reaction stands outside the row, on the side the bar uses.
+            const add = document.createElement("button");
+            add.className = "chat-rx is-add";
+            reactions.append(add);
+            const edge = isOwn ? chips.left + 35 : chips.right - 35;
+            reactions.getBoundingClientRect = () => rect(isOwn ? edge : chips.left, isOwn ? chips.right : edge, chips.top, chips.top + 26);
+            add.getBoundingClientRect = () => rect(isOwn ? chips.left : edge + 4, isOwn ? edge - 4 : chips.right, chips.top, chips.top + 26);
+            scroller.append(reactions);
+        }
+        Object.defineProperty(anchor, "offsetTop", { value: bubble.top });
         anchor.getBoundingClientRect = () => rect(bubble.left, bubble.right, bubble.top, bubble.top + bubbleHeight);
         await wrapper.setProps({ message: isOwn ? own({ id: 43 }) : message({ id: 43 }) });
         // Placing is a chain of promises, settled a turn at a time.
@@ -939,6 +957,14 @@ describe("the bar beside a bubble", () => {
         const yours = { left: full + gap + inset + 100, right: 900, top: 200 };
         const ownBeside = await shownBeside(yours, true);
         expect(standing(ownBeside, yours, true)).toBe("beside");
+    });
+
+    test.each([true, false])("stands clear of chips wider than a short bubble (own: %s)", async isOwn => {
+        const bubble = isOwn ? { left: 780, right: 880, top: 200 } : { left: 60, right: 160, top: 200 };
+        const chips = { left: isOwn ? 580 : 20, right: isOwn ? 880 : 320, top: 228 };
+        const w = await shownBeside(bubble, isOwn, 900, chips);
+
+        expect(standing(w, { ...chips, top: bubble.top }, isOwn)).toBe("beside");
     });
 
     test("keeps all three quick reactions where they fit beside the bubble, to the pixel", async () => {
@@ -1121,7 +1147,7 @@ describe("the bar beside a bubble", () => {
         // narrows the column under a still pointer: no scroll and no window resize happens, only
         // the column's size changes. The box goes with its row's new end and takes the narrow
         // column's form, never left at the old end, over the panel now drawn there.
-        test("follows its row's end as its column narrows under it, taking the narrow form, never left where the wider column ended", async () => {
+        test.each(["row", "bar"])("follows its row and takes the narrow form as the column shrinks under the %s", async target => {
             const watched: { callback: ResizeObserverCallback, targets: Element[] }[] = [];
             const was = window.ResizeObserver;
             window.ResizeObserver = class {
@@ -1166,6 +1192,10 @@ describe("the bar beside a bubble", () => {
                 expect(placed(wrapper, row)).toEqual({ top: row.top - lift, endIn: endInset });
                 expect(toolLabels(wrapper)).toEqual([...reactionLabels, "Reply in thread", "Quote", "More actions"]);
 
+                if (target === "bar") {
+                    await wrapper.get("[data-testid='message-box']").trigger("pointerover");
+                    (wrapper.get("[aria-label='Reply in thread']").element as HTMLElement).focus();
+                }
                 // The thread panel takes the column's right part: the column and its row end at 520.
                 width = 520;
                 row.right = 520;
