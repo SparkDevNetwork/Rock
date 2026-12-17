@@ -122,7 +122,7 @@
 
                             <Switch v-model="isPersonReport"
                                     text="Person Report"
-                                    help="When enabled, the following actions become available in the result grid: Launch Workflow, Bulk Update, Merge Person Records & Communicate. These options require a 'Person'-type column containing the person's ID. The first matching column will be used."
+                                    help="When enabled, the following actions become available in the result grid: Launch Workflow, Bulk Update, Merge Person Records & Communicate. These options require the person's ID, which is read from the first 'Person'-type column or, if there isn't one, from a column named 'Id'."
                                     :disabled="isDisabled" />
 
                             <Switch v-model="enableStickyHeader"
@@ -156,7 +156,7 @@
                                  textMode="multiline"
                                  :rows="1"
                                  class="input-xlarge"
-                                 help="The comma-separated column name(s) that contain a person ID field to use as the recipient for a communication. If left blank, it will assume the first column of type 'Person' contains the recipient's person ID."
+                                 help="The comma-separated column name(s) that contain a person ID field to use as the recipient for a communication. If left blank, it will use the first column of type 'Person' or, if there isn't one, a column named 'Id'."
                                  :disabled="isDisabled" />
                     </div>
                     <div class="col-md-6">

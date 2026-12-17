@@ -143,7 +143,7 @@ namespace Rock.Blocks.Reporting
 
     [BooleanField( "Person Report",
         Key = AttributeKey.PersonReport,
-        Description = "When enabled, the following actions become available in the result grid: Launch Workflow, Bulk Update, Merge Person Records & Communicate. These options require a 'Person'-type column containing the person's ID. The first matching column will be used.",
+        Description = "When enabled, the following actions become available in the result grid: Launch Workflow, Bulk Update, Merge Person Records & Communicate. These options require the person's ID, which is read from the first 'Person'-type column or, if there isn't one, from a column named 'Id'.",
         Category = "CustomSetting",
         DefaultBooleanValue = false,
         IsRequired = false )]
@@ -217,7 +217,7 @@ namespace Rock.Blocks.Reporting
 
     [TextField( "Communication Recipient Fields",
         Key = AttributeKey.CommunicationRecipientPersonIdColumns,
-        Description = "The comma-separated column name(s) that contain a person ID field to use as the recipient for a communication. If left blank, it will assume the first column of type 'Person' contains the recipient's person ID.",
+        Description = "The comma-separated column name(s) that contain a person ID field to use as the recipient for a communication. If left blank, it will use the first column of type 'Person' or, if there isn't one, a column named 'Id'.",
         Category = "CustomSetting",
         IsRequired = false )]
 
@@ -942,16 +942,18 @@ namespace Rock.Blocks.Reporting
 
             if ( isPersonReport )
             {
-                // If the admin told us this is a person report, we'll use the first "person" column as the person key
-                // field. If no such column exists, we'll disable person report functionality.
+                // Use the first "person" column as the person key field, or a plain [Id] column if there isn't one.
+                // A person column loads every person one at a time, so it must not be required.
                 var personColumn = columnConfigurations.FirstOrDefault( c => c.ColumnType == ColumnType.PersonValue );
-                if ( personColumn == null )
+
+                personKeyField = personColumn != null
+                    ? GetPersonKeyField( personColumn, columnConfigurations )
+                    : GetGridField( "Id", columnConfigurations, isKeyField: true );
+
+                if ( personKeyField.IsNullOrWhiteSpace() )
                 {
+                    // We have no way to identify the people, so disable person report functionality.
                     isPersonReport = false;
-                }
-                else
-                {
-                    personKeyField = GetPersonKeyField( personColumn, columnConfigurations );
                 }
 
                 if ( isPersonReport && !communicationRecipientFields.Any() )
