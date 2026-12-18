@@ -1,0 +1,38 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <SettingRow title="Text size" :note="note" hasChoice data-testid="text-size" @retry="choiceElement?.focus()">
+        <template #default="{ ids }">
+            <Segmented ref="choiceElement"
+                       :options="options"
+                       :modelValue="computer?.textSize.value ?? 'default'"
+                       optionTestId="text-size-option"
+                       :aria-labelledby="ids.title ?? undefined"
+                       @update:modelValue="computer?.setTextSize($event as TextSize)" />
+        </template>
+    </SettingRow>
+</template>
+
+<script setup lang="ts">
+    import { ref } from "vue";
+    import { useChatSession } from "../chatSession.partial";
+    import { TextSize } from "../composables/useComputerChoices.partial";
+    import { useKeptNote } from "../composables/useKeptNote.partial";
+    import Segmented, { SegmentedOption } from "../ui/segmented.partial.obs";
+    import SettingRow from "../ui/settingRow.partial.obs";
+
+    // How large message text is drawn on this computer, as a settings row, drawn by Settings and by
+    // the welcome guide alike so the choice has one control wherever it is offered.
+
+    const { computer } = useChatSession();
+
+    /** Try again goes with its note once the choice is kept, so focus goes back to the choice, where a keyboard left it. */
+    const choiceElement = ref<InstanceType<typeof Segmented>>();
+
+    const options: SegmentedOption[] = [
+        { value: "small", label: "Small" },
+        { value: "default", label: "Default" },
+        { value: "large", label: "Large" }
+    ];
+
+    const note = useKeptNote(() => computer?.unkept.value.textSize, () => computer?.setTextSize(computer.textSize.value));
+</script>

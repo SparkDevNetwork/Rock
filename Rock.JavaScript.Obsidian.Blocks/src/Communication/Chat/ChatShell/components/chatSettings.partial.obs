@@ -119,13 +119,7 @@
 
                 <template v-else-if="shownSection === 'notifications'">
                     <SettingGroup :label="deviceTitle" data-testid="settings-device">
-                        <SettingSwitch name="push"
-                                       title="Notifications"
-                                       :description="pushRow.sub"
-                                       :isOn="pushRow.isOn"
-                                       :isDisabled="pushRow.isHeld"
-                                       :data-state="push"
-                                       @toggle="onPushToggle" />
+                        <PushSwitch :push="push" @on="emit('pushOn')" @off="emit('pushOff')" />
                     </SettingGroup>
                     <SettingGroup label="Every device" data-testid="settings-devices">
                         <SettingRow title="Channels"
@@ -198,11 +192,7 @@
 
                 <template v-else-if="shownSection === 'desktop'">
                     <SettingGroup label="This computer">
-                        <SettingSwitch v-if="desktop.isOpenedAtStart.value !== null"
-                                       name="startup"
-                                       title="Open when my computer starts"
-                                       :isOn="desktop.isOpenedAtStart.value"
-                                       @toggle="desktop.setOpenedAtStart($event)" />
+                        <StartupSwitch />
                         <SettingRow title="Notifications"
                                     :value="pushValue"
                                     isLink
@@ -374,7 +364,7 @@
             <SurfacePage :isOpen="isShortcutsOpen" title="Keyboard shortcuts" class="chat-ms-sec" @back="isShortcutsOpen = false">
                 <SettingGroup v-for="group in shortcuts" :key="group.label" :label="group.label">
                     <SettingRow v-for="one in group.rows" :key="one.title" :title="one.title" data-testid="shortcut">
-                        <span class="chat-ms-keys"><kbd v-for="key in one.keys" :key="key">{{ key }}</kbd></span>
+                        <Keys :keys="one.keys" />
                     </SettingRow>
                 </SettingGroup>
             </SurfacePage>
@@ -409,30 +399,6 @@
 
     padding-top: 12px;
     padding-bottom: 12px;
-}
-
-/* Under its words on a phone, the control runs the row's width. */
-/* A shortcut's keys, each on its own cap. */
-.chat-ms-keys {
-    display: inline-flex;
-    flex: none;
-    gap: 4px;
-    align-items: center;
-}
-
-.chat-ms-keys kbd {
-    min-width: 24px;
-    padding: 2px 6px;
-    font: inherit;
-    font-size: var(--chat-fs-small);
-    font-weight: 500;
-    line-height: 1.4;
-    color: var(--chat-text-2);
-    text-align: center;
-    background: var(--chat-pill-bg);
-    border: 0;
-    border-radius: var(--chat-r-inline);
-    box-shadow: none;
 }
 
 /* Her own face's badge, ringed in what it stands on: the window's fill, or on a phone the screen's. */
@@ -504,6 +470,7 @@
     import { formatShortcuts, modifierKey, useSendKeys } from "../shortcuts.partial";
     import Field from "../ui/field.partial.obs";
     import InlineNotice from "../ui/inlineNotice.partial.obs";
+    import Keys from "../ui/keys.partial.obs";
     import Segmented, { SegmentedOption } from "../ui/segmented.partial.obs";
     import Volume from "../ui/volume.partial.obs";
     import { longestTimerMs, nextMidnight } from "../feedLayout.partial";
@@ -532,6 +499,8 @@
     import Skeleton from "../ui/skeleton.partial.obs";
     import SurfacePage from "../ui/surfacePage.partial.obs";
     import AppearanceChoices from "./appearanceChoices.partial.obs";
+    import PushSwitch from "./pushSwitch.partial.obs";
+    import StartupSwitch from "./startupSwitch.partial.obs";
     import StatusMenu from "./statusMenu.partial.obs";
     import { statusRetryingWords } from "../composables/statusTabs.partial";
 
@@ -853,37 +822,6 @@
     /** This browser's notifications in a word, for the rows that lead to them. */
     const pushValue = computed((): string => props.push === "on" ? "On" : "Off");
 
-    /**
-     * The Notifications switch in each of push's states: whether it stands on, the line under it,
-     * which says what off means here or what the person has to do, and whether it is greyed, since
-     * nothing here can turn it on.
-     */
-    const pushRow = computed((): { isOn: boolean, sub: string | null, isHeld: boolean } => {
-        switch (props.push) {
-            case "on":
-            case "turning_on":
-                return { isOn: true, sub: null, isHeld: false };
-
-            case "asking":
-                return { isOn: true, sub: "Choose Allow in your browser", isHeld: false };
-
-            case "off":
-            case "offered":
-                return { isOn: false, sub: `Nothing pops up on ${deviceTitle.toLowerCase()}`, isHeld: false };
-
-            case "blocked":
-                return { isOn: false, sub: isApp ? "Allow it in this computer’s settings, then reload" : "Allow it in browser settings, then reload", isHeld: true };
-
-            // Says why, and asks nothing: a phone-number sign-in has no Keep me logged in box.
-            case "not_kept":
-                return { isOn: false, sub: "Your sign-in here ends when the browser closes", isHeld: true };
-
-            // the reason it is not set up is nothing the person can act on
-            default:
-                return { isOn: false, sub: "Not available", isHeld: true };
-        }
-    });
-
     /** Every shortcut, its keys as this computer names them and sends by them now. */
     const shortcuts = computed(() => [
         {
@@ -1012,18 +950,6 @@
                 focusQuietly(first);
             }
         });
-    }
-
-    function onPushToggle(isOn: boolean): void {
-        if (isPushTurningOn.value) {
-            return;
-        }
-        if (isOn) {
-            emit("pushOn");
-        }
-        else {
-            emit("pushOff");
-        }
     }
 
     /** Sign out asks in its row first, on Cancel, so a stray Enter signs nothing out; the answer gives focus back. */

@@ -1,0 +1,46 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <div class="chat-msample" aria-hidden="true" data-testid="text-size-sample">
+        <!-- A message as one is drawn in a channel, to try a size and a look on before reading by them. -->
+        <Avatar :people="[{ name: 'Anna Kim', photoUrl: null }]" :size="36" />
+        <div>
+            <b>Anna Kim</b><time>6:30 AM</time>
+            <p>Morning team! Setlist for Sunday is up.</p>
+        </div>
+    </div>
+</template>
+
+<style scoped>
+/* Drawn as a channel draws a message, at the message text size, ruled off the rows under it. */
+.chat-msample {
+    display: flex;
+    gap: 12px;
+    padding: 14px;
+    text-align: left;
+    border-bottom: 1px solid var(--chat-line);
+}
+
+.chat-msample b {
+    font-size: var(--chat-fs-message);
+    font-weight: 650;
+}
+
+.chat-msample time {
+    margin-left: 8px;
+    font-size: var(--chat-fs-small);
+    color: var(--chat-muted);
+}
+
+.chat-msample p {
+    margin: 0;
+    font-size: var(--chat-fs-message);
+    line-height: var(--chat-message-line);
+}
+</style>
+
+<script setup lang="ts">
+    import Avatar from "../ui/avatar.partial.obs";
+
+    // The sample message Appearance and the welcome guide show over their text size, so a size is
+    // tried on a real message rather than described.
+</script>

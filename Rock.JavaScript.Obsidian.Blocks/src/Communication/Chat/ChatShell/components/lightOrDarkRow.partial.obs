@@ -1,0 +1,74 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <SettingRow v-if="choice"
+                title="Light or dark"
+                :sub="sub"
+                :note="choice.note"
+                hasChoice
+                data-testid="settings-appearance"
+                @retry="choiceElement?.focus()">
+        <template #default="{ ids }">
+            <Segmented ref="choiceElement"
+                       :options="options"
+                       :modelValue="choice.value"
+                       optionTestId="appearance-option"
+                       :aria-labelledby="ids.title ?? undefined"
+                       :aria-describedby="ids.sub ?? undefined"
+                       @update:modelValue="choice.set($event as LightOrDark)" />
+        </template>
+    </SettingRow>
+</template>
+
+<script setup lang="ts">
+    import { computed, PropType, ref } from "vue";
+    import { useChatSession } from "../chatSession.partial";
+    import { LightOrDark } from "../composables/useComputerChoices.partial";
+    import { useDesktopApp } from "../composables/useDesktopApp.partial";
+    import { useKeptNote } from "../composables/useKeptNote.partial";
+    import { Note } from "../ui/inlineNotice.partial.obs";
+    import Segmented, { SegmentedOption } from "../ui/segmented.partial.obs";
+    import SettingRow from "../ui/settingRow.partial.obs";
+
+    // Light or dark, as a settings row: the app's own in the desktop app, this computer's where chat
+    // is the whole page in a browser, and nothing on a Rock page, whose theme decides. Settings and
+    // the welcome guide both draw this row, so the choice has one control and one owner wherever it
+    // is offered, and a change in one shows in the other at once.
+
+    defineProps({
+        /** The line under the title, as the place it is drawn in words it. */
+        sub: {
+            type: String as PropType<string | null>,
+            default: null
+        }
+    });
+
+    const { computer } = useChatSession();
+
+    /** Try again goes with its note once the choice is kept, so focus goes back to the choice, where a keyboard left it. */
+    const choiceElement = ref<InstanceType<typeof Segmented>>();
+
+    /** The app around the page; in a browser, none. */
+    const isApp = !!window.rockChatDesktop;
+    const desktop = useDesktopApp();
+
+    /** Auto, as the computer asks, or one of them whatever it asks; one word for Auto everywhere it is offered. */
+    const options: SegmentedOption[] = [
+        { value: "system", label: "Auto" },
+        { value: "light", label: "Light" },
+        { value: "dark", label: "Dark" }
+    ];
+
+    const keptNote = useKeptNote(() => computer?.unkept.value.lightOrDark, () => computer?.setLightOrDark(computer.lightOrDark.value ?? "system"));
+
+    /** Who holds light or dark here, and so whose the control is; null where neither does, or an older app. */
+    const choice = computed((): { value: LightOrDark, set: (choice: LightOrDark) => void, note: Note | null } | null => {
+        if (isApp) {
+            return desktop.appearance.value ? { value: desktop.appearance.value, set: desktop.setAppearance, note: null } : null;
+        }
+        const value = computer?.lightOrDark.value;
+        return computer && value ? { value, set: computer.setLightOrDark, note: keptNote.value } : null;
+    });
+
+    // The app's light or dark as it stands now, since its tray changes it too.
+    desktop.read();
+</script>

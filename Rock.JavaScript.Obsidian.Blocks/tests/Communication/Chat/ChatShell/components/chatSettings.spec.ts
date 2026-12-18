@@ -159,7 +159,9 @@ beforeEach(() => {
         setTextSize: jest.fn(size => void (textSize.value = size)),
         setEnterSending: jest.fn(isOn => void (isEnterSending.value = isOn)),
         setAnimations: jest.fn(choice => void (animations.value = choice)),
-        setLightOrDark: jest.fn(choice => void (lightOrDark.value = choice))
+        setLightOrDark: jest.fn(choice => void (lightOrDark.value = choice)),
+        isWelcomed: ref(true),
+        setWelcomed: jest.fn()
     };
 });
 
@@ -697,7 +699,7 @@ describe("the desktop app", () => {
         expect(options().map(option => option[1])).toEqual(["false", "false", "true"]);
     });
 
-    test("Open when my computer starts is the app's, and one it refuses goes back", async () => {
+    test("Open when my computer starts is the app's, and one it refuses goes back and says so", async () => {
         standInApp();
         const w = mountSettings({ section: "desktop" });
         await settle();
@@ -714,6 +716,9 @@ describe("the desktop app", () => {
         await switchOf(refused, "startup").trigger("click");
         await settle();
         expect(switchOf(refused, "startup").attributes("aria-checked")).toBe("false");
+        // said in the row where it was asked, and to a screen reader as it happens
+        expect(plain(refused.get("[data-testid='switch-startup'] [data-testid='switch-note']").text())).toBe("This computer didn’t allow it. Allow Rock Chat in its startup settings.");
+        expect(said("assertive")).toBe("This computer didn’t allow it. Allow Rock Chat in its startup settings.");
     });
 
     test("reads both again on each opening, since the tray changes them too", async () => {

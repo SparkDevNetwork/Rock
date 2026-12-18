@@ -1,79 +1,19 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <SettingGroup v-if="lightOrDark">
-        <SettingRow title="Light or dark" :sub="lightOrDark.caption" :note="lightOrDark.note" hasChoice data-testid="settings-appearance" @retry="lightOrDarkChoice?.focus()">
-            <template #default="{ ids }">
-                <Segmented ref="lightOrDarkChoice"
-                           :options="appearances"
-                           :modelValue="lightOrDark.value"
-                           optionTestId="appearance-option"
-                           :aria-labelledby="ids.title ?? undefined"
-                           :aria-describedby="ids.sub ?? undefined"
-                           @update:modelValue="lightOrDark.set($event as LightOrDark)" />
-            </template>
-        </SettingRow>
+    <SettingGroup v-if="hasLightOrDark">
+        <LightOrDarkRow :sub="isApp ? 'For this app only.' : null" />
     </SettingGroup>
     <SettingGroup label="Messages">
-        <div class="chat-ap-try" aria-hidden="true" data-testid="text-size-sample">
-            <!-- A message as one is drawn in a channel, to try a size on before reading by it. -->
-            <Avatar :people="[{ name: 'Anna Kim', photoUrl: null }]" :size="36" />
-            <div>
-                <b>Anna Kim</b><time>6:30 AM</time>
-                <p>Morning team! Setlist for Sunday is up.</p>
-            </div>
-        </div>
-        <SettingRow title="Text size" :note="textSizeNote" hasChoice data-testid="text-size" @retry="textSizeChoice?.focus()">
-            <template #default="{ ids }">
-                <Segmented ref="textSizeChoice"
-                           :options="textSizes"
-                           :modelValue="computer?.textSize.value ?? 'default'"
-                           optionTestId="text-size-option"
-                           :aria-labelledby="ids.title ?? undefined"
-                           @update:modelValue="computer?.setTextSize($event as TextSize)" />
-            </template>
-        </SettingRow>
+        <MessageSample />
+        <TextSizeRow />
     </SettingGroup>
     <SettingGroup label="Motion">
-        <SettingRow title="Animations" :note="animationsNote" hasChoice data-testid="animations" @retry="animationsChoice?.focus()">
-            <template #default="{ ids }">
-                <Segmented ref="animationsChoice"
-                           :options="animationChoices"
-                           :modelValue="computer?.animations.value ?? 'system'"
-                           optionTestId="animations-option"
-                           :aria-labelledby="ids.title ?? undefined"
-                           @update:modelValue="computer?.setAnimations($event as AnimationsChoice)" />
-            </template>
-        </SettingRow>
+        <AnimationsRow />
     </SettingGroup>
     <p class="chat-ap-cap is-apart" data-testid="appearance-line">{{ sectionLine }}</p>
 </template>
 
 <style scoped>
-/* The message a text size is tried on, drawn as a channel draws one. */
-.chat-ap-try {
-    display: flex;
-    gap: 12px;
-    padding: 14px;
-    border-bottom: 1px solid var(--chat-line);
-}
-
-.chat-ap-try b {
-    font-size: var(--chat-fs-message);
-    font-weight: 650;
-}
-
-.chat-ap-try time {
-    margin-left: 8px;
-    font-size: var(--chat-fs-small);
-    color: var(--chat-muted);
-}
-
-.chat-ap-try p {
-    margin: 0;
-    font-size: var(--chat-fs-message);
-    line-height: var(--chat-message-line);
-}
-
 /* A caption under a control, or the section's last line, standing off its groups as one of them would. */
 .chat-ap-cap {
     margin: 8px 0 0 2px;
@@ -87,54 +27,33 @@
 </style>
 
 <script setup lang="ts">
-    import { computed, ref, watch } from "vue";
+    import { computed } from "vue";
     import { useChatSession } from "../chatSession.partial";
-    import { LightOrDark, TextSize } from "../composables/useComputerChoices.partial";
     import { useDesktopApp } from "../composables/useDesktopApp.partial";
-    import { useAnnouncer } from "../ui/announcer.partial";
-    import Avatar from "../ui/avatar.partial.obs";
-    import { Note } from "../ui/inlineNotice.partial.obs";
-    import Segmented, { SegmentedOption } from "../ui/segmented.partial.obs";
+    import { useKeptHere } from "../composables/useKeptNote.partial";
     import SettingGroup from "../ui/settingGroup.partial.obs";
-    import SettingRow from "../ui/settingRow.partial.obs";
-    import { AnimationsChoice } from "../ui/viewport.partial";
+    import AnimationsRow from "./animationsRow.partial.obs";
+    import LightOrDarkRow from "./lightOrDarkRow.partial.obs";
+    import MessageSample from "./messageSample.partial.obs";
+    import TextSizeRow from "./textSizeRow.partial.obs";
 
     // How chat looks and moves here, each choice kept where it belongs: light or dark by the app
     // around the page where there is one, by this computer where chat is the whole page, and by
     // Rock's theme on a Rock page; text size and animations by this computer. Settings'
-    // Appearance section is this part, and any other screen offering these choices draws it too, so
-    // a choice is never offered twice in two ways. Its groups are drawn straight into what holds
+    // Appearance section is this part; each row is its own part, which the welcome guide draws too,
+    // so a choice is never offered twice in two ways. Its groups are drawn straight into what holds
     // them, which spaces them as it spaces its own.
 
-    // #region Values
+    const { computer } = useChatSession();
 
-    const { isPhone, computer } = useChatSession();
-
-    /** The app around the page, and its light or dark; in a browser, none. */
+    /** The app around the page; in a browser, none. */
     const isApp = !!window.rockChatDesktop;
     const desktop = useDesktopApp();
 
-    /** The chat's one voice, which says a choice could not be kept as that happens. */
-    const { announce } = useAnnouncer();
+    const here = useKeptHere();
 
-    // Try again goes with its note once the choice is kept, so focus goes back to the row's choice,
-    // where a keyboard left it, rather than falling to the page.
-    const lightOrDarkChoice = ref<InstanceType<typeof Segmented>>();
-    const textSizeChoice = ref<InstanceType<typeof Segmented>>();
-    const animationsChoice = ref<InstanceType<typeof Segmented>>();
-
-    const textSizes: SegmentedOption[] = [
-        { value: "small", label: "Small" },
-        { value: "default", label: "Default" },
-        { value: "large", label: "Large" }
-    ];
-
-    // #endregion Values
-
-    // #region Computed Values
-
-    /** Where these choices are kept: where they are chosen rather than with her settings, in a browser and in the app alike. */
-    const here = computed((): string => isPhone.value ? "this device" : "this computer");
+    /** Whether anyone here holds light or dark: the app, if new enough, or this computer where chat is the whole page. */
+    const hasLightOrDark = computed((): boolean => isApp ? !!desktop.appearance.value : !!computer?.lightOrDark.value);
 
     /**
      * The section's one line under its choices, so each thing is said once rather than under every
@@ -143,65 +62,6 @@
     const sectionLine = computed((): string => [
         `Kept on ${here.value}.`,
         "Auto follows its setting.",
-        !isApp && !lightOrDark.value ? "Light or dark follows Rock." : ""
+        !hasLightOrDark.value && !isApp ? "Light or dark follows Rock." : ""
     ].filter(Boolean).join(" "));
-
-    /** Light or dark: Auto, as the computer asks, or one of them whatever it asks; one word for Auto everywhere it is offered. */
-    const appearances: SegmentedOption[] = [
-        { value: "system", label: "Auto" },
-        { value: "light", label: "Light" },
-        { value: "dark", label: "Dark" }
-    ];
-
-    /** Animations: Auto, as the computer asks, or on or off whatever it asks. */
-    const animationChoices: SegmentedOption[] = [
-        { value: "system", label: "Auto" },
-        { value: "on", label: "On" },
-        { value: "off", label: "Off" }
-    ];
-
-    /**
-     * Who holds light or dark here, and so whose the control is: the app around the page, or this
-     * computer where chat is the whole page. Null on a Rock page, whose theme decides, and in an app
-     * older than the choice. It is a row as the others are, so its choice lines up with theirs, and
-     * its title names it, so its group has no label.
-     */
-    const lightOrDark = computed((): { value: LightOrDark, set: (choice: LightOrDark) => void, caption: string | null, note: Note | null } | null => {
-        if (isApp) {
-            return desktop.appearance.value
-                ? { value: desktop.appearance.value, set: desktop.setAppearance, caption: "For this app only.", note: null }
-                : null;
-        }
-        const choice = computer?.lightOrDark.value;
-        return computer && choice
-            ? { value: choice, set: computer.setLightOrDark, caption: null, note: lightOrDarkNote.value }
-            : null;
-    });
-
-    const lightOrDarkNote = computed((): Note | null => unkeptNote(computer?.unkept.value.lightOrDark, () => computer?.setLightOrDark(computer.lightOrDark.value ?? "system")));
-    const textSizeNote = computed((): Note | null => unkeptNote(computer?.unkept.value.textSize, () => computer?.setTextSize(computer.textSize.value)));
-    const animationsNote = computed((): Note | null => unkeptNote(computer?.unkept.value.animations, () => computer?.setAnimations(computer.animations.value)));
-
-    // #endregion Computed Values
-
-    // #region Functions
-
-    /** Said under a choice this computer could not keep, which Try again asks for once more. */
-    function unkeptNote(isUnkept: boolean | undefined, retry: () => void): Note | null {
-        return isUnkept ? { kind: "error", text: `Couldn't save this on ${here.value}, so it lasts until you reload.`, retry } : null;
-    }
-
-    // #endregion Functions
-
-    // #region Watchers
-
-    // A failure is said once, as it happens, and not again each time the choices are shown.
-    watch([lightOrDarkNote, textSizeNote, animationsNote], (notes, before) => {
-        notes.filter((note, index) => note && !before[index]).forEach(note => announce(note!.text, "assertive"));
-    });
-
-    // #endregion Watchers
-
-    // The app's light or dark as it stands now, since its tray changes it too.
-    desktop.read();
 </script>

@@ -1,0 +1,89 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <SettingSwitch name="push"
+                   :title="title"
+                   :description="row.sub"
+                   :isOn="row.isOn"
+                   :isDisabled="row.isHeld"
+                   :data-state="push"
+                   @toggle="onToggle" />
+</template>
+
+<script setup lang="ts">
+    import { computed, PropType } from "vue";
+    import { PushState } from "../composables/usePush.partial";
+    import SettingSwitch from "../ui/settingSwitch.partial.obs";
+
+    // This computer's or this browser's notifications as one switch, in each of push's states, drawn
+    // by Settings and by the welcome guide alike, so turning them on is one control with one owner,
+    // the shell's push, wherever it is offered.
+
+    const props = defineProps({
+        /** This browser's push, or the desktop app's. */
+        push: {
+            type: String as PropType<PushState>,
+            required: true
+        },
+
+        title: {
+            type: String,
+            default: "Notifications"
+        }
+    });
+
+    const emit = defineEmits<{
+        /** Turn notifications on here. */
+        (e: "on"): void;
+        /** Turn notifications off here. */
+        (e: "off"): void;
+    }>();
+
+    /** The device in words, as the lines below name it. */
+    const device = window.rockChatDesktop ? "this computer" : "this browser";
+
+    /** Whether a Turn on is on its way, the browser's box up or not: its switch stands on and is not asked again. */
+    const isTurningOn = computed((): boolean => props.push === "asking" || props.push === "turning_on");
+
+    /**
+     * The switch in each of push's states: whether it stands on, the line under it, which says what
+     * off means here or what the person has to do, and whether it is greyed, since nothing here can
+     * turn it on.
+     */
+    const row = computed((): { isOn: boolean, sub: string | null, isHeld: boolean } => {
+        switch (props.push) {
+            case "on":
+            case "turning_on":
+                return { isOn: true, sub: null, isHeld: false };
+
+            case "asking":
+                return { isOn: true, sub: "Choose Allow in your browser", isHeld: false };
+
+            case "off":
+            case "offered":
+                return { isOn: false, sub: `Nothing pops up on ${device}`, isHeld: false };
+
+            case "blocked":
+                return { isOn: false, sub: window.rockChatDesktop ? "Allow it in this computer’s settings, then reload" : "Allow it in browser settings, then reload", isHeld: true };
+
+            // Says why, and asks nothing: a phone-number sign-in has no Keep me logged in box.
+            case "not_kept":
+                return { isOn: false, sub: "Your sign-in here ends when the browser closes", isHeld: true };
+
+            // the reason it is not set up is nothing the person can act on
+            default:
+                return { isOn: false, sub: "Not available", isHeld: true };
+        }
+    });
+
+    function onToggle(isOn: boolean): void {
+        if (isTurningOn.value) {
+            return;
+        }
+        if (isOn) {
+            emit("on");
+        }
+        else {
+            emit("off");
+        }
+    }
+</script>

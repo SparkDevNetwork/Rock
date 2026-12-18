@@ -15,11 +15,12 @@
 // </copyright>
 //
 
-// What the desktop app around the page lets Settings change: its light or dark, and whether it opens
+// What the desktop app around the page lets chat change: its light or dark, and whether it opens
 // as the computer starts. The app keeps both and its tray changes them too, so they are read from it
 // on each opening. Each is null in a browser, or in an app older than it, and then no row is drawn.
+// One copy for the page, so Settings and the welcome guide show the same answer at once.
 
-import { Ref, ref } from "vue";
+import { readonly, Ref, ref } from "vue";
 import { LightOrDark } from "./useComputerChoices.partial";
 
 /** The desktop app's own choices, and what changes them. */
@@ -27,12 +28,25 @@ export type DesktopApp = {
     appearance: Readonly<Ref<LightOrDark | null>>;
     isOpenedAtStart: Readonly<Ref<boolean | null>>;
 
+    /** Whether the computer refused the last change to opening at start, which then went back to what holds. */
+    isStartupRefused: Readonly<Ref<boolean>>;
+
+    /** Whether the app is new enough for the welcome guide: it can show the guide's sample notification. */
+    canWelcome: boolean;
+
     /** Reads both from the app as they stand now. */
     read: () => void;
 
     setAppearance: (appearance: LightOrDark) => void;
     setOpenedAtStart: (isOn: boolean) => void;
+
+    /** Shows a sample notification on this computer, silent and sent nowhere. */
+    sample: () => void;
 };
+
+const appearance = ref<LightOrDark | null>(null);
+const isOpenedAtStart = ref<boolean | null>(null);
+const isStartupRefused = ref(false);
 
 /**
  * The desktop app's choices, unread until asked for.
@@ -41,30 +55,38 @@ export type DesktopApp = {
  */
 export function useDesktopApp(): DesktopApp {
     const app = window.rockChatDesktop;
-    const appearance = ref<LightOrDark | null>(null);
-    const isOpenedAtStart = ref<boolean | null>(null);
-
-    /** Puts what the app answers in its place; a choice it refused goes back to what it still is. */
-    async function take<T>(into: Ref<T | null>, asked: Promise<T> | undefined): Promise<void> {
-        if (asked) {
-            into.value = await asked;
-        }
-    }
 
     return {
-        appearance,
-        isOpenedAtStart,
+        appearance: readonly(appearance),
+        isOpenedAtStart: readonly(isOpenedAtStart),
+        isStartupRefused: readonly(isStartupRefused),
+        canWelcome: !!app?.sample && !!app.startup && !!app.appearance,
         read: () => {
-            void take(appearance, app?.appearance?.());
-            void take(isOpenedAtStart, app?.startup?.());
+            // a refusal is told where it was asked; read afresh, the choice is what holds now
+            isStartupRefused.value = false;
+            const asked = app?.appearance?.();
+            const atStart = app?.startup?.();
+            if (!asked) {
+                appearance.value = null;
+            }
+            if (!atStart) {
+                isOpenedAtStart.value = null;
+            }
+            void asked?.then(value => appearance.value = value);
+            void atStart?.then(value => isOpenedAtStart.value = value);
         },
         setAppearance: value => {
             appearance.value = value;
-            void take(appearance, app?.appearance?.(value));
+            // a choice the app could not take goes back to what it still is
+            void app?.appearance?.(value).then(now => appearance.value = now);
         },
         setOpenedAtStart: isOn => {
             isOpenedAtStart.value = isOn;
-            void take(isOpenedAtStart, app?.startup?.(isOn));
-        }
+            void app?.startup?.(isOn).then(now => {
+                isOpenedAtStart.value = now;
+                isStartupRefused.value = now !== isOn;
+            });
+        },
+        sample: () => app?.sample?.()
     };
 }

@@ -52,8 +52,15 @@ declare global {
             /** The app's light or dark, set first when one is given; not in an app older than it. */
             appearance?: (value?: LightOrDark) => Promise<LightOrDark>;
 
-            /** Whether the app opens as the computer starts, set first when given; not in an app older than it. */
+            /**
+             * Whether the app opens as the computer starts, set first when given, answering what now
+             * holds, which differs from what was asked where the computer refused it; not in an app
+             * older than it.
+             */
             startup?: (value?: boolean) => Promise<boolean>;
+
+            /** Shows a sample notification on this computer, silent and sent nowhere; not in an app older than the welcome guide. */
+            sample?: () => void;
         };
         chatPushPresentation?: Presentation;
     }

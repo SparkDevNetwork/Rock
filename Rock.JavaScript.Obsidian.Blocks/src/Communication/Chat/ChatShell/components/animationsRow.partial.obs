@@ -1,0 +1,48 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <SettingRow title="Animations" :sub="sub" :note="note" hasChoice data-testid="animations" @retry="choiceElement?.focus()">
+        <template #default="{ ids }">
+            <Segmented ref="choiceElement"
+                       :options="options"
+                       :modelValue="computer?.animations.value ?? 'system'"
+                       optionTestId="animations-option"
+                       :aria-labelledby="ids.title ?? undefined"
+                       :aria-describedby="ids.sub ?? undefined"
+                       @update:modelValue="computer?.setAnimations($event as AnimationsChoice)" />
+        </template>
+    </SettingRow>
+</template>
+
+<script setup lang="ts">
+    import { PropType, ref } from "vue";
+    import { useChatSession } from "../chatSession.partial";
+    import { useKeptNote } from "../composables/useKeptNote.partial";
+    import Segmented, { SegmentedOption } from "../ui/segmented.partial.obs";
+    import SettingRow from "../ui/settingRow.partial.obs";
+    import { AnimationsChoice } from "../ui/viewport.partial";
+
+    // Whether chat moves on this computer, as a settings row, drawn by Settings and by the welcome
+    // guide alike so the choice has one control wherever it is offered.
+
+    defineProps({
+        /** The line under the title, as the place it is drawn in words it. */
+        sub: {
+            type: String as PropType<string | null>,
+            default: null
+        }
+    });
+
+    const { computer } = useChatSession();
+
+    /** Try again goes with its note once the choice is kept, so focus goes back to the choice, where a keyboard left it. */
+    const choiceElement = ref<InstanceType<typeof Segmented>>();
+
+    /** Auto, as the computer asks, or on or off whatever it asks. */
+    const options: SegmentedOption[] = [
+        { value: "system", label: "Auto" },
+        { value: "on", label: "On" },
+        { value: "off", label: "Off" }
+    ];
+
+    const note = useKeptNote(() => computer?.unkept.value.animations, () => computer?.setAnimations(computer.animations.value));
+</script>
