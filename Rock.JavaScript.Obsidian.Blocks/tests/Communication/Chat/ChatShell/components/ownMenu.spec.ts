@@ -170,8 +170,12 @@ describe("the menu", () => {
 
     test("holds the page about points where a plugin supplies one, by its own title and the church's sign", async () => {
         const open = jest.fn();
-        mountOwn(online, { pointPage: { title: "Thanks", open } });
+        const fetchEarly = jest.fn();
+        mountOwn(online, { pointPage: { title: "Thanks", open, fetchEarly } });
+        expect(fetchEarly).not.toHaveBeenCalled();
         await press(button());
+        // Its code is fetched as the way to it comes into sight, so the page is drawn at once.
+        expect(fetchEarly).toHaveBeenCalledTimes(1);
 
         expect(Array.from(document.querySelectorAll<HTMLElement>("[role='menuitem']")).map(row => row.dataset.key)).toEqual(["status", "points", "settings"]);
         expect(item("points").textContent?.trim()).toBe("Thanks");

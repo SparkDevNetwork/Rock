@@ -30,7 +30,7 @@ export type SessionShape = {
     pointImage?: SessionContext["pointImage"];
 
     /** The page about points a plugin supplies and its way in; none by default. */
-    pointPage?: { title: string, open: () => void };
+    pointPage?: { title: string, open: () => void, fetchEarly?: () => void };
 
     /** The window a plugin supplies, with its words and its way in; none by default. */
     pluginWindow?: SessionContext["pluginWindow"];
@@ -78,7 +78,7 @@ export function providedSession(shape: SessionShape = {}): Record<symbol, Sessio
         [chatSessionKey as symbol]: {
             pointsEnabled: ref(shape.points ?? false),
             pointImage: shape.pointImage,
-            pointPage: ref(shape.pointPage ?? null),
+            pointPage: ref(shape.pointPage ? { fetchEarly: () => undefined, ...shape.pointPage } : null),
             pluginWindow: shape.pluginWindow,
             setHelped: shape.setHelped,
             isPhone: ref(shape.isPhone ?? false),

@@ -25,8 +25,8 @@
 // test reports through.
 import { readFileSync } from "fs";
 import { join } from "path";
-import { mount, VueWrapper } from "@vue/test-utils";
-import { defineComponent, h, nextTick, onErrorCaptured, reactive } from "vue";
+import { DOMWrapper, mount, VueWrapper } from "@vue/test-utils";
+import { defineComponent, h, nextTick, onErrorCaptured, reactive, ref } from "vue";
 import { ChannelFacts, MentionRow, SidebarRow, TimelineMessage } from "../../../../src/Communication/Chat/ChatShell/types.partial";
 import { ShellOptions } from "../../../../src/Communication/Chat/ChatShell/shell.partial";
 import ChannelDirectoryComponent from "../../../../src/Communication/Chat/ChatShell/components/channelDirectory.partial.obs";
@@ -9979,8 +9979,8 @@ describe("an administrator's Browse and settings", () => {
 // it a few calls and its own parts, and knows nothing of what it shows.
 const pointPageUrl = "/Plugins/Test/points.obs.js?v=1";
 
-/** What the page was last given, and the page itself: a button for each thing it may ask of chat. */
-const mockPointPage = { props: {} as Record<string, unknown> };
+/** What the page was last given, whether it says it is still busy loading, and the page itself: a button for each thing it may ask of chat. */
+const mockPointPage = { props: {} as Record<string, unknown>, isBusy: ref(false) };
 jest.mock("/Plugins/Test/points.obs.js?v=1", () => {
     const { h } = jest.requireActual("vue");
     return {
@@ -9991,7 +9991,7 @@ jest.mock("/Plugins/Test/points.obs.js?v=1", () => {
             setup: (props: Record<string, unknown>, { emit }: { emit: (name: string, value: string) => void }) => {
                 mockPointPage.props = props;
                 emit("subtitle", "9 points to 8 people");
-                return () => h("button", { "data-testid": "plugin-page", onClick: (event: MouseEvent) => (props.chat as { openPerson: (guid: string, opener: unknown) => void }).openPerson("anna-kim", event.currentTarget) }, "Anna");
+                return () => h("button", { "data-testid": "plugin-page", "aria-busy": mockPointPage.isBusy.value ? "true" : undefined, onClick: (event: MouseEvent) => (props.chat as { openPerson: (guid: string, opener: unknown) => void }).openPerson("anna-kim", event.currentTarget) }, "Anna");
             }
         }
     };
@@ -10028,6 +10028,177 @@ describe("a plugin's page about points", () => {
 
     beforeEach(() => {
         mockConfig.pointPage = { componentUrl: pointPageUrl, title: "Points" };
+        mockPointPage.isBusy.value = false;
+    });
+
+    /** Whether the view waits unseen, and whether the conversation under it counts as covered. */
+    function viewState(w: VueWrapper): { isHeld: boolean, isCovered: boolean } {
+        return {
+            isHeld: w.get("[data-testid='main-view']").classes().includes("is-held"),
+            isCovered: w.findComponent(MessageFeedComponent).props("isCovered") as boolean
+        };
+    }
+
+    test("waits unseen over the conversation until its page has drawn what it was busy loading, then enters once, whole", async () => {
+        const w = await mountBlock(1200);
+        setPoints(true);
+        await openRow(w, team.channel_id);
+        mockPointPage.isBusy.value = true;
+
+        await openPage(w);
+        expect(profileOf().closeCard).toHaveBeenCalled();
+        expect(w.find("[data-testid='plugin-page']").exists()).toBe(true);
+        expect(viewState(w)).toEqual({ isHeld: true, isCovered: false });
+
+        mockPointPage.isBusy.value = false;
+        await settle();
+        expect(viewState(w)).toEqual({ isHeld: false, isCovered: true });
+    });
+
+    test("enters with its own loading state when its page is still busy after 300 ms", async () => {
+        jest.useFakeTimers({ doNotFake: ["setImmediate", "requestAnimationFrame", "queueMicrotask", "nextTick"] });
+        try {
+            const w = await mountBlock(1200);
+            setPoints(true);
+            await openRow(w, team.channel_id);
+            mockPointPage.isBusy.value = true;
+            await openPage(w);
+
+            await jest.advanceTimersByTimeAsync(299);
+            expect(viewState(w).isHeld).toBe(true);
+            await jest.advanceTimersByTimeAsync(1);
+            await settle();
+            expect(viewState(w)).toEqual({ isHeld: false, isCovered: true });
+            expect(w.get("[data-testid='plugin-page']").attributes("aria-busy")).toBe("true");
+        }
+        finally {
+            jest.useRealTimers();
+        }
+    });
+
+    /**
+     * Each full view that can wait on what it loads first: how it says it is busy, how it is opened
+     * and what it was opened from, and whether it has a first field while still loading. New message
+     * with people has none until its lookup answers, waiting or not.
+     */
+    const waitingViews: Array<[string, (isBusy: boolean) => void, (w: VueWrapper) => Promise<HTMLElement | null>, boolean]> = [
+        ["Browse", isBusy => {
+            roomsOf().state.directory.isLoading = isBusy;
+        }, async w => {
+            const button = w.get("[data-testid='sidebar-browse']");
+            (button.element as HTMLElement).focus();
+            await button.trigger("click");
+            await settle();
+            return button.element as HTMLElement;
+        }, true],
+        ["New message with people", isBusy => {
+            Object.assign(directMessagesOf(), { chosen: [annaPerson], lookup: { status: isBusy ? "looking" : "new", channelId: null, isSlow: false } });
+        }, async w => {
+            const button = w.get("[data-testid='new-message']");
+            (button.element as HTMLElement).focus();
+            await button.trigger("click");
+            await settle();
+            return button.element as HTMLElement;
+        }, false],
+        ["the page about points", isBusy => {
+            mockPointPage.isBusy.value = isBusy;
+        }, async w => {
+            await openPage(w);
+            return null;
+        }, true]
+    ];
+
+    describe.each(waitingViews)("%s, waiting on what it loads first", (_, setBusy, openView, hasFieldWhileBusy) => {
+        /** While the view waits nothing in it can be reached or heard, and focus stays where the press left it; then the two trade places. */
+        async function expectWaitThenReveal(w: VueWrapper, reveal: () => Promise<void>, isAnswered: boolean): Promise<void> {
+            setBusy(true);
+            const opener = await openView(w);
+            const view = (): HTMLElement => w.get("[data-testid='main-view']").element as HTMLElement;
+            const conversation = (): DOMWrapper<Element> => w.get("[data-testid='frame-conversation']");
+            expect(view().classList.contains("is-held")).toBe(true);
+            expect(view().hasAttribute("inert")).toBe(true);
+            expect(view().getAttribute("aria-hidden")).toBe("true");
+            expect(view().contains(document.activeElement)).toBe(false);
+            if (opener) {
+                expect(document.activeElement).toBe(opener);
+            }
+            expect(conversation().attributes("aria-hidden")).toBeUndefined();
+            expect(conversation().attributes("inert")).toBeUndefined();
+
+            await reveal();
+            expect(view().classList.contains("is-held")).toBe(false);
+            expect(view().hasAttribute("inert")).toBe(false);
+            expect(view().getAttribute("aria-hidden")).toBeNull();
+            expect(view().contains(document.activeElement)).toBe(isAnswered || hasFieldWhileBusy);
+            expect(conversation().attributes("aria-hidden")).toBe("true");
+            expect(conversation().attributes("inert")).toBeDefined();
+        }
+
+        test("is out of reach and takes no focus until it is shown with its answer, then takes focus once", async () => {
+            const w = await mountBlock(1200);
+            setPoints(true);
+            await openRow(w, team.channel_id);
+            await expectWaitThenReveal(w, async () => {
+                setBusy(false);
+                await settle();
+                await settle();
+            }, true);
+        });
+
+        test("is out of reach and takes no focus until it is shown after 300 ms, then takes focus once", async () => {
+            jest.useFakeTimers({ doNotFake: ["setImmediate", "requestAnimationFrame", "queueMicrotask", "nextTick"] });
+            try {
+                const w = await mountBlock(1200);
+                setPoints(true);
+                await openRow(w, team.channel_id);
+                await expectWaitThenReveal(w, async () => {
+                    await jest.advanceTimersByTimeAsync(300);
+                    await settle();
+                    await settle();
+                }, false);
+            }
+            finally {
+                jest.useRealTimers();
+            }
+        });
+    });
+
+    test("is let go while it waits by a second press, by Escape and by choosing a conversation, the conversation never covered", async () => {
+        jest.useFakeTimers({ doNotFake: ["setImmediate", "requestAnimationFrame", "queueMicrotask", "nextTick"] });
+        try {
+            const w = await mountBlock(1200);
+            setPoints(true);
+            await openRow(w, team.channel_id);
+            mockPointPage.isBusy.value = true;
+            const covered: boolean[] = [];
+            w.findComponent(MessageFeedComponent).vm.$watch("isCovered", (isCovered: boolean) => covered.push(isCovered));
+
+            await openPage(w);
+            expect(viewState(w).isHeld).toBe(true);
+            (await pointsInProfile(w)).click();
+            await settle();
+            expect(w.find("[data-testid='main-view']").exists()).toBe(false);
+
+            await openPage(w);
+            expect(viewState(w).isHeld).toBe(true);
+            document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+            await settle();
+            expect(w.find("[data-testid='main-view']").exists()).toBe(false);
+
+            await openPage(w);
+            expect(viewState(w).isHeld).toBe(true);
+            await openRow(w, team.channel_id);
+            expect(w.find("[data-testid='main-view']").exists()).toBe(false);
+
+            // Nothing is left waiting to show a view let go.
+            await jest.advanceTimersByTimeAsync(300);
+            await settle();
+            expect(w.find("[data-testid='main-view']").exists()).toBe(false);
+            expect(covered).toEqual([]);
+        }
+        finally {
+            jest.useRealTimers();
+        }
     });
 
     test("opens from the points in a profile, in the conversation's place, and closes back to it", async () => {

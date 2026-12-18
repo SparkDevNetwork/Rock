@@ -219,6 +219,9 @@
         if (!isOpen) {
             isStatusOpen.value = false;
         }
+        else {
+            pointPage?.value?.fetchEarly();
+        }
     }
 
     function onSelect(key: string): void {

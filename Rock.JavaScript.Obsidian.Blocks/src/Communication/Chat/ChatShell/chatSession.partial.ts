@@ -50,7 +50,7 @@ export type SessionContext = {
     pointImage?: ChatShellInitializationBox["pointImage"];
 
     /** The page about points a plugin supplies and the way to it, or null while chat offers none. */
-    pointPage?: Readonly<Ref<{ title: string, open: () => void } | null>>;
+    pointPage?: Readonly<Ref<{ title: string, open: () => void, fetchEarly: () => void } | null>>;
 
     /** The window a plugin supplies and the way to it, or none while no plugin does. */
     pluginWindow?: PluginWindowWay | null;

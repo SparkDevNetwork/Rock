@@ -24,6 +24,7 @@ import type { ChatShell } from "../shell.partial";
 import { ChatPerson, SidebarRow } from "../types.partial";
 import { personFace } from "../ui/face.partial";
 import type { Frame } from "./useFrameView.partial";
+import { fetchPluginCodeEarly } from "../pluginCode.partial";
 import { lockedReason } from "./useSend.partial";
 
 /** What the page's wiring reads from the block. */
@@ -62,12 +63,19 @@ type PointList = {
 export function usePointPage(dependencies: PointPageDependencies) {
     const { shell, page, activeRow, frame } = dependencies;
 
-    const pointPage = computed(() => page?.componentUrl && page.title && shell.value.channels.pointsEnabled ? { title: page.title, open } : null);
+    const pointPage = computed(() => page?.componentUrl && page.title && shell.value.channels.pointsEnabled ? { title: page.title, open, fetchEarly } : null);
 
     /** The profile the points were pressed in goes, also where the page is the one already under it. */
     function open(): void {
         shell.value.profile.closeCard();
         void frame.openMainView("points");
+    }
+
+    /** A way in coming into sight fetches the page's code, so the page opened from it is drawn at once. */
+    function fetchEarly(): void {
+        if (page?.componentUrl) {
+            fetchPluginCodeEarly(page.componentUrl);
+        }
     }
 
     async function read(period: ChatPointPeriod, limit: number): Promise<ChatPointReading | null> {

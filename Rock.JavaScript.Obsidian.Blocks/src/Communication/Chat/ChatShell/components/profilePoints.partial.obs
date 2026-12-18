@@ -87,7 +87,7 @@ button.chat-pc-points:hover > .chat-pc-points-words {
 </style>
 
 <script setup lang="ts">
-    import { computed, PropType } from "vue";
+    import { computed, onMounted, PropType } from "vue";
     import { useChatSession } from "../chatSession.partial";
     import { PersonProfile } from "../types.partial";
     import PointMark from "./pointMark.partial.obs";
@@ -99,4 +99,11 @@ button.chat-pc-points:hover > .chat-pc-points-words {
     const { pointsEnabled, pointPage } = useChatSession();
 
     const isShown = computed((): boolean => !!pointsEnabled?.value && !props.person.is_bot && !props.person.is_blocked && props.person.chat_points != null);
+
+    // The way to the page in sight, its code is fetched before it is pressed.
+    onMounted(() => {
+        if (isShown.value) {
+            pointPage?.value?.fetchEarly();
+        }
+    });
 </script>

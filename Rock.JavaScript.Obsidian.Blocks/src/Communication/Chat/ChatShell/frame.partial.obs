@@ -118,8 +118,8 @@
                      @animationcancel="onRevealAnimationEnd"
                      @dragover="onConversationDragOver"
                      @drop="onConversationDrop"
-                     :aria-hidden="mainView ? 'true' : undefined"
-                     :inert="!!mainView || !shell.reveal.state.isMainRevealed || undefined">
+                     :aria-hidden="isMainViewShown ? 'true' : undefined"
+                     :inert="isMainViewShown || !shell.reveal.state.isMainRevealed || undefined">
                     <ChatHeader :title="activeTitle"
                                 :subtitle="activeSubtitle"
                                 :facts="activeFacts"
@@ -171,7 +171,7 @@
                                  :isChannel="look === 'community'"
                                  :isDirectMessage="isActiveDirectMessage"
                                  :isEntering="isFeedEntering"
-                                 :isCovered="!!mainView"
+                                 :isCovered="isMainViewShown"
                                  :isHidden="shell.state.hiddenPanes.conversation"
                                  :isPreviewing="isJoinBarShown"
                                  :isJoinRefused="shell.rooms.joinOf(activeChannelId).kind === 'refused'"
@@ -264,8 +264,15 @@
                     </Composer>
                 </div>
 
-                <!-- A full view in the conversation's place, rising in as a conversation switch does. -->
-                <div v-if="mainView" ref="mainViewElement" class="chat-main-view" data-testid="main-view" :data-kind="mainView">
+                <!-- A full view in the conversation's place, rising in as a conversation switch does, once what it loads first is drawn. -->
+                <div v-if="mainView"
+                     ref="mainViewElement"
+                     class="chat-main-view"
+                     :class="{ 'is-held': isMainViewHeld }"
+                     :inert="isMainViewHeld || undefined"
+                     :aria-hidden="isMainViewHeld ? 'true' : undefined"
+                     data-testid="main-view"
+                     :data-kind="mainView">
                     <ChannelDirectory v-if="mainView === 'directory'"
                                       :directory="shell.rooms.state.directory"
                                       :joins="shell.rooms.state.joins"
@@ -1156,6 +1163,13 @@
     animation: chat-enter var(--chat-d-view) var(--chat-ease-in);
 }
 
+/* Waiting unseen for what it loads first, the conversation in sight under it; its entrance plays once it is shown. */
+.chat-main-view.is-held {
+    pointer-events: none;
+    opacity: 0;
+    animation: none;
+}
+
 /* After a join settles, the composer takes the join bar's place, rising in as a message does. */
 .chat-composer.is-entering {
     animation: chat-enter var(--chat-t-msg) var(--chat-ease-in);
@@ -1435,7 +1449,7 @@
         panelKind, shownPanel, shownList, isActivitySearch, activityTab, sidebarFold, isPanelOver, threadMaxWidth, isShadeShown, onShade, isMembersOffered, panelElement, sidebarElement, mainElement, mainViewElement, drawnThread, threadOrigin, personOrigin,
         onResize, onFocusIn, onFocusOut, onSelect, onListPanel, openScheduled, onActivityTab, onPanelLeave, onSidebarOver, onSidebarAway, onThreadsTab, openThreadFromList, onOpenThread, onThreadBack, onPersonBack, onMentionOpen,
         openThreadFromMentions, openPlace, onFrameClick, closeThreadDrawer, closePanel, closePersonPanel,
-        mainView, openMainView, closeMainView, openFromMainView, previewId, onPreview, onPreviewJoin, openAddPeople,
+        mainView, isMainViewHeld, isMainViewShown, openMainView, closeMainView, openFromMainView, previewId, onPreview, onPreviewJoin, openAddPeople,
         landingReplyId, landingMessageId, onJump, landInConversation, landOnUnread, isLandingUnread, leaveWindow, isNewestFocused,
         openSearch, openActivitySearch, onSearchOpen, onFileOpen, onActivityQuery, fromPeople,
         membersView, removeView, addView,
