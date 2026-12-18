@@ -1,7 +1,7 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
     <section class="chat-intro" :class="{ 'is-phone': isPhone }" data-testid="channel-intro" :aria-labelledby="titleId">
-        <ChannelMark class="chat-intro-mark" data-testid="intro-mark" :isPublic="facts.is_public" :imageUrl="facts.icon_url" />
+        <ChannelMark class="chat-intro-mark" data-testid="intro-mark" :isPublic="facts.is_public" :imageUrl="facts.icon_url" :tileName="name" />
 
         <h2 :id="titleId" data-testid="intro-title">{{ name }}</h2>
 
@@ -43,8 +43,6 @@
     place-items: center;
     width: 40px;
     height: 40px;
-    color: var(--chat-brand-ink);
-    background: var(--chat-brand-tint);
     border-radius: var(--chat-r-surface);
 }
 

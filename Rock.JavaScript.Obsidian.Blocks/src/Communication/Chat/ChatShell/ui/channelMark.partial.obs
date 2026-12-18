@@ -69,8 +69,7 @@
 
         /**
          * The channel's name, which turns the mark into a letter tile: with no image, its first
-         * letter on the color of its name's hue rather than the hash or lock. Off by default, so
-         * the header, the intro and the details keep the glyph.
+         * letter on the color of its name's hue rather than the hash or lock.
          */
         tileName: {
             type: String as PropType<string | null>,
@@ -78,7 +77,7 @@
         },
 
         /**
-         * The channel's name where the mark is not a tile, as the header's: its first letter
+         * The channel's name where the mark is not a tile: its first letter
          * stands under the photo until the photo arrives, and the glyph stays when there is none.
          */
         name: {

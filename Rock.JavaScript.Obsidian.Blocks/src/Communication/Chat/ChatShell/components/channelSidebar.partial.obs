@@ -418,7 +418,6 @@
     width: 32px;
     height: 32px;
     overflow: hidden;
-    color: var(--chat-icon);
     border-radius: var(--chat-r-control);
 }
 
@@ -430,6 +429,7 @@
 }
 
 .chat-ch-tile.is-browse {
+    color: var(--chat-icon);
     border: 1.5px dashed var(--chat-line-strong);
 }
 

@@ -124,14 +124,14 @@ describe("the title and subtitle", () => {
 
         expect(w.find("[data-testid='header-subtitle']").exists()).toBe(false);
     });
-    test("names a channel plainly and marks it with the hash icon, or the lock when it is private", async () => {
+    test("names a channel plainly and marks it with the same letter whether public or private", async () => {
         const w = mountHeader({ title: "Worship Team", kind: "channel", isPublic: true });
         expect(w.get("[data-testid='header-title']").text()).toBe("Worship Team");
-        expect(hasIcon(w, w.get(".chat-header-ic"), "hash")).toBe(true);
+        expect(w.get(".chat-header-ic [data-testid='channel-mark-letter']").text()).toBe("W");
 
         await w.setProps({ isPublic: false });
         expect(w.get("[data-testid='header-title']").text()).toBe("Worship Team");
-        expect(hasIcon(w, w.get(".chat-header-ic"), "lock")).toBe(true);
+        expect(w.get(".chat-header-ic [data-testid='channel-mark-letter']").text()).toBe("W");
         expect(hasIcon(w, w.get(".chat-header-ic"), "hash")).toBe(false);
 
         await w.setProps({ title: "Anna Kim", kind: "person", people: [{ person_alias_guid: "anna-kim", nick_name: "Anna", last_name: "Kim", avatar_url: null }] });
@@ -141,7 +141,7 @@ describe("the title and subtitle", () => {
 });
 
 describe("a channel's own image", () => {
-    test("marks a channel with its own image in the icon box, the hash when it has none", async () => {
+    test("marks a channel with its own image in the icon box, its letter when it has none", async () => {
         const w = mountHeader({ title: "Greeters", kind: "channel", isPublic: true, iconUrl: "https://church.example/GetImage.ashx?guid=team" });
         expect(w.get(".chat-header-ic [data-testid='channel-mark-image']").attributes("src")).toBe("https://church.example/GetImage.ashx?guid=team");
         expect(hasIcon(w, w.get(".chat-header-ic"), "hash")).toBe(false);
@@ -150,7 +150,7 @@ describe("a channel's own image", () => {
 
         await w.setProps({ iconUrl: null });
         expect(w.find("[data-testid='channel-mark-image']").exists()).toBe(false);
-        expect(hasIcon(w, w.get(".chat-header-ic"), "hash")).toBe(true);
+        expect(w.get(".chat-header-ic [data-testid='channel-mark-letter']").text()).toBe("G");
     });
 
     test("never draws a direct message's mark from an image", () => {

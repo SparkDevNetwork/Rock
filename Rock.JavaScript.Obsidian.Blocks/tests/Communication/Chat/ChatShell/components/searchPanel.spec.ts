@@ -334,11 +334,16 @@ describe("the results", () => {
 
     test("name the room on All only, from the answer's rooms", () => {
         const rows = [result(3, today, { channel_id: hikers })];
-        const rooms = { [hikers]: { channel_id: hikers, room_kind: "channel" as const, channel_type: "shared", is_public: true, title: "Hikers", people: [], icon_url: null } };
+        const rooms = { [hikers]: { channel_id: hikers, room_kind: "channel" as const, channel_type: "shared", is_public: true, title: "Hikers", people: [], icon_url: null as string | null } };
 
         expect(draw(state({ rows, rooms })).find("[data-testid='search-row-room']").exists()).toBe(false);
         wrapper?.unmount();
-        expect(draw(state({ scope: "all", rows, rooms })).get("[data-testid='search-row-room']").text()).toBe("Hikers");
+        const room = draw(state({ scope: "all", rows, rooms }));
+        expect(room.get("[data-testid='channel-mark-letter']").text()).toBe("H");
+        expect(room.get("[data-testid='search-row-room']").text()).toBe("Hikers");
+        room.unmount();
+        rooms[hikers] = { ...rooms[hikers], icon_url: "/hikers.jpg" };
+        expect(draw(state({ scope: "all", rows, rooms })).get("[data-testid='channel-mark-image']").attributes("src")).toBe("/hikers.jpg");
     });
 
     test("mark the matched words, in the reader's own message too", () => {

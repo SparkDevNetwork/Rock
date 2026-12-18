@@ -15,7 +15,7 @@
 // </copyright>
 //
 // The channel intro, mounted: what a channel is, read from its facts, centered at the top of its
-// history. The mark says whether the room is public or private, the name stands alone, one quiet
+// history. The mark matches the sidebar, the name stands alone, one quiet
 // line gives its visibility, size and campus, and the description follows when the room has one.
 // Nothing the header already offers is repeated: no buttons, no leaders. A room the person cannot
 // post in says why and how they hear of it, and an empty room says whether it waits for them or
@@ -25,7 +25,6 @@ import ChannelIntro from "../../../../../src/Communication/Chat/ChatShell/compon
 import { providedSession } from "../sessionShapes";
 import { ChannelFacts } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 import Avatar from "../../../../../src/Communication/Chat/ChatShell/ui/avatar.partial.obs";
-import Icon from "../../../../../src/Communication/Chat/ChatShell/ui/icon.partial.obs";
 
 const downtown = { guid: "d0000001-0000-4000-8000-000000000000", name: "Downtown Campus", shortCode: "Downtown" };
 
@@ -75,21 +74,21 @@ afterEach(() => {
 });
 
 describe("the mark and the title", () => {
-    test("marks a public room with the hash and names it, with no '#' before the name", () => {
+    test("marks a public room with its letter and names it, with no '#' before the name", () => {
         const w = mountIntro();
 
         const mark = w.get("[data-testid='intro-mark']");
         expect(mark.attributes("aria-hidden")).toBe("true");
-        expect(w.findAllComponents(Icon).some(icon => icon.props("name") === "hash" && mark.element.contains(icon.element))).toBe(true);
+        expect(mark.get("[data-testid='channel-mark-letter']").text()).toBe("V");
         expect(w.get("[data-testid='intro-title']").text()).toBe("Volunteers");
         expect(w.get("[data-testid='channel-intro']").attributes("aria-labelledby")).toBe(w.get("[data-testid='intro-title']").attributes("id"));
     });
 
-    test("marks a private room with the lock", () => {
+    test("marks a private room with its letter", () => {
         const w = mountIntro({ facts: facts({ is_public: false }) });
 
         const mark = w.get("[data-testid='intro-mark']");
-        expect(w.findAllComponents(Icon).some(icon => icon.props("name") === "lock" && mark.element.contains(icon.element))).toBe(true);
+        expect(mark.get("[data-testid='channel-mark-letter']").text()).toBe("V");
     });
 
     test("shows the channel's own image as its mark when it has one", () => {

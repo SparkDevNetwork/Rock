@@ -20,7 +20,7 @@
                     @click="emit('back')" />
 
         <div class="chat-header-id">
-            <ChannelMark v-if="kind === 'channel'" class="chat-header-ic" :isPublic="isPublic" :imageUrl="iconUrl" :name="title" />
+            <ChannelMark v-if="kind === 'channel'" class="chat-header-ic" :isPublic="isPublic" :imageUrl="iconUrl" :tileName="title" />
             <Avatar v-else-if="kind === 'person' && faces.length > 0" :key="otherAlias ?? undefined" :people="faces" :size="36" :status="otherStatus" />
             <GroupFace v-else-if="kind === 'group'" :people="faces" :count="groupOtherCount" :size="36" />
 
@@ -264,8 +264,6 @@ button.chat-header-name-row:hover .chat-header-chev {
     place-items: center;
     width: 38px;
     height: 38px;
-    color: var(--chat-brand-ink);
-    background: var(--chat-brand-tint);
     border-radius: var(--chat-r-surface);
 }
 
@@ -491,13 +489,13 @@ button.chat-header-name-row:hover .chat-header-chev {
             default: null
         },
 
-        /** Whether a channel is open to anyone who may join, which draws a hash rather than a lock. */
+        /** Whether anyone may join, for the fallback mark of an unnamed channel. */
         isPublic: {
             type: Boolean,
             default: false
         },
 
-        /** A channel's own image, drawn as its mark in place of the hash or lock; null for none. */
+        /** A channel's own image, drawn over its letter when present. */
         iconUrl: {
             type: String as PropType<string | null>,
             default: null

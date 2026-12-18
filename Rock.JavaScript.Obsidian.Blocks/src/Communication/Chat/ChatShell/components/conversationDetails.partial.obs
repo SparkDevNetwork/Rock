@@ -11,7 +11,7 @@
         </template>
 
         <div class="chat-rd-id" data-testid="details-identity" data-focus-stop="details-identity">
-            <ChannelMark v-if="kind === 'channel'" class="chat-rd-mark" data-testid="details-mark" :isPublic="facts.is_public" :imageUrl="facts.icon_url" />
+            <ChannelMark v-if="kind === 'channel'" class="chat-rd-mark" data-testid="details-mark" :isPublic="facts.is_public" :imageUrl="facts.icon_url" :tileName="title" />
             <Avatar v-else-if="kind === 'person'" :key="otherAlias ?? undefined" :people="[otherFace]" :size="44" :status="otherStatus" />
             <GroupFace v-else :people="groupFaces" :count="facts.member_count - 1" :size="44" />
 
@@ -184,8 +184,6 @@
     place-items: center;
     width: 44px;
     height: 44px;
-    color: var(--chat-brand-ink);
-    background: var(--chat-brand-tint);
     border-radius: var(--chat-r-surface);
 }
 
