@@ -54,7 +54,7 @@ namespace Rock.Blocks.Cms
     [TextField(
         "Root Folder",
         Key = AttributeKey.RootFolder,
-        Description = "The folder that limits which files can be passed in the URL. Files outside it cannot be opened or saved. The file set in Relative File Path is always allowed. Must start with ~/. Uses ~/Content when blank.",
+        Description = "The folder that limits which files can be passed in the URL. Files outside it cannot be opened or saved. The file set in Relative File Path is always allowed. Files opened from a File Asset Manager use that block's Root Folder instead. Must start with ~/. Uses ~/Content when blank.",
         IsRequired = false,
         DefaultValue = "~/Content",
         Order = 1 )]
@@ -120,6 +120,7 @@ namespace Rock.Blocks.Cms
         private static class PageParameterKey
         {
             public const string RelativeFilePath = "RelativeFilePath";
+            public const string FileAssetManagerBlockId = "FileAssetManagerBlockId";
         }
 
         private static class NavigationUrlKey
@@ -232,7 +233,7 @@ namespace Rock.Blocks.Cms
         {
             var options = new FileEditorOptionsBag
             {
-                IsEditable = IsPersonEditOrAdminAuthorized(),
+                IsEditable = IsPersonSaveAuthorized(),
                 EditorMode = GetEditorModeFromFileExtension( Path.GetExtension( _filePhysicalPath ).ToLower() ),
                 isWorksurfaceLayout = PageCache.Layout.ToString() == _worksurfaceLayoutName,
             };
@@ -286,10 +287,9 @@ namespace Rock.Blocks.Cms
                 return false;
             }
 
-            var rootFolder = GetAttributeValue( AttributeKey.RootFolder );
-            if ( rootFolder.IsNullOrWhiteSpace() )
+            if ( !TryGetRootFolder( out var rootFolder ) )
             {
-                rootFolder = DefaultRootFolder;
+                return false;
             }
 
             if ( !rootFolder.StartsWith( "~/" ) || rootFolder.Contains( ":" ) )
@@ -374,6 +374,60 @@ namespace Rock.Blocks.Cms
         }
 
         /// <summary>
+        /// Gets the folder that limits which files passed in the URL may be opened and saved.
+        /// </summary>
+        /// <param name="rootFolder">The virtual path of the folder.</param>
+        /// <returns><c>true</c> if a root folder was found; <c>false</c> if the URL names a block that gives the current person no usable File Asset Manager Root Folder.</returns>
+        private bool TryGetRootFolder( out string rootFolder )
+        {
+            var isOpenedFromFileAssetManager = PageParameter( PageParameterKey.FileAssetManagerBlockId ).IsNotNullOrWhiteSpace();
+
+            if ( !isOpenedFromFileAssetManager )
+            {
+                rootFolder = GetAttributeValue( AttributeKey.RootFolder );
+                if ( rootFolder.IsNullOrWhiteSpace() )
+                {
+                    rootFolder = DefaultRootFolder;
+                }
+
+                return true;
+            }
+
+            /*
+                12/17/26 - JMH
+
+                The File Asset Manager links here for files under its own Root Folder,
+                which can be wider than this block's. A person who can view that block
+                can already browse and download those files, so its Root Folder is used
+                in place of this block's. Saving needs Edit on that block too, the same
+                permission it requires to upload, rename or delete files.
+
+                Reason: Let File Asset Manager edits work under a Root Folder other than ~/Content.
+            */
+            rootFolder = FileAssetManager.GetFileManagerRootFolder( GetFileAssetManagerBlock() );
+
+            return rootFolder.IsNotNullOrWhiteSpace();
+        }
+
+        /// <summary>
+        /// Gets the File Asset Manager block that the URL names, when the current person may view it and its page.
+        /// </summary>
+        /// <returns>The block, or <c>null</c> when the URL names no block on a page the current person may view.</returns>
+        private BlockCache GetFileAssetManagerBlock()
+        {
+            var block = BlockCache.GetByIdKey( PageParameter( PageParameterKey.FileAssetManagerBlockId ) );
+            var currentPerson = RequestContext.CurrentPerson;
+
+            // Block permissions can allow a person the block's page denies, so
+            // check both, the same way Rock does before running the block's actions.
+            var canUseBlock = block?.Page != null
+                && block.Page.IsAuthorized( Authorization.VIEW, currentPerson )
+                && FileAssetManager.IsAssetManagerViewAuthorized( block, currentPerson );
+
+            return canUseBlock ? block : null;
+        }
+
+        /// <summary>
         /// Determines whether the current person is authorized to access
         /// the specified block and returns an error message if not.
         /// </summary>
@@ -423,6 +477,31 @@ namespace Rock.Blocks.Cms
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// Determines whether the current person may save the file.
+        /// </summary>
+        /// <returns><c>true</c> if the current person may save the file; otherwise <c>false</c>.</returns>
+        /// <remarks>Requires edit or administrative authorization for this block, and for a file opened from a File Asset Manager, permission to manage files in that block.</remarks>
+        private bool IsPersonSaveAuthorized()
+        {
+            if ( !IsPersonEditOrAdminAuthorized() )
+            {
+                return false;
+            }
+
+            var isOpenedFromFileAssetManager = PageParameter( PageParameterKey.FileAssetManagerBlockId ).IsNotNullOrWhiteSpace();
+
+            if ( !isOpenedFromFileAssetManager )
+            {
+                return true;
+            }
+
+            var fileAssetManagerBlock = GetFileAssetManagerBlock();
+
+            return fileAssetManagerBlock != null
+                && FileAssetManager.IsAssetManagerEditAuthorized( fileAssetManagerBlock, RequestContext.CurrentPerson );
         }
 
         /// <summary>
@@ -497,7 +576,7 @@ namespace Rock.Blocks.Cms
         [BlockAction]
         public BlockActionResult Save( FileEditorBag bag )
         {
-            if ( !IsPersonEditOrAdminAuthorized() )
+            if ( !IsPersonSaveAuthorized() )
             {
                 return ActionForbidden( "You do not have permission to modify this block." );
             }
