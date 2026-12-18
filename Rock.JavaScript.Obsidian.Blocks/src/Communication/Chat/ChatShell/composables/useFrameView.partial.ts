@@ -96,6 +96,9 @@ export type FrameViewDependencies = {
 
     /** Shows a toast that is not a failure, one per code. */
     showNotice: (notice: ToastNotice) => void;
+
+    /** Whether something over the whole frame, the welcome guide, covers every pane, so none is in front of the person; none where nothing can. */
+    isCovered?: Readonly<Ref<boolean>>;
 };
 
 /** What the template draws of the frame, and the ways the block moves between its columns. */
@@ -1579,14 +1582,15 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         }
     });
 
-    // The shell cannot see the panes, yet the push worker's asks, the feed's seen report and the
-    // sidebar's open row all turn on them: a thread is out of view unless the panel shows it, and
-    // a phone shows only one pane.
+    // The shell cannot see the panes, yet the push worker's asks, the feed's and the thread's seen
+    // reports and the sidebar's open row all turn on them: a thread is out of view unless the
+    // panel shows it, a phone shows only one pane, and the welcome guide covers them all.
     watchEffect(() => {
+        const isCovered = dependencies.isCovered?.value ?? false;
         shell.value.state.hiddenPanes = {
             // a full view covers the conversation wherever it is drawn
-            conversation: isConversationHidden.value || !!mainView.value,
-            thread: isPanelHidden.value || panelKind.value !== "thread"
+            conversation: isCovered || isConversationHidden.value || !!mainView.value,
+            thread: isCovered || isPanelHidden.value || panelKind.value !== "thread"
         };
     });
 

@@ -414,6 +414,12 @@
             default: false
         },
 
+        /** Whether something covers the thread, so none of it is in front of the person. */
+        isHidden: {
+            type: Boolean,
+            default: false
+        },
+
         /** The message open in the editor, which draws no bar, or null. */
         editingId: {
             type: Number as PropType<number | null>,
@@ -476,7 +482,7 @@
     reader.keepThrough(() => session.computer?.textSize.value, "data-reply-id");
 
     // Only members have a read position. Joining reports the replies already on screen.
-    const seen = useSeenObserver(scroller, row => emit("seen", Number(row.dataset.replyId)), () => props.isPreviewing);
+    const seen = useSeenObserver(scroller, row => emit("seen", Number(row.dataset.replyId)), () => props.isPreviewing || props.isHidden);
 
     /**
      * What this drawer has drawn new since it opened: a reply sent here or heard arriving live

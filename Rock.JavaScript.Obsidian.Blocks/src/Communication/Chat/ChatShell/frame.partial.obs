@@ -550,6 +550,7 @@
                                       :landOnId="landingReplyId"
                                       :isPersonLeader="threadRow?.is_leader ?? false"
                                       :isPreviewing="isJoinBarShown"
+                                      :isHidden="shell.state.hiddenPanes.thread"
                                       :editingId="editingIdIn(drawnThread.channelId)"
                                       :editError="editErrorIn(drawnThread.channelId)"
                                       :isEditSaving="isEditSavingIn(drawnThread.channelId)"
@@ -1433,6 +1434,17 @@
         : null;
 
     // Created here rather than with the values, since it reads the open conversation above.
+    const isPromptShown = computed((): boolean => isBirthdatePromptShown(shell.value.state.phase, shell.value.state.gate));
+
+    /**
+     * The welcome guide, shown once on this computer, in a desktop app new enough for it, over the
+     * chat once it is ready; an older app or a browser never sees it. Nothing of it is drawn or run
+     * until it is shown. Its code rides in the block's one file, since a block cannot load a part of
+     * its own later. While it is up it covers every pane, so nothing behind it is read.
+     */
+    const canWelcome = useDesktopApp().canWelcome;
+    const isWelcomeShown = computed((): boolean => canWelcome && !computer.isWelcomed.value && shell.value.state.phase === "ready" && !isPromptShown.value);
+
     const frame = useFrameView({
         shell,
         activeChannelId,
@@ -1440,7 +1452,8 @@
         linkedReply,
         linkedMessage,
         campuses,
-        showNotice
+        showNotice,
+        isCovered: isWelcomeShown
     });
 
     const {
@@ -1606,16 +1619,6 @@
     /** Whether her status choice keeps failing to save, which the menus she chooses it from and the Status line say. */
     const isStatusRetrying = computed((): boolean => shell.value.prefs.isStatusRetrying());
 
-    const isPromptShown = computed((): boolean => isBirthdatePromptShown(shell.value.state.phase, shell.value.state.gate));
-
-    /**
-     * The welcome guide, shown once on this computer, in a desktop app new enough for it, over the
-     * chat once it is ready; an older app or a browser never sees it. Nothing of it is drawn or run
-     * until it is shown. Its code rides in the block's one file, since a block cannot load a part of
-     * its own later.
-     */
-    const canWelcome = useDesktopApp().canWelcome;
-    const isWelcomeShown = computed((): boolean => canWelcome && !computer.isWelcomed.value && shell.value.state.phase === "ready" && !isPromptShown.value);
 
     const isRefused = computed((): boolean => shell.value.state.phase === "refused" || shell.value.state.phase === "failed");
 

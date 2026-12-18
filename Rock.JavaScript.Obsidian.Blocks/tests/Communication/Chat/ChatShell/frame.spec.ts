@@ -10405,7 +10405,7 @@ describe("the welcome guide", () => {
     const press = (testId: string): void => document.querySelector<HTMLElement>(`[data-testid='${testId}']`)!.click();
     const stepShown = (): string | null | undefined => guide()?.querySelector(".chat-welcome-step.is-current")?.getAttribute("data-testid");
 
-    /** Mounts the block and waits for the guide's code, which is only fetched when it is shown. */
+    /** Mounts the block and lets it settle until the guide, where it is shown, is drawn. */
     async function mountWithGuide(): Promise<VueWrapper> {
         const w = await mountBlock(1200);
         for (let i = 0; i < 6; i++) {
@@ -10463,6 +10463,22 @@ describe("the welcome guide", () => {
         wrapper = null;
         w = await mountWithGuide();
         expect(guide()).toBeNull();
+    });
+
+    // While the guide covers chat nothing behind it is in front of the person: the feed reports no
+    // row seen, the thread none, and an alert for the open room is not taken as read on screen.
+    test("everything behind it is out of view while it is up, and back in view once it closes", async () => {
+        standInApp();
+        await mountWithGuide();
+        const hidden = (): { conversation: boolean; thread: boolean } => (mockShell!.state as unknown as { hiddenPanes: { conversation: boolean; thread: boolean } }).hiddenPanes;
+
+        expect(hidden()).toEqual({ conversation: true, thread: true });
+
+        press("welcome-skip");
+        await settle();
+
+        expect(guide()).toBeNull();
+        expect(hidden().conversation).toBe(false);
     });
 
     test("a reload halfway starts again at the first step, with the choices made kept", async () => {

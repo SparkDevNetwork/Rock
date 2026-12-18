@@ -114,6 +114,22 @@ describe("marking messages seen", () => {
         expect(onSeen).not.toHaveBeenCalled();
     });
 
+    // A list behind another pane, a full view or the welcome guide, is laid out and meets its own
+    // scroller, so nothing on it counts until it is uncovered; then what is in front tells itself.
+    it("says nothing for a row behind another pane, and tells the rows on screen once uncovered", async () => {
+        isHidden.value = true;
+        const scroller = feed();
+        await settle();
+        seen.observeAll(scroller, "[data-message-id]");
+        const row = scroller.querySelector("[data-message-id='2']") as HTMLElement;
+        observers[0].see(row);
+        expect(onSeen).not.toHaveBeenCalled();
+
+        isHidden.value = false;
+        await settle();
+        expect(onSeen.mock.calls).toEqual([[row]]);
+    });
+
     it("watches each row once, however often the list asks", async () => {
         const scroller = feed();
         await settle();
