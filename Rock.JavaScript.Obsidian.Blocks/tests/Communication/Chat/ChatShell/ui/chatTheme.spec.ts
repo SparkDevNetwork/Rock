@@ -1031,7 +1031,9 @@ describe("the components' own styles", () => {
         for (const edge of ["left", "right", "top"]) {
             expect(declarationOf(theme, ".chat-shell.chat-page", `padding-${edge}`)).toBe(normalize(`env(safe-area-inset-${edge}, 0px)`));
         }
-        expect(declarationOf(theme, ".chat-shell.chat-page", "--chat-page-foot")).toBe(normalize("env(safe-area-inset-bottom, 0px)"));
+        // The bottom row has its own 14px under its words, which already stands off the home indicator.
+        expect(declarationOf(theme, ".chat-shell.chat-page", "--chat-page-foot")).toBe(normalize("max(env(safe-area-inset-bottom, 0px) - 14px, 0px)"));
+        expect(declarationOf(theme, "html", "overscroll-behavior")).toBe("none");
         expect(readSheet().rules.filter(r => r.declarations.has("--chat-page-height"))).toEqual([]);
         for (const path of [shellPath, resolve(components, "../../chatShell.obs")]) {
             expect(readFileSync(path, "utf8")).toMatch(/class="chat-shell chat-page"/);
