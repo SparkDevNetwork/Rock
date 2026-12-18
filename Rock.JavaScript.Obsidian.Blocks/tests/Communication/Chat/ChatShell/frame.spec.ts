@@ -544,6 +544,7 @@ function fakePrefs(): Record<string, unknown> {
         choose: jest.fn(async () => undefined),
         setSwitch: jest.fn(async () => undefined),
         setNotify: jest.fn(async () => undefined),
+        isStatusKnown: () => true,
         shownStatus: () => ({ busy_until: state.me.busy_until, appear_offline: state.me.appear_offline }),
         setStatus: jest.fn(async () => undefined),
         isStatusRetrying: () => state.isStatusRetrying,
@@ -9565,6 +9566,54 @@ describe("her own status", () => {
         document.querySelector<HTMLElement>("[role='menu'] [data-key='busy-off']")!.click();
         await settle();
         expect(prefs.setStatus).toHaveBeenLastCalledWith({ busy_until: "infinity", appear_offline: false });
+    });
+
+    test("desktop actions open New message and share the status menu's save, lock and expiry", async () => {
+        const actions = jest.fn();
+        window.rockChatDesktop = { actions, live: jest.fn(), badge: jest.fn(), dismiss: jest.fn(), notify: jest.fn(), listen: () => () => undefined } as unknown as Window["rockChatDesktop"];
+        try {
+            const w = await mountBlock(1200);
+            const prefs = mockShell!.prefs as { state: { me: Record<string, unknown> }, setStatus: jest.Mock };
+            expect(actions).toHaveBeenLastCalledWith(expect.any(Function), { paused: false, canChange: true, canMessage: true });
+            const act = (key: string): void => actions.mock.calls.at(-1)![0](key);
+            const reveal = (mockShell!.reveal as { state: { isSidebarRevealed: boolean } }).state;
+            reveal.isSidebarRevealed = false;
+            await settle();
+            expect(actions).toHaveBeenLastCalledWith(null);
+            reveal.isSidebarRevealed = true;
+            mockShell!.isNewMessageShown = false;
+            await settle();
+            expect(actions).toHaveBeenLastCalledWith(expect.any(Function), expect.objectContaining({ canMessage: false }));
+            act("new-message");
+            expect(directMessagesOf().begin).not.toHaveBeenCalled();
+            mockShell!.isNewMessageShown = true;
+            act("new-message");
+            await settle();
+            expect(w.get("[data-testid='main-view']").attributes("data-kind")).toBe("newdm");
+            jest.useFakeTimers({ now: new Date(2027, 0, 2, 6), doNotFake: ["setImmediate", "requestAnimationFrame"] });
+            mockStatus!.store.clockFrom(Date.now() / 1000);
+            for (const [key, minutes] of [["pause-30", 30], ["pause-60", 60], ["pause-tomorrow", 26 * 60]] as const) {
+                act(key);
+                expect(prefs.setStatus).toHaveBeenLastCalledWith({ busy_until: new Date(Date.now() + minutes * 60000).toISOString(), appear_offline: false });
+            }
+            prefs.state.me.busy_until = new Date(Date.now() + 5000).toISOString();
+            await settle();
+            expect(actions).toHaveBeenLastCalledWith(expect.any(Function), { paused: true, canChange: true, canMessage: true });
+            act("resume");
+            expect(prefs.setStatus).toHaveBeenLastCalledWith({ busy_until: null, appear_offline: false });
+            jest.advanceTimersByTime(5000);
+            await settle();
+            expect(actions).toHaveBeenLastCalledWith(expect.any(Function), { paused: false, canChange: true, canMessage: true });
+            shellState(mockShell!).service = { state: "read_only", banner };
+            await settle();
+            expect(actions).toHaveBeenLastCalledWith(expect.any(Function), { paused: false, canChange: false, canMessage: true });
+            act("pause-60");
+            expect(prefs.setStatus).toHaveBeenCalledTimes(4);
+        }
+        finally {
+            jest.useRealTimers();
+            delete window.rockChatDesktop;
+        }
     });
 
     test("checks what her settings show", async () => {

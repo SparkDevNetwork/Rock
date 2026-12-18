@@ -40,7 +40,7 @@
     import Menu, { MenuItem } from "../ui/menu.partial.obs";
     import { untilWords } from "../ui/face.partial";
     import { useStatusClock } from "../composables/usePresenceStatus.partial";
-    import { busyEndOf, StatusChoice } from "../composables/usePrefs.partial";
+    import { busyEndOf, busyUntil, StatusChoice } from "../composables/usePrefs.partial";
     import { statusRetryingWords } from "../composables/statusTabs.partial";
 
     // #region Types
@@ -115,8 +115,6 @@
      */
     const openedAt = ref({ server: serverNow(), day: new Date() });
 
-    const oneHour = 3_600_000;
-
     const label = "Change your status";
 
     // #endregion Values
@@ -136,7 +134,7 @@
     const items = computed((): MenuItem[] => {
         const now = openedAt.value.day;
         const end = busyEndOf(props.choice, openedAt.value.server);
-        const morning = nextMorning(now);
+        const morning = busyUntil("morning", now.getTime());
         const isAuto = !props.choice.appear_offline && end === null;
         const ends: MenuItem[] = [];
 
@@ -183,12 +181,12 @@
                 break;
 
             case "busy-morning":
-                emit("choose", { busy_until: nextMorning(now).toISOString(), appear_offline: false });
+                emit("choose", { busy_until: busyUntil("morning", now.getTime()).toISOString(), appear_offline: false });
                 break;
 
             case "busy-1h":
             case "busy-2h":
-                emit("choose", { busy_until: new Date(serverNow() + (key === "busy-1h" ? 1 : 2) * oneHour).toISOString(), appear_offline: false });
+                emit("choose", { busy_until: busyUntil(key === "busy-1h" ? 60 : 120, serverNow()).toISOString(), appear_offline: false });
                 break;
 
             case "busy-off":
@@ -213,18 +211,6 @@
     /** "Until 3:00 PM", "Until tomorrow, 8:00 AM", as every status word names an end. */
     function untilLabel(at: Date, now: Date): string {
         return `Until ${untilWords(at, now)}`;
-    }
-
-    /** The next 8:00 by the viewer's clock: today's before it comes, else tomorrow's. */
-    function nextMorning(now: Date): Date {
-        const at = new Date(now);
-        at.setHours(8, 0, 0, 0);
-        if (at.getTime() <= now.getTime()) {
-            // the day first, then the hour, so a daylight saving change cannot move it off 8:00
-            at.setDate(at.getDate() + 1);
-            at.setHours(8, 0, 0, 0);
-        }
-        return at;
     }
 
     // #endregion Functions

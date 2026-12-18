@@ -48,6 +48,9 @@ declare global {
             live: (healthy: boolean) => void;
             listen: (handler: (event: DesktopEvent) => void) => () => void;
 
+            /** Offers the native menus while this chat is ready. A null handler withdraws them. */
+            actions?: (handler: ((key: string) => void) | null, choices?: { paused: boolean, canChange: boolean, canMessage: boolean }) => void;
+
             /** The app's light or dark, set first when one is given; not in an app older than it. */
             appearance?: (value?: DesktopAppearance) => Promise<DesktopAppearance>;
 

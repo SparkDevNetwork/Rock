@@ -1160,7 +1160,7 @@
 </style>
 
 <script setup lang="ts">
-    import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
+    import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch, watchEffect } from "vue";
     import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
     import { AlertType } from "@Obsidian/Enums/Controls/alertType";
     import { useConfigurationValues, useInvokeBlockAction } from "@Obsidian/Utility/block";
@@ -1192,7 +1192,8 @@
     import MembersPanel from "./components/membersPanel.partial.obs";
     import SearchField from "./components/searchField.partial.obs";
     import SearchPanel from "./components/searchPanel.partial.obs";
-    import { NotifyKey, NotifySettings, SidebarKey, SidebarSettings, StatusChoice } from "./composables/usePrefs.partial";
+    import { longestTimerMs } from "./feedLayout.partial";
+    import { busyEndOf, busyUntil, NotifyKey, NotifySettings, SidebarKey, SidebarSettings, StatusChoice } from "./composables/usePrefs.partial";
     import AddPeople from "./components/addPeople.partial.obs";
     import RemoveMember from "./components/removeMember.partial.obs";
     import ReportDialog from "./components/reportDialog.partial.obs";
@@ -1489,6 +1490,49 @@
      * would draw the whole sidebar again with each send, notice and thread change.
      */
     const statusChoice = computed((): StatusChoice => shell.value.prefs.shownStatus());
+
+    const desktopActions = window.rockChatDesktop?.actions;
+    if (desktopActions) {
+        const serverNow = (): number => shell.value.presence.status.now();
+        const isReady = (): boolean => shell.value.state.phase === "ready" && shell.value.reveal.state.isSidebarRevealed;
+        const canChange = (): boolean => !statusClosedReason.value && shell.value.prefs.isStatusKnown();
+        const act = (key: string): void => {
+            if (!isReady()) {
+                return;
+            }
+            if (key === "new-message" && shell.value.isNewMessageShown) {
+                void openMainView("newdm");
+            }
+            else if (canChange()) {
+                if (key === "resume" && busyEndOf(statusChoice.value, serverNow()) !== null) {
+                    onStatusChoice({ busy_until: null, appear_offline: false });
+                }
+                if (key === "pause-30" || key === "pause-60" || key === "pause-tomorrow") {
+                    const end = key === "pause-tomorrow" ? busyUntil("tomorrow", Date.now()) : busyUntil(key === "pause-30" ? 30 : 60, serverNow());
+                    onStatusChoice({ busy_until: end.toISOString(), appear_offline: false });
+                }
+            }
+        };
+        // Expiry changes the menu even while chat is hidden and no face or Settings line is drawn.
+        watchEffect(onCleanup => {
+            if (!isReady()) {
+                desktopActions(null);
+                return;
+            }
+            let timer: ReturnType<typeof setTimeout>;
+            const refresh = (): void => {
+                const now = serverNow();
+                const end = busyEndOf(statusChoice.value, now);
+                desktopActions(act, { paused: end !== null, canChange: canChange(), canMessage: shell.value.isNewMessageShown });
+                if (end !== null && end !== Infinity) {
+                    timer = setTimeout(refresh, Math.min(longestTimerMs, end - now));
+                }
+            };
+            refresh();
+            onCleanup(() => clearTimeout(timer));
+        });
+        onBeforeUnmount(() => desktopActions(null));
+    }
 
     /** Why Browse's preview could not read its room's messages, in the words its feed's place says. */
     const previewFailure = computed((): string => shell.value.state.preview.error ? placeSentence(shell.value.state.preview.error, "Couldn't load messages.") : "");
