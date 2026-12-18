@@ -88,13 +88,50 @@ namespace Rock.Core.EntitySearch
             "EncryptedKey"
         };
 
+        /*
+            12/17/26 - JMH
+
+            These are real database columns of a login, so the rule above that allows a
+            column with a restricted name doesn't apply to them.
+            They are only rejected when the caller asks, so entity search behaves as before.
+
+            Reason: Limited text should not be able to test the stored credentials of a login.
+        */
+
+        /// <summary>
+        /// The names of <see cref="UserLogin"/> columns that store a credential.
+        /// </summary>
+        private static readonly HashSet<string> _credentialColumnNames = new HashSet<string>( StringComparer.OrdinalIgnoreCase )
+        {
+            "Password",
+            "ApiKey"
+        };
+
+        private readonly bool _includeCredentialColumns;
+
+        private RestrictedMemberExpressionVisitor( bool includeCredentialColumns )
+        {
+            _includeCredentialColumns = includeCredentialColumns;
+        }
+
         /// <summary>
         /// Throws an exception if the expression uses a restricted member.
         /// </summary>
         /// <param name="expression">The expression to check.</param>
         public static void Validate( Expression expression )
         {
-            new RestrictedMemberExpressionVisitor().Visit( expression );
+            Validate( expression, includeCredentialColumns: false );
+        }
+
+        /// <summary>
+        /// Throws an exception if the expression uses a restricted member,
+        /// optionally including the columns of a login that store a credential.
+        /// </summary>
+        /// <param name="expression">The expression to check.</param>
+        /// <param name="includeCredentialColumns"><c>true</c> to also reject the columns of a <see cref="UserLogin"/> that store a credential; otherwise <c>false</c>.</param>
+        public static void Validate( Expression expression, bool includeCredentialColumns )
+        {
+            new RestrictedMemberExpressionVisitor( includeCredentialColumns ).Visit( expression );
         }
 
         /// <inheritdoc/>
@@ -136,13 +173,25 @@ namespace Rock.Core.EntitySearch
             // Dynamic member access is used when the value is typed as object,
             // so the actual type is not known until it runs.
             if ( node.Binder is GetIndexBinder
-                || ( node.Binder is GetMemberBinder getMemberBinder && _restrictedMemberNames.Contains( getMemberBinder.Name ) )
-                || ( node.Binder is InvokeMemberBinder invokeMemberBinder && _restrictedMemberNames.Contains( invokeMemberBinder.Name ) ) )
+                || ( node.Binder is GetMemberBinder getMemberBinder && IsRestrictedMemberName( getMemberBinder.Name ) )
+                || ( node.Binder is InvokeMemberBinder invokeMemberBinder && IsRestrictedMemberName( invokeMemberBinder.Name ) ) )
             {
                 throw new Exception( "The expression can not be used in an entity search." );
             }
 
             return base.VisitDynamic( node );
+        }
+
+        /// <summary>
+        /// Determines whether a member with the name is restricted when the type
+        /// of the object it is read from is not known.
+        /// </summary>
+        /// <param name="name">The name of the member.</param>
+        /// <returns><c>true</c> if the member is restricted; otherwise <c>false</c>.</returns>
+        private bool IsRestrictedMemberName( string name )
+        {
+            return _restrictedMemberNames.Contains( name )
+                || ( _includeCredentialColumns && _credentialColumnNames.Contains( name ) );
         }
 
         /// <summary>
@@ -152,7 +201,7 @@ namespace Rock.Core.EntitySearch
         /// <param name="property">The property to check.</param>
         /// <param name="instanceType">The type of the object the property is read from.</param>
         /// <returns><c>true</c> if the property is restricted; otherwise <c>false</c>.</returns>
-        private static bool IsRestrictedProperty( PropertyInfo property, Type instanceType )
+        private bool IsRestrictedProperty( PropertyInfo property, Type instanceType )
         {
             if ( !IsEntityType( property.DeclaringType ) )
             {
@@ -160,6 +209,15 @@ namespace Rock.Core.EntitySearch
             }
 
             if ( property.GetIndexParameters().Length > 0 )
+            {
+                return true;
+            }
+
+            var isCredentialColumn = _includeCredentialColumns
+                && property.DeclaringType == typeof( UserLogin )
+                && _credentialColumnNames.Contains( property.Name );
+
+            if ( isCredentialColumn )
             {
                 return true;
             }
@@ -190,7 +248,7 @@ namespace Rock.Core.EntitySearch
         /// <param name="method">The method to check.</param>
         /// <param name="instanceType">The type of the object the method is called on.</param>
         /// <returns><c>true</c> if the method is restricted; otherwise <c>false</c>.</returns>
-        private static bool IsRestrictedMethod( MethodInfo method, Type instanceType )
+        private bool IsRestrictedMethod( MethodInfo method, Type instanceType )
         {
             if ( !method.IsSpecialName || !method.Name.StartsWith( "get_" ) || !IsEntityType( method.DeclaringType ) )
             {

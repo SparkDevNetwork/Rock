@@ -38,7 +38,8 @@ namespace Rock.Model
         /// Gets an encrypted confirmation code for the UserLogin.
         /// </summary>
         /// <value>
-        /// A <see cref="System.String"/> representing the encrypted confirmation code.
+        /// A <see cref="System.String"/> representing the encrypted confirmation code,
+        /// or <c>null</c> if an active <see cref="Rock.Security.PersonTokenScope"/> blocks the login's person.
         /// </value>
         [HideFromReporting]
         [NotMapped]
@@ -47,6 +48,12 @@ namespace Rock.Model
         {
             get
             {
+                // No person has an Id of 0, so every scope blocks a login that has no person.
+                if ( !Rock.Security.PersonTokenScope.IsTokenAllowed( this.PersonId ?? 0 ) )
+                {
+                    return null;
+                }
+
                 string identifier = string.Format( "ROCK|{0}|{1}|{2}", this.EncryptedKey.ToString(), this.UserName, RockDateTime.Now.Ticks );
                 string encryptedCode;
                 if ( Rock.Security.Encryption.TryEncryptString( identifier, out encryptedCode ) )
@@ -65,7 +72,8 @@ namespace Rock.Model
         /// Gets a URL encoded  and encrypted confirmation code.
         /// </summary>
         /// <value>
-        /// A <see cref="System.String"/> representing a URL encoded and encrypted confirmation code.
+        /// A <see cref="System.String"/> representing a URL encoded and encrypted confirmation code,
+        /// or <c>null</c> if an active <see cref="Rock.Security.PersonTokenScope"/> blocks the login's person.
         /// </value>
         [HideFromReporting]
         [NotMapped]
