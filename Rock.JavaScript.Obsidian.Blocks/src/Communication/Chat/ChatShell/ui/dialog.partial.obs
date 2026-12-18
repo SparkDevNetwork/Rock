@@ -9,7 +9,7 @@
              @click.self="onScrimClick">
             <div ref="dialogElement"
                  class="chat-dialog"
-                 :class="{ 'is-wide': isWide || isPanel, 'is-panel': isPanel || isWindow, 'is-window': isWindow, 'is-whole': isWindow && !$slots.rail, 'is-media': isMedia }"
+                 :class="{ 'is-wide': isWide || isPanel, 'is-panel': isPanel || isWindow, 'is-window': isWindow, 'is-large': isWindow && isLarge, 'is-whole': isWindow && !$slots.rail, 'is-media': isMedia }"
                  role="dialog"
                  aria-modal="true"
                  :tabindex="isPanel || isWindow ? -1 : undefined"
@@ -210,6 +210,16 @@
     width: min(800px, 100%);
     height: min(560px, 100%);
     max-height: none;
+}
+
+/*
+    The large window, for sections with the most to hold, as Settings'. In a frame smaller than
+    itself it keeps a clear margin beyond the scrim's, so it never reads as the whole page. A
+    phone's window fills the frame all the same, by its rule below.
+*/
+.chat-dialog.is-window.is-large {
+    width: min(1000px, calc(100% - 48px));
+    height: min(720px, calc(100% - 48px));
 }
 
 .chat-dialog-rail {
@@ -446,6 +456,12 @@
          * With none it holds one view, which draws to the window's edges.
          */
         isWindow: {
+            type: Boolean,
+            default: false
+        },
+
+        /** Whether a window is the large one, for sections with the most to hold, as Settings'; other windows keep their size. */
+        isLarge: {
             type: Boolean,
             default: false
         },

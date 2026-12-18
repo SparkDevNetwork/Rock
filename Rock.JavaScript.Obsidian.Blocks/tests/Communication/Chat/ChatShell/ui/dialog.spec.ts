@@ -347,6 +347,25 @@ describe("a window", () => {
         expect(rule).toMatch(/(?:^|[\s;])height:\s*min\(560px,/);
     });
 
+    // The large window, Settings', has more to hold than another window: it grows and the plugin's
+    // stays as it was. Where the chat has less room it shrinks and keeps a clear margin, so it never
+    // reads as the whole page; a phone's window still fills the chat, as its own rule comes after.
+    test("is larger when asked, 1000 by 720, shrinking with a clear margin, and fills a phone's chat as any window does", () => {
+        const style = styleOf("dialog.partial.obs");
+        const large = ruleOf(style, ".chat-dialog.is-window.is-large");
+
+        expect(large).toMatch(/(?:^|[\s;])width:\s*min\(1000px,\s*calc\(100% - \d+px\)\)/);
+        expect(large).toMatch(/(?:^|[\s;])height:\s*min\(720px,\s*calc\(100% - \d+px\)\)/);
+        expect(style.indexOf(".chat-modal.is-full .chat-dialog {")).toBeGreaterThan(style.indexOf(".chat-dialog.is-window.is-large {"));
+
+        wrapper = mount(Dialog, {
+            props: { isOpen: true, title: "Settings", isWindow: true, isLarge: true },
+            global: { provide: { ...providedSession() } },
+            attachTo: document.body
+        });
+        expect(wrapper.get("[data-testid='dialog']").classes()).toEqual(expect.arrayContaining(["is-window", "is-large"]));
+    });
+
     test("starts each section at its top", async () => {
         const { heading, w } = drawWindow();
         await nextTick();

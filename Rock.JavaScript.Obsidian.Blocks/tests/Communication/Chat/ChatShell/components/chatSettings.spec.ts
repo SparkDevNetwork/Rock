@@ -168,6 +168,8 @@ describe("the dialog", () => {
         const dialog = w.get("[role='dialog']");
         expect(document.getElementById(dialog.attributes("aria-labelledby") ?? "")?.textContent?.trim()).toBe("Settings");
         expect(dialog.classes()).toContain("is-window");
+        // the large window, as its sections have the most to hold
+        expect(dialog.classes()).toContain("is-large");
 
         await w.get("[data-testid='settings-close']").trigger("click");
         expect(w.emitted("close")).toHaveLength(1);

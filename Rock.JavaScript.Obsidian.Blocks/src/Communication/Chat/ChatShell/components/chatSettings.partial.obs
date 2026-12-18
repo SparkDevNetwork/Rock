@@ -4,6 +4,7 @@
             title="Settings"
             :heading="sectionName"
             isWindow
+            isLarge
             @close="emit('close')">
         <template #tools>
             <IconButton icon="x" label="Close" data-testid="settings-close" @click="emit('close')" />
