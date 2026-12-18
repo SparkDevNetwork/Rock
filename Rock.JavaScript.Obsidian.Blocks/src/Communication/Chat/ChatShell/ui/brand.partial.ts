@@ -266,7 +266,7 @@ export function brandTokens(color: string): { light: BrandTokenSet, dark: BrandT
             "reaction-mine-line": reactionLine,
             "flash": withAlpha(church, 0.20),
             "own-hairline": withAlpha(church, 0.24),
-            ...row(darkLine, 0.30, 0.36),
+            ...row(darkLine, 0.30, 0.32),
             ...lines(darkLine)
         }
     };

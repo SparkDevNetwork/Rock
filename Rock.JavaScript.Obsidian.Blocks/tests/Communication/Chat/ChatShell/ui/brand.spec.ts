@@ -240,7 +240,7 @@ describe("the tokens drawn from the church color", () => {
             "mn-bg-hover": "rgba(255, 121, 29, 0.18)",
             "mn-bg-own": "rgba(255, 121, 29, 0.16)",
             "mn-bg-reached": "rgba(255, 121, 29, 0.3)",
-            "mn-bg-reached-hover": "rgba(255, 121, 29, 0.36)",
+            "mn-bg-reached-hover": "rgba(255, 121, 29, 0.32)",
             "thread-unread-line": "#854C27",
             "focus-line": "#9C5425",
             "composer-line": "#A75824",
@@ -254,7 +254,7 @@ describe("the tokens drawn from the church color", () => {
     // srgb dark; tint 13% over the light surface in srgb, 24% over the dark bubble base in oklab;
     // wash 10% and 15% over the sidebar in srgb). The message row's mixes, all in srgb: a mention
     // chip at 11%, 18% on hover and 16% inside the person's own bubble, each as alpha over whatever
-    // is under it, the reader's own name at 38% and 46% on hover, 30% and 36% in dark; an unread
+    // is under it, the reader's own name at 38% and 46% on hover, 30% and 32% in dark; an unread
     // thread's border 45% over the line (#E4E4EC, #22272F); a muted room's
     // quiet badge 14% over the sidebar (#F8F8FC, #0A0C10); the open room's
     // icon box 30% and the focused search box 55% over the line; the focused composer's border 60% over
@@ -298,7 +298,7 @@ describe("the tokens drawn from the church color", () => {
             "mn-bg-hover": "rgba(30, 138, 84, 0.18)",
             "mn-bg-own": "rgba(30, 138, 84, 0.16)",
             "mn-bg-reached": "rgba(30, 138, 84, 0.3)",
-            "mn-bg-reached-hover": "rgba(30, 138, 84, 0.36)",
+            "mn-bg-reached-hover": "rgba(30, 138, 84, 0.32)",
             "thread-unread-line": "#205440",
             "focus-line": "#205D43",
             "composer-line": "#206245",

@@ -419,7 +419,7 @@
     --chat-mn-bg-hover: var(--chat-mn-bg-hover-dark, rgba(255, 121, 29, .18));
     --chat-mn-bg-own: var(--chat-mn-bg-own-dark, rgba(255, 121, 29, .16));
     --chat-mn-bg-reached: var(--chat-mn-bg-reached-dark, rgba(255, 121, 29, .30));
-    --chat-mn-bg-reached-hover: var(--chat-mn-bg-reached-hover-dark, rgba(255, 121, 29, .36));
+    --chat-mn-bg-reached-hover: var(--chat-mn-bg-reached-hover-dark, rgba(255, 121, 29, .32));
     --chat-thread-unread-line: var(--chat-thread-unread-line-dark, #854C27);
     --chat-brand-line: var(--chat-brand-line-dark, rgba(255, 121, 29, .45));
     --chat-reaction-mine-line: var(--chat-reaction-mine-line-dark, rgba(255, 121, 29, .55));
@@ -507,7 +507,7 @@
         --chat-mn-bg-hover: var(--chat-mn-bg-hover-dark, rgba(255, 121, 29, .18));
         --chat-mn-bg-own: var(--chat-mn-bg-own-dark, rgba(255, 121, 29, .16));
         --chat-mn-bg-reached: var(--chat-mn-bg-reached-dark, rgba(255, 121, 29, .30));
-        --chat-mn-bg-reached-hover: var(--chat-mn-bg-reached-hover-dark, rgba(255, 121, 29, .36));
+        --chat-mn-bg-reached-hover: var(--chat-mn-bg-reached-hover-dark, rgba(255, 121, 29, .32));
         --chat-thread-unread-line: var(--chat-thread-unread-line-dark, #854C27);
         --chat-brand-line: var(--chat-brand-line-dark, rgba(255, 121, 29, .45));
         --chat-reaction-mine-line: var(--chat-reaction-mine-line-dark, rgba(255, 121, 29, .55));
