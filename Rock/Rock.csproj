@@ -1871,6 +1871,7 @@
     <Compile Include="Plugin\HotFixes\359_GrantDataIntegrityWorkerEditOnDataAutomationSettings.cs" />
     <Compile Include="Plugin\HotFixes\360_LinkLearningSubmissionFilesToCompletion.cs" />
     <Compile Include="Plugin\HotFixes\361_RestrictHistoryLoginRestViews.cs" />
+    <Compile Include="Plugin\HotFixes\368_RetypeUploadsToFieldFileType.cs" />
     <Compile Include="Plugin\HotFixes\HotFixMigrationResource.Designer.cs">
       <AutoGen>True</AutoGen>
       <DesignTime>True</DesignTime>
