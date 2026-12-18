@@ -550,7 +550,7 @@ describe("the desktop app", () => {
         await settle();
 
         const options = (): Array<[string, string | undefined]> => w.findAll("[data-testid='appearance-option']").map(option => [plain(option.text()), option.attributes("aria-checked")]);
-        expect(w.get("[data-testid='settings-appearance'] .chat-sg-lbl").text()).toBe("Light or dark");
+        expect(plain(w.get("[data-testid='settings-appearance'] .chat-sg-title").text())).toBe("Light or dark");
         expect(options()).toEqual([["Auto", "true"], ["Light", "false"], ["Dark", "false"]]);
         expect(plain(w.get("[data-testid='appearance-line']").text())).toBe("Kept on this computer. Auto follows its setting.");
         expect(w.text()).not.toContain("Light or dark follows Rock.");
@@ -592,7 +592,7 @@ describe("the desktop app", () => {
 
         expect(w.findAll("[data-testid='settings-appearance']")).toHaveLength(1);
         expect(w.findAll("[data-testid='appearance-option']").map(option => option.attributes("aria-checked"))).toEqual(["true", "false", "false"]);
-        expect(w.get("[data-testid='settings-appearance'] .chat-ap-cap").text()).toBe("For this app only.");
+        expect(plain(w.get("[data-testid='settings-appearance'] .chat-sg-sub").text())).toBe("For this app only.");
         expect(plain(w.get("[data-testid='appearance-line']").text())).toBe("Kept on this computer. Auto follows its setting.");
         await w.findAll("[data-testid='appearance-option']")[1].trigger("click");
         await settle();
@@ -619,6 +619,30 @@ describe("the desktop app", () => {
         expect(autos.map(option => plain(option.text()))).toEqual(place === "a Rock page" ? ["Auto"] : ["Auto", "Auto"]);
     });
 
+    // Each choice of a few stands in a settings row, which gives every one the same width, so on a
+    // page with several their segments line up one under another; no row sizes its own.
+    test.each(["a Rock page", "chat's whole page", "the desktop app"])("in Appearance on %s, every choice stands in a settings row, sized by the row alone", async place => {
+        if (place === "chat's whole page") {
+            lightOrDark.value = "system";
+        }
+        if (place === "the desktop app") {
+            standInApp();
+        }
+        const w = mountSettings({ section: "appearance" });
+        await settle();
+
+        const choices = w.findAll("[role='radiogroup']");
+        expect(choices).toHaveLength(place === "a Rock page" ? 2 : 3);
+        for (const choice of choices) {
+            expect(choice.element.parentElement?.classList.contains("chat-sg-row")).toBe(true);
+            expect(choice.attributes("style") ?? "").not.toMatch(/width/);
+        }
+        const sources = ["appearanceChoices.partial.obs", "chatSettings.partial.obs"].map(file => readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components", file), "utf8"));
+        for (const source of sources) {
+            expect(source).not.toMatch(/<Segmented[^>]*\sclass=/);
+        }
+    });
+
     test("an app older than these choices offers neither, and still signs out", async () => {
         window.rockChatDesktop = {} as Window["rockChatDesktop"];
         const w = mountSettings({ section: "desktop" });
@@ -637,7 +661,7 @@ describe("the desktop app", () => {
 
         const options = (): Array<[string, string | undefined]> => w.findAll("[data-testid='appearance-option']").map(option => [plain(option.text()), option.attributes("aria-checked")]);
         expect(options()).toEqual([["Auto", "true"], ["Light", "false"], ["Dark", "false"]]);
-        expect(w.get("[data-testid='settings-appearance'] .chat-ap-cap").text()).toBe("For this app only.");
+        expect(plain(w.get("[data-testid='settings-appearance'] .chat-sg-sub").text())).toBe("For this app only.");
         expect(plain(w.get("[data-testid='appearance-line']").text())).toBe("Kept on this computer. Auto follows its setting.");
         expect(w.text()).not.toContain("Light or dark follows Rock.");
 

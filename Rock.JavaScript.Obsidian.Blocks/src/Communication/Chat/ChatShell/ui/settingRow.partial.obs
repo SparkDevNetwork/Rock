@@ -24,7 +24,12 @@
 </template>
 
 <style scoped>
+/*
+    A choice of a few in a row takes one width in every row, so rows one above another line their
+    choices up segment under segment whatever their words; a stacked row gives it the row's width.
+*/
 .chat-sg-row {
+    --chat-seg-width: 288px;
     display: flex;
     gap: 10px;
     align-items: center;
@@ -122,6 +127,7 @@
 
 /* A control too wide to stand beside its words stands under them, the row's width. */
 .chat-sg-row.is-stacked {
+    --chat-seg-width: 100%;
     flex-wrap: wrap;
     padding-top: 12px;
     padding-bottom: 12px;

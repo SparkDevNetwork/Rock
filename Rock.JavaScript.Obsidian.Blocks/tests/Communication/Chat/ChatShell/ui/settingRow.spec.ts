@@ -89,4 +89,12 @@ describe("a settings row", () => {
     test("the rows below glide into the gap by the one move once the leaving row has faded", () => {
         expect(ruleOf(styleOf("settingRow.partial.obs"), ".chat-sg-row.chat-move")).not.toMatch(/transition-delay/);
     });
+
+    // Every row holding a choice of a few gives it one width, so rows one above another line their
+    // choices up segment under segment, whatever their words; a stacked row gives it the row's width.
+    test("gives a choice in it one width for every row, and a stacked row's whole width", () => {
+        const style = styleOf("settingRow.partial.obs");
+        expect(ruleOf(style, ".chat-sg-row")).toMatch(/--chat-seg-width:\s*288px;/);
+        expect(ruleOf(style, ".chat-sg-row.is-stacked")).toMatch(/--chat-seg-width:\s*100%;/);
+    });
 });

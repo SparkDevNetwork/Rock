@@ -134,9 +134,7 @@
                                     :isStacked="isPhone"
                                     data-testid="settings-channels">
                             <template #default="{ ids }">
-                                <Segmented class="chat-ms-seg"
-                                           :class="{ 'is-phone': isPhone }"
-                                           :options="channelSegments"
+                                <Segmented :options="channelSegments"
                                            :modelValue="notify.notify_default"
                                            optionTestId="channels-option"
                                            :aria-labelledby="ids.title ?? undefined"
@@ -414,10 +412,6 @@
 }
 
 /* Under its words on a phone, the control runs the row's width. */
-.chat-ms-seg.is-phone {
-    width: 100%;
-}
-
 /* A shortcut's keys, each on its own cap. */
 .chat-ms-keys {
     display: inline-flex;

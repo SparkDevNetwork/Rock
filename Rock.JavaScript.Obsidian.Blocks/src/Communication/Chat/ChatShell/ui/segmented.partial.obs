@@ -32,10 +32,14 @@
 </template>
 
 <style scoped>
-/* A pill track; the options share it equally, so the pill is one option wide. */
+/*
+    A pill track; the options share it equally, so the pill is one option wide. Its width is the one
+    the place it stands in gives, as a settings row does so its choices line up, else its own.
+*/
 .chat-seg {
     position: relative;
     display: grid;
+    width: var(--chat-seg-width, auto);
     grid-auto-columns: 1fr;
     grid-auto-flow: column;
     padding: 3px;

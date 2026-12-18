@@ -177,6 +177,13 @@ describe("the segmented control's look", () => {
         expect(ruleOf(style, ".chat-seg-pill")).toMatch(/transition:\s*transform var\(--chat-d-tab-thumb\)/);
     });
 
+    // Its options share the track equally, and the track takes the width the place it stands in
+    // gives, so choices one above another line up; elsewhere it is as wide as it would be.
+    test("shares its width equally and takes the width where it stands gives, else its own", () => {
+        expect(ruleOf(style, ".chat-seg")).toMatch(/grid-auto-columns:\s*1fr/);
+        expect(ruleOf(style, ".chat-seg")).toMatch(/width:\s*var\(--chat-seg-width, auto\)/);
+    });
+
     test("each option is 32px tall, 40px on a phone", () => {
         expect(ruleOf(style, ".chat-seg-opt")).toMatch(/height:\s*32px/);
         expect(ruleOf(style, ".chat-seg.is-phone .chat-seg-opt")).toMatch(/height:\s*40px/);
