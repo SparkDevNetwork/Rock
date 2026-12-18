@@ -256,14 +256,18 @@ namespace Rock.Blocks.Communication.Chat
         /// </summary>
         /// <param name="setting">"profile_details" or "open_dm".</param>
         /// <param name="value">On or off.</param>
+        /// <param name="personAliasGuid">
+        /// The person the page is showing these settings for, which must be the person signed in,
+        /// since another window may have signed someone else in while this one stayed open.
+        /// </param>
         /// <returns>Whether it was saved, and whether chat had taken it yet.</returns>
         [BlockAction]
-        public async Task<BlockActionResult> SavePersonSetting( string setting, bool value )
+        public async Task<BlockActionResult> SavePersonSetting( string setting, bool value, Guid personAliasGuid )
         {
             var person = GetChatPerson();
             var context = ChatSessionHelper.BuildSessionContext( person, ChatPlatformConfigurationService.Read(), RockContext );
 
-            return ActionOk( await ChatDoorHelper.SavePersonSettingAsync( person, setting, value, context, RockContext ) );
+            return ActionOk( await ChatDoorHelper.SavePersonSettingAsync( person, personAliasGuid, setting, value, context, RockContext ) );
         }
 
         /// <summary>

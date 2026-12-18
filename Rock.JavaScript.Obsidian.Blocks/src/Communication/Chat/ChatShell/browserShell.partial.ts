@@ -282,7 +282,9 @@ export function createBrowserShellBuilder(options: BrowserShellOptions): (sessio
         addMembers: (channelId, personAliasGuids) => membershipDoor("AddMembers", { channelGuid: channelId, personAliasGuids }),
         removeMember: (channelId, personAliasGuid, replacementPersonAliasGuid) => membershipDoor("RemoveMember", { channelGuid: channelId, personAliasGuid, replacementPersonAliasGuid }),
         savePersonSetting: async (setting, value) => {
-            const result = await invokeBlockAction<ChatPersonSettingResultBag>("SavePersonSetting", { setting, value });
+            // Rock writes to whoever is signed in now, which another window may have changed, so the
+            // change names the person this window shows and Rock refuses it for anyone else.
+            const result = await invokeBlockAction<ChatPersonSettingResultBag>("SavePersonSetting", { setting, value, personAliasGuid: session.personAliasGuid });
             if (result.isSuccess && result.data) {
                 return { code: result.data.code ?? "door.unavailable", isPending: result.data.isPending, message: result.data.message ?? null };
             }

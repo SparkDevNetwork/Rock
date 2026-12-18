@@ -197,13 +197,22 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         /// </summary>
         public ChatPersonSettingResultBag SaveSetting( int callerId, string setting, bool value )
         {
+            return SaveSetting( callerId, Alias( callerId ), setting, value );
+        }
+
+        /// <summary>
+        /// Saves a setting as the caller from a page showing the person with the given alias, as a
+        /// window left open after another window signed someone else in does.
+        /// </summary>
+        public ChatPersonSettingResultBag SaveSetting( int callerId, Guid shownPersonAliasGuid, string setting, bool value )
+        {
             using ( ChatSyncProjectionFixture.InsideRequest() )
             using ( var rockContext = new RockContext() )
             {
                 var caller = new PersonService( rockContext ).Get( callerId );
                 var context = ChatSessionHelper.BuildSessionContext( caller, Configuration, rockContext );
 
-                return ChatDoorHelper.SavePersonSettingAsync( caller, setting, value, context, rockContext ).GetAwaiter().GetResult();
+                return ChatDoorHelper.SavePersonSettingAsync( caller, shownPersonAliasGuid, setting, value, context, rockContext ).GetAwaiter().GetResult();
             }
         }
 

@@ -319,7 +319,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                     var context = Rock.Communication.Chat.Platform.Session.ChatSessionHelper.BuildSessionContext( person, configuration, rockContext );
 
                     result = Rock.Communication.Chat.Platform.Doors.ChatDoorHelper
-                        .SavePersonSettingAsync( person, "open_dm", true, context, rockContext ).GetAwaiter().GetResult();
+                        .SavePersonSettingAsync( person, alias, "open_dm", true, context, rockContext ).GetAwaiter().GetResult();
                 }
 
                 Assert.AreEqual( "ok", result.Code, result.Message );
@@ -341,7 +341,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                         var stopwatch = Stopwatch.StartNew();
 
                         var answer = Rock.Communication.Chat.Platform.Doors.ChatDoorHelper
-                            .SavePersonSettingAsync( person, "open_dm", i % 2 == 0 ? false : true, context, rockContext ).GetAwaiter().GetResult();
+                            .SavePersonSettingAsync( person, alias, "open_dm", i % 2 == 0 ? false : true, context, rockContext ).GetAwaiter().GetResult();
 
                         elapsed.Add( stopwatch.Elapsed.TotalMilliseconds );
                         pending += answer.IsPending ? 1 : 0;

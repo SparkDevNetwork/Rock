@@ -274,6 +274,23 @@ describe("Rock's doors", () => {
         expect(await faulted.savePersonSetting?.("receive_from_anyone" as never, true)).toEqual({ code: "door.unavailable", message: null, isPending: false });
     });
 
+    // Another window of the same browser can sign someone else in while this one stays visible,
+    // and the request carries the new sign-in, so each change names the person the window shows.
+    test.each(["profile_details", "open_dm"] as const)("a %s change names the person the window shows, and Rock's refusal for anyone else comes back in its words", async setting => {
+        const invokeBlockAction = jest.fn(async () => ({ isSuccess: true, statusCode: 200, data: { code: "door.not_allowed", isPending: false, message: "Your chat session has ended. Refresh the page to continue." } }));
+        const build = createBrowserShellBuilder({
+            linkedChannelId: null,
+            areSharedChannelsFilteredByCampus: false,
+            notify: jest.fn(),
+            invokeBlockAction,
+            mentionViews: {} as never
+        });
+        const options = build({ personAliasGuid: "ann-alias" } as never) as unknown as ShellOptions;
+
+        expect(await options.savePersonSetting?.(setting, true)).toEqual({ code: "door.not_allowed", isPending: false, message: "Your chat session has ended. Refresh the page to continue." });
+        expect(invokeBlockAction).toHaveBeenCalledWith("SavePersonSetting", { setting, value: true, personAliasGuid: "ann-alias" });
+    });
+
     // A sign-in page or a proxy's page comes back as a 200 too, so only Rock's own word that the
     // sign-ins ended counts as that.
     test.each([

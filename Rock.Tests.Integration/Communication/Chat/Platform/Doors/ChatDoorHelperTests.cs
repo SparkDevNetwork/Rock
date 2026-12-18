@@ -650,18 +650,51 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         #region A person's own settings
 
         [TestMethod]
-        public void TheSettingsActionTakesOneSettingAndOneValue()
+        public void TheSettingsActionTakesOneSettingOneValueAndThePersonShown()
         {
             var action = typeof( Rock.Blocks.Communication.Chat.ChatShell ).GetMethod( "SavePersonSetting" );
 
             Assert.IsNotNull( action, "the Chat block has a SavePersonSetting action" );
 
             var parameters = action.GetParameters();
-            Assert.AreEqual( 2, parameters.Length, "the action takes two arguments" );
+            Assert.AreEqual( 3, parameters.Length, "the action takes three arguments" );
             Assert.AreEqual( "setting", parameters[0].Name );
             Assert.AreEqual( typeof( string ), parameters[0].ParameterType );
             Assert.AreEqual( "value", parameters[1].Name );
-            Assert.AreEqual( typeof( bool ), parameters[1].ParameterType, "on or off, never a person or a default" );
+            Assert.AreEqual( typeof( bool ), parameters[1].ParameterType, "on or off, never a default" );
+            Assert.AreEqual( "personAliasGuid", parameters[2].Name );
+            Assert.AreEqual( typeof( Guid ), parameters[2].ParameterType, "always named, so a page that names nobody changes nobody" );
+        }
+
+        [TestMethod]
+        public void APageShowingSomeoneElseChangesNeitherPersonsSettings()
+        {
+            // Ann's Settings stay open while Bob signs in through another window of the same
+            // browser: the request carries Bob's sign-in and Ann's alias.
+            using ( var scene = new ChatDoorScene() )
+            {
+                var ann = scene.AddChatPerson( "Ann" );
+                var bob = scene.AddChatPerson( "Bob" );
+
+                foreach ( var setting in new[] { "profile_details", "open_dm" } )
+                {
+                    var result = scene.SaveSetting( bob, scene.Alias( ann ), setting, true );
+
+                    Assert.AreEqual( "door.not_allowed", result.Code, setting );
+                    Assert.AreEqual( "Your chat session has ended. Refresh the page to continue.", result.Message, setting );
+                }
+
+                var refusedNobody = scene.SaveSetting( bob, Guid.Empty, "open_dm", true );
+                Assert.AreEqual( "door.not_allowed", refusedNobody.Code, "a page that names nobody is refused too" );
+
+                foreach ( var person in new[] { scene.Person( ann ), scene.Person( bob ) } )
+                {
+                    Assert.IsNull( person.IsChatProfilePublic, person.LastName + "'s profile setting still follows the church" );
+                    Assert.IsNull( person.IsChatOpenDirectMessageAllowed, person.LastName + "'s Open DM still follows the church" );
+                }
+
+                Assert.AreEqual( "ok", scene.SaveSetting( bob, scene.Alias( bob ), "profile_details", true ).Code, "Bob's own page still saves" );
+            }
         }
 
         [TestMethod]

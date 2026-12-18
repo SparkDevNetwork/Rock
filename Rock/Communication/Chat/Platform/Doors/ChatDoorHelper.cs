@@ -290,18 +290,31 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// message me, and pushes it before answering.
         /// </summary>
         /// <param name="caller">The person changing their own setting.</param>
+        /// <param name="shownPersonAliasGuid">
+        /// The person the page shows the settings of, by any of their aliases. Anyone but the
+        /// caller means the page outlived its sign-in, and nothing is written.
+        /// </param>
         /// <param name="setting">"profile_details" or "open_dm".</param>
         /// <param name="value">On or off.</param>
         /// <param name="context">The church's settings, for the session gates.</param>
         /// <param name="rockContext">The context the person is saved in.</param>
         /// <returns>Whether it was saved, and whether the platform had taken it yet.</returns>
-        internal static async Task<ChatPersonSettingResultBag> SavePersonSettingAsync( Person caller, string setting, bool value, ChatSessionContext context, RockContext rockContext )
+        internal static async Task<ChatPersonSettingResultBag> SavePersonSettingAsync( Person caller, Guid shownPersonAliasGuid, string setting, bool value, ChatSessionContext context, RockContext rockContext )
         {
             // The same gates a session obeys, so nobody chat refuses can change how chat shows them.
             var gate = ChatSessionHelper.Evaluate( caller, context, rockContext );
             if ( !gate.Success )
             {
                 return new ChatPersonSettingResultBag { Code = ChatSessionHelper.ToGateCode( gate.Gate ), Message = "Chat is not available to you right now." };
+            }
+
+            // A window left open can send this after another window signed someone else in, and the
+            // sign-in travels with the request, so the change would land on the wrong person.
+            var isCallerShown = new PersonAliasService( rockContext ).Queryable()
+                .Any( a => a.Guid == shownPersonAliasGuid && a.PersonId == caller.Id );
+            if ( !isCallerShown )
+            {
+                return new ChatPersonSettingResultBag { Code = "door.not_allowed", Message = "Your chat session has ended. Refresh the page to continue." };
             }
 
             var isProfileDetails = setting == "profile_details";
