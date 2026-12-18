@@ -1036,7 +1036,7 @@ describe("saving the room's settings", () => {
 describe("the grouped list's measures", () => {
     /** A component's style rules, selector and body, read from its source with comments left out. */
     function rulesOf(relativePath: string): Array<{ selector: string, body: string }> {
-        const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell", relativePath), "utf8");
+        const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell", relativePath), "utf8").replace(/\r\n/g, "\n");
         const style = source.slice(source.indexOf(">", source.indexOf("<style")) + 1, source.indexOf("</style>")).replace(/\/\*[\s\S]*?\*\//g, "");
         return Array.from(style.matchAll(/([^{}]+)\{([^{}]*)\}/g)).map(m => ({ selector: m[1].trim(), body: m[2] }));
     }
