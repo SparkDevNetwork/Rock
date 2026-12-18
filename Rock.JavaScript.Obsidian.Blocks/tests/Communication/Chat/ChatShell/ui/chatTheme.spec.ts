@@ -598,16 +598,18 @@ describe("the chat token sheet", () => {
     });
 
     // The words that reached the reader, her name, an @all and her highlight words, are one mark:
-    // solid in the church's fill, whose own text the brand's script keeps at 4.5 to 1 for any church.
-    // One rule draws all three, and nothing tints the row they stand in.
-    test("draws every word that reached the reader by one rule, in the church's fill", () => {
+    // everyone's chip in a stronger tint of the church's color. One rule draws all three, nothing
+    // tints the row they stand in, and a point given with the name stands in the same pill, with no
+    // box of its own.
+    test("draws every word that reached the reader by one rule, in the stronger tint", () => {
         for (const selector of [".chat-mn.is-reached", ".chat-hl.is-reached"]) {
             const rules = sheet.rules.filter(r => splitTopLevel(r.selector, ",").map(s => s.trim()).includes(selector) && r.declarations.has("background"));
             expect(rules).toHaveLength(1);
-            expect(normalize(rules[0].declarations.get("background")!)).toBe(normalize("var(--chat-brand-fill)"));
-            expect(normalize(rules[0].declarations.get("color")!)).toBe(normalize("var(--chat-on-brand)"));
+            expect(normalize(rules[0].declarations.get("background")!)).toBe(normalize("var(--chat-mn-bg-reached)"));
+            expect(rules[0].declarations.has("color")).toBe(false);
             expect(normalize(rules[0].declarations.get("box-shadow")!)).toBe("none");
         }
+        expect(sheet.rules.filter(r => r.selector.includes("is-reached") && r.selector.includes("point")).map(r => r.selector)).toEqual([]);
         expect(readFileSync(sheetPath, "utf8")).not.toMatch(/--chat-(row-mention|mention-ring|mn-ring|mn-me-bg)/);
     });
 

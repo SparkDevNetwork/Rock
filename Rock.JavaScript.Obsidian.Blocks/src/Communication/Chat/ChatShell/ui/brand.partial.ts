@@ -22,7 +22,7 @@
 
 /** The tokens drawn from the church color, by their name in the sheet without the prefix. */
 export type BrandTokenSet = Record<"brand-fill" | "on-brand" | "brand-ink" | "brand-tint" | "brand-wash" | "brand-ring" | "brand-line" | "reaction-mine-line" | "flash" | "own-hairline"
-    | "mn-bg" | "mn-bg-hover" | "mn-bg-own" | "thread-unread-line"
+    | "mn-bg" | "mn-bg-hover" | "mn-bg-own" | "mn-bg-reached" | "mn-bg-reached-hover" | "thread-unread-line"
     | "focus-line" | "composer-line" | "composer-glow", string>;
 
 /** The variable only Rock's newer themes define; the older themes have no dark mode. */
@@ -219,10 +219,14 @@ export function brandTokens(color: string): { light: BrandTokenSet, dark: BrandT
     // The message row's tints. The chips are the church color over whatever lies under them, a
     // bubble or a tinted row, so they stay alpha. An unread thread's border sits on the line it
     // replaces, 45% of the church color over it, strong enough to read beside the line's grey.
-    const row = (line: string): Pick<BrandTokenSet, "mn-bg" | "mn-bg-hover" | "mn-bg-own" | "thread-unread-line"> => ({
+    // Words that reached the reader wear the chip's tint at its strongest: lighter in dark, where the
+    // pale ink would lose its contrast on more of the church color.
+    const row = (line: string, reached: number, reachedHover: number): Pick<BrandTokenSet, "mn-bg" | "mn-bg-hover" | "mn-bg-own" | "mn-bg-reached" | "mn-bg-reached-hover" | "thread-unread-line"> => ({
         "mn-bg": withAlpha(church, 0.11),
         "mn-bg-hover": withAlpha(church, 0.18),
         "mn-bg-own": withAlpha(church, 0.16),
+        "mn-bg-reached": withAlpha(church, reached),
+        "mn-bg-reached-hover": withAlpha(church, reachedHover),
         "thread-unread-line": toHex(mixSrgb(church, parseColor(line)!, 0.45))
     });
 
@@ -248,7 +252,7 @@ export function brandTokens(color: string): { light: BrandTokenSet, dark: BrandT
             // the same alpha over a dark surface reads fainter.
             "flash": withAlpha(church, 0.12),
             "own-hairline": "transparent",
-            ...row(lightLine),
+            ...row(lightLine, 0.38, 0.46),
             ...lines(lightLine)
         },
         dark: {
@@ -262,7 +266,7 @@ export function brandTokens(color: string): { light: BrandTokenSet, dark: BrandT
             "reaction-mine-line": reactionLine,
             "flash": withAlpha(church, 0.20),
             "own-hairline": withAlpha(church, 0.24),
-            ...row(darkLine),
+            ...row(darkLine, 0.30, 0.36),
             ...lines(darkLine)
         }
     };

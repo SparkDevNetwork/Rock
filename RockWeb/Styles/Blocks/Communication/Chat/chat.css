@@ -117,6 +117,8 @@
     --chat-mn-bg: var(--chat-mn-bg-light, rgba(255, 121, 29, .11));
     --chat-mn-bg-hover: var(--chat-mn-bg-hover-light, rgba(255, 121, 29, .18));
     --chat-mn-bg-own: var(--chat-mn-bg-own-light, rgba(255, 121, 29, .16));
+    --chat-mn-bg-reached: var(--chat-mn-bg-reached-light, rgba(255, 121, 29, .38));
+    --chat-mn-bg-reached-hover: var(--chat-mn-bg-reached-hover-light, rgba(255, 121, 29, .46));
     /* An unread thread's border, the church color 45 percent over the line. */
     --chat-thread-unread-line: var(--chat-thread-unread-line-light, #F0B48F);
     /* The sidebar's search box while it has focus, in the church color. */
@@ -416,6 +418,8 @@
     --chat-mn-bg: var(--chat-mn-bg-dark, rgba(255, 121, 29, .11));
     --chat-mn-bg-hover: var(--chat-mn-bg-hover-dark, rgba(255, 121, 29, .18));
     --chat-mn-bg-own: var(--chat-mn-bg-own-dark, rgba(255, 121, 29, .16));
+    --chat-mn-bg-reached: var(--chat-mn-bg-reached-dark, rgba(255, 121, 29, .30));
+    --chat-mn-bg-reached-hover: var(--chat-mn-bg-reached-hover-dark, rgba(255, 121, 29, .36));
     --chat-thread-unread-line: var(--chat-thread-unread-line-dark, #854C27);
     --chat-brand-line: var(--chat-brand-line-dark, rgba(255, 121, 29, .45));
     --chat-reaction-mine-line: var(--chat-reaction-mine-line-dark, rgba(255, 121, 29, .55));
@@ -502,6 +506,8 @@
         --chat-mn-bg: var(--chat-mn-bg-dark, rgba(255, 121, 29, .11));
         --chat-mn-bg-hover: var(--chat-mn-bg-hover-dark, rgba(255, 121, 29, .18));
         --chat-mn-bg-own: var(--chat-mn-bg-own-dark, rgba(255, 121, 29, .16));
+        --chat-mn-bg-reached: var(--chat-mn-bg-reached-dark, rgba(255, 121, 29, .30));
+        --chat-mn-bg-reached-hover: var(--chat-mn-bg-reached-hover-dark, rgba(255, 121, 29, .36));
         --chat-thread-unread-line: var(--chat-thread-unread-line-dark, #854C27);
         --chat-brand-line: var(--chat-brand-line-dark, rgba(255, 121, 29, .45));
         --chat-reaction-mine-line: var(--chat-reaction-mine-line-dark, rgba(255, 121, 29, .55));
@@ -1365,15 +1371,14 @@ body:has(#cms-admin-footer) .chat-page {
 }
 
 /*
-    The words that reached the reader: her name, an @all sent to her and her highlight words. Solid
-    in the church's fill, which script darkens until its text reads 4.5 to 1 on it for any church,
-    so they are what the eye finds and the message around them stays plain. The one rule for all
-    three, in a channel, a bubble and a thread alike.
+    The words that reached the reader: her name, an @all sent to her and her highlight words. The
+    chip everyone gets, its tint about three times as strong, so they are what the eye finds and the
+    message around them stays plain. A point given with the name stands in the same one pill. The
+    one rule for all three, in a channel, a bubble and a thread alike.
 */
 .chat-mn.is-reached,
 .chat-hl.is-reached {
-    color: var(--chat-on-brand);
-    background: var(--chat-brand-fill);
+    background: var(--chat-mn-bg-reached);
     box-shadow: none;
 }
 
@@ -1382,27 +1387,7 @@ body:has(#cms-admin-footer) .chat-page {
 }
 
 button.chat-mn.is-reached:hover {
-    background: color-mix(in srgb, var(--chat-brand-fill) 88%, var(--chat-shade));
-}
-
-/* A point given with the name keeps the quiet chip's colours in an end of its own, so it stays readable. */
-.chat-shell .chat-mn.is-reached.has-point {
-    padding-right: 1px;
-}
-
-.chat-mn.is-reached .chat-point-detail {
-    height: 18px;
-    padding: 0 7px 0 6px;
-    background: var(--chat-brand-tint);
-    border-radius: 0 var(--chat-r-full) var(--chat-r-full) 0;
-}
-
-.chat-mn.is-reached .chat-point-detail:not(.is-minus) {
-    color: var(--chat-brand-ink);
-}
-
-.chat-mn.is-reached .chat-point-detail::before {
-    content: none;
+    background: var(--chat-mn-bg-reached-hover);
 }
 
 /* The name alone sets the chip's baseline; the lead, centred, is never a baseline of its own. */
