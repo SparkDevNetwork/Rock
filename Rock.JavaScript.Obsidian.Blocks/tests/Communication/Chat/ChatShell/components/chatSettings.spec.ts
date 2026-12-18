@@ -480,6 +480,31 @@ describe("what this computer keeps", () => {
         expect(computer.setEnterSending).toHaveBeenCalledWith(true);
     });
 
+    // Try again goes with the note once the choice is kept, so focus would fall to the page; it goes
+    // to the row's choice instead, where a keyboard left it, for each of Appearance's choices.
+    test.each([
+        ["text-size", "textSize"],
+        ["animations", "animations"],
+        ["settings-appearance", "lightOrDark"]
+    ] as const)("after Try again keeps the choice, focus is on %s's choice, not lost", async (row, key) => {
+        lightOrDark.value = "system";
+        const w = mountSettings({ section: "appearance" });
+        await settle();
+        unkept.value[key] = true;
+        await settle();
+
+        const retry = w.get(`[data-testid='${row}'] [data-testid='note-retry']`);
+        (retry.element as HTMLElement).focus();
+        await retry.trigger("click");
+        unkept.value[key] = false;
+        await settle();
+
+        expect(w.find(`[data-testid='${row}'] [data-testid='note-retry']`).exists()).toBe(false);
+        expect(document.activeElement?.getAttribute("role")).toBe("radio");
+        expect(w.get(`[data-testid='${row}']`).element.contains(document.activeElement)).toBe(true);
+        expect(document.activeElement?.getAttribute("tabindex")).toBe("0");
+    });
+
     test.each([["beside the sections", false], ["on a phone", true]])("About leads to the window a plugin supplies, %s, and says nothing of one with none", async (_where, isPhone) => {
         mountSettings({ section: "about" }, isPhone);
         expect(document.querySelector("[data-testid='plugin-window-row']")).toBeNull();
