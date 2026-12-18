@@ -38,7 +38,7 @@
     import { computed, PropType, ref } from "vue";
     import Button from "../ui/button.partial.obs";
     import Menu, { MenuItem } from "../ui/menu.partial.obs";
-    import { untilWords } from "../ui/face.partial";
+    import { busyMorning, untilWords } from "../ui/face.partial";
     import { useStatusClock } from "../composables/usePresenceStatus.partial";
     import { busyEndOf, busyUntil, StatusChoice } from "../composables/usePrefs.partial";
     import { statusRetryingWords } from "../composables/statusTabs.partial";
@@ -134,17 +134,17 @@
     const items = computed((): MenuItem[] => {
         const now = openedAt.value.day;
         const end = busyEndOf(props.choice, openedAt.value.server);
-        const morning = busyUntil("morning", now.getTime());
+        const morning = busyMorning(now);
         const isAuto = !props.choice.appear_offline && end === null;
         const ends: MenuItem[] = [];
 
-        if (end !== null && end !== Infinity && end !== morning.getTime()) {
+        if (end !== null && end !== Infinity && end !== morning.at.getTime()) {
             ends.push(busyItem("busy-current", untilLabel(new Date(end), now), true));
         }
         ends.push(
             busyItem("busy-1h", "For 1 hour", false),
             busyItem("busy-2h", "For 2 hours", false),
-            busyItem("busy-morning", untilLabel(morning, now), end === morning.getTime()),
+            busyItem("busy-morning", morning.label, end === morning.at.getTime()),
             busyItem("busy-off", "Until I turn it off", end === Infinity)
         );
         ends[0] = { ...ends[0], isSeparatorBefore: true, heading: "Busy, notifications paused" };
@@ -181,7 +181,7 @@
                 break;
 
             case "busy-morning":
-                emit("choose", { busy_until: busyUntil("morning", now.getTime()).toISOString(), appear_offline: false });
+                emit("choose", { busy_until: busyMorning(now).at.toISOString(), appear_offline: false });
                 break;
 
             case "busy-1h":

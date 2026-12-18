@@ -1192,7 +1192,8 @@
     import MembersPanel from "./components/membersPanel.partial.obs";
     import SearchField from "./components/searchField.partial.obs";
     import SearchPanel from "./components/searchPanel.partial.obs";
-    import { longestTimerMs } from "./feedLayout.partial";
+    import { busyMorning } from "./ui/face.partial";
+    import { longestTimerMs, nextMidnight } from "./feedLayout.partial";
     import { busyEndOf, busyUntil, NotifyKey, NotifySettings, SidebarKey, SidebarSettings, StatusChoice } from "./composables/usePrefs.partial";
     import AddPeople from "./components/addPeople.partial.obs";
     import RemoveMember from "./components/removeMember.partial.obs";
@@ -1495,7 +1496,7 @@
     if (desktopActions) {
         const serverNow = (): number => shell.value.presence.status.now();
         const isReady = (): boolean => shell.value.state.phase === "ready" && shell.value.reveal.state.isSidebarRevealed;
-        const canChange = (): boolean => !statusClosedReason.value && shell.value.prefs.isStatusKnown();
+        const canChange = (): boolean => !statusClosedReason.value && shell.value.prefs.isStatusKnown() && !statusChoice.value.appear_offline;
         const act = (key: string): void => {
             if (!isReady()) {
                 return;
@@ -1508,7 +1509,7 @@
                     onStatusChoice({ busy_until: null, appear_offline: false });
                 }
                 if (key === "pause-30" || key === "pause-60" || key === "pause-tomorrow") {
-                    const end = key === "pause-tomorrow" ? busyUntil("tomorrow", Date.now()) : busyUntil(key === "pause-30" ? 30 : 60, serverNow());
+                    const end = key === "pause-tomorrow" ? busyMorning(new Date()).at : busyUntil(key === "pause-30" ? 30 : 60, serverNow());
                     onStatusChoice({ busy_until: end.toISOString(), appear_offline: false });
                 }
             }
@@ -1523,9 +1524,16 @@
             const refresh = (): void => {
                 const now = serverNow();
                 const end = busyEndOf(statusChoice.value, now);
-                desktopActions(act, { paused: end !== null, canChange: canChange(), canMessage: shell.value.isNewMessageShown });
+                const local = new Date();
+                const morning = busyMorning(local);
+                const choices = { paused: end !== null, canChange: canChange(), canMessage: shell.value.isNewMessageShown, morning: morning.label };
+                desktopActions(act, choices);
+                // The morning label changes at midnight and 8 AM, even if no menu is open.
                 if (end !== null && end !== Infinity) {
                     timer = setTimeout(refresh, Math.min(longestTimerMs, end - now));
+                }
+                else if (end === null && choices.canChange) {
+                    timer = setTimeout(refresh, Math.min(morning.at.getTime(), nextMidnight(local)) - local.getTime());
                 }
             };
             refresh();

@@ -77,18 +77,9 @@ export type MeSettings = {
 /** Her status as she chose it, in the two fields her settings carry it in: Automatic, Busy to an end or "infinity", or Appear offline. */
 export type StatusChoice = Pick<MeSettings, "busy_until" | "appear_offline">;
 
-/** Relative lengths use server time. Morning always means local 8 AM, even across a clock change. */
-export function busyUntil(duration: number | "morning" | "tomorrow", now: number): Date {
-    if (typeof duration === "number") {
-        return new Date(now + duration * 60000);
-    }
-    const at = new Date(now);
-    at.setHours(8, 0, 0, 0);
-    if (duration === "tomorrow" || at.getTime() <= now) {
-        at.setDate(at.getDate() + 1);
-        at.setHours(8, 0, 0, 0);
-    }
-    return at;
+/** Relative Busy lengths count from the server's clock. */
+export function busyUntil(minutes: number, now: number): Date {
+    return new Date(now + minutes * 60000);
 }
 
 /**

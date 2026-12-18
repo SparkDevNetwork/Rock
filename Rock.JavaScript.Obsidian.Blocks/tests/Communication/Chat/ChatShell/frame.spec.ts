@@ -9568,13 +9568,33 @@ describe("her own status", () => {
         expect(prefs.setStatus).toHaveBeenLastCalledWith({ busy_until: "infinity", appear_offline: false });
     });
 
+    test("Appear offline hides desktop pause choices and refuses a stale command", async () => {
+        const actions = jest.fn();
+        window.rockChatDesktop = { actions, live: jest.fn(), badge: jest.fn(), dismiss: jest.fn(), notify: jest.fn(), listen: () => () => undefined } as unknown as Window["rockChatDesktop"];
+        try {
+            await mountBlock(1200);
+            const prefs = mockShell!.prefs as { state: { me: Record<string, unknown> }, setStatus: jest.Mock };
+            const stale = actions.mock.calls.at(-1)![0];
+            prefs.state.me.appear_offline = true;
+            for (const key of ["pause-30", "pause-60", "pause-tomorrow", "resume"]) {
+                stale(key);
+            }
+            await settle();
+            expect(prefs.setStatus).not.toHaveBeenCalled();
+            expect(actions).toHaveBeenLastCalledWith(expect.any(Function), expect.objectContaining({ canChange: false, canMessage: true }));
+        }
+        finally {
+            delete window.rockChatDesktop;
+        }
+    });
+
     test("desktop actions open New message and share the status menu's save, lock and expiry", async () => {
         const actions = jest.fn();
         window.rockChatDesktop = { actions, live: jest.fn(), badge: jest.fn(), dismiss: jest.fn(), notify: jest.fn(), listen: () => () => undefined } as unknown as Window["rockChatDesktop"];
         try {
             const w = await mountBlock(1200);
             const prefs = mockShell!.prefs as { state: { me: Record<string, unknown> }, setStatus: jest.Mock };
-            expect(actions).toHaveBeenLastCalledWith(expect.any(Function), { paused: false, canChange: true, canMessage: true });
+            expect(actions).toHaveBeenLastCalledWith(expect.any(Function), { morning: expect.stringMatching(/^Until /), paused: false, canChange: true, canMessage: true });
             const act = (key: string): void => actions.mock.calls.at(-1)![0](key);
             const reveal = (mockShell!.reveal as { state: { isSidebarRevealed: boolean } }).state;
             reveal.isSidebarRevealed = false;
@@ -9592,23 +9612,33 @@ describe("her own status", () => {
             expect(w.get("[data-testid='main-view']").attributes("data-kind")).toBe("newdm");
             jest.useFakeTimers({ now: new Date(2027, 0, 2, 6), doNotFake: ["setImmediate", "requestAnimationFrame"] });
             mockStatus!.store.clockFrom(Date.now() / 1000);
-            for (const [key, minutes] of [["pause-30", 30], ["pause-60", 60], ["pause-tomorrow", 26 * 60]] as const) {
+            for (const [key, minutes] of [["pause-30", 30], ["pause-60", 60], ["pause-tomorrow", 2 * 60]] as const) {
                 act(key);
                 expect(prefs.setStatus).toHaveBeenLastCalledWith({ busy_until: new Date(Date.now() + minutes * 60000).toISOString(), appear_offline: false });
             }
             prefs.state.me.busy_until = new Date(Date.now() + 5000).toISOString();
             await settle();
-            expect(actions).toHaveBeenLastCalledWith(expect.any(Function), { paused: true, canChange: true, canMessage: true });
+            expect(actions).toHaveBeenLastCalledWith(expect.any(Function), { morning: expect.stringMatching(/^Until /), paused: true, canChange: true, canMessage: true });
             act("resume");
             expect(prefs.setStatus).toHaveBeenLastCalledWith({ busy_until: null, appear_offline: false });
             jest.advanceTimersByTime(5000);
             await settle();
-            expect(actions).toHaveBeenLastCalledWith(expect.any(Function), { paused: false, canChange: true, canMessage: true });
+            expect(actions).toHaveBeenLastCalledWith(expect.any(Function), { morning: expect.stringMatching(/^Until /), paused: false, canChange: true, canMessage: true });
             shellState(mockShell!).service = { state: "read_only", banner };
             await settle();
-            expect(actions).toHaveBeenLastCalledWith(expect.any(Function), { paused: false, canChange: false, canMessage: true });
+            expect(actions).toHaveBeenLastCalledWith(expect.any(Function), { morning: expect.stringMatching(/^Until /), paused: false, canChange: false, canMessage: true });
             act("pause-60");
             expect(prefs.setStatus).toHaveBeenCalledTimes(4);
+            shellState(mockShell!).service = { state: "normal", banner: null };
+            await settle();
+            const morning = (): string => actions.mock.calls.at(-1)![1].morning.replace(/\s+/g, " ");
+            expect(morning()).toBe("Until 8:00 AM");
+            jest.advanceTimersByTime(2 * 3600000 - 5000);
+            expect(morning()).toBe("Until tomorrow, 8:00 AM");
+            act("pause-tomorrow");
+            expect(prefs.setStatus).toHaveBeenLastCalledWith({ busy_until: new Date(2027, 0, 3, 8).toISOString(), appear_offline: false });
+            jest.advanceTimersByTime(16 * 3600000);
+            expect(morning()).toBe("Until 8:00 AM");
         }
         finally {
             jest.useRealTimers();

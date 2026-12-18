@@ -1,13 +1,15 @@
 // Copyright by the Spark Development Network; Licensed under the Rock Community License
 @import "../../../Styles/styles-v2/core.css";
 
-body {
-    margin: 0;
-}
-
 /* The page never scrolls, so a drag on a phone must not pull it away from the edge. */
 html {
     overscroll-behavior: none;
+}
+
+/* The same surface as chat, visible before mount and through its opening fade. */
+body {
+    margin: 0;
+    background-color: var(--color-interface-softest);
 }
 
 /* The columns paint down to the home indicator and pad their own content. */

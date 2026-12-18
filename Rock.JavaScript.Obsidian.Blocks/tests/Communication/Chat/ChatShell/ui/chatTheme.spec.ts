@@ -1024,6 +1024,10 @@ describe("the components' own styles", () => {
         }));
     });
 
+    test("the Chat page paints the chat surface before the shell mounts", () => {
+        expect(declarationOf(resolve(themePath, "Styles/theme.scss"), "body", "background-color")).toBe("var(--color-interface-softest)");
+    });
+
     test("the Chat layout supplies the full dynamic height and safe areas, including on failure", () => {
         const shellPath = resolve(components, "../frame.partial.obs");
         const theme = resolve(themePath, "Styles/theme.scss");

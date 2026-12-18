@@ -179,6 +179,17 @@ export function untilWords(at: Date, now: Date, locale?: string): string {
     return `${at.toLocaleDateString(locale, { month: "short", day: "numeric" })}, ${time}`;
 }
 
+/** Both status menus name the next local 8 AM. Set the day before the hour across a clock change. */
+export function busyMorning(now: Date): { at: Date, label: string } {
+    const at = new Date(now);
+    at.setHours(8, 0, 0, 0);
+    if (at <= now) {
+        at.setDate(at.getDate() + 1);
+        at.setHours(8, 0, 0, 0);
+    }
+    return { at, label: `Until ${untilWords(at, now)}` };
+}
+
 /**
  * Someone else's status in words: what a screen reader hears after their name, and what the
  * tooltip and the profile card read. One function writes both, so they never disagree.
