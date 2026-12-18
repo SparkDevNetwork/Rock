@@ -14,7 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
-// This computer's own choices: the text size, whether Enter sends, reduced motion and, where chat
+// This computer's own choices: the text size, whether Enter sends, animations and, where chat
 // is its own whole page, light or dark, kept in the browser, the default of each when nothing is
 // kept or the browser keeps nothing, and followed between tabs.
 import { effectScope } from "vue";
@@ -86,19 +86,19 @@ test("holds a choice for the page where the browser keeps nothing, and says whic
         throw new Error("refused");
     });
     const c = choices();
-    expect(c.unkept.value).toEqual({ textSize: false, enterSending: false, motion: false, lightOrDark: false });
+    expect(c.unkept.value).toEqual({ textSize: false, enterSending: false, animations: false, lightOrDark: false });
 
     c.setTextSize("large");
-    expect(c.unkept.value).toEqual({ textSize: true, enterSending: false, motion: false, lightOrDark: false });
+    expect(c.unkept.value).toEqual({ textSize: true, enterSending: false, animations: false, lightOrDark: false });
     c.setEnterSending(false);
 
     expect([c.textSize.value, c.isEnterSending.value]).toEqual(["large", false]);
-    expect(c.unkept.value).toEqual({ textSize: true, enterSending: true, motion: false, lightOrDark: false });
+    expect(c.unkept.value).toEqual({ textSize: true, enterSending: true, animations: false, lightOrDark: false });
 
     // A blocked browser may still hold an earlier choice it will give back once access returns, and
     // an empty store looks the same while blocked, so going back to the default is unkept here too.
     c.setTextSize("default");
-    expect(c.unkept.value).toEqual({ textSize: true, enterSending: true, motion: false, lightOrDark: false });
+    expect(c.unkept.value).toEqual({ textSize: true, enterSending: true, animations: false, lightOrDark: false });
 });
 
 test("a choice saved earlier, reset on a visit the browser blocks from the start, is told as not kept, and it returns once access does", () => {
@@ -114,7 +114,7 @@ test("a choice saved earlier, reset on a visit the browser blocks from the start
     c.setEnterSending(false);
     c.setTextSize("default");
     c.setEnterSending(true);
-    expect(c.unkept.value).toEqual({ textSize: true, enterSending: true, motion: false, lightOrDark: false });
+    expect(c.unkept.value).toEqual({ textSize: true, enterSending: true, animations: false, lightOrDark: false });
 
     blocked.forEach(mock => mock.mockRestore());
     expect([choices().textSize.value, choices().isEnterSending.value]).toEqual(["large", false]);
@@ -141,13 +141,13 @@ test.each([["kept by this page", false], ["kept by an earlier page", true]])("a 
     c.setTextSize("default");
     c.setEnterSending(true);
     expect([c.textSize.value, c.isEnterSending.value]).toEqual(["default", true]);
-    expect(c.unkept.value).toEqual({ textSize: true, enterSending: true, motion: false, lightOrDark: false });
+    expect(c.unkept.value).toEqual({ textSize: true, enterSending: true, animations: false, lightOrDark: false });
 
     blocked.forEach(mock => mock.mockRestore());
     expect([choices().textSize.value, choices().isEnterSending.value]).toEqual(["large", false]);
     c.setTextSize("default");
     c.setEnterSending(true);
-    expect(c.unkept.value).toEqual({ textSize: false, enterSending: false, motion: false, lightOrDark: false });
+    expect(c.unkept.value).toEqual({ textSize: false, enterSending: false, animations: false, lightOrDark: false });
     expect([choices().textSize.value, choices().isEnterSending.value]).toEqual(["default", true]);
 });
 
@@ -193,10 +193,10 @@ test("ignores invalid widths and reports a width the browser cannot keep", () =>
     expect(c.threadWidth.value).toBe(640);
 });
 
-// Reduced motion is kept as the other two are, and handed to the chat's one answer to whether motion
-// is reduced, which every part and the styles read: as the page opens, as it changes here or in
-// another tab, and back to the computer's own once this page's choices go.
-describe("reduced motion", () => {
+// Animations are kept as the other two are, by what they say, on or off, and handed to the chat's
+// one answer to whether motion is reduced, which every part and the styles read: as the page opens,
+// as they change here or in another tab, and back to the computer's own once this page's choices go.
+describe("animations", () => {
     const original = window.matchMedia;
 
     /** A computer that asks for less motion, or does not. */
@@ -208,38 +208,39 @@ describe("reduced motion", () => {
         window.matchMedia = original;
     });
 
-    test("matches the computer until set, and On or Off is kept for the next page and is the chat's answer at once", () => {
+    test("match the computer until set, and On or Off is kept for the next page and is the chat's answer at once", () => {
         computerAsks(false);
         const c = choices();
-        expect([c.motion.value, isMotionReduced()]).toEqual(["system", false]);
+        expect([c.animations.value, isMotionReduced()]).toEqual(["system", false]);
 
-        c.setMotion("on");
-        expect([c.motion.value, isMotionReduced()]).toEqual(["on", true]);
-        expect(choices().motion.value).toBe("on");
+        c.setAnimations("off");
+        expect([c.animations.value, isMotionReduced()]).toEqual(["off", true]);
+        expect(choices().animations.value).toBe("off");
+        expect(localStorage.getItem("rock-chat:computer:animations")).toBe("off");
 
         computerAsks(true);
-        c.setMotion("off");
+        c.setAnimations("on");
         expect(isMotionReduced()).toBe(false);
-        expect(localStorage.getItem("rock-chat:computer:reduced-motion")).toBe("off");
+        expect(localStorage.getItem("rock-chat:computer:animations")).toBe("on");
 
-        c.setMotion("system");
+        c.setAnimations("system");
         expect(isMotionReduced()).toBe(true);
-        expect(localStorage.getItem("rock-chat:computer:reduced-motion")).toBeNull();
+        expect(localStorage.getItem("rock-chat:computer:animations")).toBeNull();
     });
 
-    test("takes a value it does not know as matching the computer", () => {
-        localStorage.setItem("rock-chat:computer:reduced-motion", "sometimes");
+    test("take a value they do not know as matching the computer", () => {
+        localStorage.setItem("rock-chat:computer:animations", "sometimes");
 
-        expect(choices().motion.value).toBe("system");
+        expect(choices().animations.value).toBe("system");
     });
 
-    test("follows another tab's change, and the chat goes back to the computer's answer once the page's choices go", () => {
+    test("follow another tab's change, and the chat goes back to the computer's answer once the page's choices go", () => {
         computerAsks(false);
         const c = choices();
 
-        localStorage.setItem("rock-chat:computer:reduced-motion", "on");
-        window.dispatchEvent(new StorageEvent("storage", { key: "rock-chat:computer:reduced-motion" }));
-        expect([c.motion.value, isMotionReduced()]).toEqual(["on", true]);
+        localStorage.setItem("rock-chat:computer:animations", "off");
+        window.dispatchEvent(new StorageEvent("storage", { key: "rock-chat:computer:animations" }));
+        expect([c.animations.value, isMotionReduced()]).toEqual(["off", true]);
 
         scopes.splice(0).forEach(scope => scope.stop());
         expect(isMotionReduced()).toBe(false);
@@ -252,10 +253,10 @@ describe("reduced motion", () => {
             throw new DOMException("full", "QuotaExceededError");
         });
 
-        c.setMotion("on");
+        c.setAnimations("off");
 
-        expect([c.motion.value, isMotionReduced()]).toEqual(["on", true]);
-        expect(c.unkept.value).toEqual({ textSize: false, enterSending: false, motion: true, lightOrDark: false });
+        expect([c.animations.value, isMotionReduced()]).toEqual(["off", true]);
+        expect(c.unkept.value).toEqual({ textSize: false, enterSending: false, animations: true, lightOrDark: false });
     });
 });
 
@@ -338,6 +339,6 @@ describe("light or dark", () => {
         c.setLightOrDark("dark");
 
         expect([c.lightOrDark.value, html.getAttribute("theme")]).toEqual(["dark", "dark"]);
-        expect(c.unkept.value).toEqual({ textSize: false, enterSending: false, motion: false, lightOrDark: true });
+        expect(c.unkept.value).toEqual({ textSize: false, enterSending: false, animations: false, lightOrDark: true });
     });
 });

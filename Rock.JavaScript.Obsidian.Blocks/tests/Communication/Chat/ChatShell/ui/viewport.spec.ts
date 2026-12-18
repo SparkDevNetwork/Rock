@@ -21,7 +21,7 @@
 import { readdirSync, readFileSync } from "fs";
 import { join, relative, resolve } from "path";
 import { effectScope, nextTick } from "vue";
-import { isHoverless, isMotionReduced, setMotionChoice, useIsMotionReduced, useMotionAttribute } from "../../../../../src/Communication/Chat/ChatShell/ui/viewport.partial";
+import { isHoverless, isMotionReduced, setAnimationsChoice, useIsMotionReduced, useMotionAttribute } from "../../../../../src/Communication/Chat/ChatShell/ui/viewport.partial";
 
 type Listener = (event: { matches: boolean }) => void;
 
@@ -44,7 +44,7 @@ const original = window.matchMedia;
 
 afterEach(() => {
     window.matchMedia = original;
-    setMotionChoice("system");
+    setAnimationsChoice("system");
 });
 
 describe("asking at the moment of deciding", () => {
@@ -128,20 +128,20 @@ describe("following less motion live", () => {
     });
 });
 
-// Reduced motion has one answer: the person's choice for this computer where they made one, else
-// what the computer asks. On stills the chat on a computer that asks for nothing; Off keeps it
+// Reduced motion has one answer: the person's Animations for this computer where they chose, else
+// what the computer asks. Off stills the chat on a computer that asks for nothing; On keeps it
 // moving on one that asks for less. Every reader, at a moment or live, answers the same at once.
-describe("the person's choice of reduced motion", () => {
+describe("the person's Animations", () => {
     test.each([
         ["system", false, false],
         ["system", true, true],
-        ["on", false, true],
-        ["on", true, true],
-        ["off", false, false],
-        ["off", true, false]
-    ] as const)("%s, on a computer asking for less motion: %s, is reduced: %s", (choice, isAsked, isReduced) => {
+        ["on", false, false],
+        ["on", true, false],
+        ["off", false, true],
+        ["off", true, true]
+    ] as const)("animations %s, on a computer asking for less motion: %s, is reduced: %s", (choice, isAsked, isReduced) => {
         fakeMedia({ "(prefers-reduced-motion: reduce)": isAsked });
-        setMotionChoice(choice);
+        setAnimationsChoice(choice);
         const scope = effectScope();
         const [live, attribute] = scope.run(() => [useIsMotionReduced(), useMotionAttribute()] as const)!;
 
@@ -149,22 +149,22 @@ describe("the person's choice of reduced motion", () => {
         scope.stop();
     });
 
-    test("a change of choice is followed at once, with no reload, and Match my computer goes back to the computer's answer", async () => {
+    test("a change of choice is followed at once, with no reload, and Auto goes back to the computer's answer", async () => {
         const { listeners } = fakeMedia({ "(prefers-reduced-motion: reduce)": true });
         const scope = effectScope();
         const attribute = scope.run(() => useMotionAttribute())!;
         expect(attribute.value).toBe("reduced");
 
-        setMotionChoice("off");
+        setAnimationsChoice("on");
         expect(attribute.value).toBe("full");
 
-        setMotionChoice("system");
+        setAnimationsChoice("system");
         expect(attribute.value).toBe("reduced");
         listeners.get("(prefers-reduced-motion: reduce)")!.forEach(listener => listener({ matches: false }));
         await nextTick();
         expect(attribute.value).toBe("full");
 
-        setMotionChoice("on");
+        setAnimationsChoice("off");
         expect(attribute.value).toBe("reduced");
         scope.stop();
     });

@@ -55,13 +55,13 @@ function useMediaFlag(query: string): Ref<boolean> {
 }
 
 /**
- * How much the chat moves on this computer: as the computer asks, or the person's own choice of
- * reduced motion, on or off.
+ * Whether the chat moves on this computer, the person's Animations: as the computer asks, on so it
+ * moves whatever the computer asks, or off so it is still.
  */
-export type MotionChoice = "system" | "on" | "off";
+export type AnimationsChoice = "system" | "on" | "off";
 
 /** The person's choice for this computer, which the computer's choices hand here as they read and change it. */
-const motionChoice = ref<MotionChoice>("system");
+const animationsChoice = ref<AnimationsChoice>("system");
 
 /**
  * Hands this owner the person's choice, from the one store of choices kept on this computer, so
@@ -69,13 +69,13 @@ const motionChoice = ref<MotionChoice>("system");
  *
  * @param choice The choice as it now stands.
  */
-export function setMotionChoice(choice: MotionChoice): void {
-    motionChoice.value = choice;
+export function setAnimationsChoice(choice: AnimationsChoice): void {
+    animationsChoice.value = choice;
 }
 
-/** The answer from the choice and the computer's preference: On stills motion and Off keeps it whatever the computer asks. */
+/** The answer from the choice and the computer's preference: animations off still the chat, and on keep it moving, whatever the computer asks. */
 function isReducedBy(isAsked: boolean): boolean {
-    return motionChoice.value === "system" ? isAsked : motionChoice.value === "on";
+    return animationsChoice.value === "system" ? isAsked : animationsChoice.value === "off";
 }
 
 /**

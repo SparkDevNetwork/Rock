@@ -7,7 +7,7 @@
                        optionTestId="appearance-option"
                        :aria-labelledby="labelId"
                        @update:modelValue="lightOrDark.set($event as LightOrDark)" />
-            <p class="chat-ap-cap">{{ lightOrDark.caption }}</p>
+            <p v-if="lightOrDark.caption" class="chat-ap-cap">{{ lightOrDark.caption }}</p>
             <InlineNotice v-if="lightOrDark.note" class="chat-ap-cap" :note="lightOrDark.note" data-testid="switch-note" />
         </template>
     </SettingGroup>
@@ -20,32 +20,30 @@
                 <p>Morning team! Setlist for Sunday is up.</p>
             </div>
         </div>
-        <SettingRow title="Text size" :sub="keptHere" :note="textSizeNote" :isStacked="isPhone" data-testid="text-size">
+        <SettingRow title="Text size" :note="textSizeNote" :isStacked="isPhone" data-testid="text-size">
             <template #default="{ ids }">
                 <Segmented :class="{ 'chat-ap-wide': isPhone }"
                            :options="textSizes"
                            :modelValue="computer?.textSize.value ?? 'default'"
                            optionTestId="text-size-option"
                            :aria-labelledby="ids.title ?? undefined"
-                           :aria-describedby="ids.sub ?? undefined"
                            @update:modelValue="computer?.setTextSize($event as TextSize)" />
             </template>
         </SettingRow>
     </SettingGroup>
     <SettingGroup label="Motion">
-        <SettingRow title="Reduced motion" :sub="keptHere" :note="motionNote" :isStacked="isPhone" data-testid="reduced-motion">
+        <SettingRow title="Animations" :note="animationsNote" :isStacked="isPhone" data-testid="animations">
             <template #default="{ ids }">
                 <Segmented :class="{ 'chat-ap-wide': isPhone }"
-                           :options="motions"
-                           :modelValue="computer?.motion.value ?? 'system'"
-                           optionTestId="motion-option"
+                           :options="animationChoices"
+                           :modelValue="computer?.animations.value ?? 'system'"
+                           optionTestId="animations-option"
                            :aria-labelledby="ids.title ?? undefined"
-                           :aria-describedby="ids.sub ?? undefined"
-                           @update:modelValue="computer?.setMotion($event as MotionChoice)" />
+                           @update:modelValue="computer?.setAnimations($event as AnimationsChoice)" />
             </template>
         </SettingRow>
     </SettingGroup>
-    <p v-if="!isApp && !lightOrDark" class="chat-ap-cap is-apart">Light or dark follows Rock.</p>
+    <p class="chat-ap-cap is-apart" data-testid="appearance-line">{{ sectionLine }}</p>
 </template>
 
 <style scoped>
@@ -102,11 +100,11 @@
     import Segmented, { SegmentedOption } from "../ui/segmented.partial.obs";
     import SettingGroup from "../ui/settingGroup.partial.obs";
     import SettingRow from "../ui/settingRow.partial.obs";
-    import { MotionChoice } from "../ui/viewport.partial";
+    import { AnimationsChoice } from "../ui/viewport.partial";
 
     // How chat looks and moves here, each choice kept where it belongs: light or dark by the app
     // around the page where there is one, by this computer where chat is the whole page, and by
-    // Rock's theme on a Rock page; text size and reduced motion by this computer. Settings'
+    // Rock's theme on a Rock page; text size and animations by this computer. Settings'
     // Appearance section is this part, and any other screen offering these choices draws it too, so
     // a choice is never offered twice in two ways. Its groups are drawn straight into what holds
     // them, which spaces them as it spaces its own.
@@ -132,43 +130,53 @@
 
     // #region Computed Values
 
-    /** Said of what is kept where it is chosen rather than with her settings, in a browser and in the app alike. */
-    const keptHere = computed((): string => isPhone.value ? "On this device" : "On this computer");
+    /** Where these choices are kept: where they are chosen rather than with her settings, in a browser and in the app alike. */
+    const here = computed((): string => isPhone.value ? "this device" : "this computer");
 
-    /** The app's light or dark, its first choice in fewer words where a phone's width holds no more. */
-    const appearances = computed((): SegmentedOption[] => [
-        { value: "system", label: isPhone.value ? "Match" : "Match my computer" },
+    /**
+     * The section's one line under its choices, so each thing is said once rather than under every
+     * row: where they are kept, what Auto follows, and on a Rock page what decides light or dark.
+     */
+    const sectionLine = computed((): string => [
+        `Kept on ${here.value}.`,
+        "Auto follows its setting.",
+        !isApp && !lightOrDark.value ? "Light or dark follows Rock." : ""
+    ].filter(Boolean).join(" "));
+
+    /** Light or dark: Auto, as the computer asks, or one of them whatever it asks; one word for Auto everywhere it is offered. */
+    const appearances: SegmentedOption[] = [
+        { value: "system", label: "Auto" },
         { value: "light", label: "Light" },
         { value: "dark", label: "Dark" }
-    ]);
+    ];
 
-    /** Reduced motion as the computer asks, or on or off whatever it asks; the first in fewer words on a phone, as above. */
-    const motions = computed((): SegmentedOption[] => [
-        { value: "system", label: isPhone.value ? "Match" : "Match my computer" },
+    /** Animations: Auto, as the computer asks, or on or off whatever it asks. */
+    const animationChoices: SegmentedOption[] = [
+        { value: "system", label: "Auto" },
         { value: "on", label: "On" },
         { value: "off", label: "Off" }
-    ]);
+    ];
 
     /**
      * Who holds light or dark here, and so whose the control is: the app around the page, or this
      * computer where chat is the whole page. Null on a Rock page, whose theme decides, and in an app
      * older than the choice.
      */
-    const lightOrDark = computed((): { value: LightOrDark, set: (choice: LightOrDark) => void, caption: string, note: Note | null } | null => {
+    const lightOrDark = computed((): { value: LightOrDark, set: (choice: LightOrDark) => void, caption: string | null, note: Note | null } | null => {
         if (isApp) {
             return desktop.appearance.value
-                ? { value: desktop.appearance.value, set: desktop.setAppearance, caption: "For this app only. Chat in your browser keeps its own.", note: null }
+                ? { value: desktop.appearance.value, set: desktop.setAppearance, caption: "For this app only.", note: null }
                 : null;
         }
         const choice = computer?.lightOrDark.value;
         return computer && choice
-            ? { value: choice, set: computer.setLightOrDark, caption: keptHere.value, note: lightOrDarkNote.value }
+            ? { value: choice, set: computer.setLightOrDark, caption: null, note: lightOrDarkNote.value }
             : null;
     });
 
     const lightOrDarkNote = computed((): Note | null => unkeptNote(computer?.unkept.value.lightOrDark, () => computer?.setLightOrDark(computer.lightOrDark.value ?? "system")));
     const textSizeNote = computed((): Note | null => unkeptNote(computer?.unkept.value.textSize, () => computer?.setTextSize(computer.textSize.value)));
-    const motionNote = computed((): Note | null => unkeptNote(computer?.unkept.value.motion, () => computer?.setMotion(computer.motion.value)));
+    const animationsNote = computed((): Note | null => unkeptNote(computer?.unkept.value.animations, () => computer?.setAnimations(computer.animations.value)));
 
     // #endregion Computed Values
 
@@ -176,7 +184,7 @@
 
     /** Said under a choice this computer could not keep, which Try again asks for once more. */
     function unkeptNote(isUnkept: boolean | undefined, retry: () => void): Note | null {
-        return isUnkept ? { kind: "error", text: `Couldn't save this ${keptHere.value.toLowerCase()}, so it lasts until you reload.`, retry } : null;
+        return isUnkept ? { kind: "error", text: `Couldn't save this on ${here.value}, so it lasts until you reload.`, retry } : null;
     }
 
     // #endregion Functions
@@ -184,7 +192,7 @@
     // #region Watchers
 
     // A failure is said once, as it happens, and not again each time the choices are shown.
-    watch([lightOrDarkNote, textSizeNote, motionNote], (notes, before) => {
+    watch([lightOrDarkNote, textSizeNote, animationsNote], (notes, before) => {
         notes.filter((note, index) => note && !before[index]).forEach(note => announce(note!.text, "assertive"));
     });
 

@@ -21,7 +21,7 @@ import { ChatMe, chatSessionKey, SessionContext } from "../../../../src/Communic
 import { BackStack, noBackStack } from "../../../../src/Communication/Chat/ChatShell/composables/useBackStack.partial";
 import { ComputerChoices, LightOrDark, TextSize } from "../../../../src/Communication/Chat/ChatShell/composables/useComputerChoices.partial";
 import { EmojiGlyph } from "../../../../src/Communication/Chat/ChatShell/types.partial";
-import { MotionChoice } from "../../../../src/Communication/Chat/ChatShell/ui/viewport.partial";
+import { AnimationsChoice } from "../../../../src/Communication/Chat/ChatShell/ui/viewport.partial";
 
 /** What a spec sets of the session; the rest reads as a wide window with no one signed in. */
 export type SessionShape = {
@@ -146,22 +146,22 @@ export function recordingBackStack(): RecordedBackStack {
 export function computerOf(isEnterSending = true, textSize: TextSize = "default"): ComputerChoices {
     const enter = ref(isEnterSending);
     const size = ref<TextSize>(textSize);
-    const motion = ref<MotionChoice>("system");
+    const animations = ref<AnimationsChoice>("system");
     const lightOrDark = ref<LightOrDark | null>(null);
     return {
         isEnterSending: enter,
         textSize: size,
-        motion,
+        animations,
         lightOrDark,
-        unkept: ref({ textSize: false, enterSending: false, motion: false, lightOrDark: false }),
+        unkept: ref({ textSize: false, enterSending: false, animations: false, lightOrDark: false }),
         setEnterSending: isOn => {
             enter.value = isOn;
         },
         setTextSize: value => {
             size.value = value;
         },
-        setMotion: value => {
-            motion.value = value;
+        setAnimations: value => {
+            animations.value = value;
         },
         setLightOrDark: value => {
             lightOrDark.value = value;

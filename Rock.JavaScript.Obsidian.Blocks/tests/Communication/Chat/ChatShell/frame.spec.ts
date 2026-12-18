@@ -8994,11 +8994,11 @@ describe("settings", () => {
         localStorage.clear();
     });
 
-    // Reduced motion is this computer's, as text size is: the chat's root carries the one answer the
+    // Animations are this computer's, as text size is: the chat's root carries the one answer the
     // styles still motion by, everything drawn over the chat (the settings window itself) inside it,
-    // so a choice takes at once with no reload, On stilling a computer that asks for nothing and Off
+    // so a choice takes at once with no reload, Off stilling a computer that asks for nothing and On
     // moving one that asks for less, and the next page opens by it.
-    test("reduced motion picked in Settings stills the whole chat at once, its windows too, and the next page's", async () => {
+    test("animations turned off in Settings still the whole chat at once, its windows too, and the next page's", async () => {
         const original = window.matchMedia;
         let isAsked = false;
         window.matchMedia = ((query: string) => ({ media: query, matches: query === "(prefers-reduced-motion: reduce)" && isAsked, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
@@ -9009,7 +9009,7 @@ describe("settings", () => {
 
             await openSettings(w);
             await openSection("appearance");
-            document.querySelectorAll<HTMLElement>("[data-testid='motion-option']")[1].click();
+            document.querySelectorAll<HTMLElement>("[data-testid='animations-option']")[2].click();
             await settle();
             expect(root()).toBe("reduced");
             expect(settingsDialog()!.closest(".chat-shell")).toBe(w.get("[data-testid='chat-shell']").element);
@@ -9020,7 +9020,7 @@ describe("settings", () => {
             expect(again.get("[data-testid='chat-shell']").attributes("data-motion")).toBe("reduced");
             await openSettings(again);
             await openSection("appearance");
-            document.querySelectorAll<HTMLElement>("[data-testid='motion-option']")[2].click();
+            document.querySelectorAll<HTMLElement>("[data-testid='animations-option']")[1].click();
             await settle();
             expect(again.get("[data-testid='chat-shell']").attributes("data-motion")).toBe("full");
         }

@@ -36,7 +36,7 @@ import { ruleOf, styleOf } from "../ui/partStyle";
 import { badgesIn, createStatusStore, provideStatus, setsBothRings, shellFolder, StatusStore, viewer } from "../statusStore";
 import { providedSession, SessionShape } from "../sessionShapes";
 import { ComputerChoices, LightOrDark, TextSize } from "../../../../../src/Communication/Chat/ChatShell/composables/useComputerChoices.partial";
-import { MotionChoice } from "../../../../../src/Communication/Chat/ChatShell/ui/viewport.partial";
+import { AnimationsChoice } from "../../../../../src/Communication/Chat/ChatShell/ui/viewport.partial";
 
 // #region Helpers
 
@@ -48,7 +48,7 @@ const switches = { show_profile_details: true, is_open_dm_allowed: false, reacti
 let computer: ComputerChoices;
 
 /** Which of them the browser could not keep. */
-let unkept: Ref<{ textSize: boolean, enterSending: boolean, motion: boolean, lightOrDark: boolean }>;
+let unkept: Ref<{ textSize: boolean, enterSending: boolean, animations: boolean, lightOrDark: boolean }>;
 
 /** This computer's light or dark for chat, or null where chat is not its own whole page in a browser. */
 let lightOrDark: Ref<LightOrDark | null>;
@@ -147,18 +147,18 @@ async function press(key: string): Promise<void> {
 beforeEach(() => {
     const textSize = ref<TextSize>("default");
     const isEnterSending = ref(true);
-    const motion = ref<MotionChoice>("system");
+    const animations = ref<AnimationsChoice>("system");
     lightOrDark = ref<LightOrDark | null>(null);
-    unkept = ref({ textSize: false, enterSending: false, motion: false, lightOrDark: false });
+    unkept = ref({ textSize: false, enterSending: false, animations: false, lightOrDark: false });
     computer = {
         textSize,
         isEnterSending,
-        motion,
+        animations,
         lightOrDark,
         unkept,
         setTextSize: jest.fn(size => void (textSize.value = size)),
         setEnterSending: jest.fn(isOn => void (isEnterSending.value = isOn)),
-        setMotion: jest.fn(choice => void (motion.value = choice)),
+        setAnimations: jest.fn(choice => void (animations.value = choice)),
         setLightOrDark: jest.fn(choice => void (lightOrDark.value = choice))
     };
 });
@@ -232,9 +232,10 @@ describe("the dialog", () => {
             "Mentions and direct messages you missed"
         ]);
 
-        // what this computer keeps says so, since the rest follows the person everywhere
+        // what this computer keeps says so once for the section, since every choice in it is kept here
         await openSection(w, "appearance");
-        expect(help()).toEqual(["On this computer", "On this computer"]);
+        expect(help()).toEqual([]);
+        expect(plain(w.get("[data-testid='appearance-line']").text())).toBe("Kept on this computer. Auto follows its setting. Light or dark follows Rock.");
 
         await openSection(w, "conversations");
         expect(help()).toEqual([
@@ -394,10 +395,10 @@ describe("on a phone", () => {
         expect(about.find("[data-testid='shortcuts-row']").exists()).toBe(false);
     });
 
-    test("says a text size is kept on this device, a phone being no computer", async () => {
+    test("says its choices are kept on this device, a phone being no computer", async () => {
         const w = mountSettings({ section: "appearance" }, true);
         await settle();
-        expect(w.get("[data-testid='text-size']").text()).toContain("On this device");
+        expect(plain(w.get("[data-testid='appearance-line']").text())).toBe("Kept on this device. Auto follows its setting. Light or dark follows Rock.");
     });
 });
 
@@ -417,32 +418,30 @@ describe("what this computer keeps", () => {
         expect(w.get("[data-testid='text-size-sample']").attributes("aria-hidden")).toBe("true");
     });
 
-    // Reduced motion is this computer's, as Text size is: it matches the computer until the person
-    // says On, to still the chat where the computer asks for nothing, or Off, to keep it moving where
-    // the computer asks for less. The chat's one answer to motion follows the choice.
-    test("Reduced motion matches the computer until picked, and is kept by the computer, not told to the block", async () => {
+    // Animations are this computer's, as Text size is: they match the computer until the person
+    // says On, to keep the chat moving where the computer asks for less, or Off, to still it where
+    // the computer asks for nothing. The chat's one answer to motion follows the choice.
+    test("Animations match the computer until picked, and are kept by the computer, not told to the block", async () => {
         const w = mountSettings({ section: "appearance" });
 
-        const row = w.get("[data-testid='reduced-motion']");
-        expect(plain(row.get(".chat-sg-title").text())).toBe("Reduced motion");
-        expect(row.text()).toContain("On this computer");
-        const options = (): Array<[string, string | undefined]> => w.findAll("[data-testid='motion-option']").map(option => [plain(option.text()), option.attributes("aria-checked")]);
-        expect(options()).toEqual([["Match my computer", "true"], ["On", "false"], ["Off", "false"]]);
+        const row = w.get("[data-testid='animations']");
+        expect(plain(row.get(".chat-sg-title").text())).toBe("Animations");
+        const options = (): Array<[string, string | undefined]> => w.findAll("[data-testid='animations-option']").map(option => [plain(option.text()), option.attributes("aria-checked")]);
+        expect(options()).toEqual([["Auto", "true"], ["On", "false"], ["Off", "false"]]);
 
-        await w.findAll("[data-testid='motion-option']")[1].trigger("click");
-        expect(computer.setMotion).toHaveBeenCalledWith("on");
+        await w.findAll("[data-testid='animations-option']")[1].trigger("click");
+        expect(computer.setAnimations).toHaveBeenCalledWith("on");
         expect(options().map(option => option[1])).toEqual(["false", "true", "false"]);
-        await w.findAll("[data-testid='motion-option']")[2].trigger("click");
-        expect(computer.setMotion).toHaveBeenLastCalledWith("off");
+        await w.findAll("[data-testid='animations-option']")[2].trigger("click");
+        expect(computer.setAnimations).toHaveBeenLastCalledWith("off");
         expect(Object.keys(w.emitted()).filter(name => ["notify", "toggle", "sidebar"].includes(name))).toEqual([]);
     });
 
-    test("Reduced motion on a phone matches in fewer words and is kept on the device", async () => {
+    test("Animations on a phone say Auto, one word for it everywhere", async () => {
         const w = mountSettings({ section: "appearance" }, true);
         await settle();
 
-        expect(w.findAll("[data-testid='motion-option']").map(option => plain(option.text()))).toEqual(["Match", "On", "Off"]);
-        expect(w.get("[data-testid='reduced-motion']").text()).toContain("On this device");
+        expect(w.findAll("[data-testid='animations-option']").map(option => plain(option.text()))).toEqual(["Auto", "On", "Off"]);
     });
 
     test("Enter sends is on until turned off, and kept by the computer", async () => {
@@ -468,12 +467,12 @@ describe("what this computer keeps", () => {
         await note.get("[data-testid='note-retry']").trigger("click");
         expect(computer.setTextSize).toHaveBeenCalledWith("default");
 
-        unkept.value.motion = true;
+        unkept.value.animations = true;
         await settle();
-        const motionNote = w.get("[data-testid='reduced-motion'] [data-testid='switch-note']");
-        expect(plain(motionNote.text())).toBe("Couldn't save this on this computer, so it lasts until you reload. Try again");
-        await motionNote.get("[data-testid='note-retry']").trigger("click");
-        expect(computer.setMotion).toHaveBeenCalledWith("system");
+        const animationsNote = w.get("[data-testid='animations'] [data-testid='switch-note']");
+        expect(plain(animationsNote.text())).toBe("Couldn't save this on this computer, so it lasts until you reload. Try again");
+        await animationsNote.get("[data-testid='note-retry']").trigger("click");
+        expect(computer.setAnimations).toHaveBeenCalledWith("system");
 
         unkept.value.enterSending = true;
         await openSection(w, "conversations");
@@ -552,8 +551,8 @@ describe("the desktop app", () => {
 
         const options = (): Array<[string, string | undefined]> => w.findAll("[data-testid='appearance-option']").map(option => [plain(option.text()), option.attributes("aria-checked")]);
         expect(w.get("[data-testid='settings-appearance'] .chat-sg-lbl").text()).toBe("Light or dark");
-        expect(options()).toEqual([["Match my computer", "true"], ["Light", "false"], ["Dark", "false"]]);
-        expect(plain(w.get("[data-testid='settings-appearance']").text())).toContain("On this computer");
+        expect(options()).toEqual([["Auto", "true"], ["Light", "false"], ["Dark", "false"]]);
+        expect(plain(w.get("[data-testid='appearance-line']").text())).toBe("Kept on this computer. Auto follows its setting.");
         expect(w.text()).not.toContain("Light or dark follows Rock.");
         expect(w.text()).not.toContain("For this app only");
 
@@ -563,13 +562,13 @@ describe("the desktop app", () => {
         expect(options().map(option => option[1])).toEqual(["false", "false", "true"]);
     });
 
-    test("on a phone's own page, light or dark matches in fewer words and is kept on the device", async () => {
+    test("on a phone's own page, light or dark says Auto as everywhere, and is kept on the device", async () => {
         lightOrDark.value = "light";
         const w = mountSettings({ section: "appearance" }, true);
         await settle();
 
-        expect(w.findAll("[data-testid='appearance-option']").map(option => [plain(option.text()), option.attributes("aria-checked")])).toEqual([["Match", "false"], ["Light", "true"], ["Dark", "false"]]);
-        expect(plain(w.get("[data-testid='settings-appearance']").text())).toContain("On this device");
+        expect(w.findAll("[data-testid='appearance-option']").map(option => [plain(option.text()), option.attributes("aria-checked")])).toEqual([["Auto", "false"], ["Light", "true"], ["Dark", "false"]]);
+        expect(plain(w.get("[data-testid='appearance-line']").text())).toBe("Kept on this device. Auto follows its setting.");
     });
 
     test("light or dark this computer could not keep says so under it, and Try again asks once more", async () => {
@@ -593,11 +592,31 @@ describe("the desktop app", () => {
 
         expect(w.findAll("[data-testid='settings-appearance']")).toHaveLength(1);
         expect(w.findAll("[data-testid='appearance-option']").map(option => option.attributes("aria-checked"))).toEqual(["true", "false", "false"]);
-        expect(w.text()).toContain("For this app only. Chat in your browser keeps its own.");
+        expect(w.get("[data-testid='settings-appearance'] .chat-ap-cap").text()).toBe("For this app only.");
+        expect(plain(w.get("[data-testid='appearance-line']").text())).toBe("Kept on this computer. Auto follows its setting.");
         await w.findAll("[data-testid='appearance-option']")[1].trigger("click");
         await settle();
         expect(appearance).toBe("light");
         expect(computer.setLightOrDark).not.toHaveBeenCalled();
+    });
+
+    // Auto is one word wherever it is offered, and each thing is said once: the section's one line
+    // says where its choices are kept and what Auto follows, and no line repeats another's sentence.
+    test.each(["a Rock page", "chat's whole page", "the desktop app"])("in Appearance on %s, no line under a choice repeats another", async place => {
+        if (place === "chat's whole page") {
+            lightOrDark.value = "system";
+        }
+        if (place === "the desktop app") {
+            standInApp();
+        }
+        const w = mountSettings({ section: "appearance" });
+        await settle();
+
+        const sentences = w.findAll(".chat-sg-sub, .chat-ap-cap").flatMap(line => plain(line.text()).split(/(?<=\.)\s+/));
+        expect(sentences.length).toBeGreaterThan(0);
+        expect(new Set(sentences).size).toBe(sentences.length);
+        const autos = w.findAll("[data-testid='appearance-option'], [data-testid='animations-option']").filter(option => option.attributes("data-value") === "system" || plain(option.text()) === "Auto");
+        expect(autos.map(option => plain(option.text()))).toEqual(place === "a Rock page" ? ["Auto"] : ["Auto", "Auto"]);
     });
 
     test("an app older than these choices offers neither, and still signs out", async () => {
@@ -617,8 +636,9 @@ describe("the desktop app", () => {
         await settle();
 
         const options = (): Array<[string, string | undefined]> => w.findAll("[data-testid='appearance-option']").map(option => [plain(option.text()), option.attributes("aria-checked")]);
-        expect(options()).toEqual([["Match my computer", "true"], ["Light", "false"], ["Dark", "false"]]);
-        expect(w.text()).toContain("For this app only. Chat in your browser keeps its own.");
+        expect(options()).toEqual([["Auto", "true"], ["Light", "false"], ["Dark", "false"]]);
+        expect(w.get("[data-testid='settings-appearance'] .chat-ap-cap").text()).toBe("For this app only.");
+        expect(plain(w.get("[data-testid='appearance-line']").text())).toBe("Kept on this computer. Auto follows its setting.");
         expect(w.text()).not.toContain("Light or dark follows Rock.");
 
         await w.findAll("[data-testid='appearance-option']")[2].trigger("click");
