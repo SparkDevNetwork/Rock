@@ -45,6 +45,27 @@ namespace Rock.Lava.Blocks
     /// </summary>
     public class RockEntityBlock : LavaBlockBase, ILavaSecured
     {
+        /*
+            12/17/26 - ZK
+
+            Each new ParsingConfig creates its own custom type provider, and that
+            provider scans every loaded assembly the first time a query is parsed.
+            Creating the config on every render made each entity command that uses
+            expression, select, selectmany or groupby repeat that scan, adding a
+            fixed delay to every call. Sharing one config means the scan happens
+            once, the same as when these calls used ParsingConfig.Default.
+
+            Reason: Avoid repeating the Dynamic LINQ assembly scan on every entity command.
+        */
+
+        /// <summary>
+        /// The parsing configuration for the Dynamic LINQ library.
+        /// </summary>
+        private static readonly ParsingConfig _dynamicLinqConfig = new ParsingConfig
+        {
+            AllowEqualsAndToStringMethodsOnObject = true,
+        };
+
         /// <summary>
         /// The type name of the target entity.
         /// </summary>
@@ -148,11 +169,6 @@ namespace Rock.Lava.Blocks
                     // Disable change-tracking for this data context to improve performance - objects supplied to a Lava context are read-only.
                     dbContext.Configuration.AutoDetectChangesEnabled = false;
 #endif
-
-                    var dynamicLinqConfig = new ParsingConfig
-                    {
-                        AllowEqualsAndToStringMethodsOnObject = true,
-                    };
 
                     // Create an instance of the entity's service
                     IService serviceInstance = Reflection.GetServiceForEntityType( entityType, dbContext );
@@ -322,7 +338,7 @@ namespace Rock.Lava.Blocks
                         // if there was a dynamic expression add it now
                         if ( parms.Any( p => p.Key == "expression" ) ) 
                         {
-                            queryResult = queryResult.Where( dynamicLinqConfig, parms["expression"] );
+                            queryResult = queryResult.Where( _dynamicLinqConfig, parms["expression"] );
                             hasFilter = true;
                         }
 
@@ -524,20 +540,20 @@ namespace Rock.Lava.Blocks
                             if ( parms.ContainsKey( "groupby" ) && parms.ContainsKey( "select" ) )
                             {
                                 resultsQry = queryResult.Cast( entityType )
-                                                .GroupBy( dynamicLinqConfig, parms["groupby"] )
-                                                .Select( dynamicLinqConfig, parms["select"] );
+                                                .GroupBy( _dynamicLinqConfig, parms["groupby"] )
+                                                .Select( _dynamicLinqConfig, parms["select"] );
                             }
                             else
                             {
                                 if ( parms.ContainsKey( "select" ) )
                                 {
                                     resultsQry = queryResult.Cast( entityType )
-                                                    .Select( dynamicLinqConfig, parms["select"] );
+                                                    .Select( _dynamicLinqConfig, parms["select"] );
                                 }
                                 else  // selectmany
                                 {
                                     resultsQry = queryResult.Cast( entityType )
-                                                    .SelectMany( dynamicLinqConfig, parms["selectmany"] );
+                                                    .SelectMany( _dynamicLinqConfig, parms["selectmany"] );
                                 }
                             }
 
