@@ -24,6 +24,8 @@ import ComponentPicker from "@Obsidian/Controls/componentPicker.obs";
 import { ListItemBag } from "@Obsidian/ViewModels/Utility/listItemBag";
 import { ConfigurationValueKey } from "./backgroundCheckField.partial";
 import { EntityType } from "@Obsidian/SystemGuids/entityType";
+import { toGuidOrNull } from "@Obsidian/Utility/guid";
+import { Guid } from "@Obsidian/Types";
 
 export const EditComponent = defineComponent({
     name: "BackgroundCheckField.Edit",
@@ -44,6 +46,30 @@ export const EditComponent = defineComponent({
         const isFile = computed((): boolean => {
             const entityTypeValue = entityType?.value?.value;
             return (entityTypeValue?.toLowerCase() !== EntityType.CheckrProvider.toLowerCase());
+        });
+
+        /*
+            12/17/2026 - MSE
+
+            Pass the File Type set on the field to the uploader, the way the WebForms
+            editor does. The server sends the BinaryFileType configuration value as
+            ListItemBag JSON, so read the Guid from the JSON first and fall back to the
+            raw value. A blank File Type still uploads with the Default type.
+
+            This is the same way it's done in imageFieldComponents.ts.
+
+            Reason: Background check reports must use the File Type configured on the field.
+        */
+        const binaryFileType = computed<Guid | null>(() => {
+            const rawValue = props.configurationValues[ConfigurationValueKey.BinaryFileType] ?? "";
+
+            try {
+                const fileType = JSON.parse(rawValue || "{}") as ListItemBag | null;
+                return toGuidOrNull(fileType?.value);
+            }
+            catch {
+                return toGuidOrNull(rawValue);
+            }
         });
 
         watch(() => props.modelValue, () => {
@@ -114,6 +140,7 @@ export const EditComponent = defineComponent({
         });
 
         return {
+            binaryFileType,
             fileValue,
             entityType,
             isFile,
@@ -126,6 +153,7 @@ export const EditComponent = defineComponent({
     <div v-if="entityType?.value">
         <FileUploader v-if="isFile"
             v-model="fileValue"
+            :binaryFileTypeGuid="binaryFileType"
             uploadAsTemporary="true"
             uploadButtonText="Upload"
             showDeleteButton="true" />

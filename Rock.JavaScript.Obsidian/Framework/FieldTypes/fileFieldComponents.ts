@@ -125,7 +125,7 @@ export const ConfigurationComponent = defineComponent({
 
             // Construct the new value that will be emitted if it is different
             // than the current value.
-            newValue[ConfigurationValueKey.BinaryFileType] = fileType.value ?? "";
+            newValue[ConfigurationValueKey.BinaryFileType] = fileType.value ? JSON.stringify({ text: "", value: fileType.value }) : "";
 
             // Compare the new value and the old value.
             const anyValueChanged = newValue[ConfigurationValueKey.BinaryFileType] !== (props.modelValue[ConfigurationValueKey.BinaryFileType] ?? "");
@@ -152,10 +152,26 @@ export const ConfigurationComponent = defineComponent({
             }
         };
 
+        /*
+            12/17/2026 - MSE
+
+            The server sends and expects the BinaryFileType configuration value as
+            ListItemBag JSON, the same as the Image field. Reading it as a raw Guid
+            left the File Type picker blank, so saving the attribute lost its File Type.
+
+            Reason: File fields must keep the File Type set in their settings.
+        */
+
         // Watch for changes coming in from the parent component and update our
         // data to match the new information.
         watch(() => [props.modelValue, props.configurationProperties], () => {
-            fileType.value = props.modelValue[ConfigurationValueKey.BinaryFileType];
+            try {
+                const listItem = JSON.parse(props.modelValue[ConfigurationValueKey.BinaryFileType] || "{}") as ListItemBag | null;
+                fileType.value = listItem?.value ?? "";
+            }
+            catch {
+                fileType.value = props.modelValue[ConfigurationValueKey.BinaryFileType] ?? "";
+            }
         }, {
             immediate: true
         });
@@ -171,7 +187,7 @@ export const ConfigurationComponent = defineComponent({
         });
 
         // Watch for changes in properties that only require a local UI update.
-        watch(fileType, () => maybeUpdateConfiguration(ConfigurationValueKey.BinaryFileType, fileType.value ?? ""));
+        watch(fileType, () => maybeUpdateConfiguration(ConfigurationValueKey.BinaryFileType, fileType.value ? JSON.stringify({ text: "", value: fileType.value }) : ""));
 
         return {
             fileType,
