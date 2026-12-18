@@ -20,6 +20,7 @@
 //  + Tags By Letter
 //  + Entity Type Header Filter - shared by Tags By Letter and Category List
 //  + Category List
+//  + History Log
 // =============================================================
 
 .rock-fullscreen-toggle {
@@ -1727,3 +1728,23 @@ body.hide-block-role-secondary .block-instance.block-role-secondary:not(.block-r
 }
 
 // ====================== END CATEGORY LIST ======================
+
+// ======================== HISTORY LOG ========================
+
+// From historyLog.obs. The mr-3 utility it replaces is 14px in the admin theme; it uses the nearest token, 16px.
+.history-log-created-label {
+  margin-right: var(--spacing-medium);
+}
+
+// The Did and What cells, so long unbroken values (URLs, keys) wrap instead of overflowing.
+.history-log-wrap-text {
+  line-break: anywhere;
+}
+
+// The When cell, right-aligned under its title-right header.
+.history-log-when-cell {
+  justify-content: flex-end;
+  text-align: right;
+}
+
+// ====================== END HISTORY LOG ======================
