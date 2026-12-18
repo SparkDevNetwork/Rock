@@ -20,6 +20,7 @@
 //  + Content Channel Item List
 //  + Universal Search
 //  + Page Short Link Detail
+//  + Mobile Application Detail Styles Tab - Mobile domain block; the Mobile Applications pages live under Admin Tools > CMS
 // =============================================================
 
 
@@ -1357,3 +1358,20 @@ ul.activeusers {
 }
 
 // ================== END PAGE SHORT LINK DETAIL ==================
+
+// ============== MOBILE APPLICATION DETAIL STYLES TAB ==============
+// From Mobile/MobileApplicationDetail/stylesPanel.partial.obs. There is no mobile block stylesheet.
+
+// The color pickers in the Interface, Accent and Functional Colors stacks wrap in a row with
+// 24px between fields across and down. The pickers' own form-group margin is removed so the gap
+// alone sets the spacing between rows.
+.mobile-application-detail-color-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-large);
+
+  > .form-group {
+    margin-bottom: 0;
+  }
+}
+// ============ END MOBILE APPLICATION DETAIL STYLES TAB ============
