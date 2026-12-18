@@ -10370,3 +10370,171 @@ describe("a window a plugin supplies", () => {
         quiet.mockRestore();
     });
 });
+
+// The welcome guide, once on this computer in the desktop app: never in a browser or an app older
+// than it, over the chat once it is ready with the chat behind out of reach, and never again once
+// finished or skipped. Its choices are the ones Settings shows, by the same owners.
+describe("the welcome guide", () => {
+    let opensAtStart = false;
+    let appearance = "system";
+
+    /** The desktop app around the page; startup refused where the computer will not have it. */
+    function standInApp(choices: { isOlder?: boolean, refusesStartup?: boolean } = {}): { sample: jest.Mock, startup: jest.Mock, appearance: jest.Mock } {
+        opensAtStart = false;
+        appearance = "system";
+        const bridge = {
+            live: jest.fn(),
+            badge: jest.fn(),
+            dismiss: jest.fn(),
+            notify: jest.fn(),
+            listen: () => () => undefined,
+            sample: jest.fn(),
+            startup: jest.fn(async (value?: boolean) => {
+                if (value !== undefined && !choices.refusesStartup) {
+                    opensAtStart = value;
+                }
+                return opensAtStart;
+            }),
+            appearance: jest.fn(async (value?: string) => appearance = value ?? appearance)
+        };
+        window.rockChatDesktop = (choices.isOlder ? { ...bridge, sample: undefined } : bridge) as unknown as Window["rockChatDesktop"];
+        return bridge;
+    }
+
+    const guide = (): HTMLElement | null => document.querySelector("[data-testid='welcome-guide']");
+    const press = (testId: string): void => document.querySelector<HTMLElement>(`[data-testid='${testId}']`)!.click();
+    const stepShown = (): string | null | undefined => guide()?.querySelector(".chat-welcome-step.is-current")?.getAttribute("data-testid");
+
+    /** Mounts the block and waits for the guide's code, which is only fetched when it is shown. */
+    async function mountWithGuide(): Promise<VueWrapper> {
+        const w = await mountBlock(1200);
+        for (let i = 0; i < 6; i++) {
+            await new Promise(resolve => setTimeout(resolve, 0));
+            await settle();
+        }
+        return w;
+    }
+
+    beforeEach(() => localStorage.clear());
+
+    afterEach(() => {
+        delete window.rockChatDesktop;
+        localStorage.clear();
+    });
+
+    test("a browser without the app's bridge never sees it", async () => {
+        await mountWithGuide();
+
+        expect(guide()).toBeNull();
+        expect(document.querySelector("[data-testid='chat-frame']")!.hasAttribute("inert")).toBe(false);
+    });
+
+    test("an app older than the guide never sees it", async () => {
+        standInApp({ isOlder: true });
+        await mountWithGuide();
+
+        expect(guide()).toBeNull();
+    });
+
+    test("shown once: over the chat, the chat out of reach behind it, and never again once finished", async () => {
+        standInApp();
+        let w = await mountWithGuide();
+
+        const dialog = guide()!.querySelector("[role='dialog']")!;
+        expect(dialog.getAttribute("aria-modal")).toBe("true");
+        expect(document.getElementById(dialog.getAttribute("aria-labelledby")!)?.textContent).toContain("Welcome to Rock Chat");
+        expect(document.querySelector("[data-testid='chat-frame']")!.hasAttribute("inert")).toBe(true);
+        expect(stepShown()).toBe("welcome-step-1");
+
+        for (let i = 0; i < 4; i++) {
+            press("welcome-next");
+            await settle();
+        }
+        expect(stepShown()).toBe("welcome-step-5");
+        expect(document.querySelector("[data-testid='welcome-next']")!.textContent!.trim()).toBe("Open Rock Chat");
+        press("welcome-next");
+        await settle();
+
+        expect(guide()).toBeNull();
+        expect(document.querySelector("[data-testid='chat-frame']")!.hasAttribute("inert")).toBe(false);
+        expect(localStorage.getItem("rock-chat:computer:welcomed")).toBe("done");
+
+        w.unmount();
+        wrapper = null;
+        w = await mountWithGuide();
+        expect(guide()).toBeNull();
+    });
+
+    test("a reload halfway starts again at the first step, with the choices made kept", async () => {
+        standInApp();
+        let w = await mountWithGuide();
+        press("welcome-next");
+        await settle();
+        document.querySelector<HTMLElement>("[data-testid='text-size-option'][data-value='large']")!.click();
+        await settle();
+
+        w.unmount();
+        wrapper = null;
+        w = await mountWithGuide();
+
+        expect(stepShown()).toBe("welcome-step-1");
+        expect(localStorage.getItem("rock-chat:computer:text-size")).toBe("large");
+    });
+
+    test("Skip keeps what was chosen and the defaults for the rest, never asks again, and opens chat", async () => {
+        const app = standInApp();
+        await mountWithGuide();
+        press("welcome-next");
+        await settle();
+        document.querySelector<HTMLElement>("[data-testid='appearance-option'][data-value='dark']")!.click();
+        await settle();
+
+        press("welcome-skip");
+        await settle();
+
+        expect(guide()).toBeNull();
+        expect(app.appearance).toHaveBeenLastCalledWith("dark");
+        expect(app.startup).not.toHaveBeenCalledWith(expect.anything());
+        expect(Object.keys(localStorage).filter(key => key.startsWith("rock-chat:computer:"))).toEqual(["rock-chat:computer:welcomed"]);
+        expect(mockShell!.turnOnPush).not.toHaveBeenCalled();
+        expect(mockShell!.turnOffPush).not.toHaveBeenCalled();
+    });
+
+    test("its choices are the ones Settings shows, at once", async () => {
+        standInApp();
+        const w = await mountWithGuide();
+        press("welcome-next");
+        await settle();
+        document.querySelector<HTMLElement>("[data-testid='text-size-option'][data-value='large']")!.click();
+        press("welcome-next");
+        await settle();
+        document.querySelector<HTMLElement>("[data-testid='animations-option'][data-value='off']")!.click();
+        await settle();
+        press("welcome-skip");
+        await settle();
+
+        await openSettings(w);
+        document.querySelector<HTMLElement>("[data-testid='settings-section'][data-section='appearance']")!.click();
+        await settle();
+        const checked = (testId: string): string | null | undefined => document.querySelector(`[role='dialog'] [data-testid='${testId}'][aria-checked='true']`)?.getAttribute("data-value");
+        expect([checked("text-size-option"), checked("animations-option")]).toEqual(["large", "off"]);
+        expect(shellRoot(w).getAttribute("data-motion")).toBe("reduced");
+    });
+
+    test("opening at start the computer refuses says so in the row, the switch back off", async () => {
+        standInApp({ refusesStartup: true });
+        await mountWithGuide();
+        for (let i = 0; i < 4; i++) {
+            press("welcome-next");
+            await settle();
+        }
+
+        press("switch-startup");
+        await settle();
+        await settle();
+
+        const row = document.querySelector("[data-testid='welcome-step-5'] [data-testid='switch-startup']")!;
+        expect(row.querySelector("[role='switch']")!.getAttribute("aria-checked")).toBe("false");
+        expect(row.querySelector("[data-testid='switch-note']")!.textContent).toContain("This computer didn’t allow it.");
+    });
+});

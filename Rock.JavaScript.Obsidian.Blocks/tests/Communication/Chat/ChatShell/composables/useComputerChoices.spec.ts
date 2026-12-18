@@ -353,3 +353,36 @@ describe("light or dark", () => {
         expect(c.unkept.value).toEqual({ textSize: false, enterSending: false, animations: false, lightOrDark: true });
     });
 });
+
+// The welcome guide is shown once on this computer: once finished or skipped it is kept so with the
+// computer's other choices, which last through a sign-out, and a second window closes its own as
+// the first finishes.
+describe("the welcome guide", () => {
+    test("is not yet seen on a computer that keeps nothing, and once seen is kept for every page after", () => {
+        const c = choices();
+        expect(c.isWelcomed.value).toBe(false);
+
+        c.setWelcomed();
+
+        expect(c.isWelcomed.value).toBe(true);
+        expect(localStorage.getItem("rock-chat:computer:welcomed")).toBe("done");
+        expect(choices().isWelcomed.value).toBe(true);
+    });
+
+    test("seen in another window is seen here at once", () => {
+        const c = choices();
+
+        localStorage.setItem("rock-chat:computer:welcomed", "done");
+        window.dispatchEvent(new StorageEvent("storage", { key: "rock-chat:computer:welcomed" }));
+
+        expect(c.isWelcomed.value).toBe(true);
+    });
+
+    test("a browser that will not say what it keeps never shows it, rather than every time", () => {
+        jest.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+            throw new DOMException("blocked", "SecurityError");
+        });
+
+        expect(choices().isWelcomed.value).toBe(true);
+    });
+});

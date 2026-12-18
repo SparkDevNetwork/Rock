@@ -48,6 +48,12 @@ export type ComputerChoices = {
      */
     lightOrDark: Readonly<Ref<LightOrDark | null>>;
 
+    /**
+     * Whether the welcome guide has been seen on this computer, finished or skipped; a browser that
+     * will not say what it keeps counts as seen, so the guide never comes back on every page.
+     */
+    isWelcomed: Readonly<Ref<boolean>>;
+
     /** Which of them the browser could not keep, as when it is full: those hold until the page goes. */
     unkept: Readonly<Ref<Readonly<{ textSize: boolean, enterSending: boolean, animations: boolean, lightOrDark: boolean }>>>;
 
@@ -55,6 +61,9 @@ export type ComputerChoices = {
     setEnterSending: (isOn: boolean) => void;
     setAnimations: (choice: AnimationsChoice) => void;
     setLightOrDark: (choice: LightOrDark) => void;
+
+    /** The welcome guide was finished or skipped here: it is not shown on this computer again. */
+    setWelcomed: () => void;
 };
 
 /** The frame also keeps a preferred thread width, independent of the space it has today. */
@@ -66,6 +75,7 @@ export type FrameChoices = ComputerChoices & {
 const threadWidthKey = "rock-chat:computer:thread-width";
 const textSizeKey = "rock-chat:computer:text-size";
 const enterSendsKey = "rock-chat:computer:enter-sends";
+const welcomedKey = "rock-chat:computer:welcomed";
 
 /**
  * Rock's own light or dark for this browser, with Rock's three values, nothing kept being System.
@@ -131,6 +141,7 @@ export function useComputerChoices(): FrameChoices {
     const animations = useAnimationsChoice();
     const isLightOrDarkHere = document.documentElement.hasAttribute("data-chat-whole-page") && !window.rockChatDesktop;
     const lightOrDark = ref<LightOrDark | null>(null);
+    const isWelcomed = ref(false);
     const unkept = ref({ textSize: false, enterSending: false, animations: false, lightOrDark: false });
 
     function readThreadWidth(): void {
@@ -147,6 +158,11 @@ export function useComputerChoices(): FrameChoices {
     function readEnterSending(): void {
         isEnterSending.value = kept(enterSendsKey) !== "off";
         unkept.value.enterSending = false;
+    }
+
+    function readWelcomed(): void {
+        const seen = kept(welcomedKey);
+        isWelcomed.value = seen === undefined || seen === "done";
     }
 
     /** Read as Rock's script reads it, which draws nothing kept as System and a value it does not know as light. */
@@ -171,6 +187,9 @@ export function useComputerChoices(): FrameChoices {
             // the choice itself is read by its owner, which follows the store too
             unkept.value.animations = false;
         }
+        if (event.key === null || event.key === welcomedKey) {
+            readWelcomed();
+        }
         if (isLightOrDarkHere && (event.key === null || event.key === lightOrDarkKey)) {
             readLightOrDark();
         }
@@ -179,6 +198,7 @@ export function useComputerChoices(): FrameChoices {
     readThreadWidth();
     readTextSize();
     readEnterSending();
+    readWelcomed();
     if (isLightOrDarkHere) {
         readLightOrDark();
     }
@@ -202,6 +222,7 @@ export function useComputerChoices(): FrameChoices {
         isEnterSending: readonly(isEnterSending),
         animations,
         lightOrDark: readonly(lightOrDark),
+        isWelcomed: readonly(isWelcomed),
         unkept: readonly(unkept),
         setTextSize: size => {
             textSize.value = size;
@@ -214,6 +235,10 @@ export function useComputerChoices(): FrameChoices {
         setAnimations: choice => {
             setAnimationsChoice(choice);
             unkept.value.animations = !keep(animationsKey, choice === "system" ? null : choice);
+        },
+        setWelcomed: () => {
+            isWelcomed.value = true;
+            keep(welcomedKey, "done");
         },
         setLightOrDark: choice => {
             if (isLightOrDarkHere) {

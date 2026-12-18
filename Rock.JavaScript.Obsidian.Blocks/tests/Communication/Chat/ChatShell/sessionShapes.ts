@@ -148,8 +148,10 @@ export function computerOf(isEnterSending = true, textSize: TextSize = "default"
     const size = ref<TextSize>(textSize);
     const animations = ref<AnimationsChoice>("system");
     const lightOrDark = ref<LightOrDark | null>(null);
+    const isWelcomed = ref(true);
     return {
         isEnterSending: enter,
+        isWelcomed,
         textSize: size,
         animations,
         lightOrDark,
@@ -165,6 +167,9 @@ export function computerOf(isEnterSending = true, textSize: TextSize = "default"
         },
         setLightOrDark: value => {
             lightOrDark.value = value;
+        },
+        setWelcomed: () => {
+            isWelcomed.value = true;
         }
     };
 }

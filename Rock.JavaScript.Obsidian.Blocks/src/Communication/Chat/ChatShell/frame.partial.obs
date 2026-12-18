@@ -29,6 +29,7 @@
              ref="frameElement"
              class="chat-frame"
              :class="{ 'is-pane-motion-on': paneMove === 'slide' }"
+             :inert="isWelcomeShown || undefined"
              data-testid="chat-frame"
              :data-pane="pane"
              :data-under="paneUnder"
@@ -810,6 +811,16 @@
                          :state="shell.state.connection"
                          @retry="shell.connection.retry" />
 
+        <!-- The welcome guide, once on this computer in the desktop app, over the chat once it is ready. -->
+        <WelcomeGuide v-if="isWelcomeShown"
+                      :firstName="personNickName"
+                      :personName="personName"
+                      :photoUrl="personPhotoUrl"
+                      :push="shell.state.push"
+                      @done="computer.setWelcomed()"
+                      @pushOn="onTurnOnPush"
+                      @pushOff="shell.turnOffPush" />
+
         <ErrorToast :place="noticePlace" :errors="shell.state.errors" :notices="shownNotices" @dismiss="shell.dismissError" @dismissNotice="onDismissNotice" />
     </div>
 </template>
@@ -1223,6 +1234,7 @@
     import ThreadSplitter from "./components/threadSplitter.partial.obs";
     import ThreadDrawer from "./components/threadDrawer.partial.obs";
     import ThreadsPanel from "./components/threadsPanel.partial.obs";
+    import WelcomeGuide from "./components/welcomeGuide.partial.obs";
     import { provideShellReaders } from "./shellReaders.partial";
     import type { FocusStopOptions } from "./composables/useFrameFocus.partial";
     import { useFrameView } from "./composables/useFrameView.partial";
@@ -1242,6 +1254,7 @@
     import { applyChatTheme } from "./ui/brand.partial";
     import { provideChatSession } from "./chatSession.partial";
     import { useComputerChoices } from "./composables/useComputerChoices.partial";
+    import { useDesktopApp } from "./composables/useDesktopApp.partial";
     import { useMotionAttribute } from "./ui/viewport.partial";
     import { createBackStack } from "./composables/useBackStack.partial";
     import { unlinkedAddressOf } from "./messageLink.partial";
@@ -1594,6 +1607,15 @@
     const isStatusRetrying = computed((): boolean => shell.value.prefs.isStatusRetrying());
 
     const isPromptShown = computed((): boolean => isBirthdatePromptShown(shell.value.state.phase, shell.value.state.gate));
+
+    /**
+     * The welcome guide, shown once on this computer, in a desktop app new enough for it, over the
+     * chat once it is ready; an older app or a browser never sees it. Nothing of it is drawn or run
+     * until it is shown. Its code rides in the block's one file, since a block cannot load a part of
+     * its own later.
+     */
+    const canWelcome = useDesktopApp().canWelcome;
+    const isWelcomeShown = computed((): boolean => canWelcome && !computer.isWelcomed.value && shell.value.state.phase === "ready" && !isPromptShown.value);
 
     const isRefused = computed((): boolean => shell.value.state.phase === "refused" || shell.value.state.phase === "failed");
 

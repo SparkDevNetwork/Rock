@@ -28,6 +28,9 @@
     --chat-brand-tint: var(--chat-brand-tint-light, #FDECE0);
     --chat-brand-wash: var(--chat-brand-wash-light, #F9EBE6);
     --chat-brand-ring: var(--chat-brand-ring-light, rgba(255, 121, 29, .32));
+    /* The two soft lights behind the welcome guide, Rock Chat's own warm and a cool one beside it. */
+    --chat-glow-warm: rgba(255, 121, 29, .22);
+    --chat-glow-cool: rgba(120, 90, 255, .10);
     --chat-brand-line: var(--chat-brand-line-light, rgba(255, 121, 29, .45));
     --chat-reaction-mine-line: var(--chat-reaction-mine-line-light, rgba(255, 121, 29, .55));
     --chat-own-hairline: var(--chat-own-hairline-light, transparent);
@@ -207,6 +210,8 @@
     --chat-fs-message: 14.5px;
     --chat-message-line: 22px;
     --chat-fs-title: 16px;
+    /* The one larger heading: each step's of the welcome guide, a page of its own over the chat. */
+    --chat-fs-display: 24px;
     --chat-emoji-sm: 16px;
     --chat-emoji-md: 22px;
     --chat-emoji-lg: 28px;
@@ -401,6 +406,8 @@
     --chat-brand-fill: var(--chat-brand-fill-dark, #CD4B00);
     --chat-on-brand: var(--chat-on-brand-dark, #FFFFFF);
     --chat-brand-ring: var(--chat-brand-ring-dark, rgba(255, 121, 29, .32));
+    --chat-glow-warm: rgba(255, 121, 29, .20);
+    --chat-glow-cool: rgba(120, 90, 255, .13);
     --chat-brand-ink: var(--chat-brand-ink-dark, #FFAC73);
     --chat-brand-tint: var(--chat-brand-tint-dark, #503A35);
     --chat-brand-wash: var(--chat-brand-wash-dark, #2F1C12);
@@ -485,6 +492,8 @@
         --chat-brand-fill: var(--chat-brand-fill-dark, #CD4B00);
         --chat-on-brand: var(--chat-on-brand-dark, #FFFFFF);
         --chat-brand-ring: var(--chat-brand-ring-dark, rgba(255, 121, 29, .32));
+        --chat-glow-warm: rgba(255, 121, 29, .20);
+        --chat-glow-cool: rgba(120, 90, 255, .13);
         --chat-brand-ink: var(--chat-brand-ink-dark, #FFAC73);
         --chat-brand-tint: var(--chat-brand-tint-dark, #503A35);
         --chat-brand-wash: var(--chat-brand-wash-dark, #2F1C12);

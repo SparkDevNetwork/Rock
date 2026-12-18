@@ -1,0 +1,184 @@
+// <copyright>
+// Copyright by the Spark Development Network
+//
+// Licensed under the Rock Community License (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.rockrms.com/license
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+// </copyright>
+//
+// The welcome guide's own steps: a labelled dialog whose focus moves to each step's heading, Enter
+// goes on and Escape does nothing, its buttons stay in one place, and its scene plays as a chat
+// moves here, or stands finished where motion is off.
+import { flushPromises, mount, VueWrapper } from "@vue/test-utils";
+import WelcomeGuide from "../../../../../src/Communication/Chat/ChatShell/components/welcomeGuide.partial.obs";
+import { setAnimationsChoice } from "../../../../../src/Communication/Chat/ChatShell/ui/viewport.partial";
+import { computerOf, providedSession } from "../sessionShapes";
+
+let wrapper: VueWrapper | null = null;
+
+function mountGuide(props: Record<string, unknown> = {}): VueWrapper {
+    window.rockChatDesktop = {
+        live: jest.fn(),
+        badge: jest.fn(),
+        dismiss: jest.fn(),
+        notify: jest.fn(),
+        listen: () => () => undefined,
+        sample: jest.fn(),
+        startup: jest.fn(async () => false),
+        appearance: jest.fn(async () => "system")
+    } as unknown as Window["rockChatDesktop"];
+    wrapper = mount(WelcomeGuide, {
+        attachTo: document.body,
+        props: { firstName: "Ted", personName: "Ted Decker", push: "on", ...props },
+        global: { provide: providedSession({ computer: computerOf() }) }
+    });
+    return wrapper;
+}
+
+const current = (): HTMLElement => document.querySelector<HTMLElement>(".chat-welcome-step.is-current")!;
+const key = (target: Element, name: string): KeyboardEvent => {
+    const event = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true });
+    target.dispatchEvent(event);
+    return event;
+};
+
+afterEach(() => {
+    wrapper?.unmount();
+    wrapper = null;
+    delete window.rockChatDesktop;
+    setAnimationsChoice("system");
+    jest.useRealTimers();
+});
+
+test("greets the person by name, labelled by the step's heading, which has focus", async () => {
+    const w = mountGuide();
+    await flushPromises();
+
+    const dialog = w.get("[role='dialog']");
+    expect(document.getElementById(dialog.attributes("aria-labelledby")!)!.textContent).toBe("Welcome to Rock Chat, Ted");
+    expect(document.activeElement?.textContent).toBe("Welcome to Rock Chat, Ted");
+    expect(w.get("[data-testid='welcome-next']").text()).toBe("Set up");
+});
+
+test("Enter goes on, and focus and the dialog's name move to the new step's heading", async () => {
+    const w = mountGuide();
+    await flushPromises();
+
+    key(document.activeElement!, "Enter");
+    await flushPromises();
+
+    expect(current().getAttribute("data-testid")).toBe("welcome-step-2");
+    expect(document.activeElement?.textContent).toBe("Make it yours");
+    expect(document.getElementById(w.get("[role='dialog']").attributes("aria-labelledby")!)!.textContent).toBe("Make it yours");
+    expect(w.get("[data-testid='welcome-dots']").attributes("aria-label")).toBe("Step 2 of 5");
+});
+
+test("Enter on a button presses that button, not Next", async () => {
+    const w = mountGuide();
+    await flushPromises();
+    await w.get("[data-testid='welcome-next']").trigger("click");
+    await flushPromises();
+
+    const back = w.get("[data-testid='welcome-back']").element;
+    const event = key(back, "Enter");
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(current().getAttribute("data-testid")).toBe("welcome-step-2");
+});
+
+test("Escape does nothing, and the chat behind never sees it", async () => {
+    const w = mountGuide();
+    await flushPromises();
+    const behind = jest.fn();
+    document.addEventListener("keydown", behind);
+
+    const event = key(document.activeElement!, "Escape");
+    await flushPromises();
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(behind).not.toHaveBeenCalled();
+    expect(w.emitted("done")).toBeUndefined();
+    document.removeEventListener("keydown", behind);
+});
+
+test("Back and Skip keep their places on every step, the last naming the way into chat", async () => {
+    const w = mountGuide();
+    await flushPromises();
+    const unneeded = (testId: string): boolean => w.get(`[data-testid='${testId}']`).classes().includes("is-unneeded");
+
+    expect([unneeded("welcome-back"), unneeded("welcome-skip")]).toEqual([true, false]);
+    for (let i = 0; i < 4; i++) {
+        await w.get("[data-testid='welcome-next']").trigger("click");
+    }
+    expect([unneeded("welcome-back"), unneeded("welcome-skip")]).toEqual([false, true]);
+    expect(w.get("[data-testid='welcome-next']").text()).toBe("Open Rock Chat");
+
+    await w.get("[data-testid='welcome-back']").trigger("click");
+    expect(current().getAttribute("data-testid")).toBe("welcome-step-4");
+    await w.get("[data-testid='welcome-skip']").trigger("click");
+    expect(w.emitted("done")).toHaveLength(1);
+});
+
+test("only the step shown can be reached; the others are out of the page's way", async () => {
+    const w = mountGuide();
+    await flushPromises();
+
+    const steps = w.findAll(".chat-welcome-step");
+    expect(steps.map(step => step.attributes("inert") !== undefined)).toEqual([false, true, true, true, true]);
+});
+
+test("the scene plays in its order: the reply, the reaction, then the members, none of the panel at first", async () => {
+    jest.useFakeTimers();
+    const w = mountGuide();
+    setAnimationsChoice("on");
+    await w.get("[data-testid='welcome-next']").trigger("click");
+    await w.get("[data-testid='welcome-next']").trigger("click");
+    const scene = (): string[] => w.get("[data-testid='welcome-scene']").classes();
+
+    expect(scene()).toEqual(expect.arrayContaining(["is-at-0", "is-playing"]));
+    for (const [at, expected] of [[500, "is-at-1"], [800, "is-at-2"], [800, "is-at-3"]] as const) {
+        jest.advanceTimersByTime(at);
+        await flushPromises();
+        expect(scene()).toContain(expected);
+    }
+});
+
+test("with animations off the scene stands finished, and Play again is not offered", async () => {
+    const w = mountGuide();
+    setAnimationsChoice("off");
+    await w.get("[data-testid='welcome-next']").trigger("click");
+    await w.get("[data-testid='welcome-next']").trigger("click");
+    await flushPromises();
+
+    expect(w.get("[data-testid='welcome-scene']").classes()).toEqual(expect.arrayContaining(["is-at-3"]));
+    expect(w.get("[data-testid='welcome-scene']").classes()).not.toContain("is-playing");
+    expect(w.get("[data-testid='welcome-replay']").classes()).toContain("is-unneeded");
+});
+
+test("Send a test asks the app for its sample, and only once notifications are on", async () => {
+    const w = mountGuide({ push: "off" });
+    for (let i = 0; i < 3; i++) {
+        await w.get("[data-testid='welcome-next']").trigger("click");
+    }
+    expect(w.get("[data-testid='welcome-test-send']").attributes("disabled")).toBeDefined();
+
+    await w.setProps({ push: "on" });
+    await w.get("[data-testid='welcome-test-send']").trigger("click");
+
+    expect(window.rockChatDesktop!.sample).toHaveBeenCalledTimes(1);
+});
+
+test("names the shortcut the app registers, in this computer's keys", async () => {
+    const w = mountGuide();
+    const keys = w.findAll("[data-testid='welcome-shortcut'] kbd").map(one => one.text());
+
+    expect(keys).toEqual(["Ctrl", "Alt", "Shift", "J"]);
+});

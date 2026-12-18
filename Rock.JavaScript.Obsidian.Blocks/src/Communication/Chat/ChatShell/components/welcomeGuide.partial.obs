@@ -1,0 +1,627 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <div class="chat-welcome" data-testid="welcome-guide">
+        <div ref="cardElement"
+             class="chat-welcome-card"
+             role="dialog"
+             aria-modal="true"
+             :aria-labelledby="`${baseId}-h${step}`"
+             :data-step="step"
+             @keydown="onKeydown">
+            <!-- Two soft lights behind the steps, which drift to a new place with each one. -->
+            <div class="chat-welcome-glow" aria-hidden="true"><i class="is-warm"></i><i class="is-cool"></i></div>
+
+            <div class="chat-welcome-stage">
+                <!-- Each step stands in the same place, so nothing moves the buttons below as one gives way to the next. -->
+                <section v-for="index in stepCount"
+                         :key="index"
+                         class="chat-welcome-step"
+                         :class="{ 'is-current': index - 1 === step, 'is-past': index - 1 < step }"
+                         :inert="index - 1 !== step || undefined"
+                         :aria-hidden="index - 1 !== step || undefined"
+                         :data-testid="`welcome-step-${index}`">
+                    <template v-if="index === 1">
+                        <div class="chat-welcome-face">
+                            <Avatar :people="[{ name: personName, photoUrl }]" :size="76" />
+                            <RockChatLogo class="chat-welcome-mark" />
+                        </div>
+                        <h2 :id="`${baseId}-h0`" class="chat-welcome-title" tabindex="-1">Welcome to Rock Chat{{ firstName ? `, ${firstName}` : "" }}</h2>
+                        <p class="chat-welcome-sub">Let’s set up this computer. It takes a minute, and you can change any of it later in Settings.</p>
+                    </template>
+
+                    <template v-else-if="index === 2">
+                        <h2 :id="`${baseId}-h1`" class="chat-welcome-title" tabindex="-1">Make it yours</h2>
+                        <p class="chat-welcome-sub">Pick what’s easy on your eyes.</p>
+                        <SettingGroup class="chat-welcome-box">
+                            <MessageSample />
+                            <LightOrDarkRow sub="Auto follows this computer" />
+                            <TextSizeRow />
+                        </SettingGroup>
+                    </template>
+
+                    <template v-else-if="index === 3">
+                        <h2 :id="`${baseId}-h2`" class="chat-welcome-title" tabindex="-1">How much should move?</h2>
+                        <p class="chat-welcome-sub">Turn animations off if you’d rather keep things still.</p>
+                        <SettingGroup class="chat-welcome-box">
+                            <div class="chat-welcome-scene" :class="[`is-at-${scene}`, { 'is-playing': !isStill }]" aria-hidden="true" data-testid="welcome-scene">
+                                <!-- A small chat that really plays: a message arrives, a reaction pops, the members slide in. -->
+                                <div class="chat-welcome-feed">
+                                    <div class="chat-welcome-msg">
+                                        <Avatar :people="[{ name: 'Anna Kim', photoUrl: null }]" :size="28" />
+                                        <span><b>Anna Kim</b>Are we still on for noon?<span class="chat-welcome-reaction">❤️ 2</span></span>
+                                    </div>
+                                    <div class="chat-welcome-msg is-arriving">
+                                        <Avatar :people="[{ name: 'Marcus Reed', photoUrl: null }]" :size="28" />
+                                        <span><b>Marcus Reed</b>Yes, see you there!</span>
+                                    </div>
+                                </div>
+                                <div class="chat-welcome-panel">
+                                    <b>Members</b>
+                                    <span v-for="(member, at) in members" :key="member" class="chat-welcome-member" :style="{ '--chat-welcome-at': at }">
+                                        <Avatar :people="[{ name: member, photoUrl: null }]" :size="20" />{{ member }}
+                                    </span>
+                                </div>
+                            </div>
+                            <AnimationsRow sub="Auto follows this computer" />
+                        </SettingGroup>
+                        <Button class="chat-welcome-again" :class="{ 'is-unneeded': isStill }" kind="ghost" size="sm" icon="refresh" data-testid="welcome-replay" @click="play">Play again</Button>
+                    </template>
+
+                    <template v-else-if="index === 4">
+                        <div class="chat-welcome-toast" aria-hidden="true">
+                            <RockChatLogo class="chat-welcome-toast-mark" />
+                            <span><b>Anna Kim</b>Can you look at Sunday’s setlist?</span>
+                        </div>
+                        <h2 :id="`${baseId}-h3`" class="chat-welcome-title" tabindex="-1">Know when someone needs you</h2>
+                        <p class="chat-welcome-sub">Direct messages, mentions and the channels you follow.</p>
+                        <SettingGroup class="chat-welcome-box">
+                            <PushSwitch :push="push" title="Notifications on this computer" @on="emit('pushOn')" @off="emit('pushOff')" />
+                            <SettingRow title="Send a test" :sub="push === 'on' ? 'A sample, silent, shown only here' : 'Turn on notifications first'" data-testid="welcome-test">
+                                <Button size="sm" :disabled="push !== 'on'" data-testid="welcome-test-send" @click="desktop.sample()">Send a test</Button>
+                            </SettingRow>
+                        </SettingGroup>
+                    </template>
+
+                    <template v-else>
+                        <h2 :id="`${baseId}-h4`" class="chat-welcome-title" tabindex="-1">You’re all set</h2>
+                        <p class="chat-welcome-sub">Two things that make it easy to reach.</p>
+                        <SettingGroup class="chat-welcome-box">
+                            <StartupSwitch sub="So you never miss a message" />
+                            <SettingRow title="Bring up Rock Chat from any program" sub="Press it again to hide it" data-testid="welcome-shortcut">
+                                <Keys :keys="shortcut" />
+                            </SettingRow>
+                        </SettingGroup>
+                    </template>
+                </section>
+            </div>
+
+            <div class="chat-welcome-foot">
+                <Button class="chat-welcome-skip" :class="{ 'is-unneeded': step === stepCount - 1 }" kind="ghost" data-testid="welcome-skip" @click="finish">Skip</Button>
+                <span class="chat-welcome-dots" role="img" :aria-label="`Step ${step + 1} of ${stepCount}`" data-testid="welcome-dots">
+                    <i v-for="index in stepCount" :key="index" :class="{ 'is-current': index - 1 === step }"></i>
+                </span>
+                <span class="chat-welcome-go">
+                    <Button :class="{ 'is-unneeded': step === 0 }" data-testid="welcome-back" @click="goTo(step - 1)">Back</Button>
+                    <Button kind="brand" data-testid="welcome-next" @click="next">{{ nextLabel }}</Button>
+                </span>
+            </div>
+        </div>
+    </div>
+</template>
+
+<style scoped>
+/*
+    The welcome guide: a card of its own over the chat, which stays dimmed and still behind it. It
+    keeps one size whatever the step, the most the window gives up to its own, so its buttons never
+    move and no step makes it jump.
+*/
+.chat-welcome {
+    position: absolute;
+    inset: 0;
+    z-index: var(--chat-z-modal);
+    display: grid;
+    place-items: center;
+    padding: 16px;
+    background: var(--chat-scrim);
+    animation: chat-fade-in var(--chat-t-base) var(--chat-ease-state);
+}
+
+.chat-welcome-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: min(720px, 100%);
+    height: min(520px, 100%);
+    overflow: hidden;
+    color: var(--chat-text);
+    background: var(--chat-raised);
+    border-radius: var(--chat-r-surface);
+    box-shadow: var(--chat-shadow-pop);
+    animation: chat-pop-in var(--chat-t-panel) var(--chat-ease-in);
+}
+
+/*
+    Two soft lights, the brand's and a cool one, high behind the heading. They drift slowly to a new
+    place with each step; under reduced motion they stand where each step puts them.
+*/
+.chat-welcome-glow {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+.chat-welcome-glow i {
+    position: absolute;
+    top: -270px;
+    width: 560px;
+    height: 420px;
+    border-radius: var(--chat-r-full);
+    filter: blur(60px);
+    transition: transform calc(var(--chat-d-view) * 5) var(--chat-ease-in);
+}
+
+.chat-welcome-glow .is-warm {
+    left: 40px;
+    background: var(--chat-glow-warm);
+}
+
+.chat-welcome-glow .is-cool {
+    right: -80px;
+    background: var(--chat-glow-cool);
+}
+
+.chat-welcome-card[data-step="1"] .is-warm { transform: translate(-160px, 20px); }
+.chat-welcome-card[data-step="1"] .is-cool { transform: translate(-60px, 40px); }
+.chat-welcome-card[data-step="2"] .is-warm { transform: translate(140px, 10px); }
+.chat-welcome-card[data-step="2"] .is-cool { transform: translate(-320px, 10px); }
+.chat-welcome-card[data-step="3"] .is-warm { transform: translate(220px, 30px); }
+.chat-welcome-card[data-step="3"] .is-cool { transform: translate(-120px, 0); }
+.chat-welcome-card[data-step="4"] .is-warm { transform: translate(40px, 50px); }
+.chat-welcome-card[data-step="4"] .is-cool { transform: translate(-200px, 40px); }
+
+.chat-welcome-stage {
+    position: relative;
+    flex: 1;
+    container: chat-welcome-stage / size;
+}
+
+/*
+    A step comes in from a little to the right as the one before leaves to the left, by twice the
+    rise, so under reduced motion they only cross-fade. The others are inert, out of reach.
+*/
+.chat-welcome-step {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 16px clamp(24px, 6vw, 56px) 0;
+    text-align: center;
+    pointer-events: none;
+    opacity: 0;
+    transform: translateX(calc(var(--chat-rise) * 2));
+    transition: opacity var(--chat-t-base) var(--chat-ease-state), transform var(--chat-t-panel) var(--chat-ease-in);
+}
+
+.chat-welcome-step.is-past {
+    transform: translateX(calc(var(--chat-rise) * -2));
+}
+
+.chat-welcome-step.is-current {
+    pointer-events: auto;
+    opacity: 1;
+    transform: none;
+    transition: opacity var(--chat-t-panel) var(--chat-ease-state) var(--chat-t-fast), transform var(--chat-t-panel) var(--chat-ease-in) var(--chat-t-fast);
+}
+
+.chat-welcome-title {
+    margin: 0;
+    font-size: var(--chat-fs-display);
+    font-weight: 700;
+    line-height: 1.25;
+    letter-spacing: -.015em;
+    outline: none;
+}
+
+.chat-welcome-sub {
+    max-width: 430px;
+    margin: 6px 0 20px;
+    font-size: var(--chat-fs-body);
+    line-height: 1.45;
+    color: var(--chat-muted);
+}
+
+.chat-welcome-step:first-child .chat-welcome-sub {
+    margin-bottom: 0;
+}
+
+/* The rows of a step, as Settings draws them, one width for every step. */
+.chat-welcome-box {
+    width: 100%;
+    max-width: 540px;
+    text-align: left;
+}
+
+/* Their face, the Rock Chat mark on its corner. */
+.chat-welcome-face {
+    --chat-av-ring: var(--chat-raised);
+    position: relative;
+    margin-bottom: 18px;
+}
+
+.chat-welcome-mark {
+    position: absolute;
+    right: -12px;
+    bottom: -6px;
+    width: 36px;
+    height: 36px;
+}
+
+/*
+    The scene: a feed of two messages and the members panel, each part at its place in the play.
+    It takes the room the card leaves it beside the step's heading, row and Play again, so the step
+    fits the smallest window the app opens to.
+    Playing, each part moves in by the chat's own motion as its moment comes; still, it is all there
+    at once. The panel is not drawn at all until its moment.
+*/
+.chat-welcome-scene {
+    position: relative;
+    display: flex;
+    height: clamp(104px, calc(100cqh - 184px), 168px);
+    overflow: hidden;
+    border-bottom: 1px solid var(--chat-line);
+}
+
+.chat-welcome-feed {
+    flex: 1;
+    padding: 14px;
+}
+
+.chat-welcome-msg {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 12px;
+    font-size: var(--chat-fs-ui);
+}
+
+.chat-welcome-msg b {
+    display: block;
+    font-weight: 650;
+}
+
+.chat-welcome-reaction {
+    display: block;
+    width: max-content;
+    padding: 1px 8px;
+    margin-top: 5px;
+    font-size: var(--chat-fs-small);
+    visibility: hidden;
+    background: var(--chat-raised);
+    border-radius: var(--chat-r-full);
+    box-shadow: inset 0 0 0 1px var(--chat-line-strong);
+}
+
+.chat-welcome-msg.is-arriving {
+    visibility: hidden;
+}
+
+.chat-welcome-panel {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 190px;
+    padding: 12px 14px;
+    font-size: var(--chat-fs-small);
+    visibility: hidden;
+    background: var(--chat-raised);
+    border-left: 1px solid var(--chat-line);
+    transform: translateX(100%);
+}
+
+.chat-welcome-panel b {
+    margin-bottom: 6px;
+    font-size: var(--chat-fs-ui);
+}
+
+.chat-welcome-member {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    height: 26px;
+}
+
+.chat-welcome-scene:is(.is-at-1, .is-at-2, .is-at-3) .chat-welcome-msg.is-arriving,
+.chat-welcome-scene:is(.is-at-2, .is-at-3) .chat-welcome-reaction,
+.chat-welcome-scene.is-at-3 .chat-welcome-panel {
+    visibility: visible;
+}
+
+.chat-welcome-scene.is-at-3 .chat-welcome-panel {
+    transform: none;
+}
+
+.chat-welcome-scene.is-playing.is-at-1 .chat-welcome-msg.is-arriving {
+    animation: chat-enter var(--chat-t-msg) var(--chat-ease-in);
+}
+
+.chat-welcome-scene.is-playing.is-at-2 .chat-welcome-reaction {
+    animation: chat-spring var(--chat-d-spring) var(--chat-ease-spring);
+}
+
+.chat-welcome-scene.is-playing .chat-welcome-panel {
+    transition: transform var(--chat-t-panel) var(--chat-ease-in);
+}
+
+.chat-welcome-scene.is-playing.is-at-3 .chat-welcome-member {
+    animation: chat-enter var(--chat-t-msg) var(--chat-ease-in) both;
+    animation-delay: calc(var(--chat-t-fast) + var(--chat-d-stagger) * 3 * var(--chat-welcome-at));
+}
+
+/* Play again and Skip keep their place where they are not needed, so nothing beside them moves. */
+.is-unneeded {
+    visibility: hidden;
+}
+
+.chat-welcome-again {
+    margin-top: 8px;
+}
+
+/* A notification as this computer shows one, coming in as the step does. */
+.chat-welcome-toast {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    width: 330px;
+    max-width: 100%;
+    padding: 12px 14px;
+    margin-bottom: 20px;
+    font-size: var(--chat-fs-small);
+    color: var(--chat-muted);
+    text-align: left;
+    background: var(--chat-surface);
+    border-radius: var(--chat-r-surface);
+    box-shadow: var(--chat-shadow-pop);
+}
+
+.chat-welcome-toast-mark {
+    flex: none;
+    width: 34px;
+    height: 34px;
+}
+
+.chat-welcome-toast b {
+    display: block;
+    font-size: var(--chat-fs-ui);
+    color: var(--chat-text);
+}
+
+.is-current .chat-welcome-toast {
+    animation: chat-enter var(--chat-t-msg) var(--chat-ease-in) var(--chat-t-panel) both;
+}
+
+/* Skip, the steps and the way on: three columns, so the dots stay centred whatever stands beside them. */
+.chat-welcome-foot {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    gap: 12px;
+    align-items: center;
+    padding: 12px 20px 18px;
+}
+
+.chat-welcome-skip {
+    justify-self: start;
+}
+
+.chat-welcome-go {
+    display: flex;
+    gap: 8px;
+    justify-self: end;
+}
+
+.chat-welcome-dots {
+    display: flex;
+    gap: 7px;
+}
+
+.chat-welcome-dots i {
+    width: 7px;
+    height: 7px;
+    background: var(--chat-line-strong);
+    border-radius: var(--chat-r-full);
+    transition: width var(--chat-t-panel) var(--chat-ease-in), background-color var(--chat-t-panel) var(--chat-ease-state);
+}
+
+.chat-welcome-dots i.is-current {
+    width: 22px;
+    background: var(--chat-brand);
+}
+</style>
+
+<script setup lang="ts">
+    import { computed, nextTick, onBeforeUnmount, PropType, ref, watch } from "vue";
+    import { newGuid } from "@Obsidian/Utility/guid";
+    import { useDesktopApp } from "../composables/useDesktopApp.partial";
+    import { PushState } from "../composables/usePush.partial";
+    import { isApple } from "../shortcuts.partial";
+    import { useAnnouncerModal } from "../ui/announcer.partial";
+    import Avatar from "../ui/avatar.partial.obs";
+    import Button from "../ui/button.partial.obs";
+    import { focusQuietly, useFocusTrap } from "../ui/focusTrap.partial";
+    import Keys from "../ui/keys.partial.obs";
+    import RockChatLogo from "../ui/rockChatLogo.partial.obs";
+    import SettingGroup from "../ui/settingGroup.partial.obs";
+    import SettingRow from "../ui/settingRow.partial.obs";
+    import { useIsMotionReduced } from "../ui/viewport.partial";
+    import AnimationsRow from "./animationsRow.partial.obs";
+    import LightOrDarkRow from "./lightOrDarkRow.partial.obs";
+    import MessageSample from "./messageSample.partial.obs";
+    import PushSwitch from "./pushSwitch.partial.obs";
+    import StartupSwitch from "./startupSwitch.partial.obs";
+    import TextSizeRow from "./textSizeRow.partial.obs";
+
+    // The welcome guide, shown once in the desktop app the first time a person lands in chat on this
+    // computer: five steps over the chat, each choice the same row Settings draws, kept by the same
+    // owner, so a choice made here is in Settings at once and nothing here keeps one of its own.
+    // Skip at any step, like finishing, keeps what was chosen and the defaults for the rest.
+
+    const props = defineProps({
+        /** What the person is called, for the first step's greeting. */
+        firstName: {
+            type: String,
+            default: ""
+        },
+
+        /** Their whole name, for their face's initials where they have no photo. */
+        personName: {
+            type: String,
+            default: ""
+        },
+
+        photoUrl: {
+            type: String as PropType<string | null>,
+            default: null
+        },
+
+        /** The desktop app's notifications, as Settings shows them. */
+        push: {
+            type: String as PropType<PushState>,
+            required: true
+        }
+    });
+
+    const emit = defineEmits<{
+        /** Finished or skipped: it is not shown on this computer again. */
+        (e: "done"): void;
+        /** Turn notifications on here, as Settings' switch does. */
+        (e: "pushOn"): void;
+        /** Turn notifications off here. */
+        (e: "pushOff"): void;
+    }>();
+
+    // #region Values
+
+    const stepCount = 5;
+    const baseId = `chat-welcome-${newGuid()}`;
+    const cardElement = ref<HTMLElement>();
+    const step = ref(0);
+
+    const desktop = useDesktopApp();
+    const isStill = useIsMotionReduced();
+
+    /** The people the scene's panel lists. */
+    const members = ["Anna Kim", "Marcus Reed", "Priya Shah", "Jordan Ellis"];
+
+    /** The keys that bring the app up from anywhere, as the app registers them, named as this computer names them. */
+    const shortcut = isApple() ? ["Cmd", "Option", "Shift", "J"] : ["Ctrl", "Alt", "Shift", "J"];
+
+    /** How far the scene has played: nothing yet, the reply, the reaction, the panel. */
+    const scene = ref(0);
+    let sceneTimers: number[] = [];
+
+    // #endregion Values
+
+    // #region Computed Values
+
+    const nextLabel = computed((): string => step.value === 0 ? "Set up" : step.value === stepCount - 1 ? "Open Rock Chat" : "Next");
+
+    // #endregion Computed Values
+
+    // #region Functions
+
+    /** Plays the scene from its start, each part at its moment; still, it is all there at once. */
+    function play(): void {
+        sceneTimers.forEach(timer => window.clearTimeout(timer));
+        sceneTimers = [];
+        if (isStill.value) {
+            scene.value = 3;
+            return;
+        }
+
+        scene.value = 0;
+        sceneTimers = [500, 1300, 2100].map((at, index) => window.setTimeout(() => scene.value = index + 1, at));
+    }
+
+    /** Turns to a step, its heading taking focus so a screen reader says where the person is. */
+    function goTo(to: number): void {
+        step.value = Math.min(Math.max(to, 0), stepCount - 1);
+    }
+
+    function next(): void {
+        if (step.value === stepCount - 1) {
+            finish();
+        }
+        else {
+            goTo(step.value + 1);
+        }
+    }
+
+    function finish(): void {
+        emit("done");
+    }
+
+    // #endregion Functions
+
+    // #region Event Handlers
+
+    /**
+     * Enter goes on from anywhere but a control Enter presses itself; Escape does nothing, since the
+     * guide is left by Skip or by finishing, and the chat behind never sees it.
+     */
+    function onKeydown(event: KeyboardEvent): void {
+        if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+        }
+
+        const target = event.target as HTMLElement | null;
+        if (event.key === "Enter" && !event.isComposing && !target?.closest("button, a, [role='switch'], [role='button']")) {
+            event.preventDefault();
+            next();
+        }
+    }
+
+    // #endregion Event Handlers
+
+    // #region Watchers
+
+    watch(step, (now, before) => {
+        void nextTick(() => {
+            const heading = document.getElementById(`${baseId}-h${now}`);
+            if (heading) {
+                focusQuietly(heading, { preventScroll: true });
+            }
+        });
+        if (now === 2) {
+            play();
+        }
+        else if (before === 2) {
+            sceneTimers.forEach(timer => window.clearTimeout(timer));
+        }
+    });
+
+    // Off shows the scene finished at once; On plays it again.
+    watch(isStill, () => {
+        if (step.value === 2) {
+            play();
+        }
+    });
+
+    // #endregion Watchers
+
+    // The app's choices as they stand now, since its tray changes them too.
+    desktop.read();
+
+    // The chat behind is inert while the guide is up; the keyboard and a screen reader stay in it,
+    // starting on the first heading.
+    useFocusTrap(() => cardElement.value, { initialFocus: () => document.getElementById(`${baseId}-h0`) });
+    useAnnouncerModal(() => cardElement.value);
+
+    onBeforeUnmount(() => sceneTimers.forEach(timer => window.clearTimeout(timer)));
+</script>
