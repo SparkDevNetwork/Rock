@@ -87,7 +87,7 @@
                         <p class="chat-welcome-sub">Two things that make it easy to reach.</p>
                         <SettingGroup class="chat-welcome-box">
                             <StartupSwitch sub="So you never miss a message" />
-                            <SettingRow title="Bring up Rock Chat from any program" sub="Press it again to hide it" data-testid="welcome-shortcut">
+                            <SettingRow title="Bring up Rock Chat from any program" sub="Press it again to hide it" hasChoice data-testid="welcome-shortcut">
                                 <Keys :keys="shortcut" />
                             </SettingRow>
                         </SettingGroup>
@@ -454,6 +454,37 @@
 .chat-welcome-dots i.is-current {
     width: 22px;
     background: var(--chat-brand);
+}
+
+/*
+    A window zoomed far in, too narrow for the foot's one row: the dots go above the buttons, and a
+    button not offered on this step takes no room, so the last one is always whole.
+*/
+@container chat-welcome (max-width: 520px) {
+    .chat-welcome-foot {
+        grid-template-columns: auto 1fr;
+        row-gap: 8px;
+    }
+
+    .chat-welcome-dots {
+        grid-row: 1;
+        grid-column: 1 / -1;
+        justify-self: center;
+    }
+
+    .chat-welcome-skip {
+        grid-row: 2;
+        grid-column: 1;
+    }
+
+    .chat-welcome-go {
+        grid-row: 2;
+        grid-column: 2;
+    }
+
+    .chat-welcome-foot .is-unneeded {
+        display: none;
+    }
 }
 
 /* The app's smallest windows: the card takes nearly all of it, and the foot and headings sit closer. */
