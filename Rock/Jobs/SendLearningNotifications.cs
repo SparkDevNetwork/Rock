@@ -33,6 +33,7 @@ using Rock.Enums.Lms;
 using Rock.Lava;
 using Rock.Logging;
 using Rock.Model;
+using Rock.Security;
 
 namespace Rock.Jobs
 {
@@ -195,7 +196,24 @@ namespace Rock.Jobs
                     // the CurrentPerson.
                     var recipientAnnouncement = rockContext.Set<LearningClassAnnouncement>().Create();
                     recipientAnnouncement.CopyPropertiesFrom( announcement );
-                    recipientAnnouncement.Description = announcement.Description.ResolveMergeFields( mergeObjects );
+
+                    /*
+                        12/16/26 - JMH
+
+                        Announcements are written by LMS staff,
+                        so they render with no Lava commands and with person tokens turned off.
+                        A text message renders the finished message again when it's sent,
+                        so any Lava left in the title or the description is removed first.
+                        The system communication around them is written by administrators and is not limited.
+
+                        Reason: LMS staff are not trusted Lava authors.
+                    */
+                    using ( PersonTokenScope.RestrictTo( null ) )
+                    {
+                        recipientAnnouncement.Description = announcement.Description.ResolveMergeFields( mergeObjects, new List<string>() ).SanitizeLava();
+                    }
+
+                    recipientAnnouncement.Title = announcement.Title.SanitizeLava();
 
                     mergeObjects.Add( "Person", recipient.Person );
                     mergeObjects.Add( "Announcement", recipientAnnouncement );
