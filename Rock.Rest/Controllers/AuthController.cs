@@ -30,8 +30,14 @@ namespace Rock.Rest.Controllers
     /// Implements the <see cref="System.Web.Http.ApiController" />
     /// </summary>
     [Rock.SystemGuid.RestControllerGuid( "713B9E66-E962-4637-B701-53372FB40DBF")]
-    public class AuthController : ApiController 
+    public class AuthController : ApiController
     {
+        /// <summary>
+        /// The message returned for any failed login that could otherwise reveal
+        /// whether a username exists.
+        /// </summary>
+        private static readonly string InvalidCredentialsMessage = "Invalid user name or password.";
+
         /// <summary>
         /// Use this to Login a user and return an AuthCookie which can be used in subsequent REST calls
         /// </summary>
@@ -101,9 +107,21 @@ namespace Rock.Rest.Controllers
                     return false;
                 }
 
+                /*
+                    12/18/26 - CLAUDE
+
+                    Every failure that happens before the password is checked returns the
+                    same message as a wrong password, so the response does not reveal
+                    whether a username exists or what kind of login it is. This matches
+                    the Login block. The locked out message stays before the password
+                    check, also matching the Login block, so locked out people are told
+                    why they cannot sign in.
+
+                    Reason: Do not reveal which usernames exist.
+                */
                 if ( userLogin == null || userLogin.EntityType == null )
                 {
-                    errorMessage = "Invalid login type.";
+                    errorMessage = InvalidCredentialsMessage;
                     return false;
                 }
 
@@ -114,24 +132,17 @@ namespace Rock.Rest.Controllers
                     return false;
                 }
 
-                // Do not allow login if account is not confirmed.
-                if ( !userLogin.IsConfirmed.HasValue || userLogin.IsConfirmed.Value == false )
-                {
-                    errorMessage = "Account is not confirmed.";
-                    return false;
-                }
-
                 var component = AuthenticationContainer.GetComponent( userLogin.EntityType.Name );
                 if ( component == null || !component.IsActive )
                 {
-                    errorMessage = "Account type is inactive.";
+                    errorMessage = InvalidCredentialsMessage;
                     return false;
                 }
 
                 if ( component is Rock.Security.Authentication.PINAuthentication )
                 {
                     // Don't allow PIN authentications.
-                    errorMessage = "Account type is not supported.";
+                    errorMessage = InvalidCredentialsMessage;
                     return false;
                 }
 
@@ -147,10 +158,24 @@ namespace Rock.Rest.Controllers
                     rockContext.SaveChanges();
                 }
 
-                errorMessage = !isAuthenticated ? "Invalid user name or password." : null;
-                userName = userLogin?.UserName;
+                if ( !isAuthenticated )
+                {
+                    errorMessage = InvalidCredentialsMessage;
+                    return false;
+                }
 
-                return isAuthenticated;
+                // Do not allow login if account is not confirmed. This is checked after
+                // the password so that it is only shown to someone who knows the password.
+                if ( !userLogin.IsConfirmed.HasValue || userLogin.IsConfirmed.Value == false )
+                {
+                    errorMessage = "Account is not confirmed.";
+                    return false;
+                }
+
+                errorMessage = null;
+                userName = userLogin.UserName;
+
+                return true;
             }
         }
     }
