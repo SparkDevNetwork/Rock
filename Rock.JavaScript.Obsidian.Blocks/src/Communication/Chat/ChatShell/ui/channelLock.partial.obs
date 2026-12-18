@@ -1,0 +1,16 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <Icon name="lock" class="chat-channel-lock" />
+</template>
+
+<style scoped>
+.chat-channel-lock {
+    --chat-ic-size: 12px;
+    --chat-ic-stroke: 2;
+    color: var(--chat-icon);
+}
+</style>
+
+<script setup lang="ts">
+    import Icon from "./icon.partial.obs";
+</script>

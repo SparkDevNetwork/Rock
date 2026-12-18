@@ -169,7 +169,7 @@
 
                             <template #marks>
                                 <span v-if="row.room_kind === 'person' && rowStatus(row)" class="chat-sr-only" data-testid="row-status-words">{{ rowStatus(row)?.label }}</span>
-                                <Icon v-if="lookOf(row) === 'community' && !row.is_public" name="lock" class="chat-row-lock" data-testid="row-lock" />
+                                <ChannelLock v-if="lookOf(row) === 'community' && !row.is_public" data-testid="row-lock" />
                                 <Icon v-if="isMuted(row)" :name="mutedIcon" class="chat-row-mute" data-testid="row-muted-icon" />
                             </template>
 
@@ -395,8 +395,7 @@
 
 /*
     The rows are the shared sidebar row, which owns their box, lines, states and density; the
-    sidebar styles only what it puts in them: the muted mark and the private lock beside a name,
-    and a channel's tile in the face column.
+    sidebar styles the muted mark beside a name and the channel tile in the face column.
 */
 .chat-row .chat-row-mute {
     flex: none;
@@ -419,13 +418,6 @@
     height: 32px;
     overflow: hidden;
     border-radius: var(--chat-r-control);
-}
-
-.chat-row .chat-row-lock {
-    --chat-ic-size: 12px;
-    --chat-ic-stroke: 2;
-    flex: none;
-    color: var(--chat-icon);
 }
 
 .chat-ch-tile.is-browse {
@@ -519,6 +511,7 @@
     import Badge from "../ui/badge.partial.obs";
     import Button from "../ui/button.partial.obs";
     import Dialog from "../ui/dialog.partial.obs";
+    import ChannelLock from "../ui/channelLock.partial.obs";
     import ChannelMark from "../ui/channelMark.partial.obs";
     import Dot from "../ui/dot.partial.obs";
     import EmptyState from "../ui/emptyState.partial.obs";

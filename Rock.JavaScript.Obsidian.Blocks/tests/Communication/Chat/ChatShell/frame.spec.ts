@@ -2788,6 +2788,21 @@ describe("the header's title", () => {
         expect(w.get("[data-testid='header-title']").text()).toBe("Worship Team");
     });
 
+    test("the header shares the row's lock and follows the room facts before there is a row", async () => {
+        const w = await mountBlock(1200);
+        await openRow(w, team.channel_id);
+        const lock = w.get("[data-testid='header-lock']");
+        const row = w.get(`[data-channel-id='${team.channel_id}'] [data-testid='row-lock']`);
+        expect(lock.classes()).toEqual(row.classes());
+        expect(lock.element.innerHTML).toBe(row.element.innerHTML);
+
+        roomsOf().state.facts[team.channel_id] = roomFacts({ channel_id: team.channel_id, name: "Worship Team", room_kind: "channel", is_public: true });
+        (mockShell!.channels as { rows: SidebarRow[] }).rows = [];
+        await settle();
+        expect(w.get("[data-testid='header-title']").text()).toBe("Worship Team");
+        expect(w.find("[data-testid='header-lock']").exists()).toBe(false);
+    });
+
     test("is marked with the channel's own image, the same one its sidebar row shows", async () => {
         const picture = "https://church.example/GetImage.ashx?guid=team";
         const w = await mountBlock(1200);
@@ -2994,14 +3009,69 @@ describe("the panel column", () => {
         return w.get("[data-testid='chat-frame']").attributes("data-panel-open");
     }
 
-    test("only a thread beside the conversation has a separator, clamped without losing the chosen width", async () => {
+    async function openWideThread(): Promise<VueWrapper> {
         const w = await mountBlock(1920);
         await openRow(w, team.channel_id);
         timelineOf(team.channel_id).messages.push(storedMessage(40, { reply_count: 2 }));
         await settle();
         await w.get("[data-testid='frame-main'] [data-testid='thread-summary']").trigger("click");
         await settle();
+        return w;
+    }
 
+    test("a closing thread keeps its width until its content leaves", async () => {
+        const w = await openWideThread();
+        const frame = w.get("[data-testid='chat-frame']").element as HTMLElement;
+        await w.get("[data-testid='panel-close']").trigger("click");
+        await settle();
+
+        expect(panelOpen(w)).toBe("false");
+        expect(frame.style.getPropertyValue("--chat-w-panel")).toBe("504px");
+        expect(w.get(".chat-thread-edge").attributes("inert")).toBeDefined();
+        await new Promise(resolve => setTimeout(resolve, 350));
+        await settle();
+        expect(frame.style.getPropertyValue("--chat-w-panel")).toBe("");
+        expect(w.find(".chat-thread-edge").exists()).toBe(false);
+    });
+
+    test.each(["blur", "no buttons"])("an interrupted thread drag releases the pointer and allows a new drag after %s", async reason => {
+        const w = await openWideThread();
+        const frame = w.get("[data-testid='chat-frame']").element as HTMLElement;
+        const edge = w.get(".chat-thread-edge").element as HTMLElement;
+        edge.setPointerCapture = jest.fn();
+        edge.hasPointerCapture = jest.fn(() => true);
+        edge.releasePointerCapture = jest.fn();
+        const pointer = (type: string, clientX: number, buttons = 1): void => {
+            edge.dispatchEvent(Object.assign(new MouseEvent(type, { clientX, buttons }), { isPrimary: true, pointerId: 7 }));
+        };
+
+        pointer("pointerdown", 900);
+        pointer("pointermove", 800);
+        await settle();
+        expect(frame.style.getPropertyValue("--chat-w-panel")).toBe("604px");
+        if (reason === "blur") {
+            window.dispatchEvent(new Event("blur"));
+        }
+        else {
+            pointer("pointermove", 780, 0);
+        }
+        await settle();
+        expect(frame.classList.contains("is-resizing-thread")).toBe(false);
+        expect(edge.releasePointerCapture).toHaveBeenCalledWith(7);
+        expect(frame.style.getPropertyValue("--chat-w-panel")).toBe("504px");
+        pointer("pointerdown", 900);
+        expect(edge.setPointerCapture).toHaveBeenCalledTimes(2);
+        pointer("pointerup", 900, 0);
+    });
+
+    test("the thread divider's entire 12px target starts on the panel side of the scrollbar", () => {
+        const source = readFileSync(join(__dirname, "../../../../src/Communication/Chat/ChatShell/components/threadSplitter.partial.obs"), "utf8");
+        expect(source).toMatch(/\.chat-thread-edge\s*\{[^}]*grid-area: panel;[^}]*inset: 0 auto 0 0;/);
+        expect(source).toMatch(/\.chat-thread-edge::before\s*\{[^}]*inset: 0 auto 0 0;[^}]*width: 12px;/);
+    });
+
+    test("only a thread beside the conversation has a separator, clamped without losing the chosen width", async () => {
+        const w = await openWideThread();
         const selector = "[role='separator'][aria-label='Thread width']";
         const edge = w.get(selector);
         expect(edge.attributes("tabindex")).toBe("0");
@@ -3029,6 +3099,7 @@ describe("the panel column", () => {
         await w.get("[data-testid='header-threads']").trigger("click");
         await settle();
         expect(w.find(selector).exists()).toBe(false);
+        expect((w.get("[data-testid='chat-frame']").element as HTMLElement).style.getPropertyValue("--chat-w-panel")).toBe("");
     });
 
     // The sidebar's and the panel's widths are the sheet's tokens, 296px and 392px, which the

@@ -124,6 +124,20 @@ describe("the title and subtitle", () => {
 
         expect(w.find("[data-testid='header-subtitle']").exists()).toBe(false);
     });
+
+    test("marks only private channels with a lock after the name, even with an image", async () => {
+        const w = mountHeader({ title: "Greeters", kind: "channel", isPublic: false, iconUrl: "/greeters.png" });
+        const title = w.get("[data-testid='header-details']");
+        expect(hasIcon(w, title, "lock")).toBe(true);
+        expect(title.get("[data-testid='header-title']").element.nextElementSibling).toBe(title.get("[data-testid='header-lock']").element);
+        expect(title.attributes("aria-label")).toBe("Greeters, private channel details");
+
+        await w.setProps({ isPublic: true });
+        expect(hasIcon(w, title, "lock")).toBe(false);
+        await w.setProps({ kind: "group", isPublic: false });
+        expect(hasIcon(w, title, "lock")).toBe(false);
+    });
+
     test("names a channel plainly and marks it with the same letter whether public or private", async () => {
         const w = mountHeader({ title: "Worship Team", kind: "channel", isPublic: true });
         expect(w.get("[data-testid='header-title']").text()).toBe("Worship Team");

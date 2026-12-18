@@ -2,6 +2,7 @@
 <template>
     <div ref="edge"
          class="chat-thread-edge"
+         :inert="isInert || undefined"
          role="separator"
          tabindex="0"
          aria-label="Thread width"
@@ -19,32 +20,38 @@
 </template>
 
 <style scoped>
-/* Straddle the divider without taking any space from either column. */
+/* The line follows the grid edge. Its hit area extends only into the thread so the
+   conversation's scrollbar remains usable all the way to its right edge. */
 .chat-thread-edge {
     position: absolute;
     grid-area: panel;
-    inset: 0 auto 0 -6px;
+    inset: 0 auto 0 0;
     z-index: var(--chat-z-bar);
-    width: 12px;
+    width: 2px;
     cursor: col-resize;
     touch-action: none;
     user-select: none;
 }
 
-.chat-thread-edge:hover::after,
-.chat-thread-edge:active::after,
-.chat-thread-edge:focus-visible::after {
+.chat-thread-edge::before {
     position: absolute;
-    inset: 0 4px;
+    inset: 0 auto 0 0;
+    width: 12px;
     content: "";
+}
+
+.chat-thread-edge:hover,
+.chat-thread-edge:active,
+.chat-thread-edge:focus-visible {
     background: var(--chat-brand-ink);
 }
 </style>
 
 <script setup lang="ts">
-    import { computed, onBeforeUnmount, ref, watchEffect } from "vue";
+    import { computed, onBeforeUnmount, ref, watch, watchEffect } from "vue";
 
     const props = defineProps<{
+        isInert: boolean;
         maxWidth: number;
         preferredWidth: number | null;
     }>();
@@ -105,10 +112,16 @@
         edge.value.setPointerCapture(event.pointerId);
         edge.value.parentElement?.classList.add("is-resizing-thread");
         drag = { pointer: event.pointerId, x: event.clientX, width: width.value };
+        window.addEventListener("blur", onCancel);
     }
 
     function onMove(event: PointerEvent): void {
         if (drag?.pointer === event.pointerId) {
+            if (!(event.buttons & 1)) {
+                onCancel();
+                return;
+            }
+
             preview.value = drag.width + drag.x - event.clientX;
         }
     }
@@ -124,10 +137,22 @@
     }
 
     function onCancel(): void {
+        if (!drag) {
+            return;
+        }
+
+        const { pointer } = drag;
         drag = null;
         preview.value = null;
+        window.removeEventListener("blur", onCancel);
         edge.value?.parentElement?.classList.remove("is-resizing-thread");
+        if (edge.value?.hasPointerCapture(pointer)) {
+            edge.value.releasePointerCapture(pointer);
+        }
     }
+
+    // The closing drawer keeps its width while the column narrows, but no longer takes input.
+    watch(() => props.isInert, onCancel);
 
     onBeforeUnmount(() => {
         onCancel();

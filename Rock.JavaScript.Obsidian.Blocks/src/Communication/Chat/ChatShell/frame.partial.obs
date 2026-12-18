@@ -122,7 +122,7 @@
                                 :subtitle="activeSubtitle"
                                 :facts="activeFacts"
                                 :kind="activeKind"
-                                :isPublic="activeRow?.is_public ?? false"
+                                :isPublic="activeRow?.is_public ?? activeFacts?.is_public ?? false"
                                 :iconUrl="activeRow?.icon_url ?? activeFacts?.icon_url ?? null"
                                 :people="activePeople"
                                 :otherCount="activeRow?.dm_other_count ?? null"
@@ -371,8 +371,8 @@
                 at a time, each drawn in the shared panel host; what it held stays while it closes,
                 so the column narrows over its content rather than over nothing.
             -->
-            <ThreadSplitter v-if="panelKind === 'thread' && threadMaxWidth"
-                            :inert="isPanelInert || undefined"
+            <ThreadSplitter v-if="shownPanel === 'thread' && threadMaxWidth"
+                            :isInert="isPanelInert"
                             :maxWidth="threadMaxWidth"
                             :preferredWidth="computer.threadWidth.value"
                             @change="onThreadWidth"
