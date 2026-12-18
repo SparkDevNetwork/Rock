@@ -51,6 +51,7 @@
                             :sub="posterNames.join(', ')"
                             :isLink="canChangeSecurity"
                             :value="securityValue"
+                            :busy="canChangeSecurity && !bot && isHeld"
                             data-testid="bot-dialog-posters"
                             @click="onSecurity" />
             </SettingGroup>
@@ -58,7 +59,7 @@
             <InlineNotice v-if="error" :note="{ kind: 'error', text: error }" data-testid="bot-dialog-error" />
         </div>
 
-        <!-- Chat's dialog buttons, Create held while the photo uploads or the save is out, as Report is held while it sends. -->
+        <!-- Chat's dialog buttons, Create held while the photo uploads or the save is out, as Report is held while it sends, and a new bot's Who can post with it. -->
         <template #actions>
             <Button kind="line" size="lg" data-testid="dialog-cancel" :disabled="isSaving" @click="emit('close')">Cancel</Button>
             <Button kind="brand"
@@ -138,7 +139,7 @@
             default: () => []
         },
 
-        /** Whether the reader may change who posts, which opens Rock's security from the row. */
+        /** Whether the reader may administrate the bot, or a new one, which lets the row open Rock's security to change who posts. */
         canChangeSecurity: {
             type: Boolean,
             default: false
@@ -188,7 +189,7 @@
 
     const isNameMissing = computed((): boolean => isNameAsked.value && name.value.trim() === "");
 
-    /** Save waits for the photo being uploaded, which it would otherwise go without, and for a save already out. */
+    /** Save waits for the photo being uploaded, which it would otherwise go without, and for a save already out; so does Who can post on a new bot, which saves it first. */
     const isHeld = computed((): boolean => isUploading.value || props.isSaving);
 
     /** The row's value where it opens Rock's security, which holds rules only for a bot that exists, so a new one is made first. */

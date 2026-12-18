@@ -4,6 +4,8 @@
                :type="isButton || isLink ? 'button' : undefined"
                class="chat-sg-row"
                :class="{ 'is-button': isButton || isLink, 'is-danger': isDanger, 'is-asking': isAsking, 'has-choice': hasChoice }"
+               :aria-disabled="busy ? 'true' : undefined"
+               :aria-busy="busy ? 'true' : undefined"
                :role="isListItem ? 'listitem' : undefined">
         <slot name="lead"><Icon v-if="icon" :name="icon" class="chat-sg-ic" /></slot>
         <span class="chat-sg-txt">
@@ -18,7 +20,7 @@
                          data-testid="switch-note"
                          @retry="emit('retry')" />
         </span>
-        <span v-if="value !== null || isLink" class="chat-sg-value" data-testid="setting-value">{{ value }}<Icon v-if="isLink" name="right" size="xs" /></span>
+        <span v-if="value !== null || isLink || busy" class="chat-sg-value" data-testid="setting-value">{{ value }}<span v-if="busy" class="chat-spinner" aria-hidden="true"></span><Icon v-else-if="isLink" name="right" size="xs" /></span>
         <slot :ids="ids"></slot>
     </component>
 </template>
@@ -54,12 +56,17 @@
     transition: background-color var(--chat-t-fast) var(--chat-ease-state);
 }
 
-.chat-sg-row.is-button:hover {
+.chat-sg-row.is-button:not([aria-disabled="true"]):hover {
     background: var(--chat-hover);
 }
 
-.chat-sg-row.is-button:active {
+.chat-sg-row.is-button:not([aria-disabled="true"]):active {
     background: var(--chat-press);
+}
+
+/* Busy keeps its look and its focus, as a busy button does; its spinner and the pointer say it will not act yet. */
+.chat-sg-row[aria-busy="true"] {
+    cursor: progress;
 }
 
 /* The group clips what overflows its corners, so the ring is drawn inside the row and turns with them. */
@@ -87,7 +94,7 @@
     color: var(--chat-danger-ink);
 }
 
-.chat-sg-row.is-danger:hover {
+.chat-sg-row.is-danger:not([aria-disabled="true"]):hover {
     background: var(--chat-danger-soft);
 }
 
@@ -112,6 +119,12 @@
 .chat-sg-sub {
     font-size: var(--chat-fs-small);
     color: var(--chat-muted);
+}
+
+/* The spinner stands where the chevron would, at its size. */
+.chat-sg-value .chat-spinner {
+    width: 13px;
+    height: 13px;
 }
 
 /* The row's value at its end, muted, its chevron beside it. */
@@ -228,6 +241,15 @@
 
         /** The row leads to a page, such as Blocked people: one button, its chevron always drawn, after its value once it has one. */
         isLink: {
+            type: Boolean,
+            default: false
+        },
+
+        /**
+         * A row that is one button cannot act yet: it keeps its focus and says so, as a busy button
+         * does, a spinner in its chevron's place. The press still arrives, for its owner to drop.
+         */
+        busy: {
             type: Boolean,
             default: false
         },

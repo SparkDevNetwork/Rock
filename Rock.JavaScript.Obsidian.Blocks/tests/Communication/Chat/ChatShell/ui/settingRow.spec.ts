@@ -53,6 +53,32 @@ describe("a settings row", () => {
         expect(row.get("[data-testid='setting-value']").text()).toBe("");
     });
 
+    // Held as a busy button is: never disabled, which would drop its focus, so it says so instead.
+    test("a busy row keeps its focus and says it is held, a spinner in its chevron's place, and takes no hover or press look", async () => {
+        const row = mount(SettingRow, { props: { icon: "lock", title: "Who can post", value: "Create and change", isLink: true }, attachTo: document.body });
+        (row.element as HTMLElement).focus();
+
+        await row.setProps({ busy: true });
+        expect(row.attributes("aria-busy")).toBe("true");
+        expect(row.attributes("aria-disabled")).toBe("true");
+        expect(row.attributes("disabled")).toBeUndefined();
+        expect(document.activeElement).toBe(row.element);
+        expect(row.get("[data-testid='setting-value']").text()).toBe("Create and change");
+        expect(row.find("[data-testid='setting-value'] .chat-spinner").exists()).toBe(true);
+        expect(row.findAllComponents(Icon).map(icon => icon.props("name"))).toEqual(["lock"]);
+
+        const style = styleOf("settingRow.partial.obs");
+        expect(ruleOf(style, ".chat-sg-row.is-button:not([aria-disabled=\"true\"]):hover")).toMatch(/background:\s*var\(--chat-hover\)/);
+        expect(ruleOf(style, ".chat-sg-row.is-button:not([aria-disabled=\"true\"]):active")).toMatch(/background:\s*var\(--chat-press\)/);
+        expect(ruleOf(style, ".chat-sg-row[aria-busy=\"true\"]")).toMatch(/cursor:\s*progress/);
+
+        await row.setProps({ busy: false });
+        expect(row.attributes("aria-busy")).toBeUndefined();
+        expect(row.attributes("aria-disabled")).toBeUndefined();
+        expect(row.findAllComponents(Icon).map(icon => icon.props("name"))).toEqual(["lock", "right"]);
+        row.unmount();
+    });
+
     test("draws no value where it has none", () => {
         const row = mount(SettingRow, { props: { title: "This browser" } });
 

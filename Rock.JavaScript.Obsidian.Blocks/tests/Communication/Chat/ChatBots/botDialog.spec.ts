@@ -169,4 +169,44 @@ describe("the bot dialog", () => {
         await wrapper.get("[data-testid='dialog-confirm']").trigger("click");
         expect(wrapper.emitted("save")).toHaveLength(1);
     });
+
+    // Who can post makes the new bot first, so it waits for what Create waits for, and shows it.
+    test("shows who can post held on a new bot while the photo uploads and while the save is out", async () => {
+        let finish: (value: unknown) => void = () => undefined;
+        const upload = jest.fn(() => new Promise(resolve => finish = resolve));
+        const wrapper = draw({ canChangeSecurity: true, upload });
+        const row = wrapper.get("[data-testid='bot-dialog-posters']");
+        await wrapper.get("[data-testid='bot-name']").setValue("Missions");
+        expect(row.attributes("aria-busy")).toBeUndefined();
+
+        const input = wrapper.get("[data-testid='bot-photo-file']");
+        Object.defineProperty(input.element, "files", { value: [new File(["x"], "missions.png", { type: "image/png" })] });
+        await input.trigger("change");
+        expect(row.attributes("aria-busy")).toBe("true");
+        await row.trigger("click");
+        expect(wrapper.emitted("security")).toBeUndefined();
+
+        finish({ isOk: true, value: "f9" });
+        await flushPromises();
+        expect(row.attributes("aria-busy")).toBeUndefined();
+
+        await wrapper.setProps({ isSaving: true });
+        expect(row.attributes("aria-busy")).toBe("true");
+        await row.trigger("click");
+        expect(wrapper.emitted("security")).toBeUndefined();
+
+        await wrapper.setProps({ isSaving: false });
+        await row.trigger("click");
+        expect(wrapper.emitted("security")).toEqual([[{ name: "Missions", description: "", isPhotoChanged: true, photoFileGuid: "f9" }]]);
+    });
+
+    // Rock's security for a bot that exists needs nothing from the dialog, so it opens meanwhile.
+    test("never holds who can post on a bot that exists", async () => {
+        const wrapper = draw({ bot: chip, canChangeSecurity: true, isSaving: true });
+        const row = wrapper.get("[data-testid='bot-dialog-posters']");
+
+        expect(row.attributes("aria-busy")).toBeUndefined();
+        await row.trigger("click");
+        expect(wrapper.emitted("security")).toEqual([[null]]);
+    });
 });
