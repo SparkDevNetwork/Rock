@@ -245,8 +245,9 @@
     margin-bottom: 0;
 }
 
-/* The rows of a step, as Settings draws them, one width for every step. */
+/* The rows of a step, as Settings draws them, one width for every step, at one space under whatever stands above them. */
 .chat-welcome-box {
+    --chat-sg-gap: 0;
     width: 100%;
     max-width: 540px;
     text-align: left;
@@ -388,7 +389,7 @@
     width: 330px;
     max-width: 100%;
     padding: 12px 14px;
-    margin-bottom: 16px;
+    margin-bottom: 20px;
     font-size: var(--chat-fs-small);
     color: var(--chat-muted);
     text-align: left;
