@@ -10481,6 +10481,24 @@ describe("the welcome guide", () => {
         expect(hidden().conversation).toBe(false);
     });
 
+    // Nothing opened the guide, so there is no control to give focus back to: it goes where
+    // opening a conversation puts it, the message box.
+    test("once it closes, focus goes to the message box rather than the page", async () => {
+        standInApp();
+        const w = await mountWithGuide();
+        await openRow(w, team.channel_id);
+        document.querySelector<HTMLElement>("[data-testid='welcome-skip']")!.focus();
+
+        press("welcome-skip");
+        for (let i = 0; i < 6; i++) {
+            await new Promise(resolve => setTimeout(resolve, 0));
+            await settle();
+        }
+
+        expect(guide()).toBeNull();
+        expect((document.activeElement as HTMLElement | null)?.closest("[data-focus-stop='composer']")).not.toBeNull();
+    });
+
     test("a reload halfway starts again at the first step, with the choices made kept", async () => {
         standInApp();
         let w = await mountWithGuide();

@@ -75,7 +75,7 @@
                             <span><b>Anna Kim</b>Can you look at Sunday’s setlist?</span>
                         </div>
                         <SettingGroup class="chat-welcome-box">
-                            <PushSwitch :push="push" title="Notifications on this computer" @on="emit('pushOn')" @off="emit('pushOff')" />
+                            <PushSwitch ref="pushSwitch" :push="push" title="Notifications on this computer" @on="emit('pushOn')" @off="emit('pushOff')" />
                             <SettingRow title="Try it" :sub="push === 'on' ? 'A silent sample, shown only to you' : 'Turn on notifications first'" data-testid="welcome-test">
                                 <Button size="sm" :disabled="push !== 'on'" data-testid="welcome-test-send" @click="desktop.sample()">Send a test</Button>
                             </SettingRow>
@@ -510,7 +510,7 @@
     import { useDesktopApp } from "../composables/useDesktopApp.partial";
     import { PushState } from "../composables/usePush.partial";
     import { isApple } from "../shortcuts.partial";
-    import { useAnnouncerModal } from "../ui/announcer.partial";
+    import { useAnnouncer, useAnnouncerModal } from "../ui/announcer.partial";
     import Avatar from "../ui/avatar.partial.obs";
     import Button from "../ui/button.partial.obs";
     import { focusQuietly, useFocusTrap } from "../ui/focusTrap.partial";
@@ -574,6 +574,9 @@
 
     const desktop = useDesktopApp();
     const isStill = useIsMotionReduced();
+    const announcer = useAnnouncer();
+    /** The notifications switch, drawn once though among the steps' list, so held in a list of one. */
+    const pushSwitch = ref<InstanceType<typeof PushSwitch>[]>([]);
 
     /** The people the scene's panel lists. */
     const members = ["Anna Kim", "Marcus Reed", "Priya Shah", "Jordan Ellis"];
@@ -669,6 +672,24 @@
         else if (before === 2) {
             sceneTimers.forEach(timer => window.clearTimeout(timer));
         }
+    });
+
+    // The computer refusing notifications, the sample's or any, takes Send a test away, perhaps from
+    // under the keyboard: focus stays in the guide, on the step's heading, and the reason is said
+    // at once, with the way back the switch's line gives.
+    watch(() => props.push, (now, before) => {
+        if (before !== "on" || now === "on" || step.value !== 3) {
+            return;
+        }
+
+        void nextTick(() => {
+            const active = document.activeElement as HTMLElement | null;
+            const heading = document.getElementById(`${baseId}-h3`);
+            if (heading && (!active || active === document.body || (active as HTMLButtonElement).disabled || !cardElement.value?.contains(active))) {
+                focusQuietly(heading, { preventScroll: true });
+            }
+            announcer.announce(`Notifications are off. ${pushSwitch.value[0]?.sub ?? ""}`.trim(), "assertive");
+        });
     });
 
     // Off shows the scene finished at once; On plays it again.

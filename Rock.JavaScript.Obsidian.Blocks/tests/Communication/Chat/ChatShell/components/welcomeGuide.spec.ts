@@ -192,6 +192,26 @@ test("Send a test asks the app for its sample, and only once notifications are o
     expect(window.rockChatDesktop!.sample).toHaveBeenCalledTimes(1);
 });
 
+// The computer refusing the sample turns notifications off, which takes Send a test away from
+// under the keyboard: focus stays in the guide, on the step's heading, and the reason is said.
+test("a refused sample keeps focus in the guide and says why, with a way back the app allows", async () => {
+    const w = mountGuide({ push: "on" });
+    for (let i = 0; i < 3; i++) {
+        await w.get("[data-testid='welcome-next']").trigger("click");
+    }
+    await flushPromises();
+    const send = w.get("[data-testid='welcome-test-send']").element as HTMLButtonElement;
+    send.focus();
+    await w.get("[data-testid='welcome-test-send']").trigger("click");
+
+    await w.setProps({ push: "blocked" });
+    await flushPromises();
+
+    expect(document.activeElement?.textContent).toBe("Know when someone needs you");
+    expect(document.querySelector("[role='dialog'] [data-testid='announcer-assertive']")?.textContent)
+        .toContain("Allow it in this computer’s settings, then reopen Rock Chat");
+});
+
 test("names the shortcut the app registers, in this computer's keys", async () => {
     const w = mountGuide();
     const keys = w.findAll("[data-testid='welcome-shortcut'] kbd").map(one => one.text());

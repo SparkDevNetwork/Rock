@@ -63,7 +63,8 @@
                 return { isOn: false, sub: `Nothing pops up on ${device}`, isHeld: false };
 
             case "blocked":
-                return { isOn: false, sub: window.rockChatDesktop ? "Allow it in this computer’s settings, then reload" : "Allow it in browser settings, then reload", isHeld: true };
+                // the desktop app takes no reload keys, so its way back is opening it again
+                return { isOn: false, sub: window.rockChatDesktop ? "Allow it in this computer’s settings, then reopen Rock Chat" : "Allow it in browser settings, then reload", isHeld: true };
 
             // Says why, and asks nothing: a phone-number sign-in has no Keep me logged in box.
             case "not_kept":
@@ -73,6 +74,11 @@
             default:
                 return { isOn: false, sub: "Not available", isHeld: true };
         }
+    });
+
+    defineExpose({
+        /** The line under the switch, which says what off means here or what the person has to do. */
+        sub: computed((): string | null => row.value.sub)
     });
 
     function onToggle(isOn: boolean): void {
