@@ -148,6 +148,13 @@ namespace Rock.DownhillCss
                 }
 
                 BuildTypographyUtilities();
+
+                // Explicit leading overrides the default line height of named text styles.
+                if ( Platform == DownhillPlatform.Mobile )
+                {
+                    _cssBuilder.Append( leadingStylesMobile );
+                }
+
                 BuildColorUtilities();
                 BuildSpacingUtilities();
                 BuildSizeUtilities();
@@ -1080,31 +1087,6 @@ icon {
     opacity: .9;
 }
 
-/* Leading */
-.leading-none {
-    line-height: 1;
-}
-
-.leading-tight {
-    line-height: 1.1;
-}
-
-.leading-snug {
-    line-height: 1.2;
-}
-
-.leading-normal {
-    line-height: 1.25;
-}
-
-.leading-relaxed {
-    line-height: 1.4;
-}
-
-.leading-loose {
-    line-height: 1.6;
-}
-
 /* Text Alignment */
 .text-center {
     text-align: center;
@@ -1376,6 +1358,34 @@ formfield.required .required-indicator,
     color: ?color-interface-strong;
 }
 ";
+            private const string leadingStylesMobile = @"
+/* Leading */
+.leading-none {
+    line-height: 1;
+}
+
+.leading-tight {
+    line-height: 1.1;
+}
+
+.leading-snug {
+    line-height: 1.2;
+}
+
+.leading-normal {
+    line-height: 1.25;
+}
+
+.leading-relaxed {
+    line-height: 1.4;
+}
+
+.leading-loose {
+    line-height: 1.6;
+}
+
+";
+
             private static string baseStylesWeb = @"";
 
             private static string legacyStylesMobile = @"/*
@@ -1631,31 +1641,6 @@ icon {
 
 .o-90 {
     opacity: .9;
-}
-
-/* Leading */
-.leading-none {
-    line-height: 1;
-}
-
-.leading-tight {
-    line-height: 1.1;
-}
-
-.leading-snug {
-    line-height: 1.2;
-}
-
-.leading-normal {
-    line-height: 1.25;
-}
-
-.leading-relaxed {
-    line-height: 1.4;
-}
-
-.leading-loose {
-    line-height: 1.6;
 }
 
 /* Text Alignment */
