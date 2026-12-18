@@ -457,13 +457,20 @@
 }
 
 /*
-    A window zoomed far in, too narrow for the foot's one row: the dots go above the buttons, and a
-    button not offered on this step takes no room, so the last one is always whole.
+    A window zoomed far in, too narrow for the foot's one row: the card takes nearly all of it, the
+    dots go above the buttons, a button not offered on this step takes no room, and the buttons wrap
+    before any is cut, so the last one is always whole.
 */
 @container chat-welcome (max-width: 520px) {
+    .chat-welcome-card {
+        width: calc(100% - 16px);
+    }
+
     .chat-welcome-foot {
         grid-template-columns: auto 1fr;
         row-gap: 8px;
+        padding-right: 12px;
+        padding-left: 12px;
     }
 
     .chat-welcome-dots {
@@ -480,6 +487,9 @@
     .chat-welcome-go {
         grid-row: 2;
         grid-column: 2;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        min-width: 0;
     }
 
     .chat-welcome-foot .is-unneeded {
