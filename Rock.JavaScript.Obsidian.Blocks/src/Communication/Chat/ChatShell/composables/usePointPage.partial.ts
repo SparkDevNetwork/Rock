@@ -35,7 +35,7 @@ export type PointPageDependencies = {
     page: ChatPointPageBag | null | undefined;
 
     activeRow: Readonly<Ref<SidebarRow | null>>;
-    frame: Pick<Frame, "mainView" | "openMainView" | "closeMainView" | "openFromMainView">;
+    frame: Pick<Frame, "mainView" | "openMainView" | "closeMainView" | "openFromMainView" | "isNewMessageHeldUnder">;
     openPerson: ChatPointPageCalls["openPerson"];
 
     /** Begins a mention in the open conversation's box, with words to stand after the person chosen. */
@@ -88,8 +88,15 @@ export function usePointPage(dependencies: PointPageDependencies) {
     /**
      * Begins a point where one counts: the channel open under the page, its people picker up and the
      * sign waiting to follow the person chosen. The reader sends it, so nothing is given by a press.
+     * New message waiting under the page keeps its people and words: opening the channel would let
+     * them go, and leaving its conversation live under the channel would send there.
      */
     async function startPoint(): Promise<void> {
+        if (frame.isNewMessageHeldUnder()) {
+            dependencies.showNotice({ code: "points-new-message", text: "Points are given in channels. Send or close your new message first.", icon: "hash" });
+            return;
+        }
+
         const row = activeRow.value;
         if (row?.room_kind !== "channel" || !row.is_member || !row.can_mention || lockedReason(row, shell.value.state.service)) {
             dependencies.showNotice({ code: "points-channel", text: "Points are given in channels. Open one, then type @name ++.", icon: "hash" });

@@ -326,6 +326,12 @@ export type Frame = MembersPanelViews & ThreadsPanelWiring & PinsPanelWiring & S
     /** A room chosen in the full view: previewed if it has no sidebar row, opened, and the view closed. */
     openFromMainView: (channelId: string, text?: string) => Promise<void>;
 
+    /**
+     * Whether New message waits under the full view on screen with people chosen or words typed,
+     * which opening a room from that view would let go.
+     */
+    isNewMessageHeldUnder: () => boolean;
+
     /** Browse previews a room beside its list, or none, reading the room's history for the preview. */
     onPreview: (channelId: string | null) => void;
 
@@ -1027,6 +1033,11 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         if (await landing === "more") {
             dependencies.showNotice(tooFarBackNotice);
         }
+    }
+
+    function isNewMessageHeldUnder(): boolean {
+        const directMessages = shell.value.directMessages;
+        return isNewMessageUnder && canKeepNewMessage() && (directMessages.chosen.length > 0 || !!directMessages.boxText.trim());
     }
 
     /**
@@ -1825,6 +1836,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         openMainView,
         closeMainView,
         openFromMainView,
+        isNewMessageHeldUnder,
         onPreview,
         onPreviewJoin,
         openAddPeople,

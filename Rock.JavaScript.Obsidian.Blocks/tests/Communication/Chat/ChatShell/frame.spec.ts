@@ -9877,6 +9877,38 @@ describe("a plugin's page about points", () => {
         expect(directMessagesOf().close).not.toHaveBeenCalled();
     });
 
+    // Give a point opens the channel underneath, which would let go of New message and its words;
+    // keeping New message live under the channel would leave its conversation as the send target.
+    test("opened over New message with people and words, Give a point keeps the draft and says where a point is given", async () => {
+        const w = await mountBlock(1200);
+        setPoints(true);
+        await openRow(w, team.channel_id);
+        await w.get("[data-testid='new-message']").trigger("click");
+        Object.assign(directMessagesOf(), {
+            chosen: [annaPerson],
+            boxText: "See you Saturday",
+            lookup: { status: "new", channelId: null, isSlow: false },
+            draft: { people: [annaPerson], status: "draft", body: "", channelGuid: null, phase: null }
+        });
+        await settle();
+        await openPage(w);
+
+        pageCalls().startPoint();
+        await settle();
+        await settle();
+
+        expect(w.get("[data-testid='main-view']").attributes("data-kind")).toBe("points");
+        expect(document.body.textContent).toContain("Points are given in channels. Send or close your new message first.");
+        expect(directMessagesOf().close).not.toHaveBeenCalled();
+        expect((mockShell!.drafts as { of: (place: string) => { text: string } }).of(team.channel_id).text).toBe("");
+
+        pageCalls().close();
+        await settle();
+        const view = w.get("[data-testid='main-view']");
+        expect(view.attributes("data-kind")).toBe("newdm");
+        expect(view.get("[data-testid='composer-input']").element.textContent).toBe("See you Saturday");
+    });
+
     test("a phone's Back leaves the page for the conversation it was opened over", async () => {
         const w = await mountBlock(390);
         setPoints(true);
