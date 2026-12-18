@@ -66,6 +66,12 @@ describe("a settings group", () => {
         expect(ruleOf(styleOf("settingGroup.partial.obs"), ".chat-sg")).toMatch(/position:\s*relative/);
     });
 
+    // Its rows are its width, so it is what they measure to say whether a choice stands beside its
+    // words or under them, wherever the group is drawn and whatever the screen.
+    test("is the width its rows measure themselves by", () => {
+        expect(ruleOf(styleOf("settingGroup.partial.obs"), ".chat-sg")).toMatch(/container:\s*chat-sg\s*\/\s*inline-size;/);
+    });
+
     describe("the Leave motion's order", () => {
         /** A browser's layout in one respect: each row 44 px tall, stacked from the group's top. */
         const rowHeight = 44;

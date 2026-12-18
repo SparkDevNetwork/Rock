@@ -131,7 +131,7 @@
                         <SettingRow title="Channels"
                                     sub="Unless you set a channel yourself"
                                     :note="notifyNotes.notify_default ?? null"
-                                    :isStacked="isPhone"
+                                    hasChoice
                                     data-testid="settings-channels">
                             <template #default="{ ids }">
                                 <Segmented :options="channelSegments"

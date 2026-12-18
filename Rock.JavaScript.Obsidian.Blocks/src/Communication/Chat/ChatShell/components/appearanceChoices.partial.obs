@@ -1,7 +1,7 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
     <SettingGroup v-if="lightOrDark">
-        <SettingRow title="Light or dark" :sub="lightOrDark.caption" :note="lightOrDark.note" :isStacked="isPhone" data-testid="settings-appearance">
+        <SettingRow title="Light or dark" :sub="lightOrDark.caption" :note="lightOrDark.note" hasChoice data-testid="settings-appearance">
             <template #default="{ ids }">
                 <Segmented :options="appearances"
                            :modelValue="lightOrDark.value"
@@ -21,7 +21,7 @@
                 <p>Morning team! Setlist for Sunday is up.</p>
             </div>
         </div>
-        <SettingRow title="Text size" :note="textSizeNote" :isStacked="isPhone" data-testid="text-size">
+        <SettingRow title="Text size" :note="textSizeNote" hasChoice data-testid="text-size">
             <template #default="{ ids }">
                 <Segmented :options="textSizes"
                            :modelValue="computer?.textSize.value ?? 'default'"
@@ -32,7 +32,7 @@
         </SettingRow>
     </SettingGroup>
     <SettingGroup label="Motion">
-        <SettingRow title="Animations" :note="animationsNote" :isStacked="isPhone" data-testid="animations">
+        <SettingRow title="Animations" :note="animationsNote" hasChoice data-testid="animations">
             <template #default="{ ids }">
                 <Segmented :options="animationChoices"
                            :modelValue="computer?.animations.value ?? 'system'"

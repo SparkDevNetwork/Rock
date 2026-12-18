@@ -635,6 +635,7 @@ describe("the desktop app", () => {
         expect(choices).toHaveLength(place === "a Rock page" ? 2 : 3);
         for (const choice of choices) {
             expect(choice.element.parentElement?.classList.contains("chat-sg-row")).toBe(true);
+            expect(choice.element.parentElement?.classList.contains("has-choice")).toBe(true);
             expect(choice.attributes("style") ?? "").not.toMatch(/width/);
         }
         const sources = ["appearanceChoices.partial.obs", "chatSettings.partial.obs"].map(file => readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components", file), "utf8"));
@@ -1787,6 +1788,7 @@ describe("the Notifications section", () => {
         const channels = w.get("[data-testid='settings-channels']");
         expect(plain(channels.get(".chat-sg-title").text())).toBe("Channels");
         expect(plain(channels.get(".chat-sg-sub").text())).toBe("Unless you set a channel yourself");
+        expect(channels.classes()).toContain("has-choice");
         const control = channels.get("[role='radiogroup']");
         expect(document.getElementById(control.attributes("aria-labelledby") ?? "")?.textContent?.trim()).toBe("Channels");
         const options = channels.findAll("[role='radio']");

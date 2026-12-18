@@ -71,6 +71,9 @@
     /* A list reads its rows' places from its own top, the one box they glide in. */
     position: relative;
 
+    /* Its rows are its width, so they measure it to say whether a choice fits beside its words. */
+    container: chat-sg / inline-size;
+
     overflow: hidden;
     background: var(--chat-surface);
     border: 1px solid var(--chat-line);

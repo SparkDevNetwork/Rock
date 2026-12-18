@@ -3,7 +3,7 @@
     <component :is="isButton || isLink ? 'button' : 'div'"
                :type="isButton || isLink ? 'button' : undefined"
                class="chat-sg-row"
-               :class="{ 'is-button': isButton || isLink, 'is-danger': isDanger, 'is-asking': isAsking, 'is-stacked': isStacked }"
+               :class="{ 'is-button': isButton || isLink, 'is-danger': isDanger, 'is-asking': isAsking, 'has-choice': hasChoice }"
                :role="isListItem ? 'listitem' : undefined">
         <slot name="lead"><Icon v-if="icon" :name="icon" class="chat-sg-ic" /></slot>
         <span class="chat-sg-txt">
@@ -26,7 +26,7 @@
 <style scoped>
 /*
     A choice of a few in a row takes one width in every row, so rows one above another line their
-    choices up segment under segment whatever their words; a stacked row gives it the row's width.
+    choices up segment under segment whatever their words; a row too narrow for both gives it its whole width.
 */
 .chat-sg-row {
     --chat-seg-width: 288px;
@@ -125,16 +125,23 @@
     color: var(--chat-muted);
 }
 
-/* A control too wide to stand beside its words stands under them, the row's width. */
-.chat-sg-row.is-stacked {
-    --chat-seg-width: 100%;
-    flex-wrap: wrap;
-    padding-top: 12px;
-    padding-bottom: 12px;
-}
+/*
+    A choice of a few stands under its words, the row's width, once the row is too narrow for both:
+    under 200px left for its label beside the gap, the choice and the row's padding. It is the row's
+    width that says so, measured by the group it is drawn in, never the screen's, since a window with
+    the sections beside Settings can leave a row narrower than a phone's.
+*/
+@container chat-sg (max-width: 524px) {
+    .chat-sg-row.has-choice {
+        --chat-seg-width: 100%;
+        flex-wrap: wrap;
+        padding-top: 12px;
+        padding-bottom: 12px;
+    }
 
-.chat-sg-row.is-stacked .chat-sg-txt {
-    flex-basis: 100%;
+    .chat-sg-row.has-choice .chat-sg-txt {
+        flex-basis: 100%;
+    }
 }
 
 /*
@@ -231,8 +238,8 @@
             default: false
         },
 
-        /** The row's control stands under its words, the row's width, as a choice of a few does on a phone. */
-        isStacked: {
+        /** The row's control is a choice of a few: one width in every row, under its words once the row is too narrow for both. */
+        hasChoice: {
             type: Boolean,
             default: false
         },

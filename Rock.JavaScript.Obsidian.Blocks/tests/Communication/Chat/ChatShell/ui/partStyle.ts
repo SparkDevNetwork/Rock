@@ -62,11 +62,11 @@ export function ruleOf(style: string, selector: string): string {
     return bodies.join(";");
 }
 
-/** Each `@media` block of a style, its query and its rules, braces matched so nested rules stay whole. */
-function mediaBlocks(style: string): Array<{ query: string, start: number, end: number, body: string }> {
+/** Each `@media` block of a style, or each block of another rule such as `@container`, its query and its rules, braces matched so nested rules stay whole. */
+function mediaBlocks(style: string, rule = "media"): Array<{ query: string, start: number, end: number, body: string }> {
     const blocks: Array<{ query: string, start: number, end: number, body: string }> = [];
 
-    for (const match of style.matchAll(/@media\s*([^{]+)\{/g)) {
+    for (const match of style.matchAll(new RegExp(`@${rule}\\s*([^{]+)\\{`, "g"))) {
         const open = (match.index ?? 0) + match[0].length;
         let depth = 1;
         let at = open;
@@ -83,6 +83,11 @@ function mediaBlocks(style: string): Array<{ query: string, start: number, end: 
 /** The rules inside every `@media` block of a style whose query is exactly the one given, joined. */
 export function mediaOf(style: string, query: string): string {
     return mediaBlocks(style).filter(block => block.query === query).map(block => block.body).join("\n");
+}
+
+/** The rules inside every `@container` block of a style whose query is exactly the one given, joined. */
+export function containerOf(style: string, query: string): string {
+    return mediaBlocks(style, "container").filter(block => block.query === query).map(block => block.body).join("\n");
 }
 
 /** A style with every `@media` block taken out: the rules that hold on every screen. */

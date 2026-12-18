@@ -20,7 +20,7 @@
 import { mount } from "@vue/test-utils";
 import Icon from "../../../../../src/Communication/Chat/ChatShell/ui/icon.partial.obs";
 import SettingRow from "../../../../../src/Communication/Chat/ChatShell/ui/settingRow.partial.obs";
-import { ruleOf, styleOf } from "./partStyle";
+import { containerOf, ruleOf, styleOf } from "./partStyle";
 
 describe("a settings row", () => {
     test("shows its value at its end, muted, with no chevron while it leads nowhere", () => {
@@ -91,10 +91,34 @@ describe("a settings row", () => {
     });
 
     // Every row holding a choice of a few gives it one width, so rows one above another line their
-    // choices up segment under segment, whatever their words; a stacked row gives it the row's width.
-    test("gives a choice in it one width for every row, and a stacked row's whole width", () => {
+    // choices up segment under segment, whatever their words. Whether the choice stands beside its
+    // words or under them is the row's width to say, not the screen's: a window with the sections
+    // beside Settings can leave a row narrower than a phone's, and its words must never be squeezed
+    // to a letter a line. Under the label's least room plus the choice, the choice goes under them,
+    // the row's width.
+    test("gives a choice in it one width for every row, and the row's whole width once too narrow for both", () => {
         const style = styleOf("settingRow.partial.obs");
         expect(ruleOf(style, ".chat-sg-row")).toMatch(/--chat-seg-width:\s*288px;/);
-        expect(ruleOf(style, ".chat-sg-row.is-stacked")).toMatch(/--chat-seg-width:\s*100%;/);
+
+        const narrow = containerOf(style, "chat-sg (max-width: 524px)");
+        expect(ruleOf(narrow, ".chat-sg-row.has-choice")).toMatch(/--chat-seg-width:\s*100%;/);
+        expect(ruleOf(narrow, ".chat-sg-row.has-choice")).toMatch(/flex-wrap:\s*wrap;/);
+        expect(ruleOf(narrow, ".chat-sg-row.has-choice .chat-sg-txt")).toMatch(/flex-basis:\s*100%;/);
+        expect(style).not.toMatch(/is-stacked/);
+    });
+
+    // The query's width is the label's least room, the gap, the choice and the row's padding.
+    test("goes under its words at the width where the label would have less than 200px", () => {
+        const style = styleOf("settingRow.partial.obs");
+        const row = ruleOf(style, ".chat-sg-row");
+        const padding = row.match(/padding:\s*\d+px\s+(\d+)px\s+\d+px\s+(\d+)px;/)!;
+        const gap = Number(row.match(/gap:\s*(\d+)px;/)![1]);
+        const choice = Number(row.match(/--chat-seg-width:\s*(\d+)px;/)![1]);
+        expect(200 + gap + choice + Number(padding[1]) + Number(padding[2])).toBe(524);
+    });
+
+    test("a row holding a choice says so, whatever the screen", () => {
+        expect(mount(SettingRow, { props: { title: "Text size", hasChoice: true } }).classes()).toContain("has-choice");
+        expect(mount(SettingRow, { props: { title: "Members" } }).classes()).not.toContain("has-choice");
     });
 });
