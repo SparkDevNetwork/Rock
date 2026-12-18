@@ -89,6 +89,7 @@ namespace Rock.Tests.Lms
         [TestMethod]
         [DataRow( typeof( AcknowledgmentComponent ), "content" )]
         [DataRow( typeof( AssessmentComponent ), "header" )]
+        [DataRow( typeof( ContentArticleComponent ), "header" )]
         [DataRow( typeof( FileUploadComponent ), "instructions" )]
         [DataRow( typeof( FileUploadComponent ), "rubric" )]
         [DataRow( typeof( PointAssessmentComponent ), "instructions" )]
