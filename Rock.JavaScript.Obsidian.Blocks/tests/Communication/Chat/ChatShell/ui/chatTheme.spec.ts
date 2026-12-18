@@ -92,7 +92,8 @@ function walk(css: string, media: string, sheet: Sheet): void {
             close++;
         }
 
-        const prelude = css.slice(i, open).trim();
+        // An import ends at its semicolon and has no block, so it is not part of the selector that follows it.
+        const prelude = css.slice(i, open).replace(/@import[^;]*;/g, "").trim();
         const inner = css.slice(open + 1, close - 1);
 
         // A feature query is read as a condition of its own, as a media query is.
