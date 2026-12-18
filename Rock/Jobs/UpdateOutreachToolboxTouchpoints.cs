@@ -32,6 +32,7 @@ using Rock.Enums.Core;
 using Rock.Enums.Engagement;
 using Rock.Mobile;
 using Rock.Model;
+using Rock.Security;
 using Rock.Web.Cache;
 
 namespace Rock.Jobs
@@ -1267,8 +1268,22 @@ namespace Rock.Jobs
                 };
             }
 
+            /*
+                12/18/26 - JMH
+
+                The push text includes the contact's name, which any app user can enter, and the transport renders it as Lava.
+                So it renders with no Lava commands and with person tokens turned off.
+                The command list is empty rather than null because null falls back to the default commands.
+
+                Reason: App users are not trusted Lava authors.
+            */
+            pushMessage.EnabledLavaCommands = string.Empty;
             pushMessage.AddRecipient( recipient );
-            pushMessage.Send();
+
+            using ( PersonTokenScope.RestrictTo( null ) )
+            {
+                pushMessage.Send();
+            }
         }
 
         /// <summary>
@@ -1313,8 +1328,22 @@ namespace Rock.Jobs
                 };
             }
 
+            /*
+                12/18/26 - JMH
+
+                The push text includes contact names, which any app user can enter, and the transport renders it as Lava.
+                So it renders with no Lava commands and with person tokens turned off.
+                The command list is empty rather than null because null falls back to the default commands.
+
+                Reason: App users are not trusted Lava authors.
+            */
+            pushMessage.EnabledLavaCommands = string.Empty;
             pushMessage.AddRecipient( recipient );
-            pushMessage.Send();
+
+            using ( PersonTokenScope.RestrictTo( null ) )
+            {
+                pushMessage.Send();
+            }
         }
 
         /// <summary>
