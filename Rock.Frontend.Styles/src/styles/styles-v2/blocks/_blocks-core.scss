@@ -1345,6 +1345,12 @@ body.hide-block-role-secondary .block-instance.block-role-secondary:not(.block-r
     border: 0;
   }
 
+  // When the card is compact, DisplayCard stacks the row into a centered column. The right margin only spaces the
+  // toggle from the avatar side by side, so drop it there or it pushes the toggle off center.
+  &.is-compact .reminder-list-card-toggle {
+    margin-right: 0;
+  }
+
   &-toggle.is-complete,
   &-toggle:hover:not(.is-complete) {
     color: var(--color-success-strong);
