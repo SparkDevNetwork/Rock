@@ -3487,7 +3487,19 @@ WHERE re.[SourceEntityTypeId] = @SourceEntityTypeId
                     if ( g.Key.CommunicationType == CommunicationType.SMS )
                     {
                         title = "SMS";
-                        content = g.Key.SMSMessage.ResolveMergeFields( mergeFields );
+
+                        /*
+                            12/18/26 - JMH
+
+                            The text message is written by the person who sent it from the request,
+                            so it renders with no Lava commands and with person tokens turned off.
+
+                            Reason: Text message senders are not trusted Lava authors.
+                        */
+                        using ( PersonTokenScope.RestrictTo( null ) )
+                        {
+                            content = g.Key.SMSMessage.ResolveMergeFields( mergeFields, new List<string>() );
+                        }
                     }
                     else
                     {
