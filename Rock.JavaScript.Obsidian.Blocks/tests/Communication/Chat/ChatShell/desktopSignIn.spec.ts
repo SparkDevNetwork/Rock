@@ -2,16 +2,22 @@
 import { mount } from "@vue/test-utils";
 import DesktopSignIn from "../../../../src/Communication/Chat/desktopSignIn.obs";
 import { useConfigurationValues } from "@Obsidian/Utility/block";
+import { animationsKey } from "../../../../src/Communication/Chat/ChatShell/ui/viewport.partial";
 
 jest.mock("@Obsidian/Utility/block", () => ({ useConfigurationValues: jest.fn() }));
 
 describe("desktop sign-in", () => {
     it("posts only the protected request to Rock after the person chooses an account", () => {
         (useConfigurationValues as jest.Mock).mockReturnValue({ desktopAccount: "Ada <Test> (ada)", desktopRequestToken: "signed-request" });
+        // Nothing of chat's is read or kept here, drafts above all: only the computer's Animations
+        // choice, which every chat root follows.
         const storage = jest.spyOn(window, "localStorage", "get");
+        const reads = jest.spyOn(Storage.prototype, "getItem");
+        const others = (["setItem", "removeItem", "key", "clear"] as const).map(name => jest.spyOn(Storage.prototype, name));
         const wrapper = mount(DesktopSignIn);
-        expect(storage).not.toHaveBeenCalled();
-        storage.mockRestore();
+        expect(reads.mock.calls).toEqual(storage.mock.calls.map(() => [animationsKey]));
+        others.forEach(other => expect(other).not.toHaveBeenCalled());
+        [storage, reads, ...others].forEach(spy => spy.mockRestore());
         expect(wrapper.classes()).toContain("chat-page");
         expect(wrapper.get("h1").text()).toBe("Continue as Ada <Test>?");
         expect(wrapper.get("h1").attributes("title")).toBe("Ada <Test> (ada)");
