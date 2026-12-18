@@ -32,9 +32,11 @@ using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Doors;
 using Rock.Communication.Chat.Platform.Session;
 using Rock.Communication.Chat.Platform.Sync;
+using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
 using Rock.Tests.Communication.Chat.Platform.Session;
+using Rock.Tests.Shared.TestFramework;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatBots;
 
 namespace Rock.Tests.Communication.Chat.Platform.Doors
@@ -263,6 +265,52 @@ namespace Rock.Tests.Communication.Chat.Platform.Doors
         public void APostHolderMayPostAsAnOnBot()
         {
             Assert.IsNull( ChatDoorHelper.RefusalToPost( OnBot(), ChatDoorHelper.RightsFrom( true, true, false, ChatMintGate.Ok ) ) );
+        }
+
+        [TestMethod]
+        public void RocksSecurityIsOfferedOnlyToSomeoneWhoMayAdministrateTheBot()
+        {
+            // Rock's security dialog asks for Administrate, so someone holding Edit alone would be
+            // sent to a refusal.
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                var person = new Person { Id = 5 };
+
+                Assert.IsFalse( ChatDoorHelper.SecurityEntityTypeIdKeyOf( AuthorizedBot( mayPost: true ), person ).IsNullOrWhiteSpace(), "someone who may administrate it" );
+                Assert.IsNull( ChatDoorHelper.SecurityEntityTypeIdKeyOf( AuthorizedBot( mayPost: true, mayAdministrate: false ), person ), "someone who may only edit it" );
+                Assert.IsNull( ChatDoorHelper.SecurityEntityTypeIdKeyOf( AuthorizedBot( mayPost: true ), null ), "nobody signed in" );
+            }
+        }
+
+        [TestMethod]
+        public void AnOpenedBotOffersRocksSecurityOnlyToSomeoneWhoMayAdministrateIt()
+        {
+            using ( var app = TestHelper.CreateScopedRockApp() )
+            {
+                foreach ( var mayAdministrate in new[] { true, false } )
+                {
+                    // Neither person has an alias, so the bot opens without asking the platform. The
+                    // reader may not edit it, since an editor's workflows are read by SQL no mock
+                    // answers, so the key here follows Administrate alone.
+                    var bot = AuthorizedBot( mayPost: false, mayAdministrate: mayAdministrate, mayEdit: false );
+                    bot.Id = 1;
+                    bot.Person = new Person { Id = BotPersonId, LastName = "Chip" };
+
+                    var opened = ChatDoorHelper.OpenBot( bot, new Person { Id = 5 }, null, ChatSessionFixture.ValidConfig(), app.App.CreateRockContext() );
+
+                    Assert.IsTrue( opened.IsOk, opened.Refusal );
+                    Assert.AreEqual( mayAdministrate, opened.Value.SecurityEntityTypeIdKey.IsNotNullOrWhiteSpace() );
+                }
+            }
+        }
+
+        [TestMethod]
+        public void ThePageOffersRocksSecurityForANewBotByTheSameRight()
+        {
+            // The unit tests cannot load the blocks project, so its source is read.
+            var source = System.IO.File.ReadAllText( System.IO.Path.Combine( RepositoryRoot(), "Rock.Blocks", "Communication", "Chat", "ChatBots.cs" ) );
+
+            Assert.IsTrue( source.Contains( "box.SecurityEntityTypeIdKey = ChatDoorHelper.SecurityEntityTypeIdKeyOf( new ChatBot(), person );" ) );
         }
 
         #endregion Rights
@@ -1021,13 +1069,15 @@ namespace Rock.Tests.Communication.Chat.Platform.Doors
         }
 
         /// <summary>
-        /// A bot whose every Rock security right is granted, or every one but Post.
+        /// A bot whose every Rock security right is granted, but for Post, Administrate and Edit where they are held back.
         /// </summary>
-        private static ChatBot AuthorizedBot( bool mayPost )
+        private static ChatBot AuthorizedBot( bool mayPost, bool mayAdministrate = true, bool mayEdit = true )
         {
             var bot = new Moq.Mock<ChatBot> { CallBase = true };
             bot.Setup( b => b.IsAuthorized( Moq.It.IsAny<string>(), Moq.It.IsAny<Person>() ) ).Returns( true );
             bot.Setup( b => b.IsAuthorized( ChatBot.PostAction, Moq.It.IsAny<Person>() ) ).Returns( mayPost );
+            bot.Setup( b => b.IsAuthorized( Rock.Security.Authorization.ADMINISTRATE, Moq.It.IsAny<Person>() ) ).Returns( mayAdministrate );
+            bot.Setup( b => b.IsAuthorized( Rock.Security.Authorization.EDIT, Moq.It.IsAny<Person>() ) ).Returns( mayEdit );
 
             return bot.Object;
         }

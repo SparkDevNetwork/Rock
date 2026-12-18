@@ -73,7 +73,7 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatBots
         public List<string> PosterNames { get; set; }
 
         /// <summary>
-        /// Gets or sets the bot's entity type key, which Rock's security dialog opens the bot by; null for a reader who may not edit it.
+        /// Gets or sets the bot's entity type key, which Rock's security dialog opens the bot by; null for a reader who may not administrate it.
         /// </summary>
         public string SecurityEntityTypeIdKey { get; set; }
 

@@ -51,6 +51,12 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatBots
         public List<string> DefaultPosterNames { get; set; }
 
         /// <summary>
+        /// Gets or sets the bot entity type's key, which Rock's security dialog opens a new bot by
+        /// once it is made; null for a reader who may not administrate a new bot.
+        /// </summary>
+        public string SecurityEntityTypeIdKey { get; set; }
+
+        /// <summary>
         /// Gets or sets the address of Rock's Workflow Configuration page, where a workflow is set
         /// to post as a bot; null for a reader that page does not let in.
         /// </summary>

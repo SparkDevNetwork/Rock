@@ -59,7 +59,7 @@ export type ChatBotDetailBag = {
     /** Gets or sets its posts in the channels the reader can read, oldest first. */
     posts?: ChatBotPostBag[] | null;
 
-    /** Gets or sets the bot's entity type key, which Rock's security dialog opens the bot by; null for a reader who may not edit it. */
+    /** Gets or sets the bot's entity type key, which Rock's security dialog opens the bot by; null for a reader who may not administrate it. */
     securityEntityTypeIdKey?: string | null;
 
     /** Gets or sets the workflows posting as it; empty for a reader who may not edit it. */

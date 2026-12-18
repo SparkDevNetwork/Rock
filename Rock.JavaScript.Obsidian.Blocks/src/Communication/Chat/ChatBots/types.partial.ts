@@ -146,7 +146,7 @@ export type BotDetail = {
     /** Who may post as it, by the names Rock security gives them. */
     posterNames: string[];
 
-    /** The bot's entity type, which Rock's security dialog opens the bot by; null for a reader who may not change who posts. */
+    /** The bot's entity type, which Rock's security dialog opens the bot by; null for a reader who may not administrate the bot, whom that dialog refuses. */
     securityEntityTypeIdKey: string | null;
 
     /** The workflows posting as it; empty for a reader who may not post as it. */
@@ -197,6 +197,9 @@ export type BotsPageConfig = {
 
     /** Who can post as a new bot until someone changes it, by Rock security's names. */
     defaultPosterNames?: string[] | null;
+
+    /** The bot entity type, which Rock's security dialog opens a new bot by once made; null for a reader who may not administrate a new bot. */
+    securityEntityTypeIdKey?: string | null;
 
     /** Rock's Workflow Configuration page, for a reader it lets in; null for anyone else. */
     workflowHelpUrl?: string | null;

@@ -51,6 +51,12 @@ export type ChatBotsInitializationBox = {
     photoFileTypeGuid?: Guid | null;
 
     /**
+     * Gets or sets the bot entity type's key, which Rock's security dialog opens a new bot by
+     * once it is made; null for a reader who may not administrate a new bot.
+     */
+    securityEntityTypeIdKey?: string | null;
+
+    /**
      * Gets or sets the bot the page opens first, as the address names it from a bot's card in
      * chat; null when the address names none of the bots listed, and the first bot opens.
      */

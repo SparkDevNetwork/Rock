@@ -63,12 +63,13 @@ function answer(answers: Answers): void {
     });
 }
 
-async function draw(config: Record<string, unknown>): Promise<VueWrapper> {
+/** Draws the page for a reader who may make bots and administrate them, unless the config says otherwise. */
+async function draw(config: Record<string, unknown>, stubs: Record<string, boolean> = {}): Promise<VueWrapper> {
     for (const key of Object.keys(mockConfig)) {
         delete mockConfig[key];
     }
-    Object.assign(mockConfig, { canCreate: true, defaultPosterNames: ["Rock Administrators", "Chat Administrators"], workflowHelpUrl: "/help", personAliasGuid: "me", personName: "Alisha Marble", ...config });
-    const wrapper = mount(ChatBots, { attachTo: document.body });
+    Object.assign(mockConfig, { canCreate: true, defaultPosterNames: ["Rock Administrators", "Chat Administrators"], securityEntityTypeIdKey: "et1", workflowHelpUrl: "/help", personAliasGuid: "me", personName: "Alisha Marble", ...config });
+    const wrapper = mount(ChatBots, { attachTo: document.body, global: { stubs } });
     await flushPromises();
     return wrapper;
 }
@@ -656,6 +657,27 @@ describe("the Chat Bots page", () => {
         expect(wrapper.get("[data-testid='header-title']").text()).toBe("Missions");
         expect(wrapper.find(".chat-dialog").exists()).toBe(false);
         expect(mockShowSecurity.mock.calls).toEqual([["et1", "b3", "Missions"]]);
+    });
+
+    // Rock's security asks for Administrate, which Edit does not bring, so whoever may make a bot and
+    // no more reads who can post and is never sent to a dialog that refuses them.
+    test("tells someone who may make and edit bots but not administrate them who can post, with no way to change it", async () => {
+        const chip = bot("b1", "Chip");
+        answer({ OpenBot: () => ok(detail(chip, [], { securityEntityTypeIdKey: null })), GetChannels: () => ok([prayer]) });
+        const wrapper = await draw({ bots: [chip], securityEntityTypeIdKey: null });
+
+        for (const opener of ["new-bot", "bot-edit"]) {
+            await wrapper.get(`[data-testid='${opener}']`).trigger("click");
+            const row = wrapper.get("[data-testid='bot-dialog-posters']");
+            expect(row.element.tagName).toBe("DIV");
+            expect(row.text()).toContain("Chat Administrators");
+            expect(row.text()).not.toContain("Create and change");
+            await row.trigger("click");
+            await wrapper.get("[data-testid='dialog-cancel']").trigger("click");
+        }
+
+        expect(actions()).not.toContain("SaveBot");
+        expect(mockShowSecurity).not.toHaveBeenCalled();
     });
 
     test("opens no security for a new bot the server refused, and says why in the dialog", async () => {

@@ -103,7 +103,7 @@
                    :isOpen="isDialogOpen"
                    :bot="opening.detail?.bot ?? null"
                    :posterNames="opening.detail?.posterNames ?? config.defaultPosterNames ?? []"
-                   :canChangeSecurity="!opening.detail || !!opening.detail.securityEntityTypeIdKey"
+                   :canChangeSecurity="!!(opening.detail ?? config).securityEntityTypeIdKey"
                    :error="dialogError"
                    :isSaving="isSaving"
                    :upload="data.uploadPhoto"
@@ -1023,7 +1023,8 @@
     /**
      * Who can post is Rock security's Post right on the bot, changed in Rock's own dialog. A new
      * bot is made first, as Create makes it, and Rock's dialog opens over it; one that was refused
-     * stays in chat's dialog with the reason. Whoever may make a bot may change who posts as it.
+     * stays in chat's dialog with the reason. Rock's dialog asks for Administrate, so only someone
+     * who holds it is given the key it opens by.
      */
     async function onSecurity(facts: BotFacts | null): Promise<void> {
         let secured = opening.value.detail;

@@ -90,6 +90,7 @@ namespace Rock.Blocks.Communication.Chat
             box.CanCreate = ChatDoorHelper.MayCreateBot( person );
             box.PhotoFileTypeGuid = Rock.SystemGuid.BinaryFiletype.PERSON_IMAGE.AsGuid();
             box.DefaultPosterNames = ChatDoorHelper.PosterNames( ( int? ) null, RockContext );
+            box.SecurityEntityTypeIdKey = ChatDoorHelper.SecurityEntityTypeIdKeyOf( new ChatBot(), person );
             box.PersonAliasGuid = person.PrimaryAliasGuid;
             box.PersonName = person.FullName;
             box.PersonPhotoUrl = person.PhotoUrl;

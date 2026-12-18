@@ -202,6 +202,19 @@ namespace Rock.Communication.Chat.Platform.Doors
             return person != null && new ChatBot().IsAuthorized( Authorization.EDIT, person );
         }
 
+        /// <summary>
+        /// The key Rock's security dialog opens a bot by, where who may post as it is changed, or
+        /// null for a person that dialog would refuse: it asks for Administrate, which Edit does
+        /// not imply. For a new bot, one not yet saved answers as the new bot would inherit.
+        /// </summary>
+        /// <param name="bot">The bot, or one not yet saved for a new bot.</param>
+        /// <param name="person">The person, or null for nobody signed in.</param>
+        /// <returns>The bot entity type's key, or null.</returns>
+        internal static string SecurityEntityTypeIdKeyOf( ChatBot bot, Person person )
+        {
+            return person != null && bot.IsAuthorized( Authorization.ADMINISTRATE, person ) ? EntityTypeCache.Get<ChatBot>()?.IdKey : null;
+        }
+
         #endregion Rights
 
         #region Ways in
@@ -376,6 +389,7 @@ namespace Rock.Communication.Chat.Platform.Doors
             var configured = rights.CanEdit ? ConfiguredWorkflowTypeIds( bot.Guid, rockContext ) : new List<int>();
 
             var detail = ShapeDetail( rights, ToBotBag( bot, rights ), timeline, PosterNames( bot.Id, rockContext ), configured, rockContext );
+            detail.SecurityEntityTypeIdKey = SecurityEntityTypeIdKeyOf( bot, viewer );
             AddComingUp( detail, rights, timeline.ComingUp, viewer, rockContext );
 
             return BotAnswer<ChatBotDetailBag>.Ok( detail );
@@ -406,7 +420,6 @@ namespace Rock.Communication.Chat.Platform.Doors
                     .ToList(),
                 NextCursor = timeline.NextCursor,
                 PosterNames = posterNames,
-                SecurityEntityTypeIdKey = rights.CanEdit ? EntityTypeCache.Get<ChatBot>()?.IdKey : null,
                 Workflows = rights.CanEdit ? WorkflowRows( configuredWorkflowTypeIds, timeline.Workflows, DescribeWorkflowType ) : new List<ChatBotWorkflowBag>()
             };
         }
