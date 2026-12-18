@@ -23,7 +23,7 @@
 // spares what is named rock-chat:computer.
 
 import { onScopeDispose, readonly, Ref, ref, watch } from "vue";
-import { AnimationsChoice, setAnimationsChoice } from "../ui/viewport.partial";
+import { AnimationsChoice, animationsKey, setAnimationsChoice, useAnimationsChoice } from "../ui/viewport.partial";
 
 /** How large a message's text is drawn, wherever one is read or written. */
 export type TextSize = "small" | "default" | "large";
@@ -66,7 +66,6 @@ export type FrameChoices = ComputerChoices & {
 const threadWidthKey = "rock-chat:computer:thread-width";
 const textSizeKey = "rock-chat:computer:text-size";
 const enterSendsKey = "rock-chat:computer:enter-sends";
-const animationsKey = "rock-chat:computer:animations";
 
 /** Also read by the Chat theme's layout, which sets the page's theme from it before the first paint. */
 const lightOrDarkKey = "rock-chat:computer:light-or-dark";
@@ -113,8 +112,8 @@ export function keep(key: string, value: string | null, storage: StorageDoor = (
 
 /**
  * This computer's choices, read as the page opens and followed as another tab changes them.
- * Animations are handed to the chat's one answer to whether motion is reduced, as they are read and
- * as they change, and that answer goes back to the computer's own once this page's choices go. Light
+ * Animations are the chat's one answer to whether motion is reduced, which reads and follows the
+ * kept choice itself so every root has it; here they are only chosen and kept. Light
  * or dark is the page's theme, on chat's whole page only: the Chat theme's layout marks its html so,
  * and sets the theme before the first paint, and this keeps it as the choice changes.
  *
@@ -124,7 +123,7 @@ export function useComputerChoices(): FrameChoices {
     const threadWidth = ref<number | null>(null);
     const textSize = ref<TextSize>("default");
     const isEnterSending = ref(true);
-    const animations = ref<AnimationsChoice>("system");
+    const animations = useAnimationsChoice();
     const isLightOrDarkHere = document.documentElement.hasAttribute("data-chat-whole-page") && !window.rockChatDesktop;
     const lightOrDark = ref<LightOrDark | null>(null);
     const unkept = ref({ textSize: false, enterSending: false, animations: false, lightOrDark: false });
@@ -145,12 +144,6 @@ export function useComputerChoices(): FrameChoices {
         unkept.value.enterSending = false;
     }
 
-    function readAnimations(): void {
-        const choice = kept(animationsKey);
-        animations.value = choice === "on" || choice === "off" ? choice : "system";
-        unkept.value.animations = false;
-    }
-
     function readLightOrDark(): void {
         const choice = kept(lightOrDarkKey);
         lightOrDark.value = choice === "light" || choice === "dark" ? choice : "system";
@@ -169,7 +162,8 @@ export function useComputerChoices(): FrameChoices {
             readEnterSending();
         }
         if (event.key === null || event.key === animationsKey) {
-            readAnimations();
+            // the choice itself is read by its owner, which follows the store too
+            unkept.value.animations = false;
         }
         if (isLightOrDarkHere && (event.key === null || event.key === lightOrDarkKey)) {
             readLightOrDark();
@@ -179,13 +173,10 @@ export function useComputerChoices(): FrameChoices {
     readThreadWidth();
     readTextSize();
     readEnterSending();
-    readAnimations();
     if (isLightOrDarkHere) {
         readLightOrDark();
     }
     window.addEventListener("storage", onStorage);
-    // in the same tick as the choice, so what is drawn next is drawn by it
-    watch(animations, setAnimationsChoice, { immediate: true, flush: "sync" });
     watch(lightOrDark, choice => {
         if (choice) {
             document.documentElement.setAttribute("theme", choice);
@@ -193,7 +184,6 @@ export function useComputerChoices(): FrameChoices {
     }, { immediate: true, flush: "sync" });
     onScopeDispose(() => {
         window.removeEventListener("storage", onStorage);
-        setAnimationsChoice("system");
     });
 
     return {
@@ -204,7 +194,7 @@ export function useComputerChoices(): FrameChoices {
         },
         textSize: readonly(textSize),
         isEnterSending: readonly(isEnterSending),
-        animations: readonly(animations),
+        animations,
         lightOrDark: readonly(lightOrDark),
         unkept: readonly(unkept),
         setTextSize: size => {
@@ -216,7 +206,7 @@ export function useComputerChoices(): FrameChoices {
             unkept.value.enterSending = !keep(enterSendsKey, isOn ? null : "off");
         },
         setAnimations: choice => {
-            animations.value = choice;
+            setAnimationsChoice(choice);
             unkept.value.animations = !keep(animationsKey, choice === "system" ? null : choice);
         },
         setLightOrDark: choice => {

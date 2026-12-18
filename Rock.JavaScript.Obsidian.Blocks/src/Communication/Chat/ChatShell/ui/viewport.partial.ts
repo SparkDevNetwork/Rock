@@ -17,12 +17,12 @@
 
 // What the device tells the page about itself, read in one place: its width as the shell
 // measures it, whether the pointer can hover, and whether motion is reduced here. That last answer
-// has one owner, this file: the person's choice for this computer where they made one, else what
-// the computer asks for. Script asks it here, and the styles read it from data-motion on each chat
+// has one owner, this file: the person's choice for this computer where they made one, which it
+// reads from this computer's store itself, else what the computer asks for. Script asks it here, and the styles read it from data-motion on each chat
 // root, which every root takes from here, so no part and no style reads the computer's own
 // preference and none can answer differently. Dialogs, menus and tips are drawn inside the root.
 
-import { computed, ComputedRef, onScopeDispose, Ref, ref } from "vue";
+import { computed, ComputedRef, onScopeDispose, readonly, Ref, ref } from "vue";
 
 // #region The device's media answers
 
@@ -60,17 +60,66 @@ function useMediaFlag(query: string): Ref<boolean> {
  */
 export type AnimationsChoice = "system" | "on" | "off";
 
-/** The person's choice for this computer, which the computer's choices hand here as they read and change it. */
-const animationsChoice = ref<AnimationsChoice>("system");
+/** Where this computer keeps the choice, among its other choices; nothing kept is Auto. */
+export const animationsKey = "rock-chat:computer:animations";
+
+/** The choice as this computer keeps it; Auto where nothing is kept, or the browser will not say. */
+function keptAnimations(): AnimationsChoice {
+    try {
+        const choice = localStorage.getItem(animationsKey);
+        return choice === "on" || choice === "off" ? choice : "system";
+    }
+    catch {
+        return "system";
+    }
+}
 
 /**
- * Hands this owner the person's choice, from the one store of choices kept on this computer, so
- * every reader below answers by it from that moment.
+ * The person's choice for this computer, read by this owner itself, so every chat root answers by it
+ * whether or not the shell is on the page: Chat Bots, a report or the sign-in page alone.
+ */
+const animationsChoice = ref<AnimationsChoice>(keptAnimations());
+
+/**
+ * Takes the choice as it is now, at once, before this computer has kept it: the computer's choices
+ * hand it here as the person makes it, so what is drawn next is drawn by it even where the browser
+ * cannot keep it.
  *
  * @param choice The choice as it now stands.
  */
 export function setAnimationsChoice(choice: AnimationsChoice): void {
     animationsChoice.value = choice;
+}
+
+/** How many parts follow the choice now; while none does, another tab can change it unseen. */
+let followers = 0;
+
+/** Another tab changed the choice, or cleared every choice, which names no key. */
+function onAnimationsKept(event: StorageEvent): void {
+    if (event.key === null || event.key === animationsKey) {
+        animationsChoice.value = keptAnimations();
+    }
+}
+
+/**
+ * The person's choice, followed as another tab changes it for as long as any part that asked lives.
+ * The first to ask reads it afresh, since nothing followed it before; a later one leaves it as it
+ * stands, which may be a choice this computer could not keep and holds until the page goes. A part
+ * going leaves the choice as it is, for any other still open.
+ *
+ * @returns The choice, which only setAnimationsChoice or this computer's store changes.
+ */
+export function useAnimationsChoice(): Readonly<Ref<AnimationsChoice>> {
+    if (followers++ === 0) {
+        animationsChoice.value = keptAnimations();
+        window.addEventListener("storage", onAnimationsKept);
+    }
+    onScopeDispose(() => {
+        if (--followers === 0) {
+            window.removeEventListener("storage", onAnimationsKept);
+        }
+    });
+    return readonly(animationsChoice);
 }
 
 /** The answer from the choice and the computer's preference: animations off still the chat, and on keep it moving, whatever the computer asks. */
@@ -96,6 +145,7 @@ export function isMotionReduced(): boolean {
  */
 export function useIsMotionReduced(): ComputedRef<boolean> {
     const isAsked = useMediaFlag(reducedMotionQuery);
+    useAnimationsChoice();
     return computed(() => isReducedBy(isAsked.value));
 }
 

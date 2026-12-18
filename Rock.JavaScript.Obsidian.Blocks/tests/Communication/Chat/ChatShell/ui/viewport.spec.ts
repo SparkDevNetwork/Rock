@@ -45,6 +45,8 @@ const original = window.matchMedia;
 afterEach(() => {
     window.matchMedia = original;
     setAnimationsChoice("system");
+    localStorage.clear();
+    jest.restoreAllMocks();
 });
 
 describe("asking at the moment of deciding", () => {
@@ -141,9 +143,9 @@ describe("the person's Animations", () => {
         ["off", true, true]
     ] as const)("animations %s, on a computer asking for less motion: %s, is reduced: %s", (choice, isAsked, isReduced) => {
         fakeMedia({ "(prefers-reduced-motion: reduce)": isAsked });
-        setAnimationsChoice(choice);
         const scope = effectScope();
         const [live, attribute] = scope.run(() => [useIsMotionReduced(), useMotionAttribute()] as const)!;
+        setAnimationsChoice(choice);
 
         expect([isMotionReduced(), live.value, attribute.value]).toEqual([isReduced, isReduced, isReduced ? "reduced" : "full"]);
         scope.stop();
@@ -167,6 +169,87 @@ describe("the person's Animations", () => {
         setAnimationsChoice("off");
         expect(attribute.value).toBe("reduced");
         scope.stop();
+    });
+});
+
+// The choice is this computer's, kept with its other choices, and every chat root reads it for
+// itself: a page with only Chat Bots or a report on it, and no shell to hand the choice over, stills
+// a GIF where the person turned Animations off, and follows a change made in another tab.
+describe("the kept Animations, read by every root", () => {
+    test("a root with no shell answers by what this computer keeps", () => {
+        fakeMedia({ "(prefers-reduced-motion: reduce)": false });
+        localStorage.setItem("rock-chat:computer:animations", "off");
+        const scope = effectScope();
+        const attribute = scope.run(() => useMotionAttribute())!;
+
+        expect([attribute.value, isMotionReduced()]).toEqual(["reduced", true]);
+        scope.stop();
+    });
+
+    test("On is kept as On, so a computer asking for less motion still moves", () => {
+        fakeMedia({ "(prefers-reduced-motion: reduce)": true });
+        localStorage.setItem("rock-chat:computer:animations", "on");
+        const scope = effectScope();
+
+        expect(scope.run(() => useMotionAttribute())!.value).toBe("full");
+        scope.stop();
+    });
+
+    test("follows another tab's change while the root lives, and Auto is a cleared choice", () => {
+        fakeMedia({ "(prefers-reduced-motion: reduce)": false });
+        const scope = effectScope();
+        const attribute = scope.run(() => useMotionAttribute())!;
+        expect(attribute.value).toBe("full");
+
+        localStorage.setItem("rock-chat:computer:animations", "off");
+        window.dispatchEvent(new StorageEvent("storage", { key: "rock-chat:computer:animations" }));
+        expect(attribute.value).toBe("reduced");
+
+        localStorage.clear();
+        window.dispatchEvent(new StorageEvent("storage", { key: null }));
+        expect(attribute.value).toBe("full");
+        scope.stop();
+    });
+
+    test("a root going leaves the choice as it is kept, for the roots still open", () => {
+        fakeMedia({ "(prefers-reduced-motion: reduce)": false });
+        localStorage.setItem("rock-chat:computer:animations", "off");
+        const first = effectScope();
+        first.run(() => useMotionAttribute());
+        const second = effectScope();
+        const attribute = second.run(() => useMotionAttribute())!;
+
+        first.stop();
+        expect([attribute.value, isMotionReduced()]).toEqual(["reduced", true]);
+        second.stop();
+    });
+
+    test("a part opened later keeps a choice this computer could not keep, which holds until the page goes", () => {
+        fakeMedia({ "(prefers-reduced-motion: reduce)": false });
+        const frame = effectScope();
+        frame.run(() => useMotionAttribute());
+        setAnimationsChoice("off");
+
+        const dialog = effectScope();
+        expect(dialog.run(() => useMotionAttribute())!.value).toBe("reduced");
+        dialog.stop();
+        frame.stop();
+    });
+
+    test("a browser that will not say what it keeps, or keeps what is unknown, answers as the computer asks", () => {
+        fakeMedia({ "(prefers-reduced-motion: reduce)": true });
+        localStorage.setItem("rock-chat:computer:animations", "sometimes");
+        const scope = effectScope();
+        expect(scope.run(() => useMotionAttribute())!.value).toBe("reduced");
+        scope.stop();
+
+        fakeMedia({ "(prefers-reduced-motion: reduce)": false });
+        jest.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+            throw new DOMException("blocked", "SecurityError");
+        });
+        const blocked = effectScope();
+        expect(blocked.run(() => useMotionAttribute())!.value).toBe("full");
+        blocked.stop();
     });
 });
 

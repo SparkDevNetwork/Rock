@@ -195,7 +195,8 @@ test("ignores invalid widths and reports a width the browser cannot keep", () =>
 
 // Animations are kept as the other two are, by what they say, on or off, and handed to the chat's
 // one answer to whether motion is reduced, which every part and the styles read: as the page opens,
-// as they change here or in another tab, and back to the computer's own once this page's choices go.
+// as they change here or in another tab. The choice is this computer's, so it outlives this page's
+// choices: another root still open goes on answering by it.
 describe("animations", () => {
     const original = window.matchMedia;
 
@@ -234,7 +235,7 @@ describe("animations", () => {
         expect(choices().animations.value).toBe("system");
     });
 
-    test("follow another tab's change, and the chat goes back to the computer's answer once the page's choices go", () => {
+    test("follow another tab's change, and the choice stays once the page's choices go", () => {
         computerAsks(false);
         const c = choices();
 
@@ -243,7 +244,7 @@ describe("animations", () => {
         expect([c.animations.value, isMotionReduced()]).toEqual(["off", true]);
 
         scopes.splice(0).forEach(scope => scope.stop());
-        expect(isMotionReduced()).toBe(false);
+        expect(isMotionReduced()).toBe(true);
     });
 
     test("a choice the browser will not keep holds for the page and is told as not kept", () => {
