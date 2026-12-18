@@ -1284,6 +1284,199 @@ body.hide-block-role-secondary .block-instance.block-role-secondary:not(.block-r
   }
 }
 
+// From reminderList.obs
+.reminder-list {
+  // Match the spacing detail blocks use between the panel labels and the header action buttons (see Framework/Templates/detailBlock.ts).
+  &.panel-flex > .panel-header > .panel-labels {
+    margin-right: var(--spacing-xsmall);
+  }
+
+  &-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacing-small);
+  }
+
+  &-toolbar-types {
+    min-width: 220px;
+    margin-bottom: 0;
+  }
+
+  &-toolbar-completion {
+    margin-bottom: 0;
+    margin-left: auto;
+  }
+
+  // The empty filter notice or the card list below the toolbar. 1rem matches the mt-3 utility it replaces;
+  // no spacing token has the same value.
+  &-results {
+    margin-top: 1rem;
+  }
+}
+
+// From ReminderList/deleteReminderModal.partial.obs
+.reminder-list-delete-heading {
+  margin-top: var(--spacing-medium);
+  margin-bottom: var(--spacing-xsmall);
+}
+
+// From ReminderList/reminderCard.partial.obs. The card also renders in the Delete Reminder modal, outside .reminder-list.
+.reminder-list-card {
+  &.is-complete {
+    opacity: .6;
+  }
+
+  // Give the heading (title and description) about 60% of the row. DisplayCard's default flex: 1 1 0 for the heading
+  // and both content slots would split the row in thirds and crowd the description.
+  .displaycard-heading {
+    flex: 3 1 0;
+  }
+
+  &-toggle {
+    display: inline-flex;
+    align-items: center;
+    padding: 0;
+    margin-right: var(--spacing-small);
+    font-size: 1.75rem;
+    cursor: pointer;
+    background: transparent;
+    border: 0;
+  }
+
+  &-toggle.is-complete,
+  &-toggle:hover:not(.is-complete) {
+    color: var(--color-success-strong);
+  }
+
+  // Fixed 48px slot in the prepend area, whether it holds an avatar or an icon, so the heading and the middle
+  // sections start at the same x on every row.
+  &-visual {
+    display: inline-flex;
+    flex-grow: 0;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 48px;
+  }
+
+  &-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    font-size: var(--font-size-h3);
+    color: var(--color-info-strong);
+    background-color: var(--color-info-soft);
+    border-radius: var(--rounded-xsmall);
+  }
+
+  &-schedule {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+  }
+
+  // The due date and recurrence rows.
+  &-meta {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-tiny);
+    font-size: var(--font-size-small);
+  }
+
+  &-due {
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-interface-strong);
+
+    &.is-overdue {
+      color: var(--color-danger-strong);
+    }
+
+    &.is-today {
+      color: var(--color-warning-strong);
+    }
+  }
+
+  &-recurrence {
+    margin-top: 2px;
+    color: var(--color-interface-medium);
+  }
+
+  // Nested under the card so it outranks the .label display: inline that HighlightLabel brings.
+  .reminder-list-card-type {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  &-type-dot {
+    flex-grow: 0;
+    flex-shrink: 0;
+    width: 12px;
+    height: 12px;
+    background: var(--reminder-type-color, var(--color-interface-medium));
+    border-radius: 50%;
+  }
+}
+
+// From ReminderList/reminderActionFlyout.partial.obs
+.reminder-action-flyout {
+  position: fixed;
+  z-index: 1050;
+  width: 380px;
+  overflow: hidden;
+  background: var(--color-interface-softest, #fdfdfd);
+  border-radius: var(--rounded-large);
+  box-shadow:
+    0 0 2px 0 rgba(145, 158, 171, 0.2),
+    0 12px 24px 0 rgba(145, 158, 171, 0.1),
+    0 12px 12px -4px rgba(0, 0, 0, 0.1);
+
+  &-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-medium);
+    padding: var(--spacing-large);
+
+    // The body's gap already spaces the fields.
+    .form-group {
+      margin-bottom: 0;
+    }
+  }
+
+  &-header {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-tiny);
+  }
+
+  &-header-icon {
+    font-size: 20px;
+    color: var(--color-primary);
+  }
+
+  &-header-title {
+    margin: 0;
+    font-size: var(--font-size-h6);
+    font-weight: var(--font-weight-semibold);
+    line-height: 1.055;
+    color: var(--color-interface-stronger);
+  }
+
+  &-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--spacing-tiny);
+    padding: var(--spacing-xsmall) var(--spacing-large);
+    background: var(--color-interface-softer, #f8f8fc);
+    border-top: 1px solid var(--color-interface-soft, #d9d9e3);
+  }
+}
+
 // ====================== END REMINDER LIST ======================
 
 // ====================== REMINDER LINKS ======================

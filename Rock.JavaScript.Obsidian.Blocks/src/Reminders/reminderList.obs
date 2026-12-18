@@ -1,6 +1,7 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <Panel title="Reminders"
+    <Panel class="reminder-list"
+           title="Reminders"
            titleIconCssClass="ti ti-bell"
            :hasFullscreen="false">
         <template #headerActions>
@@ -26,25 +27,25 @@
         </NotificationBox>
 
         <template v-else-if="reminders">
-            <div v-if="showFilters" class="reminder-list-toolbar d-flex align-items-center gap-spacing-sm flex-wrap">
+            <div v-if="showFilters" class="reminder-list-toolbar">
                 <div class="reminder-list-toolbar-types">
                     <DropDownList v-model="reminderTypeIdKey"
                                   :items="reminderTypeDropdownItems"
                                   :showBlankItem="false" />
                 </div>
 
-                <div class="ml-auto mb-0">
+                <div class="reminder-list-toolbar-completion">
                     <ButtonGroup v-model="completionFilter"
                                  :items="completionOptions"
                                  :btnSize="BtnSize.Small" />
                 </div>
             </div>
 
-            <NotificationBox v-if="reminders.length === 0" alertType="info" class="mt-3">
+            <NotificationBox v-if="reminders.length === 0" alertType="info" class="reminder-list-results">
                 {{ emptyStateText }}
             </NotificationBox>
 
-            <DisplayCardContainer v-else class="mt-3">
+            <DisplayCardContainer v-else class="reminder-list-results">
                 <ReminderCard v-for="(reminder, index) in reminders"
                               :key="reminder.idKey ?? index"
                               :reminder="reminder"
@@ -66,19 +67,6 @@
                              @confirm="onConfirmDelete" />
     </Panel>
 </template>
-
-<style scoped>
-/* Match the spacing detail blocks use between the panel-labels badge group
-   and the panel-header-actions buttons (see Framework/Templates/detailBlock.ts). */
-:deep(.panel-flex > .panel-header > .panel-labels) {
-    margin-right: var(--spacing-xsmall);
-}
-
-.reminder-list-toolbar-types {
-    margin-bottom: 0;
-    min-width: 220px;
-}
-</style>
 
 <script setup lang="ts">
     import { computed, ref, watch } from "vue";
