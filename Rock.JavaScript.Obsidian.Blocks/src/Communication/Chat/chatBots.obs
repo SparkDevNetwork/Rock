@@ -993,9 +993,13 @@
         }
     }
 
-    /** Saves the dialog's bot, once: a second press while the save is out is dropped. Answers the bot, or null where none was saved. */
+    /**
+     * Saves the dialog's bot, once: a second press while the save is out is dropped, and so is any
+     * once the dialog is closed, as it still takes presses while it fades. Answers the bot, or null
+     * where none was saved.
+     */
     async function saveBot(facts: BotFacts): Promise<ChatBot | null> {
-        if (isSaving.value) {
+        if (isSaving.value || !isDialogOpen.value) {
             return null;
         }
 

@@ -680,6 +680,35 @@ describe("the Chat Bots page", () => {
         expect(mockShowSecurity).not.toHaveBeenCalled();
     });
 
+    // The dialog is still drawn, and takes presses, for as long as it fades.
+    test("makes one bot when the dialog is pressed again as it fades after its save", async () => {
+        const chip = bot("b1", "Chip");
+        const missions = bot("b3", "Missions");
+        answer({
+            OpenBot: payload => ok(detail(payload.botIdKey === "b3" ? missions : chip)),
+            GetChannels: () => ok([prayer]),
+            SaveBot: () => ok(missions)
+        });
+        const wrapper = await draw({ bots: [chip] }, { transition: false });
+        const saves = (): string[] => actions().filter(action => action === "SaveBot");
+
+        await wrapper.get("[data-testid='new-bot']").trigger("click");
+        await wrapper.get("[data-testid='bot-name']").setValue("Missions");
+        const row = wrapper.get("[data-testid='bot-dialog-posters']").element as HTMLElement;
+        const create = wrapper.get("[data-testid='dialog-confirm']").element as HTMLElement;
+        create.click();
+        await flushPromises();
+        expect(saves()).toHaveLength(1);
+        expect(row.closest(".is-leaving")?.isConnected).toBe(true);
+
+        row.click();
+        create.click();
+        await flushPromises();
+
+        expect(saves()).toHaveLength(1);
+        expect(mockShowSecurity).not.toHaveBeenCalled();
+    });
+
     test("opens no security for a new bot the server refused, and says why in the dialog", async () => {
         const chip = bot("b1", "Chip");
         answer({ OpenBot: () => ok(detail(chip)), GetChannels: () => ok([prayer]), SaveBot: () => ({ isSuccess: false, data: null, errorMessage: "A bot named Chip already exists." }) });
