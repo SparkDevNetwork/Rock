@@ -55,4 +55,11 @@ internal class EventItemResult : EntityResultBase
     /// The calendars this event will be displayed on.
     /// </summary>
     public List<KeyNameResult> Calendars { get; set; }
+
+    /// <summary>
+    /// The number of additional calendars this event is on that are not
+    /// available to the agent or that the person is not allowed to view. Only
+    /// the number is provided so the names are not disclosed.
+    /// </summary>
+    public int? OtherCalendarCount { get; set; }
 }
