@@ -67,13 +67,13 @@ export function usePluginWindow(dependencies: PluginWindowDependencies) {
         });
     }
 
-    const pluginWindow: PluginWindowWay | null = supplied?.componentUrl && supplied.title && supplied.label
+    // The ways in are the person's menu and About, which name it by its title; the short label and
+    // tooltip a plugin still sends were for a button in the sidebar's foot, which is gone.
+    const pluginWindow: PluginWindowWay | null = supplied?.componentUrl && supplied.title
         ? {
             title: supplied.title,
-            label: supplied.label,
             tag: supplied.tag || undefined,
             description: supplied.description || undefined,
-            tooltip: supplied.tooltip || undefined,
             open: () => void open()
         }
         : null;

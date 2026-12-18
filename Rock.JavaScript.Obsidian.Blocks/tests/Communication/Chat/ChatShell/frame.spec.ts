@@ -10151,11 +10151,13 @@ describe("a window a plugin supplies", () => {
         return document.querySelector("[data-testid='plugin-window']");
     }
 
-    /** Opens it from the button beside her name, focused first as a press in a browser does. */
+    /** Opens it from her menu, its button focused first as a press in a browser does; returns that button. */
     async function openWindow(w: VueWrapper): Promise<HTMLElement> {
-        const button = w.get("[data-testid='plugin-window-button']").element as HTMLElement;
+        const button = w.get("[data-testid='sidebar-me']").element as HTMLElement;
         button.focus();
         button.click();
+        await settle();
+        document.querySelector<HTMLElement>("[role='menu'] [data-key='plugin-window']")!.click();
         await settle();
         await settle();
         return button;
@@ -10163,6 +10165,15 @@ describe("a window a plugin supplies", () => {
 
     beforeEach(() => {
         mockConfig.pluginWindow = { componentUrl: "/Plugins/Test/window.obs.js?v=1", title: "Ask the team", label: "Ask", tag: "New", description: "Anything at all", tooltip: "Ask away" };
+    });
+
+    // The sidebar's foot is her face and name alone: the window is in the menu they open.
+    test("draws no button of its own in the sidebar's foot", async () => {
+        const w = await mountBlock(1200);
+
+        const foot = w.get(".chat-side-me");
+        expect(foot.text()).not.toContain("Ask");
+        expect(foot.find("[data-testid='plugin-window-button']").exists()).toBe(false);
     });
 
     afterEach(() => {
@@ -10173,18 +10184,15 @@ describe("a window a plugin supplies", () => {
         delete mockConfig.pluginWindow;
         const w = await mountBlock(1200);
 
-        expect(w.find("[data-testid='plugin-window-button']").exists()).toBe(false);
         await w.get("[data-testid='sidebar-me']").trigger("click");
         await settle();
         expect(document.querySelector("[role='menu'] [data-key='plugin-window']")).toBeNull();
     });
 
-    test("opens from the button beside her name under chat's own frame, and gives focus back", async () => {
+    test("opens from her menu under chat's own frame, and gives focus back to her face", async () => {
         const w = await mountBlock(1200);
         const button = await openWindow(w);
 
-        expect(button.textContent?.trim()).toBe("Ask");
-        expect(button.getAttribute("aria-label")).toBe("Ask the team");
         const dialog = shown()!.closest("[role='dialog']")!;
         expect(document.getElementById(dialog.getAttribute("aria-labelledby") ?? "")?.textContent).toContain("Ask the team");
         // who it is open for, so a plugin can refuse to send what one person began as another

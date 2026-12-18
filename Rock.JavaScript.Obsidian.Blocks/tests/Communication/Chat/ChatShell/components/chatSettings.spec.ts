@@ -441,7 +441,7 @@ describe("what this computer keeps", () => {
         wrapper!.unmount();
 
         const open = jest.fn();
-        const w = mountSettings({ section: "about" }, isPhone, "ok", { title: "Ask the team", label: "Ask", description: "Anything at all", open });
+        const w = mountSettings({ section: "about" }, isPhone, "ok", { title: "Ask the team", description: "Anything at all", open });
         const row = w.get("[data-testid='plugin-window-row']");
         expect(plain(row.text())).toBe("Ask the team Anything at all");
         // in one group with the shortcuts, first; a phone has no shortcuts

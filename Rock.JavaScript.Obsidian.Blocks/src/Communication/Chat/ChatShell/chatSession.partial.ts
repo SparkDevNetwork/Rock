@@ -33,21 +33,15 @@ export type ChatMe = {
     photoUrl: string | null;
 };
 
-/** The window a plugin supplies: the words of the ways to it, and the way in. */
+/** The window a plugin supplies: the words of the ways to it, in the person's menu and in About, and the way in. */
 export type PluginWindowWay = {
     title: string;
-
-    /** The short word on the button beside the person's name. */
-    label: string;
 
     /** A word beside the title, such as a stage of testing. */
     tag?: string;
 
     /** The line under the title in the About settings. */
     description?: string;
-
-    /** The button's tooltip. */
-    tooltip?: string;
     open: () => void;
 };
 

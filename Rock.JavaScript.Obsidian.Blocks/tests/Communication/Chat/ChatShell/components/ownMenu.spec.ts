@@ -182,9 +182,11 @@ describe("the menu", () => {
         expect(menus()).toEqual([]);
     });
 
-    test("holds the window a plugin supplies before Settings, by its title and its tag", async () => {
+    // Her menu is the one way in from the sidebar's foot, which draws no button of its own for it, so
+    // a phone's menu holds it as a computer's does.
+    test.each([false, true])("holds the window a plugin supplies before Settings, by its title and its tag (phone: %s)", async isPhone => {
         const open = jest.fn();
-        mountOwn(online, { pointPage: { title: "Thanks", open: jest.fn() }, pluginWindow: { title: "Ask the team", label: "Ask", tag: "New", open } });
+        mountOwn(online, { isPhone, pointPage: { title: "Thanks", open: jest.fn() }, pluginWindow: { title: "Ask the team", tag: "New", open } });
         await press(button());
 
         expect(Array.from(document.querySelectorAll<HTMLElement>("[role='menuitem']")).map(row => row.dataset.key)).toEqual(["status", "points", "plugin-window", "settings"]);
