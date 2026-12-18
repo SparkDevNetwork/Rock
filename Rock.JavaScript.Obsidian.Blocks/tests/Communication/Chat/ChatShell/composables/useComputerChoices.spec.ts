@@ -14,9 +14,9 @@
 // limitations under the License.
 // </copyright>
 //
-// This computer's own choices: the text size, whether Enter sends and reduced motion, kept in the
-// browser, the default of each when nothing is kept or the browser keeps nothing, and followed
-// between tabs.
+// This computer's own choices: the text size, whether Enter sends, reduced motion and, where chat
+// is its own whole page, light or dark, kept in the browser, the default of each when nothing is
+// kept or the browser keeps nothing, and followed between tabs.
 import { effectScope } from "vue";
 import { FrameChoices, useComputerChoices } from "../../../../../src/Communication/Chat/ChatShell/composables/useComputerChoices.partial";
 import { isMotionReduced } from "../../../../../src/Communication/Chat/ChatShell/ui/viewport.partial";
@@ -86,19 +86,19 @@ test("holds a choice for the page where the browser keeps nothing, and says whic
         throw new Error("refused");
     });
     const c = choices();
-    expect(c.unkept.value).toEqual({ textSize: false, enterSending: false, motion: false });
+    expect(c.unkept.value).toEqual({ textSize: false, enterSending: false, motion: false, lightOrDark: false });
 
     c.setTextSize("large");
-    expect(c.unkept.value).toEqual({ textSize: true, enterSending: false, motion: false });
+    expect(c.unkept.value).toEqual({ textSize: true, enterSending: false, motion: false, lightOrDark: false });
     c.setEnterSending(false);
 
     expect([c.textSize.value, c.isEnterSending.value]).toEqual(["large", false]);
-    expect(c.unkept.value).toEqual({ textSize: true, enterSending: true, motion: false });
+    expect(c.unkept.value).toEqual({ textSize: true, enterSending: true, motion: false, lightOrDark: false });
 
     // A blocked browser may still hold an earlier choice it will give back once access returns, and
     // an empty store looks the same while blocked, so going back to the default is unkept here too.
     c.setTextSize("default");
-    expect(c.unkept.value).toEqual({ textSize: true, enterSending: true, motion: false });
+    expect(c.unkept.value).toEqual({ textSize: true, enterSending: true, motion: false, lightOrDark: false });
 });
 
 test("a choice saved earlier, reset on a visit the browser blocks from the start, is told as not kept, and it returns once access does", () => {
@@ -114,7 +114,7 @@ test("a choice saved earlier, reset on a visit the browser blocks from the start
     c.setEnterSending(false);
     c.setTextSize("default");
     c.setEnterSending(true);
-    expect(c.unkept.value).toEqual({ textSize: true, enterSending: true, motion: false });
+    expect(c.unkept.value).toEqual({ textSize: true, enterSending: true, motion: false, lightOrDark: false });
 
     blocked.forEach(mock => mock.mockRestore());
     expect([choices().textSize.value, choices().isEnterSending.value]).toEqual(["large", false]);
@@ -141,13 +141,13 @@ test.each([["kept by this page", false], ["kept by an earlier page", true]])("a 
     c.setTextSize("default");
     c.setEnterSending(true);
     expect([c.textSize.value, c.isEnterSending.value]).toEqual(["default", true]);
-    expect(c.unkept.value).toEqual({ textSize: true, enterSending: true, motion: false });
+    expect(c.unkept.value).toEqual({ textSize: true, enterSending: true, motion: false, lightOrDark: false });
 
     blocked.forEach(mock => mock.mockRestore());
     expect([choices().textSize.value, choices().isEnterSending.value]).toEqual(["large", false]);
     c.setTextSize("default");
     c.setEnterSending(true);
-    expect(c.unkept.value).toEqual({ textSize: false, enterSending: false, motion: false });
+    expect(c.unkept.value).toEqual({ textSize: false, enterSending: false, motion: false, lightOrDark: false });
     expect([choices().textSize.value, choices().isEnterSending.value]).toEqual(["default", true]);
 });
 
@@ -255,6 +255,89 @@ describe("reduced motion", () => {
         c.setMotion("on");
 
         expect([c.motion.value, isMotionReduced()]).toEqual(["on", true]);
-        expect(c.unkept.value).toEqual({ textSize: false, enterSending: false, motion: true });
+        expect(c.unkept.value).toEqual({ textSize: false, enterSending: false, motion: true, lightOrDark: false });
+    });
+});
+
+// Light or dark is the person's to pick only where chat is its own whole page in a browser, which
+// the Chat site's layout marks on its html; there the choice is the page's theme attribute, which the
+// chat's sheet and Rock's styles both read. On a Rock page Rock's theme decides, and in the desktop
+// app the app does, so there it is null and the page's theme is left alone.
+describe("light or dark", () => {
+    const html = document.documentElement;
+
+    /** A page that is chat's whole page, as the Chat site's layout draws it. */
+    function wholePage(): void {
+        html.setAttribute("data-chat-whole-page", "");
+    }
+
+    afterEach(() => {
+        html.removeAttribute("data-chat-whole-page");
+        html.removeAttribute("theme");
+        delete window.rockChatDesktop;
+    });
+
+    test("is not the person's on a Rock page, whose theme is left as Rock set it", () => {
+        html.setAttribute("theme", "dark");
+        localStorage.setItem("rock-chat:computer:light-or-dark", "light");
+
+        const c = choices();
+        expect(c.lightOrDark.value).toBeNull();
+        expect(html.getAttribute("theme")).toBe("dark");
+    });
+
+    test("is not the page's in the desktop app, which keeps its own", () => {
+        wholePage();
+        window.rockChatDesktop = {} as Window["rockChatDesktop"];
+        localStorage.setItem("rock-chat:computer:light-or-dark", "dark");
+
+        expect(choices().lightOrDark.value).toBeNull();
+        expect(html.hasAttribute("theme")).toBe(false);
+    });
+
+    test("on chat's whole page matches the computer until set, and Light or Dark is the page's theme at once and kept for the next page", () => {
+        wholePage();
+        const c = choices();
+        expect([c.lightOrDark.value, html.getAttribute("theme")]).toEqual(["system", "system"]);
+
+        c.setLightOrDark("light");
+        expect([c.lightOrDark.value, html.getAttribute("theme")]).toEqual(["light", "light"]);
+        expect(localStorage.getItem("rock-chat:computer:light-or-dark")).toBe("light");
+        expect(choices().lightOrDark.value).toBe("light");
+
+        c.setLightOrDark("system");
+        expect(html.getAttribute("theme")).toBe("system");
+        expect(localStorage.getItem("rock-chat:computer:light-or-dark")).toBeNull();
+    });
+
+    test("takes a value it does not know as matching the computer", () => {
+        wholePage();
+        localStorage.setItem("rock-chat:computer:light-or-dark", "sepia");
+
+        expect(choices().lightOrDark.value).toBe("system");
+        expect(html.getAttribute("theme")).toBe("system");
+    });
+
+    test("follows another tab's change at once", () => {
+        wholePage();
+        const c = choices();
+
+        localStorage.setItem("rock-chat:computer:light-or-dark", "dark");
+        window.dispatchEvent(new StorageEvent("storage", { key: "rock-chat:computer:light-or-dark" }));
+
+        expect([c.lightOrDark.value, html.getAttribute("theme")]).toEqual(["dark", "dark"]);
+    });
+
+    test("a choice the browser will not keep holds for the page and is told as not kept", () => {
+        wholePage();
+        const c = choices();
+        jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+            throw new DOMException("full", "QuotaExceededError");
+        });
+
+        c.setLightOrDark("dark");
+
+        expect([c.lightOrDark.value, html.getAttribute("theme")]).toEqual(["dark", "dark"]);
+        expect(c.unkept.value).toEqual({ textSize: false, enterSending: false, motion: false, lightOrDark: true });
     });
 });

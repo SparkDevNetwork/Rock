@@ -19,7 +19,7 @@
 import { computed, ref } from "vue";
 import { ChatMe, chatSessionKey, SessionContext } from "../../../../src/Communication/Chat/ChatShell/chatSession.partial";
 import { BackStack, noBackStack } from "../../../../src/Communication/Chat/ChatShell/composables/useBackStack.partial";
-import { ComputerChoices, TextSize } from "../../../../src/Communication/Chat/ChatShell/composables/useComputerChoices.partial";
+import { ComputerChoices, LightOrDark, TextSize } from "../../../../src/Communication/Chat/ChatShell/composables/useComputerChoices.partial";
 import { EmojiGlyph } from "../../../../src/Communication/Chat/ChatShell/types.partial";
 import { MotionChoice } from "../../../../src/Communication/Chat/ChatShell/ui/viewport.partial";
 
@@ -147,11 +147,13 @@ export function computerOf(isEnterSending = true, textSize: TextSize = "default"
     const enter = ref(isEnterSending);
     const size = ref<TextSize>(textSize);
     const motion = ref<MotionChoice>("system");
+    const lightOrDark = ref<LightOrDark | null>(null);
     return {
         isEnterSending: enter,
         textSize: size,
         motion,
-        unkept: ref({ textSize: false, enterSending: false, motion: false }),
+        lightOrDark,
+        unkept: ref({ textSize: false, enterSending: false, motion: false, lightOrDark: false }),
         setEnterSending: isOn => {
             enter.value = isOn;
         },
@@ -160,6 +162,9 @@ export function computerOf(isEnterSending = true, textSize: TextSize = "default"
         },
         setMotion: value => {
             motion.value = value;
+        },
+        setLightOrDark: value => {
+            lightOrDark.value = value;
         }
     };
 }

@@ -1072,6 +1072,93 @@ describe("the components' own styles", () => {
         expect(readFileSync(shellPath, "utf8")).not.toContain(":global(.full-work-surface");
     });
 
+    // On the Chat site chat is the whole page, so light or dark is the person's, kept on this
+    // computer. The layout marks its html as chat's whole page and sets the theme attribute from
+    // what is kept before anything is drawn, so the page never shows the other look first; the
+    // sign-in page shares the layout, so it follows too. The desktop app keeps its own.
+    describe("the Chat site's light or dark", () => {
+        const master = readFileSync(resolve(themePath, "Layouts/Site.Master"), "utf8");
+        const head = master.slice(master.indexOf("<head"), master.indexOf("</head>"));
+        const html = document.documentElement;
+
+        /** The layout's one inline script, run as the page would run it. */
+        function runLayoutScript(): void {
+            const scripts = Array.from(head.matchAll(/<script>([\s\S]*?)<\/script>/g)).map(match => match[1]);
+            expect(scripts).toHaveLength(1);
+            new Function(scripts[0])();
+        }
+
+        afterEach(() => {
+            html.removeAttribute("theme");
+            localStorage.clear();
+            delete window.rockChatDesktop;
+        });
+
+        test("its html is marked as chat's whole page, and the theme is set in the head, before the body is drawn", () => {
+            expect(/<html\b[^>]*\sdata-chat-whole-page[\s>]/.test(master)).toBe(true);
+            expect(head).toMatch(/<script>[\s\S]*setAttribute\("theme"/);
+            expect(master.indexOf("<body")).toBeGreaterThan(master.indexOf("</head>"));
+        });
+
+        test.each([
+            [null, "system"],
+            ["light", "light"],
+            ["dark", "dark"],
+            ["sepia", "system"]
+        ])("kept %s sets the theme to %s", (kept, theme) => {
+            if (kept !== null) {
+                localStorage.setItem("rock-chat:computer:light-or-dark", kept);
+            }
+
+            runLayoutScript();
+
+            expect(html.getAttribute("theme")).toBe(theme);
+        });
+
+        test("a browser that refuses its storage matches the computer", () => {
+            jest.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+                throw new DOMException("denied", "SecurityError");
+            });
+
+            runLayoutScript();
+
+            expect(html.getAttribute("theme")).toBe("system");
+            jest.restoreAllMocks();
+        });
+
+        test("in the desktop app the page sets none, so the app's own light or dark holds", () => {
+            window.rockChatDesktop = {} as Window["rockChatDesktop"];
+            localStorage.setItem("rock-chat:computer:light-or-dark", "light");
+
+            runLayoutScript();
+
+            expect(html.hasAttribute("theme")).toBe(false);
+        });
+
+        // Light must hold on a dark computer and dark on a light one, in the chat's sheet, in Rock's
+        // variables and in what the browser draws itself, as scroll bars and form fields.
+        test("light or dark set holds whatever the computer asks, in the chat, in Rock's variables and in the browser's own controls", () => {
+            const theme = resolve(themePath, "Styles/theme.scss");
+            expect(declarationOf(theme, ":root", "color-scheme")).toBe(normalize("light dark"));
+            expect(declarationOf(theme, ':root[theme="light"]', "color-scheme")).toBe("light");
+            expect(declarationOf(theme, ':root[theme="dark"]', "color-scheme")).toBe("dark");
+
+            // the chat's dark applies only to dark set, or to the computer's dark where none or system is set
+            const sheet = readSheet();
+            const dark = sheet.rules.filter(r => r.declarations.has("color-scheme"));
+            expect(dark.length).toBeGreaterThan(0);
+            for (const rule of dark) {
+                expect(isDarkExplicit(rule) || isDarkUnthemed(rule) || isDarkFollowingSystem(rule)).toBe(true);
+            }
+
+            // Rock's variables: the computer's dark only where no theme or system is set, and light set is its own block
+            const rock = readFileSync(resolve(__dirname, "../../../../../../Rock.Frontend.Styles/src/styles/styles-v2/_css-variable.scss"), "utf8");
+            expect(rock).toMatch(/:root:not\(\[theme\]\),\s*\[theme="system"\]\s*\{\s*\/\/[^\n]*\n\s*@media \(prefers-color-scheme: dark\)/);
+            expect(rock).toMatch(/\[theme = "light"\]\s*\{\s*--color-interface-strongest:\s*var\(--base-interface-strongest\);/);
+            expect(rock.match(/prefers-color-scheme/g)).toHaveLength(1);
+        });
+    });
+
     test("other layouts keep room for Rock's header, slicer and admin footer", () => {
         expect(declarationOf(sheetPath, ".chat-page", "height")).toBe(normalize("var(--chat-page-height, calc(100vh - var(--top-header-height, 80px) - var(--context-slicer-height, 0px)))"));
         const sheet = readSheet();

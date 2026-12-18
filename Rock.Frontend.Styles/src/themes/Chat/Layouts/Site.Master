@@ -1,11 +1,30 @@
 <%@ Master Language="C#" AutoEventWireup="true" Inherits="Rock.Web.UI.RockMasterPage" %>
 <%-- Copyright by the Spark Development Network; Licensed under the Rock Community License --%>
 <!DOCTYPE html>
-<html lang="en">
+<%-- Chat is this whole page, so light or dark is the person's: chat's settings read this mark and offer it. --%>
+<html lang="en" data-chat-whole-page>
 <head runat="server">
     <meta charset="utf-8" />
     <title></title>
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <%-- Light or dark as this computer keeps it for chat, set before anything is drawn so the page never shows the other
+         look first; the sign-in page shares this layout, so it follows too. The desktop app keeps its own. --%>
+    <script>
+        (function () {
+            if (window.rockChatDesktop) {
+                return;
+            }
+            var theme = "system";
+            try {
+                var kept = localStorage.getItem("rock-chat:computer:light-or-dark");
+                theme = kept === "light" || kept === "dark" ? kept : theme;
+            }
+            catch (e) {
+                // a browser that keeps nothing matches the computer
+            }
+            document.documentElement.setAttribute("theme", theme);
+        })();
+    </script>
     <script src="<%# System.Web.Optimization.Scripts.Url("~/Scripts/Bundles/RockJQueryLatest") %>"></script>
     <link rel="stylesheet" href="<%# ResolveRockUrl("~~/Styles/theme.css", true) %>" />
 </head>

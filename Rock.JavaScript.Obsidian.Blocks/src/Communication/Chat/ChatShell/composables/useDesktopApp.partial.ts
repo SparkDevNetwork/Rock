@@ -20,17 +20,17 @@
 // on each opening. Each is null in a browser, or in an app older than it, and then no row is drawn.
 
 import { Ref, ref } from "vue";
-import { DesktopAppearance } from "./usePushPage.partial";
+import { LightOrDark } from "./useComputerChoices.partial";
 
 /** The desktop app's own choices, and what changes them. */
 export type DesktopApp = {
-    appearance: Readonly<Ref<DesktopAppearance | null>>;
+    appearance: Readonly<Ref<LightOrDark | null>>;
     isOpenedAtStart: Readonly<Ref<boolean | null>>;
 
     /** Reads both from the app as they stand now. */
     read: () => void;
 
-    setAppearance: (appearance: DesktopAppearance) => void;
+    setAppearance: (appearance: LightOrDark) => void;
     setOpenedAtStart: (isOn: boolean) => void;
 };
 
@@ -41,7 +41,7 @@ export type DesktopApp = {
  */
 export function useDesktopApp(): DesktopApp {
     const app = window.rockChatDesktop;
-    const appearance = ref<DesktopAppearance | null>(null);
+    const appearance = ref<LightOrDark | null>(null);
     const isOpenedAtStart = ref<boolean | null>(null);
 
     /** Puts what the app answers in its place; a choice it refused goes back to what it still is. */

@@ -35,9 +35,8 @@ import { join } from "path";
 import { ruleOf, styleOf } from "../ui/partStyle";
 import { badgesIn, createStatusStore, provideStatus, setsBothRings, shellFolder, StatusStore, viewer } from "../statusStore";
 import { providedSession, SessionShape } from "../sessionShapes";
-import { ComputerChoices, TextSize } from "../../../../../src/Communication/Chat/ChatShell/composables/useComputerChoices.partial";
+import { ComputerChoices, LightOrDark, TextSize } from "../../../../../src/Communication/Chat/ChatShell/composables/useComputerChoices.partial";
 import { MotionChoice } from "../../../../../src/Communication/Chat/ChatShell/ui/viewport.partial";
-import { DesktopAppearance } from "../../../../../src/Communication/Chat/ChatShell/composables/usePushPage.partial";
 
 // #region Helpers
 
@@ -49,7 +48,10 @@ const switches = { show_profile_details: true, is_open_dm_allowed: false, reacti
 let computer: ComputerChoices;
 
 /** Which of them the browser could not keep. */
-let unkept: Ref<{ textSize: boolean, enterSending: boolean, motion: boolean }>;
+let unkept: Ref<{ textSize: boolean, enterSending: boolean, motion: boolean, lightOrDark: boolean }>;
+
+/** This computer's light or dark for chat, or null where chat is not its own whole page in a browser. */
+let lightOrDark: Ref<LightOrDark | null>;
 
 /**
  * Mounts the window, at its first section unless a section is given; on a phone, as the session
@@ -146,15 +148,18 @@ beforeEach(() => {
     const textSize = ref<TextSize>("default");
     const isEnterSending = ref(true);
     const motion = ref<MotionChoice>("system");
-    unkept = ref({ textSize: false, enterSending: false, motion: false });
+    lightOrDark = ref<LightOrDark | null>(null);
+    unkept = ref({ textSize: false, enterSending: false, motion: false, lightOrDark: false });
     computer = {
         textSize,
         isEnterSending,
         motion,
+        lightOrDark,
         unkept,
         setTextSize: jest.fn(size => void (textSize.value = size)),
         setEnterSending: jest.fn(isOn => void (isEnterSending.value = isOn)),
-        setMotion: jest.fn(choice => void (motion.value = choice))
+        setMotion: jest.fn(choice => void (motion.value = choice)),
+        setLightOrDark: jest.fn(choice => void (lightOrDark.value = choice))
     };
 });
 
@@ -516,7 +521,7 @@ describe("what this computer keeps", () => {
 // The desktop app holds its own light or dark and whether it opens with the computer. A browser has
 // neither, so it offers neither.
 describe("the desktop app", () => {
-    let appearance: DesktopAppearance;
+    let appearance: LightOrDark;
     let isAtStart: boolean;
 
     /** The app around the page, as its preload answers; a refused change answers what still holds. */
@@ -524,7 +529,7 @@ describe("the desktop app", () => {
         appearance = "system";
         isAtStart = false;
         window.rockChatDesktop = {
-            appearance: jest.fn((value?: DesktopAppearance) => Promise.resolve(value && !isRefusing ? appearance = value : appearance)),
+            appearance: jest.fn((value?: LightOrDark) => Promise.resolve(value && !isRefusing ? appearance = value : appearance)),
             startup: jest.fn((value?: boolean) => Promise.resolve(value !== undefined && !isRefusing ? isAtStart = value : isAtStart))
         } as unknown as Window["rockChatDesktop"];
     }
@@ -536,6 +541,63 @@ describe("the desktop app", () => {
         expect(w.find("[data-section='desktop']").exists()).toBe(false);
         expect(w.find("[data-testid='settings-appearance']").exists()).toBe(false);
         expect(w.text()).toContain("Light or dark follows Rock.");
+    });
+
+    // Where chat is its own whole page in a browser, as on the Chat site, nothing else on the page
+    // decides light or dark, so the person does, for this computer, with the app's own control.
+    test("where chat is its own whole page, light or dark is this computer's, picked with the same control", async () => {
+        lightOrDark.value = "system";
+        const w = mountSettings({ section: "appearance" });
+        await settle();
+
+        const options = (): Array<[string, string | undefined]> => w.findAll("[data-testid='appearance-option']").map(option => [plain(option.text()), option.attributes("aria-checked")]);
+        expect(w.get("[data-testid='settings-appearance'] .chat-sg-lbl").text()).toBe("Light or dark");
+        expect(options()).toEqual([["Match my computer", "true"], ["Light", "false"], ["Dark", "false"]]);
+        expect(plain(w.get("[data-testid='settings-appearance']").text())).toContain("On this computer");
+        expect(w.text()).not.toContain("Light or dark follows Rock.");
+        expect(w.text()).not.toContain("For this app only");
+
+        await w.findAll("[data-testid='appearance-option']")[2].trigger("click");
+        await settle();
+        expect(computer.setLightOrDark).toHaveBeenCalledWith("dark");
+        expect(options().map(option => option[1])).toEqual(["false", "false", "true"]);
+    });
+
+    test("on a phone's own page, light or dark matches in fewer words and is kept on the device", async () => {
+        lightOrDark.value = "light";
+        const w = mountSettings({ section: "appearance" }, true);
+        await settle();
+
+        expect(w.findAll("[data-testid='appearance-option']").map(option => [plain(option.text()), option.attributes("aria-checked")])).toEqual([["Match", "false"], ["Light", "true"], ["Dark", "false"]]);
+        expect(plain(w.get("[data-testid='settings-appearance']").text())).toContain("On this device");
+    });
+
+    test("light or dark this computer could not keep says so under it, and Try again asks once more", async () => {
+        lightOrDark.value = "dark";
+        unkept.value = { ...unkept.value, lightOrDark: true };
+        const w = mountSettings({ section: "appearance" });
+        await settle();
+
+        const note = w.get("[data-testid='settings-appearance'] [data-testid='switch-note']");
+        expect(plain(note.text())).toContain("Couldn't save this on this computer, so it lasts until you reload.");
+        await note.get("button").trigger("click");
+        expect(computer.setLightOrDark).toHaveBeenCalledWith("dark");
+    });
+
+    // The desktop app keeps light or dark itself, so the page's own is never offered beside it.
+    test("in the desktop app light or dark is the app's alone, even where the page could keep its own", async () => {
+        standInApp();
+        lightOrDark.value = "dark";
+        const w = mountSettings({ section: "appearance" });
+        await settle();
+
+        expect(w.findAll("[data-testid='settings-appearance']")).toHaveLength(1);
+        expect(w.findAll("[data-testid='appearance-option']").map(option => option.attributes("aria-checked"))).toEqual(["true", "false", "false"]);
+        expect(w.text()).toContain("For this app only. Chat in your browser keeps its own.");
+        await w.findAll("[data-testid='appearance-option']")[1].trigger("click");
+        await settle();
+        expect(appearance).toBe("light");
+        expect(computer.setLightOrDark).not.toHaveBeenCalled();
     });
 
     test("an app older than these choices offers neither, and still signs out", async () => {

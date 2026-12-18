@@ -9030,6 +9030,45 @@ describe("settings", () => {
         }
     });
 
+    // Where chat is the whole page, as on the Chat site, light or dark is this computer's: picked in
+    // Settings, it is the page's theme at once, which the chat and Rock's styles both read, and the
+    // next page opens by it. On a Rock page Rock's theme decides, so the chat leaves it alone.
+    test("light or dark picked in Settings on chat's whole page is the page's at once, and the next page's", async () => {
+        const html = document.documentElement;
+        html.setAttribute("data-chat-whole-page", "");
+        try {
+            const w = await mountBlock(1200);
+            expect(html.getAttribute("theme")).toBe("system");
+
+            await openSettings(w);
+            await openSection("appearance");
+            expect(document.body.textContent).not.toContain("Light or dark follows Rock.");
+            document.querySelectorAll<HTMLElement>("[data-testid='appearance-option']")[2].click();
+            await settle();
+            expect(html.getAttribute("theme")).toBe("dark");
+            w.unmount();
+
+            html.removeAttribute("theme");
+            await mountBlock(1200);
+            expect(html.getAttribute("theme")).toBe("dark");
+        }
+        finally {
+            html.removeAttribute("data-chat-whole-page");
+            html.removeAttribute("theme");
+            localStorage.clear();
+        }
+    });
+
+    test("on a Rock page light or dark is Rock's, and Settings says so", async () => {
+        const w = await mountBlock(1200);
+        expect(document.documentElement.hasAttribute("theme")).toBe(false);
+
+        await openSettings(w);
+        await openSection("appearance");
+        expect(document.querySelector("[data-testid='settings-appearance']")).toBeNull();
+        expect(document.body.textContent).toContain("Light or dark follows Rock.");
+    });
+
     // The shell asks Rock and holds how it went, so a refusal that comes after Settings was closed is
     // said over the conversation, and one not yet let go is still there when Settings opens again.
     test("Sign out of every desktop app is the shell's, and a refusal is said wherever the person is until it is let go", async () => {

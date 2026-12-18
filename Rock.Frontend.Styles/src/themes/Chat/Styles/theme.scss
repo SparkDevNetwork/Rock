@@ -12,6 +12,22 @@ body {
     background-color: var(--color-interface-softest);
 }
 
+/*
+    What the browser draws itself, scroll bars and form fields, takes the page's light or dark: the
+    computer's where none or system is set, and the one set otherwise, whatever the computer asks.
+*/
+:root {
+    color-scheme: light dark;
+}
+
+:root[theme="light"] {
+    color-scheme: light;
+}
+
+:root[theme="dark"] {
+    color-scheme: dark;
+}
+
 /* The columns paint down to the home indicator and pad their own content. */
 .chat-shell.chat-page {
     --chat-page-height: 100dvh;

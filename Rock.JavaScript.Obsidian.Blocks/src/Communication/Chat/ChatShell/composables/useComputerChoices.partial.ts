@@ -16,16 +16,20 @@
 //
 
 // What a person sets for one computer rather than for themselves: how large message text is drawn,
-// how wide a thread is, whether Enter sends, and whether motion is reduced. Kept in the browser, not
-// on the server, since a screen, a keyboard and a body's comfort with motion are the computer's;
-// another tab of chat here follows a change at once. Not a person's key, so signing out clears none:
-// the desktop app empties what an account left here, and spares what is named rock-chat:computer.
+// how wide a thread is, whether Enter sends, whether motion is reduced and, where chat is its own
+// whole page, light or dark. Kept in the browser, not on the server, since a screen, a keyboard and a
+// body's comfort with motion are the computer's; another tab of chat here follows a change at once. Not
+// a person's key, so signing out clears none: the desktop app empties what an account left here, and
+// spares what is named rock-chat:computer.
 
 import { onScopeDispose, readonly, Ref, ref, watch } from "vue";
 import { MotionChoice, setMotionChoice } from "../ui/viewport.partial";
 
 /** How large a message's text is drawn, wherever one is read or written. */
 export type TextSize = "small" | "default" | "large";
+
+/** Light or dark: as the computer asks, or one of them whatever it asks; the desktop app's choice is the same one. */
+export type LightOrDark = "system" | "light" | "dark";
 
 /** This computer's own choices, and what changes them. */
 export type ComputerChoices = {
@@ -37,12 +41,20 @@ export type ComputerChoices = {
     /** Reduced motion: as the computer asks, or on or off whatever it asks. The chat's motion answers by it. */
     motion: Readonly<Ref<MotionChoice>>;
 
+    /**
+     * Light or dark, the page's theme attribute, which the chat's sheet and Rock's styles both read.
+     * Null where it is not the person's here: on a Rock page Rock's theme decides, and in the desktop
+     * app the app does.
+     */
+    lightOrDark: Readonly<Ref<LightOrDark | null>>;
+
     /** Which of them the browser could not keep, as when it is full: those hold until the page goes. */
-    unkept: Readonly<Ref<Readonly<{ textSize: boolean, enterSending: boolean, motion: boolean }>>>;
+    unkept: Readonly<Ref<Readonly<{ textSize: boolean, enterSending: boolean, motion: boolean, lightOrDark: boolean }>>>;
 
     setTextSize: (size: TextSize) => void;
     setEnterSending: (isOn: boolean) => void;
     setMotion: (choice: MotionChoice) => void;
+    setLightOrDark: (choice: LightOrDark) => void;
 };
 
 /** The frame also keeps a preferred thread width, independent of the space it has today. */
@@ -55,6 +67,9 @@ const threadWidthKey = "rock-chat:computer:thread-width";
 const textSizeKey = "rock-chat:computer:text-size";
 const enterSendsKey = "rock-chat:computer:enter-sends";
 const motionKey = "rock-chat:computer:reduced-motion";
+
+/** Also read by the Chat theme's layout, which sets the page's theme from it before the first paint. */
+const lightOrDarkKey = "rock-chat:computer:light-or-dark";
 
 /** The browser's storage, asked for at each use, since a browser that blocks it can refuse even to give it. */
 type StorageDoor = () => Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
@@ -99,7 +114,9 @@ export function keep(key: string, value: string | null, storage: StorageDoor = (
 /**
  * This computer's choices, read as the page opens and followed as another tab changes them. The
  * motion choice is handed to the chat's one answer to whether motion is reduced, as it is read and
- * as it changes, and that answer goes back to the computer's own once this page's choices go.
+ * as it changes, and that answer goes back to the computer's own once this page's choices go. Light
+ * or dark is the page's theme, on chat's whole page only: the Chat theme's layout marks its html so,
+ * and sets the theme before the first paint, and this keeps it as the choice changes.
  *
  * @returns The choices and what changes them.
  */
@@ -108,7 +125,9 @@ export function useComputerChoices(): FrameChoices {
     const textSize = ref<TextSize>("default");
     const isEnterSending = ref(true);
     const motion = ref<MotionChoice>("system");
-    const unkept = ref({ textSize: false, enterSending: false, motion: false });
+    const isLightOrDarkHere = document.documentElement.hasAttribute("data-chat-whole-page") && !window.rockChatDesktop;
+    const lightOrDark = ref<LightOrDark | null>(null);
+    const unkept = ref({ textSize: false, enterSending: false, motion: false, lightOrDark: false });
 
     function readThreadWidth(): void {
         const width = Number(kept(threadWidthKey));
@@ -132,6 +151,12 @@ export function useComputerChoices(): FrameChoices {
         unkept.value.motion = false;
     }
 
+    function readLightOrDark(): void {
+        const choice = kept(lightOrDarkKey);
+        lightOrDark.value = choice === "light" || choice === "dark" ? choice : "system";
+        unkept.value.lightOrDark = false;
+    }
+
     /** Another tab changed one of them, or cleared them all, which names no key. */
     function onStorage(event: StorageEvent): void {
         if (event.key === null || event.key === threadWidthKey) {
@@ -146,15 +171,26 @@ export function useComputerChoices(): FrameChoices {
         if (event.key === null || event.key === motionKey) {
             readMotion();
         }
+        if (isLightOrDarkHere && (event.key === null || event.key === lightOrDarkKey)) {
+            readLightOrDark();
+        }
     }
 
     readThreadWidth();
     readTextSize();
     readEnterSending();
     readMotion();
+    if (isLightOrDarkHere) {
+        readLightOrDark();
+    }
     window.addEventListener("storage", onStorage);
     // in the same tick as the choice, so what is drawn next is drawn by it
     watch(motion, setMotionChoice, { immediate: true, flush: "sync" });
+    watch(lightOrDark, choice => {
+        if (choice) {
+            document.documentElement.setAttribute("theme", choice);
+        }
+    }, { immediate: true, flush: "sync" });
     onScopeDispose(() => {
         window.removeEventListener("storage", onStorage);
         setMotionChoice("system");
@@ -169,6 +205,7 @@ export function useComputerChoices(): FrameChoices {
         textSize: readonly(textSize),
         isEnterSending: readonly(isEnterSending),
         motion: readonly(motion),
+        lightOrDark: readonly(lightOrDark),
         unkept: readonly(unkept),
         setTextSize: size => {
             textSize.value = size;
@@ -181,6 +218,12 @@ export function useComputerChoices(): FrameChoices {
         setMotion: choice => {
             motion.value = choice;
             unkept.value.motion = !keep(motionKey, choice === "system" ? null : choice);
+        },
+        setLightOrDark: choice => {
+            if (isLightOrDarkHere) {
+                lightOrDark.value = choice;
+                unkept.value.lightOrDark = !keep(lightOrDarkKey, choice === "system" ? null : choice);
+            }
         }
     };
 }

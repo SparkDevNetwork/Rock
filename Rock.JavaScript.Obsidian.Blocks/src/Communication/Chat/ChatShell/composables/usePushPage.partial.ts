@@ -24,6 +24,7 @@ import { avatarHue } from "../ui/brand.partial";
 import { avatarInitials } from "../ui/face.partial";
 import { computeBackoff } from "../platformCall.partial";
 import type { ChatShell } from "../shell.partial";
+import type { LightOrDark } from "./useComputerChoices.partial";
 import type { Frame } from "./useFrameView.partial";
 
 // #region Types
@@ -31,9 +32,6 @@ import type { Frame } from "./useFrameView.partial";
 type Banner = { title: string, options: NotificationOptions };
 type Presentation = (payload: unknown, windows: { focused: boolean }[], play: (sound: string) => boolean,
     ask: (client: unknown, channelId: string, rootId?: string) => boolean) => Promise<Banner | null>;
-
-/** The desktop app's light or dark: the computer's own, or always one. */
-export type DesktopAppearance = "system" | "light" | "dark";
 
 type DesktopEvent = { type: "press", place: string } | { type: "refused" | "shown" };
 
@@ -52,7 +50,7 @@ declare global {
             actions?: (handler: ((key: string) => void) | null, choices?: { paused: boolean, canChange: boolean, canMessage: boolean, morning: string }) => void;
 
             /** The app's light or dark, set first when one is given; not in an app older than it. */
-            appearance?: (value?: DesktopAppearance) => Promise<DesktopAppearance>;
+            appearance?: (value?: LightOrDark) => Promise<LightOrDark>;
 
             /** Whether the app opens as the computer starts, set first when given; not in an app older than it. */
             startup?: (value?: boolean) => Promise<boolean>;

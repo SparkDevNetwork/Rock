@@ -1,13 +1,14 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <SettingGroup v-if="desktop.appearance.value" label="Light or dark" isBare data-testid="settings-appearance">
+    <SettingGroup v-if="lightOrDark" label="Light or dark" isBare data-testid="settings-appearance">
         <template #default="{ labelId }">
             <Segmented :options="appearances"
-                       :modelValue="desktop.appearance.value"
+                       :modelValue="lightOrDark.value"
                        optionTestId="appearance-option"
                        :aria-labelledby="labelId"
-                       @update:modelValue="desktop.setAppearance($event as DesktopAppearance)" />
-            <p class="chat-ap-cap">For this app only. Chat in your browser keeps its own.</p>
+                       @update:modelValue="lightOrDark.set($event as LightOrDark)" />
+            <p class="chat-ap-cap">{{ lightOrDark.caption }}</p>
+            <InlineNotice v-if="lightOrDark.note" class="chat-ap-cap" :note="lightOrDark.note" data-testid="switch-note" />
         </template>
     </SettingGroup>
     <SettingGroup label="Messages">
@@ -44,7 +45,7 @@
             </template>
         </SettingRow>
     </SettingGroup>
-    <p v-if="!isApp" class="chat-ap-cap is-apart">Light or dark follows Rock.</p>
+    <p v-if="!isApp && !lightOrDark" class="chat-ap-cap is-apart">Light or dark follows Rock.</p>
 </template>
 
 <style scoped>
@@ -93,19 +94,19 @@
 <script setup lang="ts">
     import { computed, watch } from "vue";
     import { useChatSession } from "../chatSession.partial";
-    import { TextSize } from "../composables/useComputerChoices.partial";
+    import { LightOrDark, TextSize } from "../composables/useComputerChoices.partial";
     import { useDesktopApp } from "../composables/useDesktopApp.partial";
-    import { DesktopAppearance } from "../composables/usePushPage.partial";
     import { useAnnouncer } from "../ui/announcer.partial";
     import Avatar from "../ui/avatar.partial.obs";
-    import { Note } from "../ui/inlineNotice.partial.obs";
+    import InlineNotice, { Note } from "../ui/inlineNotice.partial.obs";
     import Segmented, { SegmentedOption } from "../ui/segmented.partial.obs";
     import SettingGroup from "../ui/settingGroup.partial.obs";
     import SettingRow from "../ui/settingRow.partial.obs";
     import { MotionChoice } from "../ui/viewport.partial";
 
     // How chat looks and moves here, each choice kept where it belongs: light or dark by the app
-    // around the page where there is one, text size and reduced motion by this computer. Settings'
+    // around the page where there is one, by this computer where chat is the whole page, and by
+    // Rock's theme on a Rock page; text size and reduced motion by this computer. Settings'
     // Appearance section is this part, and any other screen offering these choices draws it too, so
     // a choice is never offered twice in two ways. Its groups are drawn straight into what holds
     // them, which spaces them as it spaces its own.
@@ -148,6 +149,24 @@
         { value: "off", label: "Off" }
     ]);
 
+    /**
+     * Who holds light or dark here, and so whose the control is: the app around the page, or this
+     * computer where chat is the whole page. Null on a Rock page, whose theme decides, and in an app
+     * older than the choice.
+     */
+    const lightOrDark = computed((): { value: LightOrDark, set: (choice: LightOrDark) => void, caption: string, note: Note | null } | null => {
+        if (isApp) {
+            return desktop.appearance.value
+                ? { value: desktop.appearance.value, set: desktop.setAppearance, caption: "For this app only. Chat in your browser keeps its own.", note: null }
+                : null;
+        }
+        const choice = computer?.lightOrDark.value;
+        return computer && choice
+            ? { value: choice, set: computer.setLightOrDark, caption: keptHere.value, note: lightOrDarkNote.value }
+            : null;
+    });
+
+    const lightOrDarkNote = computed((): Note | null => unkeptNote(computer?.unkept.value.lightOrDark, () => computer?.setLightOrDark(computer.lightOrDark.value ?? "system")));
     const textSizeNote = computed((): Note | null => unkeptNote(computer?.unkept.value.textSize, () => computer?.setTextSize(computer.textSize.value)));
     const motionNote = computed((): Note | null => unkeptNote(computer?.unkept.value.motion, () => computer?.setMotion(computer.motion.value)));
 
@@ -165,7 +184,7 @@
     // #region Watchers
 
     // A failure is said once, as it happens, and not again each time the choices are shown.
-    watch([textSizeNote, motionNote], (notes, before) => {
+    watch([lightOrDarkNote, textSizeNote, motionNote], (notes, before) => {
         notes.filter((note, index) => note && !before[index]).forEach(note => announce(note!.text, "assertive"));
     });
 
