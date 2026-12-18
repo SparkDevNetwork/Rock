@@ -14,7 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
-// Settings, mounted: the person's own settings in one window, opened from the sidebar's gear, their
+// Settings, mounted: the person's own settings in one window, opened from the person's own menu, their
 // own menu or their own profile card. Its sections stand down its side, and on a phone are the list
 // it opens at: You, Notifications, Appearance, Conversations, Desktop app in the desktop app alone,
 // and About, each row a short label with at most a short line under it. Each switch is told to the

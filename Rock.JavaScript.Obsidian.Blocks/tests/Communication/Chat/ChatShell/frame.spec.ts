@@ -895,6 +895,21 @@ async function fadeOut(): Promise<void> {
 }
 
 /**
+ * Opens Settings from her own menu, as a person does: her face's button focused and pressed, as a
+ * press in a browser focuses it, then Settings in the menu it opens. Returns that button, which
+ * focus comes back to once Settings closes.
+ */
+async function openSettings(w: VueWrapper): Promise<HTMLElement> {
+    const me = w.get("[data-testid='sidebar-me']").element as HTMLElement;
+    me.focus();
+    me.click();
+    await settle();
+    document.querySelector<HTMLElement>("[role='menu'] [data-key='settings']")!.click();
+    await settle();
+    return me;
+}
+
+/**
  * Mounts the block. A test about what happens while a part fades out keeps Vue's real Transition,
  * which holds a leaving element on the page until the frames after its fade, as a browser does.
  */
@@ -8924,13 +8939,11 @@ describe("settings", () => {
         await settle();
     }
 
-    test("Settings opens from the sidebar's gear, and its switches reach the shell", async () => {
+    test("Settings opens from her own menu, its switches reach the shell, and focus comes back to her face", async () => {
         const w = await mountBlock(1200);
 
-        // focused first, as a press on it in a browser does
-        (w.get("[data-testid='sidebar-settings']").element as HTMLElement).focus();
-        await w.get("[data-testid='sidebar-settings']").trigger("click");
-        await settle();
+        const me = await openSettings(w);
+        expect(document.querySelector("[role='menu']")).toBeNull();
 
         const dialog = settingsDialog();
         expect(dialog).not.toBeNull();
@@ -8954,19 +8967,14 @@ describe("settings", () => {
         document.querySelector<HTMLElement>("[data-testid='settings-close']")!.click();
         await settle();
         expect(settingsDialog()).toBeNull();
-        expect(document.activeElement).toBe(w.get("[data-testid='sidebar-settings']").element);
+        expect(document.activeElement).toBe(me);
     });
 
-    test("Settings opens from her own menu too", async () => {
+    // The sidebar's foot is her face and name alone, the one way to her menu and Settings in it.
+    test("draws no settings button of its own in the sidebar's foot", async () => {
         const w = await mountBlock(1200);
 
-        await w.get("[data-testid='sidebar-me']").trigger("click");
-        await settle();
-        document.querySelector<HTMLElement>("[role='menu'] [data-key='settings']")!.click();
-        await settle();
-
-        expect(settingsDialog()).not.toBeNull();
-        expect(document.querySelector("[role='menu']")).toBeNull();
+        expect(w.get(".chat-side-me").findAll("button").map(button => button.attributes("data-testid"))).toEqual(["sidebar-me"]);
     });
 
     // Text size is this computer's: the block draws the whole chat by it, and it is still there after a reload.
@@ -8974,8 +8982,7 @@ describe("settings", () => {
         const w = await mountBlock(1200);
         expect(w.get("[data-testid='chat-shell']").attributes("data-text-size")).toBe("default");
 
-        await w.get("[data-testid='sidebar-settings']").trigger("click");
-        await settle();
+        await openSettings(w);
         await openSection("appearance");
         document.querySelectorAll<HTMLElement>("[data-testid='text-size-option']")[2].click();
         await settle();
@@ -8995,8 +9002,7 @@ describe("settings", () => {
             const w = await mountBlock(1200);
             const state = mockShell!.state as { appSignOut: string };
             const refusal = (): Element | null => document.querySelector("[data-testid='error-toast'] [data-code='app-sign-out']");
-            await w.get("[data-testid='sidebar-settings']").trigger("click");
-            await settle();
+            await openSettings(w);
             await openSection("desktop");
             document.querySelector<HTMLElement>("[data-testid='sign-out-ask']")!.click();
             await settle();
@@ -9012,8 +9018,7 @@ describe("settings", () => {
             expect(refusal()?.textContent).toContain("Couldn't sign out your desktop apps.");
 
             // one voice: the window says it while it is open, the toast while it is not
-            await w.get("[data-testid='sidebar-settings']").trigger("click");
-            await settle();
+            await openSettings(w);
             expect(refusal()).toBeNull();
             await openSection("desktop");
             expect(document.querySelector("[data-testid='sign-out-apps'] [data-testid='switch-note']")?.textContent).toContain("Couldn't sign out your desktop apps.");
@@ -9047,8 +9052,7 @@ describe("settings", () => {
         blocks.state.people = [sam];
         blocks.state.listState = "loaded";
 
-        await w.get("[data-testid='sidebar-settings']").trigger("click");
-        await settle();
+        await openSettings(w);
         expect(blocks.load).toHaveBeenCalledTimes(1);
 
         document.querySelector<HTMLElement>("[data-testid='blocked-people']")!.click();
@@ -9263,8 +9267,7 @@ describe("a shell rebuilt by a birthdate save", () => {
     test("opening Chat settings reads the new shell's blocked people", async () => {
         const { w, old } = await mountRebuilt();
 
-        await w.get("[data-testid='sidebar-settings']").trigger("click");
-        await settle();
+        await openSettings(w);
 
         expect(partOf(mockShell!, "blocks").load).toHaveBeenCalledTimes(1);
         expect(partOf(old, "blocks").load).not.toHaveBeenCalled();
@@ -9544,8 +9547,7 @@ describe("her own status", () => {
     }
 
     async function openSettingsChange(w: VueWrapper): Promise<HTMLElement> {
-        await w.get("[data-testid='sidebar-settings']").trigger("click");
-        await settle();
+        await openSettings(w);
         return document.querySelector<HTMLElement>("[role='dialog'] [data-testid='status-change']")!;
     }
 
@@ -9847,8 +9849,7 @@ describe("an administrator's Browse and settings", () => {
             return read;
         }
 
-        await w.get("[data-testid='sidebar-settings']").trigger("click");
-        await settle();
+        await openSettings(w);
         const asAnyone = await readSections();
         expect(asAnyone[0]).toEqual(["you", "Status", "What others see", "Who can reach you"]);
 
@@ -10208,10 +10209,7 @@ describe("a window a plugin supplies", () => {
 
     test("opens from About in Settings, which closes first, and gives focus back to what opened Settings", async () => {
         const w = await mountBlock(1200);
-        const gear = w.get("[data-testid='sidebar-settings']").element as HTMLElement;
-        gear.focus();
-        gear.click();
-        await settle();
+        const me = await openSettings(w);
         document.querySelector<HTMLElement>("[data-testid='settings-section'][data-section='about']")!.click();
         await settle();
         document.querySelector<HTMLElement>("[data-testid='plugin-window-row']")!.click();
@@ -10224,7 +10222,7 @@ describe("a window a plugin supplies", () => {
         chat().close();
         await settle();
         expect(shown()).toBeNull();
-        expect(document.activeElement).toBe(gear);
+        expect(document.activeElement).toBe(me);
     });
 
     test("says what it must once closed in chat's own notice, whose button opens it again", async () => {

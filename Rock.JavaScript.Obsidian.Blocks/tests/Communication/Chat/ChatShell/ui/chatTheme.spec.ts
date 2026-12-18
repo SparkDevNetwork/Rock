@@ -344,7 +344,6 @@ const namedLiterals: Named[] = [
     { name: "glyph-grow", value: "1.15", reduced: "1" },
     { name: "press-deep", value: ".92", reduced: "1" },
     { name: "press-shallow", value: ".99", reduced: "1" },
-    { name: "turn", value: "30deg", reduced: "0deg" },
     { name: "roll-from", value: "70%", reduced: "0%" },
     { name: "d-spring", value: "var(--chat-t-base)", reduced: "var(--chat-t-fast)" },
     { name: "d-sheet-out", value: "var(--chat-t-base)", reduced: "var(--chat-t-fast)" },

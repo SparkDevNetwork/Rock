@@ -1228,10 +1228,10 @@ describe("a live message, which moves a row and never washes it", () => {
     });
 });
 
-// The sidebar's foot is two buttons: who the person is, their face, name and campus, opening their
-// own menu, and a gear opening the settings window.
+// The sidebar's foot is one button: who the person is, their face, name and campus, opening their
+// own menu, which holds Settings.
 describe("the sidebar's foot", () => {
-    test("names the person and their campus, and its gear opens Settings", async () => {
+    test("names the person and their campus, and is the one button there", () => {
         const w = mountSidebar({ personName: "Jordan Lee", personPhotoUrl: null, personCampusName: "Downtown Campus" });
 
         const me = w.get("[data-testid='sidebar-me']");
@@ -1241,11 +1241,8 @@ describe("the sidebar's foot", () => {
         expect(me.get("[data-testid='sidebar-me-name']").text()).toBe("Jordan Lee");
         expect(me.get("[data-testid='sidebar-me-campus']").text()).toBe("Downtown Campus");
 
-        const gear = w.get("[data-testid='sidebar-settings']");
-        expect(gear.attributes("aria-label")).toBe("Settings");
-        expect(gear.attributes("aria-haspopup")).toBe("dialog");
-        await gear.trigger("click");
-        expect(w.emitted("settings")).toHaveLength(1);
+        expect(w.get(".chat-side-me").findAll("button").map(button => button.attributes("data-testid"))).toEqual(["sidebar-me"]);
+        expect(w.find("[data-testid='sidebar-settings']").exists()).toBe(false);
     });
 
     test("leaves the campus line out for a person with none", () => {
@@ -1263,12 +1260,12 @@ describe("the sidebar's foot", () => {
 
     // The foot is drawn final from the first paint, with no veil over it, so the first load's
     // reveal does not hold its face while the list's veil waits beside it.
-    test("is a region with no veil over it, the face and the gear both inside", () => {
+    test("is a region with no veil over it, the face inside", () => {
         const w = mountSidebar({ personName: "Jordan Lee", isStatusShown: true });
 
         const foot = w.get("[data-testid='sidebar-me'] .chat-av").element.closest(`[${unveiledAttribute}]`);
         expect(foot).not.toBeNull();
-        expect(foot!.contains(w.get("[data-testid='sidebar-settings']").element)).toBe(true);
+        expect(foot!.matches(".chat-side-me")).toBe(true);
         expect(w.get(".chat-side-list").element.closest(`[${unveiledAttribute}]`)).toBeNull();
     });
 });
@@ -1452,14 +1449,13 @@ describe("online status", () => {
         expect(badgesIn(rowOf(w, dmPair.channel_id).element)).toEqual([]);
     });
 
-    test("the foot draws her own face once, Online from her own page, in the button that says so, and the settings button says no status", () => {
+    test("the foot draws her own face once, Online from her own page, in the button that says so", () => {
         const w = mountSidebar({ rows: [], personName: "Ted Decker", personAliasGuid: viewer, isStatusShown: true });
         const foot = w.get(".chat-side-me");
 
         expect(badgesIn(foot.element)).toEqual([{ state: "online", isMoving: false }]);
         expect(badgesIn(w.get("[data-testid='sidebar-me']").element)).toEqual([{ state: "online", isMoving: false }]);
         expect(w.get("[data-testid='sidebar-me']").attributes("aria-label")).toBe("Ted Decker, your menu. Your status: Online");
-        expect(w.get("[data-testid='sidebar-settings']").attributes("aria-label")).toBe("Settings");
     });
 
     test("the foot's face draws her hollow ring under Appear offline, since it is her own face", async () => {
@@ -1485,10 +1481,9 @@ describe("online status", () => {
     });
 });
 
-// The foot is two buttons in one row: her face, carrying her own badge, with her name opens her own
-// menu above it, whose Status leads to her status choices, and the gear opens Settings. Each has its
-// own hover, so lighting one never lights the other. While the church is read only, Status still
-// opens, and says why nothing in it can be chosen.
+// The foot is one button: her face, carrying her own badge, with her name opens her own menu above
+// it, whose Status leads to her status choices and whose Settings opens the settings window. While
+// the church is read only, Status still opens, and says why nothing in it can be chosen.
 describe("the sidebar's foot with online status", () => {
     const self = "a0000001-0000-4000-8000-000000000000";
     const busy: FaceStatus = { state: "busy", label: ", busy, notifications paused", tip: "Busy, notifications paused", busyUntil: null, revision: 3 };
@@ -1542,16 +1537,16 @@ describe("the sidebar's foot with online status", () => {
         expect(w.emitted("settings")).toBeUndefined();
     }
 
-    test("is her face and name in one button, whose Status sets hers, beside the gear for Settings", async () => {
+    test("is her face and name in one button, whose Status sets hers and whose Settings opens the window", async () => {
         const w = mountFoot();
 
         const foot = w.get(".chat-side-me");
         const me = foot.get("[data-testid='sidebar-me']");
         expect(me.attributes("aria-label")).toBe("Jordan Lee, your menu. Your status: Busy, notifications paused");
         expect(me.get("[data-testid='status-badge']").attributes("data-state")).toBe("busy");
-        // her face is drawn once, and the gear after it
+        // her face is drawn once, in the foot's one button
         expect(foot.findAllComponents(Avatar)).toHaveLength(1);
-        expect(foot.element.lastElementChild!.matches("[data-testid='sidebar-settings']")).toBe(true);
+        expect(foot.findAll("button")).toHaveLength(1);
 
         await openStatus(w);
         expect(document.querySelector("[role='menu'] [aria-checked='true']")?.getAttribute("data-key")).toBe("busy-off");
@@ -1559,12 +1554,9 @@ describe("the sidebar's foot with online status", () => {
         (document.querySelector<HTMLElement>("[role='menu'] [data-key='auto']"))!.click();
         await nextTick();
         expect(w.emitted("status")).toEqual([[{ busy_until: null, appear_offline: false }]]);
-
-        await w.get("[data-testid='sidebar-settings']").trigger("click");
-        expect(w.emitted("settings")).toHaveLength(1);
     });
 
-    test("Settings in her menu opens the same window as the gear", async () => {
+    test("Settings in her menu opens the settings window", async () => {
         const w = mountFoot();
 
         await w.get("[data-testid='sidebar-me']").trigger("click");
@@ -1620,9 +1612,8 @@ describe("the sidebar's foot with online status", () => {
         const choices = Array.from(document.querySelectorAll("[role='menu'] [role='menuitemradio']"));
         expect(choices).toHaveLength(6);
         expect(choices.every(item => item.getAttribute("aria-disabled") === "true")).toBe(true);
-        // Settings still opens beside it
-        await w.get("[data-testid='sidebar-settings']").trigger("click");
-        expect(w.emitted("settings")).toHaveLength(1);
+        // Settings is still there under it
+        expect(document.querySelector("[role='menu'] [data-key='settings']")?.getAttribute("aria-disabled")).not.toBe("true");
     });
 });
 

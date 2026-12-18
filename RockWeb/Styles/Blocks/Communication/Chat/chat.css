@@ -280,7 +280,7 @@
 
     /*
         Motion distances: a popover or small part rises 4 px, a view or row by the rise above, a
-        sheet its whole height and a folded sidebar its whole width. A hover nudges a control by a pixel, grows a glyph, or turns the gear.
+        sheet its whole height and a folded sidebar its whole width. A hover nudges a control by a pixel or grows a glyph.
         A press is deep for a glyph or small round control and shallow for a wide surface such as a
         quote. A count rolls in from most of its own height. Each goes to nothing under reduced
         motion below, so a part that moves by these needs no reduced-motion rule of its own.
@@ -291,7 +291,6 @@
     --chat-glyph-grow: 1.15;
     --chat-press-deep: .92;
     --chat-press-shallow: .99;
-    --chat-turn: 30deg;
     --chat-roll-from: 70%;
     /* A small delight's spring, which under reduced motion is only a quick fade. */
     --chat-d-spring: var(--chat-t-base);
@@ -591,7 +590,6 @@
         --chat-glyph-grow: 1;
         --chat-press-deep: 1;
         --chat-press-shallow: 1;
-        --chat-turn: 0deg;
         --chat-roll-from: 0%;
         --chat-d-spring: var(--chat-t-fast);
         --chat-d-sheet-out: var(--chat-t-fast);
