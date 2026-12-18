@@ -263,7 +263,8 @@ describe("animations", () => {
 
 // Light or dark is the person's to pick only where chat is its own whole page in a browser, which
 // the Chat site's layout marks on its html; there the choice is the page's theme attribute, which the
-// chat's sheet and Rock's styles both read. On a Rock page Rock's theme decides, and in the desktop
+// chat's sheet and Rock's styles both read. It is Rock's own choice, kept under Rock's key with
+// Rock's three values, which Rock's script in every page's head reads before the first paint. On a Rock page Rock's theme decides, and in the desktop
 // app the app does, so there it is null and the page's theme is left alone.
 describe("light or dark", () => {
     const html = document.documentElement;
@@ -281,7 +282,7 @@ describe("light or dark", () => {
 
     test("is not the person's on a Rock page, whose theme is left as Rock set it", () => {
         html.setAttribute("theme", "dark");
-        localStorage.setItem("rock-chat:computer:light-or-dark", "light");
+        localStorage.setItem("theme", "light");
 
         const c = choices();
         expect(c.lightOrDark.value).toBeNull();
@@ -291,7 +292,7 @@ describe("light or dark", () => {
     test("is not the page's in the desktop app, which keeps its own", () => {
         wholePage();
         window.rockChatDesktop = {} as Window["rockChatDesktop"];
-        localStorage.setItem("rock-chat:computer:light-or-dark", "dark");
+        localStorage.setItem("theme", "dark");
 
         expect(choices().lightOrDark.value).toBeNull();
         expect(html.hasAttribute("theme")).toBe(false);
@@ -304,28 +305,37 @@ describe("light or dark", () => {
 
         c.setLightOrDark("light");
         expect([c.lightOrDark.value, html.getAttribute("theme")]).toEqual(["light", "light"]);
-        expect(localStorage.getItem("rock-chat:computer:light-or-dark")).toBe("light");
+        expect(localStorage.getItem("theme")).toBe("light");
         expect(choices().lightOrDark.value).toBe("light");
 
         c.setLightOrDark("system");
         expect(html.getAttribute("theme")).toBe("system");
-        expect(localStorage.getItem("rock-chat:computer:light-or-dark")).toBeNull();
+        expect(localStorage.getItem("theme")).toBeNull();
     });
 
-    test("takes a value it does not know as matching the computer", () => {
+    // Rock's script draws a value it does not know as light, so chat reads it as Rock drew it and
+    // the page does not change its look as chat opens.
+    test("takes a value it does not know as Rock's script does, as light", () => {
         wholePage();
-        localStorage.setItem("rock-chat:computer:light-or-dark", "sepia");
+        localStorage.setItem("theme", "sepia");
+
+        expect(choices().lightOrDark.value).toBe("light");
+        expect(html.getAttribute("theme")).toBe("light");
+    });
+
+    test("reads System, as Rock's own control keeps it, as matching the computer", () => {
+        wholePage();
+        localStorage.setItem("theme", "system");
 
         expect(choices().lightOrDark.value).toBe("system");
-        expect(html.getAttribute("theme")).toBe("system");
     });
 
     test("follows another tab's change at once", () => {
         wholePage();
         const c = choices();
 
-        localStorage.setItem("rock-chat:computer:light-or-dark", "dark");
-        window.dispatchEvent(new StorageEvent("storage", { key: "rock-chat:computer:light-or-dark" }));
+        localStorage.setItem("theme", "dark");
+        window.dispatchEvent(new StorageEvent("storage", { key: "theme" }));
 
         expect([c.lightOrDark.value, html.getAttribute("theme")]).toEqual(["dark", "dark"]);
     });

@@ -67,8 +67,12 @@ const threadWidthKey = "rock-chat:computer:thread-width";
 const textSizeKey = "rock-chat:computer:text-size";
 const enterSendsKey = "rock-chat:computer:enter-sends";
 
-/** Also read by the Chat theme's layout, which sets the page's theme from it before the first paint. */
-const lightOrDarkKey = "rock-chat:computer:light-or-dark";
+/**
+ * Rock's own light or dark for this browser, with Rock's three values, nothing kept being System.
+ * Rock's script in every page's head sets the page's theme from it before the first paint, so where
+ * chat is its own whole page its choice is this one, never a second.
+ */
+const lightOrDarkKey = "theme";
 
 /** The browser's storage, asked for at each use, since a browser that blocks it can refuse even to give it. */
 type StorageDoor = () => Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
@@ -115,7 +119,8 @@ export function keep(key: string, value: string | null, storage: StorageDoor = (
  * Animations are the chat's one answer to whether motion is reduced, which reads and follows the
  * kept choice itself so every root has it; here they are only chosen and kept. Light
  * or dark is the page's theme, on chat's whole page only: the Chat theme's layout marks its html so,
- * and sets the theme before the first paint, and this keeps it as the choice changes.
+ * Rock's own script sets the theme from Rock's own key before the first paint, and this keeps it as
+ * the choice changes.
  *
  * @returns The choices and what changes them.
  */
@@ -144,9 +149,10 @@ export function useComputerChoices(): FrameChoices {
         unkept.value.enterSending = false;
     }
 
+    /** Read as Rock's script reads it, which draws nothing kept as System and a value it does not know as light. */
     function readLightOrDark(): void {
         const choice = kept(lightOrDarkKey);
-        lightOrDark.value = choice === "light" || choice === "dark" ? choice : "system";
+        lightOrDark.value = choice === null || choice === undefined || choice === "system" ? "system" : choice === "dark" ? "dark" : "light";
         unkept.value.lightOrDark = false;
     }
 

@@ -23,6 +23,8 @@
 // no theme or asks to follow the system.
 import { readdirSync, readFileSync } from "fs";
 import { basename, resolve } from "path";
+import { effectScope } from "vue";
+import { useComputerChoices } from "../../../../../src/Communication/Chat/ChatShell/composables/useComputerChoices.partial";
 import { brandTokens } from "../../../../../src/Communication/Chat/ChatShell/ui/brand.partial";
 import { styleRules } from "../statusStore";
 
@@ -1072,67 +1074,64 @@ describe("the components' own styles", () => {
         expect(readFileSync(shellPath, "utf8")).not.toContain(":global(.full-work-surface");
     });
 
-    // On the Chat site chat is the whole page, so light or dark is the person's, kept on this
-    // computer. The layout marks its html as chat's whole page and sets the theme attribute from
-    // what is kept before anything is drawn, so the page never shows the other look first; the
-    // sign-in page shares the layout, so it follows too. The desktop app keeps its own.
+    // On the Chat site chat is the whole page, so light or dark is the person's. Rock already keeps
+    // it in a browser and sets the theme from it in every page's head, before anything is drawn, so
+    // chat keeps no second one: the layout only marks its html as chat's whole page, and chat's
+    // choice is Rock's own, so the page never shows the other look first, the sign-in page included.
     describe("the Chat site's light or dark", () => {
         const master = readFileSync(resolve(themePath, "Layouts/Site.Master"), "utf8");
         const head = master.slice(master.indexOf("<head"), master.indexOf("</head>"));
         const html = document.documentElement;
+        const helper = readFileSync(resolve(__dirname, "../../../../../../Rock/Web/RockPageHelper.cs"), "utf8");
 
-        /** The layout's one inline script, run as the page would run it. */
-        function runLayoutScript(): void {
-            const scripts = Array.from(head.matchAll(/<script>([\s\S]*?)<\/script>/g)).map(match => match[1]);
-            expect(scripts).toHaveLength(1);
-            new Function(scripts[0])();
+        /** Rock's script for every page's head, as RockPageHelper writes it, run as the page runs it. */
+        function runRockScript(): void {
+            const body = helper.slice(helper.indexOf("GetColorModeScript()"));
+            const script = body.slice(body.indexOf('@"') + 2, body.indexOf('";')).replace(/""/g, '"');
+            new Function(script)();
         }
 
         afterEach(() => {
             html.removeAttribute("theme");
+            html.removeAttribute("data-chat-whole-page");
             localStorage.clear();
-            delete window.rockChatDesktop;
-        });
-
-        test("its html is marked as chat's whole page, and the theme is set in the head, before the body is drawn", () => {
-            expect(/<html\b[^>]*\sdata-chat-whole-page[\s>]/.test(master)).toBe(true);
-            expect(head).toMatch(/<script>[\s\S]*setAttribute\("theme"/);
-            expect(master.indexOf("<body")).toBeGreaterThan(master.indexOf("</head>"));
-        });
-
-        test.each([
-            [null, "system"],
-            ["light", "light"],
-            ["dark", "dark"],
-            ["sepia", "system"]
-        ])("kept %s sets the theme to %s", (kept, theme) => {
-            if (kept !== null) {
-                localStorage.setItem("rock-chat:computer:light-or-dark", kept);
-            }
-
-            runLayoutScript();
-
-            expect(html.getAttribute("theme")).toBe(theme);
-        });
-
-        test("a browser that refuses its storage matches the computer", () => {
-            jest.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
-                throw new DOMException("denied", "SecurityError");
-            });
-
-            runLayoutScript();
-
-            expect(html.getAttribute("theme")).toBe("system");
             jest.restoreAllMocks();
         });
 
-        test("in the desktop app the page sets none, so the app's own light or dark holds", () => {
-            window.rockChatDesktop = {} as Window["rockChatDesktop"];
-            localStorage.setItem("rock-chat:computer:light-or-dark", "light");
+        test("its html is marked as chat's whole page, and it keeps no light or dark of its own", () => {
+            expect(/<html\b[^>]*\sdata-chat-whole-page[\s>]/.test(master)).toBe(true);
+            expect(head).not.toMatch(/<script>/);
+            expect(master).not.toMatch(/localStorage/);
+        });
 
-            runLayoutScript();
+        // Whatever chat keeps, Rock's script draws the next page by it before chat has mounted.
+        test.each(["system", "light", "dark"] as const)("%s chosen in chat is what Rock's script sets on the next page", choice => {
+            html.setAttribute("data-chat-whole-page", "");
+            const scope = effectScope();
+            scope.run(() => useComputerChoices())!.setLightOrDark(choice);
+            scope.stop();
+            html.removeAttribute("theme");
 
-            expect(html.hasAttribute("theme")).toBe(false);
+            runRockScript();
+
+            expect(html.getAttribute("theme")).toBe(choice);
+        });
+
+        // Chat reads what Rock's own control keeps as Rock's script draws it, so opening chat never
+        // changes the look the page was first drawn in.
+        test.each([null, "light", "dark", "system", "sepia"])("kept %s, chat reads what Rock's script drew", kept => {
+            if (kept !== null) {
+                localStorage.setItem("theme", kept);
+            }
+            runRockScript();
+            const drawn = html.getAttribute("theme");
+            html.setAttribute("data-chat-whole-page", "");
+
+            const scope = effectScope();
+            const choice = scope.run(() => useComputerChoices())!.lightOrDark.value;
+            scope.stop();
+
+            expect([choice, html.getAttribute("theme")]).toEqual([drawn, drawn]);
         });
 
         // Light must hold on a dark computer and dark on a light one, in the chat's sheet, in Rock's
