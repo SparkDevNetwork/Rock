@@ -323,6 +323,7 @@
     <Compile Include="Rest\NotClientWritableAttributeTests.cs" />
     <Compile Include="Rest\UploadedBinaryFileOnlyAttributeTests.cs" />
     <Compile Include="Rest\RelatedEntityGraphTests.cs" />
+    <Compile Include="Rest\ReportingCategoryTypeTests.cs" />
     <Compile Include="Security\EncryptionTests.cs" />
     <Compile Include="Security\IntegrationSecretAttributeTests.cs" />
     <Compile Include="Security\ExternalRedirectStateCookieTests.cs" />

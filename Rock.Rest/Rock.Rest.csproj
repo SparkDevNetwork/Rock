@@ -213,6 +213,7 @@
     <Compile Include="Controllers\NotificationMessagesController.Partial.cs" />
     <Compile Include="Controllers\ReminderTypesController.Partial.cs" />
     <Compile Include="Controllers\RemindersController.Partial.cs" />
+    <Compile Include="Controllers\ReportsController.Partial.cs" />
     <Compile Include="Handler\RockDependencyControllerActivator.cs" />
     <Compile Include="Handler\RockHttpControllerSelector.cs" />
     <Compile Include="Handler\ServiceScopeHandler.cs" />
@@ -715,6 +716,7 @@
     <Compile Include="Controllers\CodeGenerated\SignatureDocumentTemplatesController.CodeGenerated.cs" />
     <Compile Include="Controllers\BlocksController.Partial.cs" />
     <Compile Include="Controllers\CategoriesController.Partial.cs" />
+    <Compile Include="Controllers\DataViewsController.Partial.cs" />
     <Compile Include="Controllers\CodeGenerated\AttendanceCodesController.CodeGenerated.cs" />
     <Compile Include="Controllers\CodeGenerated\AttendancesController.CodeGenerated.cs" />
     <Compile Include="Controllers\CodeGenerated\AttributeQualifiersController.CodeGenerated.cs" />
