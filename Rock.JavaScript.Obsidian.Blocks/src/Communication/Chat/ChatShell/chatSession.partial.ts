@@ -115,6 +115,13 @@ export type SessionContext = {
      * drawn alone, the text is its default size and Enter sends.
      */
     computer?: ComputerChoices;
+
+    /**
+     * The platform's address, where a link card's stored picture is read from, so a reader's
+     * browser never asks the linked site for anything; absent, as for a part drawn alone, a card
+     * draws no picture.
+     */
+    projectUrl?: string;
 };
 
 /** Exported so a spec can mount a part under a session. */

@@ -18,7 +18,7 @@
 // one form, masked as the people blocked now stand, and what its row draws.
 import { reactive, toRaw } from "vue";
 import { formatPieces, parseFormat } from "./formatGrammar.partial";
-import { DisplayPiece, EmojiGlyph, LinkPreview, MessageDeletedEvent, MessageEditedEvent, MessagePinnedEvent, MessagePreviewEvent, MessageVisibilityEvent, QuotedMessage, ThreadUpdatedEvent, TimelineMessage } from "./types.partial";
+import { DisplayPiece, EmojiGlyph, LinkPreview, LinkPreviewImage, MessageDeletedEvent, MessageEditedEvent, MessagePinnedEvent, MessagePreviewEvent, MessageVisibilityEvent, QuotedMessage, ThreadUpdatedEvent, TimelineMessage } from "./types.partial";
 
 /** Only a matching sign in the next piece can give way to the server's mark. */
 export function pointSuffix(point: 1 | -1, text: string): { words: string, length: number } | null {
@@ -214,13 +214,31 @@ export function linkPreviewOf(message: TimelineMessage): LinkPreview | null {
     }
 
     const textOrNull = (value: unknown): string | null => typeof value === "string" && value !== "" ? value : null;
+    const image = linkImageOf(preview.image);
     return {
         url: preview.url,
         host: textOrNull(preview.host),
         site: textOrNull(preview.site),
         title: preview.title,
-        description: textOrNull(preview.description)
+        description: textOrNull(preview.description),
+        ...(image ? { image } : {})
     };
+}
+
+/**
+ * A card's stored picture, only in the shape the platform stores it: a path of a church's folder
+ * and a random name with a picture's extension, so it can name nothing but a file in the public
+ * folder of link pictures, and whole sizes.
+ */
+function linkImageOf(value: unknown): LinkPreviewImage | null {
+    const image = value as Record<string, unknown> | null | undefined;
+    const size = (n: unknown): boolean => typeof n === "number" && Number.isInteger(n) && n > 0;
+    if (!image || typeof image !== "object" || typeof image.path !== "string" || !size(image.width) || !size(image.height)
+        || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(jpg|png|webp)$/.test(image.path)) {
+        return null;
+    }
+
+    return { path: image.path, width: image.width as number, height: image.height as number };
 }
 
 /** What stands in place of a message by someone the reader blocked. */

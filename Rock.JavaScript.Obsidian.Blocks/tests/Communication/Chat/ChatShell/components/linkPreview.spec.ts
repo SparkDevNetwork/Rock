@@ -35,6 +35,7 @@ import { mount, VueWrapper } from "@vue/test-utils";
 import { nextTick } from "vue";
 import LinkPreview from "../../../../../src/Communication/Chat/ChatShell/components/linkPreview.partial.obs";
 import { LinkPreview as Preview } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
+import { chatSessionKey, SessionContext } from "../../../../../src/Communication/Chat/ChatShell/chatSession.partial";
 
 function preview(extra: Partial<Preview> = {}): Preview {
     return {
@@ -192,5 +193,68 @@ describe("Remove", () => {
         await nextTick();
 
         expect(wrapper.find("[data-testid='link-preview-title']").exists()).toBe(false);
+    });
+});
+
+// A card's picture is the copy the platform stored, read from the platform's public folder of link
+// pictures and never from the linked site. A wide one, as a video's or an episode's is, stands large
+// under the words, its space kept from its stored size so nothing moves as it loads; a square or a
+// small one is a thumbnail at the card's end. A video's address marks it with a play mark. It is
+// drawn only (the title says what it shows), inside the card's one link, and one that fails to load
+// takes its space away.
+describe("the picture", () => {
+    const project = "https://chat.example.supabase.co";
+    const picturePath = "10000000-0000-4000-8000-000000000001/3f2b6c1e-8a4d-4f7e-9b1a-2c3d4e5f6a7b.webp";
+
+    function drawWith(extra: Partial<Preview>, projectUrl: string | null = project): VueWrapper {
+        const session = { projectUrl: projectUrl ?? undefined } as unknown as SessionContext;
+        return mount(LinkPreview, { props: { preview: preview(extra), isRemovable: false }, global: { provide: { [chatSessionKey as symbol]: session } } });
+    }
+
+    test("a wide picture stands large under the words, from the platform's public folder, its space kept from its size", () => {
+        const wrapper = drawWith({ image: { path: picturePath, width: 1280, height: 720 } });
+        const img = wrapper.get("[data-testid='link-preview-image'] img");
+
+        expect(img.attributes("src")).toBe(`${project}/storage/v1/object/public/chat-link-pictures/${picturePath}`);
+        expect(img.attributes("alt")).toBe("");
+        expect(img.attributes("width")).toBe("1280");
+        expect(img.attributes("height")).toBe("720");
+        expect(wrapper.get("[data-testid='link-preview-image']").classes()).toContain("is-wide");
+        expect(wrapper.findAll("a")).toHaveLength(1);
+    });
+
+    test("a square or small picture is a thumbnail at the card's end", () => {
+        const square = drawWith({ image: { path: picturePath, width: 400, height: 400 } }).get("[data-testid='link-preview-image']");
+        const small = drawWith({ image: { path: picturePath, width: 300, height: 160 } }).get("[data-testid='link-preview-image']");
+
+        expect(square.classes()).toContain("is-thumb");
+        expect(small.classes()).toContain("is-thumb");
+    });
+
+    test.each([
+        ["https://www.youtube.com/watch?v=abc", true],
+        ["https://youtu.be/abc", true],
+        ["https://m.youtube.com/watch?v=abc", true],
+        ["https://vimeo.com/76979871", true],
+        ["https://www.rockrms.com/podcast", false],
+        ["https://youtube.com.evil.example/watch", false]
+    ])("%s carries a play mark: %s", (url, isVideo) => {
+        const wrapper = drawWith({ url, image: { path: picturePath, width: 1280, height: 720 } });
+
+        expect(wrapper.find("[data-testid='link-preview-play']").exists()).toBe(isVideo);
+    });
+
+    test("a picture that fails to load takes its space away, and the card stays", async () => {
+        const wrapper = drawWith({ image: { path: picturePath, width: 1280, height: 720 } });
+
+        await wrapper.get("[data-testid='link-preview-image'] img").trigger("error");
+
+        expect(wrapper.find("[data-testid='link-preview-image']").exists()).toBe(false);
+        expect(wrapper.get("[data-testid='link-preview-title']").text()).toBe(preview().title);
+    });
+
+    test("no picture is drawn without the platform's address or without a stored picture", () => {
+        expect(drawWith({ image: { path: picturePath, width: 1280, height: 720 } }, null).find("img").exists()).toBe(false);
+        expect(drawWith({}).find("img").exists()).toBe(false);
     });
 });

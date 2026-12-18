@@ -123,6 +123,24 @@ describe("the card a message draws", () => {
         expect(linkPreviewOf(message(extra as Partial<TimelineMessage>))).toBeNull();
     });
 
+    test("carries the stored picture's path and size, and no picture of any other shape", () => {
+        const image = { path: "10000000-0000-4000-8000-000000000001/3f2b6c1e-8a4d-4f7e-9b1a-2c3d4e5f6a7b.webp", width: 1280, height: 720 };
+        const withImage = (value: unknown): MessageMetadata => ({ v: 1, preview: { ...card, image: value } }) as unknown as MessageMetadata;
+
+        expect(linkPreviewOf(message({ metadata: withImage(image) }))).toEqual({ ...card, image });
+        for (const bad of [
+            { ...image, path: "https://cdn.example.org/a.jpg" },
+            { ...image, path: "10000000-0000-4000-8000-000000000001/../x.svg" },
+            { ...image, width: "1280" },
+            { ...image, height: 0 },
+            { ...image, width: 12.5 },
+            "https://cdn.example.org/a.jpg",
+            null
+        ]) {
+            expect(linkPreviewOf(message({ metadata: withImage(bad) }))).toEqual(card);
+        }
+    });
+
     test("leaves out a site or a description that is not text", () => {
         const preview = linkPreviewOf(message({ metadata: { v: 1, preview: { ...card, site: 3, description: {} } } as unknown as MessageMetadata }));
 

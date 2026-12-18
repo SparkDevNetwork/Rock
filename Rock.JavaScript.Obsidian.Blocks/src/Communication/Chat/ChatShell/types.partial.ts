@@ -1195,7 +1195,8 @@ export type MessageEditedEvent = {
 /**
  * The text the platform read from the page a message's first link opens: the address it fetched,
  * that address's host, and the page's own name, title and description, each already cut to length.
- * The host and the name are the page's to claim, so a card names the host its address opens.
+ * The host and the name are the page's to claim, so a card names the host its address opens. The
+ * page's picture, when it had one worth drawing, is the copy the platform stored.
  */
 export type LinkPreview = {
     url: string;
@@ -1203,6 +1204,17 @@ export type LinkPreview = {
     site?: string | null;
     title: string;
     description?: string | null;
+    image?: LinkPreviewImage | null;
+};
+
+/**
+ * A link card's picture as the platform stored it: its path in the platform's public folder of
+ * link pictures, under the church and a random name, and its size in pixels, read from the file.
+ */
+export type LinkPreviewImage = {
+    path: string;
+    width: number;
+    height: number;
 };
 
 /** A message's metadata: its link's preview, or that its sender removed it, which no later fetch undoes. */

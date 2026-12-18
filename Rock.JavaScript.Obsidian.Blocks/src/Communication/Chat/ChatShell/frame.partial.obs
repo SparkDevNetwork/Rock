@@ -1823,7 +1823,9 @@
         // DM Access, which a message's Forward and Reply in direct message reach as New message does
         canDirectMessage: computed(() => shell.value.isNewMessageShown),
         // how large message text is and what Enter does, which this computer keeps
-        computer
+        computer,
+        // the platform's address, which a link card's stored picture is read from
+        projectUrl: (config.session?.projectUrl ?? "").replace(/\/+$/, "") || undefined
     });
 
     /**
