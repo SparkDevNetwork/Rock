@@ -111,6 +111,12 @@ export const Attribute = {
      * given medium default to having EnableComponentDailyCounts = true.
      */
     DefinedTypeInteractionMediumDefaultComponentDailyCount: "813B4E21-D77F-45E8-B702-120EE7C90451",
+    /** The Power BI Accounts DefinedType &gt; Access Token DefinedValue Attribute Guid */
+    DefinedTypePowerbiAccountsAccessToken: "61D179A4-122A-99AF-4FA3-F21618E48CEE",
+    /** The Power BI Accounts DefinedType &gt; Client Secret DefinedValue Attribute Guid */
+    DefinedTypePowerbiAccountsClientSecret: "7DEF24AA-C538-88BB-4781-10E161FE448C",
+    /** The Power BI Accounts DefinedType &gt; Refresh Token DefinedValue Attribute Guid */
+    DefinedTypePowerbiAccountsRefreshToken: "6693F13D-54A3-408C-4CFE-3F57AF8BBD52",
     /** The Template DefinedType &gt; Icon DefinedValue Attribute Guid */
     DefinedTypeTemplateIcon: "831403EB-262E-4BC5-8B5E-F16153493BF5",
     /** The Template DefinedType &gt; TemplateBlock DefinedValue Attribute Guid */
