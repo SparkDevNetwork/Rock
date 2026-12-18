@@ -235,6 +235,22 @@ test("a refused sample keeps focus in the guide and says why, with a way back th
         .toContain("Allow it in this computer’s settings, then reopen Rock Chat");
 });
 
+// The tray changes the app's choices while the guide is up, so each step that shows one reads it
+// again as it comes, through the owner Settings reads by.
+test("the startup switch shows what the tray changed while the guide was up", async () => {
+    const w = mountGuide();
+    await flushPromises();
+    expect(w.get("[data-testid='switch-startup'] [role='switch']").attributes("aria-checked")).toBe("false");
+
+    (window.rockChatDesktop!.startup as jest.Mock).mockImplementation(async () => true);
+    for (let i = 0; i < 4; i++) {
+        await w.get("[data-testid='welcome-next']").trigger("click");
+    }
+    await flushPromises();
+
+    expect(w.get("[data-testid='switch-startup'] [role='switch']").attributes("aria-checked")).toBe("true");
+});
+
 test("names the shortcut the app registers, in this computer's keys", async () => {
     const w = mountGuide();
     const keys = w.findAll("[data-testid='welcome-shortcut'] kbd").map(one => one.text());

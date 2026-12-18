@@ -666,6 +666,11 @@
                 focusQuietly(heading, { preventScroll: true });
             }
         });
+        // The tray changes light or dark and opening at start too, so the steps showing them read
+        // them again as they come, through the owner Settings reads by.
+        if (now === 1 || now === 4) {
+            desktop.read();
+        }
         if (now === 2) {
             play();
         }
