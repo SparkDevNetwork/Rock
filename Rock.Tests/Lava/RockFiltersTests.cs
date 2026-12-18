@@ -1,8 +1,12 @@
 ﻿using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Dynamic;
+using System.IO;
 using System.Linq;
+using System.Security.Principal;
+using System.Web;
 
 using Http.TestLibrary;
 
@@ -18,6 +22,7 @@ using Newtonsoft.Json.Converters;
 
 using Rock.Lava;
 using Rock.Model;
+using Rock.Security;
 using Rock.Tests.Shared;
 
 namespace Rock.Tests.Lava
@@ -1245,6 +1250,100 @@ namespace Rock.Tests.Lava
         {
             var output = RockFilters.Url( _urlInvalid, "host" );
             Assert.That.AreEqual( output, string.Empty );
+        }
+
+        #endregion
+
+        #region Person Token Scope
+
+        /// <summary>
+        /// Decrypt should return nothing inside a person token scope.
+        /// </summary>
+        [TestMethod]
+        public void Decrypt_InsidePersonTokenScope_ReturnsNull()
+        {
+            var encryptedText = LavaFilters.Encrypt( "Text" );
+
+            using ( PersonTokenScope.RestrictTo( null ) )
+            {
+                Assert.IsNull( RockFilters.Decrypt( encryptedText ) );
+            }
+
+            Assert.AreEqual( "Text", RockFilters.Decrypt( encryptedText ) );
+        }
+
+        /// <summary>
+        /// ReadCookie should return nothing inside a person token scope.
+        /// </summary>
+        [TestMethod]
+        public void ReadCookie_InsidePersonTokenScope_ReturnsNull()
+        {
+            var previousContext = HttpContext.Current;
+
+            try
+            {
+                var request = new HttpRequest( string.Empty, "http://localhost/", string.Empty );
+                request.Cookies.Add( new HttpCookie( "TestCookie", "TestValue" ) );
+                HttpContext.Current = new HttpContext( request, new HttpResponse( TextWriter.Null ) );
+
+                Assert.AreEqual( "TestValue", RockFilters.ReadCookie( "TestCookie" ) );
+
+                using ( PersonTokenScope.RestrictTo( null ) )
+                {
+                    Assert.IsNull( RockFilters.ReadCookie( "TestCookie" ) );
+                }
+            }
+            finally
+            {
+                HttpContext.Current = previousContext;
+            }
+        }
+
+        /// <summary>
+        /// The Client filter's Login option should return nothing inside a person token scope.
+        /// </summary>
+        [TestMethod]
+        public void Client_Login_InsidePersonTokenScope_ReturnsNull()
+        {
+            var previousContext = HttpContext.Current;
+
+            try
+            {
+                var request = new HttpRequest( string.Empty, "http://localhost/", string.Empty );
+                HttpContext.Current = new HttpContext( request, new HttpResponse( TextWriter.Null ) );
+                HttpContext.Current.User = new GenericPrincipal( new GenericIdentity( "test" ), new string[0] );
+
+                Assert.AreEqual( "test", RockFilters.Client( "Global", "Login" ) );
+
+                using ( PersonTokenScope.RestrictTo( null ) )
+                {
+                    Assert.IsNull( RockFilters.Client( "Global", "Login" ) );
+                }
+            }
+            finally
+            {
+                HttpContext.Current = previousContext;
+            }
+        }
+
+        /// <summary>
+        /// Where should reject a login's stored credentials inside a person token scope.
+        /// </summary>
+        [TestMethod]
+        [DataRow( "ApiKey.StartsWith(\"a\")" )]
+        [DataRow( "Password.Length > 0" )]
+        [DataRow( "ApiKey != null" )]
+        public void Where_InsidePersonTokenScope_RejectsStoredCredentials( string filter )
+        {
+            var userLogins = new List<UserLogin> { new UserLogin { Id = 1, UserName = "test", ApiKey = "abc", Password = "def" } };
+
+            Assert.AreEqual( 1, ( ( IEnumerable ) RockFilters.Where( userLogins, filter ) ).Cast<object>().Count() );
+
+            using ( PersonTokenScope.RestrictTo( null ) )
+            {
+                Assert.ThrowsException<Exception>( () => RockFilters.Where( userLogins, filter ) );
+                Assert.AreEqual( 1, ( ( IEnumerable ) RockFilters.Where( userLogins, "UserName == \"test\"" ) ).Cast<object>().Count() );
+            }
         }
 
         #endregion

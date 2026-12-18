@@ -1083,12 +1083,18 @@ namespace Rock.Lava
         /// Decrypts an encrypted string
         /// </summary>
         /// <param name="input">The input.</param>
-        /// <returns></returns>
+        /// <returns>The decrypted text, or <c>null</c> while a <see cref="PersonTokenScope"/> is active.</returns>
         public static string Decrypt( string input )
         {
             if ( input == null )
             {
                 return input;
+            }
+
+            // Limited text can't use the encryption key, see the note on LavaFilters.Encrypt.
+            if ( PersonTokenScope.IsActive )
+            {
+                return null;
             }
 
             return Rock.Security.Encryption.DecryptString( input );
@@ -4865,7 +4871,7 @@ namespace Rock.Lava
         /// Reads a cookie value from the current HttpRequest.
         /// </summary>
         /// <param name="input"></param>
-        /// <returns>The cookie value, or null if the cookie does not exist.</returns>
+        /// <returns>The cookie value, or null if the cookie does not exist or a <see cref="PersonTokenScope"/> is active.</returns>
         public static string ReadCookie( object input )
         {
             var key = input.ToStringSafe().Trim();
@@ -4873,6 +4879,12 @@ namespace Rock.Lava
             if ( string.IsNullOrEmpty( key ) )
             {
                 return "ReadCookie failed: A Key must be specified.";
+            }
+
+            // Limited text can't read the visitor's cookies, see the note on LavaFilters.ReadCookie.
+            if ( PersonTokenScope.IsActive )
+            {
+                return null;
             }
 
             var request = System.Web.HttpContext.Current?.Request;
@@ -4930,6 +4942,12 @@ namespace Rock.Lava
                     }
                 case "LOGIN":
                     {
+                        // A sign-in from a personalized link uses its token as the user name.
+                        if ( PersonTokenScope.IsActive )
+                        {
+                            return null;
+                        }
+
                         return HttpContext.Current.Request.ServerVariables["AUTH_USER"];
                     }
                 case "BROWSER":
@@ -4945,6 +4963,12 @@ namespace Rock.Lava
                     }
                 default:
                     {
+                        // Server variables include the cookies and headers of the request.
+                        if ( PersonTokenScope.IsActive )
+                        {
+                            return null;
+                        }
+
                         return HttpContext.Current.Request.ServerVariables[parm];
                     }
             }
@@ -5069,6 +5093,12 @@ namespace Rock.Lava
                     case "Cookies":
                         {
                             var cookies = new List<HttpCookieDrop>();
+
+                            if ( PersonTokenScope.IsActive )
+                            {
+                                return cookies;
+                            }
+
                             foreach ( string cookieKey in System.Web.HttpContext.Current.Request.Cookies )
                             {
                                 cookies.Add( new HttpCookieDrop( System.Web.HttpContext.Current.Request.Cookies[cookieKey] ) );
@@ -5692,7 +5722,14 @@ namespace Rock.Lava
                 var enumerableInput = ( IEnumerable ) input;
 
                 // The new System.Linq.Dynamic.Core only works on Queryables
-                return enumerableInput.AsQueryable().Where( filter );
+                var query = enumerableInput.AsQueryable().Where( filter );
+
+                if ( PersonTokenScope.IsActive )
+                {
+                    Rock.Core.EntitySearch.RestrictedMemberExpressionVisitor.Validate( query.Expression, includeCredentialColumns: true );
+                }
+
+                return query;
             }
 
             return null;

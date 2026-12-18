@@ -24,6 +24,7 @@ using Rock.Data;
 using Rock.Enums.Lms;
 using Rock.Model;
 using Rock.Net;
+using Rock.Security;
 
 namespace Rock.Lms
 {
@@ -88,13 +89,27 @@ namespace Rock.Lms
                 var rubric = componentData.GetValueOrNull( SettingKey.Rubric );
                 var mergeFields = requestContext.GetCommonMergeFields();
 
-                var instructionsHtml = instructions.IsNotNullOrWhiteSpace()
-                    ? new StructuredContentHelper( instructions ).Render().ResolveMergeFields( mergeFields )
-                    : string.Empty;
+                string instructionsHtml;
+                string rubricHtml;
 
-                var rubricHtml = instructions.IsNotNullOrWhiteSpace()
-                    ? new StructuredContentHelper( rubric ).Render().ResolveMergeFields( mergeFields )
-                    : string.Empty;
+                /*
+                    12/16/26 - JMH
+
+                    The instructions and rubric are written by class facilitators,
+                    so they render with no Lava commands and with person tokens turned off.
+
+                    Reason: Class facilitators are not trusted Lava authors.
+                */
+                using ( PersonTokenScope.RestrictTo( null ) )
+                {
+                    instructionsHtml = instructions.IsNotNullOrWhiteSpace()
+                        ? new StructuredContentHelper( instructions ).Render().ResolveMergeFields( mergeFields, new List<string>() )
+                        : string.Empty;
+
+                    rubricHtml = instructions.IsNotNullOrWhiteSpace()
+                        ? new StructuredContentHelper( rubric ).Render().ResolveMergeFields( mergeFields, new List<string>() )
+                        : string.Empty;
+                }
 
                 return new Dictionary<string, string>
                 {
