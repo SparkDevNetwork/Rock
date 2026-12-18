@@ -2994,6 +2994,43 @@ describe("the panel column", () => {
         return w.get("[data-testid='chat-frame']").attributes("data-panel-open");
     }
 
+    test("only a thread beside the conversation has a separator, clamped without losing the chosen width", async () => {
+        const w = await mountBlock(1920);
+        await openRow(w, team.channel_id);
+        timelineOf(team.channel_id).messages.push(storedMessage(40, { reply_count: 2 }));
+        await settle();
+        await w.get("[data-testid='frame-main'] [data-testid='thread-summary']").trigger("click");
+        await settle();
+
+        const selector = "[role='separator'][aria-label='Thread width']";
+        const edge = w.get(selector);
+        expect(edge.attributes("tabindex")).toBe("0");
+        expect(edge.attributes("aria-orientation")).toBe("vertical");
+        expect(edge.attributes("aria-valuenow")).toBe("504");
+        await edge.trigger("keydown", { key: "ArrowLeft" });
+        expect(edge.attributes("aria-valuenow")).toBe("520");
+
+        FakeResizeObserver.resize(1200);
+        await settle();
+        expect(edge.attributes("aria-valuemax")).toBe("424");
+        expect(edge.attributes("aria-valuenow")).toBe("424");
+        for (const width of [740, 390]) {
+            FakeResizeObserver.resize(width);
+            await settle();
+            expect(w.find(selector).exists()).toBe(false);
+        }
+        FakeResizeObserver.resize(1920);
+        await settle();
+        expect(w.get(selector).attributes("aria-valuenow")).toBe("520");
+        await w.get(selector).trigger("dblclick");
+        expect(w.get(selector).attributes("aria-valuenow")).toBe("504");
+        await w.get("[data-testid='panel-close']").trigger("click");
+        await settle();
+        await w.get("[data-testid='header-threads']").trigger("click");
+        await settle();
+        expect(w.find(selector).exists()).toBe(false);
+    });
+
     // The sidebar's and the panel's widths are the sheet's tokens, 296px and 392px, which the
     // narrow fold reads too, so the two never disagree.
     test("is 0px closed and the panel's width open in the frame's styles, the widths the sheet's", () => {

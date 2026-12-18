@@ -15,10 +15,10 @@
 // </copyright>
 //
 
-// What a person sets for one computer rather than for themselves: how large message text is drawn,
+// What a person sets for one computer rather than for themselves: message text size, thread width,
 // and whether Enter sends. Kept in the browser, not on the server, since a screen and a keyboard are
 // the computer's; another tab of chat here follows a change at once. Not a person's key, so signing
-// out clears neither: the desktop app empties what an account left here, and spares what is named
+// out clears none: the desktop app empties what an account left here, and spares what is named
 // rock-chat:computer.
 
 import { onScopeDispose, readonly, Ref, ref } from "vue";
@@ -40,6 +40,13 @@ export type ComputerChoices = {
     setEnterSending: (isOn: boolean) => void;
 };
 
+/** The frame also keeps a preferred thread width, independent of the space it has today. */
+export type FrameChoices = ComputerChoices & {
+    threadWidth: Readonly<Ref<number | null>>;
+    setThreadWidth: (width: number | null) => boolean;
+};
+
+const threadWidthKey = "rock-chat:computer:thread-width";
 const textSizeKey = "rock-chat:computer:text-size";
 const enterSendsKey = "rock-chat:computer:enter-sends";
 
@@ -88,10 +95,16 @@ export function keep(key: string, value: string | null, storage: StorageDoor = (
  *
  * @returns The choices and what changes them.
  */
-export function useComputerChoices(): ComputerChoices {
+export function useComputerChoices(): FrameChoices {
+    const threadWidth = ref<number | null>(null);
     const textSize = ref<TextSize>("default");
     const isEnterSending = ref(true);
     const unkept = ref({ textSize: false, enterSending: false });
+
+    function readThreadWidth(): void {
+        const width = Number(kept(threadWidthKey));
+        threadWidth.value = Number.isSafeInteger(width) && width > 0 ? width : null;
+    }
 
     function readTextSize(): void {
         const size = kept(textSizeKey);
@@ -106,6 +119,9 @@ export function useComputerChoices(): ComputerChoices {
 
     /** Another tab changed one of them, or cleared them all, which names no key. */
     function onStorage(event: StorageEvent): void {
+        if (event.key === null || event.key === threadWidthKey) {
+            readThreadWidth();
+        }
         if (event.key === null || event.key === textSizeKey) {
             readTextSize();
         }
@@ -114,12 +130,18 @@ export function useComputerChoices(): ComputerChoices {
         }
     }
 
+    readThreadWidth();
     readTextSize();
     readEnterSending();
     window.addEventListener("storage", onStorage);
     onScopeDispose(() => window.removeEventListener("storage", onStorage));
 
     return {
+        threadWidth: readonly(threadWidth),
+        setThreadWidth: width => {
+            threadWidth.value = width;
+            return keep(threadWidthKey, width === null ? null : String(width));
+        },
         textSize: readonly(textSize),
         isEnterSending: readonly(isEnterSending),
         unkept: readonly(unkept),

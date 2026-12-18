@@ -17,14 +17,14 @@
 // This computer's own choices: the text size and whether Enter sends, kept in the browser, the
 // default of each when nothing is kept or the browser keeps nothing, and followed between tabs.
 import { effectScope } from "vue";
-import { ComputerChoices, useComputerChoices } from "../../../../../src/Communication/Chat/ChatShell/composables/useComputerChoices.partial";
+import { FrameChoices, useComputerChoices } from "../../../../../src/Communication/Chat/ChatShell/composables/useComputerChoices.partial";
 
 const scopes: Array<{ stop: () => void }> = [];
 
-function choices(): ComputerChoices {
+function choices(): FrameChoices {
     const scope = effectScope();
     scopes.push(scope);
-    return scope.run(() => useComputerChoices()) as ComputerChoices;
+    return scope.run(() => useComputerChoices()) as FrameChoices;
 }
 
 beforeEach(() => localStorage.clear());
@@ -168,4 +168,25 @@ test("a full browser keeps the last choice it could, so the new one is told as n
     c.setTextSize("large");
     expect(c.unkept.value.textSize).toBe(false);
     expect(choices().textSize.value).toBe("large");
+});
+
+test("keeps the thread width across loads and follows another tab's reset", () => {
+    const c = choices();
+    expect(c.threadWidth.value).toBeNull();
+    expect(c.setThreadWidth(630)).toBe(true);
+    const next = choices();
+    expect(next.threadWidth.value).toBe(630);
+    next.setThreadWidth(null);
+    window.dispatchEvent(new StorageEvent("storage", { key: "rock-chat:computer:thread-width" }));
+    expect(c.threadWidth.value).toBeNull();
+    expect(choices().threadWidth.value).toBeNull();
+});
+
+test("ignores invalid widths and reports a width the browser cannot keep", () => {
+    localStorage.setItem("rock-chat:computer:thread-width", "bad");
+    const c = choices();
+    expect(c.threadWidth.value).toBeNull();
+    jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("full"); });
+    expect(c.setThreadWidth(640)).toBe(false);
+    expect(c.threadWidth.value).toBe(640);
 });

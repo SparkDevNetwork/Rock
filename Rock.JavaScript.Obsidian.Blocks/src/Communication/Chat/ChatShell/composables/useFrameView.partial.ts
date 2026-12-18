@@ -194,6 +194,9 @@ export type Frame = MembersPanelViews & ThreadsPanelWiring & PinsPanelWiring & S
      */
     isPanelOver: Readonly<Ref<boolean>>;
 
+    /** Available width beside the conversation, or zero for a sheet or a phone. */
+    threadMaxWidth: Readonly<Ref<number>>;
+
     /** Whether the shade is drawn: under the sidebar or the panel while either is laid over the conversation. */
     isShadeShown: ComputedRef<boolean>;
 
@@ -420,6 +423,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
      * the sidebar already uses, mirrored, and the block stays a two-column layout.
      */
     const isPanelOver = ref(false);
+    const threadMaxWidth = ref(0);
 
     /** Set by the header's sidebar button while the sidebar is folded, until a conversation is chosen. */
     const isSidebarOver = ref(false);
@@ -619,11 +623,19 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         const width = entries[entries.length - 1]?.contentRect.width;
         if (width !== undefined) {
             isPhone.value = width < phoneWidth();
-            isNarrow.value = width < foldWidth();
+            const threeColumns = foldWidth();
+            const twoColumns = compactWidth();
+            isNarrow.value = width < threeColumns;
             // A phone's header leads with Back and folds its panels into More whatever the sheet's
             // widths add up to, so a phone is compact by rule; a tablet is compact by width.
-            isCompact.value = isPhone.value || width < compactWidth();
+            isCompact.value = isPhone.value || width < twoColumns;
             isPanelOver.value = !isPhone.value && width < panelOverWidth();
+
+            // Only a thread can take the spare space. A compact header already needs the
+            // conversation's full share beside a standard panel, so nothing is spare there.
+            const spare = width - (isNarrow.value ? twoColumns : threeColumns);
+            const panel = rootElement.value ? tokenLength(rootElement.value, "--chat-w-panel", fallbackPanelPx) : fallbackPanelPx;
+            threadMaxWidth.value = isPhone.value || isPanelOver.value ? 0 : Math.floor(panel + Math.max(0, spare));
         }
     }
 
@@ -1794,6 +1806,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         isActivitySearch,
         sidebarFold,
         isPanelOver,
+        threadMaxWidth,
         isShadeShown,
         onShade,
         isMembersOffered,

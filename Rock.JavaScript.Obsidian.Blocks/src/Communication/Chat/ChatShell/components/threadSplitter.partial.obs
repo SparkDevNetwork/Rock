@@ -1,0 +1,136 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <div ref="edge"
+         class="chat-thread-edge"
+         role="separator"
+         tabindex="0"
+         aria-label="Thread width"
+         aria-orientation="vertical"
+         :aria-valuemin="minimum"
+         :aria-valuemax="maxWidth"
+         :aria-valuenow="width"
+         :aria-valuetext="`${width} pixels`"
+         @keydown="onKey"
+         @dblclick.prevent="emit('change', null)"
+         @pointerdown="onStart"
+         @pointermove="onMove"
+         @pointerup="onEnd"
+         @lostpointercapture="onCancel" />
+</template>
+
+<style scoped>
+/* Straddle the divider without taking any space from either column. */
+.chat-thread-edge {
+    position: absolute;
+    grid-area: panel;
+    inset: 0 auto 0 -6px;
+    z-index: var(--chat-z-bar);
+    width: 12px;
+    cursor: col-resize;
+    touch-action: none;
+    user-select: none;
+}
+
+.chat-thread-edge:hover::after,
+.chat-thread-edge:active::after,
+.chat-thread-edge:focus-visible::after {
+    position: absolute;
+    inset: 0 4px;
+    content: "";
+    background: var(--chat-brand-ink);
+}
+</style>
+
+<script setup lang="ts">
+    import { computed, onBeforeUnmount, ref, watchEffect } from "vue";
+
+    const props = defineProps<{
+        maxWidth: number;
+        preferredWidth: number | null;
+    }>();
+    const emit = defineEmits<{
+        (event: "change", width: number | null): void;
+    }>();
+
+    const minimum = 360;
+    const edge = ref<HTMLElement>();
+    const preview = ref<number | null>(null);
+    const width = computed(() => clamp(preview.value ?? props.preferredWidth ?? 504));
+    let drag: { pointer: number, x: number, width: number } | null = null;
+
+    function clamp(value: number): number {
+        return Math.min(props.maxWidth, Math.max(minimum, Math.round(value)));
+    }
+
+    // Only the separator observes the drag. The grid and its panel content share one width,
+    // while the frame, the feed and the saved choice stay out of pointer moves.
+    watchEffect(() => {
+        edge.value?.parentElement?.style.setProperty("--chat-w-panel", `${width.value}px`);
+    });
+
+    function onKey(event: KeyboardEvent): void {
+        let next: number | null;
+        switch (event.key) {
+            case "ArrowLeft":
+                next = clamp(width.value + 16);
+                break;
+            case "ArrowRight":
+                next = clamp(width.value - 16);
+                break;
+            case "Home":
+                next = minimum;
+                break;
+            case "End":
+                next = props.maxWidth;
+                break;
+            case "Enter":
+                next = null;
+                break;
+            default:
+                return;
+        }
+
+        event.preventDefault();
+        if (next !== width.value) {
+            emit("change", next);
+        }
+    }
+
+    function onStart(event: PointerEvent): void {
+        if (event.button !== 0 || !event.isPrimary || drag || !edge.value) {
+            return;
+        }
+
+        event.preventDefault();
+        edge.value.setPointerCapture(event.pointerId);
+        edge.value.parentElement?.classList.add("is-resizing-thread");
+        drag = { pointer: event.pointerId, x: event.clientX, width: width.value };
+    }
+
+    function onMove(event: PointerEvent): void {
+        if (drag?.pointer === event.pointerId) {
+            preview.value = drag.width + drag.x - event.clientX;
+        }
+    }
+
+    function onEnd(event: PointerEvent): void {
+        if (drag?.pointer === event.pointerId) {
+            const next = clamp(drag.width + drag.x - event.clientX);
+            if (next !== drag.width) {
+                emit("change", next);
+            }
+            onCancel();
+        }
+    }
+
+    function onCancel(): void {
+        drag = null;
+        preview.value = null;
+        edge.value?.parentElement?.classList.remove("is-resizing-thread");
+    }
+
+    onBeforeUnmount(() => {
+        onCancel();
+        edge.value?.parentElement?.style.removeProperty("--chat-w-panel");
+    });
+</script>

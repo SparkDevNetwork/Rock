@@ -371,6 +371,12 @@
                 at a time, each drawn in the shared panel host; what it held stays while it closes,
                 so the column narrows over its content rather than over nothing.
             -->
+            <ThreadSplitter v-if="panelKind === 'thread' && threadMaxWidth"
+                            :inert="isPanelInert || undefined"
+                            :maxWidth="threadMaxWidth"
+                            :preferredWidth="computer.threadWidth.value"
+                            @change="onThreadWidth"
+                            @keydown.esc="closePanel()" />
             <aside ref="panelElement"
                    class="chat-frame-panel"
                    data-testid="frame-panel"
@@ -840,6 +846,12 @@
     transition: grid-template-columns var(--chat-t-panel) var(--chat-ease-in);
 }
 
+/* The column follows the pointer directly. Opening and closing still use the panel slide. */
+.chat-frame.is-resizing-thread {
+    transition: none;
+    user-select: none;
+}
+
 /* Clipped where the browser can, so a scroll into view never moves the frame itself sideways. */
 @supports (overflow: clip) {
     .chat-frame {
@@ -1195,6 +1207,7 @@
     import PointPage from "./components/pointPage.partial.obs";
     import ProfileCard from "./components/profileCard.partial.obs";
     import ProfilePanel from "./components/profilePanel.partial.obs";
+    import ThreadSplitter from "./components/threadSplitter.partial.obs";
     import ThreadDrawer from "./components/threadDrawer.partial.obs";
     import ThreadsPanel from "./components/threadsPanel.partial.obs";
     import { provideShellReaders } from "./shellReaders.partial";
@@ -1399,7 +1412,7 @@
 
     const {
         isPhone, isCompact, paneOrder, paneMove, pane, stepBack, askFocus, isSidebarInert, isMainInert, isPanelHidden, isPanelInert, isSidebarGone, isConversationGone, isPanelGone, goneStyle, visits,
-        panelKind, shownPanel, shownList, isActivitySearch, activityTab, sidebarFold, isPanelOver, isShadeShown, onShade, isMembersOffered, panelElement, sidebarElement, mainElement, mainViewElement, drawnThread, threadOrigin, personOrigin,
+        panelKind, shownPanel, shownList, isActivitySearch, activityTab, sidebarFold, isPanelOver, threadMaxWidth, isShadeShown, onShade, isMembersOffered, panelElement, sidebarElement, mainElement, mainViewElement, drawnThread, threadOrigin, personOrigin,
         onResize, onFocusIn, onFocusOut, onSelect, onListPanel, openScheduled, onActivityTab, onPanelLeave, onSidebarOver, onSidebarAway, onThreadsTab, openThreadFromList, onOpenThread, onThreadBack, onPersonBack, onMentionOpen,
         openThreadFromMentions, openPlace, onFrameClick, closeThreadDrawer, closePanel, closePersonPanel,
         mainView, openMainView, closeMainView, openFromMainView, previewId, onPreview, onPreviewJoin, openAddPeople,
@@ -1409,6 +1422,12 @@
         threadList, drawerFollowError, listFollowError, onThreadsRefresh, loadMoreThreads, onFollowFromList, onFollowThread,
         onPinOpen, onPinUnpin
     } = frame;
+
+    function onThreadWidth(width: number | null): void {
+        if (!computer.setThreadWidth(width)) {
+            showNotice({ code: "thread-width", text: "Thread width changed for this page. Your browser couldn't save it.", icon: "alert" });
+        }
+    }
 
     const roomNoticePlace = ref<HTMLElement>();
     const viewNoticePlace = ref<HTMLElement>();
