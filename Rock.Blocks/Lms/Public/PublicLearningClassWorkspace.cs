@@ -27,6 +27,7 @@ using Rock.Data;
 using Rock.Enums.Lms;
 using Rock.Lms;
 using Rock.Model;
+using Rock.Security;
 using Rock.Utility;
 using Rock.ViewModels.Blocks.Lms.LearningActivityComponent;
 using Rock.ViewModels.Blocks.Lms.LearningClassActivityCompletionDetail;
@@ -484,28 +485,41 @@ namespace Rock.Blocks.Lms
             box.EnableAnnouncements = course.EnableAnnouncements;
 
             var now = RockDateTime.Now;
-            box.ContentPages = new LearningClassContentPageService( RockContext ).Queryable()
-                .Where( c => c.LearningClassId == classId && ( !c.StartDateTime.HasValue || c.StartDateTime <= now ) )
-                .Select( c => new
-                {
-                    c.Id,
-                    c.LearningClassId,
-                    c.Title,
-                    c.StartDateTime,
-                    c.Content
-                } )
-                .ToList()
-                .Select( c => new LearningClassContentPageBag
-                {
-                    Content = new StructuredContentHelper( c.Content )
-                        .Render()
-                        .ResolveMergeFields( mergeFields ),
-                    IdKey = IdHasher.Instance.GetHash( c.Id ),
-                    LearningClassId = c.LearningClassId,
-                    StartDateTime = c.StartDateTime,
-                    Title = c.Title
-                } )
-                .ToList();
+
+            /*
+                12/16/26 - JMH
+
+                Content pages are written by LMS staff,
+                so they render with no Lava commands and with person tokens turned off.
+                The scope has to cover the final ToList() because that is when the content renders.
+
+                Reason: LMS staff are not trusted Lava authors.
+            */
+            using ( PersonTokenScope.RestrictTo( null ) )
+            {
+                box.ContentPages = new LearningClassContentPageService( RockContext ).Queryable()
+                    .Where( c => c.LearningClassId == classId && ( !c.StartDateTime.HasValue || c.StartDateTime <= now ) )
+                    .Select( c => new
+                    {
+                        c.Id,
+                        c.LearningClassId,
+                        c.Title,
+                        c.StartDateTime,
+                        c.Content
+                    } )
+                    .ToList()
+                    .Select( c => new LearningClassContentPageBag
+                    {
+                        Content = new StructuredContentHelper( c.Content )
+                            .Render()
+                            .ResolveMergeFields( mergeFields, new List<string>() ),
+                        IdKey = IdHasher.Instance.GetHash( c.Id ),
+                        LearningClassId = c.LearningClassId,
+                        StartDateTime = c.StartDateTime,
+                        Title = c.Title
+                    } )
+                    .ToList();
+            }
 
             box.NavigationUrls = GetBoxNavigationUrls();
 
@@ -581,19 +595,31 @@ namespace Rock.Blocks.Lms
                 };
             }
 
-            box.Announcements = new LearningClassAnnouncementService( RockContext ).GetForClass( classId ).ToList()
-                .Select( a => new LearningClassAnnouncementBag
-                {
-                    CommunicationMode = a.CommunicationMode,
-                    CommunicationSent = a.CommunicationSent,
-                    Description = new StructuredContentHelper( a.Description )
-                        .Render()
-                        .ResolveMergeFields( mergeFields ),
-                    PublishDateTime = a.PublishDateTime,
-                    Title = a.Title
-                } )
-                .OrderByDescending( a => a.PublishDateTime )
-                .ToList();
+            /*
+                12/16/26 - JMH
+
+                Announcements are written by LMS staff,
+                so they render with no Lava commands and with person tokens turned off.
+                The scope has to cover the final ToList() because that is when the description renders.
+
+                Reason: LMS staff are not trusted Lava authors.
+            */
+            using ( PersonTokenScope.RestrictTo( null ) )
+            {
+                box.Announcements = new LearningClassAnnouncementService( RockContext ).GetForClass( classId ).ToList()
+                    .Select( a => new LearningClassAnnouncementBag
+                    {
+                        CommunicationMode = a.CommunicationMode,
+                        CommunicationSent = a.CommunicationSent,
+                        Description = new StructuredContentHelper( a.Description )
+                            .Render()
+                            .ResolveMergeFields( mergeFields, new List<string>() ),
+                        PublishDateTime = a.PublishDateTime,
+                        Title = a.Title
+                    } )
+                    .OrderByDescending( a => a.PublishDateTime )
+                    .ToList();
+            }
 
             SetNotifications( box );
 

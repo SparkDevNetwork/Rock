@@ -26,6 +26,7 @@ using Rock.Enums.Lms;
 
 using Rock.Model;
 using Rock.Net;
+using Rock.Security;
 
 namespace Rock.Lms
 {
@@ -93,13 +94,27 @@ namespace Rock.Lms
                 var footerContent = componentData.GetValueOrNull( SettingKey.FooterContent );
                 var mergeFields = requestContext.GetCommonMergeFields();
 
-                var headerContentHtml = headerContent.IsNotNullOrWhiteSpace()
-                    ? new StructuredContentHelper( headerContent ).Render().ResolveMergeFields( mergeFields )
-                    : string.Empty;
+                string headerContentHtml;
+                string footerContentHtml;
 
-                var footerContentHtml = footerContent.IsNotNullOrWhiteSpace()
-                    ? new StructuredContentHelper( footerContent ).Render().ResolveMergeFields( mergeFields )
-                    : string.Empty;
+                /*
+                    12/16/26 - JMH
+
+                    The header and footer are written by class facilitators,
+                    so they render with no Lava commands and with person tokens turned off.
+
+                    Reason: Class facilitators are not trusted Lava authors.
+                */
+                using ( PersonTokenScope.RestrictTo( null ) )
+                {
+                    headerContentHtml = headerContent.IsNotNullOrWhiteSpace()
+                        ? new StructuredContentHelper( headerContent ).Render().ResolveMergeFields( mergeFields, new List<string>() )
+                        : string.Empty;
+
+                    footerContentHtml = footerContent.IsNotNullOrWhiteSpace()
+                        ? new StructuredContentHelper( footerContent ).Render().ResolveMergeFields( mergeFields, new List<string>() )
+                        : string.Empty;
+                }
 
                 return new Dictionary<string, string>
                 {
