@@ -26,6 +26,7 @@ using Rock.Data;
 using Rock.Enums.Lms;
 using Rock.Model;
 using Rock.Net;
+using Rock.Security;
 using Rock.ViewModels.Utility;
 
 namespace Rock.Lms
@@ -96,7 +97,18 @@ namespace Rock.Lms
                 {
                     var mergeFields = requestContext.GetCommonMergeFields();
 
-                    headerHtml = headerHtml.ResolveMergeFields( mergeFields );
+                    /*
+                        12/18/26 - JMH
+
+                        The header is written by class facilitators,
+                        so it renders with no Lava commands and with person tokens turned off.
+
+                        Reason: Class facilitators are not trusted Lava authors.
+                    */
+                    using ( PersonTokenScope.RestrictTo( null ) )
+                    {
+                        headerHtml = headerHtml.ResolveMergeFields( mergeFields, new List<string>() );
+                    }
                 }
 
                 var items = componentData.GetValueOrNull( SettingKey.Items ).FromJsonOrNull<List<ContentArticleItem>>()
