@@ -43,7 +43,7 @@
                         <h2 :id="`${baseId}-h2`" class="chat-welcome-title" tabindex="-1">How much should move?</h2>
                         <p class="chat-welcome-sub">Turn animations off if you’d rather keep things still.</p>
                         <SettingGroup class="chat-welcome-box">
-                            <div class="chat-welcome-scene" :class="[`is-at-${scene}`, { 'is-playing': !isStill }]" aria-hidden="true" data-testid="welcome-scene">
+                            <div class="chat-welcome-scene" :class="[`is-at-${scene}`, { 'is-playing': !isStill && index - 1 === step }]" aria-hidden="true" data-testid="welcome-scene">
                                 <!-- A small chat that really plays: a message arrives, a reaction pops, the members slide in. -->
                                 <div class="chat-welcome-feed">
                                     <div class="chat-welcome-msg">
@@ -448,7 +448,7 @@
     height: 7px;
     background: var(--chat-line-strong);
     border-radius: var(--chat-r-full);
-    transition: width var(--chat-t-panel) var(--chat-ease-in), background-color var(--chat-t-panel) var(--chat-ease-state);
+    transition: width var(--chat-d-move) var(--chat-ease-in), background-color var(--chat-t-panel) var(--chat-ease-state);
 }
 
 .chat-welcome-dots i.is-current {

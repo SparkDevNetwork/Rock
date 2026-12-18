@@ -21,6 +21,9 @@ import { flushPromises, mount, VueWrapper } from "@vue/test-utils";
 import WelcomeGuide from "../../../../../src/Communication/Chat/ChatShell/components/welcomeGuide.partial.obs";
 import { setAnimationsChoice } from "../../../../../src/Communication/Chat/ChatShell/ui/viewport.partial";
 import { computerOf, providedSession } from "../sessionShapes";
+import { reducedMotionTokens, ruleOf, styleOf } from "../ui/partStyle";
+
+const guideFile = "../components/welcomeGuide.partial.obs";
 
 let wrapper: VueWrapper | null = null;
 
@@ -165,6 +168,26 @@ test("the scene plays in its order: the reply, the reaction, then the members, n
         await flushPromises();
         expect(scene()).toContain(expected);
     }
+});
+
+test("the scene plays only on its own step, and stops as the person goes on", async () => {
+    const w = mountGuide();
+    await w.get("[data-testid='welcome-next']").trigger("click");
+    await w.get("[data-testid='welcome-next']").trigger("click");
+    await flushPromises();
+    expect(w.get("[data-testid='welcome-scene']").classes()).toContain("is-playing");
+
+    await w.get("[data-testid='welcome-next']").trigger("click");
+    await flushPromises();
+
+    expect(w.get("[data-testid='welcome-scene']").classes()).not.toContain("is-playing");
+});
+
+// The dots' width is a movement, which stops with Animations Off; their colour only fades.
+test("the step dots grow by the movement chat stills when animations are off", () => {
+    const dot = ruleOf(styleOf(guideFile), ".chat-welcome-dots i");
+    expect(dot).toMatch(/width var\(--chat-d-move\)/);
+    expect(reducedMotionTokens()).toMatch(/--chat-d-move: 0ms/);
 });
 
 test("with animations off the scene stands finished, and Play again is not offered", async () => {
