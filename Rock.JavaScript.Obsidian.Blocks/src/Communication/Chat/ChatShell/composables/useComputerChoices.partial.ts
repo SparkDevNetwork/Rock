@@ -46,13 +46,13 @@ const enterSendsKey = "rock-chat:computer:enter-sends";
 /** The browser's storage, asked for at each use, since a browser that blocks it can refuse even to give it. */
 type StorageDoor = () => Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
 
-/** What this computer keeps under a key; null where nothing is kept, or the browser keeps nothing. */
-function kept(key: string, storage: StorageDoor = () => localStorage): string | null {
+/** What this computer keeps under a key; null where nothing is kept, or the browser keeps nothing; undefined where it will not say. */
+function kept(key: string, storage: StorageDoor = () => localStorage): string | null | undefined {
     try {
         return storage()?.getItem(key) ?? null;
     }
     catch {
-        return null;
+        return undefined;
     }
 }
 
@@ -92,15 +92,34 @@ export function useComputerChoices(): ComputerChoices {
     const isEnterSending = ref(true);
     const unkept = ref({ textSize: false, enterSending: false });
 
+    /**
+     * Which choices this computer was last seen to keep. Going back to the default is lost only
+     * where one is, since a removal that cannot be seen to land leaves it for the next page; a
+     * browser that would never say keeps none this page can know of.
+     */
+    const isStored = { textSize: false, enterSending: false };
+
     function readTextSize(): void {
         const size = kept(textSizeKey);
         textSize.value = size === "small" || size === "large" ? size : "default";
+        isStored.textSize = typeof size === "string";
         unkept.value.textSize = false;
     }
 
     function readEnterSending(): void {
-        isEnterSending.value = kept(enterSendsKey) !== "off";
+        const value = kept(enterSendsKey);
+        isEnterSending.value = value !== "off";
+        isStored.enterSending = typeof value === "string";
         unkept.value.enterSending = false;
+    }
+
+    /** Keeps one choice, null for its default, and says whether the next page will lose it. */
+    function store(choice: "textSize" | "enterSending", key: string, value: string | null): void {
+        const isKept = keep(key, value);
+        if (isKept) {
+            isStored[choice] = value !== null;
+        }
+        unkept.value[choice] = !isKept && (value !== null || isStored[choice]);
     }
 
     /** Another tab changed one of them, or cleared them all, which names no key. */
@@ -124,11 +143,11 @@ export function useComputerChoices(): ComputerChoices {
         unkept: readonly(unkept),
         setTextSize: size => {
             textSize.value = size;
-            unkept.value.textSize = !keep(textSizeKey, size === "default" ? null : size);
+            store("textSize", textSizeKey, size === "default" ? null : size);
         },
         setEnterSending: isOn => {
             isEnterSending.value = isOn;
-            unkept.value.enterSending = !keep(enterSendsKey, isOn ? null : "off");
+            store("enterSending", enterSendsKey, isOn ? null : "off");
         }
     };
 }

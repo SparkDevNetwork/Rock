@@ -98,6 +98,37 @@ test("holds a choice for the page where the browser keeps nothing, and says whic
     expect(c.unkept.value).toEqual({ textSize: false, enterSending: true });
 });
 
+// A choice kept earlier comes back on the next page if its removal cannot be seen to land, so a
+// reset the browser will neither make nor show is told as not kept, as any other unkept choice is.
+test.each([["kept by this page", false], ["kept by an earlier page", true]])("a reset that cannot be confirmed of a choice %s is told as not kept, and kept once it lands", (_name, isEarlier) => {
+    let c = choices();
+    c.setTextSize("large");
+    c.setEnterSending(false);
+    if (isEarlier) {
+        c = choices();
+    }
+    const blocked = [
+        jest.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+            throw new DOMException("blocked", "SecurityError");
+        }),
+        jest.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+            throw new DOMException("blocked", "SecurityError");
+        })
+    ];
+
+    c.setTextSize("default");
+    c.setEnterSending(true);
+    expect([c.textSize.value, c.isEnterSending.value]).toEqual(["default", true]);
+    expect(c.unkept.value).toEqual({ textSize: true, enterSending: true });
+
+    blocked.forEach(mock => mock.mockRestore());
+    expect([choices().textSize.value, choices().isEnterSending.value]).toEqual(["large", false]);
+    c.setTextSize("default");
+    c.setEnterSending(true);
+    expect(c.unkept.value).toEqual({ textSize: false, enterSending: false });
+    expect([choices().textSize.value, choices().isEnterSending.value]).toEqual(["default", true]);
+});
+
 test("a full browser keeps the last choice it could, so the new one is told as not kept until a write lands", () => {
     const c = choices();
     c.setTextSize("small");
