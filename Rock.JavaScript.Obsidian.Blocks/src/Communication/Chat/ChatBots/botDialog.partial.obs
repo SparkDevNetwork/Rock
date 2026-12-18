@@ -50,9 +50,9 @@
                             :title="bot ? `Who can post as ${bot.name}` : 'Who can post as this bot'"
                             :sub="posterNames.join(', ')"
                             :isLink="canChangeSecurity"
-                            :value="canChangeSecurity ? 'Rock security' : null"
+                            :value="securityValue"
                             data-testid="bot-dialog-posters"
-                            @click="canChangeSecurity && emit('security')" />
+                            @click="onSecurity" />
             </SettingGroup>
 
             <InlineNotice v-if="error" :note="{ kind: 'error', text: error }" data-testid="bot-dialog-error" />
@@ -166,8 +166,8 @@
     const emit = defineEmits<{
         (e: "close"): void;
         (e: "save", facts: BotFacts): void;
-        /** Who can post was pressed: Rock's security for the bot opens. */
-        (e: "security"): void;
+        /** Who can post was pressed: Rock's security for the bot opens, a new bot made first from these facts. */
+        (e: "security", facts: BotFacts | null): void;
     }>();
 
     const fileInput = ref<HTMLInputElement>();
@@ -190,6 +190,15 @@
 
     /** Save waits for the photo being uploaded, which it would otherwise go without, and for a save already out. */
     const isHeld = computed((): boolean => isUploading.value || props.isSaving);
+
+    /** The row's value where it opens Rock's security, which holds rules only for a bot that exists, so a new one is made first. */
+    const securityValue = computed((): string | null => {
+        if (!props.canChangeSecurity) {
+            return null;
+        }
+
+        return props.bot ? "Rock security" : "Create and change";
+    });
 
     /** Reads a picked file for the face shown while the dialog is open. */
     function readPreview(file: File): Promise<string> {
@@ -227,16 +236,40 @@
         isPhotoChanged.value = true;
     }
 
-    function onConfirm(): void {
+    /** The facts as typed, or null while they cannot be saved: something is still out, or the name is missing, which the field then says. */
+    function readFacts(): BotFacts | null {
         if (isHeld.value) {
-            return;
+            return null;
         }
 
         isNameAsked.value = true;
         if (isNameMissing.value) {
+            return null;
+        }
+
+        return { description: description.value.trim(), name: name.value.trim(), isPhotoChanged: isPhotoChanged.value, photoFileGuid: photoFileGuid.value };
+    }
+
+    function onConfirm(): void {
+        const facts = readFacts();
+        if (facts) {
+            emit("save", facts);
+        }
+    }
+
+    function onSecurity(): void {
+        if (!props.canChangeSecurity) {
             return;
         }
 
-        emit("save", { description: description.value.trim(), name: name.value.trim(), isPhotoChanged: isPhotoChanged.value, photoFileGuid: photoFileGuid.value });
+        if (props.bot) {
+            emit("security", null);
+            return;
+        }
+
+        const facts = readFacts();
+        if (facts) {
+            emit("security", facts);
+        }
     }
 </script>

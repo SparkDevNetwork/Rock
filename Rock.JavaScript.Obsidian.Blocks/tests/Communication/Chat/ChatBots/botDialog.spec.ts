@@ -118,6 +118,22 @@ describe("the bot dialog", () => {
         expect(viewer.get("[data-testid='bot-dialog-posters']").element.tagName).not.toBe("BUTTON");
     });
 
+    // Rock's security holds rules for a bot that exists, so the row says it makes the bot first.
+    test("makes a new bot from what was typed before who can post is changed, once it has a name", async () => {
+        const wrapper = draw({ canChangeSecurity: true });
+        const row = wrapper.get("[data-testid='bot-dialog-posters']");
+        expect(row.text()).toContain("Create and change");
+
+        await row.trigger("click");
+        expect(wrapper.emitted("security")).toBeUndefined();
+        expect(wrapper.text()).toContain("A bot needs a name.");
+
+        await wrapper.get("[data-testid='bot-name']").setValue("Missions");
+        await row.trigger("click");
+        expect(wrapper.emitted("security")).toEqual([[{ name: "Missions", description: "", isPhotoChanged: false, photoFileGuid: null }]]);
+        expect(wrapper.emitted("save")).toBeUndefined();
+    });
+
     test("shows the server's refusal in the dialog", () => {
         expect(draw({ error: "A bot named Chip already exists." }).get("[data-testid='bot-dialog-error']").text()).toContain("A bot named Chip already exists.");
     });

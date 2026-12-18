@@ -103,12 +103,12 @@
                    :isOpen="isDialogOpen"
                    :bot="opening.detail?.bot ?? null"
                    :posterNames="opening.detail?.posterNames ?? config.defaultPosterNames ?? []"
-                   :canChangeSecurity="!!opening.detail?.securityEntityTypeIdKey"
+                   :canChangeSecurity="!opening.detail || !!opening.detail.securityEntityTypeIdKey"
                    :error="dialogError"
                    :isSaving="isSaving"
                    :upload="data.uploadPhoto"
                    @close="closeDialog"
-                   @save="onSave"
+                   @save="saveBot"
                    @security="onSecurity" />
 
         <!-- Deleting a post, asked first in chat's own words for a message, with the post's words. -->
@@ -993,10 +993,10 @@
         }
     }
 
-    /** Saves the dialog's bot, once: a second press while the save is out is dropped. */
-    async function onSave(facts: BotFacts): Promise<void> {
+    /** Saves the dialog's bot, once: a second press while the save is out is dropped. Answers the bot, or null where none was saved. */
+    async function saveBot(facts: BotFacts): Promise<ChatBot | null> {
         if (isSaving.value) {
-            return;
+            return null;
         }
 
         const edited = opening.value.detail?.bot ?? null;
@@ -1007,7 +1007,7 @@
         const answer = await (edited ? reading.write(edited.idKey, request) : request).finally(() => isSaving.value = false);
         if (!answer.isOk) {
             dialogError.value = answer.reason;
-            return;
+            return null;
         }
 
         keepBot(answer.value);
@@ -1016,13 +1016,24 @@
             pane.value = "bot";
             await openBot(answer.value.idKey);
         }
+
+        return answer.value;
     }
 
-    /** Who can post is Rock security's Post right on the bot, changed in Rock's own dialog. */
-    function onSecurity(): void {
-        const edited = opening.value.detail;
-        if (edited?.securityEntityTypeIdKey) {
-            showSecurity(edited.securityEntityTypeIdKey, edited.bot.idKey, edited.bot.name);
+    /**
+     * Who can post is Rock security's Post right on the bot, changed in Rock's own dialog. A new
+     * bot is made first, as Create makes it, and Rock's dialog opens over it; one that was refused
+     * stays in chat's dialog with the reason. Whoever may make a bot may change who posts as it.
+     */
+    async function onSecurity(facts: BotFacts | null): Promise<void> {
+        let secured = opening.value.detail;
+        if (!secured && facts) {
+            const made = await saveBot(facts);
+            secured = made && detail.value?.bot.idKey === made.idKey ? detail.value : null;
+        }
+
+        if (secured?.securityEntityTypeIdKey) {
+            showSecurity(secured.securityEntityTypeIdKey, secured.bot.idKey, secured.bot.name);
         }
     }
 

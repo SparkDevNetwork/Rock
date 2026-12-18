@@ -637,6 +637,41 @@ describe("the Chat Bots page", () => {
         expect(wrapper.get("[data-testid='row-name']").text()).toBe("Chip Puppet");
     });
 
+    test("changes who can post as a new bot: the bot is made and opened, and Rock security opens for it", async () => {
+        const chip = bot("b1", "Chip");
+        const missions = bot("b3", "Missions");
+        answer({
+            OpenBot: payload => ok(detail(payload.botIdKey === "b3" ? missions : chip)),
+            GetChannels: () => ok([prayer]),
+            SaveBot: () => ok(missions)
+        });
+        const wrapper = await draw({ bots: [chip] });
+
+        await wrapper.get("[data-testid='new-bot']").trigger("click");
+        await wrapper.get("[data-testid='bot-name']").setValue("Missions");
+        await wrapper.get("[data-testid='bot-dialog-posters']").trigger("click");
+        await flushPromises();
+
+        expect(actions().filter(action => action === "SaveBot")).toHaveLength(1);
+        expect(wrapper.get("[data-testid='header-title']").text()).toBe("Missions");
+        expect(wrapper.find(".chat-dialog").exists()).toBe(false);
+        expect(mockShowSecurity.mock.calls).toEqual([["et1", "b3", "Missions"]]);
+    });
+
+    test("opens no security for a new bot the server refused, and says why in the dialog", async () => {
+        const chip = bot("b1", "Chip");
+        answer({ OpenBot: () => ok(detail(chip)), GetChannels: () => ok([prayer]), SaveBot: () => ({ isSuccess: false, data: null, errorMessage: "A bot named Chip already exists." }) });
+        const wrapper = await draw({ bots: [chip] });
+
+        await wrapper.get("[data-testid='new-bot']").trigger("click");
+        await wrapper.get("[data-testid='bot-name']").setValue("Chip");
+        await wrapper.get("[data-testid='bot-dialog-posters']").trigger("click");
+        await flushPromises();
+
+        expect(mockShowSecurity).not.toHaveBeenCalled();
+        expect(wrapper.get("[data-testid='bot-dialog-error']").text()).toContain("A bot named Chip already exists.");
+    });
+
     test("keeps a refused save in the dialog, in the server's words", async () => {
         const chip = bot("b1", "Chip");
         answer({ OpenBot: () => ok(detail(chip)), GetChannels: () => ok([prayer]), SaveBot: () => ({ isSuccess: false, data: null, errorMessage: "A bot named Chip already exists." }) });
