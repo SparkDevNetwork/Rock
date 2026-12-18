@@ -127,7 +127,7 @@ function readSheet(path = sheetPath): Sheet {
     // A stylesheet is one unscoped block of its own, read whole.
     if (path.endsWith(".css") || path.endsWith(".scss")) {
         sheet.styleTags.push("");
-        walk(source.replace(/\/\*[\s\S]*?\*\//g, ""), "", sheet);
+        walk(source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, ""), "", sheet);
         return sheet;
     }
 
