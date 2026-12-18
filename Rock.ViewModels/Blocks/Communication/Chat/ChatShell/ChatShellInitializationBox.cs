@@ -37,6 +37,11 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatShell
         public string DesktopAccount { get; set; }
 
         /// <summary>
+        /// Gets or sets the photo URL of the person approving the sign-in, or null if absent.
+        /// </summary>
+        public string DesktopPhotoUrl { get; set; }
+
+        /// <summary>
         /// Gets or sets the protected form value bound to this browser login.
         /// </summary>
         public string DesktopRequestToken { get; set; }

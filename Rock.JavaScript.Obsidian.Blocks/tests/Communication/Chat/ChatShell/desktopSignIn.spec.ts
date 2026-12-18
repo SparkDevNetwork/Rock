@@ -13,22 +13,49 @@ describe("desktop sign-in", () => {
         expect(storage).not.toHaveBeenCalled();
         storage.mockRestore();
         expect(wrapper.classes()).toContain("chat-page");
-        expect(wrapper.text()).toContain("Continue as Ada <Test> (ada)");
+        expect(wrapper.get("h1").text()).toBe("Continue as Ada <Test>?");
+        expect(wrapper.get("h1").attributes("title")).toBe("Ada <Test> (ada)");
+        expect(wrapper.text()).toContain("This signs you in to the Rock Chat app on this computer.");
+        expect(wrapper.text()).toContain("Didn't just press Sign in in Rock Chat? Close this tab.");
+        expect(wrapper.text()).not.toContain("Once Rock Chat opens");
         expect(wrapper.text()).toContain("Use a different account");
         const form = wrapper.get("form").element as HTMLFormElement;
         expect(form.method).toBe("post");
         expect(form.getAttribute("action")).toBe("/api/v2/chat/desktop/open");
-        expect(new FormData(form).get("RequestToken")).toBe("signed-request");
+        expect(wrapper.get("input[type=hidden]").attributes("name")).toBe("RequestToken");
+        expect(Array.from(new FormData(form).entries())).toEqual([["RequestToken", "signed-request"]]);
         expect(wrapper.find("[name=code]").exists()).toBe(false);
         expect(wrapper.find("test").exists()).toBe(false);
-        expect(wrapper.get("button[type=submit]").text()).toBe("Open Rock Chat");
+        // jsdom omits the submitter from FormData. Check the two submit controls separately.
+        const buttons = Array.from(form.querySelectorAll("button"));
+        expect(buttons.map(button => [button.type, button.textContent, button.name, button.value])).toEqual([
+            ["submit", "Continue", "", ""],
+            ["submit", "Use a different account", "SwitchAccount", "1"]
+        ]);
     });
 
-    it("never offers an approval button without a signed request", () => {
-        (useConfigurationValues as jest.Mock).mockReturnValue({});
+    it("uses the person's photo or their initials without the login name", () => {
+        const approval = { desktopAccount: "Ada Lovelace (ada)", desktopRequestToken: "signed-request" };
+        (useConfigurationValues as jest.Mock).mockReturnValue({ ...approval, desktopPhotoUrl: "/GetAvatar.ashx?fileIdKey=fake" });
+        const photo = mount(DesktopSignIn);
+        expect(photo.get("[data-testid=avatar] img").attributes("src")).toBe("/GetAvatar.ashx?fileIdKey=fake");
+
+        (useConfigurationValues as jest.Mock).mockReturnValue(approval);
+        const initials = mount(DesktopSignIn);
+        expect(initials.get("[data-testid=avatar]").text()).toBe("AL");
+        expect(initials.find("img").exists()).toBe(false);
+    });
+
+    it.each([
+        {},
+        { desktopAccount: "Ada", desktopPhotoUrl: "/photo" },
+        { desktopRequestToken: "signed-request" }
+    ])("offers no approval when the account or signed request is missing (%#)", values => {
+        (useConfigurationValues as jest.Mock).mockReturnValue(values);
         const wrapper = mount(DesktopSignIn);
         expect(wrapper.find("form").exists()).toBe(false);
-        expect(wrapper.text()).toContain("Try again");
-        expect(wrapper.text()).toContain("Sign in");
+        expect(wrapper.find("button, img").exists()).toBe(false);
+        expect(wrapper.get("h1").text()).toBe("This sign-in has expired.");
+        expect(wrapper.text()).toContain("Try again by pressing Sign in in Rock Chat.");
     });
 });

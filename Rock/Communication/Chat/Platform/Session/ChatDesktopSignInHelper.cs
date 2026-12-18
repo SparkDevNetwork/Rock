@@ -202,6 +202,7 @@ namespace Rock.Communication.Chat.Platform.Session
             {
                 grant.Session = request.PersonSession.Guid;
                 box.DesktopAccount = $"{request.CurrentPerson.FullName} ({request.CurrentUser.UserName})";
+                box.DesktopPhotoUrl = request.CurrentPerson.PhotoId.HasValue ? request.CurrentPerson.PhotoUrl : null;
                 box.DesktopRequestToken = grant.Protect( FormPurpose );
             }
 

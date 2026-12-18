@@ -1,21 +1,138 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <div class="chat-shell chat-page text-center">
-        <form v-if="account && token" action="/api/v2/chat/desktop/open" method="post" @submit.stop>
-            <input type="hidden" name="RequestToken" :value="token">
-            <h2>Continue as {{ account }}</h2>
-            <p>Only continue if you just pressed Sign in in Rock Chat.</p>
-            <button type="submit" class="btn btn-primary">Open Rock Chat</button>
-            <button type="submit" class="btn btn-link" name="SwitchAccount" value="1">Use a different account</button>
-            <p>Once Rock Chat opens, you can close this tab.</p>
-        </form>
-        <p v-else>This sign-in has expired. Try again by pressing Sign in in Rock Chat.</p>
-    </div>
+    <main ref="root" class="chat-shell chat-page">
+        <div class="chat-login">
+            <div class="chat-login-card">
+                <form v-if="account && token" action="/api/v2/chat/desktop/open" method="post" @submit.stop>
+                    <input type="hidden" name="RequestToken" :value="token">
+                    <div class="chat-account">
+                        <Avatar :people="[{ name, photoUrl }]" :size="72" />
+                        <RockChatLogo class="chat-account-logo" />
+                    </div>
+                    <h1 :title="account">Continue as {{ name }}?</h1>
+                    <p>This signs you in to the <span class="text-nowrap">Rock Chat app</span> on this computer.</p>
+                    <div class="chat-actions">
+                        <Button type="submit" kind="brand" size="lg" block>Continue</Button>
+                        <Button type="submit" kind="ghost" size="lg" name="SwitchAccount" value="1">Use a different account</Button>
+                    </div>
+                    <p class="chat-warning">Didn't just press Sign in in <span class="text-nowrap">Rock Chat?</span> Close this tab.</p>
+                </form>
+                <template v-else>
+                    <h1>This sign-in has expired.</h1>
+                    <p>Try again by pressing Sign in in <span class="text-nowrap">Rock Chat.</span></p>
+                </template>
+            </div>
+        </div>
+    </main>
 </template>
 
+<style scoped>
+.chat-page {
+    padding-bottom: var(--chat-page-foot);
+    background: var(--chat-sidebar);
+}
+
+/* The chat page already reserves the phone's safe areas. */
+.chat-login {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 100%;
+    padding: 16px;
+}
+
+.chat-login-card {
+    text-align: center;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+}
+
+.chat-account {
+    position: relative;
+    display: flex;
+    width: fit-content;
+    margin: 0 auto 16px;
+}
+
+.chat-account-logo {
+    position: absolute;
+    right: -4px;
+    bottom: -2px;
+    width: 30px;
+    height: 30px;
+    padding: 2px;
+    background: var(--color-interface-softest);
+    border-radius: var(--chat-r-control);
+}
+
+h1 {
+    margin: 0;
+    font-size: var(--font-size-h4);
+    font-weight: 700;
+    line-height: 1.25;
+    color: var(--chat-text);
+}
+
+p {
+    margin: 8px 0 0;
+    font-size: var(--chat-fs-body);
+    color: var(--chat-text-2);
+}
+
+.chat-actions {
+    display: grid;
+    justify-items: center;
+    gap: 4px;
+    margin-top: 20px;
+}
+
+.chat-warning {
+    margin-top: 12px;
+    padding-top: 16px;
+    font-size: var(--chat-fs-ui);
+    color: var(--chat-muted);
+    border-top: 1px solid var(--chat-line);
+}
+
+/* Keep the warning in view on a phone held sideways. */
+@media (max-height: 420px) {
+    .chat-login,
+    .chat-login-card {
+        padding-block: 8px;
+    }
+
+    .chat-account {
+        margin-bottom: 8px;
+    }
+
+    .chat-actions {
+        gap: 0;
+        margin-top: 8px;
+    }
+
+    .chat-warning {
+        margin-top: 4px;
+        padding-top: 4px;
+    }
+}
+</style>
+
 <script setup lang="ts">
+    import { onMounted, ref } from "vue";
     import { useConfigurationValues } from "@Obsidian/Utility/block";
     import type { ChatShellInitializationBox } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatShellInitializationBox";
+    import Avatar from "./ChatShell/ui/avatar.partial.obs";
+    import Button from "./ChatShell/ui/button.partial.obs";
+    import RockChatLogo from "./ChatShell/ui/rockChatLogo.partial.obs";
+    import { applyChatTheme } from "./ChatShell/ui/brand.partial";
 
-    const { desktopAccount: account, desktopRequestToken: token } = useConfigurationValues<ChatShellInitializationBox>();
+    const { desktopAccount: account, desktopRequestToken: token, desktopPhotoUrl } = useConfigurationValues<ChatShellInitializationBox>();
+    // Rock appends the login in parentheses. Only the person's name supplies the initials.
+    const name = account?.replace(/ \([^()]*\)$/, "") || account || "";
+    const photoUrl = desktopPhotoUrl ?? null;
+    const root = ref<HTMLElement>();
+
+    onMounted(() => {
+        if (root.value) {
+            applyChatTheme(root.value);
+        }
+    });
 </script>
