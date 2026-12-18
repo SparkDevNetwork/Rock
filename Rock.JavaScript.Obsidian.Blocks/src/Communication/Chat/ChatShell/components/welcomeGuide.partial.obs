@@ -68,15 +68,15 @@
                     </template>
 
                     <template v-else-if="index === 4">
+                        <h2 :id="`${baseId}-h3`" class="chat-welcome-title" tabindex="-1">Know when someone needs you</h2>
+                        <p class="chat-welcome-sub">Direct messages, mentions and the channels you follow.</p>
                         <div class="chat-welcome-toast" aria-hidden="true">
                             <RockChatLogo class="chat-welcome-toast-mark" />
                             <span><b>Anna Kim</b>Can you look at Sunday’s setlist?</span>
                         </div>
-                        <h2 :id="`${baseId}-h3`" class="chat-welcome-title" tabindex="-1">Know when someone needs you</h2>
-                        <p class="chat-welcome-sub">Direct messages, mentions and the channels you follow.</p>
                         <SettingGroup class="chat-welcome-box">
                             <PushSwitch :push="push" title="Notifications on this computer" @on="emit('pushOn')" @off="emit('pushOff')" />
-                            <SettingRow title="Send a test" :sub="push === 'on' ? 'A sample, silent, shown only here' : 'Turn on notifications first'" data-testid="welcome-test">
+                            <SettingRow title="Try it" :sub="push === 'on' ? 'A silent sample, shown only to you' : 'Turn on notifications first'" data-testid="welcome-test">
                                 <Button size="sm" :disabled="push !== 'on'" data-testid="welcome-test-send" @click="desktop.sample()">Send a test</Button>
                             </SettingRow>
                         </SettingGroup>
@@ -121,7 +121,7 @@
     z-index: var(--chat-z-modal);
     display: grid;
     place-items: center;
-    padding: 16px;
+    container: chat-welcome / size;
     background: var(--chat-scrim);
     animation: chat-fade-in var(--chat-t-base) var(--chat-ease-state);
 }
@@ -130,8 +130,8 @@
     position: relative;
     display: flex;
     flex-direction: column;
-    width: min(720px, 100%);
-    height: min(520px, 100%);
+    width: min(720px, calc(100% - 32px));
+    height: min(520px, calc(100% - 32px));
     overflow: hidden;
     color: var(--chat-text);
     background: var(--chat-raised);
@@ -141,8 +141,9 @@
 }
 
 /*
-    Two soft lights, the brand's and a cool one, high behind the heading. They drift slowly to a new
-    place with each step; under reduced motion they stand where each step puts them.
+    Two soft lights, the brand's and a cool one, high behind the heading, each on its own side. They
+    drift together to a new place with each step, so they never meet and mix; under reduced motion
+    they stand where each step puts them.
 */
 .chat-welcome-glow {
     position: absolute;
@@ -152,42 +153,43 @@
 
 .chat-welcome-glow i {
     position: absolute;
-    top: -270px;
-    width: 560px;
-    height: 420px;
+    top: -230px;
+    width: 52%;
+    height: 360px;
     border-radius: var(--chat-r-full);
-    filter: blur(60px);
+    filter: blur(64px);
     transition: transform calc(var(--chat-d-view) * 5) var(--chat-ease-in);
 }
 
 .chat-welcome-glow .is-warm {
-    left: 40px;
+    left: -6%;
     background: var(--chat-glow-warm);
 }
 
 .chat-welcome-glow .is-cool {
-    right: -80px;
+    right: -6%;
     background: var(--chat-glow-cool);
 }
 
-.chat-welcome-card[data-step="1"] .is-warm { transform: translate(-160px, 20px); }
-.chat-welcome-card[data-step="1"] .is-cool { transform: translate(-60px, 40px); }
-.chat-welcome-card[data-step="2"] .is-warm { transform: translate(140px, 10px); }
-.chat-welcome-card[data-step="2"] .is-cool { transform: translate(-320px, 10px); }
-.chat-welcome-card[data-step="3"] .is-warm { transform: translate(220px, 30px); }
-.chat-welcome-card[data-step="3"] .is-cool { transform: translate(-120px, 0); }
-.chat-welcome-card[data-step="4"] .is-warm { transform: translate(40px, 50px); }
-.chat-welcome-card[data-step="4"] .is-cool { transform: translate(-200px, 40px); }
+.chat-welcome-card[data-step="1"] .chat-welcome-glow i { transform: translate(-36px, 14px); }
+.chat-welcome-card[data-step="2"] .chat-welcome-glow i { transform: translate(28px, 0); }
+.chat-welcome-card[data-step="3"] .chat-welcome-glow i { transform: translate(-16px, 22px); }
+.chat-welcome-card[data-step="4"] .chat-welcome-glow i { transform: translate(40px, 8px); }
 
 .chat-welcome-stage {
     position: relative;
     flex: 1;
+    min-height: 0;
     container: chat-welcome-stage / size;
 }
 
 /*
     A step comes in from a little to the right as the one before leaves to the left, by twice the
     rise, so under reduced motion they only cross-fade. The others are inert, out of reach.
+
+    Each heading after the first stands at one height, its rows under it, so going on moves nothing
+    but what changes. A step the window cannot hold scrolls above the buttons, its last line fading
+    at the edge, and opens at its heading.
 */
 .chat-welcome-step {
     position: absolute;
@@ -195,9 +197,12 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
-    padding: 16px clamp(24px, 6vw, 56px) 0;
+    padding: clamp(12px, calc(100cqh - 400px), 44px) clamp(20px, 6cqw, 56px) 16px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     text-align: center;
+    -webkit-mask-image: linear-gradient(to bottom, var(--chat-mask-solid) calc(100% - 16px), transparent 100%);
+    mask-image: linear-gradient(to bottom, var(--chat-mask-solid) calc(100% - 16px), transparent 100%);
     pointer-events: none;
     opacity: 0;
     transform: translateX(calc(var(--chat-rise) * 2));
@@ -230,6 +235,10 @@
     font-size: var(--chat-fs-body);
     line-height: 1.45;
     color: var(--chat-muted);
+}
+
+.chat-welcome-step:first-child {
+    justify-content: safe center;
 }
 
 .chat-welcome-step:first-child .chat-welcome-sub {
@@ -268,7 +277,7 @@
 .chat-welcome-scene {
     position: relative;
     display: flex;
-    height: clamp(104px, calc(100cqh - 184px), 168px);
+    height: clamp(104px, calc(100cqh - 214px), 168px);
     overflow: hidden;
     border-bottom: 1px solid var(--chat-line);
 }
@@ -371,7 +380,7 @@
     margin-top: 8px;
 }
 
-/* A notification as this computer shows one, coming in as the step does. */
+/* A notification as this computer shows one, under the step's line, coming in as the step does. */
 .chat-welcome-toast {
     display: flex;
     gap: 12px;
@@ -379,7 +388,7 @@
     width: 330px;
     max-width: 100%;
     padding: 12px 14px;
-    margin-bottom: 20px;
+    margin-bottom: 16px;
     font-size: var(--chat-fs-small);
     color: var(--chat-muted);
     text-align: left;
@@ -404,10 +413,14 @@
     animation: chat-enter var(--chat-t-msg) var(--chat-ease-in) var(--chat-t-panel) both;
 }
 
-/* Skip, the steps and the way on: three columns, so the dots stay centred whatever stands beside them. */
+/*
+    Skip, the steps and the way on: a row of its own on the card's surface, three columns, so the dots
+    stay centred whatever stands beside them.
+*/
 .chat-welcome-foot {
     position: relative;
     display: grid;
+    background: var(--chat-raised);
     grid-template-columns: 1fr auto 1fr;
     gap: 12px;
     align-items: center;
@@ -440,6 +453,22 @@
 .chat-welcome-dots i.is-current {
     width: 22px;
     background: var(--chat-brand);
+}
+
+/* The app's smallest windows: the card takes nearly all of it, and the foot and headings sit closer. */
+@container chat-welcome (max-height: 560px) {
+    .chat-welcome-card {
+        width: min(720px, calc(100% - 16px));
+        height: calc(100% - 16px);
+    }
+
+    .chat-welcome-foot {
+        padding: 8px 16px 12px;
+    }
+
+    .chat-welcome-sub {
+        margin-bottom: 14px;
+    }
 }
 </style>
 
@@ -595,6 +624,10 @@
         void nextTick(() => {
             const heading = document.getElementById(`${baseId}-h${now}`);
             if (heading) {
+                const section = heading.closest(".chat-welcome-step");
+                if (section) {
+                    section.scrollTop = 0;
+                }
                 focusQuietly(heading, { preventScroll: true });
             }
         });

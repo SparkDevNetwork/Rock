@@ -68,6 +68,22 @@ test("greets the person by name, labelled by the step's heading, which has focus
     expect(w.get("[data-testid='welcome-next']").text()).toBe("Set up");
 });
 
+test("a step the window cannot hold opens at its heading, however far it was scrolled before", async () => {
+    const w = mountGuide();
+    await flushPromises();
+    await w.get("[data-testid='welcome-next']").trigger("click");
+    await flushPromises();
+
+    current().scrollTop = 120;
+    await w.get("[data-testid='welcome-next']").trigger("click");
+    await flushPromises();
+    await w.get("[data-testid='welcome-back']").trigger("click");
+    await flushPromises();
+
+    expect(current().getAttribute("data-testid")).toBe("welcome-step-2");
+    expect(current().scrollTop).toBe(0);
+});
+
 test("Enter goes on, and focus and the dialog's name move to the new step's heading", async () => {
     const w = mountGuide();
     await flushPromises();
