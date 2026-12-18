@@ -6,7 +6,7 @@
         </div>
         <div class="chat-cm-main chat-msg-box">
             <div class="chat-cm-head" data-testid="message-head">
-                <span class="chat-cm-author" :class="{ 'is-dated': view.isDated && view.isHead }">
+                <span class="chat-cm-author" :class="{ 'is-dated': view.isDated }">
                     <span class="chat-cm-name" data-testid="sender-name">{{ view.displayName }}</span>
                     <Badge v-if="isBotShown" tone="tag" label="Bot" isSpoken class="chat-cm-pill" data-testid="bot-pill" />
                     <Badge v-else-if="isLeaderShown" tone="tag" label="Leader" isSpoken class="chat-cm-pill" data-testid="leader-pill" />
@@ -38,11 +38,11 @@
             </template>
             <span v-else-if="isStateAtTime && view.isSendingShown" class="chat-cm-gutter-state"><Icon name="clock" size="xs" /><span class="chat-sr-only" data-testid="message-state">Sending…</span></span>
             <span v-else-if="isStateAtTime && view.state === 'sent'" class="chat-cm-gutter-state is-sent"><Icon name="check" size="xs" /><span class="chat-sr-only" data-testid="message-state">Sent</span></span>
-            <span v-else-if="!view.isDated && (!isPhone || !view.help)" class="chat-cm-gutter-time" data-testid="gutter-time" aria-hidden="true">{{ gutterTime }}</span>
+            <span v-else-if="!isPhone || !view.help" class="chat-cm-gutter-time" data-testid="gutter-time" aria-hidden="true">{{ gutterTime }}</span>
         </div>
         <div class="chat-cm-main chat-msg-box" :class="{ 'is-wide': view.isEditorShown || (isPhone && !!view.help) }">
-            <div v-if="view.isHead || view.isDated || (isPhone && view.help)" class="chat-cm-head" data-testid="message-head">
-                <span class="chat-cm-author" :class="{ 'is-dated': view.isDated && view.isHead }">
+            <div v-if="view.isHead || (isPhone && view.help)" class="chat-cm-head" data-testid="message-head">
+                <span class="chat-cm-author" :class="{ 'is-dated': view.isDated }">
                     <component v-if="view.isHead" :is="view.authorGuid ? 'button' : 'span'"
                                :type="view.authorGuid ? 'button' : undefined"
                                class="chat-cm-name"

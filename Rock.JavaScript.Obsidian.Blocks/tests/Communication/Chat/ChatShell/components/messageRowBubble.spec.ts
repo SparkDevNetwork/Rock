@@ -128,6 +128,17 @@ describe("files sent alone", () => {
         expect(row.get(".chat-cm-text").find("[data-testid='message-state']").exists()).toBe(false);
     });
 
+    test("a file alone in a thread group uses the gutter for Sending and Sent, then the time", async () => {
+        const row = draw({ pending: pending({ body: "", attachments: [photo] }), position: "last" }, true);
+        await row.setProps({ isInThread: true, isSendingSlow: true, threadDay: new Date(2026, 9, 13) });
+        expect(row.get(".chat-cm-gutter [data-testid='message-state']").text()).toBe("Sending…");
+        await row.setProps({ pending: null, message: stored({ body: null, attachments: [photo] }), isJustSent: true });
+        expect(row.get(".chat-cm-gutter [data-testid='message-state']").text()).toBe("Sent");
+        expect(row.find(".chat-cm-head").exists()).toBe(false);
+        await row.setProps({ isJustSent: false });
+        expect(row.get("[data-testid='gutter-time']").text()).toBe("9:02");
+    });
+
     test("in a direct message, Sent rides the time line under the files", async () => {
         const row = draw({ pending: pending({ body: "", attachments: [photo] }) }, false);
 

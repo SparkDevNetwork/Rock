@@ -347,7 +347,9 @@ export function useMessageRowView(props: Readonly<MessageRowViewSource>) {
     });
 
     const time = computed((): string => props.isInThread ? datedTime(at.value, props.threadDay ?? drawnAt) : timeLabel(at.value));
-    const isDated = computed((): boolean => props.isInThread && at.value.toDateString() !== (props.threadDay ?? drawnAt).toDateString());
+    // Every reply keeps its full time for its accessible name and bubble metadata.
+    // Only a group head needs space for the date beside the author's name.
+    const isDated = computed((): boolean => isHead.value && props.isInThread && at.value.toDateString() !== (props.threadDay ?? drawnAt).toDateString());
 
     /**
      * Whom the message names that reaches the reader: "you" by name, else "everyone" by @all, else

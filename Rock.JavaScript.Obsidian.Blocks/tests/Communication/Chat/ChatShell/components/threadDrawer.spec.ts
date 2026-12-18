@@ -546,13 +546,29 @@ describe("the body", () => {
         }
     });
 
-    test("a continuation has room for its dated time outside the narrow gutter", () => {
-        const oldReplies = replies(2).map((row, i) => ({ ...row, created_at: new Date(2001, 9, 13, 9, 41 + i).toISOString() }));
-        const w = draw({ root: rootWith(2), replies: oldReplies });
-        const last = w.findAllComponents(MessageRow)[2];
+    test.each([false, true])("only the first channel reply in an older group shows a date line (phone: %s)", isPhone => {
+        const oldReplies = replies(3).map((row, i) => ({ ...row, created_at: new Date(2001, 9, 13, 9, 41 + i).toISOString() }));
+        const w = draw({ root: rootWith(3), replies: oldReplies, isPhone });
+        const [, first, middle, last] = w.findAllComponents(MessageRow);
+        expect(plain(first.get(".chat-cm-time").text())).toBe("Oct 13, 2001, 9:41 AM");
+        expect(first.get(".chat-cm-author").classes()).toContain("is-dated");
         expect(last.props("position")).toBe("last");
-        expect(last.find("[data-testid='gutter-time']").exists()).toBe(false);
-        expect(plain(last.get(".chat-cm-time").text())).toBe("Oct 13, 2001, 9:42 AM");
+        for (const [index, row] of [middle, last].entries()) {
+            expect(row.find("[data-testid='message-head']").exists()).toBe(false);
+            const time = row.get("[data-testid='gutter-time']");
+            expect(plain(time.text())).toBe(`9:${42 + index}`);
+            expect(time.attributes("aria-hidden")).toBe("true");
+            expect(plain(row.attributes("aria-label")!)).toContain(`Oct 13, 2001, 9:${42 + index} AM`);
+        }
+    });
+
+    test("an older bubble group keeps its dated time below the last reply", () => {
+        const oldReplies = replies(2).map((row, i) => ({ ...row, created_at: new Date(2001, 9, 13, 9, 41 + i).toISOString() }));
+        const w = draw({ root: rootWith(2), replies: oldReplies, isChannel: false, isDirectMessage: true });
+        const [, first, last] = w.findAllComponents(MessageRow);
+        expect(first.get(".chat-meta").attributes("hidden")).toBeDefined();
+        expect(last.get(".chat-meta").attributes("hidden")).toBeUndefined();
+        expect(plain(last.get(".chat-meta-time").text())).toBe("Oct 13, 2001, 9:42 AM");
     });
 
     test("draws no thread pill under the root and no reply label over a reply also sent", () => {
