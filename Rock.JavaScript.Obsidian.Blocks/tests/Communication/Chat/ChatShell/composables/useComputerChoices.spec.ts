@@ -93,9 +93,29 @@ test("holds a choice for the page where the browser keeps nothing, and says whic
     expect([c.textSize.value, c.isEnterSending.value]).toEqual(["large", false]);
     expect(c.unkept.value).toEqual({ textSize: true, enterSending: true });
 
-    // the default is what a reload gives, so going back to it loses nothing
+    // A blocked browser may still hold an earlier choice it will give back once access returns, and
+    // an empty store looks the same while blocked, so going back to the default is unkept here too.
     c.setTextSize("default");
-    expect(c.unkept.value).toEqual({ textSize: false, enterSending: true });
+    expect(c.unkept.value).toEqual({ textSize: true, enterSending: true });
+});
+
+test("a choice saved earlier, reset on a visit the browser blocks from the start, is told as not kept, and it returns once access does", () => {
+    const earlier = choices();
+    earlier.setTextSize("large");
+    earlier.setEnterSending(false);
+    const blocked = (["getItem", "setItem", "removeItem"] as const).map(method => jest.spyOn(Storage.prototype, method).mockImplementation(() => {
+        throw new DOMException("blocked", "SecurityError");
+    }));
+
+    const c = choices();
+    c.setTextSize("large");
+    c.setEnterSending(false);
+    c.setTextSize("default");
+    c.setEnterSending(true);
+    expect(c.unkept.value).toEqual({ textSize: true, enterSending: true });
+
+    blocked.forEach(mock => mock.mockRestore());
+    expect([choices().textSize.value, choices().isEnterSending.value]).toEqual(["large", false]);
 });
 
 // A choice kept earlier comes back on the next page if its removal cannot be seen to land, so a
