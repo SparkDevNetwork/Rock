@@ -8,6 +8,7 @@
 //  + Group Viewer - styles for the group viewer block.
 //  + Group Viewer v2 - styles for the new group viewer block.
 //  + Group Attendance List - styles for the Obsidian group attendance list block.
+//  + RSVP Detail - styles for the Obsidian group RSVP detail block.
 //  + Group Placement - styles for the Obsidian group placement block.
 //  + Group Scheduler v2 - styles for the Obsidian group scheduler block.
 //  + Legacy Group Schedule Status Board (WebForms) - Remove when the status board and roster .ascx blocks are chopped
@@ -251,6 +252,111 @@
 }
 
 // ====================== END GROUP ATTENDANCE LIST ======================
+
+// ======================== RSVP DETAIL ========================
+
+// From rsvpDetail.obs
+// .25rem matches the mr-1 utility it replaces; no spacing token has the same value.
+.btn .rsvp-detail-back-icon {
+  margin-right:           .25rem;
+}
+
+// From RsvpDetail/occurrencePanel.partial.obs
+.rsvp-detail-occurrence {
+  &-chart {
+    position:             relative;
+    height:               280px;
+  }
+
+  // The schedule summary under the Check-in Schedule picker, pulled up toward the picker.
+  &-schedule-help {
+    display:              block;
+    margin-top:           -10px;
+    color:                var(--color-interface-medium);
+    opacity:              .8;
+  }
+
+  // Nested under the panel so these outrank the .btn-xs padding and the icon font's own alignment.
+  .rsvp-detail-occurrence-advanced-toggle {
+    padding:              0;
+    font-weight:          var(--font-weight-semibold);
+    text-decoration:      none;
+
+    &:hover,
+    &:focus {
+      text-decoration:    none;
+    }
+  }
+
+  .rsvp-detail-occurrence-advanced-chevron {
+    display:              inline-block;
+    vertical-align:       middle;
+    transition:           transform .35s ease-in-out;
+
+    &.is-collapsed {
+      transform:          rotate(180deg);
+    }
+  }
+}
+
+// From RsvpDetail/attendeesPanel.partial.obs
+// The status and decline reason dropdowns fill their grid cells.
+.rsvp-detail-attendee-select {
+  flex-grow:              1;
+}
+
+.btn.rsvp-detail-attendee-note-button {
+  display:                flex;
+  align-items:            center;
+  width:                  100%;
+  padding:                0;
+  text-align:             left;
+  text-decoration:        none;
+
+  &:hover,
+  &:focus {
+    text-decoration:      none;
+  }
+
+  .rsvp-detail-attendee-note-text {
+    flex-grow:            1;
+    overflow:             hidden;
+    text-overflow:        ellipsis;
+    white-space:          nowrap;
+    color:                var(--color-interface-stronger);
+
+    // "Add note..." placeholder when the decline has no note yet.
+    &.is-empty {
+      color:              var(--color-interface-medium);
+      opacity:            .8;
+    }
+  }
+
+  .rsvp-detail-attendee-note-icon {
+    margin-left:          .25rem;
+    color:                var(--color-interface-medium);
+    opacity:              .8;
+  }
+}
+
+// Read-only decline note, shown when the person cannot edit.
+.rsvp-detail-attendee-note {
+  display:                block;
+  overflow:               hidden;
+  text-overflow:          ellipsis;
+  white-space:            nowrap;
+}
+
+.rsvp-detail-attendee-note-title {
+  margin-bottom:          0;
+}
+
+.rsvp-detail-attendee-note-actions {
+  display:                flex;
+  justify-content:        flex-end;
+}
+
+// ====================== END RSVP DETAIL ======================
 
 
 // ======================== GROUP PLACEMENT ========================

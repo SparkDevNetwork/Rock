@@ -14,7 +14,7 @@
 
         <div v-if="!bag.isNewOccurrence && config.options?.parentPageUrl" class="actions">
             <RockButton :btnType="BtnType.Link" @click="navigateToParent">
-                <i class="ti ti-chevron-left mr-1"></i>Back to RSVP List
+                <i class="ti ti-chevron-left rsvp-detail-back-icon"></i>Back to RSVP List
             </RockButton>
         </div>
     </template>
