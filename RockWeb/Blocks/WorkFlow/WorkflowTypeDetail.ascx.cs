@@ -868,18 +868,22 @@ This {{ Workflow.WorkflowType.WorkTerm }} does not currently require your attent
                         workflowFormService.Delete( actionType.WorkflowForm );
                     }
 
-                    // Delete any workflow actions of this type
-                    int loopCounter = 0;
-                    foreach ( var action in workflowActionService.Queryable().Where( a => a.ActionTypeId == actionType.Id ).ToList() )
-                    {
-                        workflowActionService.Delete( action );
-                        loopCounter++;
-                        if ( loopCounter > 100 )
-                        {
-                            rockContext.SaveChanges();
-                            loopCounter = 0;
-                        }
-                    }
+                    /*
+                        12/17/26 - ZK
+
+                        Delete the historical workflow actions of this type with a set-based
+                        bulk delete instead of loading and deleting each one through Entity
+                        Framework. Loading every action kept them all in the change tracker,
+                        so each save got slower and a type with tens of thousands of
+                        persisted runs could not finish before the request timed out. The
+                        bulk delete runs inside the WrapTransaction above, so a failure
+                        still rolls everything back.
+
+                        Reason: Saving a workflow type timed out when removing an action type
+                        with many historical actions. (Fixes #7229)
+                    */
+                    var actionsToDelete = workflowActionService.Queryable().Where( a => a.ActionTypeId == actionType.Id );
+                    rockContext.BulkDelete( actionsToDelete );
                     rockContext.SaveChanges();
 
                     workflowActionTypeService.Delete( actionType );
@@ -893,18 +897,11 @@ This {{ Workflow.WorkflowType.WorkTerm }} does not currently require your attent
                                            select activityType;
                 foreach ( var activityType in deletedActivityTypes.ToList() )
                 {
-                    // Delete any workflow activities of this type
-                    int loopCounter = 0;
-                    foreach ( var activity in workflowActivityService.Queryable().Where( a => a.ActivityTypeId == activityType.Id ).ToList() )
-                    {
-                        workflowActivityService.Delete( activity );
-                        loopCounter++;
-                        if ( loopCounter > 100 )
-                        {
-                            rockContext.SaveChanges();
-                            loopCounter = 0;
-                        }
-                    }
+                    // Delete any workflow activities of this type with a bulk delete,
+                    // for the same reason as the workflow actions above. The database
+                    // removes each activity's remaining actions by cascade delete.
+                    var activitiesToDelete = workflowActivityService.Queryable().Where( a => a.ActivityTypeId == activityType.Id );
+                    rockContext.BulkDelete( activitiesToDelete );
                     rockContext.SaveChanges();
 
                     workflowActivityTypeService.Delete( activityType );
