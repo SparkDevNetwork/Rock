@@ -1040,6 +1040,10 @@
         if (secured?.securityEntityTypeIdKey) {
             showSecurity(secured.securityEntityTypeIdKey, secured.bot.idKey, secured.bot.name);
         }
+        else if (!opening.value.detail && secured) {
+            // Made, but the right to its security went while the dialog was open.
+            say(secured.bot.idKey, "The bot was created, but you no longer have permission to change who can post as it.");
+        }
     }
 
     function onOpenWorkflow(url: string): void {

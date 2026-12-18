@@ -44,6 +44,7 @@ const lightSurface = "#FDFDFD";
 const lightSidebar = "#F8F8FC";
 const darkSidebar = "#0A0C10";
 const darkSurface = "#0D1117";
+const darkRaised = "#161B22";
 const lightLine = "#E4E4EC";
 const darkLine = "#22272F";
 const darkTintBase = "#1E242E";
@@ -270,6 +271,48 @@ export function brandTokens(color: string): { light: BrandTokenSet, dark: BrandT
             ...lines(darkLine)
         }
     };
+}
+
+/** A badge's pill: its wash, its edge, and the one ink its icon and its words share. */
+export type BadgeTones = Record<"fill" | "line" | "ink", string>;
+
+/** The least contrast a badge's small words keep on their own wash. */
+const badgeInkContrast = 5;
+
+/**
+ * A badge's pill in the church's own color for it, calm enough to sit beside others: a wash of the
+ * color over the card, an edge a step stronger, and the same color moved toward black or white only
+ * until small words read on the wash. A church gives a badge a background and a foreground and may
+ * put its color in either (white on purple, or brown on cream), so the more colorful of the two is
+ * the badge's color.
+ *
+ * @param background The badge's background as the church set it, or null.
+ * @param foreground The badge's foreground as the church set it, or null.
+ *
+ * @returns The light and the dark tones, or null where the church set no color that can be read.
+ */
+export function badgeTones(background: string | null, foreground: string | null): { light: BadgeTones, dark: BadgeTones } | null {
+    const chroma = (rgb: Rgb): number => Math.hypot(...toOklab(rgb).slice(1));
+    const [color] = [background, foreground]
+        .map(value => value ? parseColor(value) : null)
+        .filter((rgb): rgb is Rgb => rgb !== null)
+        .sort((a, b) => chroma(b) - chroma(a));
+    if (!color) {
+        return null;
+    }
+
+    const tones = (card: Rgb, wash: number, edge: number, step: number): BadgeTones => {
+        const fill = parseColor(toHex(mixSrgb(color, card, wash)))!;
+        const [lightness, a, b] = toOklab(color);
+        let ink = color;
+        for (let moved = lightness; contrast(ink, fill) < badgeInkContrast && moved > 0 && moved < 1; moved += step) {
+            ink = parseColor(toHex(fromOklab([moved + step, a, b])))!;
+        }
+
+        return { fill: toHex(fill), line: toHex(mixSrgb(color, card, edge)), ink: toHex(ink) };
+    };
+
+    return { light: tones(parseColor(white)!, 0.10, 0.26, -0.01), dark: tones(parseColor(darkRaised)!, 0.16, 0.34, 0.01) };
 }
 
 /**

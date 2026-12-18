@@ -152,12 +152,10 @@
     --chat-tile-tsat: 45%;
     --chat-tile-tl: 30%;
     /*
-        A badge's pill on a profile card: how much of the church's pale fill shows over the card,
-        and how far its icon and edge lean to the badge's dark ink rather than to that fill. A dark
-        card takes a faint wash of the fill and the pale fill as the ink, so both still read.
+        Which of a part's own light and dark colors shows, for one that carries both on itself, as a
+        badge's pill does: how much of the dark one is mixed over the light.
     */
-    --chat-badge-fill-mix: 80%;
-    --chat-badge-ink-mix: 100%;
+    --chat-dark-share: 0%;
 
     /*
         Corner roles. A part takes the role of what it is, never a size, so one edit here reaches
@@ -474,8 +472,7 @@
     --chat-tile-l: 24%;
     --chat-tile-tsat: 70%;
     --chat-tile-tl: 80%;
-    --chat-badge-fill-mix: 14%;
-    --chat-badge-ink-mix: 0%;
+    --chat-dark-share: 100%;
     --chat-shadow-card: 0 0 0 1px rgba(255, 255, 255, .04), 0 12px 24px -4px rgba(0, 0, 0, .5);
     --chat-shadow-pop: 0 0 0 1px rgba(255, 255, 255, .08), 0 16px 40px -8px rgba(0, 0, 0, .7);
     --chat-shadow-float: 0 16px 40px -8px rgba(0, 0, 0, .7);
@@ -562,8 +559,7 @@
         --chat-tile-l: 24%;
         --chat-tile-tsat: 70%;
         --chat-tile-tl: 80%;
-        --chat-badge-fill-mix: 14%;
-        --chat-badge-ink-mix: 0%;
+        --chat-dark-share: 100%;
         --chat-shadow-card: 0 0 0 1px rgba(255, 255, 255, .04), 0 12px 24px -4px rgba(0, 0, 0, .5);
         --chat-shadow-pop: 0 0 0 1px rgba(255, 255, 255, .08), 0 16px 40px -8px rgba(0, 0, 0, .7);
         --chat-shadow-float: 0 16px 40px -8px rgba(0, 0, 0, .7);
@@ -866,7 +862,16 @@
     padding: 0;
 }
 
-body:has(#cms-admin-footer) .chat-page {
+/*
+    Rock's admin footer. Chat keeps room for it, and the Chat Bots page, whose post box stands along
+    the foot of the window, goes without it. It is hidden here and not turned off in the page's own
+    settings, since Rock then also leaves out the zones' wrappers its theme lays the top bar out by.
+*/
+body:has(.chat-bots) #cms-admin-footer {
+    display: none;
+}
+
+body:has(#cms-admin-footer):not(:has(.chat-bots)) .chat-page {
     --chat-admin-footer: 36px;
     --chat-page-foot: var(--chat-admin-footer);
 }
@@ -1172,21 +1177,60 @@ body:has(#cms-admin-footer) .chat-page {
 
 /*
     The church's profile template, drawn in the profile panel: markup the panel did not render, so
-    its own scoped rules cannot reach it. Paragraphs, lists and headings in the panel's type and
-    spacing, bold and headings in full ink, links in the church's ink, pictures inside the panel.
+    its own scoped rules cannot reach it. A template writes plain headings, paragraphs and lists and
+    gets the panel's own parts: a heading is a section's heading, and a list whose items start with
+    an icon is drawn as the panel's contact rows, the icon in its column and the words beside it.
 */
 .chat-pp-lava :is(p, ul, ol, h1, h2, h3, h4, h5, h6) {
-    margin: 0 0 4px;
+    margin: 0;
+}
+
+.chat-pp-lava > * + :is(p, ul, ol) {
+    margin-top: 6px;
+}
+
+.chat-pp-lava > * + :is(h1, h2, h3, h4, h5, h6) {
+    margin-top: 16px;
+}
+
+.chat-pp-lava :is(h1, h2, h3, h4, h5, h6) {
+    font-size: var(--chat-fs-small);
+    font-weight: 600;
+    line-height: 1.45;
+    color: var(--chat-muted);
 }
 
 .chat-pp-lava :is(ul, ol) {
     padding-left: 18px;
 }
 
-.chat-pp-lava :is(h1, h2, h3, h4, h5, h6) {
-    font-size: var(--chat-fs-ui);
-    font-weight: 700;
+.chat-pp-lava ul:has(> li > i:first-child) {
+    padding: 0;
+    list-style: none;
+}
+
+.chat-pp-lava li:has(> i:first-child) {
+    position: relative;
+    padding: 6px 0 6px 24px;
+    line-height: 20px;
     color: var(--chat-text);
+    overflow-wrap: anywhere;
+}
+
+.chat-pp-lava li > i:first-child {
+    position: absolute;
+    top: 6px;
+    left: 0;
+    width: 15px;
+    font-size: var(--chat-fs-body);
+    line-height: 20px;
+    color: var(--chat-icon);
+    text-align: center;
+}
+
+.chat-pp-lava small {
+    font-size: var(--chat-fs-small);
+    color: var(--chat-muted);
 }
 
 .chat-pp-lava :is(b, strong) {

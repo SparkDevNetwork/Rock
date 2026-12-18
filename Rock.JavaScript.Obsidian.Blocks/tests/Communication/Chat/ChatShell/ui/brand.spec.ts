@@ -20,7 +20,7 @@
 // washes drawn from it are computed here too, because the browsers Rock supports have no
 // color-mix, and each is set on the chat's root in a light and a dark form so the sheet can pick
 // one under whichever theme is in force without running script again.
-import { applyBrand, brandFill, brandTokens, tokenLength } from "../../../../../src/Communication/Chat/ChatShell/ui/brand.partial";
+import { applyBrand, badgeTones, brandFill, brandTokens, tokenLength } from "../../../../../src/Communication/Chat/ChatShell/ui/brand.partial";
 
 type Rgba = [number, number, number, number];
 
@@ -345,6 +345,38 @@ describe("the tokens drawn from the church color", () => {
                     .toEqual({ property: `--chat-${name}-${theme}`, value });
             }
         }
+    });
+});
+
+// A church may give a badge a strong background with white words, or a pale one with dark words.
+describe("a badge's tones", () => {
+    const cards = { light: white, dark: "#161B22" } as const;
+
+    test.each([
+        ["white on purple", "#7c3aed", "#ffffff"],
+        ["black on yellow", "#fbbf24", "#000000"],
+        ["white on teal", "#0f766e", "#ffffff"],
+        ["white on slate", "#475569", "#ffffff"],
+        ["brown on cream", "#fdf1d8", "#6b4a07"],
+        ["black", "#000000", "#ffffff"],
+        ["white alone", "#ffffff", null]
+    ])("%s: one ink for the icon and the words, which reads on its wash in both themes", (_, background, foreground) => {
+        const tones = badgeTones(background, foreground)!;
+
+        for (const theme of ["light", "dark"] as const) {
+            expect(contrast(tones[theme].ink, tones[theme].fill)).toBeGreaterThanOrEqual(4.5);
+            // A wash, never a solid block of the color.
+            expect(contrast(tones[theme].fill, cards[theme])).toBeLessThan(1.8);
+        }
+    });
+
+    test("the more colorful of the two is the badge's color, whichever the church put it in", () => {
+        expect(badgeTones("#7c3aed", "#ffffff")).toEqual(badgeTones("#ffffff", "#7c3aed"));
+    });
+
+    test("a badge with no color, or one that cannot be read, has none", () => {
+        expect(badgeTones(null, null)).toBeNull();
+        expect(badgeTones("nope", null)).toBeNull();
     });
 });
 

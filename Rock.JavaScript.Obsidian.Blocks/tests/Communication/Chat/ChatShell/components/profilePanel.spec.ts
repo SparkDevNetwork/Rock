@@ -29,6 +29,7 @@ import { nextTick } from "vue";
 import ProfilePanel from "../../../../../src/Communication/Chat/ChatShell/components/profilePanel.partial.obs";
 import { ChatBadge, PersonProfile, SharedConversation } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 import { ProfileRockState } from "../../../../../src/Communication/Chat/ChatShell/composables/useProfile.partial";
+import { badgeTones } from "../../../../../src/Communication/Chat/ChatShell/ui/brand.partial";
 import { join } from "path";
 import { anna as annaAlias, badgesIn, createStatusStore, provideStatus, shellFolder, styleRules } from "../statusStore";
 
@@ -513,11 +514,14 @@ describe("badges", () => {
         const w = mountCard(profile({ details: { badge_keys: ["member", "serving"] } }), { badges: [member, serving] });
 
         const [tinted, plain] = w.findAll("[data-testid='profile-badge']").map(pill => pill.element as HTMLElement);
-        expect(tinted.style.getPropertyValue("--chat-badge-bg")).toBe("#fdf1d8");
-        expect(tinted.style.getPropertyValue("--chat-badge-fg")).toBe("#6b4a07");
+        const tones = badgeTones("#fdf1d8", "#6b4a07")!;
+        for (const theme of ["light", "dark"] as const) {
+            for (const name of ["fill", "line", "ink"] as const) {
+                expect(tinted.style.getPropertyValue(`--chat-badge-${name}-${theme}`)).toBe(tones[theme][name]);
+                expect(plain.style.getPropertyValue(`--chat-badge-${name}-${theme}`)).toBe("");
+            }
+        }
         expect(tinted.classList.contains("is-toned")).toBe(true);
-        expect(plain.style.getPropertyValue("--chat-badge-bg")).toBe("");
-        expect(plain.style.getPropertyValue("--chat-badge-fg")).toBe("");
         expect(plain.classList.contains("is-toned")).toBe(false);
     });
 

@@ -634,9 +634,15 @@ describe("the chat token sheet", () => {
     test("draws a profile template's paragraphs, lists, headings, bold, links and pictures in the panel's type", () => {
         const sheetText = readFileSync(sheetPath, "utf8");
         const ruleText = (selector: string): string => normalize(new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{([^}]*)\\}`).exec(sheetText)?.[1] ?? "");
-        expect(ruleText(".chat-pp-lava :is(p, ul, ol, h1, h2, h3, h4, h5, h6)")).toContain(normalize("margin: 0 0 4px"));
+        expect(ruleText(".chat-pp-lava > * + :is(p, ul, ol)")).toContain(normalize("margin-top: 6px"));
+        expect(ruleText(".chat-pp-lava > * + :is(h1, h2, h3, h4, h5, h6)")).toContain(normalize("margin-top: 16px"));
         expect(ruleText(".chat-pp-lava :is(ul, ol)")).toContain(normalize("padding-left: 18px"));
-        expect(ruleText(".chat-pp-lava :is(h1, h2, h3, h4, h5, h6)")).toContain(normalize("font-size: var(--chat-fs-ui)"));
+        // A list led by icons is drawn as the panel's own rows, its icon in a column of its own.
+        expect(ruleText(".chat-pp-lava ul:has(> li > i:first-child)")).toContain(normalize("list-style: none"));
+        expect(ruleText(".chat-pp-lava li > i:first-child")).toContain(normalize("color: var(--chat-icon)"));
+        // A heading is drawn as the panel's section headings are.
+        expect(ruleText(".chat-pp-lava :is(h1, h2, h3, h4, h5, h6)")).toContain(normalize("font-size: var(--chat-fs-small)"));
+        expect(ruleText(".chat-pp-lava :is(h1, h2, h3, h4, h5, h6)")).toContain(normalize("color: var(--chat-muted)"));
         expect(ruleText(".chat-pp-lava :is(b, strong)")).toContain(normalize("color: var(--chat-text)"));
         expect(ruleText(".chat-pp-lava a")).toContain(normalize("color: var(--chat-brand-ink)"));
         expect(ruleText(".chat-pp-lava img")).toContain(normalize("max-width: 100%"));
@@ -1169,9 +1175,14 @@ describe("the components' own styles", () => {
         expect(declarations(`${holder} > .row:not(:has(.block-instance))`)?.get("display")).toBe("none");
         expect(declarations(`#content-wrapper ${holder} > .main-content`)?.get("display")).toBe("none");
         expect(valuesOf(sheet, "--chat-page-foot", r => r.selector === ".chat-shell")).toEqual(["0px"]);
-        expect(valuesOf(sheet, "--chat-admin-footer", r => r.selector === "body:has(#cms-admin-footer) .chat-page")).toEqual(["36px"]);
-        expect(valuesOf(sheet, "--chat-page-foot", r => r.selector === "body:has(#cms-admin-footer) .chat-page")).toEqual(["var(--chat-admin-footer)"]);
-        expect(sheet.rules.filter(r => r.selector.includes("#cms-admin-footer") && !r.selector.endsWith(".chat-page"))).toEqual([]);
+        const roomy = "body:has(#cms-admin-footer):not(:has(.chat-bots)) .chat-page";
+        expect(valuesOf(sheet, "--chat-admin-footer", r => r.selector === roomy)).toEqual(["36px"]);
+        expect(valuesOf(sheet, "--chat-page-foot", r => r.selector === roomy)).toEqual(["var(--chat-admin-footer)"]);
+
+        // Chat leaves Rock's footer alone but for the Chat Bots page, whose post box stands along the window's foot.
+        const own = sheet.rules.filter(r => r.selector.includes("#cms-admin-footer") && !r.selector.endsWith(".chat-page"));
+        expect(own.map(r => r.selector)).toEqual(["body:has(.chat-bots) #cms-admin-footer"]);
+        expect(own[0].declarations.get("display")).toBe("none");
     });
 
     test("each surface keeps its content above the home indicator exactly once", () => {

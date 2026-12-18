@@ -659,6 +659,25 @@ describe("the Chat Bots page", () => {
         expect(mockShowSecurity.mock.calls).toEqual([["et1", "b3", "Missions"]]);
     });
 
+    test("says so when the bot was made and the right to change who can post had gone meanwhile", async () => {
+        const chip = bot("b1", "Chip");
+        const missions = bot("b3", "Missions");
+        answer({
+            OpenBot: payload => ok(payload.botIdKey === "b3" ? detail(missions, [], { securityEntityTypeIdKey: null }) : detail(chip)),
+            GetChannels: () => ok([prayer]),
+            SaveBot: () => ok(missions)
+        });
+        const wrapper = await draw({ bots: [chip] });
+
+        await wrapper.get("[data-testid='new-bot']").trigger("click");
+        await wrapper.get("[data-testid='bot-name']").setValue("Missions");
+        await wrapper.get("[data-testid='bot-dialog-posters']").trigger("click");
+        await flushPromises();
+
+        expect(mockShowSecurity).not.toHaveBeenCalled();
+        expect(wrapper.text()).toContain("The bot was created, but you no longer have permission to change who can post as it.");
+    });
+
     // Rock's security asks for Administrate, which Edit does not bring, so whoever may make a bot and
     // no more reads who can post and is never sent to a dialog that refuses them.
     test("tells someone who may make and edit bots but not administrate them who can post, with no way to change it", async () => {
