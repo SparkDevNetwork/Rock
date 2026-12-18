@@ -475,6 +475,33 @@ Example: Let's say you have a DataView called 'Small Group Attendance for Last W
                 return;
             }
 
+            /*
+                12/17/26 - JMH
+
+                A metric takes its security from its categories, so it may only be saved in metric categories.
+                A new metric also needs Edit on one of its categories unless the person can edit this block,
+                the same access that makes the metric editable once it is saved.
+
+                Reason: Only metric categories may hold a metric.
+            */
+            var metricCategoryEntityTypeId = EntityTypeCache.GetId<MetricCategory>();
+            var selectedCategories = cpMetricCategories.SelectedValuesAsInt()
+                .Select( id => CategoryCache.Get( id ) )
+                .ToList();
+            var areAllMetricCategories = selectedCategories.All( c => c != null && c.EntityTypeId == metricCategoryEntityTypeId );
+            if ( !areAllMetricCategories )
+            {
+                cpMetricCategories.ShowErrorMessage( "You must select a valid category." );
+                return;
+            }
+
+            var canAddMetric = UserCanEdit || selectedCategories.Any( c => c.IsAuthorized( Authorization.EDIT, CurrentPerson ) );
+            if ( metric.Id == 0 && !canAddMetric )
+            {
+                cpMetricCategories.ShowErrorMessage( "You are not authorized to add a metric to the selected categories." );
+                return;
+            }
+
             var measurementClassificationId = dvpMeasurementClassification.SelectedValueAsId();
 
             if ( measurementClassificationId.HasValue )
@@ -943,7 +970,9 @@ Example: Let's say you have a DataView called 'Small Group Attendance for Last W
                 {
                     var parentCategory = CategoryCache.Get( parentCategoryId.Value );
 
-                    if ( parentCategory != null )
+                    // A new metric takes its access from this category, so only a metric category may be used.
+                    var isMetricCategory = parentCategory != null && parentCategory.EntityTypeId == EntityTypeCache.GetId<MetricCategory>();
+                    if ( isMetricCategory )
                     {
                         var metricCategory = new MetricCategory { CategoryId = parentCategory.Id };
                         metricCategory.Category = metricCategory.Category ?? new CategoryService( rockContext ).Get( metricCategory.CategoryId );

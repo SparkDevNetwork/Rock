@@ -18,7 +18,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
+using System.Net.Http;
 using System.Reflection;
+using System.Web.Http;
 
 using Rock.Configuration;
 using Rock.Data;
@@ -847,6 +849,80 @@ namespace Rock.Rest.Controllers
             }
 
             return null;
+        }
+
+        /// <inheritdoc/>
+        protected override void CheckCanEdit( Category entity )
+        {
+            base.CheckCanEdit( entity );
+
+            // A stored category is authorized as it is stored,
+            // so only a new one needs its parent checked here.
+            var isNewCategory = entity != null && entity.Id == 0;
+            if ( isNewCategory && IsParentCategoryCheckRequired( null, entity.ParentCategoryId ) )
+            {
+                CheckParentCategoryType( entity.ParentCategoryId.Value, entity.EntityTypeId );
+            }
+        }
+
+        /// <inheritdoc/>
+        protected override void CheckCanEditAfterUpdate( Category entity )
+        {
+            base.CheckCanEditAfterUpdate( entity );
+
+            var entry = Service.Context.Entry( entity );
+
+            // Changing the entity type would hand the category's security to another kind of record.
+            var storedEntityTypeId = entry.Property( c => c.EntityTypeId ).OriginalValue;
+            if ( entity.EntityTypeId != storedEntityTypeId )
+            {
+                var response = ControllerContext.Request.CreateErrorResponse( System.Net.HttpStatusCode.BadRequest, "Invalid entity type." );
+                throw new HttpResponseException( response );
+            }
+
+            var storedParentCategoryId = entry.Property( c => c.ParentCategoryId ).OriginalValue;
+            if ( IsParentCategoryCheckRequired( storedParentCategoryId, entity.ParentCategoryId ) )
+            {
+                CheckParentCategoryType( entity.ParentCategoryId.Value, entity.EntityTypeId );
+            }
+        }
+
+        /// <summary>
+        /// Determines whether the parent category a request puts a category under has to be checked.
+        /// </summary>
+        /// <param name="storedParentCategoryId">The parent category the category is stored under, or <c>null</c> for a new one.</param>
+        /// <param name="parentCategoryId">The parent category the request puts the category under.</param>
+        /// <returns><c>true</c> if the request names a parent category the category is not already stored under; otherwise <c>false</c>.</returns>
+        private static bool IsParentCategoryCheckRequired( int? storedParentCategoryId, int? parentCategoryId )
+        {
+            return parentCategoryId.HasValue && parentCategoryId != storedParentCategoryId;
+        }
+
+        /// <summary>
+        /// Rejects the request when the parent category belongs to another entity type than the category.
+        /// </summary>
+        /// <param name="parentCategoryId">The parent category the request puts the category under.</param>
+        /// <param name="entityTypeId">The entity type of the category.</param>
+        /// <exception cref="HttpResponseException">The parent category does not exist or belongs to another entity type.</exception>
+        private void CheckParentCategoryType( int parentCategoryId, int entityTypeId )
+        {
+            /*
+                12/17/26 - JMH
+
+                A category takes its security from its parent category, so its parent must be of the same entity type.
+                Category Detail refuses a parent of another type the same way.
+                The parent is checked only when a category is added or moved,
+                so a client that updates other values of a category already stored under another type of parent keeps working.
+
+                Reason: Keep each category's security within its own entity type.
+            */
+            var parentCategory = CategoryCache.Get( parentCategoryId );
+            var isSameEntityType = parentCategory != null && parentCategory.EntityTypeId == entityTypeId;
+            if ( !isSameEntityType )
+            {
+                var response = ControllerContext.Request.CreateErrorResponse( System.Net.HttpStatusCode.BadRequest, "Invalid parent category." );
+                throw new HttpResponseException( response );
+            }
         }
     }
 
