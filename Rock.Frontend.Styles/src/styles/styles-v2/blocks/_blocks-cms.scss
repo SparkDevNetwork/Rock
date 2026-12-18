@@ -20,6 +20,7 @@
 //  + Content Channel Item List
 //  + Universal Search
 //  + Page Short Link Detail
+//  + Mobile Application Detail - Mobile domain block; the Mobile Applications pages live under Admin Tools > CMS
 //  + Mobile Application Detail Styles Tab - Mobile domain block; the Mobile Applications pages live under Admin Tools > CMS
 // =============================================================
 
@@ -1358,6 +1359,34 @@ ul.activeusers {
 }
 
 // ================== END PAGE SHORT LINK DETAIL ==================
+
+// ==================== MOBILE APPLICATION DETAIL ====================
+// From Mobile/MobileApplicationDetail/applicationPanel.partial.obs. There is no mobile block stylesheet.
+
+// The application preview column. It hides below 768px, which is what the hidden-xs and hidden-sm
+// utilities it replaces do today (the hidden-sm media query in _responsive-utilities.scss never matches).
+.mobile-application-detail-preview-column {
+  @media (max-width: ($screen-small - 1)) {
+    display: none;
+  }
+}
+
+// 20px and the 50px minimum height moved unchanged from the old scoped style and have no exact token
+// (the nearest spacing tokens to 20px are 16px and 24px). The image background is the placeholder shown
+// while the thumbnail loads or if it fails; it uses --color-interface-soft (it was #ddd) so it follows
+// dark mode.
+.mobile-application-detail-preview {
+  padding: 20px;
+
+  img {
+    display: block;
+    width: 100%;
+    height: auto;
+    min-height: 50px;
+    background-color: var(--color-interface-soft);
+  }
+}
+// ================== END MOBILE APPLICATION DETAIL ==================
 
 // ============== MOBILE APPLICATION DETAIL STYLES TAB ==============
 // From Mobile/MobileApplicationDetail/stylesPanel.partial.obs. There is no mobile block stylesheet.

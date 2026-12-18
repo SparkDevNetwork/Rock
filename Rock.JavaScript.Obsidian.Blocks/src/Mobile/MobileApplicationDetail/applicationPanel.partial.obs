@@ -13,27 +13,13 @@
             </fieldset>
         </div>
 
-        <div v-if="options?.previewThumbnailUrl" class="col-md-4 hidden-sm hidden-xs">
-            <div class="mobile-app-preview">
+        <div v-if="options?.previewThumbnailUrl" class="col-md-4 mobile-application-detail-preview-column">
+            <div class="mobile-application-detail-preview">
                 <img :src="options.previewThumbnailUrl" alt="Application Preview" />
             </div>
         </div>
     </div>
 </template>
-
-<style scoped>
-.mobile-app-preview {
-    padding: 20px;
-}
-
-.mobile-app-preview img {
-    width: 100%;
-    height: auto;
-    display: block;
-    min-height: 50px;
-    background-color: #ddd;
-}
-</style>
 
 <script setup lang="ts">
     import { PropType } from "vue";
