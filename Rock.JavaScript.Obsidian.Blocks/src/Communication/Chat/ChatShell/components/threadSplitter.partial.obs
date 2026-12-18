@@ -7,10 +7,10 @@
          tabindex="0"
          aria-label="Thread width"
          aria-orientation="vertical"
-         :aria-valuemin="minimum"
-         :aria-valuemax="maxWidth"
-         :aria-valuenow="width"
-         :aria-valuetext="`${width} pixels`"
+         :aria-valuemin="size.minimum"
+         :aria-valuemax="size.maximum"
+         :aria-valuenow="size.width"
+         :aria-valuetext="`${size.width} pixels`"
          @keydown="onKey"
          @dblclick.prevent="emit('change', null)"
          @pointerdown="onStart"
@@ -48,47 +48,36 @@
 </style>
 
 <script setup lang="ts">
-    import { computed, onBeforeUnmount, ref, watch, watchEffect } from "vue";
+    import { onBeforeUnmount, ref, watch } from "vue";
+    import { pullEscapeLayer, pushEscapeLayer } from "../ui/focusTrap.partial";
 
     const props = defineProps<{
         isInert: boolean;
-        maxWidth: number;
-        preferredWidth: number | null;
+        size: { minimum: number, maximum: number, width: number };
     }>();
     const emit = defineEmits<{
+        (event: "preview", width: number | null): void;
         (event: "change", width: number | null): void;
     }>();
 
-    const minimum = 360;
     const edge = ref<HTMLElement>();
-    const preview = ref<number | null>(null);
-    const width = computed(() => clamp(preview.value ?? props.preferredWidth ?? 504));
+    const dragLayer = { takeEscape: onCancel };
     let drag: { pointer: number, x: number, width: number } | null = null;
-
-    function clamp(value: number): number {
-        return Math.min(props.maxWidth, Math.max(minimum, Math.round(value)));
-    }
-
-    // Only the separator observes the drag. The grid and its panel content share one width,
-    // while the frame, the feed and the saved choice stay out of pointer moves.
-    watchEffect(() => {
-        edge.value?.parentElement?.style.setProperty("--chat-w-panel", `${width.value}px`);
-    });
 
     function onKey(event: KeyboardEvent): void {
         let next: number | null;
         switch (event.key) {
             case "ArrowLeft":
-                next = clamp(width.value + 16);
+                next = props.size.width + 16;
                 break;
             case "ArrowRight":
-                next = clamp(width.value - 16);
+                next = props.size.width - 16;
                 break;
             case "Home":
-                next = minimum;
+                next = props.size.minimum;
                 break;
             case "End":
-                next = props.maxWidth;
+                next = props.size.maximum;
                 break;
             case "Enter":
                 next = null;
@@ -98,7 +87,7 @@
         }
 
         event.preventDefault();
-        if (next !== width.value) {
+        if (!drag) {
             emit("change", next);
         }
     }
@@ -110,8 +99,10 @@
 
         event.preventDefault();
         edge.value.setPointerCapture(event.pointerId);
-        edge.value.parentElement?.classList.add("is-resizing-thread");
-        drag = { pointer: event.pointerId, x: event.clientX, width: width.value };
+        drag = { pointer: event.pointerId, x: event.clientX, width: props.size.width };
+        emit("preview", drag.width);
+        // A drag leaves focus where it was, often in the reply box underneath this layer.
+        pushEscapeLayer(dragLayer);
         window.addEventListener("blur", onCancel);
     }
 
@@ -122,16 +113,13 @@
                 return;
             }
 
-            preview.value = drag.width + drag.x - event.clientX;
+            emit("preview", drag.width + drag.x - event.clientX);
         }
     }
 
     function onEnd(event: PointerEvent): void {
         if (drag?.pointer === event.pointerId) {
-            const next = clamp(drag.width + drag.x - event.clientX);
-            if (next !== drag.width) {
-                emit("change", next);
-            }
+            emit("change", drag.width + drag.x - event.clientX);
             onCancel();
         }
     }
@@ -143,9 +131,9 @@
 
         const { pointer } = drag;
         drag = null;
-        preview.value = null;
+        emit("preview", null);
         window.removeEventListener("blur", onCancel);
-        edge.value?.parentElement?.classList.remove("is-resizing-thread");
+        pullEscapeLayer(dragLayer);
         if (edge.value?.hasPointerCapture(pointer)) {
             edge.value.releasePointerCapture(pointer);
         }
@@ -154,8 +142,5 @@
     // The closing drawer keeps its width while the column narrows, but no longer takes input.
     watch(() => props.isInert, onCancel);
 
-    onBeforeUnmount(() => {
-        onCancel();
-        edge.value?.parentElement?.style.removeProperty("--chat-w-panel");
-    });
+    onBeforeUnmount(onCancel);
 </script>

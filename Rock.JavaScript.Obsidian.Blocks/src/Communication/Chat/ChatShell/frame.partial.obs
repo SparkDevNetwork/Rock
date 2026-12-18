@@ -26,6 +26,7 @@
 
         <div v-if="!isPromptShown && !isRefused"
              :key="shellBuild"
+             ref="frameElement"
              class="chat-frame"
              :class="{ 'is-pane-motion-on': paneMove === 'slide' }"
              data-testid="chat-frame"
@@ -372,19 +373,21 @@
                 at a time, each drawn in the shared panel host; what it held stays while it closes,
                 so the column narrows over its content rather than over nothing.
             -->
-            <ThreadSplitter v-if="shownPanel === 'thread' && threadMaxWidth"
+            <ThreadSplitter v-if="hasThreadSplitter"
                             :isInert="isPanelInert"
-                            :maxWidth="threadMaxWidth"
-                            :preferredWidth="computer.threadWidth.value"
+                            :size="threadSize"
+                            @preview="threadPreview = $event"
                             @change="onThreadWidth"
-                            @keydown.esc="closePanel()" />
+                            @keydown.esc="closeThreadDrawer" />
             <aside ref="panelElement"
                    class="chat-frame-panel"
                    data-testid="frame-panel"
                    :aria-hidden="isPanelInert ? 'true' : undefined"
                    :inert="isPanelInert || undefined"
                    :style="isPanelGone ? goneStyle : undefined">
-                <div class="chat-frame-panel-inner" :style="activityHeadHeight > 0 ? { '--chat-activity-top': `${activityHeadHeight}px` } : undefined">
+                <div ref="panelInner"
+                     class="chat-frame-panel-inner"
+                     :style="{ '--chat-activity-top': activityHeadHeight > 0 ? `${activityHeadHeight}px` : undefined }">
                     <!--
                         Activity's head, its search across conversations and its tabs, Mentions and
                         Threads, is the column's: one field and one Segmented under the one head each
@@ -829,6 +832,13 @@
     background: var(--chat-surface);
 }
 
+/* Keep a drag local to the grid and the panel content. The unset value falls back to the
+   panel token, including in browsers that ignore the registration and inherit the width. */
+@property --chat-thread-width {
+    syntax: "*";
+    inherits: false;
+}
+
 .chat-frame {
     position: relative;
     display: grid;
@@ -882,7 +892,7 @@
 }
 
 .chat-frame[data-panel-open="true"] {
-    grid-template-columns: var(--chat-w-side) minmax(0, 1fr) var(--chat-w-panel);
+    grid-template-columns: var(--chat-w-side) minmax(0, 1fr) var(--chat-thread-width, var(--chat-w-panel));
 }
 
 /*
@@ -892,7 +902,7 @@
     motion takes to nothing, so there it only fades.
 */
 .chat-frame[data-sidebar] {
-    grid-template-columns: 0px minmax(0, 1fr) var(--chat-w-panel);
+    grid-template-columns: 0px minmax(0, 1fr) var(--chat-thread-width, var(--chat-w-panel));
 }
 
 .chat-frame[data-sidebar] .chat-frame-side {
@@ -1026,7 +1036,7 @@
 /* The content keeps its full width while the column opens around it, fading in as it slides home. */
 .chat-frame-panel-inner {
     position: relative;
-    width: var(--chat-w-panel);
+    width: var(--chat-thread-width, var(--chat-w-panel));
     height: 100%;
     opacity: 0;
     transform: translateX(var(--chat-rise));
@@ -1161,7 +1171,7 @@
 </style>
 
 <script setup lang="ts">
-    import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch, watchEffect } from "vue";
+    import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch, watchEffect } from "vue";
     import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
     import { AlertType } from "@Obsidian/Enums/Controls/alertType";
     import { useConfigurationValues, useInvokeBlockAction } from "@Obsidian/Utility/block";
@@ -1433,8 +1443,35 @@
         onPinOpen, onPinUnpin
     } = frame;
 
+    const frameElement = ref<HTMLElement>();
+    const panelInner = ref<HTMLElement>();
+    const hasThreadSplitter = computed(() => shownPanel.value === "thread" && threadMaxWidth.value > 0);
+    const threadPreview = ref<number | null>(null);
+    const threadMinimum = 360;
+    const preferredThreadWidth = computed(() => clampThreadWidth(computer.threadWidth.value ?? 504));
+
+    function clampThreadWidth(width: number): number {
+        return Math.min(threadMaxWidth.value, Math.max(threadMinimum, Math.round(width)));
+    }
+
+    // Pass a stable object so only the separator and this effect observe each move.
+    const threadSize = reactive({
+        minimum: threadMinimum,
+        maximum: threadMaxWidth,
+        width: computed(() => threadPreview.value === null ? preferredThreadWidth.value : clampThreadWidth(threadPreview.value))
+    });
+
+    // The grid closes to zero while the content keeps its width until the splitter leaves.
+    watchEffect(() => {
+        const width = hasThreadSplitter.value ? `${threadSize.width}px` : "";
+        frameElement.value?.style.setProperty("--chat-thread-width", width);
+        panelInner.value?.style.setProperty("--chat-thread-width", width);
+        frameElement.value?.classList.toggle("is-resizing-thread", threadPreview.value !== null);
+    });
+
     function onThreadWidth(width: number | null): void {
-        if (!computer.setThreadWidth(width)) {
+        const next = width === null ? null : clampThreadWidth(width);
+        if (next !== preferredThreadWidth.value && !computer.setThreadWidth(next)) {
             showNotice({ code: "thread-width", text: "Thread width changed for this page. Your browser couldn't save it.", icon: "alert" });
         }
     }

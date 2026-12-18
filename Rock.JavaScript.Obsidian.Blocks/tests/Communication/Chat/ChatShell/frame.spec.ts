@@ -3036,22 +3036,41 @@ describe("the panel column", () => {
         return w;
     }
 
+    /** The two places that draw a thread's width each have it locally, leaving the panel token alone. */
+    function expectThreadWidth(w: VueWrapper, width: string): void {
+        for (const selector of [".chat-frame", ".chat-frame-panel-inner"]) {
+            const { style } = w.get(selector).element as HTMLElement;
+            expect(style.getPropertyValue("--chat-thread-width")).toBe(width);
+            expect(style.getPropertyValue("--chat-w-panel")).toBe("");
+        }
+    }
+
     test("a closing thread keeps its width until its content leaves", async () => {
         const w = await openWideThread();
-        const frame = w.get("[data-testid='chat-frame']").element as HTMLElement;
         await w.get("[data-testid='panel-close']").trigger("click");
         await settle();
 
         expect(panelOpen(w)).toBe("false");
-        expect(frame.style.getPropertyValue("--chat-w-panel")).toBe("504px");
+        expectThreadWidth(w, "504px");
         expect(w.get(".chat-thread-edge").attributes("inert")).toBeDefined();
         await new Promise(resolve => setTimeout(resolve, 350));
         await settle();
-        expect(frame.style.getPropertyValue("--chat-w-panel")).toBe("");
+        expectThreadWidth(w, "");
         expect(w.find(".chat-thread-edge").exists()).toBe(false);
     });
 
-    test.each(["blur", "no buttons"])("an interrupted thread drag releases the pointer and allows a new drag after %s", async reason => {
+    test("Escape on the thread separator closes back to the root's pill", async () => {
+        const w = await openWideThread();
+        const edge = w.get(".chat-thread-edge");
+        (edge.element as HTMLElement).focus();
+        await edge.trigger("keydown", { key: "Escape" });
+        await settle();
+
+        expect(panelOpen(w)).toBe("false");
+        expect(document.activeElement).toBe(w.get("[data-testid='frame-main'] [data-testid='thread-summary']").element);
+    });
+
+    test.each(["blur", "no buttons", "Escape in the reply box", "Escape on the separator"])("an interrupted thread drag releases the pointer and allows a new drag after %s", async reason => {
         const w = await openWideThread();
         const frame = w.get("[data-testid='chat-frame']").element as HTMLElement;
         const edge = w.get(".chat-thread-edge").element as HTMLElement;
@@ -3062,11 +3081,22 @@ describe("the panel column", () => {
             edge.dispatchEvent(Object.assign(new MouseEvent(type, { clientX, buttons }), { isPrimary: true, pointerId: 7 }));
         };
 
+        await w.get(".chat-thread-edge").trigger("keydown", { key: "ArrowLeft" });
+        const target = reason === "Escape in the reply box" ? w.get("[data-testid='frame-panel'] [data-testid='composer-input']") : w.get(".chat-thread-edge");
+        (target.element as HTMLElement).focus();
         pointer("pointerdown", 900);
         pointer("pointermove", 800);
         await settle();
-        expect(frame.style.getPropertyValue("--chat-w-panel")).toBe("604px");
-        if (reason === "blur") {
+        expectThreadWidth(w, "620px");
+        expect(frame.classList.contains("is-resizing-thread")).toBe(true);
+        if (reason.startsWith("Escape")) {
+            await target.trigger("keydown", { key: "Escape" });
+            pointer("pointerup", 800, 0);
+            await settle();
+            expect(panelOpen(w)).toBe("true");
+            expect(document.activeElement).toBe(target.element);
+        }
+        else if (reason === "blur") {
             window.dispatchEvent(new Event("blur"));
         }
         else {
@@ -3075,10 +3105,12 @@ describe("the panel column", () => {
         await settle();
         expect(frame.classList.contains("is-resizing-thread")).toBe(false);
         expect(edge.releasePointerCapture).toHaveBeenCalledWith(7);
-        expect(frame.style.getPropertyValue("--chat-w-panel")).toBe("504px");
+        expectThreadWidth(w, "520px");
+        expect(edge.getAttribute("aria-valuenow")).toBe("520");
         pointer("pointerdown", 900);
         expect(edge.setPointerCapture).toHaveBeenCalledTimes(2);
         pointer("pointerup", 900, 0);
+        await w.get(".chat-thread-edge").trigger("dblclick");
     });
 
     test("the thread divider's entire 12px target starts on the panel side of the scrollbar", () => {
@@ -3101,14 +3133,17 @@ describe("the panel column", () => {
         await settle();
         expect(edge.attributes("aria-valuemax")).toBe("424");
         expect(edge.attributes("aria-valuenow")).toBe("424");
+        expectThreadWidth(w, "424px");
         for (const width of [740, 390]) {
             FakeResizeObserver.resize(width);
             await settle();
             expect(w.find(selector).exists()).toBe(false);
+            expectThreadWidth(w, "");
         }
         FakeResizeObserver.resize(1920);
         await settle();
         expect(w.get(selector).attributes("aria-valuenow")).toBe("520");
+        expectThreadWidth(w, "520px");
         await w.get(selector).trigger("dblclick");
         expect(w.get(selector).attributes("aria-valuenow")).toBe("504");
         await w.get("[data-testid='panel-close']").trigger("click");
@@ -3116,7 +3151,7 @@ describe("the panel column", () => {
         await w.get("[data-testid='header-threads']").trigger("click");
         await settle();
         expect(w.find(selector).exists()).toBe(false);
-        expect((w.get("[data-testid='chat-frame']").element as HTMLElement).style.getPropertyValue("--chat-w-panel")).toBe("");
+        expectThreadWidth(w, "");
     });
 
     // The sidebar's and the panel's widths are the sheet's tokens, 296px and 392px, which the
@@ -3126,7 +3161,11 @@ describe("the panel column", () => {
         const sheet = readFileSync(join(__dirname, "../../../../../RockWeb/Styles/Blocks/Communication/Chat/chat.css"), "utf8");
 
         expect(rules.some(r => /(^|,)\s*\.chat-frame\s*$/.test(r.selector) && /grid-template-columns:\s*var\(--chat-w-side\) minmax\(0, 1fr\) 0px/.test(r.body))).toBe(true);
-        expect(rules.some(r => r.selector.includes("data-panel-open=\"true\"") && /grid-template-columns:\s*var\(--chat-w-side\) minmax\(0, 1fr\) var\(--chat-w-panel\)/.test(r.body))).toBe(true);
+        const width = "var(--chat-thread-width, var(--chat-w-panel))";
+        expect(rules.some(r => r.selector === "@property --chat-thread-width" && /inherits:\s*false/.test(r.body))).toBe(true);
+        expect(rules.some(r => r.selector === ".chat-frame[data-panel-open=\"true\"]" && r.body.includes(`grid-template-columns: var(--chat-w-side) minmax(0, 1fr) ${width}`))).toBe(true);
+        expect(rules.some(r => r.selector === ".chat-frame[data-sidebar]" && r.body.includes(`grid-template-columns: 0px minmax(0, 1fr) ${width}`))).toBe(true);
+        expect(rules.some(r => r.selector === ".chat-frame-panel-inner" && r.body.includes(`width: ${width}`))).toBe(true);
         expect(sheet).toMatch(/--chat-w-side: 296px;/);
         expect(sheet).toMatch(/--chat-w-panel: 392px;/);
         expect(sheet).toMatch(/--chat-w-main-min: 480px;/);
@@ -4030,6 +4069,8 @@ describe("the thread drawer", () => {
         await openWithRoot(w);
 
         const pill = w.get("[data-testid='frame-main'] [data-testid='thread-summary']");
+        // WebKit gives the containing row focus when the pointer presses the button.
+        (w.get("[data-testid='frame-main'] [data-message-id='40']").element as HTMLElement).focus();
         await pill.trigger("click");
         await settle();
 

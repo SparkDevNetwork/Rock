@@ -241,6 +241,8 @@
     // #region Event Handlers
 
     function onClick(): void {
+        // The drawer remembers the focused opener. A pointer press in Safari focuses the row.
+        pillElement.value?.focus({ preventScroll: true });
         hideTip();
         emit("open", props.message.id);
     }
