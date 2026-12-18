@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 
+using System;
 using System.Collections.Generic;
 
 using Rock.AI.Agent.Classes.Common;
@@ -37,6 +38,21 @@ internal class EventItemResult : EntityResultBase
     public string Summary { get; set; }
 
     /// <summary>
+    /// The full description of the event.
+    /// </summary>
+    public string Description { get; set; }
+
+    /// <summary>
+    /// The URL of the page that has more details about the event.
+    /// </summary>
+    public string DetailsUrl { get; set; }
+
+    /// <summary>
+    /// Determines if the event is active. An inactive event is retired.
+    /// </summary>
+    public bool? IsActive { get; set; }
+
+    /// <summary>
     /// Determines if the event has been approved.
     /// </summary>
     public bool? IsApproved { get; set; }
@@ -45,6 +61,11 @@ internal class EventItemResult : EntityResultBase
     /// The person that approved the event.
     /// </summary>
     public PersonResult ApprovedByPerson { get; set; }
+
+    /// <summary>
+    /// The date and time the event was approved.
+    /// </summary>
+    public DateTime? ApprovedOnDateTime { get; set; }
 
     /// <summary>
     /// The audiences used for filtering when searching for events.
@@ -62,4 +83,9 @@ internal class EventItemResult : EntityResultBase
     /// the number is provided so the names are not disclosed.
     /// </summary>
     public int? OtherCalendarCount { get; set; }
+
+    /// <summary>
+    /// The occurrences that define when and where the event takes place.
+    /// </summary>
+    public List<EventItemOccurrenceResult> Occurrences { get; set; }
 }
