@@ -921,6 +921,16 @@ test("the points end the line under the name, with or without a campus", () => {
     expect(wrapper.get(".chat-pc-facts").text()).toBe("1,284 points");
 });
 
+test("points that lead to the page about points fetch its code as they come into sight, so the page is drawn on the press", () => {
+    const fetchEarly = jest.fn();
+    wrapper = mount(ProfileCard, { props: { person: profile({ chat_points: 3 }), campuses: [] }, global: { provide: providedSession({ points: true, pointPage: { title: "Chat Points", open: jest.fn(), fetchEarly } }) } });
+    expect(fetchEarly).toHaveBeenCalledTimes(1);
+    wrapper.unmount();
+
+    wrapper = mount(ProfileCard, { props: { person: profile({ chat_points: 3 }), campuses: [] }, global: { provide: providedSession({ points: false, pointPage: { title: "Chat Points", open: jest.fn(), fetchEarly } }) } });
+    expect(fetchEarly).toHaveBeenCalledTimes(1);
+});
+
 test("one point uses the singular on a person's profile", () => {
     const person = profile({ chat_points: 1 });
     wrapper = mount(ProfileCard, { props: { person, campuses: [] }, global: { provide: providedSession({ points: true }) } });

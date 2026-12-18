@@ -167,18 +167,6 @@ export type Frame = MembersPanelViews & ThreadsPanelWiring & PinsPanelWiring & S
     mainView: Ref<MainViewKind | null>;
 
     /**
-     * Whether the full view just opened waits unseen over the conversation, which stays in sight
-     * until what the view loads first is drawn or a short wait has passed.
-     */
-    isMainViewHeld: Ref<boolean>;
-
-    /**
-     * Whether a full view is open and shown: the conversation under it is then covered, out of
-     * reach and unheard. A view still waiting covers nothing, and is itself out of reach.
-     */
-    isMainViewShown: ComputedRef<boolean>;
-
-    /**
      * The room Browse previews, which is never the room on screen: previewing it marks nothing
      * read, adds no sidebar row and keeps the link. Null for none.
      */
@@ -369,12 +357,6 @@ export type Frame = MembersPanelViews & ThreadsPanelWiring & PinsPanelWiring & S
 
 // #endregion Types
 
-/**
- * The most a full view waits unseen for what it loads first before it enters with its own loading
- * state, short enough that a press never seems dead. An estimate to measure on the sandbox.
- */
-const mainViewHoldMs = 300;
-
 /** The design's pane slide, used when the sheet is not on the page. */
 const fallbackPaneSlideMs = 300;
 
@@ -496,20 +478,6 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     });
 
     const mainView = ref<MainViewKind | null>(null);
-
-    const isMainViewHeld = ref(false);
-
-    const isMainViewShown = computed((): boolean => !!mainView.value && !isMainViewHeld.value);
-
-    /** Answers the open waiting on a view's hold: true once the view is shown, false if it was let go. */
-    let answerHold: ((isShown: boolean) => void) | null = null;
-
-    let mainViewHoldTimer: number | undefined;
-
-    let mainViewBusyWatch: MutationObserver | null = null;
-
-    /** A view waiting unseen is on the Escape stack, so the key lets it go wherever focus is. */
-    const heldViewLayer: EscapeLayer = { takeEscape: () => closeMainView() };
 
     const previewId = ref<string | null>(null);
 
@@ -939,7 +907,6 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
      */
     async function openMainView(kind: MainViewKind, people?: PersonRow[]): Promise<void> {
         const wasOpen = !!mainView.value;
-        let hold: Promise<boolean> | null = null;
         if (mainView.value !== kind) {
             // One full view taking another's place returns, when it closes, to what opened the first.
             const active = document.activeElement;
@@ -959,9 +926,6 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
                 endPanel();
             }
             mainView.value = kind;
-            if (!wasOpen && pane.value === "conversation") {
-                hold = holdMainView();
-            }
             if (kind === "directory") {
                 shell.value.rooms.openDirectory();
             }
@@ -973,11 +937,6 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
             // A profile card's Message over New message begins it again with its person.
             shell.value.directMessages.begin(people);
         }
-        else if (isMainViewHeld.value) {
-            // Pressed again while the view waits unseen, it is let go, as if never asked for.
-            closeMainView();
-            return;
-        }
 
         // Over a conversation in front the view is one screen more; from the list or Activity it
         // draws in the conversation's pane over the list, as a conversation would.
@@ -987,12 +946,6 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         }
         else if (!wasOpen) {
             viewPlace.value = activeChannelId.value ? "conversation" : "list";
-        }
-
-        // A view waiting unseen takes focus once it is shown, so no one types into what they cannot
-        // see; until then focus stays on what was pressed, and a view let go takes none.
-        if (hold && !await hold) {
-            return;
         }
 
         // The view is still rising in, and on a phone its pane still sliding from the right, so
@@ -1132,71 +1085,12 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
         mainView.value = null;
         mainViewOpener = null;
-        endMainViewHold();
         if (kind === "directory") {
             if (!isPreviewHeld) {
                 onPreview(null);
             }
             shell.value.rooms.closeDirectory();
         }
-    }
-
-    /**
-     * Holds a full view opened over the conversation unseen, the conversation still in sight under
-     * it, until nothing the view draws first says it is busy, as a part still loading does for a
-     * screen reader too. So a view enters once and whole, with what it reads first, rather than as
-     * a blank surface whose loading state gives way inside it. The opener's pressed state answers
-     * at once; a view still loading after the wait enters with its own loading state, so a press
-     * never seems dead. Asked for less motion, the view is simply there when it is shown.
-     *
-     * @returns Resolves true once the view is shown, or false if it was let go while it waited.
-     */
-    function holdMainView(): Promise<boolean> {
-        isMainViewHeld.value = true;
-        pushEscapeLayer(heldViewLayer);
-        mainViewHoldTimer = window.setTimeout(() => endMainViewHold(true), mainViewHoldMs);
-        const answer = new Promise<boolean>(resolve => {
-            answerHold = resolve;
-        });
-
-        // The view is drawn, and the parts it draws once its first parts are in place, before the paint.
-        void nextTick(() => {
-            if (!isMainViewHeld.value) {
-                return;
-            }
-
-            // with nothing drawn to wait on, it is shown at once
-            const view = mainViewElement.value;
-            const isBusy = (): boolean => !!view?.querySelector("[aria-busy='true']");
-            if (!view || !isBusy()) {
-                endMainViewHold(true);
-                return;
-            }
-
-            mainViewBusyWatch = new MutationObserver(() => {
-                if (!isBusy()) {
-                    endMainViewHold(true);
-                }
-            });
-            mainViewBusyWatch.observe(view, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-busy"] });
-        });
-
-        return answer;
-    }
-
-    /**
-     * Ends a view's wait, telling its open whether it was shown or let go.
-     *
-     * @param isShown Whether the view is shown; otherwise it was let go.
-     */
-    function endMainViewHold(isShown: boolean = false): void {
-        window.clearTimeout(mainViewHoldTimer);
-        mainViewBusyWatch?.disconnect();
-        mainViewBusyWatch = null;
-        pullEscapeLayer(heldViewLayer);
-        isMainViewHeld.value = false;
-        answerHold?.(isShown);
-        answerHold = null;
     }
 
     /** Opens a mention's thread at the reply over its conversation, with a way back to the inbox. */
@@ -1691,7 +1585,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     watchEffect(() => {
         shell.value.state.hiddenPanes = {
             // a full view covers the conversation wherever it is drawn
-            conversation: isConversationHidden.value || isMainViewShown.value,
+            conversation: isConversationHidden.value || !!mainView.value,
             thread: isPanelHidden.value || panelKind.value !== "thread"
         };
     });
@@ -1878,7 +1772,6 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     // #endregion Watchers
 
     onBeforeUnmount(() => {
-        endMainViewHold();
         window.clearTimeout(paneGoneTimer);
         window.clearTimeout(panelClearTimer);
         pullEscapeLayer(sidebarLayer);
@@ -1906,8 +1799,6 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         goneStyle,
         panelKind,
         mainView,
-        isMainViewHeld,
-        isMainViewShown,
         previewId,
         shownPanel,
         activityTab,
