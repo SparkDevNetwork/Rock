@@ -27,6 +27,7 @@ import { JoinState } from "../../../../../src/Communication/Chat/ChatShell/compo
 import Icon from "../../../../../src/Communication/Chat/ChatShell/ui/icon.partial.obs";
 import InlineNotice from "../../../../../src/Communication/Chat/ChatShell/ui/inlineNotice.partial.obs";
 import { providedSession } from "../sessionShapes";
+import { reducedMotionTokens } from "../ui/partStyle";
 
 let wrapper: VueWrapper | null = null;
 
@@ -233,11 +234,8 @@ describe("the entrance", () => {
     });
 
     test("only fades in under reduced motion, as the quote strip does", () => {
-        const sheet = readFileSync(join(__dirname, "../../../../../../RockWeb/Styles/Blocks/Communication/Chat/chat.css"), "utf8");
-        const reduced = sheet.slice(sheet.indexOf("@media (prefers-reduced-motion: reduce)"));
-
-        // The bar rises by the sheet's rise, which the token sheet takes to nothing under reduced motion.
-        expect(reduced).toMatch(/--chat-rise:\s*0px;/);
+        // The bar rises by the sheet's rise, which a reduced root takes to nothing.
+        expect(reducedMotionTokens()).toMatch(/--chat-rise:\s*0px;/);
         expect(reducedMotionRules("../../../../../src/Communication/Chat/ChatShell/components/joinBar.partial.obs")).toHaveLength(0);
     });
 });

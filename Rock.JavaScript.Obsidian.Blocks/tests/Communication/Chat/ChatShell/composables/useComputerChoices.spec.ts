@@ -14,10 +14,12 @@
 // limitations under the License.
 // </copyright>
 //
-// This computer's own choices: the text size and whether Enter sends, kept in the browser, the
-// default of each when nothing is kept or the browser keeps nothing, and followed between tabs.
+// This computer's own choices: the text size, whether Enter sends and reduced motion, kept in the
+// browser, the default of each when nothing is kept or the browser keeps nothing, and followed
+// between tabs.
 import { effectScope } from "vue";
 import { FrameChoices, useComputerChoices } from "../../../../../src/Communication/Chat/ChatShell/composables/useComputerChoices.partial";
+import { isMotionReduced } from "../../../../../src/Communication/Chat/ChatShell/ui/viewport.partial";
 
 const scopes: Array<{ stop: () => void }> = [];
 
@@ -84,19 +86,19 @@ test("holds a choice for the page where the browser keeps nothing, and says whic
         throw new Error("refused");
     });
     const c = choices();
-    expect(c.unkept.value).toEqual({ textSize: false, enterSending: false });
+    expect(c.unkept.value).toEqual({ textSize: false, enterSending: false, motion: false });
 
     c.setTextSize("large");
-    expect(c.unkept.value).toEqual({ textSize: true, enterSending: false });
+    expect(c.unkept.value).toEqual({ textSize: true, enterSending: false, motion: false });
     c.setEnterSending(false);
 
     expect([c.textSize.value, c.isEnterSending.value]).toEqual(["large", false]);
-    expect(c.unkept.value).toEqual({ textSize: true, enterSending: true });
+    expect(c.unkept.value).toEqual({ textSize: true, enterSending: true, motion: false });
 
     // A blocked browser may still hold an earlier choice it will give back once access returns, and
     // an empty store looks the same while blocked, so going back to the default is unkept here too.
     c.setTextSize("default");
-    expect(c.unkept.value).toEqual({ textSize: true, enterSending: true });
+    expect(c.unkept.value).toEqual({ textSize: true, enterSending: true, motion: false });
 });
 
 test("a choice saved earlier, reset on a visit the browser blocks from the start, is told as not kept, and it returns once access does", () => {
@@ -112,7 +114,7 @@ test("a choice saved earlier, reset on a visit the browser blocks from the start
     c.setEnterSending(false);
     c.setTextSize("default");
     c.setEnterSending(true);
-    expect(c.unkept.value).toEqual({ textSize: true, enterSending: true });
+    expect(c.unkept.value).toEqual({ textSize: true, enterSending: true, motion: false });
 
     blocked.forEach(mock => mock.mockRestore());
     expect([choices().textSize.value, choices().isEnterSending.value]).toEqual(["large", false]);
@@ -139,13 +141,13 @@ test.each([["kept by this page", false], ["kept by an earlier page", true]])("a 
     c.setTextSize("default");
     c.setEnterSending(true);
     expect([c.textSize.value, c.isEnterSending.value]).toEqual(["default", true]);
-    expect(c.unkept.value).toEqual({ textSize: true, enterSending: true });
+    expect(c.unkept.value).toEqual({ textSize: true, enterSending: true, motion: false });
 
     blocked.forEach(mock => mock.mockRestore());
     expect([choices().textSize.value, choices().isEnterSending.value]).toEqual(["large", false]);
     c.setTextSize("default");
     c.setEnterSending(true);
-    expect(c.unkept.value).toEqual({ textSize: false, enterSending: false });
+    expect(c.unkept.value).toEqual({ textSize: false, enterSending: false, motion: false });
     expect([choices().textSize.value, choices().isEnterSending.value]).toEqual(["default", true]);
 });
 
@@ -189,4 +191,70 @@ test("ignores invalid widths and reports a width the browser cannot keep", () =>
     jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("full"); });
     expect(c.setThreadWidth(640)).toBe(false);
     expect(c.threadWidth.value).toBe(640);
+});
+
+// Reduced motion is kept as the other two are, and handed to the chat's one answer to whether motion
+// is reduced, which every part and the styles read: as the page opens, as it changes here or in
+// another tab, and back to the computer's own once this page's choices go.
+describe("reduced motion", () => {
+    const original = window.matchMedia;
+
+    /** A computer that asks for less motion, or does not. */
+    function computerAsks(isReduced: boolean): void {
+        window.matchMedia = ((query: string) => ({ media: query, matches: query === "(prefers-reduced-motion: reduce)" && isReduced })) as unknown as typeof window.matchMedia;
+    }
+
+    afterEach(() => {
+        window.matchMedia = original;
+    });
+
+    test("matches the computer until set, and On or Off is kept for the next page and is the chat's answer at once", () => {
+        computerAsks(false);
+        const c = choices();
+        expect([c.motion.value, isMotionReduced()]).toEqual(["system", false]);
+
+        c.setMotion("on");
+        expect([c.motion.value, isMotionReduced()]).toEqual(["on", true]);
+        expect(choices().motion.value).toBe("on");
+
+        computerAsks(true);
+        c.setMotion("off");
+        expect(isMotionReduced()).toBe(false);
+        expect(localStorage.getItem("rock-chat:computer:reduced-motion")).toBe("off");
+
+        c.setMotion("system");
+        expect(isMotionReduced()).toBe(true);
+        expect(localStorage.getItem("rock-chat:computer:reduced-motion")).toBeNull();
+    });
+
+    test("takes a value it does not know as matching the computer", () => {
+        localStorage.setItem("rock-chat:computer:reduced-motion", "sometimes");
+
+        expect(choices().motion.value).toBe("system");
+    });
+
+    test("follows another tab's change, and the chat goes back to the computer's answer once the page's choices go", () => {
+        computerAsks(false);
+        const c = choices();
+
+        localStorage.setItem("rock-chat:computer:reduced-motion", "on");
+        window.dispatchEvent(new StorageEvent("storage", { key: "rock-chat:computer:reduced-motion" }));
+        expect([c.motion.value, isMotionReduced()]).toEqual(["on", true]);
+
+        scopes.splice(0).forEach(scope => scope.stop());
+        expect(isMotionReduced()).toBe(false);
+    });
+
+    test("a choice the browser will not keep holds for the page and is told as not kept", () => {
+        computerAsks(false);
+        const c = choices();
+        jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+            throw new DOMException("full", "QuotaExceededError");
+        });
+
+        c.setMotion("on");
+
+        expect([c.motion.value, isMotionReduced()]).toEqual(["on", true]);
+        expect(c.unkept.value).toEqual({ textSize: false, enterSending: false, motion: true });
+    });
 });

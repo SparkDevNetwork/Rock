@@ -33,6 +33,7 @@ import PageVeil from "../../../../../src/Communication/Chat/ChatShell/components
 import ChipEditor from "../../../../../src/Communication/Chat/ChatShell/ui/chipEditor.partial.obs";
 import Skeleton from "../../../../../src/Communication/Chat/ChatShell/ui/skeleton.partial.obs";
 import { styleRules } from "../statusStore";
+import { reducedMotionTokens } from "../ui/partStyle";
 
 let wrapper: VueWrapper | null = null;
 
@@ -111,14 +112,10 @@ describe("the page veil", () => {
     });
 
     test("under reduced motion the status line's dot stands still, by the one rule every live dot shares", () => {
-        const sheet = readFileSync(resolve(__dirname, "../../../../../../RockWeb/Styles/Blocks/Communication/Chat/chat.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-        // each block runs to the brace at the line's start that closes it
-        const reduced = Array.from(sheet.matchAll(/@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*?)\r?\n\}/g)).map(m => m[1]);
-
         // the shared dot pulses through the loop stop, which reduced motion sets to none, so the pulse never runs
         const dot = readFileSync(resolve(__dirname, "../../../../../src/Communication/Chat/ChatShell/ui/dot.partial.obs"), "utf8");
         expect(dot).toMatch(/\n\.chat-dot\.is-pulse\s*\{[^}]*animation: var\(--chat-loop-stop, chat-pulse\) /);
-        expect(reduced.some(block => /\.chat-shell\s*\{[^}]*--chat-loop-stop:\s*none;/.test(block))).toBe(true);
+        expect(reducedMotionTokens()).toMatch(/--chat-loop-stop:\s*none;/);
     });
 
     // The list arrives as headed sections, channels in 44px rows with tiles and direct messages in

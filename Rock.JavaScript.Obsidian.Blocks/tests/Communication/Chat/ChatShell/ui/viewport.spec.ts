@@ -18,8 +18,10 @@
 // motion, and whether the pointer can hover. A part asks at the moment it decides (before a scroll,
 // a focus, an animation), or follows the answer live where what is drawn must change with it. A
 // browser or test page without matchMedia answers no to both, as a page with no preference would.
+import { readdirSync, readFileSync } from "fs";
+import { join, relative, resolve } from "path";
 import { effectScope, nextTick } from "vue";
-import { isHoverless, isMotionReduced, useIsMotionReduced } from "../../../../../src/Communication/Chat/ChatShell/ui/viewport.partial";
+import { isHoverless, isMotionReduced, setMotionChoice, useIsMotionReduced, useMotionAttribute } from "../../../../../src/Communication/Chat/ChatShell/ui/viewport.partial";
 
 type Listener = (event: { matches: boolean }) => void;
 
@@ -42,6 +44,7 @@ const original = window.matchMedia;
 
 afterEach(() => {
     window.matchMedia = original;
+    setMotionChoice("system");
 });
 
 describe("asking at the moment of deciding", () => {
@@ -123,4 +126,70 @@ describe("following less motion live", () => {
         expect(isReduced.value).toBe(false);
         scope.stop();
     });
+});
+
+// Reduced motion has one answer: the person's choice for this computer where they made one, else
+// what the computer asks. On stills the chat on a computer that asks for nothing; Off keeps it
+// moving on one that asks for less. Every reader, at a moment or live, answers the same at once.
+describe("the person's choice of reduced motion", () => {
+    test.each([
+        ["system", false, false],
+        ["system", true, true],
+        ["on", false, true],
+        ["on", true, true],
+        ["off", false, false],
+        ["off", true, false]
+    ] as const)("%s, on a computer asking for less motion: %s, is reduced: %s", (choice, isAsked, isReduced) => {
+        fakeMedia({ "(prefers-reduced-motion: reduce)": isAsked });
+        setMotionChoice(choice);
+        const scope = effectScope();
+        const [live, attribute] = scope.run(() => [useIsMotionReduced(), useMotionAttribute()] as const)!;
+
+        expect([isMotionReduced(), live.value, attribute.value]).toEqual([isReduced, isReduced, isReduced ? "reduced" : "full"]);
+        scope.stop();
+    });
+
+    test("a change of choice is followed at once, with no reload, and Match my computer goes back to the computer's answer", async () => {
+        const { listeners } = fakeMedia({ "(prefers-reduced-motion: reduce)": true });
+        const scope = effectScope();
+        const attribute = scope.run(() => useMotionAttribute())!;
+        expect(attribute.value).toBe("reduced");
+
+        setMotionChoice("off");
+        expect(attribute.value).toBe("full");
+
+        setMotionChoice("system");
+        expect(attribute.value).toBe("reduced");
+        listeners.get("(prefers-reduced-motion: reduce)")!.forEach(listener => listener({ matches: false }));
+        await nextTick();
+        expect(attribute.value).toBe("full");
+
+        setMotionChoice("on");
+        expect(attribute.value).toBe("reduced");
+        scope.stop();
+    });
+});
+
+// Every element that is a chat root, the chat's own and the pages built from its parts, carries the
+// one answer, so the token sheet stills them all by it, and whatever is carried into the root (a
+// dialog, a menu, a tip) is stilled with it. A root that took its answer from anywhere else, or none,
+// would move where the person turned motion off, or stand still where they turned it on.
+test("every chat root carries data-motion from the one owner", () => {
+    const chat = resolve(__dirname, "../../../../../src/Communication/Chat");
+    const filesUnder = (dir: string): string[] => readdirSync(dir, { withFileTypes: true })
+        .flatMap(entry => entry.isDirectory() ? filesUnder(join(dir, entry.name)) : [join(dir, entry.name)]);
+    const roots = filesUnder(chat)
+        .filter(file => file.endsWith(".obs"))
+        .flatMap(file => {
+            const source = readFileSync(file, "utf8");
+            const template = source.slice(0, source.indexOf("<script"));
+            return Array.from(template.matchAll(/<[a-zA-Z](?:[^>"]|"[^"]*")*?\sclass="chat-shell(?:\s[^"]*)?"(?:[^>"]|"[^"]*")*>/g)).map(tag => ({ file: relative(chat, file), tag: tag[0], source }));
+        });
+
+    // a quoted ">" inside an attribute, as v-else-if="list.length > 0", does not end the tag
+    expect(roots.length).toBeGreaterThanOrEqual(5);
+    for (const { file, tag, source } of roots) {
+        expect(`${file}: ${/\s:data-motion="motion"/.test(tag)}`).toBe(`${file}: true`);
+        expect(`${file}: ${/const motion = useMotionAttribute\(\);/.test(source)}`).toBe(`${file}: true`);
+    }
 });

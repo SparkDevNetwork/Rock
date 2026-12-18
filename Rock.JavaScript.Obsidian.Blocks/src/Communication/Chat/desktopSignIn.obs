@@ -1,6 +1,6 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <main ref="root" class="chat-shell chat-page">
+    <main ref="root" class="chat-shell chat-page" :data-motion="motion">
         <div class="chat-login">
             <div class="chat-login-card">
                 <form v-if="account && token" action="/api/v2/chat/desktop/open" method="post" @submit.stop>
@@ -123,12 +123,16 @@ p {
     import Button from "./ChatShell/ui/button.partial.obs";
     import RockChatLogo from "./ChatShell/ui/rockChatLogo.partial.obs";
     import { applyChatTheme } from "./ChatShell/ui/brand.partial";
+    import { useMotionAttribute } from "./ChatShell/ui/viewport.partial";
 
     const { desktopAccount: account, desktopRequestToken: token, desktopPhotoUrl } = useConfigurationValues<ChatShellInitializationBox>();
     // Rock appends the login in parentheses. Only the person's name supplies the initials.
     const name = account?.replace(/ \([^()]*\)$/, "") || account || "";
     const photoUrl = desktopPhotoUrl ?? null;
     const root = ref<HTMLElement>();
+
+    /** Whether motion is reduced here, which the chat's styles read from every root. */
+    const motion = useMotionAttribute();
 
     onMounted(() => {
         if (root.value) {

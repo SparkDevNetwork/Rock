@@ -578,7 +578,7 @@ export const STYLE_RULES = [
   { id: 'S5', mode: 'ratchet', reason: 'the chat has one set of animations, in the token sheet, so a motion is changed once for every screen' },
   { id: 'S6', mode: 'ratchet', reason: 'a component never restyles the inside of another; a part that should look different changes itself, for every screen' },
   { id: 'S7', mode: 'ratchet', reason: '!important ends the order the styles are written in, so the next change has to win by force too' },
-  { id: 'S8', mode: 'ratchet', reason: 'reduced motion is honoured once, in the token sheet, so no screen forgets it and none answers it differently' },
+  { id: 'S8', mode: 'ratchet', reason: 'reduced motion has one answer, the person\'s choice or else the computer\'s, which viewport.partial.ts owns and every chat root carries as data-motion; a reduced-motion query anywhere, the token sheet included, would answer by the computer alone' },
   { id: 'S9', mode: 'ratchet', reason: 'a token nothing reads is a value a reader has to keep in mind for nothing' },
   { id: 'S10', mode: 'report', reason: 'a token read once may be a value with a name and no second caller' },
   { id: 'S11', mode: 'report', reason: 'a class the token sheet styles that no chat file uses may be a rule left behind' },
@@ -697,7 +697,7 @@ function cssFindings(file, text, start, end, add, tokens) {
   walkCss(cssCode(text, start, end), start, end, {
     onPrelude({ prelude, offset }) {
       if (!sheet && /^@(-webkit-)?keyframes\b/i.test(prelude)) add('S5', offset, `keyframes outside the token sheet (${prelude})`);
-      if (!sheet && /^@media\b/i.test(prelude) && /prefers-reduced-motion/i.test(prelude)) add('S8', offset, 'a reduced-motion query outside the token sheet');
+      if (/^@media\b/i.test(prelude) && /prefers-reduced-motion/i.test(prelude)) add('S8', offset, 'a reduced-motion query, which skips the person\'s own choice; select on the root\'s data-motion="reduced" in the token sheet');
       if (/:deep\(|::v-deep|:global\(|>>>|\/deep\//.test(prelude)) add('S6', offset, `a selector reaching into another component (${prelude.replace(/\s+/g, ' ')})`);
     },
     onDeclaration({ property, value, offset, isInKeyframes }) {

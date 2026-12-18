@@ -1,6 +1,6 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <div v-if="isFailed" class="chat-shell chat-page" ref="failure" tabindex="-1" :aria-label="`Couldn't load chat. ${failureText}`">
+    <div v-if="isFailed" class="chat-shell chat-page" ref="failure" tabindex="-1" :data-motion="motion" :aria-label="`Couldn't load chat. ${failureText}`">
         <EmptyState tone="error" title="Couldn't load chat" :text="failureText" actionLabel="Reload" @action="reload" />
     </div>
     <ChatFrame v-else ref="frame">
@@ -28,8 +28,12 @@
     import EmptyState from "./ChatShell/ui/emptyState.partial.obs";
     import IconButton from "./ChatShell/ui/iconButton.partial.obs";
     import InlineNotice from "./ChatShell/ui/inlineNotice.partial.obs";
+    import { useMotionAttribute } from "./ChatShell/ui/viewport.partial";
 
     const frame = ref<InstanceType<typeof ChatFrame>>();
+
+    /** Whether motion is reduced here, which the chat's styles read from every root, the failure's too. */
+    const motion = useMotionAttribute();
     const isFailed = ref(false);
     const isNoticeShown = ref(false);
     const failure = ref<HTMLElement>();

@@ -757,7 +757,7 @@ test('S7 refuses !important anywhere, the token sheet and script included', () =
   assert.deepEqual(ruleLines(findings, 'S7', sheet), [1]);
 });
 
-test('S8 refuses a reduced-motion query in a component style block, not in the sheet', () => {
+test('S8 refuses a reduced-motion query in a component style block and in the sheet alike', () => {
   const component = [
     '<style scoped>',
     '@media (prefers-reduced-motion: reduce) {',
@@ -776,7 +776,7 @@ test('S8 refuses a reduced-motion query in a component style block, not in the s
   ]);
 
   assert.deepEqual(ruleLines(findings, 'S8', `${shell}/components/example.partial.obs`), [2]);
-  assert.deepEqual(ruleLines(findings, 'S8', sheet), []);
+  assert.deepEqual(ruleLines(findings, 'S8', sheet), [1]);
 });
 
 test('S9 refuses a token nothing reads; S10 reports a token read once', () => {

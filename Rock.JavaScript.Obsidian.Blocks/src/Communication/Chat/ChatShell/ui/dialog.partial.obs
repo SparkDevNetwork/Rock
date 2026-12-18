@@ -270,7 +270,7 @@
     height: 100%;
     background: var(--chat-surface);
     border-radius: 0;
-    animation: chat-slide-in var(--chat-t-panel) var(--chat-ease-in);
+    animation: var(--chat-slide-in-stop, chat-slide-in) var(--chat-t-panel) var(--chat-ease-in);
 }
 
 .chat-modal.is-full .chat-dialog-head,
@@ -319,7 +319,7 @@
     width: 100%;
     max-height: 90%;
     border-radius: var(--chat-r-surface) var(--chat-r-surface) 0 0;
-    animation: chat-slide-in var(--chat-t-panel) var(--chat-ease-in);
+    animation: var(--chat-slide-in-stop, chat-slide-in) var(--chat-t-panel) var(--chat-ease-in);
 }
 
 /*

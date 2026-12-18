@@ -41,7 +41,7 @@
                             {{ personNotice }}
                         </NotificationBox>
 
-                        <div v-else-if="conversation.length > 0" class="chat-shell chat-report-conversation" :ref="onSnapshotRoot">
+                        <div v-else-if="conversation.length > 0" class="chat-shell chat-report-conversation" :data-motion="motion" :ref="onSnapshotRoot">
                             <div v-for="message in conversation"
                                  :key="message.id"
                                  class="chat-report-message"
@@ -139,6 +139,7 @@
     import Badge from "./ChatShell/ui/badge.partial.obs";
     import { applyChatTheme } from "./ChatShell/ui/brand.partial";
     import { AttachmentItem, QuotedMessage } from "./ChatShell/types.partial";
+    import { useMotionAttribute } from "./ChatShell/ui/viewport.partial";
 
     /** A conversation's message with its structured parts read back from the wire. */
     type DrawnMessage = {
@@ -160,6 +161,9 @@
     type ModeratorAction = "remove" | "restore" | "dismiss";
 
     const config = useConfigurationValues<ChatReportDetailInitializationBox>();
+
+    /** Whether motion is reduced here, which the chat's styles read from every root, the conversation's here too. */
+    const motion = useMotionAttribute();
     const invokeBlockAction = useInvokeBlockAction();
 
     // #region Values

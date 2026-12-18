@@ -16,9 +16,13 @@
 //
 
 // What the device tells the page about itself, read in one place: its width as the shell
-// measures it, whether the person asked for less motion, and whether the pointer can hover.
+// measures it, whether the pointer can hover, and whether motion is reduced here. That last answer
+// has one owner, this file: the person's choice for this computer where they made one, else what
+// the computer asks for. Script asks it here, and the styles read it from data-motion on each chat
+// root, which every root takes from here, so no part and no style reads the computer's own
+// preference and none can answer differently. Dialogs, menus and tips are drawn inside the root.
 
-import { onScopeDispose, Ref, ref } from "vue";
+import { computed, ComputedRef, onScopeDispose, Ref, ref } from "vue";
 
 // #region The device's media answers
 
@@ -51,23 +55,59 @@ function useMediaFlag(query: string): Ref<boolean> {
 }
 
 /**
- * Whether the person asked the page for less motion, read at the moment a part decides how to
- * move, such as before a smooth scroll or an animation that cannot be left to the sheet.
- *
- * @returns True while less motion is asked for.
+ * How much the chat moves on this computer: as the computer asks, or the person's own choice of
+ * reduced motion, on or off.
  */
-export function isMotionReduced(): boolean {
-    return matchesMedia(reducedMotionQuery);
+export type MotionChoice = "system" | "on" | "off";
+
+/** The person's choice for this computer, which the computer's choices hand here as they read and change it. */
+const motionChoice = ref<MotionChoice>("system");
+
+/**
+ * Hands this owner the person's choice, from the one store of choices kept on this computer, so
+ * every reader below answers by it from that moment.
+ *
+ * @param choice The choice as it now stands.
+ */
+export function setMotionChoice(choice: MotionChoice): void {
+    motionChoice.value = choice;
+}
+
+/** The answer from the choice and the computer's preference: On stills motion and Off keeps it whatever the computer asks. */
+function isReducedBy(isAsked: boolean): boolean {
+    return motionChoice.value === "system" ? isAsked : motionChoice.value === "on";
 }
 
 /**
- * Whether the person asked the page for less motion, followed as it changes: the setting can be
- * turned on with the chat open, and what was drawn moving must go still at once.
+ * Whether motion is reduced here, read at the moment a part decides how to move, such as before a
+ * smooth scroll or an animation that cannot be left to the sheet.
  *
- * @returns A ref that is true while less motion is asked for.
+ * @returns True while motion is reduced.
  */
-export function useIsMotionReduced(): Ref<boolean> {
-    return useMediaFlag(reducedMotionQuery);
+export function isMotionReduced(): boolean {
+    return isReducedBy(matchesMedia(reducedMotionQuery));
+}
+
+/**
+ * Whether motion is reduced here, followed as it changes: the person's choice or the computer's
+ * setting can change with the chat open, and what was drawn moving must go still at once.
+ *
+ * @returns A ref that is true while motion is reduced.
+ */
+export function useIsMotionReduced(): ComputedRef<boolean> {
+    const isAsked = useMediaFlag(reducedMotionQuery);
+    return computed(() => isReducedBy(isAsked.value));
+}
+
+/**
+ * What a chat root sets as its data-motion, which the token sheet stills motion by, followed as
+ * the answer changes. Every element with the chat-shell class carries it from its first render.
+ *
+ * @returns A ref holding "reduced" or "full".
+ */
+export function useMotionAttribute(): ComputedRef<"reduced" | "full"> {
+    const isReduced = useIsMotionReduced();
+    return computed(() => isReduced.value ? "reduced" : "full");
 }
 
 /**

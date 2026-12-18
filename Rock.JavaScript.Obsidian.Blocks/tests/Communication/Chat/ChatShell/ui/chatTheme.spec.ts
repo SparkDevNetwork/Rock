@@ -149,8 +149,10 @@ const isDarkExplicit = (rule: Rule): boolean => rule.media === "" && /\[theme=["
 // Rock writes both in one rule, and the sheet may split them, so each is looked for on its own.
 const isDarkUnthemed = (rule: Rule): boolean => rule.media.includes("prefers-color-scheme:dark") && rule.selector.includes(":not([theme])");
 const isDarkFollowingSystem = (rule: Rule): boolean => rule.media.includes("prefers-color-scheme:dark") && /\[theme=["']?system["']?\]/.test(rule.selector);
-const isLight = (rule: Rule): boolean => rule.media === "" && !rule.selector.includes("theme");
-const isReducedMotion = (rule: Rule): boolean => rule.media.includes("prefers-reduced-motion:reduce");
+const isLight = (rule: Rule): boolean => rule.media === "" && !rule.selector.includes("theme") && !rule.selector.includes("data-motion");
+// Reduced motion is the chat root's data-motion, which the one owner of that answer sets on every root.
+const reducedRoot = ".chat-shell[data-motion=\"reduced\"]";
+const isReducedMotion = (rule: Rule): boolean => rule.media === "" && rule.selector === reducedRoot;
 
 /** A focus outline as drawn: the ring token read from the sheet where a rule names it. */
 function ringOf(sheet: Sheet, value: string): string {
@@ -499,6 +501,27 @@ describe("the chat token sheet", () => {
         expect(valuesOf(sheet, "--chat-loop-stop", rule => !isReducedMotion(rule))).toEqual([]);
         for (const name of played) {
             expect(`${name}: ${sheet.keyframes.filter(keyframes => keyframes === name).length}`).toBe(`${name}: 1`);
+        }
+    });
+
+    // Reduced motion has one answer, the person's choice where they made one, else the computer's,
+    // which every chat root carries as data-motion. A query in the sheet would read the computer
+    // alone, so Off could not move a chat the computer stills, nor On still one it moves. A slide,
+    // which moves and nothing else, plays through its stop, set only on a reduced root, to its fade;
+    // a keyframes rule cannot be chosen by an attribute, so none is redrawn.
+    test("answers reduced motion by the root's data-motion alone, and a slide becomes its fade through its stop", () => {
+        const source = readFileSync(sheetPath, "utf8");
+        const shell = resolve(__dirname, "../../../../../src/Communication/Chat/ChatShell");
+
+        expect(source).not.toMatch(/prefers-reduced-motion/);
+        expect(sheet.keyframes.filter(name => name === "chat-slide-in" || name === "chat-slide-out")).toEqual(["chat-slide-in", "chat-slide-out"]);
+        expect(valuesOf(sheet, "--chat-slide-in-stop", isReducedMotion)).toEqual(["chat-fade-in"]);
+        expect(valuesOf(sheet, "--chat-slide-out-stop", isReducedMotion)).toEqual(["chat-fade-out"]);
+        expect(valuesOf(sheet, "--chat-slide-in-stop", rule => !isReducedMotion(rule))).toEqual([]);
+        for (const part of ["ui/sheet.partial.obs", "ui/dialog.partial.obs", "components/actionBar.partial.obs"]) {
+            const text = readFileSync(resolve(shell, part), "utf8");
+            expect(`${part}: ${/animation:\s*chat-slide-(in|out)\b/.test(text)}`).toBe(`${part}: false`);
+            expect(`${part}: ${/var\(--chat-slide-(in|out)-stop, chat-slide-\1\)/.test(text)}`).toBe(`${part}: true`);
         }
     });
 
@@ -949,7 +972,7 @@ describe("the components' own styles", () => {
     // The strip slides by the small rise, which the sheet takes to nothing under reduced motion.
     test("under reduced motion the unread strip fades in and out without sliding", () => {
         expect(declarationOf(feedPath, ".chat-unread-strip", "transform")).toContain("var(--chat-rise-sm)");
-        expect(declarationOf(sheetPath, ".chat-shell", "--chat-rise-sm", isReducedMotion)).toBe("0px");
+        expect(declarationOf(sheetPath, reducedRoot, "--chat-rise-sm", isReducedMotion)).toBe("0px");
     });
 
     // A conversation opened in place of another rises by the rise into view over the view time on the
@@ -968,7 +991,7 @@ describe("the components' own styles", () => {
 
         // Under reduced motion the sheet takes the view time to nothing, so the entrance ends the
         // frame it starts; the feed holds no reduced-motion rule of its own.
-        expect(declarationOf(sheetPath, ".chat-shell", "--chat-d-view", isReducedMotion)).toBe("0ms");
+        expect(declarationOf(sheetPath, reducedRoot, "--chat-d-view", isReducedMotion)).toBe("0ms");
         expect(declarationOf(feedPath, ".chat-feed.is-entering", "animation", isReducedMotion)).toBe("");
     });
 
@@ -987,7 +1010,7 @@ describe("the components' own styles", () => {
         expect(frames).toContain(normalize("transform: translateY(var(--chat-roll-from))"));
         expect(declarationOf(sheetPath, ".chat-shell", "--chat-roll-from")).toBe("70%");
 
-        expect(declarationOf(sheetPath, ".chat-shell", "--chat-roll-from", isReducedMotion)).toBe("0%");
+        expect(declarationOf(sheetPath, reducedRoot, "--chat-roll-from", isReducedMotion)).toBe("0%");
         expect(declarationOf(reactionsPath, ".chat-rx-n.is-rolling", "animation-duration", isReducedMotion)).toBe("");
         expect(declarationOf(reactionsPath, ".chat-rx-n.is-rolling", "animation-name", isReducedMotion)).toBe("");
     });
@@ -1257,8 +1280,8 @@ describe("the components' own styles", () => {
             expect(badgeRule(".chat-badge", "will-change")).toBe("");
             expect(badgeRule(".chat-badge", "animation")).toBe("");
             // under reduced motion the spring has no scale and the quick time, so it only fades in
-            expect(declarationOf(sheetPath, ".chat-shell", "--chat-spring-from", isReducedMotion)).toBe("1");
-            expect(declarationOf(sheetPath, ".chat-shell", "--chat-d-spring", isReducedMotion)).toBe(normalize("var(--chat-t-fast)"));
+            expect(declarationOf(sheetPath, reducedRoot, "--chat-spring-from", isReducedMotion)).toBe("1");
+            expect(declarationOf(sheetPath, reducedRoot, "--chat-d-spring", isReducedMotion)).toBe(normalize("var(--chat-t-fast)"));
         });
 
         // A sidebar row turns bold and gains its badge in one step, so its badge does not pop in after.

@@ -7,6 +7,7 @@
     <div v-else
          :ref="onRoot"
          class="chat-shell chat-page chat-bots"
+         :data-motion="motion"
          :data-panel-open="isPanelShown ? 'true' : 'false'"
          :data-phone="isPhone ? 'true' : 'false'"
          :data-pane="isPhone ? pane : undefined"
@@ -238,6 +239,7 @@
     import MessageBody from "./ChatShell/components/messageBody.partial.obs";
     import { noBackStack } from "./ChatShell/composables/useBackStack.partial";
     import { phoneWidthOf } from "./ChatShell/composables/useFrameView.partial";
+    import { useMotionAttribute } from "./ChatShell/ui/viewport.partial";
     import { messageText } from "./ChatShell/composables/useMessageActions.partial";
     import { messageDisplay } from "./ChatShell/heldMessage.partial";
     import { SendLater, useLaterClock, WallTime } from "./ChatShell/sendLater.partial";
@@ -282,6 +284,9 @@
 
 
     const config = useConfigurationValues<BotsPageConfig>();
+
+    /** Whether motion is reduced here, which the chat's styles read from every root. */
+    const motion = useMotionAttribute();
     const data = createBotData(useInvokeBlockAction(), uploadBinaryFile, config.photoFileTypeGuid ?? "");
 
     /*

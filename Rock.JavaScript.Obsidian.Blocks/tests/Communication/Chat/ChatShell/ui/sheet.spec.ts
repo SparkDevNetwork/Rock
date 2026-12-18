@@ -204,12 +204,12 @@ describe("the sheet", () => {
     it("keeps clear of a phone's home bar and slides up its whole height, a fade alone under reduced motion", () => {
         const source = readFileSync(require.resolve("../../../../../src/Communication/Chat/ChatShell/ui/sheet.partial.obs"), "utf8");
         expect(source).toMatch(/safe-area-inset-bottom/);
-        expect(source).toMatch(/animation:\s*chat-slide-in/);
+        expect(source).toMatch(/animation:\s*var\(--chat-slide-in-stop, chat-slide-in\)/);
 
-        // the shared slide is redefined as a fade where less motion is asked for
+        // the shared slide becomes a fade through its stop on a root where less motion is chosen
         const sheetCss = readFileSync(chatSheet, "utf8");
-        const reduced = sheetCss.slice(sheetCss.indexOf("@media (prefers-reduced-motion: reduce)"));
-        expect(reduced).toMatch(/@keyframes chat-slide-in\s*\{\s*from\s*\{\s*opacity:\s*0;\s*\}/);
+        const reduced = sheetCss.slice(sheetCss.indexOf('.chat-shell[data-motion="reduced"] {'));
+        expect(reduced).toMatch(/^[^}]*--chat-slide-in-stop:\s*chat-fade-in;/);
     });
 
     it("speaks an announcement made while it is open from inside itself, where a screen reader still listens", async () => {

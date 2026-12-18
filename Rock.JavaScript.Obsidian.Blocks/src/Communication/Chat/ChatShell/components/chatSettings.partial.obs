@@ -169,41 +169,7 @@
                     </SettingGroup>
                 </template>
 
-                <template v-else-if="shownSection === 'appearance'">
-                    <SettingGroup v-if="desktop.appearance.value" label="Light or dark" isBare data-testid="settings-appearance">
-                        <template #default="{ labelId }">
-                            <Segmented :options="appearances"
-                                       :modelValue="desktop.appearance.value"
-                                       optionTestId="appearance-option"
-                                       :aria-labelledby="labelId"
-                                       @update:modelValue="desktop.setAppearance($event as DesktopAppearance)" />
-                            <p class="chat-ms-cap">For this app only. Chat in your browser keeps its own.</p>
-                        </template>
-                    </SettingGroup>
-                    <SettingGroup label="Messages">
-                        <div class="chat-ms-try" aria-hidden="true" data-testid="text-size-sample">
-                            <!-- A message as one is drawn in a channel, to try a size on before reading by it. -->
-                            <Avatar :people="[{ name: 'Anna Kim', photoUrl: null }]" :size="36" />
-                            <div>
-                                <b>Anna Kim</b><time>6:30 AM</time>
-                                <p>Morning team! Setlist for Sunday is up.</p>
-                            </div>
-                        </div>
-                        <SettingRow title="Text size" :sub="keptHere" :note="textSizeNote" :isStacked="isPhone" data-testid="text-size">
-                            <template #default="{ ids }">
-                                <Segmented class="chat-ms-seg"
-                                           :class="{ 'is-phone': isPhone }"
-                                           :options="textSizes"
-                                           :modelValue="computer?.textSize.value ?? 'default'"
-                                           optionTestId="text-size-option"
-                                           :aria-labelledby="ids.title ?? undefined"
-                                           :aria-describedby="ids.sub ?? undefined"
-                                           @update:modelValue="computer?.setTextSize($event as TextSize)" />
-                            </template>
-                        </SettingRow>
-                    </SettingGroup>
-                    <p v-if="!isApp" class="chat-ms-cap is-apart">Light or dark follows Rock.</p>
-                </template>
+                <AppearanceChoices v-else-if="shownSection === 'appearance'" />
 
                 <template v-else-if="shownSection === 'conversations'">
                     <!-- How her own list draws, the same on every device of hers; nobody else's list changes. -->
@@ -452,31 +418,6 @@
     width: 100%;
 }
 
-/* The message a text size is tried on, drawn as a channel draws one. */
-.chat-ms-try {
-    display: flex;
-    gap: 12px;
-    padding: 14px;
-    border-bottom: 1px solid var(--chat-line);
-}
-
-.chat-ms-try b {
-    font-size: var(--chat-fs-message);
-    font-weight: 650;
-}
-
-.chat-ms-try time {
-    margin-left: 8px;
-    font-size: var(--chat-fs-small);
-    color: var(--chat-muted);
-}
-
-.chat-ms-try p {
-    margin: 0;
-    font-size: var(--chat-fs-message);
-    line-height: var(--chat-message-line);
-}
-
 /* A shortcut's keys, each on its own cap. */
 .chat-ms-keys {
     display: inline-flex;
@@ -531,15 +472,11 @@
     color: var(--chat-muted);
 }
 
-/* A caption under a control, or a section's last line, standing off its groups as one of them would. */
+/* A caption under a control. */
 .chat-ms-cap {
     margin: 8px 0 0 2px;
     font-size: var(--chat-fs-small);
     color: var(--chat-muted);
-}
-
-.chat-ms-cap.is-apart {
-    margin-top: 24px;
 }
 
 /*
@@ -568,8 +505,6 @@
     import { computed, nextTick, onBeforeUnmount, PropType, ref, watch } from "vue";
     import { busyEndOf, MeKey, MeSettings, meTitles, notifyDefaults, NotifyDefault, NotifyKey, NotifySettings, SidebarKey, sidebarDefaults, SidebarSettings, StatusChoice } from "../composables/usePrefs.partial";
     import { PushSound, PushState } from "../composables/usePush.partial";
-    import { DesktopAppearance } from "../composables/usePushPage.partial";
-    import { TextSize } from "../composables/useComputerChoices.partial";
     import { useDesktopApp } from "../composables/useDesktopApp.partial";
     import { useListKeys } from "../composables/useListKeys.partial";
     import { formatShortcuts, modifierKey, useSendKeys } from "../shortcuts.partial";
@@ -602,6 +537,7 @@
     import SideRow from "../ui/sideRow.partial.obs";
     import Skeleton from "../ui/skeleton.partial.obs";
     import SurfacePage from "../ui/surfacePage.partial.obs";
+    import AppearanceChoices from "./appearanceChoices.partial.obs";
     import StatusMenu from "./statusMenu.partial.obs";
     import { statusRetryingWords } from "../composables/statusTabs.partial";
 
@@ -847,12 +783,6 @@
     /** Said of what is kept where it is chosen rather than with her settings, in a browser and in the app alike. */
     const keptHere = computed((): string => isPhone.value ? "On this device" : "On this computer");
 
-    const textSizes: SegmentedOption[] = [
-        { value: "small", label: "Small" },
-        { value: "default", label: "Default" },
-        { value: "large", label: "Large" }
-    ];
-
     const sendKeys = useSendKeys();
 
     /** The sign-out of the desktop apps that was refused, until it is asked again. */
@@ -864,7 +794,6 @@
     function unkeptNote(isUnkept: boolean | undefined, retry: () => void): Note | null {
         return isUnkept ? { kind: "error", text: `Couldn't save this ${keptHere.value.toLowerCase()}, so it lasts until you reload.`, retry } : null;
     }
-    const textSizeNote = computed((): Note | null => unkeptNote(computer?.unkept.value.textSize, () => computer?.setTextSize(computer.textSize.value)));
     const enterSendsNote = computed((): Note | null => unkeptNote(computer?.unkept.value.enterSending, () => computer?.setEnterSending(computer.isEnterSending.value)));
 
     /** The one row asking whether to unblock its person, by alias guid in lower case; null for none. */
@@ -960,13 +889,6 @@
                 return { isOn: false, sub: "Not available", isHeld: true };
         }
     });
-
-    /** The app's light or dark, its first choice in fewer words where a phone's width holds no more. */
-    const appearances = computed((): SegmentedOption[] => [
-        { value: "system", label: isPhone.value ? "Match" : "Match my computer" },
-        { value: "light", label: "Light" },
-        { value: "dark", label: "Dark" }
-    ]);
 
     /** Every shortcut, its keys as this computer names them and sends by them now. */
     const shortcuts = computed(() => [
@@ -1290,7 +1212,7 @@
     });
 
     // A failure the window draws is said once, as it happens, and not again each time it is opened on.
-    watch([signOutNote, textSizeNote, enterSendsNote], (notes, before) => {
+    watch([signOutNote, enterSendsNote], (notes, before) => {
         notes.filter((note, index) => note && !before[index] && props.isOpen).forEach(note => announce(note!.text, "assertive"));
     });
 

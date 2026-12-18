@@ -28,6 +28,7 @@ import GroupFace from "../../../../../src/Communication/Chat/ChatShell/ui/groupF
 import type { Typing } from "../../../../../src/Communication/Chat/ChatShell/composables/usePresence.partial";
 import { FeedTail, feedTailKey } from "../../../../../src/Communication/Chat/ChatShell/composables/useFeedTail.partial";
 import { ChatPerson } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
+import { reducedMotionTokens } from "../ui/partStyle";
 
 const anna = "a0000002-0000-4000-8000-000000000000";
 const ben = "a0000003-0000-4000-8000-000000000000";
@@ -271,7 +272,7 @@ describe("the typing bubble's look", () => {
     const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/typingBubble.partial.obs"), "utf8");
     const style = source.slice(source.indexOf("<style"), source.indexOf("</style>"));
     const sheet = readFileSync(join(__dirname, "../../../../../../RockWeb/Styles/Blocks/Communication/Chat/chat.css"), "utf8");
-    const reduced = /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.chat-shell\s*\{([^}]*)\}/.exec(sheet)?.[1] ?? "";
+    const reduced = reducedMotionTokens();
     const bobs = sheet.match(/@keyframes chat-bob\s*\{[\s\S]*?\n\}/g) ?? [];
 
     test("draws no motion of its own: its Transition plays no class, and no keyframe is its own, its dots playing the set's bob", () => {

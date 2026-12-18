@@ -15,13 +15,14 @@
 // </copyright>
 //
 
-// What a person sets for one computer rather than for themselves: message text size, thread width,
-// and whether Enter sends. Kept in the browser, not on the server, since a screen and a keyboard are
-// the computer's; another tab of chat here follows a change at once. Not a person's key, so signing
-// out clears none: the desktop app empties what an account left here, and spares what is named
-// rock-chat:computer.
+// What a person sets for one computer rather than for themselves: how large message text is drawn,
+// how wide a thread is, whether Enter sends, and whether motion is reduced. Kept in the browser, not
+// on the server, since a screen, a keyboard and a body's comfort with motion are the computer's;
+// another tab of chat here follows a change at once. Not a person's key, so signing out clears none:
+// the desktop app empties what an account left here, and spares what is named rock-chat:computer.
 
-import { onScopeDispose, readonly, Ref, ref } from "vue";
+import { onScopeDispose, readonly, Ref, ref, watch } from "vue";
+import { MotionChoice, setMotionChoice } from "../ui/viewport.partial";
 
 /** How large a message's text is drawn, wherever one is read or written. */
 export type TextSize = "small" | "default" | "large";
@@ -33,11 +34,15 @@ export type ComputerChoices = {
     /** Whether Enter sends; otherwise it starts a new line, and Enter with Cmd or Ctrl sends. */
     isEnterSending: Readonly<Ref<boolean>>;
 
+    /** Reduced motion: as the computer asks, or on or off whatever it asks. The chat's motion answers by it. */
+    motion: Readonly<Ref<MotionChoice>>;
+
     /** Which of them the browser could not keep, as when it is full: those hold until the page goes. */
-    unkept: Readonly<Ref<Readonly<{ textSize: boolean, enterSending: boolean }>>>;
+    unkept: Readonly<Ref<Readonly<{ textSize: boolean, enterSending: boolean, motion: boolean }>>>;
 
     setTextSize: (size: TextSize) => void;
     setEnterSending: (isOn: boolean) => void;
+    setMotion: (choice: MotionChoice) => void;
 };
 
 /** The frame also keeps a preferred thread width, independent of the space it has today. */
@@ -49,6 +54,7 @@ export type FrameChoices = ComputerChoices & {
 const threadWidthKey = "rock-chat:computer:thread-width";
 const textSizeKey = "rock-chat:computer:text-size";
 const enterSendsKey = "rock-chat:computer:enter-sends";
+const motionKey = "rock-chat:computer:reduced-motion";
 
 /** The browser's storage, asked for at each use, since a browser that blocks it can refuse even to give it. */
 type StorageDoor = () => Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
@@ -91,7 +97,9 @@ export function keep(key: string, value: string | null, storage: StorageDoor = (
 }
 
 /**
- * This computer's choices, read as the page opens and followed as another tab changes them.
+ * This computer's choices, read as the page opens and followed as another tab changes them. The
+ * motion choice is handed to the chat's one answer to whether motion is reduced, as it is read and
+ * as it changes, and that answer goes back to the computer's own once this page's choices go.
  *
  * @returns The choices and what changes them.
  */
@@ -99,7 +107,8 @@ export function useComputerChoices(): FrameChoices {
     const threadWidth = ref<number | null>(null);
     const textSize = ref<TextSize>("default");
     const isEnterSending = ref(true);
-    const unkept = ref({ textSize: false, enterSending: false });
+    const motion = ref<MotionChoice>("system");
+    const unkept = ref({ textSize: false, enterSending: false, motion: false });
 
     function readThreadWidth(): void {
         const width = Number(kept(threadWidthKey));
@@ -117,6 +126,12 @@ export function useComputerChoices(): FrameChoices {
         unkept.value.enterSending = false;
     }
 
+    function readMotion(): void {
+        const choice = kept(motionKey);
+        motion.value = choice === "on" || choice === "off" ? choice : "system";
+        unkept.value.motion = false;
+    }
+
     /** Another tab changed one of them, or cleared them all, which names no key. */
     function onStorage(event: StorageEvent): void {
         if (event.key === null || event.key === threadWidthKey) {
@@ -128,13 +143,22 @@ export function useComputerChoices(): FrameChoices {
         if (event.key === null || event.key === enterSendsKey) {
             readEnterSending();
         }
+        if (event.key === null || event.key === motionKey) {
+            readMotion();
+        }
     }
 
     readThreadWidth();
     readTextSize();
     readEnterSending();
+    readMotion();
     window.addEventListener("storage", onStorage);
-    onScopeDispose(() => window.removeEventListener("storage", onStorage));
+    // in the same tick as the choice, so what is drawn next is drawn by it
+    watch(motion, setMotionChoice, { immediate: true, flush: "sync" });
+    onScopeDispose(() => {
+        window.removeEventListener("storage", onStorage);
+        setMotionChoice("system");
+    });
 
     return {
         threadWidth: readonly(threadWidth),
@@ -144,6 +168,7 @@ export function useComputerChoices(): FrameChoices {
         },
         textSize: readonly(textSize),
         isEnterSending: readonly(isEnterSending),
+        motion: readonly(motion),
         unkept: readonly(unkept),
         setTextSize: size => {
             textSize.value = size;
@@ -152,6 +177,10 @@ export function useComputerChoices(): FrameChoices {
         setEnterSending: isOn => {
             isEnterSending.value = isOn;
             unkept.value.enterSending = !keep(enterSendsKey, isOn ? null : "off");
+        },
+        setMotion: choice => {
+            motion.value = choice;
+            unkept.value.motion = !keep(motionKey, choice === "system" ? null : choice);
         }
     };
 }

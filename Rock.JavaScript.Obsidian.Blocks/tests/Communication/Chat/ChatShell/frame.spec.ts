@@ -49,6 +49,7 @@ import { createMessageMotion } from "../../../../src/Communication/Chat/ChatShel
 import { online } from "./statusShapes";
 import { badgesIn, chatSheet, createStatusStore, shellFolder, StatusStore, styleRules } from "./statusStore";
 import { typeOver, typeText } from "../messageBox";
+import { reducedMotionTokens } from "./ui/partStyle";
 
 // #region Stand-ins
 
@@ -3294,8 +3295,7 @@ describe("the panel column", () => {
         expect(over.body).toMatch(/opacity:\s*1;/);
         expect(over.body).toMatch(/transform:\s*none/);
 
-        const reduced = sheet.slice(sheet.indexOf("@media (prefers-reduced-motion: reduce)"));
-        expect(reduced.slice(0, reduced.indexOf("}"))).toMatch(new RegExp(`${distance}:\\s*0%;`));
+        expect(reducedMotionTokens()).toMatch(new RegExp(`${distance}:\\s*0%;`));
     });
 
     /** A 1100px block with Members open and the sidebar laid over the conversation from the header's button. */
@@ -8992,6 +8992,42 @@ describe("settings", () => {
         const again = await mountBlock(1200);
         expect(again.get("[data-testid='chat-shell']").attributes("data-text-size")).toBe("large");
         localStorage.clear();
+    });
+
+    // Reduced motion is this computer's, as text size is: the chat's root carries the one answer the
+    // styles still motion by, everything drawn over the chat (the settings window itself) inside it,
+    // so a choice takes at once with no reload, On stilling a computer that asks for nothing and Off
+    // moving one that asks for less, and the next page opens by it.
+    test("reduced motion picked in Settings stills the whole chat at once, its windows too, and the next page's", async () => {
+        const original = window.matchMedia;
+        let isAsked = false;
+        window.matchMedia = ((query: string) => ({ media: query, matches: query === "(prefers-reduced-motion: reduce)" && isAsked, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
+        try {
+            const w = await mountBlock(1200);
+            const root = (): string | undefined => w.get("[data-testid='chat-shell']").attributes("data-motion");
+            expect(root()).toBe("full");
+
+            await openSettings(w);
+            await openSection("appearance");
+            document.querySelectorAll<HTMLElement>("[data-testid='motion-option']")[1].click();
+            await settle();
+            expect(root()).toBe("reduced");
+            expect(settingsDialog()!.closest(".chat-shell")).toBe(w.get("[data-testid='chat-shell']").element);
+            w.unmount();
+
+            isAsked = true;
+            const again = await mountBlock(1200);
+            expect(again.get("[data-testid='chat-shell']").attributes("data-motion")).toBe("reduced");
+            await openSettings(again);
+            await openSection("appearance");
+            document.querySelectorAll<HTMLElement>("[data-testid='motion-option']")[2].click();
+            await settle();
+            expect(again.get("[data-testid='chat-shell']").attributes("data-motion")).toBe("full");
+        }
+        finally {
+            window.matchMedia = original;
+            localStorage.clear();
+        }
     });
 
     // The shell asks Rock and holds how it went, so a refusal that comes after Settings was closed is

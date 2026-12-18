@@ -36,6 +36,7 @@ import { ruleOf, styleOf } from "../ui/partStyle";
 import { badgesIn, createStatusStore, provideStatus, setsBothRings, shellFolder, StatusStore, viewer } from "../statusStore";
 import { providedSession, SessionShape } from "../sessionShapes";
 import { ComputerChoices, TextSize } from "../../../../../src/Communication/Chat/ChatShell/composables/useComputerChoices.partial";
+import { MotionChoice } from "../../../../../src/Communication/Chat/ChatShell/ui/viewport.partial";
 import { DesktopAppearance } from "../../../../../src/Communication/Chat/ChatShell/composables/usePushPage.partial";
 
 // #region Helpers
@@ -48,7 +49,7 @@ const switches = { show_profile_details: true, is_open_dm_allowed: false, reacti
 let computer: ComputerChoices;
 
 /** Which of them the browser could not keep. */
-let unkept: Ref<{ textSize: boolean, enterSending: boolean }>;
+let unkept: Ref<{ textSize: boolean, enterSending: boolean, motion: boolean }>;
 
 /**
  * Mounts the window, at its first section unless a section is given; on a phone, as the session
@@ -144,13 +145,16 @@ async function press(key: string): Promise<void> {
 beforeEach(() => {
     const textSize = ref<TextSize>("default");
     const isEnterSending = ref(true);
-    unkept = ref({ textSize: false, enterSending: false });
+    const motion = ref<MotionChoice>("system");
+    unkept = ref({ textSize: false, enterSending: false, motion: false });
     computer = {
         textSize,
         isEnterSending,
+        motion,
         unkept,
         setTextSize: jest.fn(size => void (textSize.value = size)),
-        setEnterSending: jest.fn(isOn => void (isEnterSending.value = isOn))
+        setEnterSending: jest.fn(isOn => void (isEnterSending.value = isOn)),
+        setMotion: jest.fn(choice => void (motion.value = choice))
     };
 });
 
@@ -225,7 +229,7 @@ describe("the dialog", () => {
 
         // what this computer keeps says so, since the rest follows the person everywhere
         await openSection(w, "appearance");
-        expect(help()).toEqual(["On this computer"]);
+        expect(help()).toEqual(["On this computer", "On this computer"]);
 
         await openSection(w, "conversations");
         expect(help()).toEqual([
@@ -408,6 +412,34 @@ describe("what this computer keeps", () => {
         expect(w.get("[data-testid='text-size-sample']").attributes("aria-hidden")).toBe("true");
     });
 
+    // Reduced motion is this computer's, as Text size is: it matches the computer until the person
+    // says On, to still the chat where the computer asks for nothing, or Off, to keep it moving where
+    // the computer asks for less. The chat's one answer to motion follows the choice.
+    test("Reduced motion matches the computer until picked, and is kept by the computer, not told to the block", async () => {
+        const w = mountSettings({ section: "appearance" });
+
+        const row = w.get("[data-testid='reduced-motion']");
+        expect(plain(row.get(".chat-sg-title").text())).toBe("Reduced motion");
+        expect(row.text()).toContain("On this computer");
+        const options = (): Array<[string, string | undefined]> => w.findAll("[data-testid='motion-option']").map(option => [plain(option.text()), option.attributes("aria-checked")]);
+        expect(options()).toEqual([["Match my computer", "true"], ["On", "false"], ["Off", "false"]]);
+
+        await w.findAll("[data-testid='motion-option']")[1].trigger("click");
+        expect(computer.setMotion).toHaveBeenCalledWith("on");
+        expect(options().map(option => option[1])).toEqual(["false", "true", "false"]);
+        await w.findAll("[data-testid='motion-option']")[2].trigger("click");
+        expect(computer.setMotion).toHaveBeenLastCalledWith("off");
+        expect(Object.keys(w.emitted()).filter(name => ["notify", "toggle", "sidebar"].includes(name))).toEqual([]);
+    });
+
+    test("Reduced motion on a phone matches in fewer words and is kept on the device", async () => {
+        const w = mountSettings({ section: "appearance" }, true);
+        await settle();
+
+        expect(w.findAll("[data-testid='motion-option']").map(option => plain(option.text()))).toEqual(["Match", "On", "Off"]);
+        expect(w.get("[data-testid='reduced-motion']").text()).toContain("On this device");
+    });
+
     test("Enter sends is on until turned off, and kept by the computer", async () => {
         const w = mountSettings({ section: "conversations" });
         expect(switchOf(w, "enter_sends").attributes("aria-checked")).toBe("true");
@@ -430,6 +462,13 @@ describe("what this computer keeps", () => {
         expect(said("assertive")).toBe("Couldn't save this on this computer, so it lasts until you reload.");
         await note.get("[data-testid='note-retry']").trigger("click");
         expect(computer.setTextSize).toHaveBeenCalledWith("default");
+
+        unkept.value.motion = true;
+        await settle();
+        const motionNote = w.get("[data-testid='reduced-motion'] [data-testid='switch-note']");
+        expect(plain(motionNote.text())).toBe("Couldn't save this on this computer, so it lasts until you reload. Try again");
+        await motionNote.get("[data-testid='note-retry']").trigger("click");
+        expect(computer.setMotion).toHaveBeenCalledWith("system");
 
         unkept.value.enterSending = true;
         await openSection(w, "conversations");

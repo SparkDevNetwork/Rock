@@ -4,6 +4,7 @@
          class="chat-shell chat-page"
          data-testid="chat-shell"
          :data-text-size="computer.textSize.value"
+         :data-motion="motion"
          :data-phase="shell.state.phase"
          :data-phone="isPhone ? 'true' : 'false'">
         <slot />
@@ -1231,6 +1232,7 @@
     import { applyChatTheme } from "./ui/brand.partial";
     import { provideChatSession } from "./chatSession.partial";
     import { useComputerChoices } from "./composables/useComputerChoices.partial";
+    import { useMotionAttribute } from "./ui/viewport.partial";
     import { createBackStack } from "./composables/useBackStack.partial";
     import { unlinkedAddressOf } from "./messageLink.partial";
     import { Announcer, provideAnnouncer } from "./ui/announcer.partial";
@@ -1270,6 +1272,12 @@
 
     /** This computer's own choices, which the chat draws and sends by. */
     const computer = useComputerChoices();
+
+    /**
+     * Whether motion is reduced here, by her choice for this computer or else the computer's own,
+     * which the styles still the whole chat by, all that is drawn over it inside this root included.
+     */
+    const motion = useMotionAttribute();
 
     /** Whether the church has a profile card template, whose lines a card reserves while Rock renders it. */
     const isProfileLavaConfigured = ref(config.session?.isProfileLavaConfigured === true);

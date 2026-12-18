@@ -37,6 +37,7 @@ import IconButton from "../../../../../src/Communication/Chat/ChatShell/ui/iconB
 import { computerOf, providedSession } from "../sessionShapes";
 import { busyNow, chatSheet, createStatusStore, onlineNow, shellFolder, StatusStore, styleRules, told, viewer } from "../statusStore";
 import { selectText, typeOver, typeText } from "../../messageBox";
+import { reducedMotionTokens } from "../ui/partStyle";
 
 /** The composer's own style block, for the rules jsdom cannot lay out. */
 function composerStyle(): string {
@@ -1346,9 +1347,7 @@ describe("the composer's strip for a failed send", () => {
         expect(style).not.toContain("prefers-reduced-motion");
         expect(style).toMatch(/\.chat-strip-leave-active\s*\{[^}]*grid-template-rows var\(--chat-d-row-collapse\)/);
         expect(style).toMatch(/\.chat-strip-leave-active\s*\{[^}]*margin-bottom var\(--chat-d-row-collapse\)/);
-        const sheet = readFileSync(chatSheet, "utf8");
-        const reduced = sheet.slice(sheet.indexOf("@media (prefers-reduced-motion: reduce)"));
-        expect(reduced).toMatch(/--chat-d-row-collapse: 0ms;/);
+        expect(reducedMotionTokens()).toMatch(/--chat-d-row-collapse: 0ms;/);
     });
 
     // The strip belongs to the place it was raised in: moving to another place takes it away with

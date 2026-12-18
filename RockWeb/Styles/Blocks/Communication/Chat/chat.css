@@ -564,44 +564,55 @@
     (staggers, view switches, the tab thumb, a row collapsing, the "Joined" pop) skipped. Color
     changes stay, so a jumped-to message still shows its ring, fading in where it stands. Looping
     decoration stops; a busy spinner stays, since it says something is happening.
+
+    Whether motion is reduced is answered once, in viewport.partial.ts: the person's choice for
+    this computer where they made one, else what the computer asks. Every chat root carries that
+    answer as data-motion from its first render, and dialogs, menus and tips are drawn inside the
+    root, so this block reaches all of them; no query here asks the computer behind the choice.
 */
-@media (prefers-reduced-motion: reduce) {
-    .chat-shell {
-        --chat-rise: 0px;
-        --chat-pop-scale: 1;
-        --chat-spring-from: 1;
-        --chat-ring-from: 0px;
-        --chat-d-ring-wait: 0ms;
-        --chat-t-msg: 140ms;
-        --chat-t-panel: 160ms;
-        --chat-d-view: 0ms;
-        --chat-d-tab-thumb: 0ms;
-        --chat-d-stagger: 0ms;
-        --chat-d-cascade: 0ms;
-        --chat-d-row-collapse: 0ms;
-        --chat-d-move: 0ms;
-        /* The message bar shows and hides by its own fades, at their own times, with no rise or sink. */
-        --chat-d-tools-move: 0ms;
-        --chat-d-img-in: 140ms;
-        --chat-d-reveal: 140ms;
-        --chat-rise-sm: 0px;
-        --chat-rise-sheet: 0%;
-        --chat-nudge: 0px;
-        --chat-glyph-grow: 1;
-        --chat-press-deep: 1;
-        --chat-press-shallow: 1;
-        --chat-roll-from: 0%;
-        --chat-d-spring: var(--chat-t-fast);
-        --chat-d-sheet-out: var(--chat-t-fast);
-        --chat-d-progress: 0ms;
-        /*
-            Every decorative loop plays var(--chat-loop-stop, its own name), and the stop is set
-            here alone, so each loop, a part's scoped one too, does not run at all: no animation
-            ticking every frame drawn still. The typing dots, with no bob, stand at full strength.
-        */
-        --chat-loop-stop: none;
-        --chat-bob-dim: 1;
-    }
+.chat-shell[data-motion="reduced"] {
+    --chat-rise: 0px;
+    --chat-pop-scale: 1;
+    --chat-spring-from: 1;
+    --chat-ring-from: 0px;
+    --chat-d-ring-wait: 0ms;
+    --chat-t-msg: 140ms;
+    --chat-t-panel: 160ms;
+    --chat-d-view: 0ms;
+    --chat-d-tab-thumb: 0ms;
+    --chat-d-stagger: 0ms;
+    --chat-d-cascade: 0ms;
+    --chat-d-row-collapse: 0ms;
+    --chat-d-move: 0ms;
+    /* The message bar shows and hides by its own fades, at their own times, with no rise or sink. */
+    --chat-d-tools-move: 0ms;
+    --chat-d-img-in: 140ms;
+    --chat-d-reveal: 140ms;
+    --chat-rise-sm: 0px;
+    --chat-rise-sheet: 0%;
+    --chat-nudge: 0px;
+    --chat-glyph-grow: 1;
+    --chat-press-deep: 1;
+    --chat-press-shallow: 1;
+    --chat-roll-from: 0%;
+    --chat-d-spring: var(--chat-t-fast);
+    --chat-d-sheet-out: var(--chat-t-fast);
+    --chat-d-progress: 0ms;
+    /*
+        Every decorative loop plays var(--chat-loop-stop, its own name), and the stop is set
+        here alone, so each loop, a part's scoped one too, does not run at all: no animation
+        ticking every frame drawn still. The typing dots, with no bob, stand at full strength.
+    */
+    --chat-loop-stop: none;
+    --chat-bob-dim: 1;
+    /*
+        A slide moves and nothing else, so under reduced motion it plays the fade in its place:
+        each slide plays var(--chat-slide-in-stop, chat-slide-in), and its stop is set here alone.
+        A keyframes rule cannot be chosen by an attribute, so the fades are named rather than the
+        slides redrawn.
+    */
+    --chat-slide-in-stop: chat-fade-in;
+    --chat-slide-out-stop: chat-fade-out;
 }
 
 /*
@@ -609,9 +620,9 @@
     motion changed here changes everywhere it plays. A motion that moves reads its distance from a
     token, and a part names a distance of its own only through the set's own variable (such as
     --chat-pop-from); under reduced motion every distance is nothing, so a rise is left a fade and
-    no part needs a reduced-motion rule. The few motions that move and nothing else are redrawn as
-    fades in the reduced-motion block after the set; a loop that decorates plays through the loop
-    stop, so under reduced motion it does not play.
+    no part needs a reduced-motion rule. The two slides, which move and nothing else, play through
+    their stops, which reduced motion sets to the fades; a loop that decorates plays through the
+    loop stop, so under reduced motion it does not play.
 */
 
 /* Fade: opacity only, for scrims, swaps and anything that appears where it stands. */
@@ -722,7 +733,8 @@
 
 /*
     Slide: moves and nothing else, for a part whose fade runs beside it on its own clock. A sheet
-    slides its whole height; the message tools by --chat-slide-from and --chat-slide-to.
+    slides its whole height; the message tools by --chat-slide-from and --chat-slide-to. A part plays
+    each through its stop, var(--chat-slide-in-stop, chat-slide-in), so reduced motion fades instead.
 */
 @keyframes chat-slide-in {
     from {
@@ -826,25 +838,6 @@
     30% {
         opacity: 1;
         transform: translateY(calc(var(--chat-rise-sm) / -2));
-    }
-}
-
-/*
-    Reduced motion: what only moves becomes a fade. A later definition under a matching query
-    replaces the one above. A loop is never redrawn still here, since a still loop keeps running;
-    the loop stop ends it instead.
-*/
-@media (prefers-reduced-motion: reduce) {
-    @keyframes chat-slide-in {
-        from {
-            opacity: 0;
-        }
-    }
-
-    @keyframes chat-slide-out {
-        to {
-            opacity: 0;
-        }
     }
 }
 

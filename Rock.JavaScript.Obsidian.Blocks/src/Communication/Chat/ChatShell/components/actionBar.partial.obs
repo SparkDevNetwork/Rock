@@ -199,13 +199,13 @@ img.chat-tool-glyph {
 */
 .chat-tools-enter-active {
     --chat-slide-from: var(--chat-rise-sm);
-    animation: chat-slide-in var(--chat-d-tools-move) var(--chat-ease-in), chat-fade-in var(--chat-d-tools-show) linear;
+    animation: var(--chat-slide-in-stop, chat-slide-in) var(--chat-d-tools-move) var(--chat-ease-in), chat-fade-in var(--chat-d-tools-show) linear;
 }
 
 .chat-tools-leave-active {
     --chat-slide-to: var(--chat-rise-sm);
     pointer-events: none;
-    animation: chat-slide-out var(--chat-d-tools-move) var(--chat-ease-in) forwards, chat-fade-out var(--chat-d-tools-hide) linear forwards;
+    animation: var(--chat-slide-out-stop, chat-slide-out) var(--chat-d-tools-move) var(--chat-ease-in) forwards, chat-fade-out var(--chat-d-tools-hide) linear forwards;
 }
 </style>
 

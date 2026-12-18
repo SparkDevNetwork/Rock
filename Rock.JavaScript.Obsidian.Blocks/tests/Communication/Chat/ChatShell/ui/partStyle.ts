@@ -28,6 +28,16 @@ const sheetKeyframes = (): Set<string> => {
     return new Set([...sheet.matchAll(/@keyframes\s+([\w-]+)/g)].map(match => match[1]));
 };
 
+/**
+ * The motion tokens of a chat root where reduced motion is chosen: the body of the token sheet's
+ * one rule on `.chat-shell[data-motion="reduced"]`, comments removed. The root's data-motion is the
+ * one answer, so every still part is a token set here.
+ */
+export function reducedMotionTokens(): string {
+    const sheet = readFileSync(resolve(__dirname, "../../../../../../RockWeb/Styles/Blocks/Communication/Chat/chat.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    return ruleOf(sheet, '.chat-shell[data-motion="reduced"]');
+}
+
 /** A part's style blocks, comments removed, whitespace in selectors kept single. */
 export function styleOf(file: string): string {
     const text = readFileSync(resolve(uiFolder, file), "utf8");
