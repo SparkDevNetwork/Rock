@@ -178,6 +178,24 @@ namespace Rock.Jobs
         /// </summary>
         private int _noteWatchNotificationsSent = 0;
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Emails people who watch a note, person, or other record when a new note is added. It marks those notes as notified.
+
+                Settings:
+                - NoteWatchNotificationEmail: Guid of a system communication, from ListSystemCommunications. Blank uses the default note watch email, so emails are still sent.
+                - CutoffDays: days. Older notes get no notice. Blank uses 7.
+
+                Example settings:
+                [
+                    { "key": "NoteWatchNotificationEmail", "value": "21B92DE2-6825-45F3-BD27-43B47FE490D8" },
+                    { "key": "CutoffDays", "value": "7" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

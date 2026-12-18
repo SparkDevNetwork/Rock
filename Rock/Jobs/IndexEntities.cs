@@ -57,6 +57,24 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Deletes and rebuilds the Universal Search index. Search can return fewer results while it runs. It is a heavy job, so run it off hours.
+
+                Settings:
+                - IndexAllEntities: True or False. It must be False for EntityFilter to be used.
+                - EntityFilter: integer Ids of entity types separated by commas, not Guids. Get the IdKey from ListEntityTypes and convert it with ConvertIdKeyToId. Only entity types with indexing turned on count. Blank indexes all of them.
+
+                Example settings:
+                [
+                    { "key": "IndexAllEntities", "value": "False" },
+                    { "key": "EntityFilter", "value": "15,16" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

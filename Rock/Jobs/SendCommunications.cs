@@ -93,6 +93,24 @@ namespace Rock.Jobs
 
         #region Methods
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Sends the queued and scheduled communications. Email, SMS, and push messages go to real people. It also marks recipients as failed when a communication is too old, and sends metric reminders. Email and SMS services can charge for each message. Rock needs this job to run often.
+
+                Settings:
+                - ExpirationPeriod: days after which an unsent communication is no longer sent.
+                - ParallelCommunications: how many communications to send at the same time. It must be 1 or more. Warning: 0 makes the job hang and no communication is sent. Blank uses 3.
+
+                Example settings:
+                [
+                    { "key": "ExpirationPeriod", "value": "3" },
+                    { "key": "ParallelCommunications", "value": "3" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()" />
         public override void Execute()
         {

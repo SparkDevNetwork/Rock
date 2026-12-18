@@ -147,6 +147,34 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Downloads scheduled payments that the financial gateways have processed. It creates transactions and batches. It can email receipts and failed payment notices, and start a workflow for each failed payment.
+
+                Settings:
+                - DaysBack: how many days back to look for payments.
+                - BatchNamePrefix: text at the start of each new batch name.
+                - ReceiptEmail: Guid of a system communication, from ListSystemCommunications. Blank sends no receipts.
+                - FailedPaymentEmail: Guid of a system communication, from ListSystemCommunications. Blank sends no failure notices.
+                - FailedPaymentWorkflow: Guid of a workflow type, from LookupWorkflowTypes. Blank starts none.
+                - TargetGateway: Guid of one financial gateway. Blank uses every active gateway. No tool lists gateways, so ask the person for the Guid or leave it blank.
+                - VerboseLogging: True or False. True adds more detail to the job status.
+
+                Example settings (replace each Guid that starts with 00000000 with a real one):
+                [
+                    { "key": "DaysBack", "value": "7" },
+                    { "key": "BatchNamePrefix", "value": "Online Giving" },
+                    { "key": "ReceiptEmail", "value": "00000000-0000-0000-0000-000000000001" },
+                    { "key": "FailedPaymentEmail", "value": "00000000-0000-0000-0000-000000000002" },
+                    { "key": "FailedPaymentWorkflow", "value": "00000000-0000-0000-0000-000000000003" },
+                    { "key": "TargetGateway", "value": "" },
+                    { "key": "VerboseLogging", "value": "True" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

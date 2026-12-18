@@ -86,6 +86,22 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Sends class announcements that have not been sent, by email or SMS, and emails students a digest of their newly available activities.
+
+                Settings:
+                - SystemCommunication: Guid of a system communication, from ListSystemCommunications. It is used for the class announcements.
+
+                Example settings:
+                [
+                    { "key": "SystemCommunication", "value": "8824EE58-CB4C-47E8-BB86-1944C64C6C95" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

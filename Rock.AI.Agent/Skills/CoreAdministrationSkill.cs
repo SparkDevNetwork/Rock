@@ -26,7 +26,7 @@ namespace Rock.AI.Agent.Skills;
 /// <summary>
 /// Provides access to Rock's core configuration metadata: defined types and
 /// values, entity types, categories, field types, attribute definitions,
-/// system communications, and locations.
+/// system communications, locations, and scheduled jobs.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -39,10 +39,12 @@ namespace Rock.AI.Agent.Skills;
 /// identity only, meaning IdKey, Name, and whatever is needed to choose between
 /// rows; everything else belongs to the matching <c>Get</c>. And a fully qualified
 /// class name is only ever output, never a parameter, so a misspelled class name
-/// cannot be expressed.
+/// cannot be expressed. Job types are the one exception, because a job class has
+/// no other key. <see cref="GetServiceJobAvailableAttributes"/> explains how that
+/// is kept safe.
 /// </para>
 /// </remarks>
-[Description( "Provides access to Rock's core configuration metadata: defined types and values, entity types, categories, field types, attributes, system communications, and locations (addresses and named places such as buildings and rooms)." )]
+[Description( "Provides access to Rock's core configuration metadata: defined types and values, entity types, categories, field types, attributes, system communications, locations (addresses and named places such as buildings and rooms), and scheduled jobs (their health, settings, and runs)." )]
 [AgentSkillGuid( "6DBD6867-2E0B-4D2E-9BF9-B34B77E4E94B" )]
 [EntityTypeGuid( "55EB1E6F-EFBF-4E9C-BA11-DBC7147DA342" )]
 internal sealed partial class CoreAdministrationSkill : AgentSkillComponent

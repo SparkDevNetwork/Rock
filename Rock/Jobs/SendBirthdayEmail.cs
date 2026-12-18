@@ -60,6 +60,26 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Emails every active, living person whose birthday is today. Running it twice in one day sends the email twice, so schedule it once a day.
+
+                Settings:
+                - ConnectionStatuses: Guids of Connection Status defined values separated by commas, from ListDefinedValues. Blank includes all.
+                - AgeRange: lowest and highest age, separated by a comma. Leave one side empty for no limit, such as 18, for 18 and older. People with no birth year are always included.
+                - BirthdayEmail: Guid of a system communication, from ListSystemCommunications.
+
+                Example settings (replace each Guid that starts with 00000000 with a real one):
+                [
+                    { "key": "ConnectionStatuses", "value": "00000000-0000-0000-0000-000000000001,00000000-0000-0000-0000-000000000002" },
+                    { "key": "AgeRange", "value": "4,18" },
+                    { "key": "BirthdayEmail", "value": "00000000-0000-0000-0000-000000000003" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()" />
         public override void Execute()
         {

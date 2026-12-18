@@ -46,6 +46,16 @@ namespace Rock.Jobs
 
         #endregion Constructor
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Runs the connection campaigns. It finds the people in each active campaign, creates connection requests for them, and assigns the requests to connectors. The campaigns are configured in the connection campaign screens, not on this job.
+
+                This job takes no settings.
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

@@ -78,6 +78,22 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Rebuilds the saved results of persisted data views that are due. It sends no messages.
+
+                Settings:
+                - SqlCommandTimeout: seconds a SQL command may run. Blank uses 300.
+
+                Example settings:
+                [
+                    { "key": "SqlCommandTimeout", "value": "300" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

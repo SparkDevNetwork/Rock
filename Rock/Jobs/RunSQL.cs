@@ -58,6 +58,24 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Runs a SQL statement directly on the Rock database. It can change or delete any data, and it cannot be undone. Show the exact SQL to the person and get a clear yes before you save or run it.
+
+                Settings:
+                - SQLQuery: the SQL to run.
+                - CommandTimeout: seconds the SQL may run. It uses 180 when it is blank or left out of a new job.
+
+                Example settings:
+                [
+                    { "key": "SQLQuery", "value": "DELETE FROM [_com_example_ImportLog] WHERE [CreatedDateTime] < DATEADD( DAY, -30, GETDATE() )" },
+                    { "key": "CommandTimeout", "value": "180" }
+                ]
+                """;
+        }
+
         /// <summary>
         /// Job that will run quick SQL queries on a schedule.
         /// </summary>

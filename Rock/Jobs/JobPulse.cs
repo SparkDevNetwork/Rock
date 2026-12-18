@@ -64,6 +64,22 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Loads every other job into the scheduler and picks up changes to them, about once a minute. Every scheduled job depends on it. It cannot be turned off, rescheduled, or run by hand.
+
+                Settings:
+                - SetJobPulseDateTimeGlobalAttribute: True or False. True also saves the last run time in a global attribute.
+
+                Example settings:
+                [
+                    { "key": "SetJobPulseDateTimeGlobalAttribute", "value": "False" }
+                ]
+                """;
+        }
+
         /// <summary> 
         /// System job that allows Rock to monitor the jobs engine
         /// </summary>

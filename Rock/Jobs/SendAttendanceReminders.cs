@@ -136,6 +136,32 @@ namespace Rock.Jobs
         /// </summary>
         public SendAttendanceReminder() { }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Reminds group leaders by email, SMS, or push to enter attendance for groups of one type. It sends nothing and ends with a warning when the group type does not take attendance, or when the group type sends its own reminders through the Send Group Attendance Reminders job.
+
+                Settings:
+                - GroupType: Guid of a group type, from LookupGroupTypes.
+                - SystemEmail: Guid of a system communication, from ListSystemCommunications.
+                - SendReminders: days after the meeting to remind again, as whole numbers separated by commas. The meeting day is always included.
+                - SendUsingConfiguration: 1 for Email, 2 for SMS, or 0 for each person's own preference.
+                - ParentGroup: Guid of a group, from ListGroups. Only groups under it are included. Blank includes all groups of the type.
+                - Campuses: Guids of campuses separated by commas, from LookupCampuses. Blank includes all.
+
+                Example settings (replace each Guid that starts with 00000000 with a real one):
+                [
+                    { "key": "GroupType", "value": "50FCFB30-F51A-49DF-86F4-2B176EA1820B" },
+                    { "key": "SystemEmail", "value": "ED567FDE-A3B4-4827-899D-C2740DF3E5DA" },
+                    { "key": "SendReminders", "value": "2,4" },
+                    { "key": "SendUsingConfiguration", "value": "1" },
+                    { "key": "ParentGroup", "value": "00000000-0000-0000-0000-000000000001" },
+                    { "key": "Campuses", "value": "00000000-0000-0000-0000-000000000002,00000000-0000-0000-0000-000000000003" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()" />
         public override void Execute()
         {

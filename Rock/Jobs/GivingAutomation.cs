@@ -116,6 +116,24 @@ namespace Rock.Jobs
 
         #region Execute
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Updates the giving classification and giving journey attributes on people. It also creates giving alerts, and each alert type can send email, publish a bus event, or start a workflow. The alert types are set in the Giving Automation screens, not on this job.
+
+                Settings:
+                - MaxDaysSinceLastGift: days. Used on the first run only: people whose last gift is older are not classified. Later runs start from the last run.
+                - CommandTimeout: seconds a SQL command may run. Blank uses 180.
+
+                Example settings:
+                [
+                    { "key": "MaxDaysSinceLastGift", "value": "548" },
+                    { "key": "CommandTimeout", "value": "180" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

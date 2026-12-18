@@ -131,6 +131,24 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Updates interaction session records with their counts and durations, and links interactions to the records they are about. It sends no messages.
+
+                Settings:
+                - CommandTimeout: seconds a SQL command may run. Blank uses 3600.
+                - LookbackMaximumForRelated: days to look back for interactions to relate.
+
+                Example settings:
+                [
+                    { "key": "CommandTimeout", "value": "3600" },
+                    { "key": "LookbackMaximumForRelated", "value": "1" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

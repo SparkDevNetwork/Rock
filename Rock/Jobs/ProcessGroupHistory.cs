@@ -85,6 +85,22 @@ namespace Rock.Jobs
 
         #region Methods
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Saves history snapshots of groups, members, and group locations, for the group types that have group history turned on. It adds history records and sends no messages.
+
+                Settings:
+                - CommandTimeout: seconds a SQL command may run. Blank uses 300.
+
+                Example settings:
+                [
+                    { "key": "CommandTimeout", "value": "300" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()" />
         public override void Execute()
         {

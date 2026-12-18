@@ -46,6 +46,16 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Continues the active saved workflows that are due by the processing interval on their workflow type. The side effects are whatever those workflows do, such as sending email or changing records.
+
+                This job takes no settings.
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

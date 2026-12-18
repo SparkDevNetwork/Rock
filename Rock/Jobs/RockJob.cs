@@ -55,6 +55,44 @@ namespace Rock.Jobs
         /// <value>The service job identifier.</value>
         public int ServiceJobId { get; private set; }
 
+        /*
+            12/16/26 - CLAUDE
+
+            A null result means "this job has not described itself to AI agents".
+            The agent tools then refuse to write the job's settings, but still let
+            the job be listed, scheduled, and run. The agent tools create the job
+            with its parameterless constructor and call only this method, so an
+            override must return fixed text and must not read job settings or the
+            database.
+
+            Reason: A setting written in the wrong format saves without an error and
+            then fails at run time.
+        */
+
+        /// <summary>
+        /// <para>
+        /// Gets plain text that tells an AI agent what this job does and how to
+        /// write its settings. The default is <c>null</c>, which means an agent can
+        /// schedule and run the job but cannot change its settings.
+        /// </para>
+        /// <para>
+        /// Include what the job does and its side effects, such as messages sent or
+        /// records deleted. Include the format of each setting that its field type
+        /// does not make clear, and where to find any Guid or Id it needs. End with
+        /// one complete example of the settings as a JSON array of objects that have
+        /// a <c>key</c> and a <c>value</c>.
+        /// </para>
+        /// <para>
+        /// An agent cannot set a secret, such as a password. Say that a person must
+        /// enter it on the job's page, and leave it out of the example.
+        /// </para>
+        /// </summary>
+        /// <returns>The instructions, or <c>null</c> if the job has none.</returns>
+        public virtual string GetAgentInstructions()
+        {
+            return null;
+        }
+
         /// <summary>
         /// Gets the name of the service job.
         /// </summary>

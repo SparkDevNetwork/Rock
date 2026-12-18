@@ -298,6 +298,28 @@ namespace Rock.Jobs
             }
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Emails people about new approved comments on their prayer requests since the last run.
+
+                Settings:
+                - SystemEmail: Guid of a system communication, from ListSystemCommunications.
+                - PrayerCategories: Guids of prayer categories separated by commas, from LookupPrayerCategories. Blank includes all.
+                - IncludeChildCategories: True or False. True also includes the categories below the chosen ones.
+                - SaveCommunications: True or False. True saves each email in the communication history of the person.
+
+                Example settings (replace each Guid that starts with 00000000 with a real one):
+                [
+                    { "key": "SystemEmail", "value": "FAEA9DE5-62CE-4EEE-960B-C06103E97AA9" },
+                    { "key": "PrayerCategories", "value": "00000000-0000-0000-0000-000000000001,00000000-0000-0000-0000-000000000002" },
+                    { "key": "IncludeChildCategories", "value": "True" },
+                    { "key": "SaveCommunications", "value": "False" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

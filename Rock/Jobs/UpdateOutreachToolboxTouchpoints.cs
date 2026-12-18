@@ -158,6 +158,34 @@ namespace Rock.Jobs
         #region Methods
 
         /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Creates outreach touchpoints for people who use the mobile app and sends them push notifications in the morning, afternoon, and evening. It must run at least once an hour.
+
+                Settings:
+                - MorningNotificationHour: hour from 0 to 23. Blank uses 7.
+                - AfternoonNotificationHour: hour from 0 to 23. Blank uses 13.
+                - EveningNotificationHour: hour from 0 to 23. Blank uses 18.
+                - RelationshipPulseIntervalInDays: days between relationship check-ins for the same person.
+                - MaximumActivePulseTouchpoints: most relationship check-ins a person can have open at once.
+                - MobileApplication: integer Id of a mobile app site, not a Guid or an IdKey. Get the IdKey from LookupSites and convert it with ConvertIdKeyToId. Blank uses the first active mobile app.
+                - CommandTimeout: seconds a SQL command may run. Blank uses 300.
+
+                Example settings:
+                [
+                    { "key": "MorningNotificationHour", "value": "7" },
+                    { "key": "AfternoonNotificationHour", "value": "13" },
+                    { "key": "EveningNotificationHour", "value": "18" },
+                    { "key": "RelationshipPulseIntervalInDays", "value": "120" },
+                    { "key": "MaximumActivePulseTouchpoints", "value": "3" },
+                    { "key": "MobileApplication", "value": "5" },
+                    { "key": "CommandTimeout", "value": "300" }
+                ]
+                """;
+        }
+
+        /// <inheritdoc/>
         public override void Execute()
         {
             var morningHour = GetAttributeValue( AttributeKey.MorningNotificationHour ).AsInteger();

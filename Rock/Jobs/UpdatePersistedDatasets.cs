@@ -51,6 +51,16 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Rebuilds the persisted datasets that are due. It runs the Lava stored on each dataset.
+
+                This job takes no settings.
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

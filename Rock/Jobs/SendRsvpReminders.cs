@@ -70,6 +70,22 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Sends reminders to people who answered Yes to a group RSVP, by email or SMS. The timing and the message come from the group type or the group. Running it twice in one day sends the reminders twice, so schedule it once a day.
+
+                Settings:
+                - GroupType: Guid of a group type, from LookupGroupTypes. It must have RSVP turned on. Blank includes every group type with RSVP.
+
+                Example settings (replace each Guid that starts with 00000000 with a real one):
+                [
+                    { "key": "GroupType", "value": "00000000-0000-0000-0000-000000000001" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

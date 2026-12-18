@@ -61,6 +61,22 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Syncs folders and files from the outside media accounts into Rock. A full sync also downloads viewing analytics. It can create content channel items for new media.
+
+                Settings:
+                - LimitFullSyncToOnceADay: True or False. True does the slower full sync only once a day, and a quick sync on the other runs.
+
+                Example settings:
+                [
+                    { "key": "LimitFullSyncToOnceADay", "value": "True" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

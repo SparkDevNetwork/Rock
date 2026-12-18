@@ -215,6 +215,44 @@ namespace Rock.Jobs
         /// </summary>
         static internal bool IsRunningFromUnitTest { get; set; }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Runs daily maintenance. It deletes old exceptions, audit logs, cached files, interactions, workflows, logs, temporary files, and expired sessions that are past their retention. It removes duplicate group members, trims job history, and updates ages and other calculated values. Deleted data cannot be brought back, so do not shorten a retention period without a clear request.
+
+                Settings:
+                - RemovedExpiredSavedAccountDays: days after a saved payment account expires before it is deleted. 0 deletes it as soon as it expires. Blank never deletes.
+                - DaysKeepExceptions: days to keep exceptions. Blank uses 30.
+                - AuditLogExpirationDays: days to keep audit logs. Blank uses 14.
+                - DaysKeepCachedFiles: days to keep cached files.
+                - BaseCacheDirectory: server folder that holds the cached files. The path must contain App_Data and Cache. Do not change it without a clear request, because old files in it are deleted.
+                - MaxMetaphoneNames: most names to process for sounds-like search in one run.
+                - BatchCleanupAmount: records to delete at a time, from 1000 to 10000.
+                - CommandTimeout: seconds a SQL command may run.
+                - FixAttendanceRecordsNeverMarkedPresent: True or False. True changes old check-in attendance that was never marked present.
+                - StaleAnonymousVisitorRecordRetentionPeriodInDays: days to keep anonymous visitor records that are no longer used. Blank uses 365.
+                - RemoveBenevolenceRequestsWithoutAPerson: days. This setting has no effect in this version of Rock.
+                - CampusAverageWeekendAttendanceCalculationPeriodWeeks: weeks used to calculate the average weekend attendance of a campus.
+
+                Example settings:
+                [
+                    { "key": "RemovedExpiredSavedAccountDays", "value": "" },
+                    { "key": "DaysKeepExceptions", "value": "30" },
+                    { "key": "AuditLogExpirationDays", "value": "14" },
+                    { "key": "DaysKeepCachedFiles", "value": "14" },
+                    { "key": "BaseCacheDirectory", "value": "~/App_Data/Cache" },
+                    { "key": "MaxMetaphoneNames", "value": "500" },
+                    { "key": "BatchCleanupAmount", "value": "1000" },
+                    { "key": "CommandTimeout", "value": "900" },
+                    { "key": "FixAttendanceRecordsNeverMarkedPresent", "value": "False" },
+                    { "key": "StaleAnonymousVisitorRecordRetentionPeriodInDays", "value": "365" },
+                    { "key": "RemoveBenevolenceRequestsWithoutAPerson", "value": "180" },
+                    { "key": "CampusAverageWeekendAttendanceCalculationPeriodWeeks", "value": "4" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()" />
         public override void Execute()
         {

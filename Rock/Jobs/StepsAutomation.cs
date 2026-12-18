@@ -102,6 +102,24 @@ namespace Rock.Jobs
 
         #endregion Constructors
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Creates or completes steps for the people in the auto-complete data view of each step type. It changes step records, and a completed step can start workflows.
+
+                Settings:
+                - DuplicatePreventionDayRange: days. No new step is added when the person already got one within this many days.
+                - CommandTimeout: seconds a SQL command may run. Blank uses 180.
+
+                Example settings:
+                [
+                    { "key": "DuplicatePreventionDayRange", "value": "7" },
+                    { "key": "CommandTimeout", "value": "180" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

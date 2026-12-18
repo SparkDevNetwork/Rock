@@ -79,6 +79,22 @@ namespace Rock.Jobs
         #endregion Constructor
 
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Runs the person clean-up rules from the Data Automation settings page. It can make people active or inactive, change family campus, move adult children to their own family, fill in gender, and change connection and family status. The rules are set on that page, not on this job.
+
+                Settings:
+                - CommandTimeout: seconds a SQL command may run. Blank uses 180.
+
+                Example settings:
+                [
+                    { "key": "CommandTimeout", "value": "180" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

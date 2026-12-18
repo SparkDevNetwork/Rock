@@ -91,6 +91,30 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Updates the eRA (Estimated Regular Attender) status, giving, and attendance analytics of every family. It changes person attributes and history, and can start workflows. It is a heavy job, so run it off hours and not more than daily.
+
+                Settings:
+                - EraEntryWorkflow: Guid of a workflow type, from LookupWorkflowTypes. Started when a family becomes eRA.
+                - EraExitWorkflow: Guid of a workflow type, from LookupWorkflowTypes. Started when a family stops being eRA.
+                - SetVisitDates: True or False. True also updates the first and second visit dates.
+                - CommandTimeout: seconds a SQL command may run. Blank uses 3600.
+                - WriteEraHistory: True or False. True writes a person history record when the eRA status changes.
+
+                Example settings (replace each Guid that starts with 00000000 with a real one):
+                [
+                    { "key": "EraEntryWorkflow", "value": "00000000-0000-0000-0000-000000000001" },
+                    { "key": "EraExitWorkflow", "value": "00000000-0000-0000-0000-000000000002" },
+                    { "key": "SetVisitDates", "value": "True" },
+                    { "key": "CommandTimeout", "value": "3600" },
+                    { "key": "WriteEraHistory", "value": "True" }
+                ]
+                """;
+        }
+
         /// <summary>
         /// Job that will run quick SQL queries on a schedule.
         /// </summary>

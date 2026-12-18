@@ -98,6 +98,26 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Emails section leaders a summary of attendance for the groups below them. It sends again on every run, so schedule it once a week.
+
+                Settings:
+                - ParentGroup: Guid of a group, from ListGroups. It is the top of the group tree to summarize.
+                - SystemCommunication: Guid of a system communication, from ListSystemCommunications.
+                - DateRange: 1 for the current week or 2 for the previous week.
+
+                Example settings (replace each Guid that starts with 00000000 with a real one):
+                [
+                    { "key": "ParentGroup", "value": "00000000-0000-0000-0000-000000000001" },
+                    { "key": "SystemCommunication", "value": "00000000-0000-0000-0000-000000000002" },
+                    { "key": "DateRange", "value": "2" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

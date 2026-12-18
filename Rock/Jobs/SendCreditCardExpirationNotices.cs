@@ -94,6 +94,28 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Finds people with a scheduled gift on a credit card that expires next month. It emails them and can start a workflow for each one. It can also delete saved payment accounts that have expired.
+
+                Settings:
+                - ExpiringCreditCardEmail: Guid of a system communication, from ListSystemCommunications. Blank sends no email.
+                - Workflow: Guid of a workflow type, from LookupWorkflowTypes. It is started for each person, with the Person, Card, and Expiring attributes set. Blank starts none.
+                - RemovedExpiredSavedAccountDays: days after a saved payment account expires before it is deleted. 0 deletes it as soon as it expires. Blank never deletes.
+                - EnableSendingBusEvent: True or False. True publishes a message bus event for each card.
+
+                Example settings (replace each Guid that starts with 00000000 with a real one):
+                [
+                    { "key": "ExpiringCreditCardEmail", "value": "00000000-0000-0000-0000-000000000001" },
+                    { "key": "Workflow", "value": "00000000-0000-0000-0000-000000000002" },
+                    { "key": "RemovedExpiredSavedAccountDays", "value": "" },
+                    { "key": "EnableSendingBusEvent", "value": "False" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

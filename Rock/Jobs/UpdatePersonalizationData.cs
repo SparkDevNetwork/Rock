@@ -71,6 +71,22 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Updates which people are in each personalization segment. It sends no messages.
+
+                Settings:
+                - CommandTimeoutSeconds: seconds a SQL command may run. Blank uses 180.
+
+                Example settings:
+                [
+                    { "key": "CommandTimeoutSeconds", "value": "180" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

@@ -94,6 +94,28 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Emails group leaders a list of members who do not meet the group requirements. It sends again on every run while members do not meet them.
+
+                Settings:
+                - NotificationEmailTemplate: Guid of a system communication, from ListSystemCommunications.
+                - GroupTypes: Guids of group types separated by commas, from LookupGroupTypes.
+                - NotifyParentLeaders: 0 for no parent leaders, 1 for leaders of the direct parent group, or 2 for leaders of all parent groups.
+                - AccountabilityGroup: Guid of a group, from ListGroups. Its members get a summary of all the groups. Blank sends no summary.
+
+                Example settings (replace each Guid that starts with 00000000 with a real one):
+                [
+                    { "key": "NotificationEmailTemplate", "value": "00000000-0000-0000-0000-000000000001" },
+                    { "key": "GroupTypes", "value": "00000000-0000-0000-0000-000000000002,00000000-0000-0000-0000-000000000003" },
+                    { "key": "NotifyParentLeaders", "value": "0" },
+                    { "key": "AccountabilityGroup", "value": "00000000-0000-0000-0000-000000000004" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

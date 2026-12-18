@@ -95,6 +95,26 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Sends schedule confirmation requests and reminders to people who are scheduled to serve, by email or SMS. It records each one so it is not sent twice.
+
+                Settings:
+                - RootGroup: Guid of a group, from ListGroups. Only this group and the groups below it are included. Set RootGroup or GroupDataView, not both. Blank for both includes every group.
+                - GroupDataView: Guid of a data view of groups, from ListDataViews. Groups below them are not included.
+                - CommandTimeoutSeconds: seconds a SQL command may run. Blank uses 180.
+
+                Example settings (replace each Guid that starts with 00000000 with a real one):
+                [
+                    { "key": "RootGroup", "value": "00000000-0000-0000-0000-000000000001" },
+                    { "key": "GroupDataView", "value": "" },
+                    { "key": "CommandTimeoutSeconds", "value": "180" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

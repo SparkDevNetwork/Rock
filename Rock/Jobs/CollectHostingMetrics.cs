@@ -158,6 +158,24 @@ namespace Rock.Jobs
 
         #endregion
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Saves metric values about database connection pools, and deletes the oldest values past the limit. It fails unless database performance counters are turned on in web.config, which an agent cannot do.
+
+                Settings:
+                - MaximumMetricstoRetain: how many values to keep for each metric. Older values are deleted. Blank uses 10000. Note the lowercase "to" in the key.
+                - CommandTimeout: seconds a SQL command may run. Blank uses 3600.
+
+                Example settings:
+                [
+                    { "key": "MaximumMetricstoRetain", "value": "10000" },
+                    { "key": "CommandTimeout", "value": "3600" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

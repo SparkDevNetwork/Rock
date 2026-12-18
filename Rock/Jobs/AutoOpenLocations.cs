@@ -71,6 +71,24 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Opens closed rooms for check-in. It sets inactive named locations of type Room back to active. It changes location records and sends no messages.
+
+                Settings:
+                - ParentLocation: Guid of a named location, from ListLocations. Only rooms below it are opened. Blank opens rooms everywhere.
+                - ReopenPeriod: minutes. Only rooms changed within this many minutes are opened. Blank opens every closed room.
+
+                Example settings (replace each Guid that starts with 00000000 with a real one):
+                [
+                    { "key": "ParentLocation", "value": "00000000-0000-0000-0000-000000000001" },
+                    { "key": "ReopenPeriod", "value": "1440" }
+                ]
+                """;
+        }
+
         /// <summary>
         /// Job to get a National Change of Address (NCOA) report for all active people's addresses.
         /// </summary>

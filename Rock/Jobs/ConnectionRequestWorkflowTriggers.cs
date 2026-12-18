@@ -63,6 +63,16 @@ namespace Rock.Jobs
 
         #region Methods
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Finds connection requests in the Future Follow Up state whose follow-up date has come. It makes them active, adds an activity, and starts the workflows that are set to run at that point.
+
+                This job takes no settings.
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

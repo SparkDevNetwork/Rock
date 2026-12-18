@@ -55,6 +55,16 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Sends reminders to people who signed up for a project, by email, SMS, or push. Each person gets a reminder for an occurrence at most once a day. The timing is set on the project group.
+
+                This job takes no settings.
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

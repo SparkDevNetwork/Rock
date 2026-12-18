@@ -86,6 +86,26 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Charges real payments. It sends each future transaction that is due to the financial gateway. It emails receipts. When a charge fails it can text the giver, and it then deletes the future transaction. Confirm with the person before you run or schedule it.
+
+                Settings:
+                - ReceiptEmail: Guid of a system communication, from ListSystemCommunications. Blank uses the default receipt email, so receipts are still sent.
+                - TextToGiveFailureMessage: Lava for the text sent when a charge fails. Merge fields are Person and Transaction.
+                - SendSMSResponseFrom: Guid of a system phone number, from LookupSystemPhoneNumbers. The failure text is sent from this number.
+
+                Example settings (replace each Guid that starts with 00000000 with a real one):
+                [
+                    { "key": "ReceiptEmail", "value": "7DBF229E-7DEE-A684-4929-6C37312A0039" },
+                    { "key": "TextToGiveFailureMessage", "value": "{{ Person.FirstName }}, your gift for {{ Transaction.TotalAmount | FormatAsCurrency }} could not be processed. Please try your gift again or contact us for assistance." },
+                    { "key": "SendSMSResponseFrom", "value": "00000000-0000-0000-0000-000000000001" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

@@ -81,6 +81,24 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Adds and removes group members to match the data views in each group's sync settings. It can create logins and send welcome and exit emails. The syncs are set on each group, not on this job.
+
+                Settings:
+                - RequirePasswordReset: True or False. True makes people with a new login change the password at first sign-in.
+                - CommandTimeout: seconds a SQL command may run. Blank uses 180.
+
+                Example settings:
+                [
+                    { "key": "RequirePasswordReset", "value": "True" },
+                    { "key": "CommandTimeout", "value": "180" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

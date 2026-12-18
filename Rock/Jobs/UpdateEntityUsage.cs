@@ -74,6 +74,24 @@ namespace Rock.Jobs
         #region Methods
 
         /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Updates the records that show where media is used in Rock. It sends no messages.
+
+                Settings:
+                - UsageType: 0 for Media Usage. It is the only choice.
+                - CommandTimeoutSeconds: seconds a SQL command may run. Blank uses 180.
+
+                Example settings:
+                [
+                    { "key": "UsageType", "value": "0" },
+                    { "key": "CommandTimeoutSeconds", "value": "180" }
+                ]
+                """;
+        }
+
+        /// <inheritdoc/>
         [ExcludeFromCodeCoverage]
         public override void Execute()
         {

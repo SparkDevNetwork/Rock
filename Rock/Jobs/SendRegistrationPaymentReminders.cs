@@ -56,6 +56,22 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Emails people who still owe money on an event registration. The timing and the email come from each registration template.
+
+                Settings:
+                - CutoffDate: a number of days, not a date. Registrations that closed more than this many days ago get no reminder.
+
+                Example settings:
+                [
+                    { "key": "CutoffDate", "value": "30" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

@@ -89,6 +89,28 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Emails group leaders a list of members who missed the last several meetings. It sends the email again on every run while the absences continue.
+
+                Settings:
+                - GroupType: Guid of a group type, from LookupGroupTypes.
+                - NotificationEmail: Guid of a system communication, from ListSystemCommunications.
+                - GroupRoleFilter: Guid of a group type role, from GetGroupType. Only members in this role are checked. Blank checks every role.
+                - MinimumAbsences: missed meetings in a row. It must be 1 or more, because 0 makes the job fail. Blank uses 3.
+
+                Example settings (replace each Guid that starts with 00000000 with a real one):
+                [
+                    { "key": "GroupType", "value": "00000000-0000-0000-0000-000000000001" },
+                    { "key": "NotificationEmail", "value": "00000000-0000-0000-0000-000000000002" },
+                    { "key": "GroupRoleFilter", "value": "00000000-0000-0000-0000-000000000003" },
+                    { "key": "MinimumAbsences", "value": "3" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

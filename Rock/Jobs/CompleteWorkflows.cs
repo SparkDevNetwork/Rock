@@ -59,6 +59,26 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Marks active workflows of the chosen types as complete, in bulk. This cannot be undone. Warning: when ExpirationAge is blank, it closes every active workflow of those types.
+
+                Settings:
+                - WorkflowTypes: Guids of workflow types separated by commas, from LookupWorkflowTypes.
+                - CloseStatus: the status text to set on each closed workflow.
+                - ExpirationAge: minutes since the workflow was created. Only older workflows are closed. Blank closes all of them.
+
+                Example settings (replace each Guid that starts with 00000000 with a real one):
+                [
+                    { "key": "WorkflowTypes", "value": "00000000-0000-0000-0000-000000000001,00000000-0000-0000-0000-000000000002" },
+                    { "key": "CloseStatus", "value": "Completed" },
+                    { "key": "ExpirationAge", "value": "43200" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

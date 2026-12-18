@@ -157,6 +157,38 @@ namespace Rock.Jobs
 
         private List<DatabaseMaintenanceTaskResult> _databaseMaintenanceTaskResults = new List<DatabaseMaintenanceTaskResult>();
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Checks database integrity, rebuilds indexes, and updates statistics. It puts a heavy load on the database, so run it off hours. If the integrity check fails, it emails an alert and skips the later steps.
+
+                Settings:
+                - RunIntegrityCheck: True or False.
+                - RunIndexRebuild: True or False.
+                - RunStatisticsUpdate: True or False.
+                - AlertEmail: email addresses separated by commas. They get the alert when the integrity check fails.
+                - CommandTimeout: seconds each step may run. 0 means no limit. Blank uses 900.
+                - MinimumIndexPageCount: indexes with this many pages or fewer are skipped.
+                - MinimumFragmentationPercentage: a whole number from 0 to 100. Indexes with less fragmentation are skipped.
+                - RebuildThresholdPercentage: a whole number from 0 to 100. At or above this an index is rebuilt, and below it the index is reorganized.
+                - UseOnlineIndexRebuild: True or False. True has an effect only on SQL Server Enterprise or Azure SQL.
+
+                Example settings:
+                [
+                    { "key": "RunIntegrityCheck", "value": "True" },
+                    { "key": "RunIndexRebuild", "value": "True" },
+                    { "key": "RunStatisticsUpdate", "value": "True" },
+                    { "key": "AlertEmail", "value": "admin@example.com" },
+                    { "key": "CommandTimeout", "value": "900" },
+                    { "key": "MinimumIndexPageCount", "value": "100" },
+                    { "key": "MinimumFragmentationPercentage", "value": "10" },
+                    { "key": "RebuildThresholdPercentage", "value": "30" },
+                    { "key": "UseOnlineIndexRebuild", "value": "False" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

@@ -75,6 +75,26 @@ namespace Rock.Jobs
             public const string MaximumNumberOfAttempts = "MaximumNumberOfAttempts";
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Loads United States postal code census and boundary data into an analytics table. It clears and rebuilds that table. Warning: after a good run, this job deletes itself from the job list.
+
+                Settings:
+                - CommandTimeoutSeconds: seconds a SQL command may run. Blank uses 300.
+                - FailedAttempts: a counter that the job keeps itself. Do not set it, except to 0 to let the job try again.
+                - MaximumNumberOfAttempts: failed tries before the job stops trying.
+
+                Example settings:
+                [
+                    { "key": "CommandTimeoutSeconds", "value": "300" },
+                    { "key": "FailedAttempts", "value": "0" },
+                    { "key": "MaximumNumberOfAttempts", "value": "5" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

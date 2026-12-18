@@ -60,6 +60,26 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Emails an alert when communications have waited in the send queue for too long. It sends email to the listed addresses on every run while the queue is late.
+
+                Settings:
+                - AlertPeriod: minutes a communication may wait before it counts as late. Blank uses 120.
+                - AlertEmail: Guid of a system communication, from ListSystemCommunications.
+                - AlertRecipients: email addresses separated by commas.
+
+                Example settings:
+                [
+                    { "key": "AlertPeriod", "value": "120" },
+                    { "key": "AlertEmail", "value": "2FC7D3E3-D85B-4265-8983-970345215DEA" },
+                    { "key": "AlertRecipients", "value": "admin@example.com,support@example.com" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

@@ -102,6 +102,26 @@ namespace Rock.Jobs
             // Intentionally left blank
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Emails people who have a pending assessment request, and records the reminder date.
+
+                Settings:
+                - ReminderEveryDays: days between reminders to the same person.
+                - CutoffDays: days after the request when reminders stop.
+                - AssessmentSystemEmail: Guid of a system communication, from ListSystemCommunications.
+
+                Example settings:
+                [
+                    { "key": "ReminderEveryDays", "value": "7" },
+                    { "key": "CutoffDays", "value": "60" },
+                    { "key": "AssessmentSystemEmail", "value": "41FF4269-7B48-40CD-81D4-C11370A13DED" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()" />
         public override void Execute()
         {

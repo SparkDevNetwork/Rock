@@ -65,6 +65,26 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Sends an email or SMS to the active members of a group, by each person's preference. It sends again on every run. A person who is in several of the groups gets one message for each group.
+
+                Settings:
+                - SendToDescendantGroups: True or False. True also sends to every group below the chosen group.
+                - Group: Guid of a group, from ListGroups.
+                - SystemEmail: Guid of a system communication, from ListSystemCommunications.
+
+                Example settings (replace each Guid that starts with 00000000 with a real one):
+                [
+                    { "key": "SendToDescendantGroups", "value": "False" },
+                    { "key": "Group", "value": "00000000-0000-0000-0000-000000000001" },
+                    { "key": "SystemEmail", "value": "00000000-0000-0000-0000-000000000002" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

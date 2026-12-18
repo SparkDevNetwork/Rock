@@ -185,6 +185,36 @@ namespace Rock.Jobs
 
         #region Shared Methods
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Updates the BI analytics tables for people, families, campuses, giving, and attendance. It adds and removes columns in those tables to match the attributes marked for analytics. It is a heavy job, so run it once a day, off hours.
+
+                Settings:
+                - ProcessPersonBIAnalytics: True or False.
+                - ProcessFamilyBIAnalytics: True or False.
+                - ProcessCampusBIAnalytics: True or False.
+                - ProcessFinancialTransactionBIAnalytics: True or False.
+                - ProcessAttendanceBIAnalytics: True or False.
+                - ProcessGivingUnitBIAnalytics: True or False.
+                - CommandTimeout: seconds a SQL command may run. Blank uses 3600.
+                - SaveSQLForDebug: True or False. True saves the SQL it makes to files on the server. Use it only to find a problem.
+
+                Example settings:
+                [
+                    { "key": "ProcessPersonBIAnalytics", "value": "True" },
+                    { "key": "ProcessFamilyBIAnalytics", "value": "True" },
+                    { "key": "ProcessCampusBIAnalytics", "value": "True" },
+                    { "key": "ProcessFinancialTransactionBIAnalytics", "value": "True" },
+                    { "key": "ProcessAttendanceBIAnalytics", "value": "True" },
+                    { "key": "ProcessGivingUnitBIAnalytics", "value": "True" },
+                    { "key": "CommandTimeout", "value": "3600" },
+                    { "key": "SaveSQLForDebug", "value": "False" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()" />
         public override void Execute()
         {

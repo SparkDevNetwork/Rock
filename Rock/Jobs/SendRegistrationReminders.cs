@@ -51,6 +51,22 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Emails the reminder for each event registration whose reminder date has come. Each registration instance is sent once.
+
+                Settings:
+                - ExpireDate: a number of days, not a date. A reminder that is late by more than this many days is not sent.
+
+                Example settings:
+                [
+                    { "key": "ExpireDate", "value": "1" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

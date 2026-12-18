@@ -75,6 +75,22 @@ namespace Rock.Jobs
 
         private int commandTimeout;
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Moves connection requests to a new status by the automation rules on each connection status. It changes connection requests, and a status change can start workflows.
+
+                Settings:
+                - CommandTimeout: seconds a SQL command may run. Blank uses 900.
+
+                Example settings:
+                [
+                    { "key": "CommandTimeout", "value": "900" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

@@ -298,6 +298,39 @@ namespace Rock.Model
         }
 
         /// <summary>
+        /// Gets the first time after the given time that the cron expression
+        /// will fire. This uses the same time zone as the job scheduler.
+        /// </summary>
+        /// <param name="cronExpression">The cron expression.</param>
+        /// <param name="afterDateTime">The Rock date and time to start from. This time itself is not included.</param>
+        /// <returns>The next Rock date and time, or <c>null</c> if the expression is not valid or will never fire again.</returns>
+        internal static DateTime? GetNextScheduledDateTime( string cronExpression, DateTime afterDateTime )
+        {
+            if ( cronExpression.IsNullOrWhiteSpace() || !IsValidCronDescription( cronExpression ) )
+            {
+                return null;
+            }
+
+            var expression = new CronExpression( cronExpression )
+            {
+                TimeZone = RockDateTime.OrgTimeZoneInfo
+            };
+
+            // Job dates are stored without an offset, in the organization's time
+            // zone. Add the offset so daylight saving changes come out right.
+            var unspecifiedDateTime = DateTime.SpecifyKind( afterDateTime, DateTimeKind.Unspecified );
+            var offset = RockDateTime.OrgTimeZoneInfo.GetUtcOffset( unspecifiedDateTime );
+            var nextDateTime = expression.GetNextValidTimeAfter( new DateTimeOffset( unspecifiedDateTime, offset ) );
+
+            if ( !nextDateTime.HasValue )
+            {
+                return null;
+            }
+
+            return TimeZoneInfo.ConvertTime( nextDateTime.Value, RockDateTime.OrgTimeZoneInfo ).DateTime;
+        }
+
+        /// <summary>
         /// Gets a friendly cron description, or 'Invalid Cron Expression' if it isn't valid.
         /// </summary>
         /// <param name="cronExpression">The cron expression.</param>
@@ -310,9 +343,12 @@ namespace Rock.Model
         }
 
         /// <summary>
-        /// Get the job types
+        /// Gets every class that can be scheduled as a job, in order of full name.
+        /// This also makes sure that the attributes of each class exist. A class
+        /// whose attributes cannot be updated is left out.
         /// </summary>
-        internal static List<ServiceJobOptionsBag> GetJobTypeOptions()
+        /// <returns>A list of job classes.</returns>
+        internal static List<Type> GetJobTypes()
         {
 #pragma warning disable CS0618 // Type or member is obsolete
             var jobs = Rock.Reflection.FindTypes( typeof( Quartz.IJob ) ).Values
@@ -332,8 +368,20 @@ namespace Rock.Model
                 }
             }
 
+            return jobsList
+                .OrderBy( a => a.FullName )
+                .ToList();
+        }
+
+        /// <summary>
+        /// Gets the options that describe every job type an administrator can
+        /// pick when adding a job.
+        /// </summary>
+        /// <returns>A list of job type options.</returns>
+        internal static List<ServiceJobOptionsBag> GetJobTypeOptions()
+        {
             var jobTypeOptions = new List<ServiceJobOptionsBag>();
-            foreach ( var job in jobsList.OrderBy( a => a.FullName ) )
+            foreach ( var job in GetJobTypes() )
             {
                 var friendlyName = GetJobTypeFriendlyName( job.FullName );
                 var description = Rock.Reflection.GetDescription( job ) ?? string.Empty;

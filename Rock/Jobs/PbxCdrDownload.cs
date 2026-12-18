@@ -45,6 +45,22 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Downloads call detail records from the phone system since the last run. The phone system component decides how they are saved in Rock.
+
+                Settings:
+                - PbxComponent: Guid of the entity type of the phone system component, from ListEntityTypes. The component must be active.
+
+                Example settings (replace each Guid that starts with 00000000 with a real one):
+                [
+                    { "key": "PbxComponent", "value": "00000000-0000-0000-0000-000000000001" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

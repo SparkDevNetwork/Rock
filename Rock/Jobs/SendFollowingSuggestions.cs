@@ -59,6 +59,24 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Creates suggestions of people and groups to follow, and emails them to each eligible person.
+
+                Settings:
+                - EmailTemplate: Guid of a system communication, from ListSystemCommunications.
+                - EligibleFollowers: Guid of the group whose active members can get these emails, from ListGroups.
+
+                Example settings (replace each Guid that starts with 00000000 with a real one):
+                [
+                    { "key": "EmailTemplate", "value": "00000000-0000-0000-0000-000000000001" },
+                    { "key": "EligibleFollowers", "value": "00000000-0000-0000-0000-000000000002" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

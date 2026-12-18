@@ -68,6 +68,22 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Recalculates which group members meet their group requirements, for the requirements that use a data view or SQL. It changes requirement status records and can start the workflows that a requirement type names.
+
+                Settings:
+                - BypassDataViewCache: True or False. Experimental. True reads each data view fresh in place of its persisted results.
+
+                Example settings:
+                [
+                    { "key": "BypassDataViewCache", "value": "False" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {
