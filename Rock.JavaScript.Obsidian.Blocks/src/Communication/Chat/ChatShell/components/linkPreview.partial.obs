@@ -63,12 +63,14 @@
     column's width, at most 360 pixels; a square or small one is a 72 pixel thumbnail at the card's
     end. Either keeps its space from its stored size, so nothing moves as it loads, sits on the
     hover wash until it does, and fades in by the base token, which reduced motion takes to
-    nothing. Rounded by the controls' radius inside the card's own, with the card's thin line.
+    nothing. Rounded by the controls' radius inside the card's own, with the card's thin line. A
+    press on it is the card's: it stands over the link's cover, so it lets the press through.
 */
 .chat-link-card-image {
     position: relative;
     flex: none;
     overflow: hidden;
+    pointer-events: none;
     background: var(--chat-hover);
     border: 1px solid var(--chat-line);
     border-radius: var(--chat-r-control);
@@ -109,7 +111,6 @@
     height: 44px;
     margin: -22px 0 0 -22px;
     color: var(--chat-media-fg);
-    pointer-events: none;
     background: var(--chat-media-scrim);
     border-radius: var(--chat-r-full);
 }
