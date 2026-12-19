@@ -678,6 +678,28 @@ describe("the Chat Bots page", () => {
         expect(wrapper.text()).toContain("The bot was created, but you no longer have permission to change who can post as it.");
     });
 
+    test("still says so when Edit was opened and closed before the new bot had finished opening", async () => {
+        const missions = bot("b3", "Missions");
+        let answerChannels: (value: unknown) => void = () => undefined;
+        answer({
+            OpenBot: () => ok(detail(missions, [], { securityEntityTypeIdKey: null })),
+            GetChannels: () => new Promise(done => answerChannels = done),
+            SaveBot: () => ok(missions)
+        });
+        const wrapper = await draw({ bots: [] });
+
+        await wrapper.get("[data-testid='new-bot']").trigger("click");
+        await wrapper.get("[data-testid='bot-name']").setValue("Missions");
+        await wrapper.get("[data-testid='bot-dialog-posters']").trigger("click");
+        await flushPromises();
+        await wrapper.get("[data-testid='bot-edit']").trigger("click");
+        answerChannels(ok([prayer]));
+        await flushPromises();
+
+        expect(mockShowSecurity).not.toHaveBeenCalled();
+        expect(wrapper.text()).toContain("The bot was created, but you no longer have permission to change who can post as it.");
+    });
+
     // Rock's security asks for Administrate, which Edit does not bring, so whoever may make a bot and
     // no more reads who can post and is never sent to a dialog that refuses them.
     test("tells someone who may make and edit bots but not administrate them who can post, with no way to change it", async () => {

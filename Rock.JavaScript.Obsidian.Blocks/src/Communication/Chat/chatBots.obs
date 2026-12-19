@@ -1031,8 +1031,10 @@
      * who holds it is given the key it opens by.
      */
     async function onSecurity(facts: BotFacts | null): Promise<void> {
-        let secured = opening.value.detail;
-        if (!secured && facts) {
+        // Read before the save, since the dialog may be opened for a bot again before it is done.
+        const edited = opening.value.detail;
+        let secured = edited;
+        if (!edited && facts) {
             const made = await saveBot(facts);
             secured = made && detail.value?.bot.idKey === made.idKey ? detail.value : null;
         }
@@ -1040,7 +1042,7 @@
         if (secured?.securityEntityTypeIdKey) {
             showSecurity(secured.securityEntityTypeIdKey, secured.bot.idKey, secured.bot.name);
         }
-        else if (!opening.value.detail && secured) {
+        else if (!edited && secured) {
             // Made, but the right to its security went while the dialog was open.
             say(secured.bot.idKey, "The bot was created, but you no longer have permission to change who can post as it.");
         }
