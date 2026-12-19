@@ -638,8 +638,8 @@ describe("the chat token sheet", () => {
         expect(ruleText(".chat-pp-lava > * + :is(h1, h2, h3, h4, h5, h6)")).toContain(normalize("margin-top: 16px"));
         expect(ruleText(".chat-pp-lava :is(ul, ol)")).toContain(normalize("padding-left: 18px"));
         // A list led by icons is drawn as the panel's own rows, its icon in a column of its own.
-        expect(ruleText(".chat-pp-lava ul:has(> li > i:first-child)")).toContain(normalize("list-style: none"));
-        expect(ruleText(".chat-pp-lava li > i:first-child")).toContain(normalize("color: var(--chat-icon)"));
+        expect(ruleText(".chat-pp-lava ul:has(> li > i:first-child:empty)")).toContain(normalize("list-style: none"));
+        expect(ruleText(".chat-pp-lava li > i:first-child:empty")).toContain(normalize("color: var(--chat-icon)"));
         // A heading is drawn as the panel's section headings are.
         expect(ruleText(".chat-pp-lava :is(h1, h2, h3, h4, h5, h6)")).toContain(normalize("font-size: var(--chat-fs-small)"));
         expect(ruleText(".chat-pp-lava :is(h1, h2, h3, h4, h5, h6)")).toContain(normalize("color: var(--chat-muted)"));

@@ -23,6 +23,7 @@
 // chat holds, and the church's template with no height cap; a note when someone keeps them
 // private. Last, the channels and group conversations the two share, each opening its room.
 /* eslint-disable @typescript-eslint/naming-convention */
+import { readFileSync } from "fs";
 import { mount, VueWrapper } from "@vue/test-utils";
 import { providedSession } from "../sessionShapes";
 import { nextTick } from "vue";
@@ -31,7 +32,7 @@ import { ChatBadge, PersonProfile, SharedConversation } from "../../../../../src
 import { ProfileRockState } from "../../../../../src/Communication/Chat/ChatShell/composables/useProfile.partial";
 import { badgeTones } from "../../../../../src/Communication/Chat/ChatShell/ui/brand.partial";
 import { join } from "path";
-import { anna as annaAlias, badgesIn, createStatusStore, provideStatus, shellFolder, styleRules } from "../statusStore";
+import { anna as annaAlias, badgesIn, chatSheet, createStatusStore, provideStatus, shellFolder, styleRules } from "../statusStore";
 
 // #region Fixtures
 
@@ -461,6 +462,20 @@ describe("the church's template", () => {
 
         const rule = styleRules(join(shellFolder, "components/profilePanel.partial.obs"), /^\.chat-pp-lava$/).join(";");
         expect(rule).toMatch(/contain:\s*layout paint/);
+    });
+
+    // An icon is an empty element and takes a narrow column of its own; a template's italic words
+    // in the same place are words, and must never be squeezed into that column.
+    test("draws a row's first icon in its own column and leaves a row's italic words in their line", () => {
+        const sheet = readFileSync(chatSheet, "utf8");
+        const selectors = Array.from(sheet.matchAll(/^\.chat-pp-lava (li > i[^ {]*) \{/gm)).map(match => match[1]);
+        expect(selectors).toHaveLength(1);
+
+        const list = document.createElement("ul");
+        list.innerHTML = "<li><i class=\"fa fa-phone\"></i> Call first</li><li><i>Contact by email only</i></li>";
+        expect(Array.from(list.querySelectorAll(selectors[0])).map(icon => icon.className)).toEqual(["fa fa-phone"]);
+        // the row and the list around it go by the same icon
+        expect(sheet.match(/^\.chat-pp-lava .*i:first-child(?!:empty)/gm)).toBeNull();
     });
 
     test("is left out when Rock rendered nothing", () => {

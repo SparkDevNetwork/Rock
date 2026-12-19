@@ -305,7 +305,7 @@ export function badgeTones(background: string | null, foreground: string | null)
         const fill = parseColor(toHex(mixSrgb(color, card, wash)))!;
         const [lightness, a, b] = toOklab(color);
         let ink = color;
-        for (let moved = lightness; contrast(ink, fill) < badgeInkContrast && moved > 0 && moved < 1; moved += step) {
+        for (let moved = lightness; contrast(ink, fill) < badgeInkContrast && (step > 0 ? moved < 1 : moved > 0); moved += step) {
             ink = parseColor(toHex(fromOklab([moved + step, a, b])))!;
         }
 

@@ -1179,7 +1179,8 @@ body:has(#cms-admin-footer):not(:has(.chat-bots)) .chat-page {
     The church's profile template, drawn in the profile panel: markup the panel did not render, so
     its own scoped rules cannot reach it. A template writes plain headings, paragraphs and lists and
     gets the panel's own parts: a heading is a section's heading, and a list whose items start with
-    an icon is drawn as the panel's contact rows, the icon in its column and the words beside it.
+    an icon is drawn as the panel's contact rows, the icon in its column and the words beside it. An
+    icon is an empty element; one that holds words is italic text and stays in its line.
 */
 .chat-pp-lava :is(p, ul, ol, h1, h2, h3, h4, h5, h6) {
     margin: 0;
@@ -1204,12 +1205,12 @@ body:has(#cms-admin-footer):not(:has(.chat-bots)) .chat-page {
     padding-left: 18px;
 }
 
-.chat-pp-lava ul:has(> li > i:first-child) {
+.chat-pp-lava ul:has(> li > i:first-child:empty) {
     padding: 0;
     list-style: none;
 }
 
-.chat-pp-lava li:has(> i:first-child) {
+.chat-pp-lava li:has(> i:first-child:empty) {
     position: relative;
     padding: 6px 0 6px 24px;
     line-height: 20px;
@@ -1217,7 +1218,7 @@ body:has(#cms-admin-footer):not(:has(.chat-bots)) .chat-page {
     overflow-wrap: anywhere;
 }
 
-.chat-pp-lava li > i:first-child {
+.chat-pp-lava li > i:first-child:empty {
     position: absolute;
     top: 6px;
     left: 0;

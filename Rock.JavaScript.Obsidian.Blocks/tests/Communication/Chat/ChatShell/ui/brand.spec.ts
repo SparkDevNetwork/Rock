@@ -359,7 +359,8 @@ describe("a badge's tones", () => {
         ["white on slate", "#475569", "#ffffff"],
         ["brown on cream", "#fdf1d8", "#6b4a07"],
         ["black", "#000000", "#ffffff"],
-        ["white alone", "#ffffff", null]
+        ["white alone", "#ffffff", null],
+        ["black alone", "#000000", null]
     ])("%s: one ink for the icon and the words, which reads on its wash in both themes", (_, background, foreground) => {
         const tones = badgeTones(background, foreground)!;
 
