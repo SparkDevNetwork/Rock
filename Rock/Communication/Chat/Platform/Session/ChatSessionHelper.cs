@@ -26,6 +26,7 @@ using System.Security.Principal;
 
 using Microsoft.IdentityModel.Tokens;
 
+using Rock.AI.Agent;
 using Rock.Communication.Chat.Platform.Ai;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Events;
@@ -329,7 +330,8 @@ namespace Rock.Communication.Chat.Platform.Session
                 IsProfileLavaConfigured = configuration.ProfileCardLavaTemplate.IsNotNullOrWhiteSpace(),
                 AiState = aiState,
                 AiServerAddress = isAiHidden ? null : ChatAiAccess.ReadServerAddress( person, GlobalAttributesCache.Value( "PublicApplicationRoot" ), rockContext ),
-                AiAssistantUrl = isAiHidden ? null : ChatAiAccess.ReadAssistantUrl( person, rockContext )
+                // Without an AI service in Rock its page can only say that there is none.
+                AiAssistantUrl = isAiHidden || AgentProviderContainer.GetActiveComponent() == null ? null : ChatAiAccess.ReadAssistantUrl( person, rockContext )
             };
         }
 

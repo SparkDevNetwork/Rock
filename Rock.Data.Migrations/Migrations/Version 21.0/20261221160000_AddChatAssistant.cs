@@ -129,9 +129,15 @@ Be short. Say who wrote what, and in which conversation. When a name fits more t
 
     private void AddSkill()
     {
-        // Rock registers its entity types at a start, which comes after the migrations. Without this
-        // the skill would name no class and give no tool.
-        RockMigrationHelper.AddOrUpdateEntityType( "Rock.AI.Agent.Skills.RockChatSkill", SkillEntityTypeGuid, false, false );
+        // With the assembly's name, since the first start after the migration finds the class by it.
+        // A row without one gives an agent that has the skill and none of its tools.
+        RockMigrationHelper.UpdateEntityType(
+            "Rock.AI.Agent.Skills.RockChatSkill",
+            "Rock Chat Skill",
+            "Rock.AI.Agent.Skills.RockChatSkill, Rock.AI.Agent, Version=21.0.1.0, Culture=neutral, PublicKeyToken=null",
+            false,
+            false,
+            SkillEntityTypeGuid );
 
         Sql( $@"
 DECLARE @EntityTypeId int = (SELECT [Id] FROM [EntityType] WHERE [Guid] = '{SkillEntityTypeGuid}');
