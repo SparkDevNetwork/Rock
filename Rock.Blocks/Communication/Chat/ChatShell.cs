@@ -20,7 +20,6 @@ using System.ComponentModel;
 using System.Threading.Tasks;
 
 using Rock.Attribute;
-using Rock.Communication.Chat.Platform.Ai;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Doors;
 using Rock.Communication.Chat.Platform.Session;
@@ -182,17 +181,6 @@ namespace Rock.Blocks.Communication.Chat
         private void MarkBrowserSession( ChatShellSessionBag session )
         {
             ChatSessionHelper.SetBrowserMark( RequestContext, RequestContext.PersonSession, session.PersonAliasGuid, Rock.Model.PersonSessionService.AuthCookieTimeout );
-        }
-
-        /// <summary>
-        /// Answers an action that changes what the person's AI may do or has prepared, and refuses
-        /// one another site made with the person's cookie.
-        /// </summary>
-        private BlockActionResult FromOwnPage( Func<object> answer )
-        {
-            return ChatAiDoorHelper.IsFromOwnPage( RequestContext )
-                ? ActionOk( answer() )
-                : ActionForbidden( "This can only be changed from chat." );
         }
 
         #endregion Methods
@@ -389,103 +377,6 @@ namespace Rock.Blocks.Communication.Chat
             var context = ChatSessionHelper.BuildSessionContext( person, ChatPlatformConfigurationService.Read(), RockContext );
 
             return ActionOk( await ChatDoorHelper.RenameConversationAsync( person, channelGuid, name, context, RockContext ) );
-        }
-
-        /// <summary>
-        /// Reads the person's switches for AI in chat and the apps they have connected.
-        /// </summary>
-        /// <param name="personAliasGuid">The person the page is showing, who must be the person signed in.</param>
-        /// <returns>The settings, or why they are not the person's to see.</returns>
-        [BlockAction]
-        public BlockActionResult GetAiSettings( Guid personAliasGuid )
-        {
-            return ActionOk( ChatAiDoorHelper.GetSettings( GetChatPerson(), personAliasGuid, ChatPlatformConfigurationService.Read(), GlobalAttributesCache.Value( "PublicApplicationRoot" ), RockContext ) );
-        }
-
-        /// <summary>
-        /// Saves one of the person's own switches for AI in chat.
-        /// </summary>
-        /// <param name="setting">"enabled" or "private_conversations".</param>
-        /// <param name="value">On or off.</param>
-        /// <param name="personAliasGuid">The person the page is showing, who must be the person signed in.</param>
-        /// <returns>The settings as they now stand, and why a change was refused.</returns>
-        [BlockAction]
-        public BlockActionResult SaveAiSetting( string setting, bool value, Guid personAliasGuid )
-        {
-            return FromOwnPage( () => ChatAiDoorHelper.SaveSetting( GetChatPerson(), personAliasGuid, setting, value, ChatPlatformConfigurationService.Read(), GlobalAttributesCache.Value( "PublicApplicationRoot" ), RockContext ) );
-        }
-
-        /// <summary>
-        /// Disconnects one of the person's outside AI apps from chat.
-        /// </summary>
-        /// <param name="appIdKey">The app, as the settings named it.</param>
-        /// <param name="personAliasGuid">The person the page is showing, who must be the person signed in.</param>
-        /// <returns>The settings as they now stand.</returns>
-        [BlockAction]
-        public BlockActionResult DisconnectAiApp( string appIdKey, Guid personAliasGuid )
-        {
-            return FromOwnPage( () => ChatAiDoorHelper.DisconnectApp( GetChatPerson(), personAliasGuid, appIdKey, ChatPlatformConfigurationService.Read(), GlobalAttributesCache.Value( "PublicApplicationRoot" ), RockContext ) );
-        }
-
-        /// <summary>
-        /// Lists what the person's AI did in chat, the newest first, without any message's words.
-        /// </summary>
-        /// <param name="personAliasGuid">The person the page is showing, who must be the person signed in.</param>
-        /// <param name="afterIdKey">The last row of the page before, or null for the first page.</param>
-        /// <returns>One page.</returns>
-        [BlockAction]
-        public BlockActionResult ListAiActivity( Guid personAliasGuid, string afterIdKey = null )
-        {
-            return ActionOk( ChatAiDoorHelper.ListActivity( GetChatPerson(), personAliasGuid, afterIdKey, ChatPlatformConfigurationService.Read(), RockContext ) );
-        }
-
-        /// <summary>
-        /// Reads the message the person's AI prepared for them, asked when chat opens and when it
-        /// comes back into view.
-        /// </summary>
-        /// <param name="personAliasGuid">The person the page is showing, who must be the person signed in.</param>
-        /// <returns>The message opened and the message waiting, either of which may be null.</returns>
-        [BlockAction]
-        public BlockActionResult GetAiWaitingMessage( Guid personAliasGuid )
-        {
-            return ActionOk( ChatAiDoorHelper.GetWaiting( GetChatPerson(), personAliasGuid, ChatPlatformConfigurationService.Read(), RockContext ) );
-        }
-
-        /// <summary>
-        /// Opens a prepared message, which gives its words and ends its time limit.
-        /// </summary>
-        /// <param name="messageGuid">The message.</param>
-        /// <param name="personAliasGuid">The person the page is showing, who must be the person signed in.</param>
-        /// <returns>The messages as they now stand, or why it was not opened.</returns>
-        [BlockAction]
-        public BlockActionResult OpenAiWaitingMessage( Guid messageGuid, Guid personAliasGuid )
-        {
-            return FromOwnPage( () => ChatAiDoorHelper.OpenMessage( GetChatPerson(), personAliasGuid, messageGuid, ChatPlatformConfigurationService.Read(), RockContext ) );
-        }
-
-        /// <summary>
-        /// Deletes a prepared message after chat took it. This sends nothing: the send is chat's
-        /// ordinary one, under the message's id.
-        /// </summary>
-        /// <param name="messageGuid">The message.</param>
-        /// <param name="personAliasGuid">The person the page is showing, who must be the person signed in.</param>
-        /// <returns>The messages left.</returns>
-        [BlockAction]
-        public BlockActionResult MarkAiWaitingMessageSent( Guid messageGuid, Guid personAliasGuid )
-        {
-            return FromOwnPage( () => ChatAiDoorHelper.FinishMessage( GetChatPerson(), personAliasGuid, messageGuid, true, ChatPlatformConfigurationService.Read(), RockContext ) );
-        }
-
-        /// <summary>
-        /// Deletes a prepared message the person does not want.
-        /// </summary>
-        /// <param name="messageGuid">The message.</param>
-        /// <param name="personAliasGuid">The person the page is showing, who must be the person signed in.</param>
-        /// <returns>The messages left.</returns>
-        [BlockAction]
-        public BlockActionResult DiscardAiWaitingMessage( Guid messageGuid, Guid personAliasGuid )
-        {
-            return FromOwnPage( () => ChatAiDoorHelper.FinishMessage( GetChatPerson(), personAliasGuid, messageGuid, false, ChatPlatformConfigurationService.Read(), RockContext ) );
         }
 
         #endregion Block Actions

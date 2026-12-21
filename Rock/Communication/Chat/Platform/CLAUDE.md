@@ -21,7 +21,7 @@ integration. It is not touched and not referenced from here.
 | `Sync/` | `ChatPlatformSyncHelper`, split into partial files: everything the full sync says to the platform, the immediate sync that pushes what a save touched (`ChatPlatformSyncHelper.Immediate.cs`), and what Sync Now on a chat block may start and report |
 | `Configuration/` | The settings model, its cached parsed form, and secret handling |
 | `Events/` | `ChatPlatformEventHelper`: what the Chat Platform Events job (`Rock/Jobs/ChatPlatformEvents.cs`) does each minute, claiming the events the platform keeps for Rock, delivering each by its kind (today the missed chat email) and acknowledging the ones that are done |
-| `Ai/` | A person's own AI in chat: `ChatAiAccess` is the one gate every AI call passes, `ChatPersonClient` calls the platform as the person, `ChatAiFilter` builds what the AI is given, and `ChatAiDoorHelper` answers the chat block for the person's switches, activity and prepared message |
+| `Ai/` | A person's own AI in chat: `ChatAiAccess` is the one gate every AI call passes, `ChatPersonClient` calls the platform as the person, and `ChatAiFilter` builds what the AI is given. The person's switches, apps, activity and prepared message are the platform's |
 | `Contract/` | The vendored wire contract and its hash |
 
 Folders appear when a file needs them. The scheduled sync follows Rock's job and helper pattern, as

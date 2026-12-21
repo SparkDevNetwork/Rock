@@ -325,7 +325,7 @@ namespace Rock.Communication.Chat.Platform.Session
                 // never handed a campus it cannot name.
                 PersonCampusGuid = campus?.IsActive == true ? campus.Guid : ( Guid? ) null,
                 IsProfileLavaConfigured = configuration.ProfileCardLavaTemplate.IsNotNullOrWhiteSpace(),
-                AiState = ChatAiAccess.ReadPersonState( person, configuration, rockContext )
+                AiState = ChatAiAccess.ReadPersonState( person, configuration )
             };
         }
 

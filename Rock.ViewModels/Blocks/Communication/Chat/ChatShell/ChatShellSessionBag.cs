@@ -96,9 +96,8 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatShell
         public bool IsProfileLavaConfigured { get; set; }
 
         /// <summary>
-        /// Gets or sets whether the person may use AI in chat and has turned it on, when the gates
-        /// passed: "hidden", "birth_date_needed", "off" or "on". The chat asks for a prepared
-        /// message only when it is "on".
+        /// Gets or sets whether the person may use AI in chat, when the gates passed: "hidden",
+        /// "birth_date_needed" or "allowed". Whether they turned it on is the platform's to say.
         /// </summary>
         public string AiState { get; set; }
     }
