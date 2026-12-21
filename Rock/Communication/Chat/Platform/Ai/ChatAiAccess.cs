@@ -22,6 +22,7 @@ using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 
 using Rock.AI.Agent;
+using Rock.AI.Agent.Mcp;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Session;
 using Rock.Data;
@@ -29,6 +30,10 @@ using Rock.Enums.AI.Agent;
 using Rock.Enums.Security;
 using Rock.Model;
 using Rock.Net;
+using Rock.Security;
+using Rock.Web;
+using Rock.Web.Cache;
+using Rock.Web.Cache.Entities;
 
 namespace Rock.Communication.Chat.Platform.Ai
 {
@@ -58,6 +63,11 @@ namespace Rock.Communication.Chat.Platform.Ai
         /// The person may turn it on. Whether they have is the platform's to say.
         /// </summary>
         internal const string AllowedState = "allowed";
+
+        /// <summary>
+        /// The Guid of the agent an outside app uses chat with.
+        /// </summary>
+        internal const string AppAgentGuid = "9E243883-0814-4BD3-A37E-192010400469";
 
         /// <summary>
         /// The youngest age whose words an AI may be given, and who may let their own AI use chat.
@@ -145,8 +155,11 @@ namespace Rock.Communication.Chat.Platform.Ai
         /// <param name="messageCount">How many messages the AI was given.</param>
         /// <param name="isRefused">Whether the call was turned down after it began.</param>
         /// <param name="client">The client that calls the platform as the person.</param>
-        /// <returns>A task that ends when the platform was told.</returns>
-        internal static Task FinishAsync( Person person, ChatAiAccessResult access, int messageCount, bool isRefused, ChatPersonClient client )
+        /// <returns>
+        /// Why what was read may no longer be given, or null where the call was still running: the
+        /// person can turn the switch off, or disconnect the app, while it runs.
+        /// </returns>
+        internal static async Task<ChatAiAccessResult> FinishAsync( Person person, ChatAiAccessResult access, int messageCount, bool isRefused, ChatPersonClient client )
         {
             var arguments = new JObject
             {
@@ -157,7 +170,17 @@ namespace Rock.Communication.Chat.Platform.Ai
 
             // Told even when the AI stopped waiting: until then the person's next call is refused.
             // Where it cannot be told, the platform counts the most the call could have given.
-            return client.CallAsync( person, FinishFunction, arguments, CancellationToken.None );
+            var answer = await client.CallAsync( person, FinishFunction, arguments, CancellationToken.None ).ConfigureAwait( false );
+            if ( !answer.IsOk )
+            {
+                return Refuse( answer );
+            }
+
+            var wasRunning = ( answer.Value as JObject )?["was_running"];
+
+            return wasRunning?.Type == JTokenType.Boolean && ( bool ) wasRunning
+                ? null
+                : Refuse( "ai.call_ended", "This was stopped before it was done, so there is no answer. Ask again if the person still wants it." );
         }
 
         /// <summary>
@@ -234,6 +257,34 @@ namespace Rock.Communication.Chat.Platform.Ai
             }
 
             return person.Age.HasValue || IsMarkedAsChild( person ) ? HiddenState : BirthDateNeededState;
+        }
+
+        /// <summary>
+        /// The address an outside app connects to, under the church's public address.
+        /// </summary>
+        /// <param name="person">The person who would connect one.</param>
+        /// <param name="publicApplicationRoot">The church's public address.</param>
+        /// <param name="rockContext">The context to read with.</param>
+        /// <returns>The address, or null where the person may not use the agent or there is no public address.</returns>
+        internal static string ReadServerAddress( Person person, string publicApplicationRoot, RockContext rockContext )
+        {
+            var agent = AIAgentCache.Get( AppAgentGuid.AsGuid(), rockContext );
+            var slug = agent?.IsAuthorized( Authorization.VIEW, person ) == true ? agent.GetAdditionalSettings<McpAgentSettings>().Slug : null;
+
+            return slug.IsNullOrWhiteSpace() ? null : ChatSessionHelper.ToPublicUrl( publicApplicationRoot, "/api/v2/mcp/" + slug );
+        }
+
+        /// <summary>
+        /// The address of the page of Rock's own assistant.
+        /// </summary>
+        /// <param name="person">The person who would open it.</param>
+        /// <param name="rockContext">The context to read with.</param>
+        /// <returns>The address on this site, or null where the person may not see the page.</returns>
+        internal static string ReadAssistantUrl( Person person, RockContext rockContext )
+        {
+            var page = PageCache.Get( ChatAssistantSessionHelper.PageGuid.AsGuid(), rockContext );
+
+            return page?.IsAuthorized( Authorization.VIEW, person ) == true ? new PageReference( page.Id ).BuildUrl() : null;
         }
 
         /// <summary>

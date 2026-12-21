@@ -411,6 +411,25 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
         }
 
         [TestMethod]
+        public void PreparedWords_HaveALimitOfLines()
+        {
+            Assert.IsNull( ChatAiText.RefusePrepared( string.Join( "\n", Enumerable.Repeat( "a", 10 ) ), out _ ) );
+            StringAssert.Contains( ChatAiText.RefusePrepared( string.Join( "\n", Enumerable.Repeat( "a", 11 ) ), out _ ), "11 lines" );
+            StringAssert.Contains( ChatAiText.RefusePrepared( string.Join( "\r", Enumerable.Repeat( "a", 11 ) ), out _ ), "11 lines" );
+        }
+
+        [TestMethod]
+        [DataRow( "Hi\n\n\n\n\n\n\n\n\n\n\n\nBye" )]
+        [DataRow( "Hi\r\n \r\n\t\r\nBye" )]
+        [DataRow( "Hi\n\u200B\n\u00A0\nBye" )]
+        [DataRow( "Hi\n\nBye" )]
+        public void PreparedWords_KeepOneBlankLineOfSeveral( string text )
+        {
+            Assert.IsNull( ChatAiText.RefusePrepared( text, out var plain ) );
+            Assert.AreEqual( "Hi\n\nBye", plain );
+        }
+
+        [TestMethod]
         public void PreparedWords_LoseWhatNobodySees()
         {
             Assert.IsNull( ChatAiText.RefusePrepared( "Yes\u202E\u200B, I am coming", out var plain ) );

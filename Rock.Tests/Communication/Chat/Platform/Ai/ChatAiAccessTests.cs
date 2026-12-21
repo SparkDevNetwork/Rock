@@ -25,6 +25,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Newtonsoft.Json.Linq;
 
+using Rock.AI.Agent.Mcp;
 using Rock.Communication.Chat.Platform.Ai;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Configuration;
@@ -40,6 +41,7 @@ using Rock.Tests.Shared.TestFramework;
 using Rock.Tests.Shared.Utility;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatShell;
 using Rock.Web.Cache;
+using Rock.Web.Cache.Entities;
 
 namespace Rock.Tests.Communication.Chat.Platform.Ai
 {
@@ -471,13 +473,63 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
 
         #endregion The platform's half
 
+        [TestMethod]
+        public async Task ACallThatNoLongerRan_GivesNothing()
+        {
+            var platform = Platform();
+            var access = new ChatAiAccessResult { CallId = "call-1" };
+            Assert.IsNull( await ChatAiAccess.FinishAsync( _person, access, 7, false, Client( platform ) ) );
+
+            platform.On( "chat_ai_finish_call", _ => new JObject { ["was_running"] = false } );
+            AssertRefused( "ai.call_ended", await ChatAiAccess.FinishAsync( _person, access, 7, false, Client( platform ) ) );
+
+            // An answer that does not say is not a yes, and neither is none.
+            platform.On( "chat_ai_finish_call", _ => new JObject() );
+            AssertRefused( "ai.call_ended", await ChatAiAccess.FinishAsync( _person, access, 7, false, Client( platform ) ) );
+
+            platform.On( "chat_ai_finish_call", _ => throw new FakeChatRefusal( "rpc.maintenance", "Chat is down." ) );
+            AssertRefused( "rpc.maintenance", await ChatAiAccess.FinishAsync( _person, access, 7, false, Client( platform ) ) );
+        }
+
+        #region Where to find it
+
+        [TestMethod]
+        public void ServerAddress_IsTheAgentsUnderThePublicAddress()
+        {
+            var rockContext = _scope.App.CreateRockContext();
+            Assert.IsNull( ChatAiAccess.ReadServerAddress( _person, "https://church.example/", rockContext ), "no agent" );
+
+            var agent = new AIAgent { Id = 41, Guid = ChatAiAccess.AppAgentGuid.AsGuid(), Name = "Rock Chat Assistant", AgentType = AgentType.Mcp, AudienceType = AudienceType.Internal };
+            agent.SetAdditionalSettings( new McpAgentSettings { Slug = "rock-chat" } );
+            rockContext.Set<AIAgent>().Add( agent );
+            AIAgentCache.Clear();
+
+            Assert.AreEqual( "https://church.example/api/v2/mcp/rock-chat", ChatAiAccess.ReadServerAddress( _person, "https://church.example/", rockContext ) );
+            Assert.IsNull( ChatAiAccess.ReadServerAddress( _person, "", rockContext ), "no public address" );
+        }
+
+        [TestMethod]
+        public void AssistantUrl_IsThePagesOwn()
+        {
+            var rockContext = _scope.App.CreateRockContext();
+            Assert.IsNull( ChatAiAccess.ReadAssistantUrl( _person, rockContext ), "no page" );
+
+            var page = MockBlockHelper.SeedPage( rockContext, hasParentPage: false );
+            page.Guid = ChatAssistantSessionHelper.PageGuid.AsGuid();
+            PageCache.Clear();
+
+            StringAssert.EndsWith( ChatAiAccess.ReadAssistantUrl( _person, rockContext ), "/page/" + page.Id );
+        }
+
+        #endregion Where to find it
+
         #region Support
 
         private static FakeChatPlatform Platform( bool isPrivateAllowed = true, int maxMessages = 20 )
         {
             return new FakeChatPlatform()
                 .On( "chat_ai_begin_call", _ => new JObject { ["call_id"] = "call-1", ["is_private_allowed"] = isPrivateAllowed, ["max_messages"] = maxMessages } )
-                .On( "chat_ai_finish_call", _ => new JObject() );
+                .On( "chat_ai_finish_call", _ => new JObject { ["was_running"] = true } );
         }
 
         private ChatPersonClient Client( FakeChatPlatform platform )

@@ -305,6 +305,8 @@ namespace Rock.Communication.Chat.Platform.Session
             }
 
             var configuration = context.Configuration;
+            var aiState = ChatAiAccess.ReadPersonState( person, configuration );
+            var isAiHidden = aiState == ChatAiAccess.HiddenState;
             var campus = person.PrimaryCampusId.HasValue ? CampusCache.Get( person.PrimaryCampusId.Value, rockContext ) : null;
 
             return new ChatShellSessionBag
@@ -325,7 +327,9 @@ namespace Rock.Communication.Chat.Platform.Session
                 // never handed a campus it cannot name.
                 PersonCampusGuid = campus?.IsActive == true ? campus.Guid : ( Guid? ) null,
                 IsProfileLavaConfigured = configuration.ProfileCardLavaTemplate.IsNotNullOrWhiteSpace(),
-                AiState = ChatAiAccess.ReadPersonState( person, configuration )
+                AiState = aiState,
+                AiServerAddress = isAiHidden ? null : ChatAiAccess.ReadServerAddress( person, GlobalAttributesCache.Value( "PublicApplicationRoot" ), rockContext ),
+                AiAssistantUrl = isAiHidden ? null : ChatAiAccess.ReadAssistantUrl( person, rockContext )
             };
         }
 
@@ -606,9 +610,10 @@ namespace Rock.Communication.Chat.Platform.Session
         {
             var session = OpenSession( person, context, rockContext );
 
-            // The web resolves Rock's relative photo address against its own page; the app has no
-            // page, so it is given the whole address.
+            // The web resolves Rock's relative addresses against its own page; the app has no page,
+            // so it is given the whole ones.
             session.PersonPhotoUrl = ToPublicUrl( publicApplicationRoot, session.PersonPhotoUrl );
+            session.AiAssistantUrl = ToPublicUrl( publicApplicationRoot, session.AiAssistantUrl );
 
             return new ChatMobileSessionBag
             {

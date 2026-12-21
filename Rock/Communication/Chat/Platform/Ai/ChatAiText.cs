@@ -34,10 +34,18 @@ namespace Rock.Communication.Chat.Platform.Ai
         /// </summary>
         internal const int MaxPreparedLength = 500;
 
+        /// <summary>
+        /// The most lines of a message an AI may prepare, blank ones counted, for the same reason.
+        /// </summary>
+        internal const int MaxPreparedLines = 10;
+
         private const int ZeroWidthJoiner = 0x200D;
 
         // The platform turns this into a mention of a person, or of everybody.
         private static readonly Regex MentionToken = new Regex( @"<\s*@", RegexOptions.Compiled );
+
+        // Two blank lines or more, which would push what follows out of sight.
+        private static readonly Regex BlankLines = new Regex( @"\n(?:[^\S\n]*\n){2,}", RegexOptions.Compiled );
 
         private static readonly Regex LabelledLink = new Regex( @"\]\s*[\(\[<]", RegexOptions.Compiled );
 
@@ -109,11 +117,11 @@ namespace Rock.Communication.Chat.Platform.Ai
         /// Checks the words of a message an AI prepares.
         /// </summary>
         /// <param name="text">The words, as the AI gave them.</param>
-        /// <param name="plain">The words with everything invisible taken out.</param>
+        /// <param name="plain">The words with everything invisible taken out, and one blank line where there were several.</param>
         /// <returns>What the AI must change, or null where they are plain words.</returns>
         internal static string RefusePrepared( string text, out string plain )
         {
-            plain = RemoveInvisible( text ).Replace( "\r\n", "\n" );
+            plain = BlankLines.Replace( RemoveInvisible( text ).Replace( "\r\n", "\n" ).Replace( '\r', '\n' ), "\n\n" );
 
             if ( plain.Length == 0 )
             {
@@ -123,6 +131,12 @@ namespace Rock.Communication.Chat.Platform.Ai
             if ( plain.Length > MaxPreparedLength )
             {
                 return $"The message has {plain.Length:N0} characters and may have {MaxPreparedLength:N0} at most. Make it shorter.";
+            }
+
+            var lines = plain.Split( '\n' ).Length;
+            if ( lines > MaxPreparedLines )
+            {
+                return $"The message has {lines:N0} lines and may have {MaxPreparedLines:N0} at most, blank ones counted. Use fewer lines.";
             }
 
             // Looked for in the plainest spelling, so wide letters and other dots hide nothing.

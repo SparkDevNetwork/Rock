@@ -167,6 +167,19 @@ public partial class RockChatSkillTests
 
     [TestMethod]
     [DynamicData( nameof( AllTools ) )]
+    public async Task ATool_StoppedWhileItRan_GivesNothing( string tool )
+    {
+        Say( Commons, _anna, "Hello" );
+        _platform.On( "chat_ai_finish_call", _ => new JObject { ["was_running"] = false } );
+
+        var result = await CallAsync( tool );
+
+        Assert.AreEqual( ToolStatus.Error, result.GetStatus() );
+        Assert.IsFalse( JsonSerializer.Serialize( result ).Contains( "Hello" ) );
+    }
+
+    [TestMethod]
+    [DynamicData( nameof( AllTools ) )]
     public async Task ATool_KeepsNothingInTheAssistantsHistory( string tool )
     {
         Say( Commons, _anna, "Hello" );
@@ -413,7 +426,7 @@ public partial class RockChatSkillTests
     private void SeedPlatform()
     {
         _platform
-            .On( "chat_ai_finish_call", _ => new JObject() )
+            .On( "chat_ai_finish_call", _ => new JObject { ["was_running"] = true } )
             .On( "chat_get_bootstrap", _ => new JObject
             {
                 ["channels"] = new JArray( _sidebar ),

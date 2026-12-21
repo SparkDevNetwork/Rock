@@ -178,7 +178,13 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
         finally
         {
             var isAnswered = result?.Status == ToolStatus.Success;
-            await ChatAiAccess.FinishAsync( AgentRequestContext.CurrentPerson, reading.Access, isAnswered ? reading.GivenCount : 0, !isAnswered, Client );
+            var ended = await ChatAiAccess.FinishAsync( AgentRequestContext.CurrentPerson, reading.Access, isAnswered ? reading.GivenCount : 0, !isAnswered, Client );
+
+            // Turned off, or its app disconnected, while it was reading: what it read is dropped.
+            if ( isAnswered && ended != null )
+            {
+                result = Error( ended.Message );
+            }
         }
 
         return result;

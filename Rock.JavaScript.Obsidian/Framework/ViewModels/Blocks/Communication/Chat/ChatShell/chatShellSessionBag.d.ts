@@ -98,4 +98,16 @@ export type ChatShellSessionBag = {
      * "birth_date_needed" or "allowed". Whether they turned it on is the platform's to say.
      */
     aiState?: string | null;
+
+    /**
+     * Gets or sets the address an AI app outside Rock connects to, when the person may use AI
+     * in chat and the church has one.
+     */
+    aiServerAddress?: string | null;
+
+    /**
+     * Gets or sets the address of the page of Rock's own assistant, when the person may use AI
+     * in chat and may see the page.
+     */
+    aiAssistantUrl?: string | null;
 };

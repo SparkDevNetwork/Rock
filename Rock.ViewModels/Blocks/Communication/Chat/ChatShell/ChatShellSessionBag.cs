@@ -100,5 +100,17 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatShell
         /// "birth_date_needed" or "allowed". Whether they turned it on is the platform's to say.
         /// </summary>
         public string AiState { get; set; }
+
+        /// <summary>
+        /// Gets or sets the address an AI app outside Rock connects to, when the person may use AI
+        /// in chat and the church has one.
+        /// </summary>
+        public string AiServerAddress { get; set; }
+
+        /// <summary>
+        /// Gets or sets the address of the page of Rock's own assistant, when the person may use AI
+        /// in chat and may see the page.
+        /// </summary>
+        public string AiAssistantUrl { get; set; }
     }
 }
