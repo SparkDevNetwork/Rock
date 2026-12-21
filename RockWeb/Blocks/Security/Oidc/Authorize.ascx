@@ -25,8 +25,8 @@
                     </div>
 
                     <div style="display: flex; justify-content: space-between;">
-                        <a href="<%= Request.RawUrl %>&action=deny&token=<%= HttpUtility.UrlEncode(_antiXsrfTokenValue) %>" class="btn btn-default btn-lg">Decline</a>
-                        <a href="<%= Request.RawUrl %>&action=approve&token=<%= HttpUtility.UrlEncode(_antiXsrfTokenValue) %>" class="btn btn-success btn-lg">Accept</a>
+                        <a href="<%: GetChoiceUrl( "deny" ) %>" class="btn btn-default btn-lg">Decline</a>
+                        <a href="<%: GetChoiceUrl( "approve" ) %>" class="btn btn-success btn-lg">Accept</a>
                     </div>
                 </div>
            </div>
