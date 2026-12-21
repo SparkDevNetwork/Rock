@@ -3393,7 +3393,7 @@ describe("a direct message's first message", () => {
         await h.shell.stop();
     });
 
-    test("a first message being written to the person an AI prepared one for waits in their conversation once that one is sent", async () => {
+    test.each([false, true])("a first message being written to the person an AI prepared one for waits in their conversation once that one is sent (another begun meanwhile: %s)", async isAnotherBegun => {
         const h = await started({
             aiState: "allowed",
             startDirectMessage: async () => ({ code: "ok", channelGuid: created, isPending: false, message: null, personAliasGuid: null })
@@ -3413,13 +3413,19 @@ describe("a direct message's first message", () => {
 
         const sending = h.shell.ai.message.send("From my AI");
         await settle();
+        if (isAnotherBegun) {
+            // while the conversation still loads, the person goes on to somebody else
+            await frame.openMainView("newdm", [{ ...other, person_alias_guid: "a0000003-0000-4000-8000-000000000000" }]);
+            h.shell.directMessages.edit("Words to somebody else");
+            await settle();
+        }
         answerHistory(h, created, 0);
         await sending;
         await settle();
 
         expect(h.sent.map(s => ({ channelId: s.channelId, body: s.body }))).toEqual([{ channelId: created, body: "From my AI" }]);
         expect(h.shell.drafts.of(quoteKey(created)).text).toBe("My own words");
-        expect(h.shell.directMessages.boxText).toBe("");
+        expect(h.shell.directMessages.boxText).toBe(isAnotherBegun ? "Words to somebody else" : "");
         host.unmount();
         await h.shell.stop();
     });

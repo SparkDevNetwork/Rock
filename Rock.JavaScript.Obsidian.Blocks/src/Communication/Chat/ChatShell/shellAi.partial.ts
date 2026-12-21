@@ -55,8 +55,8 @@ export type ShellAiDependencies = Pick<AiMessageDependencies, "page" | "now" | "
         sender: Pick<Sender, "sendPrepared">;
     };
 
-    /** Puts a conversation on screen; false when it could not. */
-    openRoom: (channelId: string) => Promise<boolean>;
+    /** Puts a conversation on screen. */
+    openRoom: (channelId: string) => Promise<unknown>;
 
     /** Puts words of the person's own in a conversation's box. */
     holdText: (channelId: string, text: string) => void;
@@ -140,16 +140,17 @@ export function createShellAi(dependencies: ShellAiDependencies): ShellAi {
             const { directMessages } = modules;
             const reached = await directMessages.reach(person);
             if (reached.ok) {
-                // What the person was writing to them in New message goes on in the conversation that takes its place.
+                // What the person was writing to them in New message goes on in the conversation that takes its
+                // place. It moves before that loads, since by then New message may hold words to somebody else.
                 const { chosen } = directMessages;
                 const own = chosen.length === 1 && chosen[0].person_alias_guid.toLowerCase() === prepared.recipientId ? directMessages.boxText : "";
-                // The conversation has to be on screen before the message, so the person sees it go.
-                modules.rooms.conversationStarted(reached.channelId, [person]);
-                const isOpen = await dependencies.openRoom(reached.channelId);
-                if (own.trim() && (isOpen || !directMessages.boxText)) {
+                if (own.trim()) {
                     dependencies.holdText(reached.channelId, own);
                     directMessages.edit("");
                 }
+                // The conversation has to be on screen before the message, so the person sees it go.
+                modules.rooms.conversationStarted(reached.channelId, [person]);
+                await dependencies.openRoom(reached.channelId);
             }
             return reached;
         },
