@@ -151,6 +151,8 @@ export const Attribute = {
     GlobalEnableGivingEnvelope: "805698B0-BED7-4183-8FC6-3BDBF9E49EF1",
     /** The global enabled lava commands */
     GlobalEnabledLavaCommands: "933CFB7D-C9E1-BDAE-40AD-231002A91626",
+    /** The Google API key used for server-side requests */
+    GlobalGoogleApiKeyServer: "B2CAB2A1-BFFD-ADB4-4DEC-7D762BC2793F",
     /** The Google reCaptcha secret key */
     GlobalGoogleRecaptchaSecretKey: "D36E5760-05FF-479F-AD1D-C048AE2E99E9",
     /** The Google reCaptcha site key */
