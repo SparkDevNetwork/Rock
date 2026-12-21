@@ -253,12 +253,14 @@
 </template>
 
 <style scoped>
+/* A filled tile has none of a glyph's own white space, so it stands that much further from the name. */
 .chat-sp-channel {
     display: grid;
     flex: none;
     place-items: center;
     width: 18px;
     height: 18px;
+    margin-right: 2px;
     border-radius: var(--chat-r-inline);
 }
 
