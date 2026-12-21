@@ -84,6 +84,14 @@ public partial class RockChatSkillTests
     }
 
     [TestMethod]
+    public async Task Prepare_ForSomeoneThePlatformWillNotReach_FindsNobody()
+    {
+        _platform.On( "chat_ai_prepare_message", _ => throw new FakeChatRefusal( "rpc.person_not_found", "That person is not in chat." ) );
+
+        AssertRefused( "Nobody was found.", await Skill().AddOrUpdateMessageDraft( "Hi", personIdKey: Key( _anna ) ) );
+    }
+
+    [TestMethod]
     public async Task Prepare_ByAPersonWhoMayNotStartConversations_ReachesOnlyThoseTheyHave()
     {
         // A data view that does not exist lets nobody start one.

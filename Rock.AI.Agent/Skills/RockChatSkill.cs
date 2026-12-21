@@ -390,6 +390,12 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
                 return value;
             }
 
+            // One sentence for everybody who cannot be reached, whichever function said so.
+            if ( answer.Code == "rpc.person_not_found" )
+            {
+                throw new ChatRefusal( PersonNotFound );
+            }
+
             // Whatever the platform holds against a room or a person, it is told as one that does
             // not exist. Only a platform that did not answer is told as itself.
             var isAnswered = !answer.IsOk && answer.Code != ChatPersonClient.UnavailableCode && answer.Code != ChatPersonClient.SessionRefusedCode;
