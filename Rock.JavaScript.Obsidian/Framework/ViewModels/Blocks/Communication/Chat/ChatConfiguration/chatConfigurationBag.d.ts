@@ -77,6 +77,9 @@ export type ChatConfigurationBag = {
     /** Gets or sets whether a message's first link shows a preview of the page it opens. */
     areLinkPreviewsEnabled: boolean;
 
+    /** Gets or sets whether a person may let their own AI use their chat. */
+    isAiConnectionAllowed: boolean;
+
     /** Gets or sets the chat project this church talks to. Read only. */
     projectUrl?: string | null;
 

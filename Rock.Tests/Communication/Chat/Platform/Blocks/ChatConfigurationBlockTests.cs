@@ -329,6 +329,19 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
             Assert.IsTrue( result.Configuration.AreLinkPreviewsEnabled );
         }
 
+        [TestMethod]
+        public void TheAiSwitch_GoesToTheScreenAndBack()
+        {
+            var bag = ChatPlatformConfigurationService.ToConfigurationBag( Stored() );
+            Assert.IsFalse( bag.IsAiConnectionAllowed );
+
+            bag.IsAiConnectionAllowed = true;
+            var result = ChatPlatformConfigurationService.SaveConfiguration( bag, isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
+
+            Assert.IsTrue( result.Configuration.IsAiConnectionAllowed );
+            Assert.IsTrue( ChatPlatformConfigurationService.ToConfigurationBag( result.Configuration ).IsAiConnectionAllowed );
+        }
+
         #endregion Pins
 
         #region The missed chat email

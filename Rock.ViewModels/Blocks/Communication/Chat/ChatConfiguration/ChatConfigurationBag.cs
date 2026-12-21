@@ -105,6 +105,11 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration
         public bool AreLinkPreviewsEnabled { get; set; }
 
         /// <summary>
+        /// Gets or sets whether a person may let their own AI use their chat.
+        /// </summary>
+        public bool IsAiConnectionAllowed { get; set; }
+
+        /// <summary>
         /// Gets or sets the chat project this church talks to. Issued when chat was
         /// enabled and shown here read only.
         /// </summary>

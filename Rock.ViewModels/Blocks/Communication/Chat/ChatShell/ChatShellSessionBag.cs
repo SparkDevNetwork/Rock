@@ -94,5 +94,12 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatShell
         /// for its output while Rock renders it. The template itself never reaches the browser.
         /// </summary>
         public bool IsProfileLavaConfigured { get; set; }
+
+        /// <summary>
+        /// Gets or sets whether the person may use AI in chat and has turned it on, when the gates
+        /// passed: "hidden", "birth_date_needed", "off" or "on". The chat asks for a prepared
+        /// message only when it is "on".
+        /// </summary>
+        public string AiState { get; set; }
     }
 }

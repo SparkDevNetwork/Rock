@@ -682,6 +682,90 @@ namespace Rock.Communication.Chat.Platform.Doors
 
         #endregion The membership doors
 
+        #region Who can read a room
+
+        /// <summary>
+        /// Says who can read what the caller posts in a room, for a message shown to them before
+        /// they send it.
+        /// </summary>
+        /// <param name="caller">The person who would send it.</param>
+        /// <param name="channelGuid">The room.</param>
+        /// <param name="configuration">The church's chat settings.</param>
+        /// <param name="rockContext">The context read in.</param>
+        /// <returns>The room's name and the sentence, or null when the caller cannot read the room.</returns>
+        internal static ChatRoomAudience ReadAudience( Person caller, Guid channelGuid, ChatPlatformConfiguration configuration, RockContext rockContext )
+        {
+            var room = ReadRoom( rockContext, configuration, channelGuid, caller, Enumerable.Empty<int>() );
+            if ( room == null || room.BannedPersonIds.Contains( caller.Id ) || room.UnlistedPersonIds.Contains( caller.Id ) )
+            {
+                return null;
+            }
+
+            var isDirect = room.Channel.ChannelType == DirectChannelType;
+            var isOpenToAll = !isDirect && ( room.Channel.IsPublic || room.Channel.IsAlwaysShown );
+
+            // Managing a private channel lets the caller know of it, not read it.
+            if ( !isOpenToAll && !room.LivePersonIds.Contains( caller.Id ) )
+            {
+                return null;
+            }
+
+            var name = new GroupService( rockContext ).GetSelect( room.GroupId, g => g.Name );
+            if ( isOpenToAll )
+            {
+                return new ChatRoomAudience { Name = name, Text = "Anyone at your church can read it." };
+            }
+
+            var people = new GroupMemberService( rockContext ).Queryable()
+                .Where( m => m.GroupId == room.GroupId && m.GroupMemberStatus == GroupMemberStatus.Active && !m.IsArchived )
+                .Select( m => m.PersonId )
+                .Distinct();
+
+            if ( !isDirect )
+            {
+                return MembersAudience( name, people.Count() );
+            }
+
+            // A direct message holds nine people at most.
+            var others = new PersonService( rockContext ).Queryable()
+                .Where( p => p.Id != caller.Id && people.Contains( p.Id ) )
+                .OrderBy( p => p.NickName )
+                .ToList();
+
+            if ( others.Count == 1 )
+            {
+                return PersonAudience( others[0] );
+            }
+
+            // Rock requires a name, so a conversation nobody named holds a placeholder that is never shown.
+            return MembersAudience( name == DirectMessageName ? others.Select( p => p.NickName ).ToList().AsDelimited( ", " ) : name, others.Count + 1 );
+        }
+
+        /// <summary>
+        /// Says who can read a first message to a person there is no conversation with yet.
+        /// </summary>
+        /// <param name="personAliasGuid">The person, by any of their aliases.</param>
+        /// <param name="rockContext">The context read in.</param>
+        /// <returns>The person's name and the sentence, or null when there is no such person.</returns>
+        internal static ChatRoomAudience ReadPersonAudience( Guid? personAliasGuid, RockContext rockContext )
+        {
+            var person = personAliasGuid.HasValue ? new PersonAliasService( rockContext ).GetPerson( personAliasGuid.Value ) : null;
+
+            return person != null ? PersonAudience( person ) : null;
+        }
+
+        private static ChatRoomAudience PersonAudience( Person person )
+        {
+            return new ChatRoomAudience { Name = person.FullName, Text = $"Only {person.NickName} will see it." };
+        }
+
+        private static ChatRoomAudience MembersAudience( string name, int count )
+        {
+            return new ChatRoomAudience { Name = name, Text = count == 1 ? "Only you can read it." : $"{count:N0} members can read it." };
+        }
+
+        #endregion Who can read a room
+
         #region Workflow posts
 
         /// <summary>
@@ -1710,5 +1794,21 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// The message's id on the platform, when it was posted.
         /// </summary>
         public long? MessageId { get; set; }
+    }
+
+    /// <summary>
+    /// A room as a message about to be sent there names it, and who can read it.
+    /// </summary>
+    internal sealed class ChatRoomAudience
+    {
+        /// <summary>
+        /// Gets or sets the room's name, or the person's for a direct message of two.
+        /// </summary>
+        public string Name { get; set; }
+
+        /// <summary>
+        /// Gets or sets the sentence that says who can read it.
+        /// </summary>
+        public string Text { get; set; }
     }
 }

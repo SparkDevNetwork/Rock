@@ -225,6 +225,7 @@ SELECT COALESCE(
                 stored.ProfileCardEnabledLavaCommands = source.ProfileCardEnabledLavaCommands;
                 stored.AreGifsEnabled = source.AreGifsEnabled;
                 stored.AreLinkPreviewsEnabled = source.AreLinkPreviewsEnabled;
+                stored.IsAiConnectionAllowed = source.IsAiConnectionAllowed;
 
                 // The switch and the chat page arrived on the screen together, so a screen without
                 // the one has neither; both stay as stored, or its save would stop every email.
@@ -335,6 +336,7 @@ SELECT COALESCE(
                     ? new PageRouteValueBag { Page = new ListItemBag { Value = configuration.ChatPageGuid.Value.ToString() } }
                     : null,
                 AreLinkPreviewsEnabled = configuration.AreLinkPreviewsEnabled,
+                IsAiConnectionAllowed = configuration.IsAiConnectionAllowed,
                 ProjectUrl = configuration.ProjectUrl,
                 PublishableKey = configuration.PublishableKey,
                 TenantId = configuration.TenantId?.ToString(),
@@ -394,7 +396,8 @@ SELECT COALESCE(
                     // Not sent reads as on here, and the save then keeps the stored switch and page instead.
                     IsMissedEmailEnabled = sent.IsMissedEmailEnabled ?? true,
                     ChatPageGuid = sent.ChatPage?.Page?.Value.AsGuidOrNull(),
-                    AreLinkPreviewsEnabled = sent.AreLinkPreviewsEnabled
+                    AreLinkPreviewsEnabled = sent.AreLinkPreviewsEnabled,
+                    IsAiConnectionAllowed = sent.IsAiConnectionAllowed
                 }
             };
 

@@ -26,6 +26,7 @@ using System.Security.Principal;
 
 using Microsoft.IdentityModel.Tokens;
 
+using Rock.Communication.Chat.Platform.Ai;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Events;
 using Rock.Data;
@@ -323,7 +324,8 @@ namespace Rock.Communication.Chat.Platform.Session
                 // Only an active campus, by the rule the campus list is built on, so the chat is
                 // never handed a campus it cannot name.
                 PersonCampusGuid = campus?.IsActive == true ? campus.Guid : ( Guid? ) null,
-                IsProfileLavaConfigured = configuration.ProfileCardLavaTemplate.IsNotNullOrWhiteSpace()
+                IsProfileLavaConfigured = configuration.ProfileCardLavaTemplate.IsNotNullOrWhiteSpace(),
+                AiState = ChatAiAccess.ReadPersonState( person, configuration, rockContext )
             };
         }
 

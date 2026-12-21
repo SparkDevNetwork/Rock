@@ -100,6 +100,12 @@ namespace Rock.Communication.Chat.Platform.Configuration
         /// </summary>
         public bool AreLinkPreviewsEnabled { get; set; }
 
+        /// <summary>
+        /// Whether a person may let their own AI use their chat. Off until the church turns it on,
+        /// and read at every call an AI makes, so turning it off stops them all at once.
+        /// </summary>
+        public bool IsAiConnectionAllowed { get; set; }
+
         #endregion Church half
 
         #region Platform half

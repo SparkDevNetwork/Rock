@@ -39,6 +39,10 @@ export const CHAT_PATHS = [
   'Rock.JavaScript.Obsidian.Blocks/src/Communication/Chat/ChatConfiguration/',
   'Rock.JavaScript.Obsidian/Framework/ViewModels/Blocks/Communication/Chat/ChatConfiguration/',
   'Rock/Jobs/ChatPlatform',
+  // What a person's own AI may do in chat, did, and prepared.
+  'Rock/Model/Communication/ChatAiActivity/',
+  'Rock/Model/Communication/ChatAiPermission/',
+  'Rock/Model/Communication/ChatAiWaitingMessage/',
   // The mobile app's chat routes, beside the chat controller that already shipped.
   'Rock.Rest/v2/ChatController.Mobile.cs',
   'Rock.ViewModels/Rest/Chat/',

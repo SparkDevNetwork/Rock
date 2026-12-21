@@ -92,4 +92,11 @@ export type ChatShellSessionBag = {
      * for its output while Rock renders it. The template itself never reaches the browser.
      */
     isProfileLavaConfigured: boolean;
+
+    /**
+     * Gets or sets whether the person may use AI in chat and has turned it on, when the gates
+     * passed: "hidden", "birth_date_needed", "off" or "on". The chat asks for a prepared
+     * message only when it is "on".
+     */
+    aiState?: string | null;
 };

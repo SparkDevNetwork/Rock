@@ -378,6 +378,19 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
         }
 
         [TestMethod]
+        public void SaveChurchSettings_WithAiAllowed_ReadsBackAllowed()
+        {
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                PrimeSettingKey();
+
+                SaveChurchSettings( new ChatPlatformConfiguration { IsAiConnectionAllowed = true } );
+
+                Assert.IsTrue( ChatPlatformConfigurationService.Read().IsAiConnectionAllowed );
+            }
+        }
+
+        [TestMethod]
         public void Read_WhenNothingWasEverSaved_HasLinkPreviewsOff()
         {
             using ( TestHelper.CreateScopedRockApp() )
