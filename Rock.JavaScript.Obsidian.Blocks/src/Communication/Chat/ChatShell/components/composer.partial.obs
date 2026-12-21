@@ -157,40 +157,34 @@
                             :disabled="isDisabled"
                             data-testid="composer-emoji"
                             @click="onEmojiClick" />
-                <template v-if="tray || isLaterInAdd">
-                    <!-- On a phone the clock shares the plus, leaving room for the words. -->
-                    <Menu v-if="isGifOffered || isLaterInAdd"
-                          ref="addMenu"
-                          icon="plus"
-                          :label="isLaterInAdd ? 'Add or send later' : 'Add a GIF or file'"
-                          placement="top-start"
-                          :items="addItems"
-                          :anchorAttrs="{ disabled: isDisabled, 'data-testid': 'composer-add', isOpen: isGifOpen }"
-                          @select="onAddSelect" />
-                    <IconButton v-else
-                                icon="paperclip"
-                                label="Attach files"
-                                :tooltip="later?.at ? 'Clear the time to add a file.' : 'Attach'"
-                                :disabled="isDisabled || !!later?.at"
-                                data-testid="composer-attach"
-                                @click="fileInput?.click()" />
-                    <input ref="fileInput"
-                           type="file"
-                           multiple
-                           class="chat-sr-only"
-                           tabindex="-1"
-                           aria-hidden="true"
-                           data-testid="composer-file-input"
-                           @change="onFilesPicked" />
-                </template>
-                <!-- Greyed rather than gone, so the box keeps its shape and its tip still says why. -->
-                <IconButton v-else-if="attachUnavailable"
-                            class="chat-composer-attach-off"
+                <!-- On a phone the clock shares the plus, leaving room for the words. -->
+                <Menu v-if="isLaterInAdd || tray && isGifOffered"
+                      ref="addMenu"
+                      icon="plus"
+                      :label="isLaterInAdd ? 'Add or send later' : 'Add a GIF or file'"
+                      placement="top-start"
+                      :items="addItems"
+                      :anchorAttrs="{ disabled: isDisabled, 'data-testid': 'composer-add', isOpen: isGifOpen }"
+                      @select="onAddSelect" />
+                <!-- Where no file can go it is greyed rather than gone, so the box keeps its shape and its tip still says why. -->
+                <IconButton v-else-if="tray || attachUnavailable"
+                            :class="{ 'chat-composer-attach-off': !tray }"
                             icon="paperclip"
-                            :label="`Attach files. ${attachUnavailable}`"
-                            :tooltip="attachUnavailable"
-                            aria-disabled="true"
-                            data-testid="composer-attach" />
+                            :label="tray ? 'Attach files' : `Attach files. ${attachUnavailable}`"
+                            :tooltip="!tray ? attachUnavailable ?? undefined : later?.at ? 'Clear the time to add a file.' : 'Attach'"
+                            :disabled="!!tray && (isDisabled || !!later?.at)"
+                            :aria-disabled="tray ? undefined : 'true'"
+                            data-testid="composer-attach"
+                            @click="fileInput?.click()" />
+                <input v-if="tray || isLaterInAdd"
+                       ref="fileInput"
+                       type="file"
+                       multiple
+                       class="chat-sr-only"
+                       tabindex="-1"
+                       aria-hidden="true"
+                       data-testid="composer-file-input"
+                       @change="onFilesPicked" />
                 <ChipEditor ref="editor"
                             :text="text"
                             :pieces="mentions"
