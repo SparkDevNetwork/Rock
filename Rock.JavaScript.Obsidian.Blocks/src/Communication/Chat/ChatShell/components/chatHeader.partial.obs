@@ -40,12 +40,14 @@
                            @pointerdown="titleTip.onPointerDown"
                            @focus="titleTip.onFocus"
                            @blur="titleTip.onBlur">
-                    <b class="chat-header-name"
-                       data-testid="header-title"
-                       :tabindex="kind ? undefined : -1"
-                       :data-focus-stop="kind ? undefined : 'header'">{{ title }}</b>
-                    <ChannelLock v-if="isPrivateChannel" data-testid="header-lock" />
-                    <Badge v-if="tag" tone="tag" :label="tag" isSpoken class="chat-header-tag" data-testid="header-tag" />
+                    <span class="chat-header-words" :class="{ 'is-private': isPrivateChannel }">
+                        <b class="chat-header-name"
+                           data-testid="header-title"
+                           :tabindex="kind ? undefined : -1"
+                           :data-focus-stop="kind ? undefined : 'header'">{{ title }}</b>
+                        <ChannelLock v-if="isPrivateChannel" data-testid="header-lock" />
+                        <Badge v-if="tag" tone="tag" :label="tag" isSpoken class="chat-header-tag" data-testid="header-tag" />
+                    </span>
                     <span v-if="kind" class="chat-header-chev"><Icon name="down" size="xs" /></span>
                 </component>
                 <span v-if="isCatchingUp" class="chat-header-sub" data-testid="catching-up-badge" data-tone="info">
@@ -235,6 +237,27 @@ button.chat-header-name-row:active::before {
     background: var(--chat-press);
 }
 
+/* The title and what stands right after it. */
+.chat-header-words {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+    min-width: 0;
+}
+
+/*
+    A private channel's name comes before its lock: with no room beside the whole name, the lock
+    wraps to a second line, which is cut off, rather than shortening the name. The button's own
+    name still says the channel is private.
+*/
+.chat-header-words.is-private {
+    flex-wrap: wrap;
+    align-content: flex-start;
+    height: 1.25em;
+    overflow: hidden;
+    font-size: var(--chat-fs-title);
+}
+
 /* A tag beside the title, centred on it as Leader is on a message's head. */
 .chat-header-tag {
     flex: none;
@@ -277,6 +300,7 @@ button.chat-header-name-row:hover .chat-header-chev {
 }
 
 .chat-header-name {
+    max-width: 100%;
     overflow: hidden;
     font-size: var(--chat-fs-title);
     font-weight: 700;
