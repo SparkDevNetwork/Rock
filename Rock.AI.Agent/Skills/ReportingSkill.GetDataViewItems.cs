@@ -100,6 +100,8 @@ internal sealed partial class ReportingSkill
             return Error( "The data view could not be run." );
         }
 
+        query = query.ExceptDirectMessages( rockContext );
+
         if ( entityIdKeys != null && entityIdKeys.Any() )
         {
             var ids = new HashSet<int>( entityIdKeys

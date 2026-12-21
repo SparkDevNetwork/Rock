@@ -137,9 +137,10 @@ internal sealed partial class CoreAdministrationSkill
 
         if ( entityIdKey.IsNotNullOrWhiteSpace() )
         {
-            entity = Rock.Reflection.GetIEntityForEntityType( type, entityIdKey, false, rockContext ) as ISecured;
+            var target = Rock.Reflection.GetIEntityForEntityType( type, entityIdKey, false, rockContext );
+            entity = target as ISecured;
 
-            if ( entity == null )
+            if ( entity == null || DirectMessageGroups.IsDirectMessage( target, rockContext ) )
             {
                 helper.AddError( $"The {nameof( entityIdKey )} is not valid, or the entity is not securable." );
                 return false;

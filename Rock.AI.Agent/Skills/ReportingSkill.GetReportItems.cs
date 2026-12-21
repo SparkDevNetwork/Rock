@@ -114,9 +114,12 @@ internal sealed partial class ReportingSkill
             return NoData();
         }
 
+        var directMessageIds = DirectMessageGroups.GetIds( report.EntityTypeId, AgentRequestContext.RockContext );
+        var viewableRows = output.Rows.Where( row => !directMessageIds.Contains( row.Id ) ).ToList();
+
         // The shim returns the full result set; page it in memory.
         var pageIndex = Math.Max( 0, pageNumber - 1 );
-        var totalRowCount = output.Rows.Count;
+        var totalRowCount = viewableRows.Count;
 
         /*
             9/1/26 - CLAUDE
@@ -131,7 +134,7 @@ internal sealed partial class ReportingSkill
 
             Reason: Report rows expose Id but not Guid; returning Guid is not free.
         */
-        var rows = output.Rows
+        var rows = viewableRows
             .Skip( pageIndex * ReportPageSize )
             .Take( ReportPageSize )
             .Select( row => new ReportItemResult { Id = row.Id, Values = ShapeValues( row.Values ) } )

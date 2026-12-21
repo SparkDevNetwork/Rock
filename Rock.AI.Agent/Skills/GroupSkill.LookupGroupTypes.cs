@@ -44,6 +44,7 @@ internal partial class GroupSkill
         // Public audience can only see the group types that are configured.
         var groupTypes = AgentRequestContext.AudienceType == Enums.AI.Agent.AudienceType.Internal
             ? GroupTypeCache.All( AgentRequestContext.RockContext )
+                .ExceptDirectMessages( AgentRequestContext.RockContext )
                 .Where( gt => gt.IsAuthorized( Rock.Security.Authorization.VIEW, AgentRequestContext.CurrentPerson ) )
             : GetAvailableGroupTypes();
 

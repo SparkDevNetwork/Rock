@@ -121,10 +121,12 @@ internal sealed partial class GroupSkill : AgentSkillComponent
         if ( groupTypeGuids.Count == 0 )
         {
             return GroupTypeCache.All( AgentRequestContext.RockContext )
+                .ExceptDirectMessages( AgentRequestContext.RockContext )
                 .Where( gt => gt.IsAuthorized( Authorization.VIEW, AgentRequestContext.CurrentPerson ) );
         }
 
         return GroupTypeCache.GetMany( groupTypeGuids, AgentRequestContext.RockContext )
+            .ExceptDirectMessages( AgentRequestContext.RockContext )
             .Where( gt => gt.IsAuthorized( Authorization.VIEW, AgentRequestContext.CurrentPerson ) );
     }
 
@@ -144,7 +146,9 @@ internal sealed partial class GroupSkill : AgentSkillComponent
             return false;
         }
 
-        var groupType = GroupTypeCache.Get( groupTypeId, AgentRequestContext.RockContext );
+        var groupType = GroupTypeCache.GetMany( [groupTypeId], AgentRequestContext.RockContext )
+            .ExceptDirectMessages( AgentRequestContext.RockContext )
+            .FirstOrDefault();
 
         var canBeConfigured = groupType != null
             && groupType.IsAuthorized( Authorization.VIEW, AgentRequestContext.CurrentPerson );
@@ -225,6 +229,7 @@ internal sealed partial class GroupSkill : AgentSkillComponent
         }
 
         return GroupTypeCache.GetMany( groupTypeGuids, AgentRequestContext.RockContext )
+            .ExceptDirectMessages( AgentRequestContext.RockContext )
             .Where( gt => gt.IsAuthorized( Authorization.VIEW, AgentRequestContext.CurrentPerson ) )
             .Select( gt => gt.Id )
             .ToList();

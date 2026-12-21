@@ -95,7 +95,7 @@ internal sealed partial class NoteSkill : AgentSkillComponent
 
                 Reason: Do not reveal the name of an entity the person cannot view.
             */
-            if ( entity != null && ( !( entity is Rock.Security.ISecured securedEntity ) || securedEntity.IsAuthorized( Rock.Security.Authorization.VIEW, currentPerson ) ) )
+            if ( entity != null && !DirectMessageGroups.IsDirectMessage( entity, rockContext ) && ( !( entity is Rock.Security.ISecured securedEntity ) || securedEntity.IsAuthorized( Rock.Security.Authorization.VIEW, currentPerson ) ) )
             {
                 entityName = entity?.ToString();
             }

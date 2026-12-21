@@ -85,6 +85,11 @@ internal sealed partial class GroupSkill
             helper.AddError( $"{nameof( groupIdKey )} cannot be specified when updating an existing group member." );
         }
 
+        if ( groupMember.Group == null )
+        {
+            return helper.ErrorResult;
+        }
+
         if ( !groupTypeIds.Contains( groupMember.Group.GroupTypeId ) )
         {
             if ( !CanGroupTypeBeConfiguredForRequest( groupMember.Group.GroupTypeId, helper ) )

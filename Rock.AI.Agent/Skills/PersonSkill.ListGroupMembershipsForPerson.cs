@@ -48,6 +48,7 @@ internal partial class PersonSkill
         // walk up the tree faster by re-using already loaded groups.
         IQueryable<GroupMember> qry = new GroupMemberService( AgentRequestContext.RockContext )
             .Queryable()
+            .ExceptDirectMessages( AgentRequestContext.RockContext )
             .Include( gm => gm.Group.GroupType )
             .Include( gm => gm.GroupRole );
 

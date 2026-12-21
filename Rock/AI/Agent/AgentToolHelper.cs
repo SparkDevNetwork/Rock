@@ -438,7 +438,7 @@ namespace Rock.AI.Agent
             // If we got this far and the entity is null, then it wasn't found.
             // This is considered an error even if not required since they told
             // us to use something specific that doesn't exist.
-            if ( entity == null )
+            if ( entity == null || DirectMessageGroups.IsDirectMessage( entity, _rockContext ) )
             {
                 _errors.Add( $"The {parameterExpression} is not valid." );
 

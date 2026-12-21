@@ -167,7 +167,9 @@ internal sealed partial class MetricSkill
                 if ( !entityLookup.ContainsKey( key ) )
                 {
                     var entity = Reflection.GetIEntityForEntityType( key.EntityTypeId, key.EntityId, AgentRequestContext.RockContext );
-                    var name = entity?.ToString() ?? string.Empty;
+                    var name = DirectMessageGroups.IsDirectMessage( entity, AgentRequestContext.RockContext )
+                        ? string.Empty
+                        : entity?.ToString() ?? string.Empty;
 
                     if ( name.IsNotNullOrWhiteSpace() )
                     {

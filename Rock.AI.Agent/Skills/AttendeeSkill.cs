@@ -179,6 +179,7 @@ internal sealed partial class AttendeeSkill : AgentSkillComponent
         }
 
         return GroupTypeCache.GetMany( groupTypeGuids, AgentRequestContext.RockContext )
+            .ExceptDirectMessages( AgentRequestContext.RockContext )
             .Where( gt => gt.IsAuthorized( Authorization.VIEW, AgentRequestContext.CurrentPerson ) );
     }
 

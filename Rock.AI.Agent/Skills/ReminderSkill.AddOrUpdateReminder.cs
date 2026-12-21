@@ -199,6 +199,11 @@ internal sealed partial class ReminderSkill
         {
             var targetEntity = Reflection.GetIEntityForEntityType( targetEntityType.GetEntityType(), entityIdKey, allowIntegerIdentifier: false, rockContext );
 
+            if ( DirectMessageGroups.IsDirectMessage( targetEntity, rockContext ) )
+            {
+                return null;
+            }
+
             if ( targetEntity is ISecured securedTarget && !securedTarget.IsAuthorized( Authorization.VIEW, AgentRequestContext.CurrentPerson ) )
             {
                 return null;

@@ -86,6 +86,7 @@ internal sealed partial class AttendanceSkill : AgentSkillComponent
 
         return new GroupService( AgentRequestContext.RockContext )
             .AsNoFilter()
+            .ExceptDirectMessages( AgentRequestContext.RockContext )
             .AsNoTracking()
             .Where( g => groupIds.Contains( g.Id ) )
             .ToList()

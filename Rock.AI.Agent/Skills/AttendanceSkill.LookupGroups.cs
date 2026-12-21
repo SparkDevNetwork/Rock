@@ -66,6 +66,7 @@ internal sealed partial class AttendanceSkill
             .SelectMany( ids =>
             {
                 return groupService.Queryable()
+                    .ExceptDirectMessages( AgentRequestContext.RockContext )
                     .Where( g => ids.Contains( g.GroupTypeId )
                         && g.IsActive
                         && ( !areaId.HasValue || g.GroupTypeId == areaId.Value )

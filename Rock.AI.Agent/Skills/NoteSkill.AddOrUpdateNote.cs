@@ -155,7 +155,7 @@ internal sealed partial class NoteSkill
     {
         var entity = new EntityTypeService( rockContext ).GetEntity( entityTypeId, entityId );
 
-        if ( entity == null )
+        if ( entity == null || DirectMessageGroups.IsDirectMessage( entity, rockContext ) )
         {
             helper.AddError( "The entity to add the note to was not found. Make sure the entityIdKey matches the entity type of the note type." );
             return;

@@ -99,7 +99,7 @@ internal sealed partial class ReminderSkill
                 var entityType = EntityTypeCache.Get( targetEntityTypeId ).GetEntityType();
                 var entity = Rock.Reflection.GetIEntityForEntityType( entityType, entityIdKey, AgentRequestContext.RockContext );
 
-                if ( entity != null )
+                if ( entity != null && !DirectMessageGroups.IsDirectMessage( entity, AgentRequestContext.RockContext ) )
                 {
                     qry = qry.Where( r => r.EntityId == entity.Id );
                 }
@@ -132,6 +132,11 @@ internal sealed partial class ReminderSkill
                 }
 
                 var entity = Rock.Reflection.GetIEntityForEntityType( clrType, r.EntityId.ToString(), AgentRequestContext.RockContext );
+
+                if ( DirectMessageGroups.IsDirectMessage( entity, AgentRequestContext.RockContext ) )
+                {
+                    return "Entity";
+                }
 
                 return entity?.ToString() ?? "Entity";
             }
