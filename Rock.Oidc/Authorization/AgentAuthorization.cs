@@ -120,9 +120,10 @@ namespace Rock.Oidc.Authorization
         }
 
         /// <summary>
-        /// Records in the sign-in which agent it is for and when the person
-        /// accepted it. The authorization server copies both from token to
-        /// token, so renewing the sign-in keeps them.
+        /// Records in the sign-in which agent it is for, whether it is for that
+        /// agent alone, and when the person accepted it. The authorization
+        /// server copies these from token to token, so renewing the sign-in
+        /// keeps them.
         /// </summary>
         /// <param name="identity">The identity that the tokens are created from.</param>
         /// <param name="isAcceptPressed"><c>true</c> if the person pressed Accept on this request; <c>false</c> if an earlier approval was used.</param>
@@ -131,6 +132,12 @@ namespace Rock.Oidc.Authorization
             if ( AgentGuid.HasValue )
             {
                 identity.AddClaim( new Claim( RequestSignIn.AgentClaimType, AgentGuid.Value.ToString() )
+                    .SetDestinations( OpenIdConnectConstants.Destinations.AccessToken ) );
+            }
+
+            if ( IsOwnSignInRequired )
+            {
+                identity.AddClaim( new Claim( RequestSignIn.AgentOnlyClaimType, "true" )
                     .SetDestinations( OpenIdConnectConstants.Destinations.AccessToken ) );
             }
 

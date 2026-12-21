@@ -179,6 +179,31 @@ public class AuthenticateAttributeTests
     }
 
     /// <summary>
+    /// A sign-in made for one agent alone stays that way when the agent stops
+    /// requiring it, because that is what the person accepted.
+    /// </summary>
+    [TestMethod]
+    public void OnAuthorization_OAuthRequestMadeForStrictAgent_StaysNarrowWhenSettingIsTurnedOff()
+    {
+        using var scope = TestHelper.CreateScopedRockApp();
+        var rockContext = scope.App.CreateRockContext();
+        SeedOAuthClient( rockContext, "app-1" );
+        var agentGuid = SeedAgent( rockContext, isOwnSignInRequired: false );
+
+        var requestContext = new RockRequestContext();
+        var actionContext = BuildCookieActionContext( requestContext );
+        actionContext.RequestContext.Principal = CreateOAuthPrincipal(
+            "app-1",
+            new Claim( RequestSignIn.AgentClaimType, agentGuid.ToString() ),
+            new Claim( RequestSignIn.AgentOnlyClaimType, "true" ) );
+
+        new AuthenticateAttribute().OnAuthorization( actionContext );
+
+        Assert.IsNull( requestContext.CurrentPerson );
+        Assert.AreEqual( RequestSignInKind.Unknown, requestContext.SignIn.Kind );
+    }
+
+    /// <summary>
     /// A token issued before sign-ins named an agent still signs the person in
     /// and names none.
     /// </summary>

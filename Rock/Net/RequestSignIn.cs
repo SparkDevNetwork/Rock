@@ -52,6 +52,12 @@ namespace Rock.Net
         internal const string ConsentClaimType = "rock_consent";
 
         /// <summary>
+        /// The access token claim that is present when the agent required its
+        /// own sign-in at the moment the person accepted it.
+        /// </summary>
+        internal const string AgentOnlyClaimType = "rock_agent_only";
+
+        /// <summary>
         /// Gets the kind of credential that signed the request in.
         /// </summary>
         public RequestSignInKind Kind { get; }
@@ -83,6 +89,13 @@ namespace Rock.Net
         public DateTime? ConsentDateTime { get; }
 
         /// <summary>
+        /// Gets a value indicating whether the sign-in was made for its agent
+        /// alone. This is what the person accepted, so it stays <c>true</c>
+        /// when the agent's settings change later.
+        /// </summary>
+        internal bool IsAgentOnly { get; }
+
+        /// <summary>
         /// Initializes a new instance of the <see cref="RequestSignIn"/> class
         /// for a credential that does not belong to an outside application.
         /// </summary>
@@ -100,13 +113,15 @@ namespace Rock.Net
         /// <param name="scopes">The scopes granted to the outside application.</param>
         /// <param name="agentGuid">The unique identifier of the agent the sign-in was made for.</param>
         /// <param name="consentDateTime">The date and time the person pressed Accept.</param>
-        internal RequestSignIn( RequestSignInKind kind, string clientId, IEnumerable<string> scopes, Guid? agentGuid, DateTime? consentDateTime )
+        /// <param name="isAgentOnly"><c>true</c> if the sign-in was made for its agent alone.</param>
+        internal RequestSignIn( RequestSignInKind kind, string clientId, IEnumerable<string> scopes, Guid? agentGuid, DateTime? consentDateTime, bool isAgentOnly = false )
         {
             Kind = kind;
             ClientId = clientId;
             Scopes = ( scopes ?? Enumerable.Empty<string>() ).ToList().AsReadOnly();
             AgentGuid = agentGuid;
             ConsentDateTime = consentDateTime;
+            IsAgentOnly = isAgentOnly;
         }
 
         /// <summary>

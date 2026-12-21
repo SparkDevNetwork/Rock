@@ -132,7 +132,8 @@ namespace Rock.AI.Agent.Mcp
         /// <summary>
         /// Determines whether a sign-in may use the rest of the API, as an
         /// application with user API access can. A sign-in made for an agent
-        /// that requires its own never can.
+        /// that requires its own never can, and neither can one made while the
+        /// agent still required it.
         /// </summary>
         /// <param name="signIn">How the request was signed in.</param>
         /// <returns><c>true</c> if the sign-in may use more than its agent; otherwise <c>false</c>.</returns>
@@ -141,6 +142,11 @@ namespace Rock.AI.Agent.Mcp
             if ( !signIn.AgentGuid.HasValue )
             {
                 return true;
+            }
+
+            if ( signIn.IsAgentOnly )
+            {
+                return false;
             }
 
             // The rule of a deleted agent can't be read, so assume the strict one.

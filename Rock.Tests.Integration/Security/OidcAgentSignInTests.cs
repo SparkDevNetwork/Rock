@@ -163,6 +163,22 @@ namespace Rock.Tests.Integration.Security
             }
         }
 
+        [TestMethod]
+        public void AddClaims_RecordsThatTheSignInIsForOneAgentAlone()
+        {
+            using ( CreateRockAppWithAgents() )
+            {
+                var strict = new ClaimsIdentity();
+                var open = new ClaimsIdentity();
+
+                CreateAuthorization( "strict", AgentScopes ).AddClaims( strict, true );
+                CreateAuthorization( "open", AgentScopes ).AddClaims( open, true );
+
+                Assert.IsTrue( strict.HasClaim( c => c.Type == RequestSignIn.AgentOnlyClaimType ) );
+                Assert.IsFalse( open.HasClaim( c => c.Type == RequestSignIn.AgentOnlyClaimType ) );
+            }
+        }
+
         private static AgentAuthorization CreateAuthorization( string slug, params string[] grantedScopes )
         {
             var request = new OpenIdConnectRequest();

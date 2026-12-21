@@ -328,8 +328,9 @@ namespace Rock.Rest.Filters
         {
             var agentGuid = claimIdentity.FindFirst( RequestSignIn.AgentClaimType )?.Value.AsGuidOrNull();
             var consentDateTime = RequestSignIn.ParseConsentClaim( claimIdentity.FindFirst( RequestSignIn.ConsentClaimType )?.Value );
+            var isAgentOnly = claimIdentity.HasClaim( c => c.Type == RequestSignIn.AgentOnlyClaimType );
 
-            return new RequestSignIn( RequestSignInKind.OAuth, clientId, scopes, agentGuid, consentDateTime );
+            return new RequestSignIn( RequestSignInKind.OAuth, clientId, scopes, agentGuid, consentDateTime, isAgentOnly );
         }
 
         /// <summary>
