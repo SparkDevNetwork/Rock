@@ -155,6 +155,7 @@ namespace Rock.Jobs
             SystemGuid.ServiceJob.DATA_MIGRATIONS_190_BACKFILL_CONNECTION_REQUEST_CONNECTED_DATETIME.AsGuid(),
             SystemGuid.ServiceJob.DATA_MIGRATIONS_200_ADD_EXCEPTION_LIST_INDEX.AsGuid(),
             SystemGuid.ServiceJob.DATA_MIGRATIONS_210_ADD_INTERACTION_SESSION_PERSON_SESSION_ID_INDEX.AsGuid(),
+            SystemGuid.ServiceJob.DATA_MIGRATIONS_1714_RETYPE_UPLOADS_TO_FIELD_FILE_TYPE.AsGuid(),
         };
 
         /// <summary>

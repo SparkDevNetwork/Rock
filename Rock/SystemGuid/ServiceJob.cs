@@ -630,5 +630,10 @@ namespace Rock.SystemGuid
         /// The job to run Post v21.0 Data Migrations to add an index on the PersonSessionId column of the InteractionSession table.
         /// </summary>
         public const string DATA_MIGRATIONS_210_ADD_INTERACTION_SESSION_PERSON_SESSION_ID_INDEX = "F020F7EF-3494-47AB-A2A8-8FAE8CC6E94F";
+
+        /// <summary>
+        /// The job to run Post v17.14 Data Migrations to move files that upload fields saved with the Default file type to the field's file type.
+        /// </summary>
+        public const string DATA_MIGRATIONS_1714_RETYPE_UPLOADS_TO_FIELD_FILE_TYPE = "9518A189-3541-4FE1-8D1B-218AE86D5C1C";
     }
 }
