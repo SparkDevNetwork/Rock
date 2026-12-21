@@ -15,6 +15,7 @@
 // </copyright>
 //
 using System;
+using System.Collections.Generic;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -80,6 +81,36 @@ public class McpAgentSignInTests
     }
 
     [TestMethod]
+    public void IsResourceValid_AllowsOneAgentOrNoResource()
+    {
+        using var scope = CreateRockAppWithAgents();
+
+        Assert.IsTrue( IsResourceValid() );
+        Assert.IsTrue( IsResourceValid( ("resource", new[] { "https://rock.example/api/v2/mcp/strict" }) ) );
+    }
+
+    /// <summary>
+    /// A sign-in without an agent opens every agent, so a request that names
+    /// one wrongly must not end up as one that names none.
+    /// </summary>
+    [TestMethod]
+    public void IsResourceValid_RefusesAResourceThatIsNotExactlyOneAgent()
+    {
+        using var scope = CreateRockAppWithAgents();
+        var open = "https://rock.example/api/v2/mcp/open";
+        var strict = "https://rock.example/api/v2/mcp/strict";
+
+        Assert.IsFalse( IsResourceValid( ("resource", new[] { open, strict }) ) );
+        Assert.IsFalse( IsResourceValid( ("resource", new[] { strict, strict }) ) );
+        Assert.IsFalse( IsResourceValid( ("resource", new[] { "https://rock.example/api/v2/mcp/strcit" }) ) );
+        Assert.IsFalse( IsResourceValid( ("resource", new[] { "https://rock.example/" }) ) );
+        Assert.IsFalse( IsResourceValid( ("resource", new[] { "" }) ) );
+        Assert.IsFalse( IsResourceValid( ("resource", null) ) );
+        Assert.IsFalse( IsResourceValid( ("Resource", new[] { strict }) ) );
+        Assert.IsFalse( IsResourceValid( ("resource", new[] { open }), ("RESOURCE", new[] { strict }) ) );
+    }
+
+    [TestMethod]
     public void CanUseAgent_SignInForOneAgentIsRefusedByAnother()
     {
         using var scope = CreateRockAppWithAgents();
@@ -129,6 +160,18 @@ public class McpAgentSignInTests
         Assert.IsTrue( McpAgentSignIn.CanUseRestOfApi( OAuth( OpenAgentGuid ) ) );
         Assert.IsFalse( McpAgentSignIn.CanUseRestOfApi( OAuth( StrictAgentGuid ) ) );
         Assert.IsFalse( McpAgentSignIn.CanUseRestOfApi( OAuth( Guid.NewGuid() ) ) );
+    }
+
+    private static bool IsResourceValid( params (string Name, string[] Values)[] resources )
+    {
+        var parameters = new List<KeyValuePair<string, string[]>> { new KeyValuePair<string, string[]>( "client_id", new[] { "app-1" } ) };
+
+        foreach ( var (name, values) in resources )
+        {
+            parameters.Add( new KeyValuePair<string, string[]>( name, values ) );
+        }
+
+        return McpAgentSignIn.IsResourceValid( parameters );
     }
 
     private static bool CanUse( Guid agentGuid, RequestSignIn signIn )

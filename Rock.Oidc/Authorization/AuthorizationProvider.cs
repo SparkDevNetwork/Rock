@@ -28,6 +28,7 @@ using Microsoft.Owin.Security;
 using Owin.Security.OpenIdConnect.Extensions;
 using Owin.Security.OpenIdConnect.Server;
 
+using Rock.AI.Agent.Mcp;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Enums.Security;
@@ -295,6 +296,16 @@ namespace Rock.Oidc.Authorization
                 context.Reject(
                     error: OpenIdConnectConstants.Errors.InvalidClient,
                     description: "The specified client identifier is invalid." );
+
+                return;
+            }
+
+            if ( context.Request.HasScope( McpAgentSignIn.InvokeScope )
+                && !McpAgentSignIn.IsResourceValid( context.Request.GetParameters().Select( p => new KeyValuePair<string, string[]>( p.Key, ( string[] ) p.Value ) ) ) )
+            {
+                context.Reject(
+                    error: "invalid_target",
+                    description: "The 'resource' parameter must be the address of exactly one AI agent." );
 
                 return;
             }

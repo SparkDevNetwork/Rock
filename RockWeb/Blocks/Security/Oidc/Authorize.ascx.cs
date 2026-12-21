@@ -393,8 +393,16 @@ namespace RockWeb.Blocks.Security.Oidc
         {
             // The agent's own lines say more than the general ones about AI tools and staying connected, so they replace them.
             var hasAgentPermissions = agentAuthorization.Permissions.Any();
+
+            // A sign-in that names no agent opens every one of them, which the general line about AI tools doesn't say.
+            var isForAnyAgent = agentAuthorization.IsAgentRequest && !agentAuthorization.AgentGuid.HasValue;
             var scopes = new List<string> { agentAuthorization.AgentName?.EncodeHtml() ?? "Authorization" };
             scopes.AddRange( agentAuthorization.Permissions.Select( p => p.EncodeHtml() ) );
+
+            if ( isForAnyAgent )
+            {
+                scopes.Add( "Use any AI agent in Rock that you can open" );
+            }
 
             var owinContext = Context.GetOwinContext();
             var request = owinContext.GetOpenIdConnectRequest();
@@ -454,6 +462,11 @@ namespace RockWeb.Blocks.Security.Oidc
             foreach ( var requestedScope in requestedScopes.Distinct() )
             {
                 if ( scopeNamesWithClaims.Contains( requestedScope ) || !parsedAllowedClientScopes.Contains( requestedScope ) )
+                {
+                    continue;
+                }
+
+                if ( isForAnyAgent && requestedScope == "mcp:invoke" )
                 {
                     continue;
                 }

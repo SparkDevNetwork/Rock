@@ -15,6 +15,7 @@
 // </copyright>
 //
 using System;
+using System.Collections.Generic;
 using System.Linq;
 
 using Rock.Enums.AI.Agent;
@@ -33,6 +34,12 @@ namespace Rock.AI.Agent.Mcp
         /// The scope an outside application must be granted to use an agent.
         /// </summary>
         public const string InvokeScope = "mcp:invoke";
+
+        /// <summary>
+        /// The parameter of an OAuth request that names what the application
+        /// wants to use.
+        /// </summary>
+        private const string ResourceParameter = "resource";
 
         /// <summary>
         /// The path of an agent's address, up to its slug.
@@ -72,6 +79,27 @@ namespace Rock.AI.Agent.Mcp
             var slug = Uri.UnescapeDataString( resourceUri.AbsolutePath.Substring( AgentPath.Length ).TrimEnd( '/' ) );
 
             return slug.IsNotNullOrWhiteSpace() ? GetAgentBySlug( slug ) : null;
+        }
+
+        /// <summary>
+        /// Determines whether an OAuth request says clearly which agent it is
+        /// for. A sign-in that names no agent opens every agent, so a request
+        /// that tried to name one and failed must be refused instead of being
+        /// treated as if it named none.
+        /// </summary>
+        /// <param name="parameters">Every parameter of the request.</param>
+        /// <returns><c>true</c> if the request names exactly one agent or has no <c>resource</c> parameter at all; otherwise <c>false</c>.</returns>
+        public static bool IsResourceValid( IEnumerable<KeyValuePair<string, string[]>> parameters )
+        {
+            var resources = parameters
+                .Where( p => string.Equals( p.Key, ResourceParameter, StringComparison.OrdinalIgnoreCase ) )
+                .ToList();
+
+            // The OAuth server reads the exact name only, so another spelling names nothing.
+            return !resources.Any()
+                || ( resources.Count == 1
+                    && resources[0].Key == ResourceParameter
+                    && GetAgentFromResources( resources[0].Value ) != null );
         }
 
         /// <summary>
