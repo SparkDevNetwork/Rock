@@ -1,0 +1,112 @@
+// <copyright>
+// Copyright by the Spark Development Network
+//
+// Licensed under the Rock Community License (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.rockrms.com/license
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+// </copyright>
+//
+using System;
+using System.ComponentModel;
+using System.Linq;
+using System.Threading.Tasks;
+
+using Newtonsoft.Json.Linq;
+
+using Rock.AI.Agent.Annotations;
+using Rock.AI.Agent.Classes.Skills.RockChatSkill;
+using Rock.Communication.Chat.Platform.Ai;
+using Rock.SystemGuid;
+using Rock.Web.Cache;
+
+namespace Rock.AI.Agent.Skills;
+
+internal sealed partial class RockChatSkill
+{
+    #region Constants
+
+    // The most people one search of the platform gives.
+    private const int MaxPeople = 10;
+
+    private const int MaxNameLength = 100;
+
+    #endregion
+
+    #region Tool(s)
+
+    /// <summary>
+    /// Finds conversations by a part of their name or of a person's in them, and the people of that
+    /// name the person can write to.
+    /// </summary>
+    /// <param name="partialName">A part of the name, or null for all the person's own conversations.</param>
+    /// <returns>The conversations and people.</returns>
+    [Description( "Finds chat conversations by part of their name or of the name of someone in them, and the people of that name the current person can write to." )]
+    [AgentPurpose( "Finds the IdKey of a conversation to read, or of a person or conversation to prepare a message for." )]
+    [AgentUsage( "Leave partialName out to list the conversations the person is in." )]
+    [AgentUsage( "When more than one person fits the name, ask the current person which one they mean." )]
+    [AgentToolGuid( "d0c46cdf-4c9b-4c7b-a0f3-e95aa04f4ed1" )]
+    public Task<AgentToolResult> SearchConversations( [Description( "Part of a conversation's or a person's name." )] string partialName = null )
+    {
+        return RunAsync( "searched_conversations", 0, null, async reading =>
+        {
+            var name = ChatAiText.ToOneLine( partialName );
+            if ( name.Length > MaxNameLength )
+            {
+                throw new ChatRefusal( $"Search for a name of up to {MaxNameLength} characters." );
+            }
+
+            var sidebar = await reading.CallAsync( "chat_get_bootstrap", new JObject { ["p_campus_only"] = false, ["p_status"] = false } );
+            var channelGuids = Rows( sidebar["channels"] ).Select( r => ReadGuid( r["channel_id"] ) ).ToList();
+
+            if ( name.Length > 0 )
+            {
+                var directory = await reading.CallAsync( "chat_list_directory", new JObject { ["p_query"] = name, ["p_not_joined"] = true, ["p_limit"] = MaxConversations } );
+                channelGuids.AddRange( Rows( directory["channels"] ).Select( r => ReadGuid( r["channel_id"] ) ) );
+            }
+
+            // Matched on the name the AI is given and not on the platform's, so a conversation whose
+            // people are withheld is not found by their names.
+            var conversations = reading.Filter.FilterConversations( channelGuids.Where( g => g.HasValue ).Select( g => g.Value ).Distinct() )
+                .Where( c => Contains( c.Name, name ) || c.People?.Any( p => Contains( p, name ) ) == true )
+                .Select( ChatConversationResult.From )
+                .ToList();
+
+            if ( name.Length == 0 )
+            {
+                return ListOf( conversations, null, $"Only the first {MaxConversations} are listed. Search with part of a name to see others." );
+            }
+
+            var found = await reading.CallAsync( "chat_search_people", new JObject { ["p_query"] = name, ["p_limit"] = MaxPeople } );
+            var campuses = Rows( found["people"] )
+                .Where( p => ReadGuid( p["person_alias_guid"] ).HasValue )
+                .GroupBy( p => ReadGuid( p["person_alias_guid"] ).Value )
+                .ToDictionary( g => g.Key, g => ReadGuid( g.First()["campus_id"] ) );
+            var people = reading.Filter.FilterPeople( campuses.Keys )
+                .Where( p => p.PersonId != AgentRequestContext.CurrentPerson.Id )
+                .Select( p => new ChatPersonResult { Id = p.PersonId, Name = p.Name, Campus = campuses[p.AliasGuid].HasValue ? CampusCache.Get( campuses[p.AliasGuid].Value, reading.RockContext )?.Name : null } )
+                .ToList();
+
+            return ListOf( conversations, people, $"Only the first {MaxConversations} are listed. Search with more of the name to see others." )
+                .WithInstructions( $"At most {MaxPeople} people are looked up. Search with a full name when the person is not among them." );
+        } );
+    }
+
+    #endregion
+
+    #region Helper Methods
+
+    private static bool Contains( string text, string part )
+    {
+        return text?.IndexOf( part, StringComparison.CurrentCultureIgnoreCase ) >= 0;
+    }
+
+    #endregion
+}
