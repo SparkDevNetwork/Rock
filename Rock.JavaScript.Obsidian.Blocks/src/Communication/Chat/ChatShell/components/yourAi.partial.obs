@@ -90,8 +90,8 @@
     --chat-sg-gap: 24px;
 }
 
-/* The switch is what the note is about, so it stands nearer than a group of its own would. */
-.chat-ai-note {
+/* The note is about the first group, so that group stands nearer than one of its own would. */
+.chat-ai-note + * {
     --chat-sg-gap: 16px;
 }
 </style>

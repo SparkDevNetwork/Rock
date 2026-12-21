@@ -145,6 +145,13 @@ describe("the strip", () => {
         expect(w.get("[data-testid='your-ai-notice']").text()).toContain("You can't post here right now.");
         expect(editor(w).text()).toContain("Setup starts at 8.");
     });
+
+    test("where a bar already says why nothing can be sent, the refusal is not said twice", () => {
+        const w = mountBox({ refusal: "Chat is read-only for a few minutes.", lockedReason: "Chat is read-only for a few minutes." });
+
+        expect(w.find("[data-testid='your-ai-notice']").exists()).toBe(false);
+        expect(w.text().split("Chat is read-only for a few minutes.")).toHaveLength(2);
+    });
 });
 
 test("the waiting line names whom it is for and which app wrote it, never its words", async () => {

@@ -38,7 +38,7 @@
                 </span>
                 <Button kind="ghost" size="sm" :disabled="isSending" data-testid="your-ai-discard" @click="emit('discard')">{{ isGone ? "Close" : "Discard" }}</Button>
             </div>
-            <InlineNotice v-if="refusal" class="chat-composer-note" :note="{ kind: 'error', text: refusal }" data-testid="your-ai-notice" />
+            <InlineNotice v-if="refusal && !isBarred" class="chat-composer-note" :note="{ kind: 'error', text: refusal }" data-testid="your-ai-notice" />
         </template>
         <template v-if="isHeld" #hint>
             <template v-if="!isGone">Click the box to check it, then <kbd>{{ sendKeys.send }}</kbd> to send</template>
@@ -207,6 +207,9 @@
     const writtenBy = computed((): string => isPhone.value
         ? `From ${props.message.appName}.`
         : `Written by ${props.message.appName} ${agoWords(new Date(props.message.preparedAt), new Date(props.now))}.`);
+
+    /** Whether a bar stands in the box's place and says why, so the same words are not said over it too. */
+    const isBarred = computed((): boolean => !props.isGone && (props.isLocked || !!props.lockedReason));
 
     const audience = computed((): string => audienceWords(props.message, props.firstName));
 
