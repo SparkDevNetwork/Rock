@@ -351,6 +351,20 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
+        /// Leaves memberships intact and lets the deceased flag vary independently of status.
+        /// </summary>
+        public void SetRecordStatusDirectly( int personId, string statusGuid, bool deceased )
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                var status = statusGuid == null ? ( int? ) null : DefinedValueCache.Get( statusGuid.AsGuid() ).Id;
+                rockContext.Database.ExecuteSqlCommand(
+                    "UPDATE [Person] SET [RecordStatusValueId] = @p1, [IsDeceased] = @p2 WHERE [Id] = @p0",
+                    personId, ( object ) status ?? DBNull.Value, deceased );
+            }
+        }
+
+        /// <summary>
         /// Writes a person's nick name past Rock's own save path, for the states a row can only
         /// reach from outside Rock.
         /// </summary>

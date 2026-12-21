@@ -821,7 +821,6 @@ namespace Rock.Communication.Chat.Platform.Sync
         internal static IDictionary<string, object> ProjectionParameters( ChatPlatformConfiguration configuration )
         {
             var badgeGuids = configuration.ChatBadgeDataViewGuids ?? new List<Guid>();
-            var activeStatus = DefinedValueCache.Get( Rock.SystemGuid.DefinedValue.PERSON_RECORD_STATUS_ACTIVE.AsGuid() );
 
             return new Dictionary<string, object>( StringComparer.OrdinalIgnoreCase )
             {
@@ -835,7 +834,6 @@ namespace Rock.Communication.Chat.Platform.Sync
                 { "@SecurityRoleGroupTypeGuid", Rock.SystemGuid.GroupType.GROUPTYPE_SECURITY_ROLE.AsGuid() },
                 { "@BadgeDataViewGuidsJson", new JArray( badgeGuids.Select( g => g.ToString() ) ).ToString( Formatting.None ) },
                 { "@PersonEntityTypeId", EntityTypeCache.GetId<Rock.Model.Person>() },
-                { "@ActiveRecordStatusValueId", activeStatus == null ? ( object ) DBNull.Value : activeStatus.Id },
                 { "@ProfilesVisibleByDefault", configuration.AreChatProfilesVisible },
                 { "@OpenDirectMessagesByDefault", configuration.IsOpenDirectMessagingAllowed },
                 // The slash between root and path is ensured here, whatever the administrator typed.

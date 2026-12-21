@@ -15,9 +15,12 @@
 // </copyright>
 //
 using System;
+using System.Linq;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
+using Rock.Data;
+using Rock.Model;
 using Rock.Tests.Integration.TestFramework.Database;
 
 namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
@@ -87,6 +90,81 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 Assert.IsNull( fixture.Project().Row( "channels", "channel_id", channelGuid ),
                     "a group that was never a chat channel was sent to the chat platform" );
             }
+        }
+
+        [TestMethod]
+        [DataRow( "the group" )]
+        [DataRow( "the type, for all its groups" )]
+        [DataRow( "the type, altogether" )]
+        public void TurningChatOffClosesTheRoomToEveryone_AndTurningItOnAgainOpensIt( string switchedAt )
+        {
+            using ( var fixture = new ChatSyncProjectionFixture() )
+            {
+                var room = fixture.AddChannel( fixture.SharedGroupTypeId, "Switched room" );
+                var other = fixture.AddChannel( fixture.DirectMessageGroupTypeId, "Untouched conversation" );
+                var member = fixture.AddPerson( "Member" );
+                var banned = fixture.AddPerson( "Banned" );
+                fixture.AddMember( room, member );
+                fixture.AddMember( room, banned, m => m.IsChatBanned = true );
+                fixture.AddMember( other, member );
+                AssertIsOpen( fixture.Project(), room, true );
+
+                Switch( fixture, room, switchedAt, false );
+
+                var off = fixture.Project();
+                AssertIsOpen( off, room, false );
+                Assert.AreEqual( 0, MembersOf( off, room ), "nobody is in a room whose chat is off, so nobody can read or post in it" );
+                Assert.AreEqual( 1, MembersOf( off, other ), "and a room whose chat is on keeps its people" );
+
+                Switch( fixture, room, switchedAt, true );
+
+                var on = fixture.Project();
+                AssertIsOpen( on, room, true );
+                Assert.AreEqual( 2, MembersOf( on, room ), "turning chat on again brings the member and the ban back" );
+            }
+        }
+
+        private static void Switch( ChatSyncProjectionFixture fixture, Guid room, string switchedAt, bool isOn )
+        {
+            if ( switchedAt == "the group" )
+            {
+                fixture.EditChannel( room, g => g.IsChatEnabledOverride = isOn );
+                return;
+            }
+
+            using ( var rockContext = new RockContext() )
+            {
+                var groupType = new GroupTypeService( rockContext ).Get( fixture.SharedGroupTypeId );
+
+                if ( switchedAt == "the type, altogether" )
+                {
+                    // The group's own setting still says on, which a type that allows no chat outranks.
+                    groupType.IsChatAllowed = isOn;
+                    new GroupService( rockContext ).Get( room ).IsChatEnabledOverride = true;
+                }
+                else
+                {
+                    groupType.IsChatEnabledForAllGroups = isOn;
+                }
+
+                rockContext.SaveChanges();
+            }
+        }
+
+        private static void AssertIsOpen( ProjectedPayload payload, Guid room, bool isOpen )
+        {
+            var row = payload.Row( "channels", "channel_id", room );
+            Assert.IsNotNull( row, "the room is still sent, so its history is kept" );
+
+            foreach ( var column in new[] { "is_public", "always_shown", "is_search_indexed" } )
+            {
+                Assert.AreEqual( isOpen, ( bool ) payload.Value( "channels", row, column ), column );
+            }
+        }
+
+        private static int MembersOf( ProjectedPayload payload, Guid room )
+        {
+            return payload.Rows( "members" ).Count( r => ( Guid ) payload.Value( "members", r, "channel_id" ) == room );
         }
     }
 }

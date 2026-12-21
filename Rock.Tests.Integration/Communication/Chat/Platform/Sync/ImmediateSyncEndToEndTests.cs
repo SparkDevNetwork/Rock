@@ -618,6 +618,78 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         }
 
         [TestMethod]
+        public void RecordStatusControlsGroupAndPublicRoomAccessAndPeopleSearchAfterSync()
+        {
+            var platform = LocalChatPlatform.FromEnvironment();
+
+            using ( var fixture = new ChatSyncProjectionFixture() )
+            {
+                var configuration = platform.ProvisionChurch();
+                fixture.StoreConfiguration( configuration );
+                var group = fixture.AddChannel( fixture.SharedGroupTypeId, "Private team", g => g.IsChatChannelPublicOverride = false );
+                var lobby = fixture.AddChannel( fixture.SharedGroupTypeId, "Public lobby" );
+                var reader = fixture.AddPerson( "Newreader" );
+                var peer = fixture.AddPerson( "Teammate" );
+                var alias = fixture.PrimaryAliasGuid( reader );
+                fixture.AddMember( group, reader );
+                fixture.AddMember( group, peer );
+                fixture.AddMember( lobby, peer );
+
+                void SyncRecord( string statusGuid, bool deceased )
+                {
+                    fixture.SetRecordStatusDirectly( reader, statusGuid, deceased );
+                    // The test stack does not run the full sync queue. Push the same projection
+                    // for both rooms and require it to be applied before testing a person's token.
+                    var scope = new ChatPlatformSyncHelper.ImmediateChanges
+                    {
+                        GroupGuids = { group, lobby },
+                        PersonIds = { reader, peer }
+                    };
+                    using ( var client = new ChatPlatformSyncHelper.PlatformClient( configuration ) )
+                    {
+                        var result = client.PushAsync( fixture.ProjectChanges( scope ), CancellationToken.None ).GetAwaiter().GetResult();
+                        Assert.AreEqual( ChatPlatformSyncHelper.PushOutcome.Applied, result );
+                    }
+                }
+
+                void CheckAccess( string token, bool allowed )
+                {
+                    foreach ( var room in new[] { group, lobby } )
+                    {
+                        var history = CallAsPerson( configuration, token, "chat_get_history", room );
+                        Assert.AreEqual( allowed, history.IsSuccess, room.ToString() );
+                        if ( !allowed )
+                        {
+                            StringAssert.Contains( history.Body, "authz.not_readable" );
+                        }
+                    }
+
+                    var search = Post( configuration, "/rest/v1/rpc/chat_search_people", PersonToken( peer, configuration ),
+                        new JObject { ["p_query"] = "newreader" } );
+                    Assert.IsTrue( search.IsSuccess, search.Body );
+                    Assert.AreEqual( allowed, JObject.Parse( search.Body )["people"].Any( p => ( Guid ) p["person_alias_guid"] == alias ) );
+                }
+
+                SyncRecord( Rock.SystemGuid.DefinedValue.PERSON_RECORD_STATUS_PENDING, false );
+                var pendingToken = PersonToken( reader, configuration );
+                var sidebar = Post( configuration, "/rest/v1/rpc/chat_get_bootstrap", pendingToken, null );
+                Assert.IsTrue( sidebar.IsSuccess, sidebar.Body );
+                Assert.IsTrue( JObject.Parse( sidebar.Body )["channels"].Any( c => ( Guid ) c["channel_id"] == group ) );
+                CheckAccess( pendingToken, true );
+
+                SyncRecord( null, false );
+                var token = PersonToken( reader, configuration );
+                CheckAccess( token, true );
+
+                // An already issued token must no longer let this person read either room.
+                SyncRecord( Rock.SystemGuid.DefinedValue.PERSON_RECORD_STATUS_INACTIVE, false );
+                CheckAccess( token, false );
+                SyncRecord( Rock.SystemGuid.DefinedValue.PERSON_RECORD_STATUS_ACTIVE, true );
+                CheckAccess( token, false );
+            }
+        }
+
+        [TestMethod]
         public void APrivateRoomThatHidesItsRosterGivesAPlainMemberNoReachToItsPeopleAndItsLeaderReach()
         {
             var platform = LocalChatPlatform.FromEnvironment();
