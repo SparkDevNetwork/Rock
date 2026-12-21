@@ -140,6 +140,7 @@ namespace Rock.Migrations.RockStartup
             SystemGuid.ServiceJob.DATA_MIGRATIONS_190_ADD_COMMUNICATION_UNSUBSCRIBE_REPORT_INDEX.AsGuid(),
             SystemGuid.ServiceJob.DATA_MIGRATIONS_190_BACKFILL_CONNECTION_REQUEST_CONNECTED_DATETIME.AsGuid(),
             SystemGuid.ServiceJob.DATA_MIGRATIONS_200_ADD_EXCEPTION_LIST_INDEX.AsGuid(),
+            SystemGuid.ServiceJob.DATA_MIGRATIONS_1714_RETYPE_UPLOADS_TO_FIELD_FILE_TYPE.AsGuid(),
         };
 
         /// <summary>

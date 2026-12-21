@@ -620,5 +620,10 @@ namespace Rock.SystemGuid
         /// The job to run Post v17.11 Data Migrations to fix the mime type of person photos uploaded through the profile photo REST API.
         /// </summary>
         public const string DATA_MIGRATIONS_1711_FIX_PERSON_IMAGE_MIME_TYPES = "A7ABFE1B-8160-4507-BAE2-505A3DB96217";
+
+        /// <summary>
+        /// The job to run Post v17.14 Data Migrations to move files that upload fields saved with the Default file type to the field's file type.
+        /// </summary>
+        public const string DATA_MIGRATIONS_1714_RETYPE_UPLOADS_TO_FIELD_FILE_TYPE = "9518A189-3541-4FE1-8D1B-218AE86D5C1C";
     }
 }
