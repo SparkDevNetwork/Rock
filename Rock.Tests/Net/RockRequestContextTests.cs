@@ -960,6 +960,27 @@ public class RockRequestContextTests
 
     #endregion Context kind
 
+    /// <summary>
+    /// Changing who the request is forgets how the earlier person signed in,
+    /// so one person's sign-in can never vouch for another.
+    /// </summary>
+    [TestMethod]
+    public void SignIn_IsForgottenWhenIdentityChanges()
+    {
+        var requestContext = new RockRequestContext();
+        var pageLogin = new RequestSignIn( Rock.Enums.Security.RequestSignInKind.PageLogin );
+
+        Assert.AreEqual( Rock.Enums.Security.RequestSignInKind.Unknown, requestContext.SignIn.Kind );
+
+        requestContext.SetSignIn( pageLogin );
+        requestContext.SetPersonSession( null );
+        Assert.AreEqual( Rock.Enums.Security.RequestSignInKind.Unknown, requestContext.SignIn.Kind );
+
+        requestContext.SetSignIn( pageLogin );
+        requestContext.SetCurrentIdentity( new Person { Id = 100 }, null );
+        Assert.AreEqual( Rock.Enums.Security.RequestSignInKind.Unknown, requestContext.SignIn.Kind );
+    }
+
     #region Background context
 
     /// <summary>
@@ -975,10 +996,12 @@ public class RockRequestContextTests
         var cookies = CreateVisitorCookies( 42 );
         cookies[Rock.Personalization.RequestCookieKey.ROCK_SESSION_ID] = sessionGuid.ToString();
         var requestContext = BuildRequestContext( cookies, new NullRockResponseContext() );
+        requestContext.SetSignIn( new RequestSignIn( Rock.Enums.Security.RequestSignInKind.PageLogin ) );
 
         RunInBackgroundAndWait( requestContext, backgroundContext =>
         {
             Assert.AreNotSame( requestContext, backgroundContext );
+            Assert.AreSame( requestContext.SignIn, backgroundContext.SignIn );
             Assert.AreEqual( RequestContextKind.Background, backgroundContext.Kind );
             Assert.IsFalse( backgroundContext.IsWebRequest );
             Assert.AreEqual( sessionGuid, backgroundContext.SessionGuid );

@@ -87,9 +87,7 @@ namespace Rock.Rest.v2
         {
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
-                var agentCache = AIAgentCache.All()
-                    .FirstOrDefault( a => a.AgentType == AgentType.Mcp
-                        && a.GetAdditionalSettings<McpAgentSettings>().Slug == slug );
+                var agentCache = McpAgentSignIn.GetAgentBySlug( slug );
 
                 if ( agentCache == null )
                 {
@@ -102,6 +100,11 @@ namespace Rock.Rest.v2
                 if ( !isAuthorized )
                 {
                     return Unauthorized( "You are not authorized to use this MCP service." );
+                }
+
+                if ( !McpAgentSignIn.CanUseAgent( agentCache, RockRequestContext.SignIn ) )
+                {
+                    return Unauthorized( "This sign-in was not made for this MCP service. Sign in to it again." );
                 }
 
                 var agent = _agentBuilder.Build( agentCache.Id );
@@ -162,7 +165,10 @@ namespace Rock.Rest.v2
                     return NotFound( "The AI Agent was not found or was not public." );
                 }
 
-                var isAuthorized = agentCache.IsAuthorized( Security.Authorization.VIEW, RockRequestContext.CurrentPerson );
+                // Nobody signs in at this address, so an agent that requires its
+                // own sign-in is never available here.
+                var isAuthorized = agentCache.IsAuthorized( Security.Authorization.VIEW, RockRequestContext.CurrentPerson )
+                    && McpAgentSignIn.CanUseAgent( agentCache, RockRequestContext.SignIn );
 
                 if ( !isAuthorized )
                 {

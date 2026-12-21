@@ -217,15 +217,18 @@ namespace RockWeb.Blocks.Security.Oidc
             lNickName.Text = CurrentPerson.NickName.EncodeHtml();
 
             // Check if the individual has already approved every scope this request would grant.
-            var requestedScopes = Context.GetOwinContext().GetOpenIdConnectRequest()?.GetScopes() ?? Array.Empty<string>();
+            var authorizationRequest = Context.GetOwinContext().GetOpenIdConnectRequest();
+            var requestedScopes = authorizationRequest?.GetScopes() ?? Array.Empty<string>();
             List<string> clientAllowedScopes;
             using ( var rockContext = new RockContext() )
             {
                 clientAllowedScopes = RockIdentityHelper.NarrowRequestedScopesToApprovedScopes( rockContext, authClient, requestedScopes ).ToList();
             }
 
-            var scopesApprovalCookieValue = RockPage.GetCookie( AuthClientService.GetScopeCookieName( authClient, CurrentUser ) )?.Value;
-            var scopesPreviouslyApproved = AuthClientService.IsScopeCookieValueValid( scopesApprovalCookieValue, authClient, CurrentUser, clientAllowedScopes );
+            var agentAuthorization = new AgentAuthorization( authorizationRequest, clientAllowedScopes );
+            var scopesApprovalCookieValue = RockPage.GetCookie( AuthClientService.GetScopeCookieName( authClient, CurrentUser, agentAuthorization.AgentGuid ) )?.Value;
+            var scopesPreviouslyApproved = agentAuthorization.CanUseEarlierApproval
+                && AuthClientService.IsScopeCookieValueValid( scopesApprovalCookieValue, authClient, CurrentUser, agentAuthorization.AgentGuid, clientAllowedScopes );
 
             // We have to use querystring, because something in the .net postback chain writes to the Response object which breaks the auth call.
             var action = PageParameter( PageParamKey.Action );
@@ -251,10 +254,11 @@ namespace RockWeb.Blocks.Security.Oidc
                 return;
             }
 
-            var isApproved = ( isChoiceVerified && action == "approve" ) || ( !hasAction && scopesPreviouslyApproved );
+            var isAcceptPressed = isChoiceVerified && action == "approve";
+            var isApproved = isAcceptPressed || ( !hasAction && scopesPreviouslyApproved );
             if ( isApproved )
             {
-                AcceptAuthorization();
+                AcceptAuthorization( agentAuthorization, isAcceptPressed );
                 base.OnLoad( e );
                 return;
             }
@@ -510,7 +514,9 @@ namespace RockWeb.Blocks.Security.Oidc
         /// Adds a cookie indicating that the individual has authorized the requested scopes and continues the OIDC
         /// authentication process.
         /// </summary>
-        private void AcceptAuthorization()
+        /// <param name="agentAuthorization">What the request asks for when it is for an AI agent.</param>
+        /// <param name="isAcceptPressed"><c>true</c> if the individual pressed Accept on this request; <c>false</c> if an earlier approval was used.</param>
+        private void AcceptAuthorization( AgentAuthorization agentAuthorization, bool isAcceptPressed )
         {
             var owinContext = Context.GetOwinContext();
             var request = owinContext.GetOpenIdConnectRequest();
@@ -561,6 +567,7 @@ namespace RockWeb.Blocks.Security.Oidc
             // Create a new ClaimsIdentity containing the claims that
             // will be used to create an id_token, a token or a code.
             var identity = RockIdentityHelper.GetRockClaimsIdentity( CurrentUser, clientAllowedClaims, authClient.ClientId );
+            agentAuthorization.AddClaims( identity, isAcceptPressed );
 
             // Create a new authentication ticket holding the user identity.
             var ticket = new AuthenticationTicket( identity, new AuthenticationProperties() );
@@ -572,9 +579,12 @@ namespace RockWeb.Blocks.Security.Oidc
             ticket.SetResources( "resource_server" );
 
             // Remember the approved scopes along with earlier approvals, so a narrower request doesn't make the individual approve the wider set again.
-            var scopeCookieName = AuthClientService.GetScopeCookieName( authClient, CurrentUser );
-            var cookieValue = AuthClientService.GetScopeCookieValue( RockPage.GetCookie( scopeCookieName )?.Value, authClient, CurrentUser, approvedScopes, allClientAllowedScopes );
-            RockPage.AddOrUpdateCookie( scopeCookieName, cookieValue, RockDateTime.Now.AddDays( authClient.ScopeApprovalExpiration ) );
+            if ( agentAuthorization.CanRememberApproval )
+            {
+                var scopeCookieName = AuthClientService.GetScopeCookieName( authClient, CurrentUser, agentAuthorization.AgentGuid );
+                var cookieValue = AuthClientService.GetScopeCookieValue( RockPage.GetCookie( scopeCookieName )?.Value, authClient, CurrentUser, agentAuthorization.AgentGuid, approvedScopes, allClientAllowedScopes );
+                RockPage.AddOrUpdateCookie( scopeCookieName, cookieValue, RockDateTime.Now.AddDays( authClient.ScopeApprovalExpiration ) );
+            }
 
             // Returning a SignInResult will ask ASOS to serialize the specified identity
             // to build appropriate tokens. You should always make sure the identities

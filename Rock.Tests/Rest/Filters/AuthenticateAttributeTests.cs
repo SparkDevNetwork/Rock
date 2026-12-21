@@ -22,8 +22,10 @@ using System.Web.Http.Controllers;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
+using Rock.AI.Agent.Mcp;
 using Rock.Configuration;
 using Rock.Data;
+using Rock.Enums.AI.Agent;
 using Rock.Enums.Security;
 using Rock.Model;
 using Rock.Net;
@@ -132,9 +134,10 @@ public class AuthenticateAttributeTests
     public void OnAuthorization_OAuthRequest_RecordsFactsFromToken()
     {
         using var scope = TestHelper.CreateScopedRockApp();
-        SeedOAuthClient( scope.App.CreateRockContext(), "app-1" );
+        var rockContext = scope.App.CreateRockContext();
+        SeedOAuthClient( rockContext, "app-1" );
 
-        var agentGuid = Guid.NewGuid();
+        var agentGuid = SeedAgent( rockContext, isOwnSignInRequired: false );
         var consentDateTime = new DateTimeOffset( 2026, 12, 21, 15, 30, 10, 250, TimeSpan.Zero );
         var requestContext = new RockRequestContext();
         var actionContext = BuildCookieActionContext( requestContext );
@@ -151,6 +154,28 @@ public class AuthenticateAttributeTests
         CollectionAssert.AreEqual( new[] { "mcp:invoke", "offline_access" }, requestContext.SignIn.Scopes.ToArray() );
         Assert.AreEqual( agentGuid, requestContext.SignIn.AgentGuid );
         Assert.AreEqual( consentDateTime.ToOrganizationDateTime(), requestContext.SignIn.ConsentDateTime );
+    }
+
+    /// <summary>
+    /// An application with user API access can call the whole API, but not with
+    /// a sign-in that was made for an agent that requires its own.
+    /// </summary>
+    [TestMethod]
+    public void OnAuthorization_OAuthRequestForStrictAgent_CannotUseRestOfApi()
+    {
+        using var scope = TestHelper.CreateScopedRockApp();
+        var rockContext = scope.App.CreateRockContext();
+        SeedOAuthClient( rockContext, "app-1" );
+        var agentGuid = SeedAgent( rockContext, isOwnSignInRequired: true );
+
+        var requestContext = new RockRequestContext();
+        var actionContext = BuildCookieActionContext( requestContext );
+        actionContext.RequestContext.Principal = CreateOAuthPrincipal( "app-1", new Claim( RequestSignIn.AgentClaimType, agentGuid.ToString() ) );
+
+        new AuthenticateAttribute().OnAuthorization( actionContext );
+
+        Assert.IsNull( requestContext.CurrentPerson );
+        Assert.AreEqual( RequestSignInKind.Unknown, requestContext.SignIn.Kind );
     }
 
     /// <summary>
@@ -215,6 +240,19 @@ public class AuthenticateAttributeTests
         } );
         rockContext.Set<AuthClient>().Add( new AuthClient { Id = 5, Name = "App", ClientId = clientId, IsActive = true, AllowUserApiAccess = true } );
         rockContext.SaveChanges();
+    }
+
+    /// <summary>
+    /// Seeds an agent that outside applications can use.
+    /// </summary>
+    private static Guid SeedAgent( RockContext rockContext, bool isOwnSignInRequired )
+    {
+        var agent = new AIAgent { Id = 8, Guid = Guid.NewGuid(), Name = "Agent", AgentType = AgentType.Mcp };
+        agent.SetAdditionalSettings( new McpAgentSettings { Slug = "agent", IsOwnSignInRequired = isOwnSignInRequired } );
+        rockContext.Set<AIAgent>().Add( agent );
+        rockContext.SaveChanges();
+
+        return agent.Guid;
     }
 
     /// <summary>

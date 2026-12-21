@@ -38,5 +38,13 @@ namespace Rock.AI.Agent.Mcp
         /// server functionality. This should be unique across all agents.
         /// </summary>
         public string Slug { get; set; }
+
+        /// <summary>
+        /// Determines if an outside application must sign in for this agent
+        /// alone. The person is then asked every time an application connects,
+        /// the sign-in opens nothing else, and no other kind of sign-in, such
+        /// as an API key, may use the agent.
+        /// </summary>
+        public bool IsOwnSignInRequired { get; set; }
     }
 }

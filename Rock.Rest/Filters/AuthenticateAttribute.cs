@@ -28,6 +28,7 @@ using System.Web.Http.Filters;
 
 using Microsoft.Extensions.DependencyInjection;
 
+using Rock.AI.Agent.Mcp;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Enums.Security;
@@ -280,6 +281,14 @@ namespace Rock.Rest.Filters
                     return false;
                 }
 
+                var signIn = GetOidcSignIn( claimIdentity, clientId, scopes );
+
+                // User API access doesn't widen a sign-in that was made for one agent only.
+                if ( !ActionHasRequiredScope( actionContext, McpAgentSignIn.InvokeScope ) && !McpAgentSignIn.CanUseRestOfApi( signIn ) )
+                {
+                    return false;
+                }
+
                 var userName = claimIdentity.Claims.FirstOrDefault( c => c.Type == Claims.Username )?.Value;
                 if ( userName.IsNullOrWhiteSpace() || clientId.IsNullOrWhiteSpace() )
                 {
@@ -303,7 +312,7 @@ namespace Rock.Rest.Filters
                 var identity = new GenericIdentity( userLogin.UserName );
                 principal = new GenericPrincipal( identity, null );
                 actionContext.Request.SetUserPrincipal( principal );
-                SetRequestContextUser( actionContext, userLogin, GetOidcSignIn( claimIdentity, clientId, scopes ) );
+                SetRequestContextUser( actionContext, userLogin, signIn );
                 return true;
             }
         }
@@ -364,7 +373,7 @@ namespace Rock.Rest.Filters
 
             // MCP keys are only valid on actions that accept the MCP scope.
             var isKeyAllowedForAction = userLogin != null
-                && ( userLogin.ApiKeyPurpose != ApiKeyPurpose.Mcp || ActionHasRequiredScope( actionContext, "mcp:invoke" ) );
+                && ( userLogin.ApiKeyPurpose != ApiKeyPurpose.Mcp || ActionHasRequiredScope( actionContext, McpAgentSignIn.InvokeScope ) );
 
             if ( !isKeyAllowedForAction )
             {

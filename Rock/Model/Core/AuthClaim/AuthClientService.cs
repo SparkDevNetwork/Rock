@@ -276,11 +276,25 @@ namespace Rock.Model
         /// <returns>The scope cookie name for the current <see cref="AuthClient"/> and <see cref="UserLogin"/> combination.</returns>
         public static string GetScopeCookieName( AuthClient authClient, UserLogin userLogin )
         {
+            return GetScopeCookieName( authClient, userLogin, null );
+        }
+
+        /// <summary>
+        /// Gets the scope cookie name for the current <see cref="AuthClient"/>, <see cref="UserLogin"/> and AI agent combination.
+        /// </summary>
+        /// <param name="authClient">The <see cref="AuthClient"/> for which authorization is being requested.</param>
+        /// <param name="userLogin">The <see cref="UserLogin"/> that is currently logged in.</param>
+        /// <param name="agentGuid">The unique identifier of the <see cref="AIAgent"/> the authorization is for, or <c>null</c> for an ordinary sign-in.</param>
+        /// <returns>The scope cookie name for the combination.</returns>
+        [RockInternal( "21.0", true )]
+        public static string GetScopeCookieName( AuthClient authClient, UserLogin userLogin, Guid? agentGuid )
+        {
             var clientHash = authClient.Id != 0
                 ? IdHasher.Instance.GetHash( authClient.Id )
                 : authClient.ClientId.Sha256Hash();
+            var agentSuffix = agentGuid.HasValue ? $"-{agentGuid.Value:N}" : string.Empty;
 
-            return $"{ScopeCookiePrefix}{clientHash}-{IdHasher.Instance.GetHash( userLogin.Id )}";
+            return $"{ScopeCookiePrefix}{clientHash}-{IdHasher.Instance.GetHash( userLogin.Id )}{agentSuffix}";
         }
 
         /// <summary>
@@ -301,8 +315,21 @@ namespace Rock.Model
         [RockInternal( "19.8", true )]
         public static string GetScopeCookieValue( string existingCookieValue, AuthClient authClient, UserLogin userLogin, IEnumerable<string> approvedScopes, IEnumerable<string> clientAllowedScopes )
         {
+            return GetScopeCookieValue( existingCookieValue, authClient, userLogin, null, approvedScopes, clientAllowedScopes );
+        }
+
+        /// <inheritdoc cref="GetScopeCookieValue(string, AuthClient, UserLogin, IEnumerable{string}, IEnumerable{string})"/>
+        /// <param name="existingCookieValue">The current encrypted scope approval cookie value, if any.</param>
+        /// <param name="authClient">The <see cref="AuthClient"/> whose scopes were approved.</param>
+        /// <param name="userLogin">The <see cref="UserLogin"/> that approved the scopes.</param>
+        /// <param name="agentGuid">The unique identifier of the <see cref="AIAgent"/> the approval is for, or <c>null</c> for an ordinary sign-in. An approval can't be reused by any other agent.</param>
+        /// <param name="approvedScopes">The scopes the individual just approved.</param>
+        /// <param name="clientAllowedScopes">The active scopes the client is allowed right now.</param>
+        [RockInternal( "21.0", true )]
+        public static string GetScopeCookieValue( string existingCookieValue, AuthClient authClient, UserLogin userLogin, Guid? agentGuid, IEnumerable<string> approvedScopes, IEnumerable<string> clientAllowedScopes )
+        {
             var stillAllowedScopes = clientAllowedScopes ?? Enumerable.Empty<string>();
-            var earlierApprovedScopes = ( GetCookieApprovedScopes( existingCookieValue, authClient, userLogin ) ?? new List<string>() )
+            var earlierApprovedScopes = ( GetCookieApprovedScopes( existingCookieValue, authClient, userLogin, agentGuid ) ?? new List<string>() )
                 .Where( scope => stillAllowedScopes.Contains( scope, StringComparer.Ordinal ) );
 
             var allApprovedScopes = earlierApprovedScopes
@@ -314,6 +341,7 @@ namespace Rock.Model
             {
                 ClientId = authClient.ClientId,
                 UserLoginId = userLogin.Id,
+                AgentGuid = agentGuid,
                 ApprovedScopes = allApprovedScopes
             };
 
@@ -335,7 +363,19 @@ namespace Rock.Model
         [RockInternal( "19.8", true )]
         public static bool IsScopeCookieValueValid( string cookieValue, AuthClient authClient, UserLogin userLogin, IEnumerable<string> requestedScopes )
         {
-            var approvedScopes = GetCookieApprovedScopes( cookieValue, authClient, userLogin );
+            return IsScopeCookieValueValid( cookieValue, authClient, userLogin, null, requestedScopes );
+        }
+
+        /// <inheritdoc cref="IsScopeCookieValueValid(string, AuthClient, UserLogin, IEnumerable{string})"/>
+        /// <param name="cookieValue">The encrypted scope approval cookie value.</param>
+        /// <param name="authClient">The <see cref="AuthClient"/> for which authorization is being requested.</param>
+        /// <param name="userLogin">The <see cref="UserLogin"/> that is currently logged in.</param>
+        /// <param name="agentGuid">The unique identifier of the <see cref="AIAgent"/> the authorization is for, or <c>null</c> for an ordinary sign-in.</param>
+        /// <param name="requestedScopes">The requested scopes that would be granted, already narrowed to the client's allowed scopes.</param>
+        [RockInternal( "21.0", true )]
+        public static bool IsScopeCookieValueValid( string cookieValue, AuthClient authClient, UserLogin userLogin, Guid? agentGuid, IEnumerable<string> requestedScopes )
+        {
+            var approvedScopes = GetCookieApprovedScopes( cookieValue, authClient, userLogin, agentGuid );
 
             if ( approvedScopes == null )
             {
@@ -354,11 +394,12 @@ namespace Rock.Model
         /// <param name="cookieValue">The encrypted scope approval cookie value.</param>
         /// <param name="authClient">The <see cref="AuthClient"/> for which authorization is being requested.</param>
         /// <param name="userLogin">The <see cref="UserLogin"/> that is currently logged in.</param>
+        /// <param name="agentGuid">The unique identifier of the <see cref="AIAgent"/> the authorization is for, or <c>null</c> for an ordinary sign-in.</param>
         /// <returns>
         /// The approved scopes, or <c>null</c> if the value is missing, can't be decrypted, was issued for another
-        /// client or login, or doesn't record which scopes were approved.
+        /// client, login or agent, or doesn't record which scopes were approved.
         /// </returns>
-        private static List<string> GetCookieApprovedScopes( string cookieValue, AuthClient authClient, UserLogin userLogin )
+        private static List<string> GetCookieApprovedScopes( string cookieValue, AuthClient authClient, UserLogin userLogin, Guid? agentGuid )
         {
             if ( cookieValue.IsNullOrWhiteSpace() || authClient == null || userLogin == null )
             {
@@ -367,11 +408,12 @@ namespace Rock.Model
 
             var cookieData = Encryption.DecryptString( cookieValue )?.FromJsonOrNull<ScopeApprovalCookieData>();
 
-            var isForThisClientAndLogin = cookieData != null
+            var isForThisRequest = cookieData != null
                 && string.Equals( cookieData.ClientId, authClient.ClientId, StringComparison.Ordinal )
-                && cookieData.UserLoginId == userLogin.Id;
+                && cookieData.UserLoginId == userLogin.Id
+                && cookieData.AgentGuid == agentGuid;
 
-            return isForThisClientAndLogin ? cookieData.ApprovedScopes : null;
+            return isForThisRequest ? cookieData.ApprovedScopes : null;
         }
 
         /// <summary>
@@ -388,6 +430,11 @@ namespace Rock.Model
             /// The identifier of the <see cref="UserLogin"/> that approved the scopes.
             /// </summary>
             public int UserLoginId { get; set; }
+
+            /// <summary>
+            /// The unique identifier of the <see cref="AIAgent"/> the approval is for, or <c>null</c> for an ordinary sign-in.
+            /// </summary>
+            public Guid? AgentGuid { get; set; }
 
             /// <summary>
             /// The scopes the individual approved for the client.
