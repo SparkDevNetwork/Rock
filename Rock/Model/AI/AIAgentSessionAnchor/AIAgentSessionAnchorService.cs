@@ -43,7 +43,8 @@ namespace Rock.Model
             {
                 var group = new GroupService( rockContext ).Get( anchor.EntityId );
 
-                if ( group != null )
+                // The people in a direct message and its title are private, so the agent learns nothing about that group.
+                if ( group != null && !DirectMessageGroups.IsDirectMessage( group, rockContext ) )
                 {
                     context = new GroupContextAnchor
                     {
