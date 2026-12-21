@@ -174,6 +174,30 @@ describe("Chat Points", () => {
     });
 });
 
+describe("AI May Connect to Chat", () => {
+    const aiBox = (wrapper: ReturnType<typeof draw>): ReturnType<typeof wrapper.get> => wrapper.findAllComponents(CheckBox)
+        .find(box => box.props("label") === "AI May Connect to Chat")!.get("input");
+
+    it("is off for a church that never chose, and saved as it is turned on", async () => {
+        const wrapper = draw(false);
+        expect((aiBox(wrapper).element as HTMLInputElement).checked).toBe(false);
+
+        await aiBox(wrapper).setValue(true);
+        mockInvoke.mockResolvedValueOnce({ isSuccess: true });
+        await wrapper.get(".chat-configuration-settings").trigger("submit");
+        await flushPromises();
+
+        expect(mockInvoke).toHaveBeenLastCalledWith("SaveConfiguration", { bag: expect.objectContaining({ isAiConnectionAllowed: true }) });
+        wrapper.unmount();
+    });
+
+    it("keeps the switch from someone who may only view the settings", () => {
+        const wrapper = draw(false, false);
+        expect(aiBox(wrapper).attributes("disabled")).toBeDefined();
+        wrapper.unmount();
+    });
+});
+
 function bag(): Record<string, unknown> {
     return {
         areChatProfilesVisible: true,
@@ -323,6 +347,7 @@ describe("chatConfiguration view model", () => {
             "chatBadgeDataViews",
             "chatPage",
             "directMessageAccessDataView",
+            "isAiConnectionAllowed",
             "isMissedEmailEnabled",
             "isOpenDirectMessagingAllowed",
             "minimumAge",
@@ -361,6 +386,7 @@ describe("chatConfiguration unsaved edits", () => {
             form => { form.profileCardLavaTemplate = ""; },
             form => { form.areGifsEnabled = false; },
             form => { form.isMissedEmailEnabled = false; },
+            form => { form.isAiConnectionAllowed = true; },
             form => { form.chatPage = null; },
             form => { form.chatPage = { page: { value: "ffffffff-ffff-4fff-8fff-ffffffffffff", text: "Chat Two" } }; },
             form => { form.profileCardEnabledLavaCommands = [...form.profileCardEnabledLavaCommands, { value: "Sql", text: "Sql" }]; }

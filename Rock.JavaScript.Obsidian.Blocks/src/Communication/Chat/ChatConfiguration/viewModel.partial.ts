@@ -78,6 +78,7 @@ export type ChatConfigurationFormModel = {
     isMissedEmailEnabled: boolean;
     chatPage: PageRouteValueBag | null;
     areLinkPreviewsEnabled: boolean;
+    isAiConnectionAllowed: boolean;
 };
 
 /** Reads the settings the form may edit out of what the block sent. */
@@ -95,7 +96,8 @@ export function toFormModel(bag: Partial<ChatConfigurationBag> | null | undefine
         // on unless the church turned it off, as the server reads settings stored before it existed
         isMissedEmailEnabled: bag?.isMissedEmailEnabled ?? true,
         chatPage: bag?.chatPage ?? null,
-        areLinkPreviewsEnabled: bag?.areLinkPreviewsEnabled ?? false
+        areLinkPreviewsEnabled: bag?.areLinkPreviewsEnabled ?? false,
+        isAiConnectionAllowed: bag?.isAiConnectionAllowed ?? false
     };
 }
 
@@ -123,7 +125,8 @@ export function hasUnsavedChanges(form: ChatConfigurationFormModel, saved: ChatC
         areGifsEnabled: value.areGifsEnabled,
         isMissedEmailEnabled: value.isMissedEmailEnabled,
         chatPage: value.chatPage?.page?.value ?? null,
-        areLinkPreviewsEnabled: value.areLinkPreviewsEnabled
+        areLinkPreviewsEnabled: value.areLinkPreviewsEnabled,
+        isAiConnectionAllowed: value.isAiConnectionAllowed
     });
 
     return stored(form) !== stored(saved);
@@ -146,6 +149,7 @@ export function toBag(form: ChatConfigurationFormModel, saved?: ChatConfiguratio
         areGifsEnabled: form.areGifsEnabled,
         isMissedEmailEnabled: form.isMissedEmailEnabled,
         chatPage: form.chatPage,
-        areLinkPreviewsEnabled: form.areLinkPreviewsEnabled
+        areLinkPreviewsEnabled: form.areLinkPreviewsEnabled,
+        isAiConnectionAllowed: form.isAiConnectionAllowed
     };
 }

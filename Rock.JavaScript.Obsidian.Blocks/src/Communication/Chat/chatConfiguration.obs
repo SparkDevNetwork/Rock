@@ -55,6 +55,11 @@
                             {{ config.configuration?.pointsUnavailableReason ?? "Rock could not reach the chat platform or it does not support Chat Points yet." }}
                         </p>
 
+                        <CheckBox v-model="form.isAiConnectionAllowed"
+                                  label="AI May Connect to Chat"
+                                  help="Whether adults may let their own AI, such as Claude, use chat for them. Each person turns it on for themselves in their chat settings. Their AI then reads what they can read, which goes to the company that runs it, and prepares messages that only they can send."
+                                  :disabled="isSaving || !isEditable" />
+
                         <div class="chat-configuration-minimum-age">
                             <NumberBox v-model="form.minimumAge"
                                        label="Minimum Age"
