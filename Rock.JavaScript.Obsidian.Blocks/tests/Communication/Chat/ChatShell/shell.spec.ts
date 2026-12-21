@@ -3314,6 +3314,37 @@ describe("a direct message's first message", () => {
         await h.shell.stop();
     });
 
+    test("a first message being written to the person an AI prepared one for waits in their conversation once that one is sent", async () => {
+        const h = await started({
+            aiState: "allowed",
+            startDirectMessage: async () => ({ code: "ok", channelGuid: created, isPending: false, message: null, personAliasGuid: null })
+        });
+        const prepared = {
+            id: "a1000001-0000-4000-8000-000000000001", app_name: "Claude Code", name: "Bo", person_alias_guid: other.person_alias_guid,
+            audience: { kind: "person" }, prepared_at: "2026-12-21T15:00:00Z", expires_at: null, body: "From my AI"
+        };
+        h.listAnswers["chat_ai_get_message"] = { is_on: true, opened: prepared, waiting: null };
+        h.listAnswers["chat_ai_mark_sent"] = { is_on: true, opened: null, waiting: null };
+        const { host, frame } = mountFrame(h);
+        await frame.openMainView("newdm", [other]);
+        h.shell.directMessages.edit("My own words");
+        await h.shell.ai.message.refresh();
+        await settle();
+        (h.shell.ai.message.state as { isHeld: boolean }).isHeld = false;
+
+        const sending = h.shell.ai.message.send("From my AI");
+        await settle();
+        answerHistory(h, created, 0);
+        await sending;
+        await settle();
+
+        expect(h.sent.map(s => ({ channelId: s.channelId, body: s.body }))).toEqual([{ channelId: created, body: "From my AI" }]);
+        expect(h.shell.drafts.of(quoteKey(created)).text).toBe("My own words");
+        expect(h.shell.directMessages.boxText).toBe("");
+        host.unmount();
+        await h.shell.stop();
+    });
+
     test.each(["opens", "history fails", "another room chosen"])("retrying keeps unsent words in the intended conversation (%s)", async outcome => {
         jest.useFakeTimers();
         const h = await started({

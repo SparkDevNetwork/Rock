@@ -1625,7 +1625,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
         modules: { directMessages, rooms, profile, sender },
         now: () => presence.status.now(),
         notify: notice => options.notify?.(notice),
-        openRoom: channelId => opener.open(channelId),
+        openRoom: async channelId => await opener.open(channelId) === "opened",
+        holdText: (channelId, text) => drafts.append(quoteKey(channelId), text),
         sending: (channelId, rootId) => {
             presence.sent(channelId, rootId);
             if (rootId === null) {

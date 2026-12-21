@@ -49,14 +49,17 @@ export type ShellAiDependencies = Pick<AiMessageDependencies, "page" | "now" | "
     session: AiSession;
     call: ShellCall["call"];
     modules: {
-        directMessages: Pick<DirectMessages, "reach">;
+        directMessages: Pick<DirectMessages, "reach" | "chosen" | "boxText" | "edit">;
         rooms: Pick<Rooms, "conversationStarted">;
         profile: Pick<Profile, "readPerson">;
         sender: Pick<Sender, "sendPrepared">;
     };
 
-    /** Puts a conversation on screen. */
-    openRoom: (channelId: string) => Promise<unknown>;
+    /** Puts a conversation on screen; false when it could not. */
+    openRoom: (channelId: string) => Promise<boolean>;
+
+    /** Puts words of the person's own in a conversation's box. */
+    holdText: (channelId: string, text: string) => void;
 
     /** The person is sending there, so their typing turn and a Mark unread's hold end. */
     sending: (channelId: string, rootId: number | null) => void;
@@ -134,11 +137,19 @@ export function createShellAi(dependencies: ShellAiDependencies): ShellAi {
             if (!person) {
                 return { ok: false, error: { code: "rpc.person_not_found", severity: "failed" } };
             }
-            const reached = await modules.directMessages.reach(person);
+            const { directMessages } = modules;
+            const reached = await directMessages.reach(person);
             if (reached.ok) {
+                // What the person was writing to them in New message goes on in the conversation that takes its place.
+                const { chosen } = directMessages;
+                const own = chosen.length === 1 && chosen[0].person_alias_guid.toLowerCase() === prepared.recipientId ? directMessages.boxText : "";
                 // The conversation has to be on screen before the message, so the person sees it go.
                 modules.rooms.conversationStarted(reached.channelId, [person]);
-                await dependencies.openRoom(reached.channelId);
+                const isOpen = await dependencies.openRoom(reached.channelId);
+                if (own.trim() && (isOpen || !directMessages.boxText)) {
+                    dependencies.holdText(reached.channelId, own);
+                    directMessages.edit("");
+                }
             }
             return reached;
         },
