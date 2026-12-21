@@ -14,11 +14,17 @@
 // limitations under the License.
 // </copyright>
 //
+using System;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+
+using Newtonsoft.Json.Linq;
 
 using Rock.AI.Agent;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Session;
+using Rock.Data;
 using Rock.Enums.AI.Agent;
 using Rock.Enums.Security;
 using Rock.Model;
@@ -27,10 +33,11 @@ using Rock.Net;
 namespace Rock.Communication.Chat.Platform.Ai
 {
     /// <summary>
-    /// Rock's half of the one gate for a person's own AI in chat: the church's switch, the person's
-    /// age and how the request signed in. It is asked at every call and keeps nothing, so a switch
-    /// turned off stops the very next call. The person's own switches, their apps and the limits are
-    /// the platform's half, asked with the person's own token after this one passes.
+    /// The one gate for a person's own AI in chat. Rock decides the church's switch, the person's age
+    /// and how the request signed in; then the platform, asked with the person's own token, decides
+    /// their own switches, whether the app is still connected, and the limits, and records the call.
+    /// Both halves are asked at every call and nothing is kept, so a switch turned off stops the very
+    /// next one, and a platform that does not answer refuses it.
     /// </summary>
     internal static class ChatAiAccess
     {
@@ -62,9 +69,108 @@ namespace Rock.Communication.Chat.Platform.Ai
         /// </summary>
         private const string AgentScope = "mcp:invoke";
 
+        private const string BeginFunction = "chat_ai_begin_call";
+
+        private const string FinishFunction = "chat_ai_finish_call";
+
+        // The longest name the person's screens draw for an app.
+        private const int MaxAppNameLength = 100;
+
         #endregion Constants
 
         #region Methods
+
+        /// <summary>
+        /// Asks whether a call by a person's AI may go ahead, and has the platform record it. One
+        /// that may must be ended with <see cref="FinishAsync"/>, since the next is refused until then.
+        /// </summary>
+        /// <param name="agent">The agent the skill runs on, with how the request signed in.</param>
+        /// <param name="request">The request, whose login and session are asked again.</param>
+        /// <param name="call">What the AI is about to do.</param>
+        /// <param name="client">The client that calls the platform as the person.</param>
+        /// <param name="rockContext">The context the app's name is read in.</param>
+        /// <param name="cancellationToken">Ends the call early.</param>
+        /// <returns>What the call may read, or the reason it may not go ahead.</returns>
+        internal static async Task<ChatAiAccessResult> BeginAsync( AgentRequestContext agent, RockRequestContext request, ChatAiCall call, ChatPersonClient client, RockContext rockContext, CancellationToken cancellationToken )
+        {
+            var refusal = RefuseRequest( agent, request, client.ReadConfiguration() );
+            if ( refusal != null )
+            {
+                return refusal;
+            }
+
+            var isApp = agent.AgentType == AgentType.Mcp;
+            var arguments = new JObject
+            {
+                ["p_kind"] = call.Kind,
+                ["p_app_id"] = isApp ? agent.SignIn.ClientId : null,
+                ["p_app_name"] = isApp ? ReadAppName( agent.SignIn.ClientId, rockContext ) : "Rock's assistant",
+                ["p_consented_at"] = isApp ? agent.SignIn.ConsentDateTime.Value.ToRockDateTimeOffset().ToString( "o" ) : null,
+                ["p_max_messages"] = call.MaxMessages,
+                ["p_channel_id"] = call.ChannelGuid?.ToString()
+            };
+
+            // Never asked twice: the first may have arrived, and the second would find it running.
+            var answer = await client.CallAsync( agent.CurrentPerson, BeginFunction, arguments, cancellationToken, false ).ConfigureAwait( false );
+            if ( !answer.IsOk )
+            {
+                return Refuse( answer );
+            }
+
+            // An answer that is not whole is no answer, and never a yes.
+            var begun = answer.Value as JObject;
+            var callId = begun?["call_id"];
+            var isPrivateAllowed = begun?["is_private_allowed"];
+            var maxMessages = begun?["max_messages"];
+
+            if ( callId?.Type != JTokenType.String || isPrivateAllowed?.Type != JTokenType.Boolean || maxMessages?.Type != JTokenType.Integer )
+            {
+                return Refuse( ChatPersonClient.UnavailableCode, "Chat could not be reached. Try again in a minute." );
+            }
+
+            return new ChatAiAccessResult
+            {
+                Code = ChatAiAccessResult.OkCode,
+                CallId = ( string ) callId,
+                IsPrivateAllowed = ( bool ) isPrivateAllowed,
+                MaxMessages = Math.Min( ( int ) maxMessages, call.MaxMessages )
+            };
+        }
+
+        /// <summary>
+        /// Ends a call and records how many messages the AI was given.
+        /// </summary>
+        /// <param name="person">The person whose AI called.</param>
+        /// <param name="access">What <see cref="BeginAsync"/> answered.</param>
+        /// <param name="messageCount">How many messages the AI was given.</param>
+        /// <param name="isRefused">Whether the call was turned down after it began.</param>
+        /// <param name="client">The client that calls the platform as the person.</param>
+        /// <returns>A task that ends when the platform was told.</returns>
+        internal static Task FinishAsync( Person person, ChatAiAccessResult access, int messageCount, bool isRefused, ChatPersonClient client )
+        {
+            var arguments = new JObject
+            {
+                ["p_call_id"] = access.CallId,
+                ["p_message_count"] = messageCount,
+                ["p_is_refused"] = isRefused
+            };
+
+            // Told even when the AI stopped waiting: until then the person's next call is refused.
+            // Where it cannot be told, the platform counts the most the call could have given.
+            return client.CallAsync( person, FinishFunction, arguments, CancellationToken.None );
+        }
+
+        /// <summary>
+        /// Turns the platform's refusal into the sentence the AI passes on.
+        /// </summary>
+        /// <param name="answer">The platform's answer.</param>
+        /// <returns>The refusal.</returns>
+        internal static ChatAiAccessResult Refuse( ChatPersonAnswer answer )
+        {
+            var message = answer.Message.IsNotNullOrWhiteSpace() ? answer.Message : "Chat did not allow this.";
+
+            return Refuse( answer.Code, answer.WaitSeconds.HasValue ? $"{message} Try again in {answer.WaitSeconds.Value:N0} seconds." : message );
+        }
 
         /// <summary>
         /// Why this call by a person's AI may not go ahead, as far as Rock can tell.
@@ -149,8 +255,8 @@ namespace Rock.Communication.Chat.Platform.Ai
         }
 
         /// <summary>
-        /// Why this way of signing in may not be used for chat. Only two are allowed: a person's own
-        /// login on a page, for Rock's assistant, and an outside app they accepted for this agent.
+        /// Why this way of signing in may not be used for chat. Only two are allowed: Rock's
+        /// own assistant on its page, and an outside app the person accepted for this agent.
         /// </summary>
         private static ChatAiAccessResult RefuseSignIn( AgentRequestContext agent, RockRequestContext request )
         {
@@ -166,12 +272,24 @@ namespace Rock.Communication.Chat.Platform.Ai
             switch ( agent.AgentType )
             {
                 case AgentType.Chat:
-                    return agent.SignIn.Kind == RequestSignInKind.PageLogin && ChatSessionHelper.MayUseChat( request ) ? null : RefuseUnknownSignIn();
+                    return IsOwnAssistant( agent, request ) && ChatSessionHelper.MayUseChat( request ) ? null : RefuseUnknownSignIn();
                 case AgentType.Mcp:
                     return RefuseApp( agent, request.CurrentUser );
                 default:
                     return RefuseUnknownSignIn();
             }
+        }
+
+        /// <summary>
+        /// Whether this is Rock's assistant, run by its own page. A page login alone does not say
+        /// so: the mobile and TV apps, the login API and a plugin's page all end in the same kind
+        /// of session.
+        /// </summary>
+        private static bool IsOwnAssistant( AgentRequestContext agent, RockRequestContext request )
+        {
+            return agent.SignIn.Kind == RequestSignInKind.PageLogin
+                && agent.AgentGuid == ChatAssistantSessionHelper.AgentGuid.AsGuid()
+                && request.Page?.Guid == ChatAssistantSessionHelper.PageGuid.AsGuid();
         }
 
         private static ChatAiAccessResult RefuseApp( AgentRequestContext agent, UserLogin login )
@@ -200,6 +318,18 @@ namespace Rock.Communication.Chat.Platform.Ai
                 : Refuse( "ai.connect_again", "This app's connection to Rock Chat has ended. Disconnect it in the app and connect it again." );
         }
 
+        /// <summary>
+        /// The app's name as Rock knows it, which the app chose: kept to one short, visible line, as
+        /// the person's own screens draw it.
+        /// </summary>
+        private static string ReadAppName( string clientId, RockContext rockContext )
+        {
+            var name = new AuthClientService( rockContext ).Queryable().Where( c => c.ClientId == clientId ).Select( c => c.Name ).FirstOrDefault();
+            var shown = ChatAiText.ToOneLine( name );
+
+            return shown.Length > 0 ? shown.Truncate( MaxAppNameLength ) : "An AI app";
+        }
+
         private static ChatAiAccessResult RefuseUnknownSignIn()
         {
             return Refuse( "ai.sign_in_unknown", "This sign-in cannot be used for chat." );
@@ -214,10 +344,36 @@ namespace Rock.Communication.Chat.Platform.Ai
     }
 
     /// <summary>
+    /// What a person's AI is about to do.
+    /// </summary>
+    internal sealed class ChatAiCall
+    {
+        /// <summary>
+        /// Gets or sets the kind of call, as the person's activity names it.
+        /// </summary>
+        public string Kind { get; set; }
+
+        /// <summary>
+        /// Gets or sets the most messages the call may give the AI.
+        /// </summary>
+        public int MaxMessages { get; set; }
+
+        /// <summary>
+        /// Gets or sets the conversation it is about, or null.
+        /// </summary>
+        public Guid? ChannelGuid { get; set; }
+    }
+
+    /// <summary>
     /// What the gate answered for one call by a person's AI.
     /// </summary>
     internal sealed class ChatAiAccessResult
     {
+        /// <summary>
+        /// The code of a call that may go ahead.
+        /// </summary>
+        internal const string OkCode = "ok";
+
         /// <summary>
         /// Gets or sets the outcome as a stable code: "ok", or the reason it was refused.
         /// </summary>
@@ -231,7 +387,12 @@ namespace Rock.Communication.Chat.Platform.Ai
         /// <summary>
         /// Gets a value indicating whether the call may go ahead.
         /// </summary>
-        public bool IsAllowed => Code == "ok";
+        public bool IsAllowed => Code == OkCode;
+
+        /// <summary>
+        /// Gets or sets the platform's id for the call.
+        /// </summary>
+        public string CallId { get; set; }
 
         /// <summary>
         /// Gets or sets a value indicating whether this call may read direct messages, group
@@ -240,13 +401,9 @@ namespace Rock.Communication.Chat.Platform.Ai
         public bool IsPrivateAllowed { get; set; }
 
         /// <summary>
-        /// Gets or sets the outside app calling, or null for Rock's own assistant.
+        /// Gets or sets the most messages this call may give the AI: what was asked, or what is left
+        /// of the person's hour.
         /// </summary>
-        public string ClientId { get; set; }
-
-        /// <summary>
-        /// Gets or sets the name of the app or assistant, as the person's screens show it.
-        /// </summary>
-        public string AppName { get; set; }
+        public int MaxMessages { get; set; }
     }
 }

@@ -15,11 +15,19 @@
 // </copyright>
 //
 using System;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
+using Newtonsoft.Json.Linq;
+
 using Rock.Communication.Chat.Platform.Ai;
 using Rock.Communication.Chat.Platform.Configuration;
+using Rock.Configuration;
 using Rock.Data;
 using Rock.Enums.AI.Agent;
 using Rock.Enums.Security;
@@ -27,18 +35,27 @@ using Rock.Model;
 using Rock.Net;
 using Rock.Tests.Communication.Chat.Platform.Session;
 using Rock.Tests.Shared.TestAccess.AI.Agent;
+using Rock.Tests.Shared.TestAccess.Chat;
+using Rock.Tests.Shared.TestFramework;
 using Rock.Tests.Shared.Utility;
+using Rock.ViewModels.Blocks.Communication.Chat.ChatShell;
+using Rock.Web.Cache;
 
 namespace Rock.Tests.Communication.Chat.Platform.Ai
 {
     /// <summary>
-    /// Rock's half of who may let their own AI use chat: only at a church that allows it, only a
-    /// person known to be an adult, and only by the two ways of signing in that are allowed.
+    /// Who may let their own AI use chat: only at a church that allows it, only a person known to be
+    /// an adult, only by the two ways of signing in that are allowed, and only where the platform
+    /// then says yes.
     /// </summary>
     [TestClass]
     public class ChatAiAccessTests
     {
         private static readonly Guid AgentGuid = new Guid( "5b0c4a52-3a0d-4a37-9a53-111111111111" );
+
+        private static readonly Guid AssistantGuid = ChatAssistantSessionHelper.AgentGuid.AsGuid();
+
+        private TestHelper.RockAppScope _scope;
 
         private RockContext _rockContext;
         private Person _person;
@@ -49,12 +66,19 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
         [TestInitialize]
         public void TestInitialize()
         {
+            _scope = TestHelper.CreateScopedRockApp();
             _rockContext = ChatSessionFixture.CreateRockContextMock().Object;
             _person = ChatSessionFixture.Adult();
             _login = new UserLogin { Id = 7, UserName = "ted.decker", PersonId = _person.Id, Person = _person, IsConfirmed = true };
             _configuration = ChatSessionFixture.ValidConfig().Configuration;
             _configuration.IsAiConnectionAllowed = true;
             _consent = RockDateTime.Now.AddDays( -1 );
+        }
+
+        [TestCleanup]
+        public void TestCleanup()
+        {
+            _scope.Dispose();
         }
 
         #region The church and the person
@@ -170,6 +194,22 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
         public void Assistant_WithASessionChatRefuses_IsRefused( PersonSessionCreationSource source )
         {
             AssertUnknown( CheckAssistant( RequestSignInKind.PageLogin, PageRequest( source ) ) );
+        }
+
+        [TestMethod]
+        public void Assistant_OutsideItsOwnPage_IsRefused()
+        {
+            // What a mobile app, the login API or a plugin has: the same login, and no page or another.
+            AssertUnknown( CheckAssistant( RequestSignInKind.PageLogin, PageRequest( PersonSessionCreationSource.Component, null ) ) );
+            AssertUnknown( CheckAssistant( RequestSignInKind.PageLogin, PageRequest( PersonSessionCreationSource.Component, Guid.NewGuid() ) ) );
+        }
+
+        [TestMethod]
+        public void Assistant_OnItsPageAsAnotherAgent_IsRefused()
+        {
+            var agent = Agent( AgentType.Chat, RequestSignInKind.PageLogin, AgentGuid, null, null );
+
+            AssertUnknown( ChatAiAccess.RefuseRequest( agent, PageRequest( PersonSessionCreationSource.Component ), _configuration ) );
         }
 
         [TestMethod]
@@ -318,11 +358,158 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
 
         #endregion Both
 
+        #region The platform's half
+
+        [TestMethod]
+        public async Task Begin_ByTheAssistant_NamesNoAppAndNoConsent()
+        {
+            var platform = Platform();
+            var room = Guid.NewGuid();
+
+            var access = await BeginAsync( platform, AssistantAgent(), PageRequest( PersonSessionCreationSource.Component ), room );
+
+            Assert.IsTrue( access.IsAllowed );
+            Assert.IsTrue( access.IsPrivateAllowed );
+            Assert.AreEqual( "call-1", access.CallId );
+            Assert.AreEqual( 20, access.MaxMessages );
+
+            var sent = platform.CallsOf( "chat_ai_begin_call" ).Single();
+            Assert.AreEqual( "read_messages", ( string ) sent["p_kind"] );
+            Assert.AreEqual( JTokenType.Null, sent["p_app_id"].Type );
+            Assert.AreEqual( JTokenType.Null, sent["p_consented_at"].Type );
+            Assert.AreEqual( "Rock's assistant", ( string ) sent["p_app_name"] );
+            Assert.AreEqual( 20, ( int ) sent["p_max_messages"] );
+            Assert.AreEqual( room.ToString(), ( string ) sent["p_channel_id"] );
+        }
+
+        [TestMethod]
+        public async Task Begin_ByAnApp_SendsItsNameAndTheMomentOfConsent()
+        {
+            var platform = Platform( isPrivateAllowed: false );
+            _rockContext.Set<AuthClient>().Add( new AuthClient { Id = 1, ClientId = "app", Name = "Claude\u200B\nCode" } );
+
+            var access = await BeginAsync( platform, AppAgent(), TokenRequest() );
+
+            Assert.IsTrue( access.IsAllowed );
+            Assert.IsFalse( access.IsPrivateAllowed );
+
+            var sent = platform.CallsOf( "chat_ai_begin_call" ).Single();
+            Assert.AreEqual( "app", ( string ) sent["p_app_id"] );
+            Assert.AreEqual( "Claude Code", ( string ) sent["p_app_name"] );
+            Assert.AreEqual( _consent.ToRockDateTimeOffset(), DateTimeOffset.Parse( ( string ) sent["p_consented_at"] ) );
+        }
+
+        [TestMethod]
+        public async Task Begin_RefusedByRock_NeverAsksThePlatform()
+        {
+            var platform = Platform();
+            _configuration.IsAiConnectionAllowed = false;
+
+            AssertRefused( "ai.church_off", await BeginAsync( platform, AppAgent(), TokenRequest() ) );
+            Assert.AreEqual( 0, platform.Calls.Count );
+        }
+
+        [TestMethod]
+        public async Task Begin_RefusedByThePlatform_PassesOnItsSentenceAndTheWait()
+        {
+            var platform = Platform();
+
+            platform.On( "chat_ai_begin_call", _ => throw new FakeChatRefusal( "authz.ai_off", "Turn on Your AI in chat first." ) );
+            var refusal = await BeginAsync( platform, AppAgent(), TokenRequest() );
+            AssertRefused( "authz.ai_off", refusal );
+            Assert.AreEqual( "Turn on Your AI in chat first.", refusal.Message );
+
+            platform.On( "chat_ai_begin_call", _ => throw new FakeChatRefusal( "rpc.ai_too_many_calls", "That is the limit.", ( HttpStatusCode ) 429, "42" ) );
+            refusal = await BeginAsync( platform, AppAgent(), TokenRequest() );
+            AssertRefused( "rpc.ai_too_many_calls", refusal );
+            Assert.AreEqual( "That is the limit. Try again in 42 seconds.", refusal.Message );
+        }
+
+        [TestMethod]
+        public async Task Begin_WithNoAnswer_RefusesAndAsksOnce()
+        {
+            var platform = Platform();
+
+            platform.On( "chat_ai_begin_call", _ => throw new HttpRequestException() );
+            AssertRefused( ChatPersonClient.UnavailableCode, await BeginAsync( platform, AppAgent(), TokenRequest() ) );
+            Assert.AreEqual( 1, platform.Calls.Count );
+        }
+
+        [TestMethod]
+        [DataRow( "{}" )]
+        [DataRow( "{\"call_id\":\"call-1\",\"max_messages\":20}" )]
+        [DataRow( "{\"call_id\":\"call-1\",\"is_private_allowed\":\"true\",\"max_messages\":20}" )]
+        [DataRow( "{\"is_private_allowed\":true,\"max_messages\":20}" )]
+        [DataRow( "{\"call_id\":\"call-1\",\"is_private_allowed\":true}" )]
+        [DataRow( "[]" )]
+        public async Task Begin_WithAnAnswerThatIsNotWhole_Refuses( string answer )
+        {
+            var platform = Platform().On( "chat_ai_begin_call", _ => JToken.Parse( answer ) );
+
+            AssertRefused( ChatPersonClient.UnavailableCode, await BeginAsync( platform, AppAgent(), TokenRequest() ) );
+        }
+
+        [TestMethod]
+        public async Task Begin_NeverAllowsMoreThanWasAsked()
+        {
+            Assert.AreEqual( 3, ( await BeginAsync( Platform( maxMessages: 3 ), AppAgent(), TokenRequest() ) ).MaxMessages );
+            Assert.AreEqual( 20, ( await BeginAsync( Platform( maxMessages: 900 ), AppAgent(), TokenRequest() ) ).MaxMessages );
+        }
+
+        [TestMethod]
+        public async Task Finish_TellsWhatWasGiven()
+        {
+            var platform = Platform();
+
+            await ChatAiAccess.FinishAsync( _person, new ChatAiAccessResult { CallId = "call-1" }, 7, false, Client( platform ) );
+
+            var sent = platform.CallsOf( "chat_ai_finish_call" ).Single();
+            Assert.AreEqual( "call-1", ( string ) sent["p_call_id"] );
+            Assert.AreEqual( 7, ( int ) sent["p_message_count"] );
+            Assert.IsFalse( ( bool ) sent["p_is_refused"] );
+        }
+
+        #endregion The platform's half
+
         #region Support
+
+        private static FakeChatPlatform Platform( bool isPrivateAllowed = true, int maxMessages = 20 )
+        {
+            return new FakeChatPlatform()
+                .On( "chat_ai_begin_call", _ => new JObject { ["call_id"] = "call-1", ["is_private_allowed"] = isPrivateAllowed, ["max_messages"] = maxMessages } )
+                .On( "chat_ai_finish_call", _ => new JObject() );
+        }
+
+        private ChatPersonClient Client( FakeChatPlatform platform )
+        {
+            return new ChatPersonClient( platform )
+            {
+                ReadConfiguration = () => _configuration,
+                SignToken = ( person, configuration ) => new ChatChurchTokenBag { ChurchToken = "church-token" },
+                Wait = ( duration, cancellationToken ) => Task.CompletedTask
+            };
+        }
+
+        private Task<ChatAiAccessResult> BeginAsync( FakeChatPlatform platform, TestAgentRequestContext agent, RockRequestContext request, Guid? channelGuid = null )
+        {
+            var call = new ChatAiCall { Kind = "read_messages", MaxMessages = 20, ChannelGuid = channelGuid };
+
+            return ChatAiAccess.BeginAsync( agent, request, call, Client( platform ), _rockContext, CancellationToken.None );
+        }
+
+        private TestAgentRequestContext AssistantAgent()
+        {
+            return Agent( AgentType.Chat, RequestSignInKind.PageLogin, AssistantGuid, null, null );
+        }
+
+        private TestAgentRequestContext AppAgent()
+        {
+            return Agent( AgentType.Mcp, RequestSignInKind.OAuth, AgentGuid, AgentGuid, _consent );
+        }
 
         private ChatAiAccessResult CheckAssistant( RequestSignInKind kind, RockRequestContext request )
         {
-            return ChatAiAccess.RefuseRequest( Agent( AgentType.Chat, kind, AgentGuid, null, null ), request, _configuration );
+            return ChatAiAccess.RefuseRequest( Agent( AgentType.Chat, kind, AssistantGuid, null, null ), request, _configuration );
         }
 
         private ChatAiAccessResult CheckApp( RequestSignInKind kind = RequestSignInKind.OAuth, AudienceType audience = AudienceType.Internal, string clientId = "app", string[] scopes = null, Guid? signInAgentGuid = null, bool isAccepted = true, RockRequestContext request = null )
@@ -339,6 +526,11 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
 
         private RockRequestContext PageRequest( PersonSessionCreationSource source )
         {
+            return PageRequest( source, ChatAssistantSessionHelper.PageGuid.AsGuid() );
+        }
+
+        private RockRequestContext PageRequest( PersonSessionCreationSource source, Guid? pageGuid )
+        {
             var request = new RockRequestContext( new TrackingResponseContext() );
             request.SetPersonSession( new PersonSession
             {
@@ -349,6 +541,14 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
                 PersonAliasId = 8,
                 PersonAlias = new PersonAlias { Id = 8, PersonId = _person.Id, Person = _person }
             } );
+
+            if ( pageGuid.HasValue )
+            {
+                var pageContext = _scope.App.CreateRockContext();
+                var page = MockBlockHelper.SeedPage( pageContext, hasParentPage: false );
+                page.Guid = pageGuid.Value;
+                request.PrepareRequestForPage( PageCache.Get( page.Id, pageContext ) );
+            }
 
             return request;
         }
