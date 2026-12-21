@@ -625,5 +625,10 @@ namespace Rock.SystemGuid
         /// The job to run Post v20.1 Data Migrations to add an index that keeps claiming the next communication recipient fast during large sends.
         /// </summary>
         public const string DATA_MIGRATIONS_201_ADD_COMMUNICATION_RECIPIENT_CLAIM_INDEX = "FF688372-43D4-4E47-914B-C538188FDA55";
+
+        /// <summary>
+        /// The job to run Post v17.14 Data Migrations to move files that upload fields saved with the Default file type to the field's file type.
+        /// </summary>
+        public const string DATA_MIGRATIONS_1714_RETYPE_UPLOADS_TO_FIELD_FILE_TYPE = "9518A189-3541-4FE1-8D1B-218AE86D5C1C";
     }
 }
