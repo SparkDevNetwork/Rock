@@ -4,6 +4,8 @@
              :label="mode === 'react' ? 'Add reaction' : 'Add emoji'"
              :role="pop.isSheet.value ? '' : 'dialog'"
              sheetHeight="picker"
+             tabindex="-1"
+             :data-autofocus="isTouch ? '' : undefined"
              @keydown="onKeydown">
         <div class="chat-picker" :class="{ 'is-sheet': pop.isSheet.value }">
             <div class="chat-picker-head">
@@ -53,6 +55,7 @@
                  aria-label="Emoji"
                  :aria-busy="drawnSection === null ? 'true' : undefined"
                  @mouseover="onCellHover"
+                 @mouseleave="onGridLeave"
                  @focusin="onCellHover">
                 <div v-if="drawnSection && drawnSection.rows.length > 0"
                      :key="drawnSection.id"
@@ -500,6 +503,9 @@ img.chat-picker-prev {
         isSheet: () => session.isPhone.value
     });
 
+    /** Whether the screen is touch only, where the surface rather than the search takes focus as it opens. */
+    const isTouch = isHoverless();
+
     /** The tab the one tip names, moved to whichever the pointer rests on or a key reaches. */
     const tipAnchor = ref<HTMLElement>();
     const tipText = ref("");
@@ -671,7 +677,7 @@ img.chat-picker-prev {
             bodyElement.value.scrollTop = 0;
         }
 
-        preview.value = isSearching.value ? results.value[0]?.item ?? null : null;
+        preview.value = restingPreview();
     }
 
     /**
@@ -790,11 +796,15 @@ img.chat-picker-prev {
 
     /** One listener on the grid for hover and focus alike, rather than one per cell. */
     function onCellHover(event: Event): void {
-        const key = (event.target as HTMLElement).closest?.<HTMLElement>("[role='gridcell']")?.dataset.key;
-        const cell = key ? results.value.find(c => c.key === key) : undefined;
-        if (cell) {
-            preview.value = cell.item;
+        const item = itemAt(event.target);
+        if (item) {
+            preview.value = item;
         }
+    }
+
+    /** Names what the keyboard is on again, or what the foot says at rest, once the pointer rests on no emoji. */
+    function onGridLeave(): void {
+        preview.value = itemAt(document.activeElement) ?? restingPreview();
     }
 
     /** A tab draws its section, clearing a search first so the section is what is drawn. */
@@ -890,6 +900,17 @@ img.chat-picker-prev {
         return bodyElement.value?.querySelector<HTMLElement>(`[data-key="${cell.key}"]`) ?? null;
     }
 
+    /** The emoji whose cell holds an element, if one does. */
+    function itemAt(target: EventTarget | null): PickerEmoji | undefined {
+        const key = (target as HTMLElement | null)?.closest?.<HTMLElement>("[role='gridcell']")?.dataset.key;
+        return key ? results.value.find(c => c.key === key)?.item : undefined;
+    }
+
+    /** What the foot names with no emoji pointed at: the first result while searching, which Enter takes. */
+    function restingPreview(): PickerEmoji | null {
+        return isSearching.value ? results.value[0]?.item ?? null : null;
+    }
+
     /** Moves the grid's tab stop to a cell and focus with it, scrolled just into view. */
     function focusCell(cell: Cell | undefined): void {
         if (!cell) {
@@ -937,7 +958,7 @@ img.chat-picker-prev {
             return;
         }
 
-        (isHoverless() ? pop.floating.value : searchElement.value)?.focus({ preventScroll: true });
+        (isTouch ? pop.floating.value : searchElement.value)?.focus({ preventScroll: true });
     }
 
     // #endregion Functions

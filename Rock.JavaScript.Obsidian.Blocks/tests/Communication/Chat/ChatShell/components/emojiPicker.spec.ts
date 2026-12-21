@@ -684,6 +684,27 @@ describe("on a phone", () => {
         expect(document.querySelector(".chat-popover")).toBeNull();
     });
 
+    // Focus in the search raises the phone's keyboard over the emoji; watched as it opens, since
+    // even a passing focus raises it.
+    test("on a touch screen the sheet takes focus as it opens and the search never does", async () => {
+        const matchMedia = window.matchMedia;
+        window.matchMedia = ((query: string) => ({ media: query, matches: query === "(hover: none)" })) as unknown as typeof window.matchMedia;
+        const focused: Element[] = [];
+        const onFocusIn = (event: FocusEvent): number => focused.push(event.target as Element);
+        document.addEventListener("focusin", onFocusIn);
+        try {
+            await open({ mode: "react", isPhone: true });
+
+            expect(focused).not.toContain(search());
+            expect(document.activeElement).not.toBe(anchor);
+            expect(sheet()?.contains(document.activeElement)).toBe(true);
+        }
+        finally {
+            document.removeEventListener("focusin", onFocusIn);
+            window.matchMedia = matchMedia;
+        }
+    });
+
     test("beside its anchor on a wider screen it stays a popover", async () => {
         await open({ mode: "insert" });
 
@@ -772,6 +793,48 @@ describe("choosing in react mode", () => {
         expect(foot).toContain("Folded hands");
         expect(foot).toContain("(yours)");
         expect(foot).toContain(":pray:");
+    });
+});
+
+describe("the preview in the foot", () => {
+    const foot = (): string => document.querySelector("[data-testid='emoji-preview']")?.textContent ?? "";
+
+    test("goes back to its hint as the pointer leaves the emoji, so one the picker opened under does not stay named", async () => {
+        await open({ mode: "insert" });
+
+        cellAt("Cedar Hill favorites", 0, 5).dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+        await settle();
+        expect(foot()).toContain("Folded hands");
+
+        document.querySelector("[role='grid']")?.dispatchEvent(new MouseEvent("mouseleave"));
+        await settle();
+        expect(foot()).toContain("Pick an emoji");
+    });
+
+    test("goes back to the first result while searching, which Enter would take", async () => {
+        await open({ mode: "insert" });
+        await typeSearch("hands");
+        const first = foot();
+
+        cells()[1].dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+        await settle();
+        expect(foot()).not.toBe(first);
+
+        document.querySelector("[role='grid']")?.dispatchEvent(new MouseEvent("mouseleave"));
+        await settle();
+        expect(foot()).toBe(first);
+    });
+
+    test("goes back to the emoji the keyboard is on", async () => {
+        await open({ mode: "insert" });
+        cellAt("Cedar Hill favorites", 0, 0).focus();
+        await settle();
+        const held = foot();
+
+        cellAt("Cedar Hill favorites", 0, 5).dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+        document.querySelector("[role='grid']")?.dispatchEvent(new MouseEvent("mouseleave"));
+        await settle();
+        expect(foot()).toBe(held);
     });
 });
 
