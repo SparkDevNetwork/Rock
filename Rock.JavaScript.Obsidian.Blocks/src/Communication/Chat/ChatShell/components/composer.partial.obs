@@ -232,6 +232,7 @@
                         :aria-label="sendLabel"
                         data-testid="composer-send"
                         :disabled="!canSend"
+                        @keydown.enter="$event.repeat && $event.preventDefault()"
                         @mouseenter="sendTip.onPointerEnter"
                         @mouseleave="sendTip.hideTip"
                         @mousedown.prevent

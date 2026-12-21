@@ -1089,6 +1089,60 @@ describe.each(["*", "_", "~"])("links inside %s and literal marks in a label", m
     });
 });
 
+describe("Enter held down", () => {
+    const release = (w: VueWrapper): unknown => editor(w).dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", bubbles: true }));
+
+    test("sends once, for the press, and again only for a new press", async () => {
+        const w = draw("one", null);
+        await key(w, "Enter");
+        for (let i = 0; i < 5; i++) {
+            expect((await key(w, "Enter", { repeat: true })).defaultPrevented).toBe(true);
+        }
+        expect(w.emitted("send")).toEqual([["one"]]);
+        expect(textOf(w)).toBe("one");
+        release(w);
+        await key(w, "Enter");
+        expect(w.emitted("send")).toHaveLength(2);
+    });
+
+    test("quick presses each send at once, whether or not the key was heard going up between them", () => {
+        const w = draw("one", null);
+        for (let i = 0; i < 4; i++) {
+            editor(w).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+            expect(w.emitted("send")).toHaveLength(i + 1);
+            if (i % 2) {
+                release(w);
+            }
+        }
+    });
+
+    test("one that went down somewhere else sends nothing here", async () => {
+        const w = draw("one", null);
+        await key(w, "Enter", { repeat: true });
+        await key(w, "Enter", { repeat: true, ctrlKey: true });
+        expect(w.emitted("send")).toBeUndefined();
+    });
+
+    // An iPad's keys are run a moment late, as keys the editor makes, which no longer say they repeat.
+    test("is still held when the editor makes the key again", () => {
+        const w = draw("one", null);
+        const init = { key: "Enter", keyCode: 13, bubbles: true, cancelable: true };
+        const held = new KeyboardEvent("keydown", { ...init, repeat: true });
+        editor(w).addEventListener("keydown", event => event.stopImmediatePropagation(), { capture: true, once: true });
+        editor(w).dispatchEvent(held);
+        editor(w).dispatchEvent(Object.assign(new KeyboardEvent("keydown", init), { synthetic: true }));
+        expect(w.emitted("send")).toBeUndefined();
+    });
+
+    test("with Shift goes on making lines", async () => {
+        const w = draw("one", null);
+        caretAtEnd(w);
+        await key(w, "Enter", { shiftKey: true });
+        await key(w, "Enter", { shiftKey: true, repeat: true });
+        expect(textOf(w)).toBe("one\n\n");
+    });
+});
+
 describe("plain text input actions", () => {
     test.each([
         ["deleteContentBackward", "*x*", 2, ""],
