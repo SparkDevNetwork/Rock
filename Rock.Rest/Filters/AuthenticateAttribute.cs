@@ -179,7 +179,36 @@ namespace Rock.Rest.Filters
                 actionContext.Request.SetUserPrincipal( principal );
             }
 
+            requestContext.SetSignIn( new RequestSignIn( GetSessionSignInKind( requestContext.PersonSession ) ) );
+
             return true;
+        }
+
+        /// <summary>
+        /// Gets the kind of sign-in that created a cookie session.
+        /// </summary>
+        /// <param name="personSession">The session that authenticated the request.</param>
+        /// <returns>The kind of sign-in, or <see cref="RequestSignInKind.Unknown"/> if the session does not say.</returns>
+        private static RequestSignInKind GetSessionSignInKind( PersonSession personSession )
+        {
+            switch ( personSession.CreationSource )
+            {
+                case PersonSessionCreationSource.Component:
+                case PersonSessionCreationSource.Legacy:
+                    return RequestSignInKind.PageLogin;
+
+                case PersonSessionCreationSource.Impersonation:
+                    return RequestSignInKind.Impersonation;
+
+                case PersonSessionCreationSource.UserToken:
+                    return RequestSignInKind.PersonToken;
+
+                case PersonSessionCreationSource.ApiKey:
+                    return RequestSignInKind.ApiKey;
+
+                default:
+                    return RequestSignInKind.Unknown;
+            }
         }
 
         /// <summary>
@@ -274,9 +303,24 @@ namespace Rock.Rest.Filters
                 var identity = new GenericIdentity( userLogin.UserName );
                 principal = new GenericPrincipal( identity, null );
                 actionContext.Request.SetUserPrincipal( principal );
-                SetRequestContextUser( actionContext, userLogin );
+                SetRequestContextUser( actionContext, userLogin, GetOidcSignIn( claimIdentity, clientId, scopes ) );
                 return true;
             }
+        }
+
+        /// <summary>
+        /// Gets the facts about a sign-in from the claims of its access token.
+        /// </summary>
+        /// <param name="claimIdentity">The identity read from the access token.</param>
+        /// <param name="clientId">The client identifier of the outside application.</param>
+        /// <param name="scopes">The scopes granted to the outside application.</param>
+        /// <returns>The facts about the sign-in.</returns>
+        private static RequestSignIn GetOidcSignIn( ClaimsIdentity claimIdentity, string clientId, string[] scopes )
+        {
+            var agentGuid = claimIdentity.FindFirst( RequestSignIn.AgentClaimType )?.Value.AsGuidOrNull();
+            var consentDateTime = RequestSignIn.ParseConsentClaim( claimIdentity.FindFirst( RequestSignIn.ConsentClaimType )?.Value );
+
+            return new RequestSignIn( RequestSignInKind.OAuth, clientId, scopes, agentGuid, consentDateTime );
         }
 
         /// <summary>
@@ -347,6 +391,7 @@ namespace Rock.Rest.Filters
             if ( requestContext != null )
             {
                 personSessionService.SignInWithApiKey( requestContext, userLogin );
+                requestContext.SetSignIn( new RequestSignIn( RequestSignInKind.ApiKey ) );
             }
 
             return true;
@@ -404,7 +449,7 @@ namespace Rock.Rest.Filters
                     var identity = new GenericIdentity( userLogin.UserName );
                     var principal = new GenericPrincipal( identity, null );
                     actionContext.Request.SetUserPrincipal( principal );
-                    SetRequestContextUser( actionContext, userLogin );
+                    SetRequestContextUser( actionContext, userLogin, new RequestSignIn( RequestSignInKind.JsonWebToken ) );
                 }
 
                 return true;
@@ -416,6 +461,7 @@ namespace Rock.Rest.Filters
             if ( person != null )
             {
                 actionContext.Request.Properties.Add( "Person", person );
+                TryGetRequestContext( actionContext )?.SetSignIn( new RequestSignIn( RequestSignInKind.JsonWebToken ) );
                 return true;
             }
 
@@ -476,7 +522,8 @@ namespace Rock.Rest.Filters
         /// </summary>
         /// <param name="actionContext">The context that describes the API action request.</param>
         /// <param name="user">The <see cref="UserLogin"/> of the authorized individual.</param>
-        private void SetRequestContextUser( HttpActionContext actionContext, UserLogin user )
+        /// <param name="signIn">How the individual was signed in.</param>
+        private void SetRequestContextUser( HttpActionContext actionContext, UserLogin user, RequestSignIn signIn )
         {
             var requestContext = TryGetRequestContext( actionContext );
 
@@ -485,6 +532,7 @@ namespace Rock.Rest.Filters
                 // These authentication paths (apikey / JWT / OIDC) are backed
                 // by a UserLogin, so the current person is that user's person.
                 requestContext.SetCurrentIdentity( user?.Person, user );
+                requestContext.SetSignIn( signIn );
             }
         }
 

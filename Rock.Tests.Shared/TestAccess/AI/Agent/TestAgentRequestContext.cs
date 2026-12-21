@@ -20,7 +20,9 @@ using System;
 using Rock.AI.Agent;
 using Rock.Data;
 using Rock.Enums.AI.Agent;
+using Rock.Enums.Security;
 using Rock.Model;
+using Rock.Net;
 
 namespace Rock.Tests.Shared.TestAccess.AI.Agent
 {
@@ -63,6 +65,9 @@ namespace Rock.Tests.Shared.TestAccess.AI.Agent
         public override Person CurrentPerson { get; }
 
         /// <inheritdoc/>
+        public override RequestSignIn SignIn { get; }
+
+        /// <inheritdoc/>
         public override string RootUrlPath { get; }
 
         /// <inheritdoc/>
@@ -79,6 +84,11 @@ namespace Rock.Tests.Shared.TestAccess.AI.Agent
         /// <param name="agentName">The agent name to report.</param>
         /// <param name="agentId">The agent identifier to report.</param>
         /// <param name="agentGuid">The agent unique identifier to report.</param>
+        /// <param name="signInKind">The kind of sign-in to report.</param>
+        /// <param name="clientId">The client identifier of the outside application to report.</param>
+        /// <param name="scopes">The scopes granted to the outside application to report.</param>
+        /// <param name="signInAgentGuid">The unique identifier of the agent the sign-in was made for.</param>
+        /// <param name="consentDateTime">The date and time the person accepted the sign-in.</param>
         public TestAgentRequestContext(
             RockContext rockContext,
             Person currentPerson = null,
@@ -87,7 +97,12 @@ namespace Rock.Tests.Shared.TestAccess.AI.Agent
             string rootUrlPath = "https://rock.example",
             string agentName = "Test Agent",
             int? agentId = null,
-            Guid? agentGuid = null )
+            Guid? agentGuid = null,
+            RequestSignInKind signInKind = RequestSignInKind.Unknown,
+            string clientId = null,
+            string[] scopes = null,
+            Guid? signInAgentGuid = null,
+            DateTime? consentDateTime = null )
         {
             RockContext = rockContext;
             CurrentPerson = currentPerson;
@@ -97,6 +112,7 @@ namespace Rock.Tests.Shared.TestAccess.AI.Agent
             AgentName = agentName;
             AgentId = agentId;
             AgentGuid = agentGuid;
+            SignIn = new RequestSignIn( signInKind, clientId, scopes, signInAgentGuid, consentDateTime );
         }
     }
 }

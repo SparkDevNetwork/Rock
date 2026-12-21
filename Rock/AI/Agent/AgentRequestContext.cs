@@ -17,8 +17,10 @@
 
 using System;
 
+using Rock.Attribute;
 using Rock.Data;
 using Rock.Enums.AI.Agent;
+using Rock.Net;
 
 namespace Rock.AI.Agent
 {
@@ -54,6 +56,13 @@ namespace Rock.AI.Agent
         /// The Person that is logged in and interacting with the agent.
         /// </summary>
         public abstract Model.Person CurrentPerson { get; }
+
+        /// <summary>
+        /// How the request that is using the agent was signed in. This is never
+        /// <c>null</c>, but its kind may be unknown.
+        /// </summary>
+        [RockInternal( "21.0" )]
+        public abstract RequestSignIn SignIn { get; }
 
         /// <summary>
         /// The root URL, such as <c>https://www.rocksolidchurch.com</c>, of

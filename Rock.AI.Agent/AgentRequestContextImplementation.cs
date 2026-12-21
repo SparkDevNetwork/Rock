@@ -97,6 +97,9 @@ internal class AgentRequestContextImplementation : AgentRequestContext
     public override Person CurrentPerson { get; }
 
     /// <inheritdoc/>
+    public override RequestSignIn SignIn { get; }
+
+    /// <inheritdoc/>
     public override string RootUrlPath { get; }
 
     /// <inheritdoc/>
@@ -120,6 +123,7 @@ internal class AgentRequestContextImplementation : AgentRequestContext
         AgentType = agentConfiguration.AgentType;
         AudienceType = agentConfiguration.AudienceType;
         CurrentPerson = rockRequestContext.CurrentPerson;
+        SignIn = rockRequestContext.SignIn;
 
         if ( rockRequestContext.RootUrlPath.IsNotNullOrWhiteSpace() )
         {

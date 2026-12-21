@@ -17,6 +17,7 @@
 using System;
 using System.Linq;
 using System.Net.Http;
+using System.Security.Claims;
 using System.Web.Http.Controllers;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -92,6 +93,142 @@ public class AuthenticateAttributeTests
         Assert.IsNotNull( session, "An ApiKey-source PersonSession should be created for the authenticating UserLogin." );
         Assert.IsNotNull( requestContext.PersonSession, "The resolved session should be attached to the request context." );
         Assert.AreEqual( session.Id, requestContext.PersonSession.Id );
+        Assert.AreEqual( RequestSignInKind.ApiKey, requestContext.SignIn.Kind );
+        Assert.IsNull( requestContext.SignIn.ClientId );
+    }
+
+    /// <summary>
+    /// A cookie request records which kind of sign-in created its session, so
+    /// a caller can tell a login page from an impersonation or a person token.
+    /// </summary>
+    [TestMethod]
+    [DataRow( PersonSessionCreationSource.Component, RequestSignInKind.PageLogin )]
+    [DataRow( PersonSessionCreationSource.Legacy, RequestSignInKind.PageLogin )]
+    [DataRow( PersonSessionCreationSource.Impersonation, RequestSignInKind.Impersonation )]
+    [DataRow( PersonSessionCreationSource.ApiKey, RequestSignInKind.ApiKey )]
+    [DataRow( PersonSessionCreationSource.Unknown, RequestSignInKind.Unknown )]
+    public void OnAuthorization_CookieRequest_RecordsKindOfSignIn( PersonSessionCreationSource source, RequestSignInKind expectedKind )
+    {
+        using var scope = TestHelper.CreateScopedRockApp();
+        var session = SeedUserTokenSession( scope.App.CreateRockContext(), Guid.NewGuid() );
+        session.CreationSource = source;
+
+        var requestContext = new RockRequestContext();
+        requestContext.SetPersonSession( session );
+
+        Assert.AreEqual( RequestSignInKind.Unknown, requestContext.SignIn.Kind );
+
+        new AuthenticateAttribute().OnAuthorization( BuildCookieActionContext( requestContext ) );
+
+        Assert.AreEqual( expectedKind, requestContext.SignIn.Kind );
+        Assert.IsNull( requestContext.SignIn.AgentGuid );
+    }
+
+    /// <summary>
+    /// A request with an outside application's token records the application,
+    /// its scopes, the agent and when the person accepted, all from the token.
+    /// </summary>
+    [TestMethod]
+    public void OnAuthorization_OAuthRequest_RecordsFactsFromToken()
+    {
+        using var scope = TestHelper.CreateScopedRockApp();
+        SeedOAuthClient( scope.App.CreateRockContext(), "app-1" );
+
+        var agentGuid = Guid.NewGuid();
+        var consentDateTime = new DateTimeOffset( 2026, 12, 21, 15, 30, 10, 250, TimeSpan.Zero );
+        var requestContext = new RockRequestContext();
+        var actionContext = BuildCookieActionContext( requestContext );
+        actionContext.RequestContext.Principal = CreateOAuthPrincipal(
+            "app-1",
+            new Claim( RequestSignIn.AgentClaimType, agentGuid.ToString() ),
+            new Claim( RequestSignIn.ConsentClaimType, RequestSignIn.FormatConsentClaim( consentDateTime ) ) );
+
+        new AuthenticateAttribute().OnAuthorization( actionContext );
+
+        Assert.AreEqual( 100, requestContext.CurrentPerson?.Id );
+        Assert.AreEqual( RequestSignInKind.OAuth, requestContext.SignIn.Kind );
+        Assert.AreEqual( "app-1", requestContext.SignIn.ClientId );
+        CollectionAssert.AreEqual( new[] { "mcp:invoke", "offline_access" }, requestContext.SignIn.Scopes.ToArray() );
+        Assert.AreEqual( agentGuid, requestContext.SignIn.AgentGuid );
+        Assert.AreEqual( consentDateTime.ToOrganizationDateTime(), requestContext.SignIn.ConsentDateTime );
+    }
+
+    /// <summary>
+    /// A token issued before sign-ins named an agent still signs the person in
+    /// and names none.
+    /// </summary>
+    [TestMethod]
+    public void OnAuthorization_OAuthRequestWithoutAgent_NamesNoAgentOrConsent()
+    {
+        using var scope = TestHelper.CreateScopedRockApp();
+        SeedOAuthClient( scope.App.CreateRockContext(), "app-1" );
+
+        var requestContext = new RockRequestContext();
+        var actionContext = BuildCookieActionContext( requestContext );
+        actionContext.RequestContext.Principal = CreateOAuthPrincipal( "app-1" );
+
+        new AuthenticateAttribute().OnAuthorization( actionContext );
+
+        Assert.AreEqual( RequestSignInKind.OAuth, requestContext.SignIn.Kind );
+        Assert.IsNull( requestContext.SignIn.AgentGuid );
+        Assert.IsNull( requestContext.SignIn.ConsentDateTime );
+    }
+
+    /// <summary>
+    /// A refused application's token leaves no trace: its client identifier
+    /// must never sit beside the person of another credential.
+    /// </summary>
+    [TestMethod]
+    public void OnAuthorization_RefusedOAuthRequest_StaysUnknown()
+    {
+        using var scope = TestHelper.CreateScopedRockApp();
+        SeedOAuthClient( scope.App.CreateRockContext(), "app-1" );
+
+        var requestContext = new RockRequestContext();
+        var actionContext = BuildCookieActionContext( requestContext );
+        actionContext.RequestContext.Principal = CreateOAuthPrincipal( "app-removed" );
+
+        new AuthenticateAttribute().OnAuthorization( actionContext );
+
+        Assert.IsNull( requestContext.CurrentPerson );
+        Assert.AreEqual( RequestSignInKind.Unknown, requestContext.SignIn.Kind );
+        Assert.IsNull( requestContext.SignIn.ClientId );
+    }
+
+    /// <summary>
+    /// Seeds a person with a login and an application that may call the API.
+    /// </summary>
+    private static void SeedOAuthClient( RockContext rockContext, string clientId )
+    {
+        var person = new Person { Id = 100, FirstName = "Ted", LastName = "Decker", PrimaryAliasId = 200, RecordTypeValueId = 1, RecordStatusValueId = 3 };
+
+        rockContext.Set<Person>().Add( person );
+        rockContext.Set<UserLogin>().Add( new UserLogin
+        {
+            Id = 52,
+            UserName = "ted-decker",
+            EntityTypeId = EntityTypeCache.Get( typeof( Rock.Security.Authentication.Database ) ).Id,
+            PersonId = 100,
+            Person = person,
+            IsConfirmed = true,
+            IsLockedOut = false,
+        } );
+        rockContext.Set<AuthClient>().Add( new AuthClient { Id = 5, Name = "App", ClientId = clientId, IsActive = true, AllowUserApiAccess = true } );
+        rockContext.SaveChanges();
+    }
+
+    /// <summary>
+    /// Creates the principal that the OAuth server's validation puts on a
+    /// request that carries an access token.
+    /// </summary>
+    private static ClaimsPrincipal CreateOAuthPrincipal( string clientId, params Claim[] claims )
+    {
+        var identity = new ClaimsIdentity( claims, "Bearer" );
+        identity.AddClaim( new Claim( "client_id", clientId ) );
+        identity.AddClaim( new Claim( "username", "ted-decker" ) );
+        identity.AddClaim( new Claim( "scope", "mcp:invoke offline_access" ) );
+
+        return new ClaimsPrincipal( identity );
     }
 
     /// <summary>
@@ -142,6 +279,7 @@ public class AuthenticateAttributeTests
         Assert.AreEqual( session.Guid, requestContext.PersonSession?.Guid );
         Assert.AreEqual( 100, requestContext.CurrentPerson?.Id );
         Assert.IsTrue( session.IsActive );
+        Assert.AreEqual( RequestSignInKind.PersonToken, requestContext.SignIn.Kind );
     }
 
     /// <summary>

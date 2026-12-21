@@ -207,6 +207,11 @@ namespace Rock.Net
         /// </summary>
         private bool _isBackgroundIdentityExplicit;
 
+        /// <summary>
+        /// The backing field for <see cref="SignIn"/>.
+        /// </summary>
+        private RequestSignIn _signIn = RequestSignIn.Unknown;
+
         #endregion Identity Backing State
 
         /// <summary>
@@ -257,6 +262,15 @@ namespace Rock.Net
         /// </para>
         /// </remarks>
         public virtual PersonSession PersonSession => _isSessionExplicit ? _personSession : _personSessionFactory?.Value;
+
+        /// <summary>
+        /// Gets how this request was signed in. This is never <c>null</c>. Its
+        /// kind is <see cref="RequestSignInKind.Unknown"/> until an API request
+        /// is authenticated, so it stays unknown for a full page load.
+        /// </summary>
+        /// <value>The facts about how this request was signed in.</value>
+        [RockInternal( "21.0" )]
+        public RequestSignIn SignIn => _signIn;
 
         /// <summary>
         /// Reads only an identity already known to this request. Starting lazy
@@ -1011,6 +1025,18 @@ namespace Rock.Net
             _isBackgroundIdentityExplicit = false;
             _isIdentityExplicit = true;
             _currentVisitorId = null;
+            _signIn = RequestSignIn.Unknown;
+        }
+
+        /// <summary>
+        /// Records how this request was signed in. Call it after the identity
+        /// is set, because changing the identity or the session clears it. That
+        /// way it can never describe an earlier person's credential.
+        /// </summary>
+        /// <param name="signIn">The facts about how the request was signed in.</param>
+        internal void SetSignIn( RequestSignIn signIn )
+        {
+            _signIn = signIn ?? RequestSignIn.Unknown;
         }
 
         /// <summary>
@@ -1033,6 +1059,7 @@ namespace Rock.Net
             _personSession = personSession;
             _isSessionExplicit = true;
             _currentVisitorId = null;
+            _signIn = RequestSignIn.Unknown;
         }
 
         /// <summary>
@@ -1073,6 +1100,7 @@ namespace Rock.Net
                 ? null
                 : new Lazy<PersonSession>( sessionFactory, System.Threading.LazyThreadSafetyMode.ExecutionAndPublication );
             _currentVisitorId = null;
+            _signIn = RequestSignIn.Unknown;
         }
 
         /// <summary>
@@ -1278,6 +1306,7 @@ namespace Rock.Net
             // the cached visitor identifier.
             backgroundContext._currentVisitorId = new StrongBox<int?>( CurrentVisitorId );
             backgroundContext._isVisitorTrackingDisabled = _isVisitorTrackingDisabled;
+            backgroundContext._signIn = _signIn;
 
             return backgroundContext;
         }
