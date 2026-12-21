@@ -15,6 +15,7 @@
 // </copyright>
 //
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
 
@@ -118,6 +119,29 @@ namespace Rock.Tests.Integration.Security
         }
 
         [TestMethod]
+        public void AgentAuthorization_TakesItsWordsFromTheAgent()
+        {
+            using ( CreateRockAppWithAgents() )
+            {
+                var strict = CreateAuthorization( "strict", AgentScopes );
+                var open = CreateAuthorization( "open", AgentScopes );
+                var ordinary = CreateAuthorization( "strict", "profile" );
+
+                Assert.AreEqual( "strict", strict.AgentName );
+                Assert.AreEqual( "use it as you", strict.Purpose );
+                CollectionAssert.AreEqual( new[] { "Read it.", "Prepare it." }, strict.Permissions.ToArray() );
+
+                Assert.AreEqual( "open", open.AgentName );
+                Assert.IsNull( open.Purpose );
+                Assert.AreEqual( 0, open.Permissions.Count );
+
+                Assert.IsNull( ordinary.AgentName );
+                Assert.IsNull( ordinary.Purpose );
+                Assert.AreEqual( 0, ordinary.Permissions.Count );
+            }
+        }
+
+        [TestMethod]
         public void AddClaims_OnlyPressingAcceptSetsTimeOfConsent()
         {
             using ( CreateRockAppWithAgents() )
@@ -159,7 +183,16 @@ namespace Rock.Tests.Integration.Security
             foreach ( var (id, guid, slug) in new[] { (1, OpenAgentGuid, "open"), (2, StrictAgentGuid, "strict") } )
             {
                 var agent = new AIAgent { Id = id, Guid = guid, Name = slug, AgentType = AgentType.Mcp };
-                agent.SetAdditionalSettings( new McpAgentSettings { Slug = slug, IsOwnSignInRequired = guid == StrictAgentGuid } );
+                var settings = new McpAgentSettings { Slug = slug };
+
+                if ( guid == StrictAgentGuid )
+                {
+                    settings.IsOwnSignInRequired = true;
+                    settings.ConsentPurpose = "use it as you";
+                    settings.ConsentPermissions = new List<string> { "Read it.", "Prepare it." };
+                }
+
+                agent.SetAdditionalSettings( settings );
                 rockContext.Set<AIAgent>().Add( agent );
             }
 

@@ -15,6 +15,8 @@
 // </copyright>
 //
 
+using System.Collections.Generic;
+
 using Rock.Enums.AI.Agent;
 
 namespace Rock.AI.Agent.Mcp
@@ -46,5 +48,19 @@ namespace Rock.AI.Agent.Mcp
         /// as an API key, may use the agent.
         /// </summary>
         public bool IsOwnSignInRequired { get; set; }
+
+        /// <summary>
+        /// What an outside application asks to do, as the end of the sentence
+        /// "Claude Code is asking to ..." on the page where the person accepts
+        /// it. If blank, the page says it is requesting access to their account.
+        /// </summary>
+        public string ConsentPurpose { get; set; }
+
+        /// <summary>
+        /// The lines that tell the person what they are accepting. They replace
+        /// the general lines about AI tools and staying connected. If empty,
+        /// the general lines are shown.
+        /// </summary>
+        public List<string> ConsentPermissions { get; set; }
     }
 }

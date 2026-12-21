@@ -11,7 +11,7 @@
                     <h3 style="text-align: center;">Authorization</h3>
 
                     <p style="text-align: center;">
-                        <strong><asp:Literal ID="lNickName" runat="server" />, <asp:Literal ID="lClientName" runat="server" /> is requesting access to your account.</strong>
+                        <strong><asp:Literal ID="lNickName" runat="server" />, <asp:Literal ID="lClientName" runat="server" /> is <asp:Literal ID="lPurpose" runat="server" />.</strong>
                         <br />
                         Please review the permissions below and grant or deny access.
                     </p>

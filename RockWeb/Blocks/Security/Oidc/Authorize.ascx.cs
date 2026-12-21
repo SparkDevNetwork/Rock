@@ -266,7 +266,11 @@ namespace RockWeb.Blocks.Security.Oidc
             CreateAntiForgeryToken();
 
             BindClientName();
-            BindScopes();
+            BindScopes( agentAuthorization );
+
+            lPurpose.Text = agentAuthorization.Purpose.IsNotNullOrWhiteSpace()
+                ? $"asking to {agentAuthorization.Purpose.EncodeHtml()}"
+                : "requesting access to your account";
 
             base.OnLoad( e );
         }
@@ -381,9 +385,10 @@ namespace RockWeb.Blocks.Security.Oidc
         /// <summary>
         /// Binds the scopes.
         /// </summary>
-        private void BindScopes()
+        /// <param name="agentAuthorization">What the request asks for when it is for an AI agent.</param>
+        private void BindScopes( AgentAuthorization agentAuthorization )
         {
-            var scopes = GetRequestedScopes();
+            var scopes = GetRequestedScopes( agentAuthorization );
             var scopeViewModels = scopes.Select( s => new ScopeViewModel
             {
                 Name = s
@@ -400,10 +405,15 @@ namespace RockWeb.Blocks.Security.Oidc
         /// <summary>
         /// Gets the requested scopes.
         /// </summary>
+        /// <param name="agentAuthorization">What the request asks for when it is for an AI agent.</param>
         /// <returns></returns>
-        private List<string> GetRequestedScopes()
+        private List<string> GetRequestedScopes( AgentAuthorization agentAuthorization )
         {
-            var scopes = new List<string> { "Authorization" };
+            // The agent's own lines say more than the general ones about AI tools and staying connected, so they replace them.
+            var hasAgentPermissions = agentAuthorization.Permissions.Any();
+            var scopes = new List<string> { agentAuthorization.AgentName?.EncodeHtml() ?? "Authorization" };
+            scopes.AddRange( agentAuthorization.Permissions.Select( p => p.EncodeHtml() ) );
+
             var owinContext = Context.GetOwinContext();
             var request = owinContext.GetOpenIdConnectRequest();
             var requestedScopes = request.GetScopes();
@@ -466,21 +476,27 @@ namespace RockWeb.Blocks.Security.Oidc
                     continue;
                 }
 
+                if ( hasAgentPermissions && ( requestedScope == "mcp:invoke" || requestedScope == "offline_access" ) )
+                {
+                    continue;
+                }
+
                 activeScopePublicNames.TryGetValue( requestedScope, out var publicName );
                 scopes.Add( publicName.IfEmpty( requestedScope ) );
             }
 
             // A client with user API access can call any REST API as the
             // individual, regardless of the scopes it requested. Make sure
-            // the individual knows that before they approve it.
-            if ( authClient.AllowUserApiAccess )
+            // the individual knows that before they approve it. A sign-in
+            // for an agent that requires its own can't.
+            if ( authClient.AllowUserApiAccess && !agentAuthorization.IsOwnSignInRequired )
             {
                 scopes.Add( "Full API Access (call any API and act as you)" );
             }
 
             // Approving mcp:invoke also grants a refresh token, so the individual stays connected.
             var isOfflineAccessListed = requestedScopes.Contains( "offline_access" ) && parsedAllowedClientScopes.Contains( "offline_access" );
-            if ( requestedScopes.Contains( "mcp:invoke" ) && parsedAllowedClientScopes.Contains( "mcp:invoke" ) && !isOfflineAccessListed )
+            if ( requestedScopes.Contains( "mcp:invoke" ) && parsedAllowedClientScopes.Contains( "mcp:invoke" ) && !isOfflineAccessListed && !hasAgentPermissions )
             {
                 scopes.Add( "Stay connected without signing in again (offline access)" );
             }

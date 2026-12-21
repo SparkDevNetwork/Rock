@@ -53,6 +53,29 @@ namespace Rock.Oidc.Authorization
         public Guid? AgentGuid { get; }
 
         /// <summary>
+        /// Gets the name of the agent, or <c>null</c> if the request names none.
+        /// </summary>
+        public string AgentName { get; }
+
+        /// <summary>
+        /// Gets what the application asks to do, in the agent's words, or
+        /// <c>null</c> if the agent has none.
+        /// </summary>
+        public string Purpose { get; }
+
+        /// <summary>
+        /// Gets what the person would accept, in the agent's words. This is
+        /// empty if the agent has none.
+        /// </summary>
+        public IReadOnlyList<string> Permissions { get; } = Array.Empty<string>();
+
+        /// <summary>
+        /// Gets a value indicating whether the agent requires a sign-in made
+        /// for it alone, which opens nothing else.
+        /// </summary>
+        public bool IsOwnSignInRequired { get; }
+
+        /// <summary>
         /// Gets a value indicating whether an earlier approval may be used
         /// instead of asking the person.
         /// </summary>
@@ -62,7 +85,7 @@ namespace Rock.Oidc.Authorization
         /// Gets a value indicating whether the person's approval may be
         /// remembered for the next request.
         /// </summary>
-        public bool CanRememberApproval { get; }
+        public bool CanRememberApproval => !IsOwnSignInRequired;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="AgentAuthorization"/> class.
@@ -76,16 +99,24 @@ namespace Rock.Oidc.Authorization
             if ( !IsAgentRequest )
             {
                 CanUseEarlierApproval = true;
-                CanRememberApproval = true;
                 return;
             }
 
             var agent = McpAgentSignIn.GetAgentFromResources( request?.Resources );
-            var isOwnSignInRequired = agent?.GetAdditionalSettings<McpAgentSettings>().IsOwnSignInRequired == true;
 
-            AgentGuid = agent?.Guid;
-            CanUseEarlierApproval = agent != null && !isOwnSignInRequired;
-            CanRememberApproval = !isOwnSignInRequired;
+            if ( agent == null )
+            {
+                return;
+            }
+
+            var settings = agent.GetAdditionalSettings<McpAgentSettings>();
+
+            AgentGuid = agent.Guid;
+            AgentName = agent.Name;
+            Purpose = settings.ConsentPurpose;
+            Permissions = settings.ConsentPermissions ?? new List<string>();
+            IsOwnSignInRequired = settings.IsOwnSignInRequired;
+            CanUseEarlierApproval = !IsOwnSignInRequired;
         }
 
         /// <summary>
