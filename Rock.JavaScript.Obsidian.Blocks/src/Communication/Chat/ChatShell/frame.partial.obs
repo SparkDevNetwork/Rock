@@ -1320,6 +1320,7 @@
     // Read by the desktop app, which restarts itself for an update only on "false". Until the chat is
     // ready it does not know, so it says there is something. A ref, so the frame draws again only as it turns.
     const isUnsent = ref(true);
+    const unsentBoxes = ref(0);
 
     /** Whether the church has a profile card template, whose lines a card reserves while Rock renders it. */
     const isProfileLavaConfigured = ref(config.session?.isProfileLavaConfigured === true);
@@ -1345,7 +1346,7 @@
     // session a fresh page load would have had.
     const shell = shallowRef(buildShell(config.session ?? {}));
 
-    watch(() => shell.value.state.phase !== "ready" || shell.value.hasUnsent, isHeld => isUnsent.value = isHeld, { immediate: true });
+    watch(() => shell.value.state.phase !== "ready" || unsentBoxes.value > 0 || shell.value.hasUnsent, isHeld => isUnsent.value = isHeld, { immediate: true });
 
     // Reload can come from outside the frame. Include sends in rooms no longer open.
     defineExpose({
@@ -1849,6 +1850,8 @@
         canDirectMessage: computed(() => shell.value.isNewMessageShown),
         // how large message text is and what Enter does, which this computer keeps
         computer,
+        // the boxes that hold words, which a restart would lose
+        unsentBoxes,
         // the platform's address, which a link card's stored picture is read from
         projectUrl: (config.session?.projectUrl ?? "").replace(/\/+$/, "") || undefined
     });

@@ -22,6 +22,7 @@
 <script setup lang="ts">
     import { Component, nextTick, PropType, ref, shallowRef } from "vue";
     import { loadPluginCode } from "../pluginCode.partial";
+    import { useUnsentWords } from "../chatSession.partial";
     import EmptyState from "../ui/emptyState.partial.obs";
 
     // A component an installed plugin registered, loaded as it is first drawn and given what chat lets
@@ -47,6 +48,9 @@
 
     const component = shallowRef<Component | null>(null);
     const isFailed = ref(false);
+
+    // Chat cannot see what is typed in a plugin's own fields, so one on screen may hold words.
+    useUnsentWords(() => !!component.value);
 
     async function load(): Promise<void> {
         isFailed.value = false;

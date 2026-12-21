@@ -269,6 +269,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         if (!draft) {
             draft = reactive(read(place));
             drafts.set(place, draft);
+            noteWords(place, draft.text);
             confirm(place, draft);
         }
 

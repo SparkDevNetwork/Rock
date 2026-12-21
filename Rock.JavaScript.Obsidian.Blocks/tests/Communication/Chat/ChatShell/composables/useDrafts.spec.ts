@@ -322,6 +322,16 @@ describe("in two tabs of the same person", () => {
         expect(d.hasWords).toBe(false);
     });
 
+    test("a draft drawn before anyone asked whether there are words counts until it is emptied", () => {
+        const storage = memoryStorage();
+        storage.items.set(storedKey(team), JSON.stringify({ text: "hello", mentions: [], at: now }));
+        const d = drafts(storage);
+        expect(d.of(team).text).toBe("hello");
+        expect(d.hasWords).toBe(true);
+        d.write(team, "");
+        expect(d.hasWords).toBe(false);
+    });
+
     test("typing tells nobody whether there are words, but for the first of them and the last", () => {
         const d = drafts(memoryStorage());
         const told: boolean[] = [];

@@ -500,7 +500,7 @@
     import IconButton from "../ui/iconButton.partial.obs";
     import RockChatLogo from "../ui/rockChatLogo.partial.obs";
     import SettingGroup from "../ui/settingGroup.partial.obs";
-    import { useChatSession } from "../chatSession.partial";
+    import { useChatSession, useUnsentWords } from "../chatSession.partial";
     import { isHeldByConnection, waitingSentence } from "../connection.partial";
     import { Note } from "../ui/inlineNotice.partial.obs";
     import SettingRow from "../ui/settingRow.partial.obs";
@@ -743,6 +743,9 @@
 
     /** The word being typed into Add a word or phrase. */
     const wordDraft = ref("");
+
+    // Kept while its page is closed and its field gone, so it is counted here too.
+    useUnsentWords(() => wordDraft.value.trim() !== "");
     const wordField = ref<InstanceType<typeof Field>>();
     const wordsList = ref<InstanceType<typeof SettingGroup>>();
 

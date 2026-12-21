@@ -347,9 +347,10 @@ export type ChatShell = {
     replyInDm: (channelId: string, message: TimelineMessage) => Promise<void>;
 
     /**
-     * Whether a reload would lose, or leave waiting, something the person has not sent: a draft, a
-     * file, the message their AI prepared once it is in the box, an edit, or a send on its way or
-     * failed, in any conversation or thread.
+     * Whether a reload would lose, or leave waiting, something the person has not sent, in any
+     * conversation or thread, on screen or not: a draft, a file, the message their AI prepared once
+     * it is in the box, an edit, or a send on its way or failed. Words in a box on screen are
+     * counted by the box.
      */
     readonly hasUnsent: boolean;
 
@@ -1632,7 +1633,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         modules: { directMessages, rooms, profile, sender },
         now: () => presence.status.now(),
         notify: notice => options.notify?.(notice),
-        openRoom: async channelId => await opener.open(channelId) === "opened",
+        openRoom: channelId => opener.open(channelId),
         holdText: (channelId, text) => drafts.append(quoteKey(channelId), text),
         sending: (channelId, rootId) => {
             presence.sent(channelId, rootId);

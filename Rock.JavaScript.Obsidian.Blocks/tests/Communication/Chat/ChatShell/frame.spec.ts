@@ -9044,6 +9044,20 @@ describe("settings", () => {
         await settle();
         expect(unsent()).toBe("false");
 
+        // what is typed in a dialog, which the shell keeps in memory alone
+        for (const [holder, open] of [["reports", { subject: { kind: "person", channelId: team.channel_id, person: annaPerson } }], ["forwards", { message: timelineOf(team.channel_id).messages[0] ?? { id: 1, body: "Hi" } }]] as const) {
+            const held = (mockShell![holder] as { state: Record<string, unknown> }).state;
+            Object.assign(held, open);
+            await settle();
+            expect(unsent()).toBe("false");
+            held.note = "Please look at this";
+            await settle();
+            expect(unsent()).toBe("true");
+            Object.assign(held, { subject: null, message: null });
+            await settle();
+            expect(unsent()).toBe("false");
+        }
+
         state.phase = "refused";
         await settle();
         expect(unsent()).toBe("true");

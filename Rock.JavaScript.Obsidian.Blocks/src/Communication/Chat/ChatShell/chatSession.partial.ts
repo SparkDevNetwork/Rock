@@ -18,7 +18,7 @@
 // What the whole chat session shares, provided once by the shell, so no layer between the shell
 // and a part carries these on its way down.
 
-import { computed, inject, InjectionKey, provide, Ref, ref } from "vue";
+import { computed, inject, InjectionKey, onScopeDispose, provide, Ref, ref, watch } from "vue";
 import type { ChatShellInitializationBox } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatShellInitializationBox";
 import type { PickerSource } from "./components/emojiPicker.partial.obs";
 import type { MentionPickerSource } from "./components/mentionPicker.partial.obs";
@@ -117,6 +117,12 @@ export type SessionContext = {
     computer?: ComputerChoices;
 
     /**
+     * How many of the chat's boxes hold words the person typed, each counted by itself through
+     * useUnsentWords; absent, as for a part drawn alone, nothing counts them.
+     */
+    unsentBoxes?: Ref<number>;
+
+    /**
      * The platform's address, where a link card's stored picture is read from, so a reader's
      * browser never asks the linked site for anything; absent, as for a part drawn alone, a card
      * draws no picture.
@@ -143,4 +149,28 @@ export function useChatSession(): SessionContext {
         mentionSource: () => null,
         backStack: noBackStack
     };
+}
+
+/**
+ * Counts a box among those holding words of the person's own, which a restart would lose, for as
+ * long as it holds any. The chat's field and its message box count themselves; whatever else takes
+ * typing calls this from the part that keeps the words. A search is not counted.
+ *
+ * @param isHolding Whether it holds words now.
+ */
+export function useUnsentWords(isHolding: () => boolean): void {
+    const { unsentBoxes } = useChatSession();
+    if (!unsentBoxes) {
+        return;
+    }
+
+    let isCounted = false;
+    function count(isHeld: boolean): void {
+        if (isHeld !== isCounted) {
+            isCounted = isHeld;
+            unsentBoxes!.value += isHeld ? 1 : -1;
+        }
+    }
+    watch(isHolding, count, { immediate: true, flush: "sync" });
+    onScopeDispose(() => count(false));
 }

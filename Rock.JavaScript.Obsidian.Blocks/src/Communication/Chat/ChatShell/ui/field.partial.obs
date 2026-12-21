@@ -185,6 +185,7 @@
     import { newGuid } from "@Obsidian/Utility/guid";
     import Icon from "./icon.partial.obs";
     import IconButton from "./iconButton.partial.obs";
+    import { useUnsentWords } from "../chatSession.partial";
     import { FieldSize } from "../types.partial";
 
     // Every search box and name field. What a screen hands the field (its name for a screen
@@ -215,7 +216,7 @@
             default: false
         },
 
-        /** An icon before the words, such as search; none by default. */
+        /** An icon before the words; none by default. With the search one it is a search, whose words are never counted as unsent. */
         leadingIcon: {
             type: String as PropType<string>,
             default: ""
@@ -274,6 +275,8 @@
         const ids = [attrs["aria-describedby"] as string | undefined, props.helper ? helperId : undefined].filter(id => !!id);
         return ids.length > 0 ? ids.join(" ") : undefined;
     });
+
+    useUnsentWords(() => props.leadingIcon !== "search" && (props.modelValue ?? "").trim() !== "");
 
     function onInput(event: Event): void {
         emit("update:modelValue", (event.target as HTMLInputElement | HTMLTextAreaElement).value);

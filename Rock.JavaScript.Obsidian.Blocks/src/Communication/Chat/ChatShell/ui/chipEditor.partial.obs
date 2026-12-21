@@ -106,7 +106,7 @@
 <script setup lang="ts">
     import { onBeforeUnmount, onMounted, onUpdated, PropType, ref, useAttrs, watch } from "vue";
     import { Annotation, Compartment, Decoration, DecorationSet, EditorState, EditorView, Extension, history, invertedEffects, isolateHistory, KeyBinding, keymap, Prec, Range, RangeSet, redo, runScopeHandlers, StateEffect, StateField, Transaction, TransactionSpec, undo, ViewUpdate } from "@Obsidian/Libs/codemirror";
-    import { useChatSession } from "../chatSession.partial";
+    import { useChatSession, useUnsentWords } from "../chatSession.partial";
     import { isApple, useIsEnterSending } from "../shortcuts.partial";
     import { DisplayPiece, MentionPerson } from "../types.partial";
     import { bareHost, FormatDoc, formatPieces, labelledLink, labelHost, parseFormat, pieceCap } from "../formatGrammar.partial";
@@ -238,6 +238,10 @@
 
     /** The words the host last gave or was told. */
     let published = "";
+
+    /** Whether there are any, which moves only as the first come or the last go. */
+    const isHolding = ref(false);
+    useUnsentWords(() => isHolding.value);
 
     /** Whether Enter is down, so a line break the browser asks for meanwhile is the key's own. */
     let isEnterDown = false;
@@ -1034,7 +1038,7 @@
 
         const text = getText();
         if (text !== published) {
-            published = text;
+            publish(text);
             emit("update:text", text);
         }
         reportFormats();
@@ -1062,6 +1066,11 @@
     /** The copy of the words Android's keyboard keeps and edits, beside the page; nothing where the browser edits the page. */
     function keyboardCopy(): EventTarget | null {
         return (view?.contentDOM as { editContext?: EventTarget | null } | undefined)?.editContext ?? null;
+    }
+
+    function publish(text: string): void {
+        published = text;
+        isHolding.value = /\S/.test(text);
     }
 
     /** The wire text the box holds now, as it would be sent. */
@@ -1105,7 +1114,7 @@
         view?.destroy();
         text = clean(text);
         nameChips(text, mentionNames());
-        published = text;
+        publish(text);
         view = new EditorView({
             parent: host.value!,
             state: EditorState.create({
@@ -1156,7 +1165,7 @@
         nameChips(text, mentionNames());
         const held = getText();
         const isContinued = document.hasFocus() && document.activeElement === view!.contentDOM && held !== "" && text.startsWith(held);
-        published = text;
+        publish(text);
         view!.dispatch({
             changes: { from: 0, to: view!.state.doc.length, insert: text },
             selection: { anchor: isContinued ? Math.min(view!.state.selection.main.head, text.length) : text.length },
