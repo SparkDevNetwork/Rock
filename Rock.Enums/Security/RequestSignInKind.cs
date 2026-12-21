@@ -29,7 +29,10 @@ namespace Rock.Enums.Security
         Unknown = 0,
 
         /// <summary>
-        /// The browser cookie of a person who signed in on a login page.
+        /// The cookie of a person who signed in with a login of their own: on a
+        /// login page, in a mobile or TV application, through the login API, or
+        /// by a plugin that signs people in. It does not prove that the request
+        /// came from a web page.
         /// </summary>
         PageLogin = 1,
 
