@@ -27,6 +27,7 @@ using System.Text;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
+using Rock.Communication.Chat.Platform.Ai;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Contract;
 using Rock.Communication.Chat.Platform.Sync;
@@ -75,6 +76,53 @@ namespace Rock.Jobs
 
         /// <inheritdoc />
         public override void Execute()
+        {
+            // First, and whatever becomes of the rest: a church that turned chat off, or whose
+            // platform asked for a pause, still has the assistant's old answers to delete.
+            var deletionWarning = DeleteOldAssistantSessions();
+
+            try
+            {
+                Restate();
+            }
+            finally
+            {
+                Result = Join( Result, deletionWarning );
+            }
+
+            if ( deletionWarning != null )
+            {
+                throw new RockJobWarningException( Result );
+            }
+        }
+
+        /// <summary>
+        /// Deletes what the assistant kept of its conversations about chat.
+        /// </summary>
+        /// <returns>What to report where it failed, or null.</returns>
+        private static string DeleteOldAssistantSessions()
+        {
+            try
+            {
+                using ( var rockContext = new RockContext() )
+                {
+                    ChatAssistantSessionHelper.DeleteOldSessions( rockContext, RockDateTime.Now );
+                }
+
+                return null;
+            }
+            catch ( Exception exception )
+            {
+                Rock.Model.ExceptionLogService.LogException( exception );
+
+                return "The chat assistant's conversations from before yesterday could not be deleted. The next run tries again.";
+            }
+        }
+
+        /// <summary>
+        /// Restates the church to the platform, unless there is a reason not to.
+        /// </summary>
+        private void Restate()
         {
             var configuration = ChatPlatformConfigurationService.Read();
 
