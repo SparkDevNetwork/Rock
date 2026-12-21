@@ -6,6 +6,7 @@
          :data-text-size="computer.textSize.value"
          :data-motion="motion"
          :data-phase="shell.state.phase"
+         :data-unsent="isUnsent ? 'true' : 'false'"
          :data-phone="isPhone ? 'true' : 'false'">
         <slot />
         <BirthdatePrompt v-if="isPromptShown"
@@ -1316,6 +1317,10 @@
      */
     const motion = useMotionAttribute();
 
+    // Read by the desktop app, which restarts itself for an update only on "false". Until the chat is
+    // ready it does not know, so it says there is something. A ref, so the frame draws again only as it turns.
+    const isUnsent = ref(true);
+
     /** Whether the church has a profile card template, whose lines a card reserves while Rock renders it. */
     const isProfileLavaConfigured = ref(config.session?.isProfileLavaConfigured === true);
 
@@ -1339,6 +1344,8 @@
     // Replaced, not reloaded, when a birthdate lets the person in: the save answers with the
     // session a fresh page load would have had.
     const shell = shallowRef(buildShell(config.session ?? {}));
+
+    watch(() => shell.value.state.phase !== "ready" || shell.value.hasUnsent, isHeld => isUnsent.value = isHeld, { immediate: true });
 
     // Reload can come from outside the frame. Include sends in rooms no longer open.
     defineExpose({

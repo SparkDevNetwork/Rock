@@ -21,6 +21,7 @@
 // Drafts older than 30 days are dropped, and past 50 the oldest go. Rock's sign-out takes away a
 // mark the block sets, and a block that finds the mark gone forgets every draft on the device
 // before reading any. Storage that is missing, blocked or full keeps drafts for the page only.
+import { watchEffect } from "vue";
 import { createScheduled } from "../../../../../src/Communication/Chat/ChatShell/composables/useScheduled.partial";
 import { createDrafts, DraftStorage } from "../../../../../src/Communication/Chat/ChatShell/composables/useDrafts.partial";
 
@@ -303,6 +304,52 @@ describe("in two tabs of the same person", () => {
     function tab(storage: DraftStorage, window: ReturnType<typeof page>): ReturnType<typeof createDrafts> {
         return createDrafts({ storage, tenantId: tenant, personAliasGuid: jordan, signInMark: mark(), window, now: () => now });
     }
+
+    test("words in a place not opened here count, as the device and the other tab leave them", () => {
+        const storage = memoryStorage();
+        storage.items.set(storedKey(`${youth}:42`), JSON.stringify({ text: "hello", mentions: [], at: now }));
+        const window = page();
+        const d = tab(storage, window);
+        expect(d.hasWords).toBe(true);
+
+        storage.items.delete(storedKey(`${youth}:42`));
+        window.send(storedKey(`${youth}:42`), null);
+        expect(d.hasWords).toBe(false);
+
+        window.send(storedKey(team), JSON.stringify({ text: "there", mentions: [], at: now }));
+        expect(d.hasWords).toBe(true);
+        window.send(null, null);
+        expect(d.hasWords).toBe(false);
+    });
+
+    test("typing tells nobody whether there are words, but for the first of them and the last", () => {
+        const d = drafts(memoryStorage());
+        const told: boolean[] = [];
+        let reads = 0;
+        const stop = watchEffect(() => {
+            reads++;
+            told.push(d.hasWords);
+        }, { flush: "sync" });
+
+        "hello there".split("").forEach((_letter, i, all) => d.write(team, all.slice(0, i + 1).join("")));
+        d.write(youth, "more");
+        d.write(team, "");
+        d.write(youth, "");
+
+        expect(told).toEqual([false, true, false]);
+        expect(reads).toBe(3);
+        stop();
+    });
+
+    test("words forgotten with the person's sign-in no longer count", () => {
+        let isSignedIn = true;
+        const d = createDrafts({ storage: memoryStorage(), tenantId: tenant, personAliasGuid: jordan, signInMark: () => mark(isSignedIn)(), now: () => now });
+        d.write(team, "hello");
+        expect(d.hasWords).toBe(true);
+        isSignedIn = false;
+        d.checkOwner();
+        expect(d.hasWords).toBe(false);
+    });
 
     test("a draft the other tab changes is shown here while its box is not focused", () => {
         const storage = memoryStorage();

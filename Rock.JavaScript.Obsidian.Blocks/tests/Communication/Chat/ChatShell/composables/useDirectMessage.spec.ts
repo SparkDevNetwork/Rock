@@ -922,6 +922,33 @@ describe("a first message whose conversation cannot be shown yet", () => {
         expect(new Set(gate.rows).size).toBe(1);
     });
 
+    test.each(["sent again", "discarded"])("a first message counts as unsent on its way, failed, and kept after the person leaves, until it is %s", async end => {
+        const calls: string[] = [];
+        const gate = gatedSend(calls);
+        const h = await pendingWith(calls, { send: gate.send, openChannel: refusedOpen(calls) });
+        expect(h.dm.hasUnsent).toBe(true);
+        await failFiveTimes(h.backoff);
+        expect(h.dm.hasPending).toBe(false);
+        expect(h.dm.hasUnsent).toBe(true);
+
+        h.dm.close();
+        expect(h.dm.hasUnsent).toBe(true);
+
+        h.dm.choose(person(1));
+        await h.dm.open();
+        expect(h.dm.hasUnsent).toBe(true);
+        if (end === "discarded") {
+            h.dm.discardFailed();
+        }
+        else {
+            gate.letThrough();
+            expect(await h.dm.sendFirst("hello")).toBe(true);
+        }
+        expect(h.dm.hasUnsent).toBe(false);
+        h.dm.close();
+        expect(h.dm.hasUnsent).toBe(false);
+    });
+
     test("a failed draft the person leaves keeps its text for their next draft to the same people", async () => {
         const calls: string[] = [];
         const gate = gatedSend(calls);

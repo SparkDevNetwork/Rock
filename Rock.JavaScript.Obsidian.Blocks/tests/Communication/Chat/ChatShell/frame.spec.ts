@@ -241,6 +241,10 @@ function fakeShell(): Record<string, unknown> {
     });
     mockShell = {
         state,
+        // of all the shell asks for this, the drafts alone are real here
+        get hasUnsent() {
+            return drafts.hasWords;
+        },
         // the connection owner's one Try again, which the whole chat's state draws
         connection: { retry: jest.fn() },
         // revealed from the start, so a test that is not about the first load sees the frame as it is after it
@@ -9019,6 +9023,30 @@ describe("settings", () => {
         const w = await mountBlock(1200);
 
         expect(w.get(".chat-side-me").findAll("button").map(button => button.attributes("data-testid"))).toEqual(["sidebar-me"]);
+    });
+
+    // The desktop app reads it before it restarts itself for an update: only "false" says nothing would be lost.
+    test("the page says there is something unsent until it is ready to know, then as the shell does", async () => {
+        mockStarting = true;
+        const w = await mountBlock(1200);
+        const unsent = (): string | null => shellRoot(w).getAttribute("data-unsent");
+        const drafts = mockShell!.drafts as ReturnType<typeof createDrafts>;
+        const state = mockShell!.state as { phase: string };
+        expect(unsent()).toBe("true");
+
+        state.phase = "ready";
+        await settle();
+        expect(unsent()).toBe("false");
+        drafts.write(team.channel_id, "Words");
+        await settle();
+        expect(unsent()).toBe("true");
+        drafts.write(team.channel_id, "");
+        await settle();
+        expect(unsent()).toBe("false");
+
+        state.phase = "refused";
+        await settle();
+        expect(unsent()).toBe("true");
     });
 
     // Text size is this computer's: the block draws the whole chat by it, and it is still there after a reload.

@@ -346,6 +346,13 @@ export type ChatShell = {
      */
     replyInDm: (channelId: string, message: TimelineMessage) => Promise<void>;
 
+    /**
+     * Whether a reload would lose, or leave waiting, something the person has not sent: a draft, a
+     * file, the message their AI prepared once it is in the box, an edit, or a send on its way or
+     * failed, in any conversation or thread.
+     */
+    readonly hasUnsent: boolean;
+
     /** What the person typed and has not sent, for each conversation and thread. */
     drafts: Drafts;
 
@@ -1639,6 +1646,10 @@ export function createChatShell(options: ShellOptions): ChatShell {
 
     return {
         state,
+        get hasUnsent() {
+            return sender.hasPending || directMessages.hasUnsent || drafts.hasWords || attachments.hasFiles
+                || messageActions.hasEdit || !!scheduled.queuedEdit.value || !!ai.message.state.opened && !ai.message.state.isGone;
+        },
         ai,
         connection,
         reveal,

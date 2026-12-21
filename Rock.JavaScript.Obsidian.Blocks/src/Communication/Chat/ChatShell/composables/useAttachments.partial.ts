@@ -512,6 +512,9 @@ export type AttachmentLinks = {
 
 /** Files for the session: each place's tray and every message's links. */
 export type Attachments = {
+    /** Whether any place's tray holds a file or a GIF. */
+    readonly hasFiles: boolean;
+
     /** The tray of a place a composer types into, made the first time it is asked for. */
     trayFor: (placeKey: string, channelId: string) => AttachmentTray;
 
@@ -694,6 +697,9 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
     let isStopped = false;
 
     const trays = new Map<string, AttachmentTray>();
+
+    /** How many trays there are, so whoever asks whether any holds a file looks again as one is added. */
+    const trayCount = ref(0);
 
     // Per tray file, what is not drawn: its bytes, its room, when begin recorded it, and its
     // upload while one is going, so taking the file out ends it.
@@ -1233,11 +1239,16 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
     // #endregion Links
 
     return {
+        get hasFiles() {
+            return trayCount.value > 0 && Array.from(trays.values()).some(tray => tray.files.length > 0 || !!tray.gif);
+        },
+
         trayFor: (placeKey: string, channelId: string): AttachmentTray => {
             let tray = trays.get(placeKey);
             if (!tray) {
                 tray = makeTray(channelId);
                 trays.set(placeKey, tray);
+                trayCount.value = trays.size;
             }
             return tray;
         },

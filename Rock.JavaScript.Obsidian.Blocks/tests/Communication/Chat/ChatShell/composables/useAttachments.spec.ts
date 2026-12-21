@@ -19,6 +19,7 @@
 // batches by the platform's signing function, each link kept until shortly before the end it answers.
 import { readFileSync } from "fs";
 import { resolve } from "path";
+import { computed, effectScope, watchEffect } from "vue";
 import { attachmentPreviewWords, attachmentsPreview, canAttach, createAttachments, declaredType, formatFileSize, isStoredPreview, isTrayReady } from "../../../../../src/Communication/Chat/ChatShell/composables/useAttachments.partial";
 import { FileItem, GifItem, GifResult } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 import { fakeCodec, harness, limits, picked, projectUrl, publishableKey, settle, tenant, token } from "../attachmentFakes";
@@ -370,6 +371,31 @@ describe("a tray's files", () => {
         expect(attachments.trayFor(other, other).files).toEqual([]);
         expect(attachments.trayFor(channel, channel).files).toHaveLength(1);
         expect(attachments.trayFor(`${channel}:42`, channel).files).toEqual([]);
+    });
+
+    test("a file picked is drawn from its tray each time the place is asked for it, and any tray holding one is told", async () => {
+        const attachments = createAttachments(harness().dependencies);
+        const drawn: number[] = [];
+        const held: boolean[] = [];
+        const scope = effectScope();
+        scope.run(() => {
+            watchEffect(() => held.push(attachments.hasFiles), { flush: "sync" });
+            // the first look makes the tray, and the second is the same one
+            attachments.trayFor(channel, channel);
+            const tray = computed(() => attachments.trayFor(channel, channel));
+            watchEffect(() => drawn.push(tray.value.files.length), { flush: "sync" });
+        });
+
+        attachments.trayFor(channel, channel).add([picked("a.pdf", "application/pdf")]);
+        await settle();
+        expect(drawn[drawn.length - 1]).toBe(1);
+        expect(held[held.length - 1]).toBe(true);
+
+        const tray = attachments.trayFor(channel, channel);
+        tray.remove(tray.files[0].localId);
+        expect(drawn[drawn.length - 1]).toBe(0);
+        expect(held[held.length - 1]).toBe(false);
+        scope.stop();
     });
 
     test("removing a file takes it out of the tray and lets its local copy go", async () => {

@@ -33,7 +33,7 @@
 // someone else starts with a new shell that holds none. The database refuses what it must whatever the client offers; the
 // client only keeps from offering what would be refused.
 /* eslint-disable @typescript-eslint/naming-convention */
-import { InjectionKey, reactive, toRaw } from "vue";
+import { InjectionKey, reactive, ref, toRaw } from "vue";
 import { failedWords, inRoomKind, isRefusedForGood, messageForError } from "../errors.partial";
 import { isOwnMessage } from "../feedLayout.partial";
 import { CallResult } from "../platformCall.partial";
@@ -169,6 +169,9 @@ export type MessageActionsState = {
 /** The actions a shell holds. */
 export type MessageActions = {
     state: MessageActionsState;
+
+    /** Whether a message is being edited, or an edit left unfinished still has its words. */
+    readonly hasEdit: boolean;
 
     /** Opens the editor on a message. */
     startEdit: (channelId: string, messageId: number) => void;
@@ -706,6 +709,7 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
 
     // The words of each edit left unfinished, by message.
     const editTexts = new Map<number, string>();
+    const hasEditText = ref(false);
 
     /** Toasts a refusal: the server's sentence, or the client's own for its severity. */
     function notifyRefusal(channelId: string, error: ChatError): void {
@@ -755,6 +759,11 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
         (dependencies.threads ?? dependencies.timelines).applyEvent(channelId, event, payload);
     }
 
+    function dropEditText(messageId: number): void {
+        editTexts.delete(messageId);
+        hasEditText.value = editTexts.size > 0;
+    }
+
     /** Opens the editor on a message, overtaking any save still out. */
     function startEdit(channelId: string, messageId: number): void {
         if (isStopped) {
@@ -767,6 +776,10 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
 
     return {
         state,
+
+        get hasEdit() {
+            return !!state.editing || hasEditText.value;
+        },
 
         startEdit,
 
@@ -798,7 +811,7 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
         cancelEdit: (): void => {
             editTurn++;
             if (state.editing) {
-                editTexts.delete(state.editing.messageId);
+                dropEditText(state.editing.messageId);
             }
             state.editing = null;
         },
@@ -822,7 +835,7 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
             if (!result.ok && result.error.code === "authz.leaders_only" && dependencies.onPostingClosed) {
                 dependencies.onPostingClosed(editing.channelId, quoteKey(editing.channelId, rootId), body, pieces ?? [], result.error);
                 if (turn === editTurn) {
-                    editTexts.delete(editing.messageId);
+                    dropEditText(editing.messageId);
                     state.editing = null;
                 }
                 return false;
@@ -831,7 +844,7 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
             // Overtaken, the saved words are only let go if no editor since has changed them.
             if (turn !== editTurn) {
                 if (result.ok && editTexts.get(editing.messageId) === body) {
-                    editTexts.delete(editing.messageId);
+                    dropEditText(editing.messageId);
                 }
                 return false;
             }
@@ -847,7 +860,7 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
             // a mention typed in the editor is drawn as a name at once and never as its token.
             const answer = (result.data ?? {}) as { edited_at?: string | null, pieces?: DisplayPiece[] | null };
             const latest = dependencies.timelines.revisions.ledger.get(editing.messageId)?.message?.changes.edited_at;
-            editTexts.delete(editing.messageId);
+            dropEditText(editing.messageId);
             state.editing = null;
             const newer = answer.edited_at && typeof latest?.value === "string"
                 ? Date.parse(answer.edited_at) > Date.parse(latest.value) : !latest || latest.at <= asked;
@@ -860,6 +873,7 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
         keepEditText: (messageId: number, text: string): void => {
             if (!isStopped && state.editing?.messageId === messageId) {
                 editTexts.set(messageId, text);
+                hasEditText.value = true;
             }
         },
 
@@ -1085,6 +1099,7 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
             isStopped = true;
             // an unfinished edit's words are this person's, held only while chat runs for them
             editTexts.clear();
+            hasEditText.value = false;
         }
     };
 }

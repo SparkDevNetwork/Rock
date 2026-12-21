@@ -41,7 +41,7 @@
 // answer never flashes it. People who have a conversation send to it, and its last few messages
 // are read to show in place, so the person sees what they would be continuing; new people get a
 // draft.
-import { reactive, ref, shallowReactive, toRaw } from "vue";
+import { reactive, ref, shallowReactive, toRaw, watch } from "vue";
 import { failedWords, isDoorUndecided, messageForError, peopleSearchFailed } from "../errors.partial";
 import { computeBackoff } from "../platformCall.partial";
 import { ChatError, ChatPerson, PersonRow, SidebarRow, TimelineMessage } from "../types.partial";
@@ -188,6 +188,9 @@ export type DirectMessages = {
 
     /** First messages that Reload could interrupt, including after their draft closed. */
     readonly hasPending: boolean;
+
+    /** Whether New message holds words, or a first message is on its way, failed or kept for its people. */
+    readonly hasUnsent: boolean;
 
     /** The editable words, carried across changes to the people chosen. */
     readonly boxText: string;
@@ -367,6 +370,10 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
         get hasPending(): boolean {
             return startsInFlight.value > 0 || waiting.size > 0 || state.draft?.status === "starting";
         },
+        get hasUnsent(): boolean {
+            return state.hasPending || hasBoxText.value || kept.size > 0 || state.draft?.phase === "failed"
+                || !!state.draft && !!queuedOn.get(toRaw(state.draft))?.length;
+        },
         get boxText(): string {
             return carriedText.value;
         },
@@ -406,7 +413,7 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
      * text in its box, failed ones tried again under their own rows. A list, since two first
      * messages to the same people can both be on their way when the person leaves.
      */
-    const kept = new Map<string, FirstMessage[]>();
+    const kept = shallowReactive(new Map<string, FirstMessage[]>());
 
     let isStopped = false;
 
@@ -422,6 +429,10 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
      * chosen change, so taking someone out never loses what the person wrote.
      */
     const carriedText = ref("");
+
+    /** Moves only as its first words come or its last go, so what draws it is left alone by each key. */
+    const hasBoxText = ref(false);
+    watch(carriedText, text => hasBoxText.value = /\S/.test(text), { flush: "sync" });
 
     /** The same key for the same people in any order. */
     function peopleKey(people: PersonRow[]): string {
@@ -450,6 +461,9 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
     /** Moves a first message to a phase, and its draft with it, so the draft always draws where it is. */
     function setPhase(message: FirstMessage, phase: FirstMessagePhase): void {
         message.phase = phase;
+        if (phase === "sent") {
+            letGo(message);
+        }
         if (message.draft) {
             drawPhase(message.draft, drawnPhase(phase));
         }
@@ -470,6 +484,18 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
             list.push(message);
         }
         kept.set(key, list);
+    }
+
+    /** One posted while it was kept has nothing left to keep. */
+    function letGo(message: FirstMessage): void {
+        const key = peopleKey(message.people);
+        const left = (kept.get(key) ?? []).filter(m => m !== message);
+        if (left.length > 0) {
+            kept.set(key, left);
+        }
+        else {
+            kept.delete(key);
+        }
     }
 
     /** Tells the person in the toast about a first message whose draft they had left. */
@@ -677,6 +703,7 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
             }
 
             message.phase = "sent";
+            letGo(message);
             queued.shift();
         }
 

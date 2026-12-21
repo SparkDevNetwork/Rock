@@ -1315,6 +1315,85 @@ async function started(options: Parameters<typeof build>[0] = {}): Promise<Retur
     return h;
 }
 
+// The desktop app restarts itself for an update only when this says nothing would be lost.
+describe("whether anything is unsent", () => {
+    type Shell = ReturnType<typeof build>["shell"];
+    const gif = { slug: "wave", title: "Wave", url: "https://static.klipy.com/wave.mp4", still: "https://static.klipy.com/wave.jpg", width: 400, height: 300, token: "wave" };
+    const queued = {
+        id: "waiting", revision: 1, channel: { channel_id: channelA, name: "Room", icon_url: null },
+        body: "Words", pieces: null, send_at: "2027-01-03T09:00:00Z", not_posted_reason: null
+    };
+    const prepared = {
+        id: "a1000001-0000-4000-8000-000000000001", app_name: "Claude Code", name: "Room", channel_id: channelA,
+        audience: { kind: "public" }, prepared_at: "2026-12-21T15:00:00Z", expires_at: null, body: "From my AI"
+    };
+
+    const causes: Array<[string, (shell: Shell) => unknown, (shell: Shell) => unknown]> = [
+        ["a draft in another room", s => s.drafts.write(quoteKey(channelB), "Words"), s => s.drafts.write(quoteKey(channelB), " ")],
+        ["a draft in a thread", s => s.drafts.write(quoteKey(channelB, 10), "Words"), s => s.drafts.write(quoteKey(channelB, 10), "")],
+        ["a GIF in another room", s => s.trayOf(channelB).stageGif(gif), s => s.trayOf(channelB).removeGif()],
+        ["a file in a thread", s => s.trayOf(channelA, 10).add([new File(["x"], "a.pdf", { type: "application/pdf" })]), s => s.trayOf(channelA, 10).files.map(f => f.localId).forEach(id => s.trayOf(channelA, 10).remove(id))],
+        ["words in New message", s => s.directMessages.edit("Words"), s => s.directMessages.close()],
+        ["an edit", s => s.messageActions.startEdit(channelA, 10), s => s.messageActions.cancelEdit()],
+        ["an edit of a scheduled message", s => s.scheduled.edit(queued), s => s.scheduled.closeEdit()]
+    ];
+
+    test.each(causes)("%s holds it, and letting go of that ends it", async (_cause, hold, letGo) => {
+        const h = await started();
+        h.shell.timelines.state(channelA).messages.forEach(message => message.person_alias_guid = person);
+        expect(h.shell.hasUnsent).toBe(false);
+
+        hold(h.shell);
+        await settle();
+        expect(h.shell.hasUnsent).toBe(true);
+
+        letGo(h.shell);
+        await settle();
+        expect(h.shell.hasUnsent).toBe(false);
+        await h.shell.stop();
+    });
+
+    test("a send holds it on its way and once failed, until it went", async () => {
+        const h = await started();
+        h.heldSends.value = [];
+        const sending = h.shell.send("Words");
+        await settle();
+        expect(h.shell.hasUnsent).toBe(true);
+        h.heldSends.value[0].reject(new TypeError("Failed to fetch"));
+        await sending;
+        expect(h.shell.hasUnsent).toBe(true);
+
+        h.heldSends.value = null;
+        await h.shell.sender.retryAll(h.shell.sender.pending(channelA).map(row => row.localId));
+        await settle();
+        expect(h.shell.hasUnsent).toBe(false);
+        await h.shell.stop();
+    });
+
+    test("the message an AI prepared holds it once it is in the box, not while it waits, nor once it is discarded or gone", async () => {
+        const h = await started({ aiState: "allowed" });
+        const { message } = h.shell.ai;
+        h.listAnswers["chat_ai_get_message"] = { is_on: true, opened: null, waiting: { ...prepared, body: null } };
+        h.listAnswers["chat_ai_open_message"] = { is_on: true, opened: prepared, waiting: null };
+        h.listAnswers["chat_ai_discard_message"] = { is_on: true, opened: null, waiting: null };
+        await message.refresh();
+        expect(message.state.waiting).not.toBeNull();
+        expect(h.shell.hasUnsent).toBe(false);
+
+        await message.open();
+        expect(h.shell.hasUnsent).toBe(true);
+        await message.discard();
+        expect(h.shell.hasUnsent).toBe(false);
+
+        h.listAnswers["chat_ai_get_message"] = { is_on: true, opened: prepared, waiting: null };
+        await message.refresh();
+        expect(h.shell.hasUnsent).toBe(true);
+        message.lose();
+        expect(h.shell.hasUnsent).toBe(false);
+        await h.shell.stop();
+    });
+});
+
 test("only the author's private delivery signal refreshes a waiting queue", async () => {
     const h = await started();
     const refresh = jest.spyOn(h.shell.scheduled, "refresh").mockResolvedValue(true);

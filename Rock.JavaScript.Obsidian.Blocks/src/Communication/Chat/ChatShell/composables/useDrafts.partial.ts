@@ -31,7 +31,7 @@
 // Two tabs of the same person share the device's drafts. Each tab hears the other's writes and
 // shows them in any box not being typed in, so a draft sent in one is never left to send again
 // in the other, and the bound on how many are kept is counted from what the device holds.
-import { reactive } from "vue";
+import { reactive, ref } from "vue";
 import { DisplayPiece, PendingMessage } from "../types.partial";
 import { quoteKey } from "./useMessageActions.partial";
 
@@ -104,6 +104,9 @@ function savedSend(row: PendingMessage, at: number): SavedSend {
 
 /** The drafts a shell holds. */
 export type Drafts = {
+    /** Whether any place holds words not sent, here or on the device. It moves only as the first words come or the last go. */
+    readonly hasWords: boolean;
+
     /** Restore sends before the first page can confirm them. */
     unsent: () => SavedSend[];
 
@@ -198,6 +201,11 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
 
     /** Each place's draft, once asked for or written; each one reactive, so its box follows it. */
     const drafts = new Map<string, ComposerDraft>();
+
+    /** The places holding words, those not opened yet included. Only whether there is one is drawn, so a key typed draws nothing. */
+    const written = new Set<string>();
+    const hasWords = ref(false);
+    let isDeviceCounted = false;
     let confirmed = new Set<string>();
 
     /** The places changed since the last write to the device. */
@@ -213,11 +221,14 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         }
         if (dependencies.signInMark && owner !== person) {
             waiting.clear();
-            drafts.forEach(draft => {
+            drafts.forEach((draft, place) => {
                 draft.text = "";
                 draft.mentions = [];
                 draft.later = undefined;
+                noteWords(place, "");
             });
+            written.clear();
+            hasWords.value = false;
         }
     }
     checkOwner();
@@ -226,6 +237,32 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
     dependencies.window?.addEventListener("storage", onStorage);
 
     // #region Functions
+
+    /** Every change of a place's words comes here. */
+    function noteWords(place: string, text: string): void {
+        if (/\S/.test(text)) {
+            written.add(place);
+        }
+        else {
+            written.delete(place);
+        }
+        hasWords.value = written.size > 0;
+    }
+
+    /** Counts the words the device holds for places not opened here, once, the first time anyone asks. */
+    function countDevice(): void {
+        if (isDeviceCounted || !ownsDrafts()) {
+            return;
+        }
+
+        isDeviceCounted = true;
+        storedDrafts().forEach((draft, key) => {
+            const place = key.slice(personPrefix.length);
+            if (!drafts.has(place)) {
+                noteWords(place, draft.text);
+            }
+        });
+    }
 
     function draftOf(place: string): ComposerDraft {
         let draft = drafts.get(place);
@@ -435,10 +472,14 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
 
         // A null key is the whole storage cleared, every draft with it.
         const fresh = newValue !== null ? parse(newValue) : null;
-        const places = key === null ? Array.from(drafts.keys()) : [key.slice(personPrefix.length)];
+        const places = key === null ? Array.from(new Set([...drafts.keys(), ...written])) : [key.slice(personPrefix.length)];
         for (const place of places) {
             const draft = drafts.get(place);
-            if (!draft || waiting.has(place)) {
+            if (waiting.has(place)) {
+                continue;
+            }
+            noteWords(place, fresh?.text ?? "");
+            if (!draft) {
                 continue;
             }
 
@@ -474,6 +515,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         else if (returned) {
             draft.text = joined(draft.text, returned);
         }
+        noteWords(place, draft.text);
         draft.later = isScheduled || outcome === "stop" || !draft.text ? undefined : { sendAt: later.sendAt };
 
         if (isStored) {
@@ -500,6 +542,10 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
     }
 
     function remove(key: string): void {
+        // A place not opened here has its words on the device alone.
+        if (key.startsWith(personPrefix) && !drafts.has(key.slice(personPrefix.length))) {
+            noteWords(key.slice(personPrefix.length), "");
+        }
         try {
             storage?.removeItem(key);
         }
@@ -511,6 +557,10 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
     // #endregion Functions
 
     return {
+        get hasWords() {
+            countDevice();
+            return hasWords.value;
+        },
         checkOwner,
         unsent: () => ownsDrafts()
             ? Array.from(storedDrafts().values()).flatMap(draft => draft.unsent ?? []).sort((a, b) => a.at - b.at)
@@ -540,6 +590,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             const draft = draftOf(place);
             if (draft.text !== text) {
                 draft.text = text;
+                noteWords(place, text);
                 // Send normally cleared storage already. A delayed second clear could erase another tab's next draft.
                 if (text || waiting.has(place) || read(place).text) {
                     scheduleWrite(place);
@@ -570,6 +621,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             }
             else {
                 draft.text = joined(draft.text, text);
+                noteWords(place, draft.text);
             }
             scheduleWrite(place);
         },

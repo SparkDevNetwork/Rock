@@ -344,6 +344,22 @@ describe("the text of an unfinished edit", () => {
         expect(actions.keptEditText(42)).toBe("half typed");
     });
 
+    test("still counts as an edit after a switch, until it is taken up again and cancelled", async () => {
+        const { actions } = await setup([own(42)]);
+        expect(actions.hasEdit).toBe(false);
+
+        actions.startEdit(channel, 42);
+        actions.keepEditText(42, "half typed");
+        actions.switchConversation(otherChannel);
+        expect(actions.state.editing).toBeNull();
+        expect(actions.hasEdit).toBe(true);
+
+        actions.switchConversation(channel);
+        actions.startEdit(channel, 42);
+        actions.cancelEdit();
+        expect(actions.hasEdit).toBe(false);
+    });
+
     test("is forgotten once the edit is saved", async () => {
         const { actions } = await setup([own(42)], [ok({ id: 42, edited_at: "2026-10-15T09:05:00Z" })]);
 
