@@ -273,6 +273,12 @@ export type ShellState = {
     preview: { channelId: string | null; isLoading: boolean; error: ChatError | null };
 };
 
+/**
+ * What a reload loses: files, quotes and edits, which are kept for the page only, or everything
+ * unsent where this device keeps no drafts.
+ */
+export type ReloadLoss = "extras" | "all";
+
 /** The shell a block holds. */
 export type ChatShell = {
     state: ShellState;
@@ -353,6 +359,9 @@ export type ChatShell = {
      * counted by the box.
      */
     readonly hasUnsent: boolean;
+
+    /** What a reload would lose for good, or null for nothing. */
+    reloadLoses: () => ReloadLoss | null;
 
     /** What the person typed and has not sent, for each conversation and thread. */
     drafts: Drafts;
@@ -1400,6 +1409,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
     }
 
     const directMessages = createDirectMessages({
+        drafts,
         search: searchPeople,
         findConversation: async personAliasGuids => {
             const result = await call("chat_find_dm", { p_person_alias_guids: personAliasGuids });
@@ -1545,6 +1555,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         mendMs: () => session.settings().limits.list_mend_ms,
         personAliasGuid,
         closeActive: () => opener.closeActive(),
+        listed: () => opener.listed(),
         // chat coming back reads the room on screen through the one open, sharing any still out
         reopen: channelId => void opener.ensureOpen(channelId),
         // the conversation's read, as told to the person's tabs
@@ -1634,7 +1645,6 @@ export function createChatShell(options: ShellOptions): ChatShell {
         now: () => presence.status.now(),
         notify: notice => options.notify?.(notice),
         openRoom: channelId => opener.open(channelId),
-        holdText: (channelId, text) => drafts.append(quoteKey(channelId), text),
         sending: (channelId, rootId) => {
             presence.sent(channelId, rootId);
             if (rootId === null) {
@@ -1650,6 +1660,14 @@ export function createChatShell(options: ShellOptions): ChatShell {
         get hasUnsent() {
             return sender.hasPending || directMessages.hasUnsent || drafts.hasWords || attachments.hasFiles
                 || messageActions.hasEdit || !!scheduled.queuedEdit.value || !!ai.message.state.opened && !ai.message.state.isGone;
+        },
+        reloadLoses: () => {
+            const hasExtras = attachments.hasFiles || sender.hasFiles || messageActions.hasEdit || !!scheduled.queuedEdit.value
+                || Object.keys(messageActions.state.quotes).length > 0;
+            if (!drafts.isKept) {
+                return hasExtras || sender.hasPending || directMessages.hasUnsent || drafts.hasWords ? "all" : null;
+            }
+            return hasExtras ? "extras" : null;
         },
         ai,
         connection,

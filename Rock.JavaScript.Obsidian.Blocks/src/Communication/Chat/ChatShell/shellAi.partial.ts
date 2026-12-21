@@ -49,7 +49,7 @@ export type ShellAiDependencies = Pick<AiMessageDependencies, "page" | "now" | "
     session: AiSession;
     call: ShellCall["call"];
     modules: {
-        directMessages: Pick<DirectMessages, "reach" | "chosen" | "boxText" | "edit">;
+        directMessages: Pick<DirectMessages, "reach" | "handOver">;
         rooms: Pick<Rooms, "conversationStarted">;
         profile: Pick<Profile, "readPerson">;
         sender: Pick<Sender, "sendPrepared">;
@@ -57,9 +57,6 @@ export type ShellAiDependencies = Pick<AiMessageDependencies, "page" | "now" | "
 
     /** Puts a conversation on screen. */
     openRoom: (channelId: string) => Promise<unknown>;
-
-    /** Puts words of the person's own in a conversation's box. */
-    holdText: (channelId: string, text: string) => void;
 
     /** The person is sending there, so their typing turn and a Mark unread's hold end. */
     sending: (channelId: string, rootId: number | null) => void;
@@ -137,17 +134,10 @@ export function createShellAi(dependencies: ShellAiDependencies): ShellAi {
             if (!person) {
                 return { ok: false, error: { code: "rpc.person_not_found", severity: "failed" } };
             }
-            const { directMessages } = modules;
-            const reached = await directMessages.reach(person);
+            const reached = await modules.directMessages.reach(person);
             if (reached.ok) {
-                // What the person was writing to them in New message goes on in the conversation that takes its
-                // place. It moves before that loads, since by then New message may hold words to somebody else.
-                const { chosen } = directMessages;
-                const own = chosen.length === 1 && chosen[0].person_alias_guid.toLowerCase() === prepared.recipientId ? directMessages.boxText : "";
-                if (own.trim()) {
-                    dependencies.holdText(reached.channelId, own);
-                    directMessages.edit("");
-                }
+                // What the person was writing to them in New message goes on in the conversation that takes its place.
+                modules.directMessages.handOver(reached.channelId, [person]);
                 // The conversation has to be on screen before the message, so the person sees it go.
                 modules.rooms.conversationStarted(reached.channelId, [person]);
                 await dependencies.openRoom(reached.channelId);

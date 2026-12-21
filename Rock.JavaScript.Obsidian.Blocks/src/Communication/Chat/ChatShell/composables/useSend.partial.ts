@@ -513,6 +513,9 @@ export type Sender = {
     /** Whether any room still has an unconfirmed send, including one waiting for retry. */
     readonly hasPending: boolean;
 
+    /** Whether a send still unconfirmed carries files, which only this page holds. */
+    readonly hasFiles: boolean;
+
     /** Whether a row ever took this send, even if it has since landed or been discarded. */
     hasQueued: (localId: string) => boolean;
 
@@ -576,8 +579,9 @@ export function createSender(dependencies: SenderDependencies): Sender {
     // Every key this session sent under, kept for the session, so any copy of one of its messages settles its send.
     const sentKeys = new Set<string>();
     for (const saved of dependencies.drafts?.unsent() ?? []) {
-        const { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions } = saved;
+        const { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions, people } = saved;
         const row: PendingMessage = {
+            ...(people ? { isFirstMessage: true } : {}),
             localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions,
             status: "failed", errorCode: null
         };
@@ -897,6 +901,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
 
     const sender: Sender = {
         get hasPending() { return rows.length > 0; },
+        get hasFiles() { return rows.some(row => !!row.attachments?.length); },
         hasQueued: localId => sentKeys.has(localId),
 
         pending: (channelId: string): PendingMessage[] => rows.filter(row => row.channelId === channelId),

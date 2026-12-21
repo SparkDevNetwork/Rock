@@ -100,6 +100,9 @@ export type ShellLiveDependencies = {
     /** The person's alias, which tells their own messages from the rest. */
     personAliasGuid: string;
 
+    /** The sidebar's rows are in, for whoever opens rooms. */
+    listed: () => void;
+
     /** Takes the open channel off the screen. */
     closeActive: () => void;
 
@@ -543,6 +546,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
 
         // a join still settling is settled by the reload that shows the room as the person's
         rooms.sidebarLoaded(leaves);
+        dependencies.listed();
         reveal.sidebarAnswered();
         return channels.rows;
     }

@@ -1352,6 +1352,7 @@
     defineExpose({
         hasPending: computed(() => shell.value.sender.hasPending || shell.value.directMessages.hasPending),
         flushDrafts: () => shell.value.drafts.flush(),
+        reloadLoses: () => shell.value.reloadLoses(),
         announceFailure: (text: string) => announcer?.announce(text, "assertive")
     });
 

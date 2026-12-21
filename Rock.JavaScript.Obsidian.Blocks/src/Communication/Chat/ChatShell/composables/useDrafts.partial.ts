@@ -15,14 +15,15 @@
 // </copyright>
 //
 // Drafts: what the person typed and has not sent, one for each place a composer types into, a
-// conversation or a thread. The box draws its place's draft and writes every change back here,
+// conversation, a thread, or the people a New message is for. The box draws its place's draft and writes every change back here,
 // so text typed in one room never shows in another, and coming back finds it as it was left.
 //
 // A draft is the box's wire text and the chips drawn in it, each with the name and photo it was
 // chosen with, so the box draws it again exactly. It is kept on this device for the signed-in
 // person across a reload: read the first time its place is asked for, so it is there on the
 // box's first frame, and written once typing pauses or the page goes, never on each keystroke.
-// Send moves the words under their retry key in the same record before the box empties.
+// Send moves the words under their retry key in the same record before the box empties. A first
+// message is kept with the people it is for, since they may have no conversation yet.
 //
 // Rock marks the current owner at sign-in. Keep only that person's drafts, even when Back
 // shows a page opened by someone else. Seeing no mark clears every draft on this device.
@@ -32,7 +33,7 @@
 // shows them in any box not being typed in, so a draft sent in one is never left to send again
 // in the other, and the bound on how many are kept is counted from what the device holds.
 import { reactive, ref } from "vue";
-import { DisplayPiece, PendingMessage } from "../types.partial";
+import { DisplayPiece, PendingMessage, PersonRow } from "../types.partial";
 import { quoteKey } from "./useMessageActions.partial";
 
 // #region Types
@@ -91,6 +92,19 @@ export type DraftsDependencies = {
 type SavedSend = Pick<PendingMessage, "localId" | "channelId" | "body" | "parentId" | "isShownInChannel" | "quotedMessageId" | "quoteKind" | "mentions"> & {
     at: number;
     hadMedia: boolean;
+
+    /** Whom a first message is for; its channelId is empty until Rock has answered with one. */
+    people?: FirstSend["people"];
+};
+
+/** A direct message's first message: its key, its words and whom it is for. */
+export type FirstSend = {
+    localId: string;
+
+    /** The conversation Rock answered, or null while it has not. */
+    channelId: string | null;
+    body: string;
+    people: Array<Pick<PersonRow, "person_alias_guid" | "nick_name">>;
 };
 
 type SendAction = "submit" | "keep" | "remove";
@@ -107,8 +121,20 @@ export type Drafts = {
     /** Whether any place holds words not sent, here or on the device. It moves only as the first words come or the last go. */
     readonly hasWords: boolean;
 
-    /** Restore sends before the first page can confirm them. */
+    /** Whether this device keeps them across a reload; without storage they last for the page. */
+    readonly isKept: boolean;
+
+    /** Restore sends before the first page can confirm them, first messages with a conversation included. */
     unsent: () => SavedSend[];
+
+    /** The first messages the device holds, oldest first. */
+    firstSends: () => FirstSend[];
+
+    /** Keeps a first message with its people, taking the same words out of their box. Kept again, it is replaced. */
+    holdFirst: (message: FirstSend) => void;
+
+    /** Forgets a first message: it went, it was deleted, or its words are back in a box. */
+    dropFirst: (localId: string) => void;
 
     /** Move words out of the box, keep a separate direct message, or retire one key. */
     updateSend: (row: PendingMessage, action: SendAction) => void;
@@ -169,6 +195,25 @@ const keptAtMost = 50;
 /** Every draft's storage key starts with this, so a sign-out can find them all. */
 const draftPrefix = "rock-chat:draft:";
 
+/** A New message's place starts with this, so it is never taken for a conversation's. */
+const peoplePrefix = "people:";
+
+/**
+ * The place New message types into for the people chosen, the same in whatever order they were.
+ *
+ * @param people The people it is for.
+ *
+ * @returns The place.
+ */
+export function peoplePlace(people: ReadonlyArray<Pick<PersonRow, "person_alias_guid">>): string {
+    return peoplePrefix + people.map(person => person.person_alias_guid.toLowerCase()).sort().join(",");
+}
+
+/** Where a send is kept: its own box's place, or a first message's people. */
+function sendPlace(send: Pick<SavedSend, "channelId" | "parentId" | "people">): string {
+    return send.people ? peoplePlace(send.people) : quoteKey(send.channelId, send.parentId);
+}
+
 /** A mention token in any letter case, as the box writes it. */
 const tokenPattern = /<@([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|all)>/gi;
 
@@ -207,6 +252,9 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
     const hasWords = ref(false);
     let isDeviceCounted = false;
     let confirmed = new Set<string>();
+
+    /** Where each first message is kept, by its key. */
+    const firstPlaces = new Map<string, string>();
 
     /** The places changed since the last write to the device. */
     const waiting = new Set<string>();
@@ -338,6 +386,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
                 && (row.parentId === undefined || Number.isSafeInteger(row.parentId))
                 && (row.quotedMessageId === undefined || Number.isSafeInteger(row.quotedMessageId))
                 && (row.quoteKind === undefined || row.quoteKind === "reply")
+                && (row.people === undefined || Array.isArray(row.people) && row.people.length > 0 && row.people.every(one => typeof one?.person_alias_guid === "string"))
                 && row.at >= now() - keptForMs && (!row.mentions || Array.isArray(row.mentions))) : undefined;
             return { text: draft.text, later, unsent, mentions: Array.isArray(draft.mentions) ? draft.mentions : [], at: draft.at };
         }
@@ -365,7 +414,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
 
     // Change a send and its draft in one storage write. A late confirmation takes only its
     // key out of the latest saved value, even when another tab has written there since.
-    function persist(change?: { place: string, row: PendingMessage, action: SendAction }): void {
+    function persist(change?: { place: string, row: PendingMessage, action: SendAction, people?: FirstSend["people"] }): void {
         if (!change && writeTimer !== null) {
             clearTimeout(writeTimer);
             writeTimer = null;
@@ -386,8 +435,17 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
                 : stored ? { ...stored } : { text: "", mentions: [], at: now() };
 
             if (change?.place === place) {
-                const { row, action } = change;
-                if (action === "remove") {
+                const { row, action, people } = change;
+                if (people) {
+                    // The box may already hold the next message to the same people.
+                    if (value.text === row.body) {
+                        value.text = "";
+                    }
+                    const earlier = value.unsent?.find(send => send.localId === row.localId);
+                    value.at = now();
+                    value.unsent = [...(value.unsent ?? []).filter(send => send !== earlier), { ...savedSend(row, earlier?.at ?? value.at), people }];
+                }
+                else if (action === "remove") {
                     value.unsent = value.unsent?.filter(send => send.localId !== row.localId);
                 }
                 else {
@@ -447,7 +505,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
                 remove(key);
             }
             else {
-                value.unsent = value.unsent?.filter(row => key === personPrefix + quoteKey(row.channelId, row.parentId));
+                value.unsent = value.unsent?.filter(row => key === personPrefix + sendPlace(row));
                 stored.set(key, value);
             }
         }
@@ -525,6 +583,20 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         }
     }
 
+    function savedSends(): SavedSend[] {
+        return ownsDrafts()
+            ? Array.from(storedDrafts().values()).flatMap(draft => draft.unsent ?? []).sort((a, b) => a.at - b.at)
+            : [];
+    }
+
+    function dropFirst(localId: string): void {
+        const place = firstPlaces.get(localId);
+        if (place) {
+            firstPlaces.delete(localId);
+            persist({ place, row: { localId } as PendingMessage, action: "remove" });
+        }
+    }
+
     function keysStartingWith(prefix: string): string[] {
         const keys: string[] = [];
         try {
@@ -562,12 +634,40 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             countDevice();
             return hasWords.value;
         },
+        get isKept() {
+            return !!storage && ownsDrafts();
+        },
         checkOwner,
-        unsent: () => ownsDrafts()
-            ? Array.from(storedDrafts().values()).flatMap(draft => draft.unsent ?? []).sort((a, b) => a.at - b.at)
-            : [],
+        unsent: () => savedSends().filter(send => send.channelId),
+        firstSends: () => savedSends().filter(send => send.people).map(({ localId, channelId, body, people = [] }) => {
+            firstPlaces.set(localId, peoplePlace(people));
+            return { localId, channelId: channelId || null, body, people };
+        }),
+        holdFirst: ({ localId, channelId, body, people }) => {
+            const place = peoplePlace(people);
+            const draft = draftOf(place);
+            if (draft.text === body) {
+                draft.text = "";
+                noteWords(place, "");
+            }
+            firstPlaces.set(localId, place);
+            persist({
+                place,
+                row: { localId, channelId: channelId ?? "", body, status: "sending", errorCode: null },
+                action: "keep",
+                people: people.map(({ person_alias_guid, nick_name }) => ({ person_alias_guid, nick_name }))
+            });
+        },
+        dropFirst,
         updateSend: (row, action) => {
-            if (row.isFirstMessage || row.isPrepared || row.quoteKind === "forward" || !row.body.trim()) {
+            if (row.isFirstMessage) {
+                // Kept by whoever is starting the conversation; the row ends it once it went or was deleted.
+                if (action === "remove") {
+                    dropFirst(row.localId);
+                }
+                return;
+            }
+            if (row.isPrepared || row.quoteKind === "forward" || !row.body.trim()) {
                 return;
             }
             const place = quoteKey(row.channelId, row.parentId);

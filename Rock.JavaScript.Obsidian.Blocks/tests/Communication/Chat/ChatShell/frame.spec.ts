@@ -285,6 +285,7 @@ function fakeShell(): Record<string, unknown> {
         // sends are reactive, as the sender's own rows are, so a test's new sends reach what reads them
         sender: reactive({ hasPending: false, pending: (): unknown[] => [], retryAll: jest.fn(async () => true), discard: jest.fn(), lastFailure: () => mockFailureNews.last }),
         drafts,
+        reloadLoses: jest.fn(() => null),
         directMessages: reactive({
             boxText: "",
             draft: null,
@@ -1106,6 +1107,35 @@ describe("chat's error boundary", () => {
         expect(reload.mock.results[0].value).toContain("Keep my latest edit");
     });
 
+    test.each([
+        ["extras", "Files, quotes and edits you haven't sent will be lost. Messages you've written are kept."],
+        ["all", "What you haven't sent will be lost."]
+    ])("Reload asks first when it would lose %s, and Cancel keeps the page", async (loses, words) => {
+        const w = await mountInRock();
+        await openRow(w, team.channel_id);
+        (mockShell!.reloadLoses as jest.Mock).mockReturnValue(loses);
+        (mockShell!.mentions as { search: jest.Mock }).search.mockImplementationOnce(() => { throw problem; });
+        w.getComponent(ComposerComponent).vm.$emit("mentionQuery", "kyle");
+        await settle();
+        const reload = jest.fn();
+        jest.spyOn(window, "location", "get").mockReturnValue({ ...window.location, reload });
+
+        await w.get(".chat-set-note button").trigger("click");
+        await settle();
+        const dialog = w.get("[data-testid='dialog']");
+        expect(dialog.text()).toContain(words);
+        expect(reload).not.toHaveBeenCalled();
+        await dialog.findAll("button").find(button => button.text() === "Cancel")!.trigger("click");
+        await settle();
+        expect(w.find("[data-testid='dialog']").exists()).toBe(false);
+        expect(reload).not.toHaveBeenCalled();
+
+        await w.get(".chat-set-note button").trigger("click");
+        await settle();
+        await w.get("[data-testid='dialog']").findAll("button").find(button => button.text() === "Reload")!.trigger("click");
+        expect(reload).toHaveBeenCalledTimes(1);
+    });
+
     test.each(["feed", "composer", "sidebar", "thread"] as const)("offers a reload above a broken %s", async part => {
         const w = await mountInRock();
         await openRow(w, team.channel_id);
@@ -1156,6 +1186,7 @@ describe("chat's error boundary", () => {
         typeText(w.get("[data-testid='composer-input']").element, "Save before reload");
         await settle();
         (mockShell!.sender as { hasPending: boolean }).hasPending = true;
+        (mockShell!.reloadLoses as jest.Mock).mockReturnValue("extras");
         mockShell!.isReadHeld = () => { throw problem; };
         (mockShell!.state as { banner: string }).banner = "Changed";
         await settle();
@@ -1164,6 +1195,7 @@ describe("chat's error boundary", () => {
         expect(w.find("[data-testid='chat-frame']").exists()).toBe(false);
         expect(w.text()).toContain("Couldn't load chat");
         expect(w.text()).toContain(waiting);
+        expect(w.text()).toContain("Files, quotes and edits you hadn't sent need adding again.");
         expect(w.get(".chat-shell").attributes("aria-label")).toContain(waiting);
         expect(Array.from(mockStorage.values()).join("")).toContain("Save before reload");
         expect(document.activeElement).toBe(w.get(".chat-shell").element);

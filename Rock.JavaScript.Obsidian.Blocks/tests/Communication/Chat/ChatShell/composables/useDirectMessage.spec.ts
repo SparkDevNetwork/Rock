@@ -1696,6 +1696,23 @@ describe("New message's lookup", () => {
         expect(calls).toEqual(["find 1", `open ${existing}`, `send ${existing} hello`]);
     });
 
+    test("after a first message that posted but whose conversation would not open, what is typed next goes to that conversation", async () => {
+        const { calls, dependencies } = setup({ openChannel: () => false });
+        const dm = createDirectMessages(dependencies);
+        dm.begin([person(1)]);
+        await flush();
+        expect(await dm.sendFirst("hello")).toBe(false);
+        await dm.membershipChanged(created);
+        await flush();
+        expect(sends(calls)).toEqual([`send ${created} hello`]);
+        expect(dm.lookup).toEqual({ status: "found", channelId: created, isSlow: false });
+
+        dm.edit("and this");
+        expect(await dm.sendFirst(dm.boxText)).toBe(true);
+        expect(sends(calls)).toEqual([`send ${created} hello`, `send ${created} and this`]);
+        expect(dm.boxText).toBe("");
+    });
+
     test("a send while the lookup is still out sends nothing", async () => {
         const { calls, dependencies } = setup();
         const lookups = handLookups(calls);

@@ -214,6 +214,8 @@ describe("changing the people in New message", () => {
             send,
             limits: () => ({ dm_max_others: 8 })
         });
+        // The frame hands the words to the conversation as it opens it.
+        opened.mockImplementation((channelId: string) => dm.handOver(channelId));
         const w = mountDirectMessages(dm, opened);
         dm.begin(change === "addition" ? [anna] : [anna, caleb]);
         await settle();

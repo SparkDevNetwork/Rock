@@ -822,6 +822,12 @@ export type RoomOpener = {
      */
     ensureOpen: (channelId: string) => Promise<OpenOutcome>;
 
+    /**
+     * The sidebar arrived: the room on screen takes the words written to its people in New message,
+     * unless New message is still open on them.
+     */
+    listed: () => void;
+
     /** Takes the open channel off the screen. */
     closeActive: () => void;
 
@@ -1039,10 +1045,22 @@ export function createRoomOpener(dependencies: RoomOpenerDependencies): RoomOpen
         return open(channelId);
     }
 
+    /**
+     * Words written to these people in New message go in their conversation's box. One a first
+     * message is only starting may still be refused, so New message hands its own over itself.
+     */
+    function takeNewMessageWords(channelId: string): void {
+        const row = channelId === channels.previewChannelId ? null : channels.rowOf(channelId);
+        if (row?.dm_people?.length && row.dm_people.length === row.dm_other_count) {
+            directMessages.handOver(channelId, row.dm_people);
+        }
+    }
+
     // A choice brings the conversation forward even when its id stays put. A background
     // refresh only reads it and must leave the person's current view alone.
     function choose(choice: NonNullable<ShellState["conversationChoice"]>): Promise<OpenOutcome> {
         state.conversationChoice = choice;
+        takeNewMessageWords(choice.channelId);
         if (choice.position === "newest") {
             return open(choice.channelId);
         }
@@ -1054,6 +1072,11 @@ export function createRoomOpener(dependencies: RoomOpenerDependencies): RoomOpen
         open: channelId => choose({ channelId, position: "newest" }),
         select: channelId => choose({ channelId, position: "resume" }),
         ensureOpen,
+        listed: (): void => {
+            if (state.activeChannelId && directMessages.chosen.length === 0) {
+                takeNewMessageWords(state.activeChannelId);
+            }
+        },
         closeActive,
         runPageLoad,
         openingRoom: (): string | null => linkedChannelId?.toLowerCase() ?? readRememberedChannel(storage, storageKey),

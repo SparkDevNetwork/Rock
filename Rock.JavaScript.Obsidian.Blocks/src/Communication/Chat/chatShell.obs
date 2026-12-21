@@ -6,10 +6,17 @@
     <ChatFrame v-else ref="frame">
         <InlineNotice v-if="isNoticeShown" class="chat-failure-notice" :note="{ kind: 'error', text: failureText }">
             <template #end>
-                <Button kind="ghost" size="sm" icon="refresh" @click="reload">Reload</Button>
+                <Button kind="ghost" size="sm" icon="refresh" @click="askReload">Reload</Button>
                 <IconButton icon="x" size="sm" label="Dismiss" @click="isNoticeShown = false" />
             </template>
         </InlineNotice>
+        <Dialog :isOpen="!!losses"
+                title="Reload chat?"
+                :body="losses === 'all' ? 'What you haven\'t sent will be lost.' : 'Files, quotes and edits you haven\'t sent will be lost. Messages you\'ve written are kept.'"
+                confirmLabel="Reload"
+                isDestructive
+                @close="losses = null"
+                @confirm="reload" />
     </ChatFrame>
 </template>
 
@@ -24,7 +31,9 @@
 <script setup lang="ts">
     import { computed, nextTick, onErrorCaptured, ref } from "vue";
     import ChatFrame from "./ChatShell/frame.partial.obs";
+    import type { ReloadLoss } from "./ChatShell/shell.partial";
     import Button from "./ChatShell/ui/button.partial.obs";
+    import Dialog from "./ChatShell/ui/dialog.partial.obs";
     import EmptyState from "./ChatShell/ui/emptyState.partial.obs";
     import IconButton from "./ChatShell/ui/iconButton.partial.obs";
     import InlineNotice from "./ChatShell/ui/inlineNotice.partial.obs";
@@ -39,8 +48,15 @@
     const failure = ref<HTMLElement>();
     const hadPending = ref(false);
 
+    /** Whether what only the page kept went with the frame, which is too late to ask about. */
+    const hadExtras = ref(false);
+
+    /** What a reload the person asked for would lose, while they are asked about it. */
+    const losses = ref<ReloadLoss | null>(null);
+
     const failureText = computed(() => {
-        const text = "Something in chat stopped working. Reload to fix it.";
+        const text = "Something in chat stopped working. Reload to fix it."
+            + (hadExtras.value ? " Files, quotes and edits you hadn't sent need adding again." : "");
         return (hadPending.value || frame.value?.hasPending)
             ? text + " Some messages may not have sent. Check them after reloading."
             : text;
@@ -59,12 +75,21 @@
             }
             else if (!isFailed.value) {
                 hadPending.value = !!frame.value?.hasPending;
+                hadExtras.value = !!frame.value?.reloadLoses();
                 isFailed.value = true;
                 void nextTick(() => failure.value?.focus());
             }
         });
         return false;
     });
+
+    /** Words are kept across a reload, and what cannot be is said first. */
+    function askReload(): void {
+        losses.value = frame.value?.reloadLoses() ?? null;
+        if (!losses.value) {
+            reload();
+        }
+    }
 
     function reload(): void {
         frame.value?.flushDrafts();

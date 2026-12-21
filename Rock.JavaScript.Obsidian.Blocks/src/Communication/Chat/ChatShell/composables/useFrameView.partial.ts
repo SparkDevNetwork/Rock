@@ -993,7 +993,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     async function openFromMainView(channelId: string, text?: string): Promise<void> {
         // Open takes the words in New message along as a draft, after any already in the box.
         if (text?.trim()) {
-            shell.value.drafts.append(quoteKey(channelId), text);
+            shell.value.directMessages.handOver(channelId);
         }
 
         shell.value.rooms.previewRoom(channelId);
@@ -1065,7 +1065,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
     /**
      * Lets go of the full view, and of New message under it, without moving focus. A first message
-     * on its way carries on alone; the people chosen and the draft go.
+     * on its way carries on alone; the people chosen go, and the words stay theirs.
      */
     function leaveMainView(isPreviewHeld: boolean = false): void {
         const isNewMessageOpen = mainView.value === "newdm" || isNewMessageUnder;

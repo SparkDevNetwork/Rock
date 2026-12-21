@@ -1353,6 +1353,24 @@ describe("whether anything is unsent", () => {
         await h.shell.stop();
     });
 
+    test.each([
+        ["a file", (s: Shell) => s.trayOf(channelB).add([new File(["x"], "a.pdf", { type: "application/pdf" })]), "extras"],
+        ["a quote", (s: Shell) => s.messageActions.startQuote(quoteKey(channelA), s.timelines.state(channelA).messages[0]), "extras"],
+        ["an edit", (s: Shell) => s.messageActions.startEdit(channelA, 10), "extras"],
+        ["a draft", (s: Shell) => s.drafts.write(quoteKey(channelB), "Words"), null],
+        ["words in New message", (s: Shell) => { s.directMessages.begin([{ person_alias_guid: "a0000002-0000-4000-8000-000000000000", nick_name: "Bo", last_name: "Picked", avatar_url: null }]); s.directMessages.edit("Words"); }, null]
+    ] as Array<[string, (shell: Shell) => unknown, "extras" | null]>)("a reload loses %s only where nothing keeps it", async (_what, hold, loses) => {
+        for (const isKept of [true, false]) {
+            const h = await started(isKept ? { signInMark: () => ({ owner: person, kept: true }) } : {});
+            h.shell.timelines.state(channelA).messages.forEach(message => message.person_alias_guid = person);
+            expect(h.shell.reloadLoses()).toBeNull();
+            hold(h.shell);
+            await settle();
+            expect(h.shell.reloadLoses()).toBe(isKept ? loses : "all");
+            await h.shell.stop();
+        }
+    });
+
     test("a send holds it on its way and once failed, until it went", async () => {
         const h = await started();
         h.heldSends.value = [];
@@ -3479,6 +3497,178 @@ describe("a direct message's first message", () => {
             await h.shell.stop();
             jest.useRealTimers();
         }
+    });
+
+    describe("words written to somebody are kept for them", () => {
+        const third = { ...other, person_alias_guid: "a0000003-0000-4000-8000-000000000000", nick_name: "Cy" };
+        const signInMark = () => ({ owner: person, kept: true });
+
+        /** The page gone and loaded again on the same device. */
+        async function reloaded(h: ReturnType<typeof build>, options: Parameters<typeof build>[0] = {}): Promise<ReturnType<typeof build>> {
+            h.shell.drafts.flush();
+            const stored = { ...h.stored };
+            await h.shell.stop();
+            return started({ signInMark, stored, ...options });
+        }
+
+        test("Message on another person's card keeps the words for the first, there on the return and after a reload", async () => {
+            const h = await started({ signInMark });
+            const { host, frame } = mountFrame(h);
+            const dm = h.shell.directMessages;
+            await frame.openMainView("newdm", [other]);
+            await settle();
+            dm.edit("For Bo");
+
+            await frame.openMainView("newdm", [third]);
+            await settle();
+            expect(dm.boxText).toBe("");
+            dm.edit("For Cy");
+            await frame.openMainView("newdm", [other]);
+            await settle();
+            expect(dm.boxText).toBe("For Bo");
+            host.unmount();
+
+            const fresh = await reloaded(h);
+            expect(fresh.shell.hasUnsent).toBe(true);
+            for (const [who, words] of [[third, "For Cy"], [other, "For Bo"]] as const) {
+                fresh.shell.directMessages.begin([who]);
+                await settle();
+                expect(fresh.shell.directMessages.boxText).toBe(words);
+            }
+            await fresh.shell.stop();
+        });
+
+        test("words that came back stay with their person when somebody is added; words being written follow", async () => {
+            const h = await started({ signInMark });
+            const dm = h.shell.directMessages;
+            dm.begin([other]);
+            await settle();
+            dm.edit("For Bo");
+            dm.begin([other]);
+            await settle();
+            dm.choose(third);
+            await settle();
+            expect(dm.boxText).toBe("");
+
+            dm.edit("For both");
+            dm.unchoose(other.person_alias_guid);
+            await settle();
+            expect(dm.boxText).toBe("For both");
+            dm.begin([other]);
+            await settle();
+            expect(dm.boxText).toBe("For Bo");
+            dm.begin([third, other]);
+            await settle();
+            expect(dm.boxText).toBe("");
+            await h.shell.stop();
+        });
+
+        test("they move to the conversation once it is there to open", async () => {
+            const h = await started({ signInMark });
+            h.shell.directMessages.begin([other]);
+            await settle();
+            h.shell.directMessages.edit("For Bo");
+
+            const fresh = await reloaded(h);
+            fresh.shell.channels.rows.push({ channel_id: channelB, channel_type: "dm", room_kind: "person", is_member: true, dm_people: [other], dm_other_count: 1 } as SidebarRow);
+            void fresh.shell.selectChannel(channelB);
+            await settle();
+            expect(fresh.shell.drafts.of(quoteKey(channelB)).text).toBe("For Bo");
+            fresh.shell.directMessages.begin([other]);
+            expect(fresh.shell.directMessages.boxText).toBe("");
+            await fresh.shell.stop();
+        });
+
+        test("a sign-out leaves none of them on the device", async () => {
+            let signedIn = true;
+            const h = await started({ signInMark: () => signedIn ? signInMark() : null });
+            h.shell.directMessages.begin([other]);
+            await settle();
+            h.shell.directMessages.edit("For Bo");
+            h.shell.drafts.flush();
+            expect(JSON.stringify(h.stored)).toContain("For Bo");
+
+            signedIn = false;
+            h.shell.drafts.checkOwner();
+            expect(JSON.stringify(h.stored)).not.toContain("For Bo");
+            expect(h.shell.directMessages.boxText).toBe("");
+            await h.shell.stop();
+        });
+
+        test("a first message Rock had not answered for comes back as words, said once, and is sent once", async () => {
+            const door = deferred<DoorResult>();
+            const h = await started({ signInMark, startDirectMessage: () => door.promise });
+            h.shell.directMessages.begin([other]);
+            await settle();
+            h.shell.directMessages.edit("First words");
+            void h.shell.directMessages.sendFirst("First words");
+            await settle();
+            expect(h.shell.directMessages.boxText).toBe("");
+
+            const fresh = await reloaded(h, { startDirectMessage: async () => ({ code: "ok", channelGuid: created, isPending: false, message: null, personAliasGuid: null }) });
+            expect(fresh.shell.state.errors.map(error => error.text)).toEqual([expect.stringContaining("Your message to Bo may not have sent")]);
+            expect(fresh.sent).toEqual([]);
+            fresh.shell.directMessages.begin([other]);
+            await settle();
+            expect(fresh.shell.directMessages.boxText).toBe("First words");
+            const sending = fresh.shell.directMessages.sendFirst("First words");
+            await settle();
+            answerHistory(fresh, created, 0);
+            expect(await sending).toBe(true);
+            expect(fresh.sent.map(send => send.body)).toEqual(["First words"]);
+
+            const last = await reloaded(fresh);
+            expect(last.shell.hasUnsent).toBe(false);
+            expect(last.shell.state.errors).toEqual([]);
+            await last.shell.stop();
+        });
+
+        test("a first message still being sent comes back not sent, and Try again uses its first key", async () => {
+            const startDirectMessage = async (): Promise<DoorResult> => ({ code: "ok", channelGuid: created, isPending: false, message: null, personAliasGuid: null });
+            const h = await started({ signInMark, startDirectMessage });
+            h.shell.directMessages.begin([other]);
+            await settle();
+            h.heldSends.value = [];
+            void h.shell.directMessages.sendFirst("First words");
+            await settle();
+            answerHistory(h, created, 0);
+            await settle();
+            const key = h.sent[0].args.p_client_key;
+
+            const fresh = await reloaded(h, { startDirectMessage });
+            expect(fresh.sent).toEqual([]);
+            expect(fresh.shell.sender.pending(created)).toMatchObject([{ localId: key, status: "failed" }]);
+            fresh.shell.directMessages.begin([other]);
+            await settle();
+            expect(fresh.shell.directMessages.draft).toMatchObject({ body: "First words", phase: "failed" });
+            expect(fresh.shell.directMessages.boxText).toBe("");
+            const retry = fresh.shell.directMessages.sendFirst("First words");
+            await settle();
+            answerHistory(fresh, created, 0);
+            expect(await retry).toBe(true);
+            expect(fresh.sent.map(send => send.args.p_client_key)).toEqual([key]);
+
+            const last = await reloaded(fresh);
+            expect(last.shell.hasUnsent).toBe(false);
+            await last.shell.stop();
+        });
+
+        test("a first message deleted after a reload does not come back", async () => {
+            const h = await started({ signInMark, startDirectMessage: async () => ({ code: "ok", channelGuid: created, isPending: true, message: null, personAliasGuid: null }) });
+            h.shell.directMessages.begin([other]);
+            await settle();
+            await h.shell.directMessages.sendFirst("First words");
+            const fresh = await reloaded(h);
+            fresh.shell.directMessages.begin([other]);
+            await settle();
+            expect(fresh.shell.directMessages.draft?.phase).toBe("failed");
+            fresh.shell.directMessages.discardFailed();
+
+            const last = await reloaded(fresh);
+            expect(JSON.stringify(last.stored)).not.toContain("First words");
+            expect(last.shell.state.errors).toEqual([]);
+            await last.shell.stop();
+        });
     });
 
     test("a draft nothing was sent from is dropped when another channel is chosen", async () => {

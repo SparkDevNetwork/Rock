@@ -185,7 +185,7 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
         if (!message.channelId) {
             const person = await from.ai.personOf(message);
             if (person && from === shell.value && opened.value?.id === message.id) {
-                // A message the person is already writing to them is gone back to: begun again, its words would go.
+                // A message the person is already writing to them is gone back to as it is, not looked up again.
                 const { chosen } = from.directMessages;
                 const isWriting = chosen.length === 1 && chosen[0].person_alias_guid.toLowerCase() === message.recipientId;
                 await dependencies.openMainView("newdm", isWriting ? undefined : [person]);

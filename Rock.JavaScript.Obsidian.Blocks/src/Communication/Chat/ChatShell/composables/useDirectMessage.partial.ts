@@ -16,7 +16,7 @@
 //
 // Starting a direct message. The person picks people from the platform's search; people who
 // already share a conversation open it, and otherwise a draft opens. A draft is only on this
-// page: nothing exists anywhere until its first message, which asks Rock for the conversation.
+// device: nothing exists anywhere else until its first message, which asks Rock for the conversation.
 // Rock is the only one that creates a conversation, so a person cannot start one with somebody
 // Rock would not let them reach.
 //
@@ -35,17 +35,22 @@
 // shows it was posted after all. A refused one never left Rock, so its text is the only copy and
 // goes back in the box for the person to send.
 //
+// The words in the box are the draft of the people chosen, kept with every other draft on this
+// device, so going on to somebody else, or a reload, leaves them for whoever they were written to.
+// A first message is kept there too until it went, under its key: one that may have been posted
+// comes back failed, and one Rock had not answered for comes back as words.
+//
 // New message begins afresh or with people chosen, and from then on every change to the people
 // chosen looks up the conversation they already have. Only the newest lookup lands, however the
 // answers arrive, and the view says it is looking only once one has taken a moment, so a quick
 // answer never flashes it. People who have a conversation send to it, and its last few messages
 // are read to show in place, so the person sees what they would be continuing; new people get a
 // draft.
-import { reactive, ref, shallowReactive, toRaw, watch } from "vue";
+import { reactive, ref, shallowReactive, toRaw } from "vue";
 import { failedWords, isDoorUndecided, messageForError, peopleSearchFailed } from "../errors.partial";
 import { computeBackoff } from "../platformCall.partial";
 import { ChatError, ChatPerson, PersonRow, SidebarRow, TimelineMessage } from "../types.partial";
-import { joined as joinDrafts } from "./useDrafts.partial";
+import { createDrafts, Drafts, joined as joinDrafts, peoplePlace } from "./useDrafts.partial";
 import { defaultRetryDelay } from "./useHistory.partial";
 import { maskHeld, MessageMask } from "../heldMessage.partial";
 import { newLocalId, noKeySentence, SendTry } from "./useSend.partial";
@@ -128,6 +133,9 @@ export type DirectMessageLookup = {
 
 /** What the direct messages reach outside themselves. */
 export type DirectMessageDependencies = {
+    /** Where the words for each set of people are kept, with their first messages; for the page alone without it. */
+    drafts?: Pick<Drafts, "of" | "write" | "flush" | "firstSends" | "holdFirst" | "dropFirst">;
+
     /** The platform's people search. */
     search: (query: string) => Promise<{ ok: true, people: PersonRow[] } | { ok: false, error: ChatError }>;
 
@@ -189,10 +197,10 @@ export type DirectMessages = {
     /** First messages that Reload could interrupt, including after their draft closed. */
     readonly hasPending: boolean;
 
-    /** Whether New message holds words, or a first message is on its way, failed or kept for its people. */
+    /** Whether a first message is on its way, failed or kept for its people. Words in the box are a draft, counted there. */
     readonly hasUnsent: boolean;
 
-    /** The editable words, carried across changes to the people chosen. */
+    /** The words in the box: the draft of the people chosen. */
     readonly boxText: string;
 
     /** The draft on screen, or null. */
@@ -243,8 +251,11 @@ export type DirectMessages = {
     /** The person's membership changed; a conversation Rock made may now be on the platform. */
     membershipChanged: (channelId?: string | null) => Promise<void>;
 
-    /** Closes the draft and forgets the picked people. A first message Rock has a conversation for is still sent. */
+    /** Closes the draft and forgets the picked people, whose words stay theirs. A first message Rock has a conversation for is still sent. */
     close: () => void;
+
+    /** Moves the words written to people, the ones chosen by default, into the box of the conversation they have. */
+    handOver: (channelId: string, people?: ReadonlyArray<Pick<PersonRow, "person_alias_guid">>) => void;
 
     /**
      * The one conversation the reader has with a person, for a forward or a reply in a direct
@@ -282,12 +293,6 @@ type FirstMessage = {
 
     /** The text every try sends, fixed at the first: its key stands for this text alone. */
     body: string;
-
-    /**
-     * The text the person left in its draft's box when they changed it and left, which the next
-     * draft to the same people opens with; sent, it is a new message.
-     */
-    boxBody?: string;
 
     /** The row its tries share, so they carry one key and show as one message. */
     localId: string;
@@ -366,16 +371,18 @@ export function isTextKeptOnSend(draft: DirectMessageDraft | null): boolean {
  * @returns The direct messages.
  */
 export function createDirectMessages(dependencies: DirectMessageDependencies): DirectMessages {
+    const drafts = dependencies.drafts ?? createDrafts({ storage: null, tenantId: "", personAliasGuid: "", signInMark: null });
+
     const state = reactive({
         get hasPending(): boolean {
             return startsInFlight.value > 0 || waiting.size > 0 || state.draft?.status === "starting";
         },
         get hasUnsent(): boolean {
-            return state.hasPending || hasBoxText.value || kept.size > 0 || state.draft?.phase === "failed"
+            return state.hasPending || kept.size > 0 || state.draft?.phase === "failed"
                 || !!state.draft && !!queuedOn.get(toRaw(state.draft))?.length;
         },
         get boxText(): string {
-            return carriedText.value;
+            return drafts.of(box.value).text;
         },
         chosen: [] as PersonRow[],
         draft: null as DirectMessageDraft | null,
@@ -409,11 +416,14 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
 
     /**
      * First messages the person could not see end, by the people they were for and in the order
-     * they ended, so the next draft to those people takes them up instead of losing them: refused
-     * text in its box, failed ones tried again under their own rows. A list, since two first
-     * messages to the same people can both be on their way when the person leaves.
+     * they ended, so the next draft to those people takes them up instead of losing them, each
+     * tried again under its own row. A list, since two first messages to the same people can both
+     * be on their way when the person leaves.
      */
     const kept = shallowReactive(new Map<string, FirstMessage[]>());
+
+    /** The people whose box holds words Rock refused, which are their next message rather than words beside a failed one. */
+    const refusedTo = new Set<string>();
 
     let isStopped = false;
 
@@ -424,19 +434,75 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
     let lookupGeneration = 0;
     let slowTimer: ReturnType<typeof setTimeout> | null = null;
 
+    /** The place the box types into: its people's, or with nobody chosen yet, nobody's. */
+    const box = ref(peoplePlace([]));
+
+    /** What the box held as it came to its place: the words already waiting there, and those that came along. */
+    let boxHeld = { waiting: "", brought: "" };
+
+    // A first message the last page never saw end. One Rock had not answered for never left, so its
+    // words go back in the box; any other may have been posted, and is only tried again as itself.
+    for (const { localId, channelId, body, people } of drafts.firstSends()) {
+        const message: FirstMessage = {
+            phase: "failed", people: people.map(person => ({ ...person, last_name: "", avatar_url: null })),
+            body, localId, channelId, tries: 0, draft: null, isShown: false
+        };
+        if (channelId) {
+            keep(message);
+        }
+        else {
+            giveBack(message);
+        }
+        tellLeft(message, { code: "door.first_message_failed", severity: "failed" }, "may not have sent. It's kept in New message to them.");
+    }
+
     /**
-     * The text in the box while New message is open, carried to the next draft when the people
-     * chosen change, so taking someone out never loses what the person wrote.
+     * Takes the box to the people now chosen. The words being written follow them, so taking someone
+     * out never loses what the person wrote; words that were waiting for the people before, and were
+     * left as they were, stay with those people.
      */
-    const carriedText = ref("");
+    function moveBox(people: PersonRow[]): void {
+        const place = peoplePlace(people);
+        if (place === box.value) {
+            return;
+        }
 
-    /** Moves only as its first words come or its last go, so what draws it is left alone by each key. */
-    const hasBoxText = ref(false);
-    watch(carriedText, text => hasBoxText.value = /\S/.test(text), { flush: "sync" });
+        const isLeftAlone = state.boxText === joinDrafts(boxHeld.waiting, boxHeld.brought);
+        const brought = isLeftAlone ? boxHeld.brought : state.boxText;
+        drafts.write(box.value, isLeftAlone ? boxHeld.waiting : "");
+        box.value = place;
+        boxHeld = { waiting: state.boxText, brought };
+        drafts.write(place, joinDrafts(boxHeld.waiting, brought));
+    }
 
-    /** The same key for the same people in any order. */
-    function peopleKey(people: PersonRow[]): string {
-        return people.map(p => p.person_alias_guid.toLowerCase()).sort().join(",");
+    /** Takes sent words out of the box they were written in, unless it holds others by now. */
+    function clearSent(place: string, body: string): void {
+        if (drafts.of(place).text === body) {
+            drafts.write(place, "");
+            refusedTo.delete(place);
+        }
+    }
+
+    /** A first message that never left Rock has no row to be tried from, so its words go back in its people's box. */
+    function giveBack(message: FirstMessage): void {
+        const place = peoplePlace(message.people);
+        const { text } = drafts.of(place);
+        // Older than what is being written there, and newer than one given back before it.
+        const words = refusedTo.has(place) ? joinDrafts(text, message.body) : joinDrafts(message.body, text);
+        refusedTo.add(place);
+        drafts.write(place, text === message.body ? text : words);
+        drafts.flush();
+        drafts.dropFirst(message.localId);
+    }
+
+    function handOver(channelId: string, people: ReadonlyArray<Pick<PersonRow, "person_alias_guid">> = state.chosen): void {
+        const place = peoplePlace(people);
+        const { text } = drafts.of(place);
+        if (people.length > 0 && text.trim()) {
+            drafts.write(place, "");
+            refusedTo.delete(place);
+            dependencies.holdText?.(channelId, text);
+        }
     }
 
     /** Whether a first message's draft is the one on screen. */
@@ -478,7 +544,7 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
 
     /** Keeps a first message's text for the next draft to its people. */
     function keep(message: FirstMessage): void {
-        const key = peopleKey(message.people);
+        const key = peoplePlace(message.people);
         const list = kept.get(key) ?? [];
         if (!list.includes(message)) {
             list.push(message);
@@ -488,7 +554,8 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
 
     /** One posted while it was kept has nothing left to keep. */
     function letGo(message: FirstMessage): void {
-        const key = peopleKey(message.people);
+        drafts.dropFirst(message.localId);
+        const key = peoplePlace(message.people);
         const left = (kept.get(key) ?? []).filter(m => m !== message);
         if (left.length > 0) {
             kept.set(key, left);
@@ -500,18 +567,24 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
 
     /** Tells the person in the toast about a first message whose draft they had left. */
     function reportLeft(message: FirstMessage, error: Omit<ChatError, "text">, reason: string): void {
-        keep(message);
+        if (message.phase !== "refused") {
+            keep(message);
+        }
+        tellLeft(message, error, `could not be sent. ${reason}`);
+    }
+
+    function tellLeft(message: FirstMessage, error: Omit<ChatError, "text">, what: string): void {
         const names = message.people.map(p => p.nick_name).join(", ");
-        dependencies.report?.({ ...error, text: `Your message to ${names} could not be sent. ${reason}` });
+        dependencies.report?.({ ...error, text: `Your message to ${names} ${what}` });
     }
 
     /**
      * Takes the draft off the screen. A failed first message the person read on it still has its
      * text and its row, so they wait for the next draft to the same people, and so do the failed
-     * ones it was to try first; a first message on its way carries on alone; a plain draft, or one
-     * Rock refused in front of the person, is dropped.
+     * ones it was to try first; a first message on its way carries on alone. The words in the box
+     * stay with their people.
      */
-    function leaveDraft(boxBody?: string): void {
+    function leaveDraft(): void {
         const draft = state.draft;
         if (!draft) {
             return;
@@ -522,11 +595,8 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
             keep(queued);
         }
 
-        // The text kept for the box is the box's, edits never sent included, since that is what
-        // the person last saw and would have to type again otherwise. The message keeps its own.
         const message = carriedBy.get(toRaw(draft));
         if (message?.phase === "failed") {
-            message.boxBody = boxBody;
             keep(message);
         }
 
@@ -540,7 +610,6 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
      * @returns True when the conversation replaced the draft.
      */
     async function showConversation(message: FirstMessage): Promise<boolean> {
-        const unsent = state.boxText;
         const isOpened = await dependencies.openChannel(message.channelId as string, message.people);
         if (isStopped) {
             return false;
@@ -548,8 +617,8 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
 
         // Opening can close New message before history answers. Once the retry posts,
         // the conversation owns the remaining words even if that open is interrupted.
-        if (unsent && (isOpened || (message.phase === "sent" && !isOnScreen(message)))) {
-            dependencies.holdText?.(message.channelId as string, unsent);
+        if (isOpened || (message.phase === "sent" && !isOnScreen(message))) {
+            handOver(message.channelId as string, message.people);
         }
 
         // An open the person replaced by going elsewhere leaves nothing to take off the screen.
@@ -572,8 +641,12 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
             // the message a second time.
             if (isOnScreen(message)) {
                 await showConversation(message);
+                // It would not open, but it is there: what the person writes next is sent to it.
                 if (!isStopped && isOnScreen(message)) {
                     state.draft = null;
+                    if (state.chosen.length > 0) {
+                        showFound(++lookupGeneration, message.channelId as string);
+                    }
                 }
             }
             return;
@@ -598,6 +671,9 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
         // Rock made the room even if the person left while it was being made. The next
         // lookup finds that room, so words without a row belong in its box, never on a retry.
         const handled = dependencies.checkFailedSend?.(message.channelId as string, message.localId, message.body);
+        if (handled) {
+            drafts.dropFirst(message.localId);
+        }
         if (message.isShown || handled) {
             return;
         }
@@ -754,9 +830,9 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
         if (!channelId) {
             setPhase(message, "refused");
             const reason = answer.message ?? failedWords("Couldn't start the conversation.").alone;
+            giveBack(message);
             if (isOnScreen(message)) {
                 draft.status = "draft";
-                carriedText.value = message.body;
                 state.error = reason;
 
                 // A refusal about one of the people also names them, for the strip that offers
@@ -773,6 +849,8 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
 
         message.channelId = channelId;
         draft.channelGuid = channelId;
+        // From here it may be posted, so a reload tries it again as itself.
+        drafts.holdFirst(message);
 
         // Not held yet: a send now would be refused. The membership signal says when it is,
         // unless it came while Rock answered; the waits try anyway, since a signal can be lost.
@@ -820,6 +898,12 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
         }
     }
 
+    /** The people chosen have a conversation, which what is written goes to. */
+    function showFound(generation: number, channelId: string): void {
+        state.lookup = { status: "found", channelId, isSlow: false };
+        void readRecent(generation, channelId);
+    }
+
     /** Ends a lookup's wait, so no looking state comes for it. */
     function cancelSlow(): void {
         if (slowTimer !== null) {
@@ -830,16 +914,15 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
 
     /**
      * Opens the conversation people already share. A failed message kept for them is a row there
-     * with its Retry already; refused text has no row anywhere, so it goes in the box. An open
-     * that did not happen keeps everything for the next try.
+     * with its Retry already; words in their box go in the conversation's. An open that did not
+     * happen keeps everything for the next try.
      *
      * @returns True when the conversation opened.
      */
     async function openShared(people: PersonRow[], channelId: string): Promise<boolean> {
-        const key = peopleKey(people);
+        const key = peoplePlace(people);
         const keptMessages = (kept.get(key) ?? []).filter(m => m.phase !== "sent");
         kept.delete(key);
-        const refusedText = keptMessages.filter(m => m.phase === "refused").map(m => m.body).join("\n\n");
 
         const isOpened = await dependencies.openChannel(channelId);
         if (isStopped) {
@@ -849,32 +932,33 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
         if (!isOpened) {
             keptMessages.forEach(keep);
         }
-        else if (refusedText !== "") {
-            dependencies.holdText?.(channelId, refusedText);
+        else {
+            handOver(channelId, people);
         }
         return isOpened;
     }
 
     /**
-     * Puts a draft for people with no conversation on screen. Refused text needs the box, so the
-     * draft's own message is a new one carrying it and every failed message is tried first.
+     * Puts a draft for people with no conversation on screen, its box holding their words. Words
+     * Rock refused are the draft's own message, so every failed message is tried before them.
      * Otherwise the newest failed message keeps its words in its own row and its original
-     * key for retries, and older ones go first. With nothing kept, the box holds what was typed.
+     * key for retries, and older ones go first.
      */
-    function openDraft(people: PersonRow[], typed: string): void {
-        const key = peopleKey(people);
-        const keptMessages = (kept.get(key) ?? []).filter(m => m.phase !== "sent");
+    function openDraft(people: PersonRow[]): void {
+        const key = peoplePlace(people);
+        const failed = (kept.get(key) ?? []).filter(m => m.phase !== "sent");
         kept.delete(key);
-        const refusedText = keptMessages.filter(m => m.phase === "refused").map(m => m.body).join("\n\n");
-        const failed = keptMessages.filter(m => m.phase !== "refused");
 
-        const carried = refusedText === "" ? failed[failed.length - 1] : undefined;
+        const refusedText = refusedTo.delete(key) ? drafts.of(key).text : "";
+        const carried = refusedText.trim() === "" ? failed[failed.length - 1] : undefined;
         const queued = failed.filter(m => m !== carried);
 
         const body = carried?.body ?? refusedText;
-        // A failed message draws its own words, so only a refused one's join the box.
-        const returned = carried ? carried.boxBody ?? "" : refusedText;
-        carriedText.value = joinDrafts(returned, typed === carried?.body ? "" : typed);
+        if (carried) {
+            // A failed message draws its own words, so the box never offers them a second time.
+            clearSent(key, carried.body);
+            carried.people = people;
+        }
         state.draft = { people, body, status: "draft", channelGuid: carried?.channelId ?? null, phase: null };
         if (carried) {
             carry(state.draft, carried);
@@ -892,15 +976,19 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
         const generation = ++lookupGeneration;
         cancelSlow();
         if (state.draft?.phase === "failed" && !state.boxText) {
-            carriedText.value = state.draft.body;
+            drafts.write(box.value, state.draft.body);
         }
         leaveDraft();
         state.refused = null;
         state.error = null;
         state.recent = null;
 
+        // With everyone taken out the words wait where they were, for whoever is chosen next.
         const people = [...state.chosen];
-        if (people.length === 0) {
+        if (people.length > 0) {
+            moveBox(people);
+        }
+        else {
             state.lookup = { status: "idle", channelId: null, isSlow: false };
             return;
         }
@@ -935,27 +1023,31 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
             // Asking Rock now would create a conversation nobody has written in, so people with
             // none get a draft and Rock is asked only once there is a message to send.
             if (result.channelId) {
-                state.lookup = { status: "found", channelId: result.channelId, isSlow: false };
-                void readRecent(generation, result.channelId);
+                showFound(generation, result.channelId);
                 return;
             }
 
             state.lookup = { status: "new", channelId: null, isSlow: false };
-            openDraft(people, carriedText.value);
+            openDraft(people);
         })();
     }
 
-    /** Forgets everything New message held, so the next begins afresh. */
+    /** Lets go of everything New message held but the words, which stay with their people, so the next begins afresh. */
     function reset(): void {
         lookupGeneration++;
         cancelSlow();
-        leaveDraft(state.boxText);
+        leaveDraft();
         state.chosen = [];
         state.error = null;
         state.refused = null;
         state.lookup = { status: "idle", channelId: null, isSlow: false };
         state.recent = null;
-        carriedText.value = "";
+
+        // A failed message's words, copied in the box to be carried to other people, are its own again.
+        kept.get(box.value)?.forEach(message => clearSent(box.value, message.body));
+        box.value = peoplePlace([]);
+        drafts.write(box.value, "");
+        boxHeld = { waiting: "", brought: "" };
     }
 
     return Object.assign(state, {
@@ -988,7 +1080,9 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
             }
 
             // The person chose to drop it: nothing keeps it for a later draft or tries it again.
+            queuedOn.get(toRaw(draft))?.forEach(queued => drafts.dropFirst(queued.localId));
             if (carried) {
+                drafts.dropFirst(carried.localId);
                 carriedBy.delete(toRaw(draft));
                 carried.draft = null;
             }
@@ -1052,6 +1146,7 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
 
             state.chosen = [];
             leaveDraft();
+            moveBox(people);
 
             // Kept messages for these people are taken either way, into their new draft or the
             // conversation they share now. One posted since it was kept needs nothing more.
@@ -1062,7 +1157,7 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
                 return;
             }
 
-            openDraft(people, "");
+            openDraft(people);
         },
 
         sendFirst: async (body: string): Promise<boolean> => {
@@ -1080,9 +1175,13 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
                 if (isStopped) {
                     return false;
                 }
+                // Out of the box before the conversation opens, which takes along any words left in it.
+                clearSent(box.value, body);
                 try {
                     const opening = openShared([...state.chosen], found);
-                    return await dependencies.send(found, body, { localId, isLast: true, opening });
+                    const sending = dependencies.send(found, body, { localId, isLast: true, opening });
+                    drafts.flush();
+                    return await sending;
                 }
                 catch {
                     if (!isStopped) {
@@ -1118,11 +1217,10 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
                 return false;
             }
 
-            // An older retry can outlast an edit or even a switch to another recipient.
-            if (state.draft === draft && carriedText.value === body) {
-                carriedText.value = "";
-            }
+            // An older retry can outlast an edit, whose words are then the next message's.
+            clearSent(peoplePlace(draft.people), body);
             if (retry) {
+                drafts.holdFirst(retry);
                 return sendOnce(retry);
             }
 
@@ -1130,9 +1228,10 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
             // is no longer this draft's, so nothing tries it again on its own: its failed row
             // waits in that conversation for the person's Retry or Discard.
             if (carried?.phase === "failed") {
-                const changed: FirstMessage = { ...carried, phase: "trying", body, boxBody: undefined, localId, tries: 0, draft: null, isShown: false };
+                const changed: FirstMessage = { ...carried, phase: "trying", body, localId, tries: 0, draft: null, isShown: false };
                 carried.draft = null;
                 carry(draft, changed);
+                drafts.holdFirst(changed);
                 return sendOnce(changed);
             }
 
@@ -1147,13 +1246,16 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
                 isShown: false
             };
             carry(draft, message);
+            drafts.holdFirst(message);
 
             return start(draft, message);
         },
 
         edit: (body: string): void => {
-            carriedText.value = body;
+            drafts.write(box.value, body);
         },
+
+        handOver,
 
         membershipChanged: async (channelId?: string | null): Promise<void> => {
             const changed = channelId?.toLowerCase() ?? null;
