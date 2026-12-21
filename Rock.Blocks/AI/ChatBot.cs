@@ -27,6 +27,7 @@ using Rock.AI.Agent;
 using Rock.Attribute;
 using Rock.Configuration;
 using Rock.Configuration.ConnectedServices;
+using Rock.Data;
 using Rock.Enums.AI.Agent;
 using Rock.Enums.Cms;
 using Rock.Model;
@@ -349,9 +350,42 @@ namespace Rock.Blocks.AI
                 ["anchors"] = anchors,
                 ["isDebugAllowed"] = BlockCache.IsAuthorized( Authorization.ADMINISTRATE, RequestContext.CurrentPerson ),
                 ["isDockedMode"] = IsDockedMode,
+                ["allowedLinkPaths"] = GetAllowedLinkPaths( agentCache.GetAdditionalSettings<ChatAgentSettings>(), RequestContext.ResolveRockUrl, RockContext ),
             };
 
             return _configurationBag;
+        }
+
+        /// <summary>
+        /// Gets the only paths on this site that the agent's messages may link to.
+        /// </summary>
+        /// <param name="settings">The settings of the agent.</param>
+        /// <param name="resolveRockUrl">Turns an address that starts with "~/" into a path on this site.</param>
+        /// <param name="rockContext">The context to use when accessing the database.</param>
+        /// <returns>The paths, an empty list if no link is allowed, or <c>null</c> if every link is.</returns>
+        internal static List<string> GetAllowedLinkPaths( ChatAgentSettings settings, Func<string, string> resolveRockUrl, RockContext rockContext )
+        {
+            if ( !settings.AreLinksDisabled )
+            {
+                return null;
+            }
+
+            var page = settings.AllowedLinkPageGuid.HasValue
+                ? PageCache.Get( settings.AllowedLinkPageGuid.Value, rockContext )
+                : null;
+
+            if ( page == null )
+            {
+                return new List<string>();
+            }
+
+            // A route with a parameter has no single address, so it can't be allowed.
+            return page.PageRoutes
+                .Where( r => r.Route.IsNotNullOrWhiteSpace() && !r.Route.Contains( "{" ) )
+                .Select( r => r.Route )
+                .Append( $"page/{page.Id}" )
+                .Select( route => resolveRockUrl( $"~/{route}" ) )
+                .ToList();
         }
 
         /// <inheritdoc />

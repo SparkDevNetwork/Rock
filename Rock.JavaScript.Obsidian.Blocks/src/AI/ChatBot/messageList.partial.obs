@@ -6,7 +6,7 @@
              :key="index"
              class="message"
              :class="getMessageClass(message)">
-            <div class="message-text" v-html="parseMarkdown(message.message ?? '')"></div>
+            <div class="message-text" v-html="parseMarkdown(message.message ?? '', allowedLinkPaths)"></div>
 
             <div v-if="isDebugEnabled && message.role == AuthorRole.Assistant" class="message-debug">
                 <span class="label label-info" title="Prompt Tokens">
@@ -49,7 +49,7 @@
                 <span class="ti ti-loader ti-spin"></span>
             </div>
 
-            <div v-else class="message-text" v-html="parseMarkdown(liveMessage.message ?? '')"></div>
+            <div v-else class="message-text" v-html="parseMarkdown(liveMessage.message ?? '', allowedLinkPaths)"></div>
         </div>
 
         <div v-else-if="isSending"
@@ -95,6 +95,11 @@
         bottomPadding: {
             type: Number as PropType<number>,
             required: true,
+        },
+
+        allowedLinkPaths: {
+            type: Array as PropType<string[] | null>,
+            required: false
         },
     });
 

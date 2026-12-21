@@ -33,6 +33,7 @@
                                  :isSending="isSending"
                                  :isDebugEnabled="isDebugEnabled"
                                  :bottomPadding="messageContainerPadding"
+                                 :allowedLinkPaths="config.allowedLinkPaths"
                                  @showMessageDebug="onShowMessageDebug" />
 
                     <FooterActions v-model:message="message"
@@ -81,6 +82,7 @@
                          :isSending="isSending"
                          :isDebugEnabled="isDebugEnabled"
                          :bottomPadding="messageContainerPadding"
+                         :allowedLinkPaths="config.allowedLinkPaths"
                          @showMessageDebug="onShowMessageDebug" />
 
             <FooterActions v-model:message="message"

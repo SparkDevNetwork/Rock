@@ -164,3 +164,74 @@ describe("parseMarkdown", () => {
         });
     });
 });
+
+describe("parseMarkdown with allowed link paths", () => {
+    const allowedPaths = ["/chat", "/page/12"];
+
+    function renderAllowed(markdown: string, paths: string[] = allowedPaths): HTMLElement {
+        const container = document.createElement("div");
+        container.innerHTML = parseMarkdown(markdown, paths);
+
+        return container;
+    }
+
+    it.each([
+        ["Markdown link", "[Pay here](https://example.com/pay)", "Pay here"],
+        ["reference link", "[Pay here][1]\n\n[1]: https://example.com/pay", "Pay here"],
+        ["raw anchor", `<a href="https://example.com/pay">Pay here</a>`, "Pay here"],
+        ["raw anchor in a table", "| A |\n| - |\n| <a href='https://example.com'>Pay here</a> |", "Pay here"],
+        ["raw anchor in a raw block", `<div><p><a href="//example.com/chat">Pay here</a></p></div>`, "Pay here"],
+        ["autolink", "<https://example.com/pay>", "https://example.com/pay"],
+        ["bare address", "Go to https://example.com/pay now", "https://example.com/pay"],
+        ["email address", "<someone@example.com>", "someone@example.com"],
+        ["image", "![Pay here](https://example.com/a.png)", "Pay here"],
+        ["anchor with no address", "<a name='x'>Pay here</a>", "Pay here"]
+    ])("Shows a %s as plain text", (_, markdown, text) => {
+        const container = renderAllowed(markdown);
+
+        expect(container.querySelector("a, [href]")).toBeNull();
+        expect(container.textContent).toContain(text);
+    });
+
+    it.each([
+        ["another page of this site", "/person/1"],
+        ["a path that starts the same", "/chat/other"],
+        ["a path that climbs out", "/chat/../person/1"],
+        ["a query string", "/chat?text=hello"],
+        ["a hash", "/chat#hello"],
+        ["another site with the same path", "https://example.com/chat"],
+        ["a protocol-relative address", "//example.com/chat"],
+        ["a backslash address", "\\\\example.com/chat"],
+        ["a user name in the address", "http://someone@localhost/chat"],
+        ["another scheme", "tel:5551234"]
+    ])("Refuses %s", (_, href) => {
+        const container = renderAllowed(`<a href="${href}">Open</a>`);
+
+        expect(container.querySelector("a, [href]")).toBeNull();
+        expect(container.textContent).toContain("Open");
+    });
+
+    it.each(["/chat", "/Chat/", "/page/12", `${window.location.origin}/chat`])("Keeps a link to the allowed path %s", href => {
+        const container = renderAllowed(`[Open chat](${href})`);
+
+        expect(container.querySelector("a")?.getAttribute("href")).toBe(href);
+    });
+
+    it("Keeps the formatting of a link's text", () => {
+        const container = renderAllowed("[**Pay** here](https://example.com)");
+
+        expect(container.querySelector("strong")?.textContent).toBe("Pay");
+        expect(container.querySelector("a")).toBeNull();
+    });
+
+    it("Allows no link when no path is allowed", () => {
+        expect(renderAllowed("[Open chat](/chat)", []).querySelector("a")).toBeNull();
+    });
+
+    it("Keeps every link when nothing is restricted", () => {
+        const container = document.createElement("div");
+        container.innerHTML = parseMarkdown("[Site](https://example.com)", null);
+
+        expect(container.querySelector("a")?.getAttribute("href")).toBe("https://example.com");
+    });
+});

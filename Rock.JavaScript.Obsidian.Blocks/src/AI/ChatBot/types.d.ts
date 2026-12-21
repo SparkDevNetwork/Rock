@@ -12,6 +12,12 @@ export type ChatBotConfigurationBag = {
     isDebugAllowed: boolean;
 
     isDockedMode: boolean;
+
+    /**
+     * The only paths on this site that a message may link to. When this has
+     * no value, every link is allowed. When it is empty, none is.
+     */
+    allowedLinkPaths?: string[] | null;
 };
 
 export type ChatSessionBag = {

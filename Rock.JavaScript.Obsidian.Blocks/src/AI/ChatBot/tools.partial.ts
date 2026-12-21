@@ -120,12 +120,81 @@ const chatMessageSanitizeOptions = new HtmlSanitizeOptions(HtmlSanitizeOptions.s
 const languageClassRegExp = /^language-[\w-]+$/;
 const tableOrCodeTagRegExp = /<(table|code)[\s>]/i;
 
-export function parseMarkdown(text: string): string {
+/**
+ * Turns the Markdown of a message into safe HTML.
+ *
+ * @param text The Markdown text of the message.
+ * @param allowedLinkPaths The only paths on this site the message may link to. When this has no value, every link is kept.
+ * @returns The HTML to display.
+ */
+export function parseMarkdown(text: string, allowedLinkPaths?: string[] | null): string {
     const html = parse(text, {
         renderer: new CustomRenderer()
     }) as string;
 
-    return applyMessageClasses(sanitizeHtml(html, chatMessageSanitizeOptions) ?? "");
+    const messageHtml = applyMessageClasses(sanitizeHtml(html, chatMessageSanitizeOptions) ?? "");
+
+    return allowedLinkPaths ? removeOtherLinks(messageHtml, allowedLinkPaths) : messageHtml;
+}
+
+/**
+ * Replaces every link with its text unless it goes to one of the allowed
+ * paths on this site.
+ *
+ * @param html The finished message HTML, so links written as raw HTML are included.
+ * @param allowedPaths The paths on this site that may be linked to.
+ * @returns The message HTML with only the allowed links.
+ */
+function removeOtherLinks(html: string, allowedPaths: string[]): string {
+    const body = new DOMParser().parseFromString(html, "text/html").body;
+
+    Array.from(body.querySelectorAll("a, [href]")).forEach(link => {
+        if (!isAllowedLink(link.getAttribute("href"), allowedPaths)) {
+            link.replaceWith(...Array.from(link.childNodes));
+        }
+    });
+
+    return body.innerHTML;
+}
+
+/**
+ * Checks if an address is exactly one of the allowed paths on this site. An
+ * address with a query string or hash is refused, since it could carry
+ * something for the page to act on.
+ *
+ * @param href The address of the link.
+ * @param allowedPaths The paths on this site that may be linked to.
+ * @returns True if the link may be shown.
+ */
+function isAllowedLink(href: string | null, allowedPaths: string[]): boolean {
+    if (!href) {
+        return false;
+    }
+
+    let url: URL;
+
+    try {
+        url = new URL(href, window.location.href);
+    }
+    catch {
+        return false;
+    }
+
+    // The path is compared as the browser would request it, so "/chat/../other" can't pass for "/chat".
+    return url.origin === window.location.origin
+        && !url.username
+        && !url.password
+        && !url.search
+        && !url.hash
+        && allowedPaths.some(path => normalizePath(path) === normalizePath(url.pathname));
+}
+
+/**
+ * Makes two spellings of one Rock route equal: Rock ignores case and a
+ * slash at the end.
+ */
+function normalizePath(path: string): string {
+    return path.toLowerCase().replace(/\/$/, "");
 }
 
 /**

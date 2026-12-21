@@ -15,6 +15,8 @@
 // </copyright>
 //
 
+using System;
+
 using Rock.Enums.AI.Agent;
 
 namespace Rock.AI.Agent
@@ -59,5 +61,19 @@ namespace Rock.AI.Agent
         /// then a default template will be used.
         /// </summary>
         public string CurrentPersonTemplate { get; set; }
+
+        /// <summary>
+        /// Determines if the links in the agent's messages are shown as plain
+        /// text. Use this for an agent that reads words other people wrote,
+        /// since those words could lead it to show a harmful link.
+        /// </summary>
+        public bool AreLinksDisabled { get; set; }
+
+        /// <summary>
+        /// The one page on this site that a message may still link to when
+        /// <see cref="AreLinksDisabled"/> is <c>true</c>. If blank, no link is
+        /// shown.
+        /// </summary>
+        public Guid? AllowedLinkPageGuid { get; set; }
     }
 }
