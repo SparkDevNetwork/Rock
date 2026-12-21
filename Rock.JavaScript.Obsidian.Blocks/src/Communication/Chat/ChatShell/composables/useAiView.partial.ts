@@ -142,7 +142,7 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
             refusal: state.value.refusal,
             isGone: state.value.isGone,
             isHeld: state.value.isHeld,
-            isSending: state.value.isSending,
+            isSending: state.value.isSending || state.value.isDiscarding,
             isDraftKept: draft.trim() !== "",
             firstName: firstName.value,
             now: now.value,
@@ -175,9 +175,8 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
 
     async function discard(): Promise<void> {
         const from = place.value;
-        const discarding = held.value.discard();
+        await held.value.discard();
         focusBox(from);
-        await discarding;
     }
 
     /** Puts the open message's place on screen. */
@@ -201,6 +200,7 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
         // Shares the open just asked for. A conversation closed to the person leaves nowhere to say
         // that the message went with it, so a notice does.
         if (await from.reloadChannel(message.channelId) === "refused" && opened.value?.id === message.id) {
+            from.ai.message.lose();
             await from.ai.message.discard();
             dependencies.showNotice({ code: "ai-message-gone", text: goneSentence, icon: "alert" });
         }

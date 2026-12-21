@@ -24,7 +24,7 @@
 import { reactive } from "vue";
 import { AiCalls, AiMessage, AiMessages, aiFinishFirstCode, aiGoneCode } from "../aiCalls.partial";
 import { goneSentence } from "../aiWords.partial";
-import { isConnectionCause, messageForError } from "../errors.partial";
+import { failedWords, isConnectionCause, messageForError } from "../errors.partial";
 import { longestTimerMs } from "../feedLayout.partial";
 import { ChatError } from "../types.partial";
 import { PageEventTargets } from "./useMarkRead.partial";
@@ -88,6 +88,9 @@ export type AiMessageState = {
 
     isSending: boolean;
 
+    /** Whether a Discard is on its way, so the words can neither change nor go. */
+    isDiscarding: boolean;
+
     /** Whether Send and Enter do nothing yet. */
     isHeld: boolean;
 };
@@ -135,12 +138,12 @@ export function createAiMessage(dependencies: AiMessageDependencies): AiMessageH
     const { document: page, window: frame } = dependencies.page;
     const isAsked = dependencies.isAllowed && !dependencies.isFramed;
     const state = reactive<AiMessageState>({
-        isOn: false, waiting: null, opened: null, text: "", refusal: null, isGone: false, isSending: false, isHeld: true
+        isOn: false, waiting: null, opened: null, text: "", refusal: null, isGone: false, isSending: false, isDiscarding: false, isHeld: true
     });
 
-    // What this window already finished. A finish whose answer was lost is told again rather than
-    // the message being offered again.
-    const finished = new Map<string, "sent" | "discarded">();
+    // What this window already sent. One the platform was not heard to take note of is told again
+    // rather than the message being offered again.
+    const finished = new Set<string>();
 
     // The ids this window tried to send without hearing back, so one posted all the same is not
     // blamed on another window.
@@ -226,9 +229,9 @@ export function createAiMessage(dependencies: AiMessageDependencies): AiMessageH
         }
     }
 
-    async function finish(id: string, how: "sent" | "discarded"): Promise<void> {
-        finished.set(id, how);
-        await change(() => how === "sent" ? calls.markSent(id) : calls.discard(id));
+    async function finish(id: string): Promise<void> {
+        finished.add(id);
+        await change(() => calls.markSent(id));
     }
 
     async function refresh(): Promise<void> {
@@ -244,9 +247,8 @@ export function createAiMessage(dependencies: AiMessageDependencies): AiMessageH
 
         take(answer.data);
         const left = answer.data.opened;
-        const how = left && finished.get(left.id);
-        if (left && how) {
-            await finish(left.id, how);
+        if (left && finished.has(left.id)) {
+            await finish(left.id);
         }
     }
 
@@ -266,6 +268,9 @@ export function createAiMessage(dependencies: AiMessageDependencies): AiMessageH
             // a gone one still counts as open on the platform
             if (state.isGone) {
                 await discard();
+                if (state.opened) {
+                    return null;
+                }
             }
             const answer = await change(() => calls.open(waiting.id));
             if (isStopped) {
@@ -311,7 +316,7 @@ export function createAiMessage(dependencies: AiMessageDependencies): AiMessageH
 
     async function send(body: string): Promise<void> {
         const message = state.opened;
-        if (!message || state.isHeld || state.isGone || state.isSending || !body.trim()) {
+        if (!message || state.isHeld || state.isGone || state.isSending || state.isDiscarding || !body.trim()) {
             return;
         }
 
@@ -346,17 +351,31 @@ export function createAiMessage(dependencies: AiMessageDependencies): AiMessageH
                 ? "This message was already sent, without your last changes."
                 : "This message was already sent from another window.");
         }
-        await finish(message.id, "sent");
+        await finish(message.id);
     }
 
+    /** The strip goes only once the platform's copy has, so the words are never gone here and kept there. */
     async function discard(): Promise<void> {
         const message = state.opened;
-        if (!message || state.isSending) {
+        if (!message || state.isSending || state.isDiscarding) {
             return;
         }
 
-        setOpened(null);
-        await finish(message.id, "discarded");
+        state.isDiscarding = true;
+        state.refusal = null;
+        const answer = await change(() => calls.discard(message.id));
+        state.isDiscarding = false;
+        // turned off meanwhile, or taken away by the answer itself
+        if (isStopped || state.opened?.id !== message.id) {
+            return;
+        }
+
+        if (answer.ok || answer.error.code === aiGoneCode) {
+            setOpened(null);
+        }
+        else {
+            state.refusal = failedWords("Couldn't discard this message.").alone;
+        }
     }
 
     function onVisibility(): void {
@@ -385,7 +404,7 @@ export function createAiMessage(dependencies: AiMessageDependencies): AiMessageH
         refresh,
         open,
         edit: text => {
-            if (state.opened && !state.isGone && !state.isSending) {
+            if (state.opened && !state.isGone && !state.isSending && !state.isDiscarding) {
                 state.text = text;
             }
         },

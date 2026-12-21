@@ -319,13 +319,48 @@ describe("sending it", () => {
 });
 
 describe("letting it go", () => {
-    test("Discard drops the words at once", async () => {
+    test("Discard drops the words as the platform drops them", async () => {
         const h = await openedOne();
-        h.ai.discard();
+        h.ai.engage();
+        const discarding = h.ai.discard();
+        expect(h.ai.state.opened).not.toBeNull();
+        expect(h.ai.state.isDiscarding).toBe(true);
+        // neither sent nor asked again meanwhile
+        await h.ai.send("Sign-up closes Friday.");
+        await h.ai.discard();
+        await discarding;
+
         expect(h.ai.state.opened).toBeNull();
         expect(h.ai.state.text).toBe("");
-        await flushPromises();
-        expect(h.asked).toContain("discard");
+        expect(h.ai.state.isDiscarding).toBe(false);
+        expect(h.sends).toEqual([]);
+        expect(h.asked.filter(name => name === "discard")).toHaveLength(1);
+    });
+
+    test.each(["rpc.transport", "rpc.maintenance"])("a Discard that failed (%s) keeps the message with its words as changed, says so, and works when pressed again", async code => {
+        const h = await openedOne();
+        h.ai.edit("Changed");
+        h.refusals.discard = code;
+        await h.ai.discard();
+
+        expect(h.ai.state.opened).not.toBeNull();
+        expect(h.ai.state.text).toBe("Changed");
+        expect(h.ai.state.refusal).toMatch(/^Couldn't discard this message\./);
+        expect(h.ai.state.isDiscarding).toBe(false);
+        await h.ai.refresh();
+        expect(h.ai.state.opened).not.toBeNull();
+
+        delete h.refusals.discard;
+        await h.ai.discard();
+        expect(h.ai.state.opened).toBeNull();
+        expect(h.held.value.opened).toBeNull();
+    });
+
+    test("a Discard of one the platform no longer has is done", async () => {
+        const h = await openedOne();
+        h.refusals.discard = "rpc.ai_message_gone";
+        await h.ai.discard();
+        expect(h.ai.state.opened).toBeNull();
     });
 
     test("one whose room closed to the person drops its words and says so until closed", async () => {
@@ -336,7 +371,7 @@ describe("letting it go", () => {
         h.ai.engage();
         await h.ai.send("Anything");
         expect(h.sends).toEqual([]);
-        h.ai.discard();
+        await h.ai.discard();
         expect(h.ai.state.opened).toBeNull();
         expect(h.ai.state.isGone).toBe(false);
     });
