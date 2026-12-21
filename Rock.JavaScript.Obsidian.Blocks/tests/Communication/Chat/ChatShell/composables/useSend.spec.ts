@@ -62,6 +62,54 @@ async function setup(answers: Array<SendResult | Deferred<SendResult>>, extra: P
     return { sender, timelines, sent };
 }
 
+describe("a message the person's own AI prepared", () => {
+    const key = "a1000001-0000-4000-8000-000000000001";
+    const lost: SendResult = { ok: false, error: { code: "rpc.transport", severity: "failed" } };
+    const mismatch: SendResult = { ok: false, error: { code: "rpc.idempotency_mismatch", severity: "failed" } };
+
+    test("goes under its own id, with nothing of the person's box in it", async () => {
+        const answer = deferred<SendResult>();
+        const { sender, timelines } = await setup([answer], { mentionsTyped: () => [{ type: "mention", text: "@Anna", person_alias_guid: me }] });
+        const sending = sender.sendPrepared(channel, "Closes Friday.", key);
+        await Promise.resolve();
+        expect(sender.pending(channel)).toEqual([
+            { localId: key, channelId: channel, body: "Closes Friday.", status: "sending", errorCode: null, startedAt: expect.any(Number), isPrepared: true }
+        ]);
+        answer.resolve({ ok: true, id: 51, createdAt: "2026-12-21T21:33:00Z" });
+        expect(await sending).toEqual({ ok: true });
+        expect(sender.pending(channel)).toEqual([]);
+        expect(timelines.state(channel).messages.map(m => [m.id, m.client_key])).toEqual([[51, key]]);
+    });
+
+    test("refused, it leaves no failed row and answers why", async () => {
+        const { sender } = await setup([lost]);
+        expect(await sender.sendPrepared(channel, "Closes Friday.", key)).toEqual(lost);
+        expect(sender.pending(channel)).toEqual([]);
+        expect(sender.lastFailure()).toBeNull();
+    });
+
+    test("a copy landing under its id is not taken as these words", async () => {
+        const answer = deferred<SendResult>();
+        const { sender } = await setup([answer]);
+        const sending = sender.sendPrepared(channel, "My words.", key);
+        await Promise.resolve();
+        sender.landed({ id: 50, client_key: key });
+        answer.resolve(mismatch);
+        expect(await sending).toEqual(mismatch);
+    });
+
+    test("one posted with its answer lost asks once more which words were posted", async () => {
+        const answer = deferred<SendResult>();
+        const { sender, sent } = await setup([answer, mismatch]);
+        const sending = sender.sendPrepared(channel, "My words.", key);
+        await Promise.resolve();
+        sender.landed({ id: 50, client_key: key });
+        answer.resolve(lost);
+        expect(await sending).toEqual(mismatch);
+        expect(sent).toHaveLength(2);
+    });
+});
+
 describe("createSender", () => {
     test("a send shows a pending row until the platform confirms it", async () => {
         const answer = deferred<SendResult>();

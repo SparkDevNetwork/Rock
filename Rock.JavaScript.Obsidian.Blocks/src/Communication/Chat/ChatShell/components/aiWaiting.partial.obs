@@ -1,0 +1,94 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <button type="button" class="chat-ai-wait" data-testid="your-ai-waiting" @click="emit('open')">
+        <Icon name="sparkles" class="chat-ai-wait-ic" />
+        <span class="chat-ai-wait-main">
+            <b>{{ readyTitle(message) }}</b>{{ " " }}
+            <span>{{ message.appName }}, {{ agoWords(new Date(message.preparedAt), new Date(now)) }}</span>
+        </span>
+        <Icon name="right" size="xs" class="chat-ai-wait-go" />
+    </button>
+</template>
+
+<style scoped>
+/* A card of its own over the list, in the church's tint, so it reads as something to do rather than a conversation. */
+.chat-ai-wait {
+    display: flex;
+    flex: none;
+    gap: 10px;
+    align-items: center;
+    padding: 9px 10px 9px 12px;
+    margin: 4px 12px 8px;
+    font: inherit;
+    color: var(--chat-text);
+    text-align: left;
+    cursor: pointer;
+    background: var(--chat-brand-tint);
+    border: 0;
+    border-radius: var(--chat-r-surface);
+    animation: chat-enter var(--chat-t-base) var(--chat-ease-in);
+}
+
+.chat-ai-wait-ic {
+    --chat-ic-size: 18px;
+
+    flex: none;
+    color: var(--chat-brand-ink);
+}
+
+.chat-ai-wait-go {
+    flex: none;
+    color: var(--chat-icon);
+}
+
+.chat-ai-wait-main {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    font-size: var(--chat-fs-ui);
+    line-height: 1.35;
+}
+
+.chat-ai-wait-main b,
+.chat-ai-wait-main span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.chat-ai-wait-main b {
+    font-weight: 600;
+}
+
+.chat-ai-wait-main span {
+    font-size: var(--chat-fs-small);
+    color: var(--chat-text-2);
+}
+</style>
+
+<script setup lang="ts">
+    // The message the person's own AI prepared, waiting over their conversations: whom it is for and
+    // which app wrote it, never its words. Pressing it opens it where it would be sent.
+    import { PropType } from "vue";
+    import { AiMessage } from "../aiCalls.partial";
+    import { agoWords, readyTitle } from "../aiWords.partial";
+    import Icon from "../ui/icon.partial.obs";
+
+    defineProps({
+        message: {
+            type: Object as PropType<AiMessage>,
+            required: true
+        },
+
+        /** The server's time, in epoch ms, which its age is counted from. */
+        now: {
+            type: Number,
+            required: true
+        }
+    });
+
+    const emit = defineEmits<{
+        (e: "open"): void;
+    }>();
+</script>

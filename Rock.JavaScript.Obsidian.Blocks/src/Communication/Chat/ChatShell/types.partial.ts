@@ -1450,6 +1450,9 @@ export type PendingMessage = {
      */
     isFirstMessage?: boolean;
 
+    /** Set on a message the person's own AI prepared, whose words are never kept on the device. */
+    isPrepared?: boolean;
+
     /**
      * The stored message's id once a copy of it reached the page, set as the row goes, so the
      * feed knows the send went rather than was discarded.

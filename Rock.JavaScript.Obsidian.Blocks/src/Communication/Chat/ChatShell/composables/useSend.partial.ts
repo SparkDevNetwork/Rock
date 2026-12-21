@@ -82,7 +82,7 @@ function handBackNotice(error: ChatError): string | null {
 }
 
 /** A try that reached nothing: a call that threw, or one a stopped sender never made. */
-const notSent: SendResult = { ok: false, error: { code: "rpc.transport", severity: "failed" } };
+const notSent: Extract<SendResult, { ok: false }> = { ok: false, error: { code: "rpc.transport", severity: "failed" } };
 
 /**
  * How many times a send waits and tries again while a join is still reaching the platform, after
@@ -505,6 +505,9 @@ export type ForwardSendResult = { ok: true } | {
     isConfirmed?: () => boolean;
 };
 
+/** How a message the person's own AI prepared went, by the platform's own answer. */
+export type PreparedSendResult = { ok: true } | { ok: false, error: ChatError };
+
 /** The sender a shell holds. */
 export type Sender = {
     /** Whether any room still has an unconfirmed send, including one waiting for retry. */
@@ -527,6 +530,13 @@ export type Sender = {
 
     /** Returns this attempt's outcome even when another send fails in the same room. */
     sendForward: (channelId: string, note: string, originalId: number, crossing: QuoteCrossing, key?: string) => Promise<ForwardSendResult>;
+
+    /**
+     * Sends the words of a message the person's own AI prepared, under the message's id. It is
+     * posted only once the platform answers so: a copy of it on the page may be other words
+     * another window sent. A refused one leaves no row, since its words go back to its own box.
+     */
+    sendPrepared: (channelId: string, body: string, key: string, reply?: ReplyTarget) => Promise<PreparedSendResult>;
 
     /**
      * Sends failed rows again, one at a time and oldest first, each once the one before it is
@@ -763,14 +773,9 @@ export function createSender(dependencies: SenderDependencies): Sender {
             return false;
         }
 
-        // A page or live copy may already reflect an edit or deletion. Only the notice is new.
         if (landedKeys.has(row.localId)) {
-            if (result.ok && result.notice && result.id === landedKeys.get(row.localId)) {
-                const held = dependencies.timelines.copies(row.channelId, result.id);
-                const thread = dependencies.threadCopy?.(row.channelId, result.id);
-                for (const copy of thread ? held.concat(thread) : held) {
-                    copy.notice = result.notice;
-                }
+            if (result.ok) {
+                confirm(row, result);
             }
             return true;
         }
@@ -818,6 +823,24 @@ export function createSender(dependencies: SenderDependencies): Sender {
             return false;
         }
 
+        confirm(row, result);
+        return true;
+    }
+
+    /** Puts the message the platform answered on the page in its row's place. */
+    function confirm(row: PendingMessage, result: Extract<SendResult, { ok: true }>): void {
+        // A page or live copy may already reflect an edit or deletion. Only the notice is new.
+        if (landedKeys.has(row.localId)) {
+            if (result.notice && result.id === landedKeys.get(row.localId)) {
+                const held = dependencies.timelines.copies(row.channelId, result.id);
+                const thread = dependencies.threadCopy?.(row.channelId, result.id);
+                for (const copy of thread ? held.concat(thread) : held) {
+                    copy.notice = result.notice;
+                }
+            }
+            return;
+        }
+
         // The confirmed message goes in before the row comes out, so the person never sees
         // their message disappear between the two.
         const isReply = typeof row.parentId === "number";
@@ -853,7 +876,6 @@ export function createSender(dependencies: SenderDependencies): Sender {
         // Where the timelines and the thread report what lands this has settled already; it is
         // said here too, so a send with no thread open to hold its reply still settles.
         landed(confirmed);
-        return true;
     }
 
     /** A copy of a message reached the page; one of this session's sends settles. */
@@ -976,6 +998,47 @@ export function createSender(dependencies: SenderDependencies): Sender {
                 error: row.refusal ?? { code: row.errorCode ?? "rpc.transport", severity: "failed" },
                 isConfirmed: () => row.confirmedId !== undefined
             };
+        },
+
+        sendPrepared: async (channelId, body, key, reply) => {
+            const localId = sendKey(key);
+            if (isStopped || !localId) {
+                return notSent;
+            }
+
+            const row = reactive<PendingMessage>({
+                localId, channelId, body,
+                status: "sending", errorCode: null, startedAt: Date.now(),
+                isPrepared: true,
+                ...(reply ? { parentId: reply.parentId, isShownInChannel: reply.isShownInChannel } : {})
+            });
+            dependencies.motion.sent(localId, quoteKey(channelId, reply?.parentId));
+            rows.push(row);
+            sentKeys.add(localId);
+            await retrying.get(channelId);
+
+            let result = await sendOnce(row);
+            // Posted, with its answer lost: asked again, the platform says whether these were the words.
+            if (!result.ok && isConnectionCause(result.error) && landedKeys.has(localId)) {
+                result = await sendOnce(row);
+            }
+            if (isStopped) {
+                return notSent;
+            }
+            if (result.ok) {
+                confirm(row, result);
+                return { ok: true };
+            }
+
+            const index = rows.indexOf(row);
+            if (index >= 0) {
+                rows.splice(index, 1);
+            }
+            const roomKind = dependencies.roomKind?.(channelId);
+            if (finalRefusals.roomRefusals.includes(result.error.code)) {
+                dependencies.onRoomRefused?.(channelId, inRoomKind(result.error, roomKind));
+            }
+            return { ok: false, error: inRoomKind(result.error, roomKind) };
         },
 
         retryAll: async (localIds: string[]): Promise<boolean> => {

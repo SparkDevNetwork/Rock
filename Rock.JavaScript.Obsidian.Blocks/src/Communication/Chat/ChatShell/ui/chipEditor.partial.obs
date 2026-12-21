@@ -15,7 +15,8 @@
     flex-direction: column;
     min-width: 0;
     min-height: var(--chat-editor-line);
-    max-height: 180px;
+    /* a box whose every word has to be seen says how far it may grow */
+    max-height: var(--chat-ed-max, 180px);
 }
 
 .chat-ed-host .cm-editor {

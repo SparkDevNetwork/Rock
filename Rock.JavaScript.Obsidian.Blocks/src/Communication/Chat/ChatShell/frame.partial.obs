@@ -80,6 +80,9 @@
                                 @markAll="shell.markAll.ask"
                                 @markAllConfirm="shell.markAll.confirm"
                                 @markAllCancel="shell.markAll.cancel">
+                    <template #waiting>
+                        <AiWaiting v-if="aiLine" :message="aiLine" :now="aiNow" @open="onAiLine" />
+                    </template>
                     <template #veil>
                         <PageVeil region="sidebar"
                                   :isRevealed="shell.reveal.state.isSidebarRevealed"
@@ -214,6 +217,8 @@
 
                     <!-- A channel the person is previewing has the join bar in the composer's place. -->
                     <JoinBar v-if="roomBar" ref="joinBar" v-bind="roomBar" />
+
+                    <AiBox v-else-if="aiBox && aiPlace === 'conversation'" v-bind="aiBox" :key="aiKey" :isLocked="composerAccess.isLocked" :lockedReason="composerAccess.lockedReason" :emojiSource="emojiSource" @overLimit="onOverLimit" @emojiPickerOpen="onEmojiPickerOpen" @emojiChosen="onEmojiChosen" />
 
                     <Composer v-else-if="activeChannelId"
                               isTextKeptOnSend
@@ -350,6 +355,9 @@
                                 @emojiChosen="onEmojiChosen">
                         <template #notice>
                             <div ref="viewNoticePlace" class="chat-notice-place"></div>
+                        </template>
+                        <template v-if="aiBox && aiPlace === 'new'" #composer>
+                            <AiBox v-bind="aiBox" :key="aiKey" :isLocked="composerAccess.isLocked" :lockedReason="lockedReason(null, shell.state.service)" :emojiSource="emojiSource" @overLimit="onOverLimit" @emojiPickerOpen="onEmojiPickerOpen" @emojiChosen="onEmojiChosen" />
                         </template>
                         <!-- The conversation found, drawn as its own feed draws it, with nothing to act on, under the view's To and notice rather than a header. -->
                         <template #history>
@@ -569,6 +577,7 @@
                             <template #composer>
                                 <div ref="threadNoticePlace" class="chat-notice-place"></div>
                                 <JoinBar v-if="roomBar" ref="threadJoinBar" v-bind="roomBar" />
+                                <AiBox v-else-if="aiBox && aiPlace === 'thread'" v-bind="aiBox" :key="aiKey" class="is-thread" :isLocked="composerAccess.isLocked" :lockedReason="composerAccess.lockedReason" :emojiSource="emojiSource" @overLimit="onOverLimit" @emojiPickerOpen="onEmojiPickerOpen" @emojiChosen="onEmojiChosen" />
                                 <Composer v-else
                                           isTextKeptOnSend
                                           isThread
@@ -1207,6 +1216,9 @@
     import Dot from "./ui/dot.partial.obs";
     import { useLaterClock } from "./sendLater.partial";
     import { scheduleBlock, scheduledLine } from "./composables/useScheduled.partial";
+    import AiBox from "./components/aiBox.partial.obs";
+    import AiWaiting from "./components/aiWaiting.partial.obs";
+    import { useAiView } from "./composables/useAiView.partial";
     import Composer from "./components/composer.partial.obs";
     import ConversationDetails from "./components/conversationDetails.partial.obs";
     import { DirectMessageDraft, recentPeople } from "./composables/useDirectMessage.partial";
@@ -1470,6 +1482,11 @@
         onPinOpen, onPinUnpin
     } = frame;
 
+    const { line: aiLine, place: aiPlace, box: aiBox, now: aiNow, onLine: onAiLine } = useAiView({ shell, activeChannelId, drawnThread, mainView, askFocus, openMainView, openPlace, onSelect, showNotice });
+
+    /** One box for each message, so another one opened begins held, with its own words. */
+    const aiKey = computed((): string => shell.value.ai.message.state.opened?.id ?? "");
+
     const frameElement = ref<HTMLElement>();
     const panelInner = ref<HTMLElement>();
     const hasThreadSplitter = computed(() => shownPanel.value === "thread" && threadMaxWidth.value > 0);
@@ -1692,7 +1709,7 @@
         conversationTray, threadTray, conversationDraft, threadDraft, openingDraft, isAttachOffered, conversationSends, conversationFailure, threadSends, threadFailure, threadComposerKey, conversationTyping, threadTyping,
         onMentionQuery, onComposerFocus, onDraftText, onDraftAlsoSent, onDraftMention, onConversationDragOver, onConversationDrop,
         onSendReply, onEmojiPickerOpen, onEmojiChosen, onRetry, onRetryFailed, onDiscardFailed, mentionSourceFor
-    } = useComposers({ shell, activeChannelId, activeRow, isJoinBarShown, drawnThread, panelKind, isPanelHidden, conversationQuoteKey, threadQuoteKey });
+    } = useComposers({ shell, activeChannelId, activeRow, isJoinBarShown, isBoxTaken: () => aiPlace.value === "conversation", drawnThread, panelKind, isPanelHidden, conversationQuoteKey, threadQuoteKey });
 
     // What the whole session shares, read by any part however deep: whether the chat is at a
     // phone's width, who is signed in (replaced when a birthdate answer lets a new session in), the

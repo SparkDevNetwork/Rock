@@ -75,6 +75,7 @@ function build() {
         activeChannelId,
         activeRow: ref(null),
         isJoinBarShown: ref(false),
+        isBoxTaken: () => false,
         drawnThread,
         panelKind: ref("thread"),
         isPanelHidden: ref(false),

@@ -1,0 +1,82 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <div data-testid="your-ai-activity-page">
+        <InlineNotice :note="keptNote" />
+
+        <EmptyState v-if="!rows && isWaiting" :text="waitingSentence" />
+        <EmptyState v-else-if="!rows && state.activityError"
+                    tone="error"
+                    title="Couldn't load what your AI did."
+                    actionLabel="Try again"
+                    data-testid="your-ai-activity-failed"
+                    @action="settings.loadActivity" />
+        <SettingGroup v-else-if="!rows" ariaLabel="AI activity" aria-busy="true">
+            <Skeleton v-for="n in 3" :key="n" shape="text" />
+        </SettingGroup>
+        <EmptyState v-else-if="rows.length === 0" icon="sparkles" title="Nothing yet" text="What your AI does in chat is listed here." data-testid="your-ai-activity-empty" />
+
+        <template v-else>
+            <SettingGroup v-for="day in days" :key="day.label" :label="day.label" isList>
+                <SettingRow v-for="row in day.rows"
+                            :key="row.id"
+                            :title="activityTitle(row)"
+                            :sub="activityLine(row)"
+                            :value="timeLabel(new Date(row.at))"
+                            data-testid="your-ai-activity-row" />
+            </SettingGroup>
+            <LoadMoreRow v-if="state.hasMoreActivity"
+                         name="your-ai-activity"
+                         label="Show more"
+                         :load="settings.moreActivity"
+                         :isLoading="state.isActivityLoading"
+                         :isFailed="!!state.activityError"
+                         failure="Couldn't load more." />
+        </template>
+    </div>
+</template>
+
+<script setup lang="ts">
+    // What the person's own AI did in chat, newest first under its days: which app, where and what came
+    // of it, never the words it read or wrote.
+    import { computed, inject, onMounted } from "vue";
+    import { AiActivity } from "../aiCalls.partial";
+    import { activityLine, activityTitle } from "../aiWords.partial";
+    import { useChatSession } from "../chatSession.partial";
+    import { isHeldByConnection, waitingSentence } from "../connection.partial";
+    import { dayLabel, timeLabel } from "../feedLayout.partial";
+    import { shellAiKey } from "../shellAi.partial";
+    import EmptyState from "../ui/emptyState.partial.obs";
+    import InlineNotice, { Note } from "../ui/inlineNotice.partial.obs";
+    import LoadMoreRow from "../ui/loadMoreRow.partial.obs";
+    import SettingGroup from "../ui/settingGroup.partial.obs";
+    import SettingRow from "../ui/settingRow.partial.obs";
+    import Skeleton from "../ui/skeleton.partial.obs";
+
+    const settings = inject(shellAiKey)!.current.settings;
+    const state = settings.state;
+    const { connection } = useChatSession();
+
+    const keptNote: Note = { kind: "info", text: "What your AI did in chat, without the words. Kept for 90 days." };
+
+    const rows = computed(() => state.activity);
+    const isWaiting = computed((): boolean => isHeldByConnection(state.activityError, connection?.value));
+
+    /** The rows under the day each was done, in the reader's own calendar. */
+    const days = computed((): Array<{ label: string, rows: AiActivity[] }> => {
+        const now = new Date();
+        const grouped: Array<{ label: string, rows: AiActivity[] }> = [];
+        for (const row of rows.value ?? []) {
+            const label = dayLabel(new Date(row.at), now);
+            const last = grouped[grouped.length - 1];
+            if (last?.label === label) {
+                last.rows.push(row);
+            }
+            else {
+                grouped.push({ label, rows: [row] });
+            }
+        }
+        return grouped;
+    });
+
+    onMounted(() => void settings.loadActivity());
+</script>

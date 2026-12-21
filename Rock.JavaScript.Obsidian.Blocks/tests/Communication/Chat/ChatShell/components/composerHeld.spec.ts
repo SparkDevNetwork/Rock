@@ -1,0 +1,158 @@
+// <copyright>
+// Copyright by the Spark Development Network
+//
+// Licensed under the Rock Community License (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.rockrms.com/license
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+// </copyright>
+//
+// The box holding a message the person's own AI prepared, mounted: its words are held until the person
+// goes into the box themselves, and its strip says who wrote them and who can read them.
+import { mount, VueWrapper } from "@vue/test-utils";
+import { nextTick } from "vue";
+import AiBox from "../../../../../src/Communication/Chat/ChatShell/components/aiBox.partial.obs";
+import AiWaiting from "../../../../../src/Communication/Chat/ChatShell/components/aiWaiting.partial.obs";
+import { preparedMessage } from "../aiShapes";
+import { computerOf, providedSession } from "../sessionShapes";
+
+let wrapper: VueWrapper | null = null;
+
+const now = Date.parse("2026-12-21T15:02:10Z");
+
+function mountBox(props: Record<string, unknown> = {}, isPhone = false): VueWrapper {
+    wrapper = mount(AiBox, {
+        global: { provide: providedSession({ isPhone, computer: computerOf() }) },
+        props: { message: preparedMessage(), text: "Setup starts at 8.", now, isChannel: true, ...props },
+        attachTo: document.body
+    });
+    return wrapper;
+}
+
+function strip(w: VueWrapper): string {
+    return w.get("[data-testid='your-ai-strip']").text().replace(/\s+/g, " ").trim();
+}
+
+const editor = (w: VueWrapper): ReturnType<VueWrapper["get"]> => w.get("[data-testid='composer-input']");
+
+afterEach(() => {
+    wrapper?.unmount();
+    wrapper = null;
+    document.body.innerHTML = "";
+});
+
+describe("the held box", () => {
+    test("Enter and Send send nothing while it is held", async () => {
+        const w = mountBox();
+
+        await editor(w).trigger("keydown", { key: "Enter" });
+        await w.get("form").trigger("submit");
+
+        expect(w.emitted("send")).toBeUndefined();
+    });
+
+    test("focus put in the box by the page is not the person going into it", async () => {
+        const w = mountBox();
+
+        (editor(w).element as HTMLElement).focus();
+        await nextTick();
+
+        expect(w.emitted("engage")).toBeUndefined();
+    });
+
+    test("a click on the words is, and one on the buttons beside them is not", async () => {
+        const w = mountBox();
+
+        await w.get("[data-testid='composer-send']").trigger("click");
+        expect(w.emitted("engage")).toBeUndefined();
+
+        await editor(w).trigger("click");
+        expect(w.emitted("engage")).toHaveLength(1);
+    });
+
+    test("Tab into the words is too", async () => {
+        const w = mountBox();
+
+        document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+        (editor(w).element as HTMLElement).focus();
+        await nextTick();
+
+        expect(w.emitted("engage")).toHaveLength(1);
+    });
+
+    test("once let go, Enter sends the words in the box", async () => {
+        const w = mountBox({ isHeld: false });
+
+        await editor(w).trigger("keydown", { key: "Enter" });
+
+        expect(w.emitted("send")).toEqual([["Setup starts at 8."]]);
+    });
+
+    test("the paperclip and the clock are greyed, as only words can go", () => {
+        const w = mountBox();
+
+        expect(w.findAll("input[type='file']")).toHaveLength(0);
+        const greyed = w.findAll("button[aria-disabled='true'], button:disabled").map(button => button.attributes("aria-label") ?? "");
+        expect(greyed.some(label => /attach|file/i.test(label))).toBe(true);
+        expect(greyed.some(label => /later/i.test(label))).toBe(true);
+    });
+});
+
+describe("the strip", () => {
+    test("says whom it is for, who wrote it and who can read it", () => {
+        expect(strip(mountBox())).toContain("Ready to send to Volunteer Team");
+        expect(strip(wrapper!)).toContain("Written by Claude Code 2 minutes ago. 42 members can read it.");
+        expect(wrapper!.get("[data-testid='your-ai-audience']").text()).toBe("42 members can read it.");
+    });
+
+    test("names the one person a direct message is for", () => {
+        const message = preparedMessage({ conversationName: "Marcus Webb", audience: { kind: "person" } });
+        expect(strip(mountBox({ message, firstName: "Marcus" }))).toContain("Only Marcus will see it.");
+    });
+
+    test("says the person's own draft is kept, only when there is one", async () => {
+        const w = mountBox();
+        expect(strip(w)).not.toContain("draft");
+
+        await w.setProps({ isDraftKept: true });
+        expect(strip(w)).toContain("Your draft is kept.");
+    });
+
+    test("on a phone says to tap the box", () => {
+        expect(strip(mountBox({}, true))).toContain("Tap the box to check it, then Send.");
+    });
+
+    test("one that is gone says so and closes, with nothing to send", async () => {
+        const w = mountBox({ isGone: true, text: "" });
+
+        expect(strip(w)).toContain("This message is no longer available");
+        expect(strip(w)).toContain("Ask your AI to prepare it again.");
+        await w.get("[data-testid='your-ai-discard']").trigger("click");
+        expect(w.emitted("discard")).toHaveLength(1);
+        expect(w.get("[data-testid='your-ai-discard']").text()).toBe("Close");
+    });
+
+    test("a refused send is said under it, with the words still in the box", () => {
+        const w = mountBox({ refusal: "You can't post here right now." });
+
+        expect(w.get("[data-testid='your-ai-notice']").text()).toContain("You can't post here right now.");
+        expect(editor(w).text()).toContain("Setup starts at 8.");
+    });
+});
+
+test("the waiting line names whom it is for and which app wrote it, never its words", async () => {
+    wrapper = mount(AiWaiting, { props: { message: preparedMessage(), now } });
+
+    expect(wrapper.text()).toContain("Ready to send to Volunteer Team");
+    expect(wrapper.text()).toContain("Claude Code, 2 minutes ago");
+    expect(wrapper.text()).not.toContain("Setup");
+    await wrapper.trigger("click");
+    expect(wrapper.emitted("open")).toHaveLength(1);
+});

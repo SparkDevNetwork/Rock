@@ -131,8 +131,11 @@
                 </div>
 
                 <slot name="notice" />
+                <!-- What the owner draws in the box's place, as the message the person's own AI prepared. -->
+                <slot v-if="$slots.composer" name="composer" />
                 <!-- The conversation's own composer, this view's hint in its foot in place of the key hint. -->
-                <Composer :title="isFound ? foundTitle : startTitle"
+                <Composer v-else
+                          :title="isFound ? foundTitle : startTitle"
                           :isDisabled="isLocked"
                           :isLocked="isServiceLocked"
                           :lockedReason="lockedReason"

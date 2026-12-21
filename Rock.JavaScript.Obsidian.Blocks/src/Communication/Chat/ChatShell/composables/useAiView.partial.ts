@@ -1,0 +1,248 @@
+// <copyright>
+// Copyright by the Spark Development Network
+//
+// Licensed under the Rock Community License (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.rockrms.com/license
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+// </copyright>
+//
+// Where the message a person's own AI prepared is drawn: the line over the list while it waits, or
+// while it is open somewhere else, and one box in the place it would be sent, the conversation, its
+// thread, or New message for a person with no conversation yet. It never changes what is on screen
+// by itself; only a press on the line does.
+import { computed, nextTick, onScopeDispose, Ref, ref, watch } from "vue";
+import type { AiMessage } from "../aiCalls.partial";
+import { goneSentence } from "../aiWords.partial";
+import type { ChatShell } from "../shell.partial";
+import type { SidebarRow } from "../types.partial";
+import type { AiMessageState } from "./useAiMessage.partial";
+import type { Frame } from "./useFrameView.partial";
+import { ActionNotice, quoteKey } from "./useMessageActions.partial";
+import type { OpenThreadState } from "./useThreads.partial";
+
+/** How often the words for its age are drawn again while one is on screen, in ms. */
+const ageEveryMs = 30_000;
+
+/** Why a room refuses a send only for now, so the message waits rather than being lost. */
+const passingCodes = ["rpc.read_only", "rpc.maintenance"];
+
+/** What the prepared message's view reads from the frame. */
+export type AiViewDependencies = Pick<Frame, "askFocus" | "openMainView" | "openPlace" | "onSelect" | "mainView"> & {
+    shell: Readonly<Ref<ChatShell>>;
+    activeChannelId: Readonly<Ref<string | null>>;
+
+    /** The thread the drawer draws. */
+    drawnThread: Readonly<Ref<OpenThreadState | null>>;
+
+    showNotice: (notice: ActionNotice) => void;
+};
+
+/** The box the prepared message stands in for. */
+export type AiPlace = "conversation" | "thread" | "new";
+
+/** What the box takes wherever it stands; its place adds what the place alone knows. */
+export type AiBoxValues = Pick<AiMessageState, "text" | "refusal" | "isGone" | "isHeld" | "isSending"> & {
+    message: AiMessage;
+    isDraftKept: boolean;
+    firstName: string | null;
+    now: number;
+    isChannel: boolean;
+    maxLength: number;
+    onEngage: () => void;
+    onEdit: (text: string) => void;
+    onSend: (body: string) => void;
+    onDiscard: () => void;
+};
+
+/** What the frame draws of it. */
+export type AiView = {
+    /** The message the line over the list names, or null for no line. */
+    line: Readonly<Ref<AiMessage | null>>;
+
+    /** The box it is drawn in now, or null while its place is not on screen. */
+    place: Readonly<Ref<AiPlace | null>>;
+
+    /** What the box takes, wherever it is. */
+    box: Readonly<Ref<AiBoxValues | null>>;
+
+    /** The server's time, for its age. */
+    now: Readonly<Ref<number>>;
+
+    /** The line was pressed. */
+    onLine: () => Promise<void>;
+};
+
+/**
+ * Creates the view of the prepared message.
+ *
+ * @param dependencies What it reads from the frame.
+ *
+ * @returns What the frame draws.
+ */
+export function useAiView(dependencies: AiViewDependencies): AiView {
+    const { shell, activeChannelId, drawnThread, mainView } = dependencies;
+    const held = computed(() => shell.value.ai.message);
+    const state = computed(() => held.value.state);
+    const opened = computed(() => state.value.opened);
+    const now = ref(serverNow());
+
+    function serverNow(): number {
+        return shell.value.presence.status.now();
+    }
+
+    const place = computed((): AiPlace | null => {
+        const message = opened.value;
+        // On its way to a conversation it is a row there, as any message being sent is.
+        if (!message || state.value.isSending && message.channelId) {
+            return null;
+        }
+        if (!message.channelId) {
+            const chosen = shell.value.directMessages.chosen;
+            return mainView.value === "newdm" && chosen.length === 1 && chosen[0].person_alias_guid.toLowerCase() === message.recipientId ? "new" : null;
+        }
+        if (message.rootId !== null) {
+            const thread = drawnThread.value;
+            return thread?.channelId === message.channelId && thread.rootId === message.rootId ? "thread" : null;
+        }
+        return message.channelId === activeChannelId.value ? "conversation" : null;
+    });
+
+    /** One already open is gone back to before a newer one can be opened, so it has the line first. */
+    const line = computed((): AiMessage | null => {
+        if (opened.value && !place.value && !state.value.isGone && !state.value.isSending) {
+            return opened.value;
+        }
+        return state.value.waiting;
+    });
+
+    const row = computed((): SidebarRow | null => opened.value?.channelId ? shell.value.channels.rowOf(opened.value.channelId) ?? null : null);
+
+    const firstName = computed((): string | null => {
+        const people = place.value === "new" ? shell.value.directMessages.chosen : row.value?.dm_people;
+        return people?.length === 1 ? people[0].nick_name : null;
+    });
+
+    const box = computed((): AiBoxValues | null => {
+        const message = opened.value;
+        if (!message || !place.value) {
+            return null;
+        }
+        const draft = message.channelId ? shell.value.drafts.of(quoteKey(message.channelId, message.rootId ?? undefined)).text : shell.value.directMessages.boxText;
+        return {
+            message,
+            text: state.value.text,
+            refusal: state.value.refusal,
+            isGone: state.value.isGone,
+            isHeld: state.value.isHeld,
+            isSending: state.value.isSending,
+            isDraftKept: draft.trim() !== "",
+            firstName: firstName.value,
+            now: now.value,
+            isChannel: row.value?.room_kind === "channel",
+            maxLength: row.value?.max_length ?? 0,
+            onEngage: () => held.value.engage(),
+            onEdit: (text: string) => held.value.edit(text),
+            onSend: (body: string) => void send(body),
+            onDiscard: () => void discard()
+        };
+    });
+
+    /** Where the keyboard goes once the box is the person's own again, or their message's. */
+    function focusBox(within: AiPlace | null): void {
+        void nextTick(() => dependencies.askFocus(["composer", "header"], { within: within === "thread" ? "panel" : "main" }));
+    }
+
+    async function send(body: string): Promise<void> {
+        const from = place.value;
+        const sending = held.value.send(body);
+        // the box went with the press, and what is written next is the person's own
+        if (from !== "new") {
+            focusBox(from);
+        }
+        await sending;
+        if (from === "new" || opened.value) {
+            focusBox(place.value ?? "conversation");
+        }
+    }
+
+    async function discard(): Promise<void> {
+        const from = place.value;
+        const discarding = held.value.discard();
+        focusBox(from);
+        await discarding;
+    }
+
+    /** Puts the open message's place on screen. */
+    async function show(message: AiMessage): Promise<void> {
+        const from = shell.value;
+        if (!message.channelId) {
+            const person = await from.ai.personOf(message);
+            if (person && from === shell.value && opened.value?.id === message.id) {
+                await dependencies.openMainView("newdm", [person]);
+            }
+            return;
+        }
+
+        if (message.rootId === null) {
+            void dependencies.onSelect(message.channelId);
+        }
+        else {
+            dependencies.openPlace(message.channelId, message.rootId, null);
+        }
+
+        // Shares the open just asked for. A conversation closed to the person leaves nowhere to say
+        // that the message went with it, so a notice does.
+        if (await from.reloadChannel(message.channelId) === "refused" && opened.value?.id === message.id) {
+            await from.ai.message.discard();
+            dependencies.showNotice({ code: "ai-message-gone", text: goneSentence, icon: "alert" });
+        }
+    }
+
+    async function onLine(): Promise<void> {
+        const message = line.value;
+        if (!message) {
+            return;
+        }
+        const target = message.id === opened.value?.id ? message : await held.value.open();
+        if (target) {
+            await show(target);
+        }
+    }
+
+    // A block, a leave or a ban since closes the conversation to the person: the words go. One that
+    // only refuses for now, as while the church is read only, keeps them behind its locked bar.
+    watch(() => {
+        const at = row.value;
+        return !!opened.value && at?.can_post === false && !passingCodes.includes(at.can_post_code ?? "");
+    }, isClosed => {
+        if (!isClosed || state.value.isGone) {
+            return;
+        }
+        const isShown = place.value !== null;
+        held.value.lose();
+        if (!isShown) {
+            void held.value.discard();
+        }
+    });
+
+    // Its age is only drawn, so the clock that moves it runs only while there is one to draw.
+    let age: ReturnType<typeof setInterval> | undefined;
+    watch(() => !!(line.value || opened.value), isDrawn => {
+        clearInterval(age);
+        if (isDrawn) {
+            now.value = serverNow();
+            age = setInterval(() => now.value = serverNow(), ageEveryMs);
+        }
+    }, { immediate: true });
+    onScopeDispose(() => clearInterval(age));
+
+    return { line, place, box, now, onLine };
+}

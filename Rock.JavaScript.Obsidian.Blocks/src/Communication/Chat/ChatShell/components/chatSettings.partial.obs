@@ -22,7 +22,7 @@
                          v-bind="railKeys.itemAttrs(one.key)"
                          :data-autofocus="one.key === shownSection || undefined"
                          :data-section="one.key"
-                         data-testid="settings-section"
+                         :data-testid="one.key === 'ai' ? 'your-ai-settings' : 'settings-section'"
                          @click="openSection(one.key)">
                     <template #face>
                         <Avatar v-if="one.key === 'you'" :people="[{ name: me.name, photoUrl: me.photoUrl }]" :size="20" />
@@ -56,7 +56,7 @@
                             :value="one.key === 'notifications' ? pushValue : null"
                             isLink
                             :data-section="one.key"
-                            data-testid="settings-section"
+                            :data-testid="one.key === 'ai' ? 'your-ai-settings' : 'settings-section'"
                             @click="openSection(one.key)" />
             </SettingGroup>
         </template>
@@ -221,6 +221,8 @@
                     </SettingGroup>
                 </template>
 
+                <YourAi v-else-if="shownSection === 'ai'" @connect="isAiConnectOpen = true" @activity="isAiActivityOpen = true" />
+
                 <template v-else-if="shownSection === 'about'">
                     <div class="chat-ms-id">
                         <RockChatLogo />
@@ -243,6 +245,14 @@
                                     @click="isShortcutsOpen = true" />
                     </SettingGroup>
                 </template>
+            </SurfacePage>
+
+            <SurfacePage v-if="isAiOffered" :isOpen="isAiConnectOpen" title="Connect an app" @back="isAiConnectOpen = false">
+                <AiConnect />
+            </SurfacePage>
+
+            <SurfacePage v-if="isAiOffered" :isOpen="isAiActivityOpen" title="AI activity" @back="isAiActivityOpen = false">
+                <AiActivity />
             </SurfacePage>
 
             <SurfacePage :isOpen="isSoundsOpen" title="Sounds" @back="isSoundsOpen = false">
@@ -462,7 +472,7 @@
 </style>
 
 <script setup lang="ts">
-    import { computed, nextTick, onBeforeUnmount, PropType, ref, watch } from "vue";
+    import { computed, inject, nextTick, onBeforeUnmount, PropType, ref, watch } from "vue";
     import { busyEndOf, MeKey, MeSettings, meTitles, notifyDefaults, NotifyDefault, NotifyKey, NotifySettings, SidebarKey, sidebarDefaults, SidebarSettings, StatusChoice } from "../composables/usePrefs.partial";
     import { PushSound, PushState } from "../composables/usePush.partial";
     import { useDesktopApp } from "../composables/useDesktopApp.partial";
@@ -502,12 +512,16 @@
     import PushSwitch from "./pushSwitch.partial.obs";
     import StartupSwitch from "./startupSwitch.partial.obs";
     import StatusMenu from "./statusMenu.partial.obs";
+    import AiActivity from "./aiActivity.partial.obs";
+    import AiConnect from "./aiConnect.partial.obs";
+    import YourAi from "./yourAi.partial.obs";
+    import { shellAiKey } from "../shellAi.partial";
     import { statusRetryingWords } from "../composables/statusTabs.partial";
 
     // #region Types
 
     /** A section of the window: what the person changes, by what it is about. */
-    type SectionKey = "you" | "notifications" | "appearance" | "conversations" | "desktop" | "about";
+    type SectionKey = "you" | "notifications" | "appearance" | "conversations" | "desktop" | "ai" | "about";
 
     // #endregion Types
 
@@ -671,6 +685,9 @@
     const isApp = !!window.rockChatDesktop;
     const desktop = useDesktopApp();
 
+    /** Whether the church and Rock let this person use an AI in chat, or would once they give a birth date. */
+    const isAiOffered = (inject(shellAiKey, null)?.current.availability ?? "hidden") !== "hidden";
+
     /** The sections in their order; the desktop app's own is drawn in it alone. */
     const sections: Array<{ key: SectionKey, name: string, icon: string }> = [
         { key: "you", name: "You", icon: "" },
@@ -678,6 +695,7 @@
         { key: "appearance", name: "Appearance", icon: "palette" },
         { key: "conversations", name: "Conversations", icon: "message" },
         ...(isApp ? [{ key: "desktop" as const, name: "Desktop app", icon: "monitor" }] : []),
+        ...(isAiOffered ? [{ key: "ai" as const, name: "Your AI", icon: "sparkles" }] : []),
         { key: "about", name: "About", icon: "info" }
     ];
 
@@ -713,6 +731,10 @@
     const isSoundsOpen = ref(false);
     const isWordsOpen = ref(false);
     const isShortcutsOpen = ref(false);
+
+    /** Whether the window is turned to how an app is connected, or to what the person's AI did. */
+    const isAiConnectOpen = ref(false);
+    const isAiActivityOpen = ref(false);
 
     /** Whether the Desktop apps row asks before it signs them out. */
     const isSignOutAsked = ref(false);
@@ -1103,6 +1125,8 @@
         isSoundsOpen.value = false;
         isWordsOpen.value = false;
         isShortcutsOpen.value = false;
+        isAiConnectOpen.value = false;
+        isAiActivityOpen.value = false;
     }
 
     // #endregion Functions

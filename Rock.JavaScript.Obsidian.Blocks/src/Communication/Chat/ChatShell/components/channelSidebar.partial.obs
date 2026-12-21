@@ -46,6 +46,9 @@
             </span>
         </div>
 
+        <!-- What waits for the person above every conversation, as a message their own AI prepared. -->
+        <slot name="waiting" />
+
         <nav ref="listElement"
              class="chat-side-list"
              :class="{ 'is-compact': isCompact }"

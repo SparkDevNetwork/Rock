@@ -130,6 +130,8 @@
         // Two ticks, Tabler's checks: every conversation read, where one tick marks a chosen item.
         "checks": [{ d: "m7 12 5 5L22 7" }, { d: "m2 12 5 5m5-5 5-5" }],
         "clock": [{ cx: 12, cy: 12, r: 9 }, { d: "M12 7v5l3 3" }],
+        // Tabler's sparkles: what a person's own AI does or wrote.
+        "sparkles": [{ d: "M16 18a2 2 0 0 1 2 2 2 2 0 0 1 2-2 2 2 0 0 1-2-2 2 2 0 0 1-2 2M16 6a2 2 0 0 1 2 2 2 2 0 0 1 2-2 2 2 0 0 1-2-2 2 2 0 0 1-2 2M9 18a6 6 0 0 1 6-6 6 6 0 0 1-6-6 6 6 0 0 1-6 6 6 6 0 0 1 6 6" }],
         "calendar": [{ x: 4, y: 5, width: 16, height: 16, rx: 2 }, { d: "M16 3v4M8 3v4M4 11h16" }],
         "plus": [{ d: "M12 5v14M5 12h14" }],
         // The letters GIF in a rounded box, as a menu item and a picker name a GIF.

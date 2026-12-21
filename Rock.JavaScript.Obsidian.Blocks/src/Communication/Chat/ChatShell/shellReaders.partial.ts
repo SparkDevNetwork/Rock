@@ -22,6 +22,7 @@
 import { provide, Ref } from "vue";
 import { attachmentViewsKey } from "./composables/useAttachments.partial";
 import { gifsKey } from "./composables/useGifs.partial";
+import { shellAiKey } from "./shellAi.partial";
 import { nameBadgesKey } from "./composables/useNameBadges.partial";
 import { presenceStatusKey } from "./composables/usePresenceStatus.partial";
 import { messageMotionKey } from "./messageMotion.partial";
@@ -65,6 +66,13 @@ export function provideShellReaders(shell: Readonly<Ref<ChatShell>>): void {
         search: (query, page, signal) => shell.value.gifs.search(query, page, signal),
         covers: () => shell.value.gifs.covers(),
         turnOff: () => shell.value.gifs.turnOff()
+    });
+
+    // Settings reads the person's own AI here, from whichever shell is current.
+    provide(shellAiKey, {
+        get current() {
+            return shell.value.ai;
+        }
     });
 
     // Every row and view reads what happened to its messages through this, from whichever shell is

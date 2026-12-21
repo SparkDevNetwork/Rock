@@ -46,6 +46,7 @@ import { createMarkAll } from "../../../../src/Communication/Chat/ChatShell/comp
 import { createChannelStore } from "../../../../src/Communication/Chat/ChatShell/stores/channelStore.partial";
 import { Gifs, gifsKey } from "../../../../src/Communication/Chat/ChatShell/composables/useGifs.partial";
 import { createMessageMotion } from "../../../../src/Communication/Chat/ChatShell/messageMotion.partial";
+import { fakeAi } from "./aiShapes";
 import { online } from "./statusShapes";
 import { badgesIn, chatSheet, createStatusStore, shellFolder, StatusStore, styleRules } from "./statusStore";
 import { typeOver, typeText } from "../messageBox";
@@ -377,6 +378,8 @@ function fakeShell(): Record<string, unknown> {
         members: fakeMembers(),
         search: fakeSearch(),
         prefs: fakePrefs(),
+        // nobody here may use an AI, so nothing it draws shows
+        ai: fakeAi(),
         blocks: fakeBlocks(),
         reports: fakeReports(),
         forwards: fakeForwards(),

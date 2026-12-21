@@ -1,0 +1,192 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <div class="chat-ai" data-testid="your-ai-section">
+        <InlineNotice class="chat-ai-note" :note="companyNote" />
+
+        <SettingGroup v-if="ai.availability === 'birth_date_needed'">
+            <SettingSwitch name="ai_on" :title="switchTitle" description="Add your birth date to your profile first" isDisabled />
+        </SettingGroup>
+        <EmptyState v-else-if="isWaiting" :text="waitingSentence" />
+        <EmptyState v-else-if="!settings && state.error"
+                    tone="error"
+                    title="Couldn't load your AI settings."
+                    actionLabel="Try again"
+                    data-testid="your-ai-failed"
+                    @action="ai.settings.load" />
+        <SettingGroup v-else-if="!settings" :ariaLabel="switchTitle" aria-busy="true">
+            <Skeleton shape="text" />
+        </SettingGroup>
+
+        <template v-else>
+            <SettingGroup>
+                <SettingSwitch name="ai_on"
+                               :title="switchTitle"
+                               description="It reads what you can read and prepares messages. Only you can send them."
+                               :isOn="settings.isOn"
+                               :note="state.notes.isOn ?? null"
+                               @toggle="ai.settings.save('isOn', $event)" />
+            </SettingGroup>
+
+            <template v-if="settings.isOn">
+                <SettingGroup v-if="ai.assistantUrl" label="In Rock">
+                    <SettingRow title="Rock Chat Assistant"
+                                sub="Its answers are deleted after a day"
+                                value="Open"
+                                isLink
+                                data-testid="your-ai-assistant"
+                                @click="openAssistant" />
+                </SettingGroup>
+
+                <SettingGroup ref="appsGroup" label="Apps outside Rock">
+                    <SettingRow v-for="app in settings.apps"
+                                :key="app.id"
+                                :title="askingId === app.id ? `Disconnect ${app.name}?` : app.name"
+                                :sub="askingId === app.id ? 'It can no longer read your chat or prepare messages.' : appLine(app, new Date())"
+                                :note="state.appNotes[app.id] ?? null"
+                                :isAsking="askingId === app.id"
+                                :data-app="app.id"
+                                data-testid="your-ai-app"
+                                @keydown.esc="onAskEscape($event, app)">
+                        <template v-if="askingId === app.id">
+                            <Button size="sm" data-part="no" @click="ask(app, false)">Cancel</Button>
+                            <Button kind="brand" size="sm" data-testid="your-ai-disconnect-yes" @click="onDisconnect(app)">Disconnect</Button>
+                        </template>
+                        <Button v-else
+                                size="sm"
+                                data-part="ask"
+                                :busy="!!state.leaving[app.id]"
+                                :aria-label="`Disconnect ${app.name}`"
+                                data-testid="your-ai-disconnect"
+                                @click="ask(app, true)">Disconnect</Button>
+                    </SettingRow>
+                    <SettingSwitch name="ai_private"
+                                   title="Private conversations"
+                                   description="Direct messages, group messages and private channels. When off, apps read public channels only"
+                                   :isOn="settings.isPrivateAllowed"
+                                   :note="state.notes.isPrivateAllowed ?? null"
+                                   @toggle="ai.settings.save('isPrivateAllowed', $event)" />
+                    <SettingRow v-if="ai.serverAddress"
+                                title="Connect an app"
+                                isLink
+                                data-testid="your-ai-connect"
+                                @click="emit('connect')" />
+                </SettingGroup>
+
+                <SettingGroup label="What it did">
+                    <SettingRow title="AI activity"
+                                :value="activityValue"
+                                isLink
+                                data-testid="your-ai-activity"
+                                @click="emit('activity')" />
+                </SettingGroup>
+            </template>
+        </template>
+    </div>
+</template>
+
+<style scoped>
+/* A section's groups stand as far apart as every section's. */
+.chat-ai {
+    --chat-sg-gap: 24px;
+}
+
+/* The switch is what the note is about, so it stands nearer than a group of its own would. */
+.chat-ai-note {
+    --chat-sg-gap: 16px;
+}
+</style>
+
+<script setup lang="ts">
+    // What the person allows their own AI in chat: whether it may use chat at all, the church's own
+    // assistant, the apps outside Rock they connected and how much those may read, and what it did.
+    // Where its words go is said before the switch, since that is what turning it on decides.
+    import { computed, inject, nextTick, onMounted, ref } from "vue";
+    import { AiApp } from "../aiCalls.partial";
+    import { appLine } from "../aiWords.partial";
+    import { useChatSession } from "../chatSession.partial";
+    import { isHeldByConnection, waitingSentence } from "../connection.partial";
+    import { shellAiKey } from "../shellAi.partial";
+    import Button from "../ui/button.partial.obs";
+    import EmptyState from "../ui/emptyState.partial.obs";
+    import InlineNotice, { Note } from "../ui/inlineNotice.partial.obs";
+    import SettingGroup from "../ui/settingGroup.partial.obs";
+    import SettingRow from "../ui/settingRow.partial.obs";
+    import SettingSwitch from "../ui/settingSwitch.partial.obs";
+    import Skeleton from "../ui/skeleton.partial.obs";
+
+    const emit = defineEmits<{
+        /** To the page that says how to connect an app. */
+        (e: "connect"): void;
+        /** To the page of what the AI did. */
+        (e: "activity"): void;
+    }>();
+
+    // #region Values
+
+    const ai = inject(shellAiKey)!.current;
+    const state = ai.settings.state;
+    const { connection } = useChatSession();
+
+    const switchTitle = "Let my AI use chat";
+    const companyNote: Note = {
+        kind: "info",
+        text: "What your AI reads goes to the company that runs it, other people's messages included. That company decides how long it keeps them."
+    };
+
+    /** The app whose row asks whether to disconnect it, by id; null for none. */
+    const askingId = ref<string | null>(null);
+    const appsGroup = ref<InstanceType<typeof SettingGroup>>();
+
+    // #endregion Values
+
+    // #region Computed Values
+
+    const settings = computed(() => state.settings);
+
+    /** The chat's one connection state says why nothing is here yet, so the page only waits. */
+    const isWaiting = computed((): boolean => !settings.value && isHeldByConnection(state.error, connection?.value));
+
+    const activityValue = computed((): string | null => {
+        const count = settings.value?.activityCount;
+        return count ? `${count.toLocaleString()} today` : null;
+    });
+
+    // #endregion Computed Values
+
+    // #region Event Handlers
+
+    /** Disconnect asks in its row first, on Cancel, so a stray Enter disconnects nothing; the answer gives focus back. */
+    function ask(app: AiApp, isAsked: boolean): void {
+        askingId.value = isAsked ? app.id : null;
+        void nextTick(() => {
+            const rows = appsGroup.value?.$el as HTMLElement | undefined;
+            rows?.querySelector<HTMLElement>(`[data-app='${app.id}'] [data-part='${isAsked ? "no" : "ask"}']`)?.focus();
+        });
+    }
+
+    /** Escape while a row asks answers no; anywhere else it is the window's, which goes back. */
+    function onAskEscape(event: KeyboardEvent, app: AiApp): void {
+        if (askingId.value === app.id) {
+            event.stopPropagation();
+            ask(app, false);
+        }
+    }
+
+    function onDisconnect(app: AiApp): void {
+        ask(app, false);
+        void ai.settings.disconnect(app);
+    }
+
+    /** The assistant is a page of the church's own, so the conversation open here stays where it is. */
+    function openAssistant(): void {
+        window.open(ai.assistantUrl ?? "", "_blank", "noopener");
+    }
+
+    // #endregion Event Handlers
+
+    onMounted(() => {
+        if (ai.availability === "allowed") {
+            void ai.settings.load();
+        }
+    });
+</script>

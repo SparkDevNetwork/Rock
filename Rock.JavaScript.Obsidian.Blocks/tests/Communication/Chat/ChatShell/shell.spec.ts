@@ -117,6 +117,7 @@ function build(options: {
     addMembers?: ShellOptions["addMembers"],
     removeMember?: ShellOptions["removeMember"],
     isChatAdministrator?: boolean,
+    aiState?: string,
     savePersonSetting?: ShellOptions["savePersonSetting"],
     endDesktopSignIns?: ShellOptions["endDesktopSignIns"],
     areSharedChannelsFilteredByCampus?: boolean,
@@ -351,7 +352,7 @@ function build(options: {
     };
 
     const shell = createChatShell({
-        session: { gate: options.gate ?? "ok", projectUrl: "http://platform", publishableKey: "k", tenantId: tenant, personAliasGuid: options.personAliasGuid ?? person, isChatAdministrator: options.isChatAdministrator },
+        session: { gate: options.gate ?? "ok", projectUrl: "http://platform", publishableKey: "k", tenantId: tenant, personAliasGuid: options.personAliasGuid ?? person, isChatAdministrator: options.isChatAdministrator, aiState: options.aiState },
         linkedChannelId: options.linkedChannelId === undefined ? channelA : options.linkedChannelId,
         mintChurchToken: async () => {
             await heldMint.value?.promise;
@@ -550,6 +551,10 @@ function build(options: {
         pageTargets: {
             document: pageDocument,
             window: {
+                // a page of its own, inside no other
+                get top(): unknown {
+                    return this;
+                },
                 addEventListener: (type, listener) => (windowListeners[type] ??= []).push(listener),
                 removeEventListener: (type, listener) => {
                     windowListeners[type] = (windowListeners[type] ?? []).filter(l => l !== listener);
@@ -1354,6 +1359,21 @@ describe("the page load", () => {
         expect(h.shell.state.phase).toBe("ready");
         expect(h.counts.mints).toBe(1);
         expect(h.exchangeBodies).toHaveLength(1);
+    });
+
+    test.each([["allowed", 1], ["birth_date_needed", 0], ["hidden", 0], [undefined, 0]])("asks what an AI prepared only for a person allowed to use one (%s)", async (aiState, asked) => {
+        const h = build({ aiState });
+        h.listAnswers["chat_ai_get_message"] = { is_on: true, opened: null, waiting: null };
+        const starting = h.shell.start();
+        await settle();
+        answerHistory(h, channelA, 10);
+        await starting;
+        await settle();
+
+        expect(h.listCalls.filter(call => call.name === "chat_ai_get_message")).toHaveLength(asked);
+        h.fireShown();
+        await settle();
+        expect(h.listCalls.filter(call => call.name === "chat_ai_get_message")).toHaveLength(asked * 2);
     });
 
     test("a page Rock already turned away asks for no church token", async () => {

@@ -405,6 +405,18 @@ describe("a send kept beside the draft", () => {
         status: "sending" as const, errorCode: null
     };
 
+    test("a message the person's AI prepared never reaches the device, and their own draft stays", () => {
+        const storage = memoryStorage();
+        const d = drafts(storage);
+        d.write(team, "My own words");
+        d.updateSend({ ...row, body: "Prepared words", isPrepared: true }, "submit");
+        d.flush();
+
+        const kept = Array.from({ length: storage.length }, (_, index) => storage.getItem(storage.key(index)!)).join();
+        expect(kept).not.toContain("Prepared words");
+        expect(drafts(storage).of(team).text).toBe("My own words");
+    });
+
     test("a full device cannot leave the submitted words ready to send again", () => {
         const storage = memoryStorage();
         const d = drafts(storage);

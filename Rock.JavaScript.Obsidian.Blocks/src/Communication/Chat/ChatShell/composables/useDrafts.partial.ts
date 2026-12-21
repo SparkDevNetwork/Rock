@@ -516,7 +516,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             ? Array.from(storedDrafts().values()).flatMap(draft => draft.unsent ?? []).sort((a, b) => a.at - b.at)
             : [],
         updateSend: (row, action) => {
-            if (row.isFirstMessage || row.quoteKind === "forward" || !row.body.trim()) {
+            if (row.isFirstMessage || row.isPrepared || row.quoteKind === "forward" || !row.body.trim()) {
                 return;
             }
             const place = quoteKey(row.channelId, row.parentId);

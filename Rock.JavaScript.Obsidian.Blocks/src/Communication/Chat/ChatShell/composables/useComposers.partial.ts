@@ -46,6 +46,9 @@ export type ComposersDependencies = {
     /** Whether the join bar stands in the conversation composer's place. */
     isJoinBarShown: Readonly<Ref<boolean>>;
 
+    /** Whether the conversation's box holds words that no file of the person's goes with. */
+    isBoxTaken: () => boolean;
+
     /** The thread the drawer draws, whose composer sends the reply. */
     drawnThread: Readonly<Ref<OpenThreadState | null>>;
 
@@ -249,7 +252,7 @@ export function useComposers(dependencies: ComposersDependencies) {
     }
 
     function isConversationOpenToFiles(): boolean {
-        return shell.value.state.isComposerOpen && !lockedReason(activeRow.value, shell.value.state.service);
+        return !dependencies.isBoxTaken() && shell.value.state.isComposerOpen && !lockedReason(activeRow.value, shell.value.state.service);
     }
 
     /** What a composer's @ picker lists: the people found for the newest query, and @all where offered; with no room, none. */

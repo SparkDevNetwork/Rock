@@ -63,6 +63,9 @@ export type PageEventTargets = {
         /** The tab's title, which the shell counts what waits in while the page is hidden; a page without one keeps none. */
         title?: string;
 
+        /** Whether the page has the keyboard; a page that cannot say is never taken as in front. */
+        hasFocus?: () => boolean;
+
         addEventListener: (type: string, listener: () => void) => void;
         removeEventListener: (type: string, listener: () => void) => void;
     };
@@ -72,6 +75,9 @@ export type PageEventTargets = {
     window: {
         addEventListener: (type: string, listener: (event: unknown) => void, options?: { capture?: boolean, passive?: boolean }) => void;
         removeEventListener: (type: string, listener: (event: unknown) => void, options?: { capture?: boolean }) => void;
+
+        /** The outermost window: this one, unless another page holds the chat in a frame. */
+        top?: unknown;
     };
 };
 

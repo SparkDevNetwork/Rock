@@ -60,6 +60,7 @@ import { createPresence, Presence } from "./composables/usePresence.partial";
 import { createPageReveal, createRoomOpener, forgetRememberedRooms, OpenOutcome, PageReveal, readRememberedChannel, readRememberedDensity, readRememberedKind, readRememberedStatus, readRememberedStatusShown, rememberedChannelKey, writeRememberedDensity, writeRememberedStatus, writeRememberedStatusShown } from "./pageLoad.partial";
 import { ChannelStore, createChannelStore, ReadSave } from "./stores/channelStore.partial";
 import { AppSignOut, ChannelFacts, ChatError, DirectoryPage, DisplayPiece, FindDmAnswer, HistoryPage, MarkReadResult, PeopleSearchAnswer, PersonProfile, PersonRow, ReactionFavorite, RoomKind, SendAnswer, TimelineMessage } from "./types.partial";
+import { AiSession, createShellAi, ShellAi } from "./shellAi.partial";
 import type { Politeness } from "./ui/announcer.partial";
 import { createShellLive } from "./shellLive.partial";
 import { createShellSession, MintActionResult, tokenPerson } from "./shellSession.partial";
@@ -95,7 +96,7 @@ export type ShellOptions = {
         personAliasGuid?: string | null;
         canStartDm?: boolean | null;
         isChatAdministrator?: boolean | null;
-    };
+    } & AiSession;
 
     /** The channel a link named, or null. */
     linkedChannelId: string | null;
@@ -304,6 +305,9 @@ export type ChatShell = {
     /** The @ picker's search, the mentions inbox and the header's dot. */
     mentions: Mentions;
     scheduled: Scheduled;
+
+    /** The person's own AI: what they allow it, and the message it prepared for them to send. */
+    ai: ShellAi;
 
     /** Message search: its query, filters and pages, which outlive a room switch. */
     search: Search;
@@ -1614,8 +1618,27 @@ export function createChatShell(options: ShellOptions): ChatShell {
         isConnectionDown: () => state.connection.cause !== "ok"
     });
 
+    const ai = createShellAi({
+        page: options.pageTargets,
+        session: options.session,
+        call,
+        modules: { directMessages, rooms, profile, sender },
+        now: () => presence.status.now(),
+        notify: notice => options.notify?.(notice),
+        openRoom: channelId => opener.open(channelId),
+        sending: (channelId, rootId) => {
+            presence.sent(channelId, rootId);
+            if (rootId === null) {
+                tracker.release();
+            }
+        },
+        sent: () => shellPush.noteSend(),
+        announce: text => options.announce?.(text, "assertive")
+    });
+
     return {
         state,
+        ai,
         connection,
         reveal,
         channels,
@@ -1725,6 +1748,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
             // categories. Small, and fetched once for the page.
             if (!isStopped) {
                 void reactions.loadCatalog();
+                // Nothing on screen waits for it, and only someone allowed to use an AI is asked about.
+                void ai.message.refresh();
             }
 
             // After the first channel is on screen, so push never delays it; a stop during the
@@ -1939,6 +1964,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             blocks.stop();
             reports.stop();
             forwards.stop();
+            ai.stop();
             presence.stop();
             drafts.stop();
             attachments.stop();

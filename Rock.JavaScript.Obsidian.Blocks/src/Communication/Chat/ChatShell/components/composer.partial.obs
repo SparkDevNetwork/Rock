@@ -25,6 +25,8 @@
             </div>
         </Transition>
 
+        <slot name="strip" />
+
         <div v-if="isLeadersOnly && isClosed && text.trim()" class="chat-composer-draft" data-testid="composer-draft">
             <Icon name="pencil" size="sm" class="chat-composer-draft-mark" />
             <div class="chat-composer-draft-words">
@@ -181,6 +183,14 @@
                            data-testid="composer-file-input"
                            @change="onFilesPicked" />
                 </template>
+                <!-- Greyed rather than gone, so the box keeps its shape and its tip still says why. -->
+                <IconButton v-else-if="attachUnavailable"
+                            class="chat-composer-attach-off"
+                            icon="paperclip"
+                            :label="`Attach files. ${attachUnavailable}`"
+                            :tooltip="attachUnavailable"
+                            aria-disabled="true"
+                            data-testid="composer-attach" />
                 <ChipEditor ref="editor"
                             :text="text"
                             :pieces="mentions"
@@ -192,7 +202,7 @@
                             :conversationKey="conversationKey"
                             :aria-describedby="later?.at ? laterNoteId : busyNote ? busyNoteId : undefined"
                             data-testid="composer-input"
-                            data-focus-stop="composer"
+                            :data-focus-stop="isFocusStop ? 'composer' : undefined"
                             @update:text="emit('update:text', $event)"
                             @mention="emit('mention', $event)"
                             @formats="onFormats"
@@ -421,6 +431,11 @@
     position: absolute;
     top: 6px;
     right: 6px;
+}
+
+.chat-composer-attach-off {
+    cursor: default;
+    opacity: .5;
 }
 
 .chat-composer-send {
@@ -811,6 +826,18 @@
         tray: {
             type: Object as PropType<AttachmentTray | null>,
             default: null
+        },
+
+        /** Why files cannot go from this box, which greys the paperclip and says so; null for a box that takes them or offers none. */
+        attachUnavailable: {
+            type: String as PropType<string | null>,
+            default: null
+        },
+
+        /** Whether the chat may move focus into the box; an owner that waits for the person to go in themselves turns it off. */
+        isFocusStop: {
+            type: Boolean,
+            default: true
         },
 
         /**
@@ -1451,7 +1478,7 @@
         mentionAfter = mentionQuery.value === null ? "" : after;
     }
 
-    defineExpose({ startMention });
+    defineExpose({ startMention, editorElement });
 
     // #endregion Event Handlers
 

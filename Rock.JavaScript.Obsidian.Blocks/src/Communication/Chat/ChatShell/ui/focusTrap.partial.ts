@@ -18,7 +18,7 @@
 // Where the keyboard can go, in one place: what can take focus, how a modal surface keeps it, and
 // how focus is moved without showing a tip.
 
-import { nextTick, onScopeDispose, Ref, watch } from "vue";
+import { nextTick, onMounted, onScopeDispose, Ref, watch } from "vue";
 
 /** A surface's element while it is drawn, or while it is open where its way out outlasts its close. */
 export type SurfaceElement = Ref<HTMLElement | undefined> | (() => HTMLElement | null | undefined);
@@ -134,6 +134,40 @@ export function pullEscapeLayer(layer: EscapeLayer): void {
     if (escapeStack.length === 0) {
         document.removeEventListener("keydown", onDocumentEscape, true);
     }
+}
+
+/**
+ * Tells when the person moves focus into an element with Tab, as against focus the page put there.
+ * The browser moves focus while it is still answering the key, so only a focus in that same turn
+ * is the person's.
+ *
+ * @param element The element.
+ * @param entered Called as Tab brings focus into it.
+ */
+export function useTabIn(element: () => HTMLElement | null | undefined, entered: () => void): void {
+    let isTabbing = false;
+
+    function onKeydown(event: KeyboardEvent): void {
+        isTabbing = event.key === "Tab";
+        if (isTabbing) {
+            setTimeout(() => isTabbing = false);
+        }
+    }
+
+    function onFocusIn(event: FocusEvent): void {
+        if (isTabbing && element()?.contains(event.target as Node | null)) {
+            entered();
+        }
+    }
+
+    onMounted(() => {
+        document.addEventListener("keydown", onKeydown, true);
+        document.addEventListener("focusin", onFocusIn);
+    });
+    onScopeDispose(() => {
+        document.removeEventListener("keydown", onKeydown, true);
+        document.removeEventListener("focusin", onFocusIn);
+    });
 }
 
 /** How a trap starts and ends. */
