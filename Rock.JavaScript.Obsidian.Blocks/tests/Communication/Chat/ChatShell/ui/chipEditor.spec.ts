@@ -1144,6 +1144,19 @@ describe("Enter held down", () => {
 });
 
 describe("plain text input actions", () => {
+    test("a line break a keyboard with its own copy of the words asks for, as dictation does, is a line, and its Enter still sends", () => {
+        const w = draw("one", null);
+        caretAtEnd(w);
+        Object.defineProperty(editor(w), "editContext", { value: new EventTarget() });
+        const ask = (kind: string): unknown => editor(w).dispatchEvent(new InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: kind }));
+
+        ask("insertLineBreak");
+        expect(w.emitted("send")).toBeUndefined();
+        expect(textOf(w)).toBe("one\n");
+        ask("insertParagraph");
+        expect(w.emitted("send")).toHaveLength(1);
+    });
+
     test.each([
         ["deleteContentBackward", "*x*", 2, ""],
         ["deleteContentForward", "_ab_", 1, "_b_"],

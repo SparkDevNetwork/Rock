@@ -977,7 +977,8 @@
      * A browser's or a phone's own menu asks for a format as an edit, and dictation for a new line,
      * which the browser would write with a second break at the end, to hold the line open. On an
      * iPhone Enter itself gets this far, and CodeMirror runs it once the browser has made the break. A
-     * keyboard with its own copy of the words asks for its keys this way, and they too are run at once.
+     * keyboard with its own copy of the words asks for its keys this way, and they too are run at once:
+     * a line break as Shift and Enter, which a list over the box still takes and which never sends.
      */
     function onBeforeInput(event: InputEvent): boolean {
         const key = keyboardCopy() && ({
@@ -987,7 +988,7 @@
             deleteContentForward: "Delete"
         } as Record<string, string>)[event.inputType];
         if (key) {
-            const pressed = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+            const pressed = new KeyboardEvent("keydown", { key, shiftKey: event.inputType === "insertLineBreak", bubbles: true, cancelable: true });
             return key === "Enter" ? !view!.contentDOM.dispatchEvent(pressed) : runKey(pressed);
         }
         if (event.inputType === "insertLineBreak" && !isEnterDown) {
