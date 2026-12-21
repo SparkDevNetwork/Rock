@@ -140,7 +140,8 @@ namespace Rock.Blocks.Types.Mobile.Events
 
             var eventItemOccurrenceService = new EventItemOccurrenceService( rockContext );
             var qry = eventItemOccurrenceService
-                .Queryable( "EventItem, EventItem.Photo, Campus, Linkages" )
+                .Queryable( "EventItem, EventItem.Photo, Campus, Linkages, Linkages.RegistrationInstance, Linkages.RegistrationInstance.RegistrationTemplate" )
+                .AsNoTracking()
                 .Where( i => i.Guid == eventItemOccurrenceGuid );
 
             var eventItemOccurrence = qry.FirstOrDefault();
@@ -150,16 +151,26 @@ namespace Rock.Blocks.Types.Mobile.Events
                 return "<Rock:NotificationBox NotificationType=\"Warning\" Text=\"We could not find that event.\" />";
             }
 
-            // We create a copied for the merge field without modifying the EF entity, to prevent accidentally calling SaveChange later and persist those changes.
-            var eventItemOccurrenceCopy = eventItemOccurrence.ToJson().FromJsonOrNull<EventItemOccurrence>();
-            eventItemOccurrenceCopy.Linkages = eventItemOccurrence.Linkages
+            /*
+                12/21/2026 - CLAUDE
+
+                The occurrence used to be copied with ToJson().FromJsonOrNull() so the merge field
+                could not be saved by accident. Serializing a lazy-loading entity ran one query for
+                every navigation property it reached (each linkage's registration instance, plus the
+                fees, forms, discounts and placements of each template), so render time grew with
+                the number of linkages. The occurrence is now read with AsNoTracking(), which gives
+                the same protection because an untracked entity can never be persisted by SaveChanges.
+
+                Reason: Rendering an occurrence with many linkages was slow enough to fail.
+            */
+            eventItemOccurrence.Linkages = eventItemOccurrence.Linkages
                 .Where( l => l.RegistrationInstanceId != null )
                 .ToList();
 
             var mergeFields = new Dictionary<string, object>
             {
                 { "RegistrationUrl", RegistrationUrl },
-                { "EventItemOccurrence", eventItemOccurrenceCopy },
+                { "EventItemOccurrence", eventItemOccurrence },
                 { "Event", eventItemOccurrence?.EventItem },
                 { "CurrentPerson", RequestContext.CurrentPerson }
             };
@@ -171,31 +182,43 @@ namespace Rock.Blocks.Types.Mobile.Events
                 mergeFields.Add( "CampusContext", contextCampus );
             }
 
+            // An untracked query does not share entity instances between linkages, so
+            // duplicate instances must be removed by key rather than by reference.
+            var registrationInstances = eventItemOccurrence.Linkages
+                .Where( l => l.RegistrationInstance != null )
+                .GroupBy( l => l.RegistrationInstanceId.Value )
+                .Select( g => g.First().RegistrationInstance )
+                .ToList();
+
+            // Count the registrants (not on the wait list) of every registration instance
+            // linked to this occurrence in a single query instead of one query per instance.
+            // Counts are only needed when at least one instance has a registrant limit.
+            var registrantCounts = new Dictionary<int, int>();
+            var hasCappedRegistrationInstance = registrationInstances.Any( ri => ri.MaxAttendees.HasValue );
+
+            if ( hasCappedRegistrationInstance )
+            {
+                var eventItemOccurrenceId = eventItemOccurrence.Id;
+
+                registrantCounts = new RegistrationRegistrantService( rockContext ).Queryable()
+                    .AsNoTracking()
+                    .Where( r => r.OnWaitList == false
+                        && r.Registration.RegistrationInstance.Linkages.Any( l => l.EventItemOccurrenceId == eventItemOccurrenceId ) )
+                    .GroupBy( r => r.Registration.RegistrationInstanceId )
+                    .Select( g => new { RegistrationInstanceId = g.Key, RegistrantCount = g.Count() } )
+                    .ToDictionary( g => g.RegistrationInstanceId, g => g.RegistrantCount );
+            }
+
             // determine registration status (Register, Full, or Join Wait List) for each unique registration instance
             Dictionary<int, string> registrationStatusLabels = new Dictionary<int, string>();
-            foreach ( var registrationInstance in eventItemOccurrence.Linkages.Select( a => a.RegistrationInstance ).Distinct().ToList() )
+            foreach ( var registrationInstance in registrationInstances )
             {
-                if ( registrationInstance == null )
-                {
-                    continue;
-                }
-
-                int? maxRegistrantCount = null;
-                var currentRegistrationCount = 0;
-
-                if ( registrationInstance != null )
-                {
-                    maxRegistrantCount = registrationInstance.MaxAttendees;
-                }
-
-
+                int? maxRegistrantCount = registrationInstance.MaxAttendees;
                 int? registrationSpotsAvailable = null;
+
                 if ( maxRegistrantCount.HasValue )
                 {
-                    currentRegistrationCount = new RegistrationRegistrantService( rockContext ).Queryable()
-                        .AsNoTracking()
-                        .Where( r => r.Registration.RegistrationInstanceId == registrationInstance.Id && r.OnWaitList == false )
-                        .Count();
+                    registrantCounts.TryGetValue( registrationInstance.Id, out var currentRegistrationCount );
                     registrationSpotsAvailable = maxRegistrantCount - currentRegistrationCount;
                 }
 
