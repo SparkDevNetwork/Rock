@@ -19,6 +19,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
 using System.Linq;
+using System.Linq.Expressions;
 using System.Net;
 using System.Security.Claims;
 using System.Security.Principal;
@@ -128,20 +129,10 @@ namespace Rock.Communication.Chat.Platform.Session
                 return Fail( ChatMintGate.Bot );
             }
 
-            if ( person.IsDeceased )
+            var recordGate = EvaluateRecord( person, rockContext );
+            if ( recordGate != ChatMintGate.Ok )
             {
-                return Fail( ChatMintGate.Deceased );
-            }
-
-            var isInactive = IsInactive( person, rockContext );
-            if ( !isInactive.HasValue )
-            {
-                return Fail( ChatMintGate.GateUnavailable );
-            }
-
-            if ( isInactive.Value )
-            {
-                return Fail( ChatMintGate.Inactive );
+                return Fail( recordGate );
             }
 
             var isOnBanList = IsOnBanList( person, rockContext );
@@ -155,17 +146,10 @@ namespace Rock.Communication.Chat.Platform.Session
                 return Fail( ChatMintGate.Banned );
             }
 
-            if ( configuration.MinimumAge.HasValue && configuration.MinimumAge.Value > 0 )
+            var ageGate = EvaluateAge( person, configuration.MinimumAge );
+            if ( ageGate != ChatMintGate.Ok )
             {
-                if ( !person.Age.HasValue )
-                {
-                    return Fail( ChatMintGate.AgeVerificationRequired );
-                }
-
-                if ( person.Age.Value < configuration.MinimumAge.Value )
-                {
-                    return Fail( ChatMintGate.AgeRestricted );
-                }
+                return Fail( ageGate );
             }
 
             if ( !person.PrimaryAliasGuid.HasValue )
@@ -1050,26 +1034,61 @@ namespace Rock.Communication.Chat.Platform.Session
         }
 
         /// <summary>
-        /// True when the person's record status is Inactive, false when it is not, and null
-        /// when the Inactive status is missing from this database so the question cannot be
-        /// answered at all. A gate with no answer is not a gate that passed.
+        /// The same record gate serves sign-in, email and the query for remaining leaders.
+        /// A missing Inactive definition cannot clear a record with a status we cannot identify.
         /// </summary>
-        private static bool? IsInactive( Person person, RockContext rockContext )
+        private static Expression<Func<Person, int?, ChatMintGate>> RecordGateExpression()
         {
-            if ( !person.RecordStatusValueId.HasValue )
+            return ( person, inactiveId ) => person.IsDeceased ? ChatMintGate.Deceased
+                : !person.RecordStatusValueId.HasValue ? ChatMintGate.Ok
+                : !inactiveId.HasValue ? ChatMintGate.GateUnavailable
+                : person.RecordStatusValueId == inactiveId ? ChatMintGate.Inactive
+                : ChatMintGate.Ok;
+        }
+
+        private static readonly Func<Person, int?, ChatMintGate> _recordGate = RecordGateExpression().Compile();
+
+        /// <summary>
+        /// Expands into the leader query before it limits the number of candidates.
+        /// </summary>
+        [Expandable( nameof( RecordGateExpression ) )]
+        internal static ChatMintGate RecordGate( Person person, int? inactiveId )
+        {
+            return _recordGate( person, inactiveId );
+        }
+
+        /// <summary>
+        /// The one age gate, for sign-in and for the email that invites a person to sign in.
+        /// </summary>
+        /// <param name="person">The person.</param>
+        /// <param name="minimumAge">The youngest age the church lets into chat, or null for any.</param>
+        /// <returns>Ok, or why this person's age keeps them out.</returns>
+        internal static ChatMintGate EvaluateAge( Person person, int? minimumAge )
+        {
+            if ( !minimumAge.HasValue || minimumAge.Value <= 0 )
             {
-                return false;
+                return ChatMintGate.Ok;
             }
 
-            var inactiveGuid = Guid.Parse( Rock.SystemGuid.DefinedValue.PERSON_RECORD_STATUS_INACTIVE );
-            var inactive = rockContext.Set<DefinedValue>()
-                .FirstOrDefault( v => v.Guid == inactiveGuid );
-            if ( inactive == null )
+            if ( !person.Age.HasValue )
             {
-                return null;
+                return ChatMintGate.AgeVerificationRequired;
             }
 
-            return person.RecordStatusValueId == inactive.Id;
+            return person.Age.Value < minimumAge.Value ? ChatMintGate.AgeRestricted : ChatMintGate.Ok;
+        }
+
+        /// <summary>
+        /// Checks a loaded record using the same context as the other session gates.
+        /// </summary>
+        internal static ChatMintGate EvaluateRecord( Person person, RockContext rockContext )
+        {
+            var inactiveGuid = Rock.SystemGuid.DefinedValue.PERSON_RECORD_STATUS_INACTIVE.AsGuid();
+            var inactiveId = person.RecordStatusValueId.HasValue
+                ? rockContext.Set<DefinedValue>().Where( v => v.Guid == inactiveGuid ).Select( v => ( int? ) v.Id ).FirstOrDefault()
+                : null;
+
+            return RecordGate( person, inactiveId );
         }
 
         /// <summary>

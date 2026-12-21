@@ -123,6 +123,17 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
         }
 
         [TestMethod]
+        [DataRow( true )]
+        [DataRow( false )]
+        public void Evaluate_PendingOrMissingRecordStatus_AllowsChat( bool pending )
+        {
+            var person = Adult();
+            person.RecordStatusValueId = pending ? 2 : ( int? ) null;
+
+            Assert.AreEqual( ChatMintGate.Ok, ChatSessionHelper.Evaluate( person, ValidConfig(), _rockContext ).Gate );
+        }
+
+        [TestMethod]
         public void Evaluate_DeceasedPerson_IsDeceased()
         {
             var person = Adult();

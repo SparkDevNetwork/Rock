@@ -902,6 +902,34 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         }
 
         [TestMethod]
+        [DataRow( Rock.SystemGuid.DefinedValue.PERSON_RECORD_STATUS_PENDING, false, false )]
+        [DataRow( null, false, false )]
+        [DataRow( Rock.SystemGuid.DefinedValue.PERSON_RECORD_STATUS_ACTIVE, true, true )]
+        [DataRow( Rock.SystemGuid.DefinedValue.PERSON_RECORD_STATUS_INACTIVE, false, true )]
+        public void LeaderRemovalAndProjectionAgreeOnRecordStatus( string statusGuid, bool deceased, bool inactive )
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var admin = scene.AddChatPerson( "Admin" );
+                var ada = scene.AddChatPerson( "Ada" );
+                var other = scene.AddChatPerson( "Other" );
+                scene.MakeChatAdministrator( admin );
+                var leader = scene.Fixture.AddRole( scene.Fixture.SharedGroupTypeId, "Leader", isLeader: true );
+                var room = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Team" );
+                scene.Fixture.AddMember( room, ada, m => m.GroupRoleId = leader );
+                scene.Fixture.AddMember( room, other, m => m.GroupRoleId = leader );
+                scene.WaitForPushes();
+
+                scene.Fixture.SetRecordStatusDirectly( other, statusGuid, deceased );
+                var payload = scene.Fixture.Project();
+                var alias = payload.Row( "aliases", "person_alias_guid", scene.Alias( other ) );
+                var removal = scene.Remove( admin, room, scene.Alias( ada ) );
+                Assert.AreEqual( inactive, ( bool ) payload.Value( "aliases", alias, "is_inactive" ) );
+                Assert.AreEqual( inactive ? "door.bad_request" : "ok", removal.Code );
+            }
+        }
+
+        [TestMethod]
         public void ALeaderOnTheBanListOrInactiveDoesNotKeepTheRoomLed()
         {
             using ( var scene = new ChatDoorScene() )

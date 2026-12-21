@@ -329,27 +329,28 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// <summary>
         /// The leader role the person removed holds in a group, and who else may still lead it, in
         /// one read. A leader is an active, unarchived row in a leader role under no ban in force;
-        /// another leader also needs what Rock itself knows of chat's listed rule, an active
-        /// record and no active place on the Chat Ban List. No more others are read than the
+        /// another leader also needs what Rock itself knows of chat's listed rule, a record
+        /// that can sign in and no active place on the Chat Ban List. No more others are read than the
         /// projection is then asked about.
         /// </summary>
         private static ChannelLeaders ReadLeaders( RockContext rockContext, Guid groupGuid, int targetPersonId )
         {
             var now = RockDateTime.Now;
-            var activeRecordStatusId = DefinedValueCache.GetId( Rock.SystemGuid.DefinedValue.PERSON_RECORD_STATUS_ACTIVE.AsGuid() );
+            var inactiveRecordStatusId = DefinedValueCache.GetId( Rock.SystemGuid.DefinedValue.PERSON_RECORD_STATUS_INACTIVE.AsGuid() );
             var banListGuid = Rock.SystemGuid.Group.GROUP_CHAT_BAN_LIST.AsGuid();
             var banned = new GroupMemberService( rockContext ).Queryable()
                 .Where( b => b.Group.Guid == banListGuid && b.GroupMemberStatus == GroupMemberStatus.Active )
                 .Select( b => b.PersonId );
 
             // The person removed is ordered first, so the bound never cuts their own row off.
-            var rows = new GroupMemberService( rockContext ).Queryable()
+            var rows = new GroupMemberService( rockContext ).Queryable().AsExpandable()
                 .Where( m => m.Group.Guid == groupGuid
                     && m.GroupMemberStatus == GroupMemberStatus.Active
                     && m.GroupRole.IsLeader
                     && !( m.IsChatBanned && ( !m.ChatBannedUntil.HasValue || m.ChatBannedUntil > now ) )
                     && ( m.PersonId == targetPersonId
-                        || ( m.Person.RecordStatusValueId == activeRecordStatusId && !banned.Contains( m.PersonId ) ) ) )
+                        || ( ChatSessionHelper.RecordGate( m.Person, inactiveRecordStatusId ) == ChatMintGate.Ok
+                            && !banned.Contains( m.PersonId ) ) ) )
                 .GroupBy( m => m.PersonId )
                 .Select( g => new { PersonId = g.Key, RoleId = g.Min( m => m.GroupRoleId ) } )
                 .OrderBy( l => l.PersonId == targetPersonId ? 0 : 1 )

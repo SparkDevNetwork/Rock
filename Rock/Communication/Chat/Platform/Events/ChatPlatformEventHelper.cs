@@ -1175,19 +1175,14 @@ namespace Rock.Communication.Chat.Platform.Events
                 return "the person is not in Rock";
             }
 
-            if ( person.IsDeceased )
+            switch ( ChatSessionHelper.EvaluateRecord( person, rockContext ) )
             {
-                return "the record is deceased";
-            }
-
-            if ( person.RecordStatusValueId.HasValue )
-            {
-                var inactiveGuid = Rock.SystemGuid.DefinedValue.PERSON_RECORD_STATUS_INACTIVE.AsGuid();
-                var inactive = rockContext.Set<DefinedValue>().FirstOrDefault( v => v.Guid == inactiveGuid );
-                if ( inactive != null && person.RecordStatusValueId.Value == inactive.Id )
-                {
+                case ChatMintGate.Deceased:
+                    return "the record is deceased";
+                case ChatMintGate.Inactive:
                     return "the record is inactive";
-                }
+                case ChatMintGate.GateUnavailable:
+                    return "the record status could not be verified";
             }
 
             if ( person.Email.IsNullOrWhiteSpace() )
