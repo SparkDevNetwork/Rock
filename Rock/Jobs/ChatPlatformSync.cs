@@ -572,7 +572,13 @@ namespace Rock.Jobs
                 return outcome;
             }
 
-            return outcome.IsNullOrWhiteSpace() ? remark : outcome + " " + remark;
+            if ( outcome.IsNullOrWhiteSpace() )
+            {
+                return remark;
+            }
+
+            // Most outcomes are written without a full stop, because on their own they need none.
+            return outcome.TrimEnd().TrimEnd( '.' ) + ". " + remark;
         }
 
         /// <summary>
