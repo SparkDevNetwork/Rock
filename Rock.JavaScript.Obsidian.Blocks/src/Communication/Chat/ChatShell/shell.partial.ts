@@ -594,9 +594,9 @@ export function createChatShell(options: ShellOptions): ChatShell {
         }
 
         const key = errorKey(error);
-        if (!state.errors.some(e => errorKey(e) === key)) {
-            state.errors.push(error);
-        }
+        const told = state.errors.findIndex(e => errorKey(e) === key);
+        // said again in the same words, it speaks of the newest: "this channel" is the one lost last
+        state.errors.splice(told < 0 ? state.errors.length : told, 1, error);
     }
 
     const signIn = createShellSession({

@@ -477,6 +477,21 @@ export function errorKey(error: ChatError): string {
 }
 
 /**
+ * Takes back what was said of a lost read once its room can be read again.
+ *
+ * @param errors The failures being told, changed in place.
+ * @param isReadable Whether a room is one the person can read now.
+ */
+export function endLostReads(errors: ChatError[], isReadable: (channelId: string) => boolean): void {
+    for (let index = errors.length - 1; index >= 0; index--) {
+        const { code, channelId } = errors[index];
+        if (code === "rt.read_revoked" && channelId && isReadable(channelId)) {
+            errors.splice(index, 1);
+        }
+    }
+}
+
+/**
  * Classifies a failed call to one of the block's own actions on the Rock server.
  *
  * @param statusCode The HTTP status the action returned.

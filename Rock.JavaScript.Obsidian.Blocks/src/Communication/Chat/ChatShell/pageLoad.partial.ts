@@ -25,7 +25,7 @@
 // regions crossfade in together once the first screen is ready, rather than each popping in as
 // its own answer lands.
 import { InjectionKey, nextTick, reactive } from "vue";
-import { classifyPlatformError } from "./errors.partial";
+import { classifyPlatformError, endLostReads } from "./errors.partial";
 import type { ReadTracker } from "./composables/useMarkRead.partial";
 import type { ChatShell, ShellState } from "./shell.partial";
 import { SidebarRow } from "./types.partial";
@@ -977,8 +977,11 @@ export function createRoomOpener(dependencies: RoomOpenerDependencies): RoomOpen
             showChannel(null);
         }
 
-        if (outcome !== "opened") {
-
+        // a room no list names, as a hidden one, has only its opening to say it can be read again
+        if (outcome === "opened") {
+            endLostReads(state.errors, lost => lost === channelId);
+        }
+        else {
             // A room the person chose has nothing more to load; what has arrived shows now. The
             // first load's own room leaves that to the load.
             if (!isPageLoad) {

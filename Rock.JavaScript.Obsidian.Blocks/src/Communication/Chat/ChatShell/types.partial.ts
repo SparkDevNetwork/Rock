@@ -1477,6 +1477,9 @@ export type ChatError = {
 
     /** The kind of room a lost read was from, so the sentence calls a conversation a conversation. */
     roomKind?: RoomKind | null;
+
+    /** The room a lost read was from, whose coming back takes the failure back. */
+    channelId?: string;
 };
 
 /**

@@ -20,7 +20,7 @@
 // over the read's answer, which may predate it. When neither is enough, resync reads everything on
 // screen again.
 
-import { classifyPlatformError, inRoomKind, isConnectionCause } from "./errors.partial";
+import { classifyPlatformError, endLostReads, inRoomKind, isConnectionCause } from "./errors.partial";
 import type { Connection } from "./connection.partial";
 import type { CallResult } from "./platformCall.partial";
 import { isTimelineMessage } from "./heldMessage.partial";
@@ -488,6 +488,9 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         }
         // A missing membership may just be hidden. Only the room's own read can revoke it.
         const listed = new Set(rows.map(row => row.channel_id));
+        // Back in the list after it was gone, a room can be read again. One the list never stopped
+        // naming tells nothing of why it closed.
+        endLostReads(state.errors, channelId => listed.has(channelId) && !channels.rowOf(channelId));
         for (const row of channels.rows) {
             if (row.is_member && !row.hidden && !listed.has(row.channel_id)) {
                 void rooms.channelOpened(row.channel_id).then(error => {
@@ -655,7 +658,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         if (state.activeChannelId === channelId) {
             const kind = roomKindOf(channelId);
             closeActive();
-            report(inRoomKind({ code: "rt.read_revoked", severity: "permission" }, kind));
+            report(inRoomKind({ code: "rt.read_revoked", severity: "permission", channelId }, kind));
         }
         const { revisions } = timelines;
         const held = revisions.sequence;

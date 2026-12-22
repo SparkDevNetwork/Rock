@@ -2345,6 +2345,67 @@ describe("the live cut", () => {
         expect(h.joined.slice(joinsBefore)).toEqual([channelTopic(tenant, channelA)]);
     });
 
+    describe("the notice of a lost read", () => {
+        const listed = (channelId: string): Partial<SidebarRow> => ({ channel_id: channelId, is_member: true });
+        const lost = (h: ReturnType<typeof build>): string[] => h.shell.state.errors.filter(e => e.code === "rt.read_revoked").map(e => e.channelId ?? "");
+
+        function revoke(h: ReturnType<typeof build>, room: string): void {
+            topicOf(h, channelTopic(tenant, room)).listeners["system"]?.({ status: "error", message: "You do not have permissions to read from this Channel topic: x" });
+        }
+
+        async function lose(rows: Partial<SidebarRow>[]): Promise<ReturnType<typeof build>> {
+            const h = await started();
+            h.bootstrap.value = { channels: rows };
+            revoke(h, channelA);
+            await settle();
+            expect(lost(h)).toEqual([channelA]);
+            return h;
+        }
+
+        test("goes once the list names the room again, and stays while it does not", async () => {
+            const h = await lose([listed(channelB)]);
+            personal(h, "membership.changed", { channel_id: channelA });
+            await settle();
+            expect(lost(h)).toEqual([channelA]);
+
+            h.bootstrap.value = { channels: [listed(channelA), listed(channelB)] };
+            personal(h, "membership.changed", { channel_id: channelA });
+            await settle();
+            expect(lost(h)).toEqual([]);
+        });
+
+        test("goes once the room opens, though no list names it", async () => {
+            const h = await lose([listed(channelB)]);
+
+            const reopening = h.shell.selectChannel(channelA);
+            await settle();
+            while (h.history[channelA]?.length) {
+                answerHistory(h, channelA, 11);
+                await settle();
+            }
+            await reopening;
+
+            expect(h.shell.state.activeChannelId).toBe(channelA);
+            expect(lost(h)).toEqual([]);
+        });
+
+        test("speaks of the room lost last, so an earlier one coming back leaves it", async () => {
+            const h = await lose([listed(channelB)]);
+            const opening = h.shell.selectChannel(channelB);
+            await settle();
+            answerHistory(h, channelB, 11);
+            await opening;
+            topicOf(h, channelTopic(tenant, channelB)).status?.("SUBSCRIBED");
+            await settle();
+            expect(lost(h)).toEqual([channelA]);
+            h.bootstrap.value = { channels: [listed(channelA)] };
+            revoke(h, channelB);
+            await settle();
+
+            expect(lost(h)).toEqual([channelB]);
+        });
+    });
+
     test("once Rock refuses a refresh, choosing a channel joins nothing", async () => {
         const h = await started();
         h.mintGate.value = "banned";
