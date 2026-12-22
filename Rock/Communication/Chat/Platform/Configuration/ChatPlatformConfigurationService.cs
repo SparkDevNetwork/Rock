@@ -257,6 +257,7 @@ SELECT COALESCE(
         /// key on the way. The church's own settings are left exactly as they are.
         /// </summary>
         /// <param name="entry">The credentials enabling chat returned.</param>
+        /// <exception cref="InvalidOperationException">The database could not be named. Stored without its name, a copy of it could not be told from the church's own.</exception>
         public static void SavePlatformCredentials( ConnectedServicesChatEntry entry )
         {
             if ( entry == null )
@@ -265,6 +266,10 @@ SELECT COALESCE(
             }
 
             var identity = ReadDatabaseIdentity();
+            if ( identity.IsNullOrWhiteSpace() )
+            {
+                throw new InvalidOperationException( "Rock could not read which database it runs on." );
+            }
 
             lock ( _saveLock )
             {

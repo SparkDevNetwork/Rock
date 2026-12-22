@@ -224,6 +224,13 @@ namespace Rock.Blocks.Administration
                 return ActionBadRequest( "Chat is already enabled for this organization." );
             }
 
+            // Asked first, because the credentials cannot be stored without it and what the platform
+            // sets up cannot be undone here. Once read, the name is kept, so the save has it too.
+            if ( ChatPlatformConfigurationService.ReadDatabaseIdentity().IsNullOrWhiteSpace() )
+            {
+                return ActionBadRequest( "Chat was not enabled, because Rock could not read which database it runs on. Try again in a moment. If this keeps happening, open Exception List for the cause, and check that the login Rock uses for SQL Server may read sys.databases." );
+            }
+
             ConfigurationResult<ServiceEntry> result;
 
             try

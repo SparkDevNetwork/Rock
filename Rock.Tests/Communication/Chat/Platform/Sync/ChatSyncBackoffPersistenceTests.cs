@@ -57,6 +57,21 @@ namespace Rock.Tests.Communication.Chat.Platform.Sync
 
         #endregion Fields
 
+        // Chat's credentials are only ever stored with the name of the database they are stored in.
+        private IDisposable _database;
+
+        [TestInitialize]
+        public void NameTheDatabase()
+        {
+            _database = ChatPlatformConfigurationService.OverrideDatabaseIdentity( "LIVE-SQL/Rock" );
+        }
+
+        [TestCleanup]
+        public void ForgetTheDatabase()
+        {
+            _database.Dispose();
+        }
+
         #region Round trip
 
         [TestMethod]
