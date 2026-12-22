@@ -5248,7 +5248,7 @@ describe("the live sidebar", () => {
                 sidebarRow(channelE, { last_message_id: 12, read_cursor: 10, is_unread: true, mention_count: 1 })
             ],
             reactions: [],
-            me: { unread_mentions: [{ channel_id: channelE, parent_id: null, message_id: 11, created_at: "2026-10-19T09:00:00Z", in_channel: true }] }
+            me: { unread_mentions: [{ channel_id: channelE, parent_id: null, message_id: 12, created_at: "2026-10-19T09:00:00Z", in_channel: true }] }
         };
     }
 
@@ -6500,6 +6500,40 @@ describe("the live sidebar", () => {
             answer.channels[1] = sidebarRow(channelB, { last_message_id: 11, is_unread: true, mention_count: 1 });
             answer.me.unread_mentions.push({ channel_id: channelB, parent_id: null, message_id: 11, created_at: "2026-10-19T10:00:00Z", in_channel: true });
             h.heldBootstraps.value[0].resolve(fakeResponse(200, answer));
+            await settle();
+
+            expect(rowOf(h, channelB)?.mention_count).toBe(1);
+        });
+
+        // An edit can name the person in the room's newest message, which the answer read before the
+        // edit holds without them: that it holds the message says nothing of whom it names.
+        test("keeps a mention an edit added to the message the answer holds as the newest", async () => {
+            const h = await startedLive();
+            const answer = snapshot();
+            answer.channels[1] = sidebarRow(channelB, { last_message_id: 11, is_unread: true });
+            h.heldBootstraps.value = [];
+            askReload(h);
+            await settle();
+
+            personal(h, "channel.mention", { channel_id: channelB, message_id: 11, parent_id: null, in_channel: true, all: false, id: "5e000016-0000-4000-8000-000000000000" });
+            h.heldBootstraps.value[0].resolve(fakeResponse(200, answer));
+            await settle();
+
+            expect(rowOf(h, channelB)).toEqual(expect.objectContaining({ is_unread: true, mention_count: 1 }));
+        });
+
+        // The read can see a send whose signals are still on their way.
+        test("does not count a mention again that arrives after the answer that counted it", async () => {
+            const h = await startedLive();
+            const answer = snapshot();
+            answer.channels[1] = sidebarRow(channelB, { last_message_id: 11, is_unread: true, mention_count: 1 });
+            answer.me.unread_mentions.push({ channel_id: channelB, parent_id: null, message_id: 11, created_at: "2026-10-19T10:00:00Z", in_channel: true });
+            h.bootstrap.value = answer;
+            askReload(h);
+            await settle();
+
+            personal(h, "channel.unread", { channel_id: channelB, message_id: 11, id: "5e000017-0000-4000-8000-000000000000" });
+            personal(h, "channel.mention", { channel_id: channelB, message_id: 11, parent_id: null, in_channel: true, all: false, id: "5e000018-0000-4000-8000-000000000000" });
             await settle();
 
             expect(rowOf(h, channelB)?.mention_count).toBe(1);
