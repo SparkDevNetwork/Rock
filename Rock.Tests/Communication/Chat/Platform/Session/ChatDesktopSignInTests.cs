@@ -629,7 +629,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
         }
 
         [TestMethod]
-        public async Task ABrowserTooOldToProveItsRequestIsToldToUpdate()
+        public async Task ARequestWithoutTheBrowsersProofNamesTheBrowserAndTheNetwork()
         {
             using var site = new Site( _browser );
             var token = await site.Approve();
@@ -638,6 +638,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
                 var page = await Refusal( answer );
                 StringAssert.Contains( page, "too old" );
                 StringAssert.Contains( page, "Update it" );
+                StringAssert.Contains( page, "your network may be removing" );
             }
         }
 
