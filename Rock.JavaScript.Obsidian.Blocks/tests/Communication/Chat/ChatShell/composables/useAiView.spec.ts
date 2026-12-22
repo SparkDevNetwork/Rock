@@ -25,9 +25,9 @@ const cara = "a0000003-0000-4000-8000-000000000000";
 const person = (alias: string): PersonRow => ({ person_alias_guid: alias, nick_name: "Ben", last_name: "Cole", avatar_url: null });
 const scope = effectScope();
 
-function build(channelId: string | null = null) {
+function build(channelId: string | null = null, rootId: number | null = null) {
     const ai = fakeAi("allowed");
-    ai.message.state.opened = preparedMessage({ channelId, recipientId: channelId ? null : ben, audience: { kind: "person" } });
+    ai.message.state.opened = preparedMessage({ channelId, rootId, recipientId: channelId ? null : ben, audience: { kind: "person" } });
     ai.personOf.mockResolvedValue(person(ben));
     const directMessages = reactive({ chosen: [] as PersonRow[], boxText: "" });
     const shell = {
@@ -40,9 +40,11 @@ function build(channelId: string | null = null) {
     };
     const dependencies = {
         shell: shallowRef(shell),
-        activeChannelId: ref(null),
-        drawnThread: ref(null),
+        activeChannelId: ref<string | null>(null),
+        drawnThread: ref<{ channelId: string; rootId: number } | null>(null),
         mainView: ref<string | null>(null),
+        isConversationHidden: ref(false),
+        isPanelHidden: ref(true),
         askFocus: jest.fn(),
         openMainView: jest.fn(async () => undefined),
         openPlace: jest.fn(),
@@ -89,6 +91,24 @@ test("a room closed to the person takes the words with it, and says so once", as
     expect(h.ai.message.lose).toHaveBeenCalledTimes(1);
     expect(h.ai.message.discard).toHaveBeenCalledTimes(1);
     expect(h.showNotice).toHaveBeenCalledTimes(1);
+});
+
+// A phone shows one pane at a time, so the list is where a person has left the box for.
+test.each([["conversation", null], ["thread", 12]])("the line names it again while its %s is behind a phone's list, and its box stays as it was", (at, rootId) => {
+    const channelId = "c0000001-0000-4000-8000-000000000000";
+    const h = build(channelId, rootId);
+    h.activeChannelId.value = channelId;
+    h.drawnThread.value = rootId === null ? null : { channelId, rootId };
+    h.isPanelHidden.value = rootId === null;
+    expect(h.view.line.value).toBeNull();
+    const box = h.view.box.value;
+
+    h.isConversationHidden.value = true;
+    h.isPanelHidden.value = true;
+
+    expect(h.view.line.value).toBe(h.ai.message.state.opened);
+    expect(h.view.place.value).toBe(at);
+    expect(h.view.box.value).toBe(box);
 });
 
 test("the box takes nothing while a Discard is on its way", () => {

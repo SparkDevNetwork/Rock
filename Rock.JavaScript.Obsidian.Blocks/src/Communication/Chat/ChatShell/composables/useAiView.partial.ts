@@ -15,7 +15,7 @@
 // </copyright>
 //
 // Where the message a person's own AI prepared is drawn: the line over the list while it waits, or
-// while it is open somewhere else, and one box in the place it would be sent, the conversation, its
+// while it is open where the person does not see it, and one box in the place it would be sent, the conversation, its
 // thread, or New message for a person with no conversation yet. It never changes what is on screen
 // by itself; only a press on the line does.
 import { computed, nextTick, onScopeDispose, Ref, ref, watch } from "vue";
@@ -35,7 +35,7 @@ const ageEveryMs = 30_000;
 const passingCodes = ["rpc.read_only", "rpc.maintenance"];
 
 /** What the prepared message's view reads from the frame. */
-export type AiViewDependencies = Pick<Frame, "askFocus" | "openMainView" | "openPlace" | "onSelect" | "mainView"> & {
+export type AiViewDependencies = Pick<Frame, "askFocus" | "openMainView" | "openPlace" | "onSelect" | "mainView" | "isConversationHidden" | "isPanelHidden"> & {
     shell: Readonly<Ref<ChatShell>>;
     activeChannelId: Readonly<Ref<string | null>>;
 
@@ -119,9 +119,12 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
         return message.channelId === activeChannelId.value ? "conversation" : null;
     });
 
+    /** A phone shows one pane at a time, so the box can be in its place behind the list. */
+    const isInView = computed((): boolean => !!place.value && !(place.value === "thread" ? dependencies.isPanelHidden : dependencies.isConversationHidden).value);
+
     /** One already open is gone back to before a newer one can be opened, so it has the line first. */
     const line = computed((): AiMessage | null => {
-        if (opened.value && !place.value && !state.value.isGone && !state.value.isSending) {
+        if (opened.value && !isInView.value && !state.value.isGone && !state.value.isSending) {
             return opened.value;
         }
         return state.value.waiting;

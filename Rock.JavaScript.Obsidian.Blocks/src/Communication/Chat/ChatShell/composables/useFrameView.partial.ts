@@ -147,6 +147,9 @@ export type Frame = MembersPanelViews & ThreadsPanelWiring & PinsPanelWiring & S
 
     isPanelHidden: ComputedRef<boolean>;
 
+    /** Whether a phone shows another pane than the conversation's. */
+    isConversationHidden: ComputedRef<boolean>;
+
     /** Whether the panel column is out of reach: hidden, or under the sidebar laid over the conversation. */
     isPanelInert: ComputedRef<boolean>;
 
@@ -1799,6 +1802,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         isSidebarInert,
         isMainInert,
         isPanelHidden,
+        isConversationHidden,
         isPanelInert,
         isSidebarGone,
         isConversationGone,
