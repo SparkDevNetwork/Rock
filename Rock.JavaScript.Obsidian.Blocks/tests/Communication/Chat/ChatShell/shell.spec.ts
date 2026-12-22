@@ -5629,6 +5629,180 @@ describe("the live sidebar", () => {
             }
         });
 
+        // A message on its way when its room is lost has no place left to stand. What became of it is
+        // said, and the words are given back to whoever wrote them, until copied or let go.
+        describe("the person's own, given back", () => {
+            const mark = (): { owner: string, kept: boolean } => ({ owner: person, kept: true });
+            const refused = { status: 403, body: { code: "42501", message: "authz.not_member", hint: "You're not in this channel." } };
+            const tellLost = (h: ReturnType<typeof build>): void => {
+                loseRoom(h, channelA);
+                topicOf(h, personalTopic(tenant, person)).listeners.broadcast({ event: "membership.changed", payload: { channel_id: channelA } });
+            };
+            let writeText: jest.Mock;
+
+            beforeEach(() => {
+                writeText = jest.fn(async () => undefined);
+                Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+            });
+
+            /** Sends each message, loses the room with all still on their way, and answers them. */
+            async function lostWith(bodies: string[], answer: "refused" | "cut" | "stored", options: Parameters<typeof build>[0] = {}): Promise<ReturnType<typeof build>> {
+                const h = await startedLive(options);
+                h.heldSends.value = [];
+                h.sendRefusals.value = answer === "refused" ? bodies.map(() => refused) : [];
+                const sends = bodies.map(body => h.shell.send(body));
+                await settle();
+                tellLost(h);
+                await settle();
+                expect(h.shell.state.activeChannelId).toBeNull();
+                expect(h.shell.wordsBack.sentence).toBeNull();
+                h.heldSends.value.forEach(send => answer === "cut" ? send.reject(new TypeError("Failed to fetch")) : send.resolve());
+                await Promise.all(sends);
+                await settle();
+                h.heldSends.value = null;
+                return h;
+            }
+
+            test("refused, it was not sent, and copying gives all of it and lets the notice go", async () => {
+                const body = `Bring the blue folder and the spare keys. ${"More of it. ".repeat(200)}The end.`;
+                const h = await lostWith([body], "refused");
+
+                expect(h.shell.wordsBack.sentence).toBe("Your message “Bring the blue folder and the…” wasn't sent.");
+                await h.shell.wordsBack.copy();
+                expect(writeText).toHaveBeenCalledWith(body);
+                expect(h.toasts.map(toast => toast.code)).toContain("copied");
+                expect(h.shell.wordsBack.sentence).toBeNull();
+                expect(h.shell.sender.pending(channelA)).toEqual([]);
+            });
+
+            test("a clipboard that refuses keeps them", async () => {
+                const h = await lostWith(["Bring the key"], "refused");
+                writeText.mockRejectedValue(new Error("denied"));
+                await h.shell.wordsBack.copy();
+
+                expect(h.shell.wordsBack.sentence).toBe("Your message “Bring the key” wasn't sent.");
+                h.shell.wordsBack.drop();
+                expect(h.shell.wordsBack.sentence).toBeNull();
+                expect(h.shell.sender.pending(channelA)).toEqual([]);
+            });
+
+            test("with no answer, chat says it could not confirm it", async () => {
+                const h = await lostWith(["Bring the key"], "cut");
+
+                expect(h.shell.wordsBack.sentence).toBe("Couldn't confirm that your message “Bring the key” was sent.");
+            });
+
+            test("stored with its answer late, it was sent, and nothing is given back", async () => {
+                const h = await lostWith(["Bring the key"], "stored");
+
+                expect(h.toasts.map(toast => toast.text)).toContain("Your message “Bring the key” was sent.");
+                expect(h.shell.wordsBack.sentence).toBeNull();
+            });
+
+            test("two on their way are one notice, copied in the order they were written", async () => {
+                const h = await lostWith(["Bring the key", "And the lamp"], "refused");
+
+                expect(h.shell.wordsBack.sentence).toBe("2 messages weren't sent.");
+                await h.shell.wordsBack.copy();
+                expect(writeText).toHaveBeenCalledWith("Bring the key\n\nAnd the lamp");
+            });
+
+            test("one refused before the room is lost is given back too, without what it quoted", async () => {
+                const h = await startedLive();
+                h.shell.messageActions.startQuote(channelA, { ...h.shell.timelines.state(channelA).messages[0], body: "Their secret words" });
+                h.sendRefusals.value = [refused];
+                await h.shell.send("Bring the key");
+                expect(h.shell.wordsBack.sentence).toBeNull();
+                tellLost(h);
+                await settle();
+
+                expect(h.shell.wordsBack.sentence).toBe("Your message “Bring the key” wasn't sent.");
+                await h.shell.wordsBack.copy();
+                expect(writeText).toHaveBeenCalledWith("Bring the key");
+            });
+
+            test("a changed edit is given back, also after its editor was left", async () => {
+                const h = await startedLive();
+                h.shell.messageActions.startEdit(channelA, 10);
+                h.shell.messageActions.keepEditText(10, "Bring the key and the lamp");
+                tellLost(h);
+                await settle();
+
+                expect(h.shell.wordsBack.sentence).toBe("Your edit “Bring the key and the lamp” wasn't saved.");
+                h.shell.wordsBack.drop();
+                expect(h.shell.messageActions.hasEdit).toBe(false);
+            });
+
+            test("let back in, the notice goes and the message stands in its room", async () => {
+                const h = await lostWith(["Bring the key"], "refused");
+                h.bootstrap.value = snapshot();
+                delete h.heldFacts[channelA];
+                topicOf(h, personalTopic(tenant, person)).listeners.broadcast({ event: "membership.changed", payload: { channel_id: channelA } });
+                await settle();
+
+                expect(h.shell.wordsBack.sentence).toBeNull();
+                expect(h.shell.sender.pending(channelA)).toMatchObject([{ body: "Bring the key", status: "failed" }]);
+            });
+
+            test("nothing of them stays after a sign-out, and another person signed in gets none", async () => {
+                const h = await lostWith(["Bring the key"], "refused", { signInMark: mark, endDesktopSignIns: async () => ({ code: "ok" }) as never });
+                expect(JSON.stringify(h.stored)).not.toContain("Bring the key");
+                await h.shell.signOutApps();
+                await settle();
+                expect(h.shell.wordsBack.sentence).toBeNull();
+
+                let owner = person;
+                const other = await lostWith(["Bring the lamp"], "refused", { signInMark: () => ({ owner, kept: true }) });
+                expect(other.shell.wordsBack.sentence).not.toBeNull();
+                owner = "a0000002-0000-4000-8000-000000000000";
+                await other.shell.wordsBack.copy();
+                expect(writeText).not.toHaveBeenCalled();
+                expect(other.shell.wordsBack.sentence).toBeNull();
+            });
+
+            test("an answer that comes after another person signed in gives back nothing", async () => {
+                let owner = person;
+                const h = await startedLive({ signInMark: () => ({ owner, kept: true }) });
+                h.heldSends.value = [];
+                h.sendRefusals.value = [refused];
+                const send = h.shell.send("Bring the key");
+                await settle();
+                tellLost(h);
+                await settle();
+                owner = "a0000002-0000-4000-8000-000000000000";
+                h.heldSends.value[0].resolve();
+                await send;
+                await settle();
+
+                expect(h.shell.wordsBack.sentence).toBeNull();
+            });
+
+            test("the page closed before the answer: the next one asks whether the room is lost, once, and gives them back", async () => {
+                const h = await startedLive({ signInMark: mark });
+                h.heldSends.value = [];
+                void h.shell.send("Bring the key");
+                await settle();
+                await h.shell.stop();
+
+                const fresh = build({ signInMark: mark, stored: { ...h.stored }, linkedChannelId: channelB });
+                loseRoom(fresh, channelA);
+                const starting = fresh.shell.start();
+                await settle();
+                answerHistory(fresh, channelB, 10);
+                await starting;
+                await settle();
+
+                expect(fresh.shell.wordsBack.sentence).toBe("Couldn't confirm that your message “Bring the key” was sent.");
+                expect(fresh.sent).toHaveLength(0);
+                const asked = fresh.channelReads.filter(id => id === channelA).length;
+                topicOf(fresh, personalTopic(tenant, person)).listeners.broadcast({ event: "membership.changed", payload: { channel_id: channelB } });
+                await settle();
+                expect(fresh.channelReads.filter(id => id === channelA)).toHaveLength(asked);
+                fresh.shell.wordsBack.drop();
+                expect(JSON.stringify(fresh.stored)).not.toContain("Bring the key");
+            });
+        });
+
         test.each(["mentions", "threads"])("Activity %s drops a lost room from both loaded and late pages", async tab => {
             const h = await startedLive();
             const inbox = tab === "mentions";

@@ -42,6 +42,7 @@
                                :message="view.message"
                                :error="view.editError"
                                :isSaving="view.isEditSaving"
+                               :gone="view.editGone"
                                v-on="on.editor" />
                 <div v-else-if="isBubbleShown"
                      class="chat-bubble"

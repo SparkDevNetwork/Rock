@@ -46,6 +46,7 @@ function draw(isPhone: boolean, editTexts?: EditTexts, connection: "ok" | "offli
 function keeping(kept: Record<number, string> = {}): EditTexts & { keepEditText: jest.Mock } {
     return {
         keptEditText: (messageId: number): string | null => kept[messageId] ?? null,
+        keptEditPieces: () => null,
         keepEditText: jest.fn()
     };
 }
@@ -169,7 +170,7 @@ describe("an unfinished edit's words", () => {
 
         await rewrite(w, "See you Monday");
 
-        expect(kept.keepEditText).toHaveBeenLastCalledWith(42, "See you Monday");
+        expect(kept.keepEditText).toHaveBeenLastCalledWith(42, "See you Monday", null);
     });
 
     test("are what the editor opens with when the actions kept some for this message", async () => {
@@ -258,4 +259,66 @@ test("Save checks an unfinished address and saves the correction directly from t
     await field.setValue("https://example.org/new");
     await save.trigger("click");
     expect(w.emitted("save")).toEqual([["[plan](https://example.org/new)"]]);
+});
+
+// The message can go while its words are being changed. The box then closes where it stands and
+// keeps them to be copied, and the keyboard goes to Copy text: left in the box, Escape would let
+// the words go in one press.
+describe("an edit whose message is gone", () => {
+    const gone = "This message was deleted. Your edit can't be saved.";
+    const ada = "a0000001-0000-4000-8000-000000000000";
+
+    test("closes with the words in it, says why and leaves the keyboard on Copy text", async () => {
+        const texts = keeping();
+        const w = draw(false, texts);
+        await rewrite(w, "See you Sunday at nine");
+        await w.setProps({ gone });
+        await nextTick();
+
+        expect(box(w).textContent).toBe("See you Sunday at nine");
+        expect(w.get("[data-testid='edit-error']").text()).toBe(gone);
+        expect(w.find("[data-testid='edit-save']").exists()).toBe(false);
+        expect(document.activeElement).toBe(w.get("[data-testid='edit-copy']").element);
+
+        await w.get("[data-testid='edit-copy']").trigger("keydown", { key: "Escape" });
+        expect(w.emitted("cancel")).toBeUndefined();
+        await w.get("[data-testid='edit-close']").trigger("click");
+        expect(w.emitted("cancel")).toHaveLength(1);
+    });
+
+    test("found again later it takes no focus from where the person is", async () => {
+        wrapper = mount(MessageEditor, {
+            props: { message: { ...message, body: null }, gone },
+            global: { provide: { ...providedSession({ isPhone: false }), [editTextsKey as symbol]: keeping({ 42: "See you at nine" }) } },
+            attachTo: document.body
+        });
+        await nextTick();
+
+        expect(box(wrapper).textContent).toBe("See you at nine");
+        expect(wrapper.element.contains(document.activeElement)).toBe(false);
+    });
+
+    test("copies the words as they read, a mention as its name", async () => {
+        const writeText = jest.fn(async () => undefined);
+        Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+        const pieces = [{ type: "mention", text: "@Ada", person_alias_guid: ada }];
+        wrapper = mount(MessageEditor, {
+            props: { message: { ...message, body: null }, gone },
+            global: { provide: { ...providedSession({ isPhone: false }), [editTextsKey as symbol]: { ...keeping({ 42: `Ask <@${ada}> first` }), keptEditPieces: () => pieces } } },
+            attachTo: document.body
+        });
+        await wrapper.get("[data-testid='edit-copy']").trigger("click");
+
+        expect(writeText).toHaveBeenCalledWith("Ask @Ada first");
+        expect(box(wrapper).textContent).toContain("@Ada");
+    });
+
+    test("words typed back to the message's own are not kept", async () => {
+        const texts = keeping();
+        const w = draw(false, texts);
+        await rewrite(w, "See you Monday");
+        await rewrite(w, "See you Sunday");
+
+        expect(texts.keepEditText.mock.calls.map(([, text]) => text)).toEqual(["See you Monday", null]);
+    });
 });

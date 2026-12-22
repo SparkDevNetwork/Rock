@@ -69,6 +69,17 @@ describe("the error toast", () => {
     });
 });
 
+test("a notice whose button asks it to stay is let go by its owner, never by the press", async () => {
+    const onPress = jest.fn();
+    const notice: ToastNotice = { code: "words-back", text: "Your message wasn't sent.", icon: "alert", tone: "failure", action: { label: "Copy text", onPress, isNoticeKept: true } };
+    const wrapper = mount(ErrorToast, { props: { errors: [], notices: [notice] } });
+
+    await wrapper.findAll("button").find(button => button.text() === "Copy text")!.trigger("click");
+
+    expect(onPress).toHaveBeenCalledTimes(1);
+    expect(wrapper.emitted("dismissNotice")).toBeUndefined();
+});
+
 describe("the toast's pill", () => {
     afterEach(() => {
         jest.useRealTimers();

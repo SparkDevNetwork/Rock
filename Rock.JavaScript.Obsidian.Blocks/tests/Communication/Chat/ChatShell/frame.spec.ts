@@ -362,6 +362,7 @@ function fakeShell(): Record<string, unknown> {
         signOutApps: jest.fn(async () => {
             state.appSignOut = "busy";
         }),
+        wordsBack: reactive({ sentence: null, hasText: false, copy: jest.fn(async () => undefined), drop: jest.fn() }),
         dismissAppSignOut: jest.fn(() => {
             state.appSignOut = "none";
         }),
@@ -399,7 +400,10 @@ function fakeShell(): Record<string, unknown> {
             startEditNewest: jest.fn(() => false),
             cancelQuote: jest.fn(),
             saveEdit: jest.fn(async () => true),
-            cancelEdit: jest.fn()
+            cancelEdit: jest.fn(),
+            keepEditText: jest.fn(),
+            keptEditText: jest.fn(() => null),
+            keptEditPieces: jest.fn(() => null)
         },
         // the reactions the rows, the composers and the picker read, as useReactions holds them
         reactions: {
@@ -9697,6 +9701,28 @@ describe("settings", () => {
         finally {
             delete window.rockChatDesktop;
         }
+    });
+
+    test("the words of a lost conversation are given back in one notice, to copy or let go", async () => {
+        await mountBlock(1200);
+        const wordsBack = mockShell!.wordsBack as { sentence: string | null, hasText: boolean, copy: jest.Mock, drop: jest.Mock };
+        const notice = (): HTMLElement | null => document.querySelector("[data-code='words-back']");
+        expect(notice()).toBeNull();
+
+        Object.assign(wordsBack, { sentence: "Your message “Bring the key” wasn't sent.", hasText: true });
+        await settle();
+        expect(notice()!.textContent).toContain("Your message “Bring the key” wasn't sent.");
+        const [copy, dismiss] = Array.from(notice()!.querySelectorAll("button"));
+        copy.click();
+        await settle();
+        expect(wordsBack.copy).toHaveBeenCalledTimes(1);
+        expect(notice()).not.toBeNull();
+        dismiss.click();
+        expect(wordsBack.drop).toHaveBeenCalledTimes(1);
+
+        Object.assign(wordsBack, { sentence: "Your message wasn't sent.", hasText: false });
+        await settle();
+        expect(notice()!.textContent).not.toContain("Copy text");
     });
 
     test("the blocks are told Chat settings shows their list from its open to its close", async () => {

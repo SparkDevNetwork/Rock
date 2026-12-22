@@ -78,7 +78,9 @@
             action: {
                 label: action.label,
                 onPress: () => {
-                    emit("dismissNotice", notice);
+                    if (!action.isNoticeKept) {
+                        emit("dismissNotice", notice);
+                    }
                     action.onPress();
                 }
             },

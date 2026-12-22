@@ -41,8 +41,8 @@ import { maskHeld, MessageMask, sendKey } from "../heldMessage.partial";
 import { layOnQuote } from "../revisions.partial";
 import type { MessageMotion } from "../messageMotion.partial";
 import { ChatSettings } from "./useSession.partial";
-import type { Drafts } from "./useDrafts.partial";
-import { quoteKey } from "./useMessageActions.partial";
+import { Drafts, draftWords, joined } from "./useDrafts.partial";
+import { KeptEdit, quoteKey } from "./useMessageActions.partial";
 
 /** What Rock's Join door answers. */
 export type JoinResult = {
@@ -245,6 +245,63 @@ export function isInConversation(row: PendingMessage): boolean {
  */
 export function isOwnedByConversation(row: PendingMessage, openThreadRootId: number | null): boolean {
     return isInConversation(row) && (openThreadRootId === null || row.parentId !== openThreadRootId);
+}
+
+/** The person's own words that chat could not place, for one notice to give back. */
+export type WordsBack = {
+    sentence: string;
+
+    /** All of them as they read, oldest first; blank for files alone. */
+    words: string;
+};
+
+/** How much of a message its notice shows, enough to know it by. */
+const knownByLength = 32;
+
+/** One message or edit by its first words, or several by their number. */
+function named(what: "message" | "edit", texts: string[]): string {
+    if (texts.length > 1) {
+        return `${texts.length} ${what}s`;
+    }
+    const text = texts[0].replace(/\s+/g, " ").trim();
+    // by whole characters, so an emoji is never cut in two, and by whole words where there are any
+    const characters = Array.from(text);
+    const start = characters.length > knownByLength ? `${characters.slice(0, knownByLength + 1).join("").replace(/\s\S*$/, "")}…` : text;
+    return start ? `your ${what} “${start}”` : `your ${what}`;
+}
+
+/** What a send says that reached the platform after its room was lost to the person. */
+export function sentSentence(row: PendingMessage): string {
+    return capitalized(`${named("message", [draftWords(row.body, row.mentions ?? [])])} was sent.`);
+}
+
+function capitalized(sentence: string): string {
+    return sentence.charAt(0).toUpperCase() + sentence.slice(1);
+}
+
+/**
+ * What a person is told of their words whose room is lost to them, and the words themselves: their
+ * own alone, never what they quoted.
+ *
+ * @param rows Their sends there that failed, oldest first.
+ * @param edits Their edits there not saved.
+ *
+ * @returns The notice's sentence and the words, or null with nothing to give back.
+ */
+export function wordsBack(rows: PendingMessage[], edits: KeptEdit[]): WordsBack | null {
+    // A row read back from the device never heard its answer, whatever it is refused for since.
+    const isAnswered = (row: PendingMessage): boolean => row.startedAt !== undefined && row.errorCode !== null && !isConnectionCause({ code: row.errorCode, severity: "failed" });
+    const read = (some: PendingMessage[]): string[] => some.map(row => draftWords(row.body, row.mentions ?? []));
+    const refused = read(rows.filter(isAnswered));
+    const unknown = read(rows.filter(row => !isAnswered(row)));
+    const changed = edits.map(edit => draftWords(edit.text, edit.pieces ?? []));
+    const sentences = [
+        refused.length ? `${named("message", refused)} ${refused.length > 1 ? "weren't" : "wasn't"} sent.` : "",
+        unknown.length ? `couldn't confirm that ${named("message", unknown)} ${unknown.length > 1 ? "were" : "was"} sent.` : "",
+        changed.length ? `${named("edit", changed)} ${changed.length > 1 ? "weren't" : "wasn't"} saved.` : ""
+    ].filter(sentence => sentence);
+
+    return sentences.length ? { sentence: sentences.map(capitalized).join(" "), words: joined(...read(rows), ...changed) } : null;
 }
 
 /** What the platform's send answers. */
@@ -485,6 +542,9 @@ export type SenderDependencies = {
     /** The platform refused a GIF because the church has GIFs off, which hides them at once. */
     onGifsOff?: () => void;
 
+    /** The platform's own answer that a send is stored, before any other copy of it arrived. */
+    onStored?: (row: PendingMessage) => void;
+
     /**
      * Returns a refused send to the box that supplied it and drops its pending row.
      */
@@ -531,6 +591,9 @@ export type Sender = {
 
     /** The person's pending and failed rows in a channel, oldest first. */
     pending: (channelId: string) => PendingMessage[];
+
+    /** The failed rows of the rooms asked for, oldest first. A forward's note stays the forward dialog's. */
+    failedIn: (isAsked: (channelId: string) => boolean) => PendingMessage[];
 
     /**
      * Sends a message. Resolves true as soon as any copy of it reaches the page, or the platform
@@ -907,6 +970,8 @@ export function createSender(dependencies: SenderDependencies): Sender {
             dependencies.timelines.upsert(row.channelId, confirmed);
         }
 
+        dependencies.onStored?.(row);
+
         // Where the timelines and the thread report what lands this has settled already; it is
         // said here too, so a send with no thread open to hold its reply still settles.
         landed(confirmed);
@@ -939,6 +1004,8 @@ export function createSender(dependencies: SenderDependencies): Sender {
         hasQueued: localId => sentKeys.has(localId),
 
         pending: (channelId: string): PendingMessage[] => rows.filter(row => row.channelId === channelId),
+
+        failedIn: isAsked => failedSends(rows).filter(row => row.quoteKind !== "forward" && isAsked(row.channelId)),
 
         send: async (channelId: string, body: string, attempt?: SendTry, reply?: ReplyTarget, quotedMessageId?: number, attachments?: AttachmentItem[], crossing?: QuoteCrossing, onQueued?: () => void): Promise<boolean> => {
             // files alone are a message, and so is a message carried from another room; blank text alone is nothing

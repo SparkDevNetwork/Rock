@@ -125,8 +125,9 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
     // Every editor drawn under the block keeps its words with the shell open now, read at each use,
     // so a session begun afresh for someone else finds nothing the last person typed.
     provide(editTextsKey, {
-        keepEditText: (messageId: number, text: string): void => shell.value.messageActions.keepEditText(messageId, text),
-        keptEditText: (messageId: number): string | null => shell.value.messageActions.keptEditText(messageId)
+        keepEditText: (...kept): void => shell.value.messageActions.keepEditText(...kept),
+        keptEditText: (messageId: number): string | null => shell.value.messageActions.keptEditText(messageId),
+        keptEditPieces: messageId => shell.value.messageActions.keptEditPieces(messageId)
     });
 
     // #endregion Values
@@ -437,7 +438,7 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
                 break;
 
             case "cancelEdit":
-                actions.cancelEdit();
+                actions.cancelEdit(request.message.id);
                 focusComposerIn(rootId);
                 break;
 

@@ -1385,6 +1385,20 @@
     const signOutCode = "app-sign-out";
     const signOutNotice: ToastNotice = { code: signOutCode, text: appSignOutFailed, icon: "alert", tone: "failure", action: { label: "Try again", onPress: onSignOutAgain } };
 
+    /** One notice for as long as there are words to give back, so it is said again only in other words. */
+    const wordsBackCode = "words-back";
+    const wordsBackNotice: ToastNotice = {
+        code: wordsBackCode,
+        icon: "alert",
+        tone: "failure",
+        get text() {
+            return shell.value.wordsBack.sentence ?? "";
+        },
+        get action() {
+            return shell.value.wordsBack.hasText ? { label: "Copy text", onPress: () => void shell.value.wordsBack.copy(), isNoticeKept: true } : undefined;
+        }
+    };
+
     const rootElement = ref<HTMLElement>();
 
     // The block's own width, not the window's or a container query's, since the oldest Safari Rock
@@ -1425,14 +1439,13 @@
 
     /**
      * The notices as they stand, with a refused sign-out of the desktop apps among them while
-     * Settings, which says it itself, is closed.
+     * Settings, which says it itself, is closed, and the person's words from a lost conversation.
      */
-    const shownNotices = computed((): ToastNotice[] => {
-        if (shell.value.state.appSignOut !== "failed" || isSettingsOpen.value) {
-            return notices.value;
-        }
-        return [...notices.value, signOutNotice];
-    });
+    const shownNotices = computed((): ToastNotice[] => [
+        ...notices.value,
+        ...(shell.value.wordsBack.sentence ? [wordsBackNotice] : []),
+        ...(shell.value.state.appSignOut === "failed" && !isSettingsOpen.value ? [signOutNotice] : [])
+    ]);
 
     const activeChannelId = computed((): string | null => shell.value.state.activeChannelId);
 
@@ -2035,6 +2048,10 @@
     function onDismissNotice(notice: ToastNotice): void {
         if (notice.code === signOutCode) {
             shell.value.dismissAppSignOut();
+            return;
+        }
+        if (notice.code === wordsBackCode) {
+            shell.value.wordsBack.drop();
             return;
         }
         notices.value = notices.value.filter(n => n.code !== notice.code);

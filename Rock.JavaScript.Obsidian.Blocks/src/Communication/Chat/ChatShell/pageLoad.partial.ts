@@ -979,7 +979,7 @@ export function createRoomOpener(dependencies: RoomOpenerDependencies): RoomOpen
 
         // a room no list names, as a hidden one, has only its opening to say it can be read again
         if (outcome === "opened") {
-            endLostReads(state.errors, lost => lost === channelId);
+            endLostReads(state, lost => lost === channelId);
         }
         else {
             // A room the person chose has nothing more to load; what has arrived shows now. The

@@ -25,7 +25,7 @@
                            :isSaving="isEditSaving || isReadOnly"
                            :draft="draft"
                            :canRetry="canRetry"
-                           :isGone="isGone"
+                           :gone="isGone ? 'This message was already sent or canceled.' : ''"
                            isCommunity
                            @save="onSave"
                            @cancel="emit('cancelEdit')" />
