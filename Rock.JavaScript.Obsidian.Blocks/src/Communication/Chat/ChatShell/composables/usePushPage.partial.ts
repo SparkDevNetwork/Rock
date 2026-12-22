@@ -199,8 +199,13 @@ export function usePushPage(dependencies: PushPageDependencies): PushPage {
     let retry: ReturnType<typeof setTimeout> | undefined;
     let script: HTMLScriptElement | undefined;
     let rules: Promise<Presentation>;
-    let generation = 0;
-    const drawing = new Map<string, Promise<Uint8Array | undefined>>();
+
+    /**
+     * The newest alert this page took for each message, and for each message's reactions, whose
+     * alerts are one banner of their own. Two dispatches about a message can finish in either
+     * order, so the platform's number says which is newer, never the order they arrive in.
+     */
+    const newest = new Map<string, { order: number }>();
 
     // Start with the page. Alerts arriving during a failed load wait for the same rules
     // as the worker, and recheck their registration before playing or drawing anything.
@@ -228,12 +233,23 @@ export function usePushPage(dependencies: PushPageDependencies): PushPage {
 
     async function alert(payload: unknown, registered: () => boolean): Promise<void> {
         const owner = shell.value.state.alertOwner;
-        const started = generation;
-        const active = (): boolean => !!owner && owner === shell.value.state.alertOwner && generation === started && registered();
+        const isOurs = (): boolean => !!owner && owner === shell.value.state.alertOwner && registered();
         const present = await rules;
-        if (!active()) {
+        // The person's other computers hear this too, each with its own copy, which holds back nothing here.
+        if (!isOurs()) {
             return;
         }
+
+        const { data: sent } = payload as { data?: Pick<WorkerMessage, "message_id"> & { tag?: string, dispatch?: string } };
+        const about = sent?.tag || sent?.message_id || "";
+        // A platform older than the number sends none, and there the last to arrive is the newest.
+        const mine = { order: Number(sent?.dispatch) || 0 };
+        if ((newest.get(about)?.order ?? 0) > mine.order) {
+            return;
+        }
+        newest.set(about, mine);
+        const active = (): boolean => isOurs() && newest.get(about) === mine;
+
         const banner = await present(payload, [{ focused: document.hasFocus() }],
             sound => active() && shell.value.playPushSound(sound), (_client, channel, root) => onScreen(channel, root));
         if (!banner || !active()) {
@@ -242,14 +258,8 @@ export function usePushPage(dependencies: PushPageDependencies): PushPage {
         const { data, body, silent, tag } = banner.options;
         let face: Uint8Array | undefined;
         if (tag && data.sender_name) {
+            face = await alertFace(data.sender_name, data.sender_photo).catch(() => undefined);
             // An edit or a second reaction can overtake a slow photo for the first alert.
-            const picture = alertFace(data.sender_name, data.sender_photo).catch(() => undefined);
-            drawing.set(tag, picture);
-            face = await picture;
-            if (drawing.get(tag) !== picture) {
-                return;
-            }
-            drawing.delete(tag);
             if (!active()) {
                 return;
             }
@@ -311,7 +321,7 @@ export function usePushPage(dependencies: PushPageDependencies): PushPage {
         }, healthy => desktop.live(healthy), { immediate: true });
         watch(registered, (on, wasOn) => {
             if (wasOn && !on) {
-                generation++;
+                newest.clear();
                 desktop.dismiss();
             }
         }, { flush: "sync" });
@@ -365,7 +375,7 @@ export function usePushPage(dependencies: PushPageDependencies): PushPage {
     }
 
     function detach(): void {
-        generation++;
+        newest.clear();
         shell.value.listenForAlerts?.(null);
         stopListening?.();
         desktop?.live(false);
