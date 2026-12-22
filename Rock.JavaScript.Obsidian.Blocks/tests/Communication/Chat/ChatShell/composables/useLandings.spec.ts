@@ -102,4 +102,24 @@ describe("a landing asked while an older one's pages are on their way", () => {
         expect(drawn()).not.toContain(100);
         stop();
     });
+
+    test("in a thread leaves the conversation where it was", async () => {
+        const { landings, held, holds, drawn, stop } = await reading();
+        await landings.landInConversation(channel, 500);
+        const before = drawn();
+        expect(before).toEqual(expect.arrayContaining([495, 500]));
+
+        holds.isHeld = true;
+        const first = landings.onJump(100, false);
+        await settle();
+        expect(held).toHaveLength(2);
+        await landings.landOnReply({ channelId: channel, rootId: 495, messageId: null });
+
+        held.forEach(answer => answer());
+        await first;
+        await settle();
+
+        expect(drawn()).toEqual(before);
+        stop();
+    });
 });
