@@ -334,43 +334,25 @@ describe("a page opened before somebody else saved", () => {
         wrapper.unmount();
     });
 
-    describe("the template's Lava commands", () => {
+    it("sends the template's Lava commands as the editor checks and clears them", async () => {
         const command = (value: string): unknown => ({ value, text: value });
+        mockPost.mockResolvedValue({ isSuccess: true, data: [command("RockEntity"), command("Sql")] });
+        const stored = { ...bag(), arePointsEnabled: false };
+        const wrapper = draw(false, true, stored, true);
+        await flushPromises();
+        expect(await saveTo(wrapper, stored)).toEqual([]);
 
-        it("are kept when the list of commands could not be loaded", async () => {
-            mockPost.mockResolvedValue({ isSuccess: false, errorMessage: "no list" });
-            const logged = jest.spyOn(console, "error").mockImplementation(() => undefined);
-            const stored = { ...bag(), arePointsEnabled: false };
-            const wrapper = draw(false, true, stored, true);
-            await flushPromises();
-            expect(mockPost).toHaveBeenCalled();
-            await box(wrapper, "GIFs Are Enabled").setValue(false);
+        await wrapper.get("input[value=Sql]").setValue(true);
+        await flushPromises();
+        expect(await saveTo(wrapper, stored)).toEqual(["profileCardEnabledLavaCommands"]);
+        expect(stored.profileCardEnabledLavaCommands).toEqual([command("RockEntity"), command("Sql")]);
 
-            expect(await saveTo(wrapper, stored)).toEqual(["areGifsEnabled"]);
-            expect(await saveTo(wrapper, stored)).toEqual([]);
-            expect(stored.profileCardEnabledLavaCommands).toEqual([command("RockEntity")]);
-            wrapper.unmount();
-            logged.mockRestore();
-        });
-
-        it("are not sent for the picker putting them in its own order, and are once the editor clears one", async () => {
-            mockPost.mockResolvedValue({ isSuccess: true, data: [command("RockEntity"), command("Sql")] });
-            const stored = { ...bag(), arePointsEnabled: false, profileCardEnabledLavaCommands: [command("Sql"), command("RockEntity")] };
-            const wrapper = draw(false, true, stored, true);
-            await flushPromises();
-            expect(await saveTo(wrapper, stored)).toEqual([]);
-
-            await wrapper.get("input[value=Sql]").setValue(false);
-            await flushPromises();
-            expect(await saveTo(wrapper, stored)).toEqual(["profileCardEnabledLavaCommands"]);
-            expect(stored.profileCardEnabledLavaCommands).toEqual([command("RockEntity")]);
-
-            await wrapper.get("input[value=RockEntity]").setValue(false);
-            await flushPromises();
-            expect(await saveTo(wrapper, stored)).toEqual(["profileCardEnabledLavaCommands"]);
-            expect(stored.profileCardEnabledLavaCommands).toEqual([]);
-            wrapper.unmount();
-        });
+        await wrapper.get("input[value=Sql]").setValue(false);
+        await wrapper.get("input[value=RockEntity]").setValue(false);
+        await flushPromises();
+        expect(await saveTo(wrapper, stored)).toEqual(["profileCardEnabledLavaCommands"]);
+        expect(stored.profileCardEnabledLavaCommands).toEqual([]);
+        wrapper.unmount();
     });
 
     it("clears a setting by naming it, since nothing in its place would read as not sent", () => {

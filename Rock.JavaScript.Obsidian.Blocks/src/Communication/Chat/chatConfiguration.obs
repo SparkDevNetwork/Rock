@@ -97,15 +97,12 @@
                             :editorHeight="200"
                             :disabled="isSaving || !isEditable" />
 
-                <div @change="areCommandsPressed = true">
-                    <LavaCommandPicker :modelValue="form.profileCardEnabledLavaCommands"
-                                       label="Enabled Lava Commands"
-                                       help="The Lava commands the profile card template may run. The template runs each time a card opens, so keep it light."
-                                       :enhanceForLongLists="false"
-                                       multiple
-                                       :disabled="isSaving || !isEditable"
-                                       @update:modelValue="onCommandsChanged" />
-                </div>
+                <LavaCommandPicker v-model="form.profileCardEnabledLavaCommands"
+                                   label="Enabled Lava Commands"
+                                   help="The Lava commands the profile card template may run. The template runs each time a card opens, so keep it light."
+                                   :enhanceForLongLists="false"
+                                   multiple
+                                   :disabled="isSaving || !isEditable" />
 
                 <SectionHeader class="chat-configuration-missed-email margin-t-lg"
                                title="Missed Message Email"
@@ -201,7 +198,6 @@
     import { makeUrlRedirectSafe } from "@Obsidian/Utility/url";
     import { ChatConfigurationInitializationBox } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationInitializationBox";
     import { ChatConfigurationBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationBag";
-    import { ListItemBag } from "@Obsidian/ViewModels/Utility/listItemBag";
     import { ChatMissedEmailStatusBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatMissedEmailStatusBag";
 
     /** Said when a save was sent and nothing told what became of it. */
@@ -219,9 +215,6 @@
 
     /** The settings the last save sent, where its answer never came: Rock may or may not have stored them. */
     const unanswered = ref<string[]>([]);
-
-    /** Whether a Lava command's check box was pressed since the settings were last loaded or saved. */
-    let areCommandsPressed = false;
 
     const connectedServicesUrl = ref(config.connectedServicesUrl ?? "");
 
@@ -280,7 +273,6 @@
                 savedForm.value = { ...stored };
                 missedEmailStatus.value = result.data?.missedEmailStatus ?? null;
                 unanswered.value = [];
-                areCommandsPressed = false;
                 return;
             }
 
@@ -311,18 +303,6 @@
     function onPointsChanged(isEnabled: boolean): void {
         if (form.value.arePointsEnabled !== null) {
             form.value.arePointsEnabled = isEnabled;
-        }
-    }
-
-    /**
-     * Takes the Lava commands as they were pressed. The picker also reports a choice of its own, an
-     * empty one where its list could not be loaded, and nobody pressed a check box for that.
-     *
-     * @param commands The commands now checked.
-     */
-    function onCommandsChanged(commands: ListItemBag | ListItemBag[] | null): void {
-        if (areCommandsPressed && Array.isArray(commands)) {
-            form.value.profileCardEnabledLavaCommands = commands;
         }
     }
 
