@@ -147,6 +147,35 @@ describe("the bots sidebar", () => {
         expect(wrapper.get("[data-testid='bots-no-match']").text()).toContain("No bots match");
     });
 
+    // The page has no layout here, so the widths that say a name was cut are given to it.
+    test.each(["mouseenter", "focus"])("shows a cut-short name whole in a tooltip on %s, and nothing for a name that fits", async arrival => {
+        const wrapper = draw();
+        const [fits, cut] = wrapper.findAll("[data-testid='bot-row']");
+        const name = cut.get("[data-testid='row-name']").element;
+        Object.defineProperty(name, "scrollWidth", { configurable: true, value: 300 });
+        Object.defineProperty(name, "clientWidth", { configurable: true, value: 120 });
+        const tips = (): string[] => wrapper.findAll("[role='tooltip']").map(tip => tip.text());
+
+        jest.useFakeTimers();
+        try {
+            await cut.trigger(arrival);
+            jest.advanceTimersByTime(600);
+            await nextTick();
+            expect(tips()).toEqual(["GitHub"]);
+
+            await cut.trigger(arrival === "focus" ? "blur" : "mouseleave");
+            expect(tips()).toEqual([]);
+
+            await fits.trigger(arrival);
+            jest.advanceTimersByTime(600);
+            await nextTick();
+            expect(tips()).toEqual([]);
+        }
+        finally {
+            jest.useRealTimers();
+        }
+    });
+
     test("offers New bot to someone who may make one, and only to them", async () => {
         const wrapper = draw();
         await wrapper.get("[data-testid='new-bot']").trigger("click");

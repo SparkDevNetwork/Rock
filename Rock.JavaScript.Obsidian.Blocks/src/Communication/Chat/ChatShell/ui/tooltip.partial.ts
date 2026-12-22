@@ -305,3 +305,48 @@ export function useTooltip(anchor: Ref<HTMLElement | undefined>, isDisabled: () 
         onTipKeydown
     };
 }
+
+/** The one tip a list of sidebar rows shares, for a name its column cut short. */
+export type NameTip = {
+    tip: ChatTooltip;
+
+    /** The whole name of the row the tip is on. */
+    text: Ref<string>;
+
+    /** The pointer came to a row, whose name is given whole. */
+    onRowEnter: (event: MouseEvent, name: string) => void;
+
+    /** Focus came to a row, whose name is given whole. */
+    onRowFocus: (event: FocusEvent, name: string) => void;
+};
+
+/**
+ * One tooltip for a list of sidebar rows, anchored to the name the pointer or keyboard is on and
+ * shown only where the column cut that name short. The list draws it with the Tip part, and hides
+ * it as the pointer or focus leaves a row.
+ *
+ * @returns The tip, its words and the rows' handlers.
+ */
+export function useNameTip(): NameTip {
+    const anchor = ref<HTMLElement>();
+    const text = ref("");
+    const tip = useTooltip(anchor, () => !isCutShort(anchor.value));
+
+    function anchorTo(row: EventTarget | null, name: string): void {
+        anchor.value = row instanceof HTMLElement ? row.querySelector<HTMLElement>(".chat-row-name") ?? undefined : undefined;
+        text.value = name;
+    }
+
+    return {
+        tip,
+        text,
+        onRowEnter: (event, name) => {
+            anchorTo(event.currentTarget, name);
+            tip.onPointerEnter();
+        },
+        onRowFocus: (event, name) => {
+            anchorTo(event.currentTarget, name);
+            tip.onFocus();
+        }
+    };
+}

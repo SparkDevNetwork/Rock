@@ -33,6 +33,10 @@
                          :hitRef="listKeys.itemRef(bot.idKey)"
                          data-testid="bot-row"
                          v-bind="listKeys.itemAttrs(bot.idKey)"
+                         @mouseenter="onRowEnter($event, bot.name)"
+                         @mouseleave="nameTip.hideTip"
+                         @focus="onRowFocus($event, bot.name)"
+                         @blur="nameTip.onBlur"
                          @click="emit('select', bot.idKey)">
                     <template #face>
                         <Avatar :people="[{ name: bot.name, photoUrl: bot.photoUrl }]" :size="36" />
@@ -40,6 +44,8 @@
                 </SideRow>
             </div>
         </nav>
+
+        <Tip :tip="nameTip">{{ nameTipText }}</Tip>
     </div>
 </template>
 
@@ -98,6 +104,8 @@
     import Field from "../ChatShell/ui/field.partial.obs";
     import IconButton from "../ChatShell/ui/iconButton.partial.obs";
     import SideRow from "../ChatShell/ui/sideRow.partial.obs";
+    import Tip from "../ChatShell/ui/tip.partial.obs";
+    import { useNameTip } from "../ChatShell/ui/tooltip.partial";
     import { useListKeys } from "../ChatShell/composables/useListKeys.partial";
 
     const props = defineProps({
@@ -151,6 +159,8 @@
     // The bots are one list to the keyboard, as chat's conversations are: one Tab stop, held by the
     // open bot, and the arrows between the rows.
     const listKeys = useListKeys(() => sections.value.flatMap(section => section.bots.map(bot => bot.idKey)));
+
+    const { tip: nameTip, text: nameTipText, onRowEnter, onRowFocus } = useNameTip();
 
     watch(() => props.selectedIdKey, idKey => {
         if (idKey) {

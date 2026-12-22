@@ -159,9 +159,9 @@
                                  :data-unread="isUnread(row) ? 'true' : 'false'"
                                  :data-muted="isMuted(row) ? 'true' : 'false'"
                                  :data-mentioned="mentionsOf(row) > 0 ? 'true' : 'false'"
-                                 @mouseenter="onRowEnter($event, row)"
+                                 @mouseenter="onRowEnter($event, row.title)"
                                  @mouseleave="nameTip.hideTip"
-                                 @focus="onRowFocus($event, row)"
+                                 @focus="onRowFocus($event, row.title)"
                                  @blur="nameTip.onBlur"
                                  @click="emit('select', row.channel_id)">
                             <template #face>
@@ -511,7 +511,7 @@
     import { isShownUnread, isUnreadPlaced, mentionsShown, RowView, SidebarLoadState } from "../stores/channelStore.partial";
     import { FaceStatus, SidebarRow } from "../types.partial";
     import Tip from "../ui/tip.partial.obs";
-    import { isCutShort, overlayHostOf, useTooltip } from "../ui/tooltip.partial";
+    import { overlayHostOf, useNameTip } from "../ui/tooltip.partial";
     import { useChatSession } from "../chatSession.partial";
 
     // #region Types
@@ -734,11 +734,7 @@
     /** Whether rows have scrolled under the head, which then rules itself off. */
     const isScrolled = ref(false);
 
-    // One tooltip for the rows, anchored to the name the pointer or keyboard is on, shown only
-    // where the column cut that name short.
-    const nameAnchor = ref<HTMLElement>();
-    const nameTipText = ref("");
-    const nameTip = useTooltip(nameAnchor, () => !isCutShort(nameAnchor.value));
+    const { tip: nameTip, text: nameTipText, onRowEnter, onRowFocus } = useNameTip();
 
     /** A muted room's mark, the glyph Off is drawn with everywhere. */
     const mutedIcon = notifyIconFor("silent");
@@ -825,17 +821,6 @@
         isScrolled.value = (listElement.value?.scrollTop ?? 0) > 0;
     }
 
-    /** The pointer rests on a row: its name is the tip's anchor, shown whole if the column cut it. */
-    function onRowEnter(event: MouseEvent, row: SidebarRow): void {
-        anchorNameTip(event.currentTarget, row);
-        nameTip.onPointerEnter();
-    }
-
-    function onRowFocus(event: FocusEvent, row: SidebarRow): void {
-        anchorNameTip(event.currentTarget, row);
-        nameTip.onFocus();
-    }
-
     // #endregion Event Handlers
 
     // #region Functions
@@ -852,12 +837,6 @@
         }
 
         return listElement.value?.querySelector<HTMLElement>(".chat-row") ?? null;
-    }
-
-    /** Anchors the rows' one tip to a row's name, with the name's whole words. */
-    function anchorNameTip(target: EventTarget | null, row: SidebarRow): void {
-        nameAnchor.value = target instanceof HTMLElement ? target.querySelector<HTMLElement>(".chat-row-name") ?? undefined : undefined;
-        nameTipText.value = row.title;
     }
 
     /** A channel's row is Community's one dense line; a direct message's is Conversational's two lines. */
