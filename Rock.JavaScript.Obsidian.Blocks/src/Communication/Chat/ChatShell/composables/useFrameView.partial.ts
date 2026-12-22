@@ -402,6 +402,36 @@ export function phoneWidthOf(root: Element | null | undefined): number {
 }
 
 /**
+ * The width under which an open panel folds the sidebar: the sidebar, the panel and the
+ * conversation's least width, as the sheet names them.
+ *
+ * @param root The page's root, where the sheet's widths are read; none before it is drawn.
+ *
+ * @returns The width in pixels.
+ */
+export function foldWidthOf(root: Element | null | undefined): number {
+    return root
+        ? tokenLength(root, "--chat-w-side", fallbackSidePx) + tokenLength(root, "--chat-w-panel", fallbackPanelPx) + tokenLength(root, "--chat-w-main-min", fallbackMainMinPx)
+        : fallbackSidePx + fallbackPanelPx + fallbackMainMinPx;
+}
+
+/**
+ * The width under which an open panel is laid over the conversation rather than beside it: a
+ * panel and the conversation's least width beside a column, as the sheet names them, the width a
+ * page already gives the conversation beside the sidebar alone. From here up the conversation
+ * keeps at least that beside the panel, the sidebar folded.
+ *
+ * @param root The page's root, where the sheet's widths are read; none before it is drawn.
+ *
+ * @returns The width in pixels.
+ */
+export function panelOverWidthOf(root: Element | null | undefined): number {
+    return root
+        ? tokenLength(root, "--chat-w-panel", fallbackPanelPx) + tokenLength(root, "--chat-w-conversation-min", fallbackConversationMinPx)
+        : fallbackPanelPx + fallbackConversationMinPx;
+}
+
+/**
  * Creates the block's frame. Its watches of the open conversation are made here in the order they
  * must run, so a thread a link opens is not closed by the same switch that brought its conversation.
  *
@@ -644,13 +674,13 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         const width = entries[entries.length - 1]?.contentRect.width;
         if (width !== undefined) {
             isPhone.value = width < phoneWidth();
-            const threeColumns = foldWidth();
+            const threeColumns = foldWidthOf(rootElement.value);
             const twoColumns = compactWidth();
             isNarrow.value = width < threeColumns;
             // A phone's header leads with Back and folds its panels into More whatever the sheet's
             // widths add up to, so a phone is compact by rule; a tablet is compact by width.
             isCompact.value = isPhone.value || width < twoColumns;
-            isPanelOver.value = !isPhone.value && width < panelOverWidth();
+            isPanelOver.value = !isPhone.value && width < panelOverWidthOf(rootElement.value);
 
             // Only a thread can take the spare space. A compact header already needs the
             // conversation's full share beside a standard panel, so nothing is spare there.
@@ -1263,14 +1293,6 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         return phoneWidthOf(rootElement.value);
     }
 
-    /** The width under which a panel folds the sidebar: the sidebar, the panel and the conversation's least width, as the sheet names them. */
-    function foldWidth(): number {
-        const root = rootElement.value;
-        return root
-            ? tokenLength(root, "--chat-w-side", fallbackSidePx) + tokenLength(root, "--chat-w-panel", fallbackPanelPx) + tokenLength(root, "--chat-w-main-min", fallbackMainMinPx)
-            : fallbackSidePx + fallbackPanelPx + fallbackMainMinPx;
-    }
-
     /**
      * The width under which the header is compact: a panel and the conversation's least width, as
      * the sheet names them. The header's full row needs the conversation's least width, and from
@@ -1283,19 +1305,6 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         return root
             ? tokenLength(root, "--chat-w-panel", fallbackPanelPx) + tokenLength(root, "--chat-w-main-min", fallbackMainMinPx)
             : fallbackPanelPx + fallbackMainMinPx;
-    }
-
-    /**
-     * The width under which an open panel is laid over the conversation rather than beside it: a
-     * panel and the conversation's least width beside a column, as the sheet names them, the
-     * width the block already gives the conversation beside the sidebar alone. From here up the
-     * conversation keeps at least that beside the panel, the sidebar folded.
-     */
-    function panelOverWidth(): number {
-        const root = rootElement.value;
-        return root
-            ? tokenLength(root, "--chat-w-panel", fallbackPanelPx) + tokenLength(root, "--chat-w-conversation-min", fallbackConversationMinPx)
-            : fallbackPanelPx + fallbackConversationMinPx;
     }
 
     /**

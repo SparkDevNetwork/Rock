@@ -1799,4 +1799,84 @@ describe("the Chat Bots page on a phone", () => {
         expect(wrapper.find("[data-testid='header-back']").exists()).toBe(false);
         expect(wrapper.find("[data-testid='bot-card']").exists()).toBe(true);
     });
+
+    // A laptop or a tablet holds two of the three columns. Chat settles that by its own widths, and
+    // so does this page, so the box never loses its room to the panel.
+    describe("too narrow for the bots, the feed and the panel side by side", () => {
+        const press = async (wrapper: VueWrapper, id: string): Promise<void> => {
+            await wrapper.get(`[data-testid='${id}']`).trigger("click");
+            await flushPromises();
+        };
+        const isInert = (wrapper: VueWrapper, column: string): boolean => wrapper.get(column).attributes("inert") !== undefined;
+
+        test.each([1024, 700])("at %i opens on the bots and the feed, About waiting to be asked for", async width => {
+            const wrapper = await drawAt(width);
+
+            expect(page(wrapper).attributes("data-panel-open")).toBe("false");
+            expect(page(wrapper).attributes("data-sidebar")).toBeUndefined();
+            expect(wrapper.get("[data-testid='header-about']").attributes("aria-expanded")).toBe("false");
+        });
+
+        test("at 1024 About folds the bots away, and the header's button lays them over the feed until one is picked", async () => {
+            const wrapper = await drawAt(1024);
+            expect(wrapper.find("[data-testid='header-sidebar']").exists()).toBe(false);
+
+            await press(wrapper, "header-about");
+            expect(page(wrapper).attributes("data-sidebar")).toBe("folded");
+            expect(wrapper.get("[data-testid='header-sidebar']").attributes("aria-label")).toBe("Show bots");
+            expect(isInert(wrapper, ".chat-bots-main")).toBe(false);
+
+            await press(wrapper, "header-sidebar");
+            expect(page(wrapper).attributes("data-sidebar")).toBe("over");
+            expect(isInert(wrapper, ".chat-bots-main")).toBe(true);
+            expect(isInert(wrapper, ".chat-bots-panel-col")).toBe(true);
+            expect(document.activeElement?.getAttribute("aria-current")).toBe("true");
+
+            await wrapper.findAll("[data-testid='bot-row']")[1].trigger("click");
+            await flushPromises();
+            expect(page(wrapper).attributes("data-sidebar")).toBeUndefined();
+            expect(page(wrapper).attributes("data-panel-open")).toBe("false");
+        });
+
+        test.each([
+            ["Escape", (): boolean => document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))],
+            ["a press on the shade", (): void => {
+                const shade = document.querySelector("[data-testid='scrim']")!;
+                shade.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+                shade.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+            }]
+        ])("at 1024 %s folds the bots away again, focus back on the button that brings them", async (_how, putAway) => {
+            const wrapper = await drawAt(1024);
+            await press(wrapper, "header-about");
+            await press(wrapper, "header-sidebar");
+
+            putAway();
+            await flushPromises();
+
+            expect(page(wrapper).attributes("data-sidebar")).toBe("folded");
+            expect(document.activeElement).toBe(wrapper.get("[data-testid='header-sidebar']").element);
+        });
+
+        test("at 700 About is laid over the feed, takes focus, and gives it back as it closes", async () => {
+            const wrapper = await drawAt(700);
+
+            await press(wrapper, "header-about");
+            expect(page(wrapper).attributes("data-panel-over")).toBe("true");
+            expect(page(wrapper).attributes("data-sidebar")).toBeUndefined();
+            expect(isInert(wrapper, ".chat-bots-main")).toBe(true);
+            expect(isInert(wrapper, ".chat-bots-side-col")).toBe(true);
+            expect(document.activeElement).toBe(wrapper.get("[data-testid='panel-close']").element);
+
+            await press(wrapper, "panel-close");
+            expect(isInert(wrapper, ".chat-bots-main")).toBe(false);
+            expect(document.activeElement).toBe(wrapper.get("[data-testid='header-about']").element);
+        });
+
+        test("the open panel takes the bots' column, and where it lies over the feed it takes none", () => {
+            const rules = (selector: string): string => styleRules(join(__dirname, "../../../src/Communication/Chat/chatBots.obs"), new RegExp(`^${selector.replace(/[.[\]]/g, "\\$&")}$`)).join(";");
+
+            expect(rules(".chat-bots[data-sidebar]")).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\) var\(--chat-w-panel\)/);
+            expect(rules(".chat-bots[data-panel-over=\"true\"][data-panel-open=\"true\"]")).toMatch(/grid-template-columns:\s*var\(--chat-w-side\) minmax\(0, 1fr\)/);
+        });
+    });
 });

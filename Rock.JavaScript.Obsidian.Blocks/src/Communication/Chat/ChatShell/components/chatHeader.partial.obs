@@ -7,7 +7,7 @@
         -->
         <IconButton v-if="isSidebarFolded && !isPhone"
                     icon="sidebar"
-                    label="Show conversations"
+                    :label="sidebarLabel"
                     aria-expanded="false"
                     data-testid="header-sidebar"
                     data-focus-stop="sidebar-button"
@@ -660,6 +660,12 @@ button.chat-header-name-row:hover .chat-header-chev {
         isSidebarFolded: {
             type: Boolean,
             default: false
+        },
+
+        /** What that button says, by what the page's sidebar lists. */
+        sidebarLabel: {
+            type: String as PropType<string>,
+            default: "Show conversations"
         }
     });
 

@@ -1208,6 +1208,9 @@ describe("the header is this conversation", () => {
         const header = w.get("[data-testid='chat-header']").element;
         expect(header.firstElementChild).toBe(button.element);
 
+        await w.setProps({ sidebarLabel: "Show bots" });
+        expect(button.attributes("aria-label")).toBe("Show bots");
+
         await button.trigger("click");
         expect(w.emitted("sidebar")).toHaveLength(1);
     });
