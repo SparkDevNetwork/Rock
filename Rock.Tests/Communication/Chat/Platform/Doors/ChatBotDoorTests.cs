@@ -598,6 +598,46 @@ namespace Rock.Tests.Communication.Chat.Platform.Doors
 
         #endregion The card
 
+        #region An edit's facts
+
+        /// <summary>
+        /// A fact the editor left alone comes as null and keeps what Rock holds, which somebody else
+        /// may have changed since the dialog opened.
+        /// </summary>
+        [TestMethod]
+        public void AnEditKeepsTheFactsItLeavesOut()
+        {
+            var bot = OnBot();
+            bot.Person.LastName = "Front Desk";
+            bot.Person.PhotoId = 5;
+            bot.Description = "Says hello";
+
+            ChatDoorHelper.ApplyBotFacts( bot, null, " Answers questions ", false, null );
+
+            Assert.AreEqual( "Front Desk", bot.Person.LastName, "the name somebody else gave it" );
+            Assert.AreEqual( "Answers questions", bot.Description );
+            Assert.AreEqual( 5, bot.Person.PhotoId );
+
+            ChatDoorHelper.ApplyBotFacts( bot, "Welcome Desk", null, true, null );
+
+            Assert.AreEqual( "Welcome Desk", bot.Person.LastName );
+            Assert.AreEqual( "Answers questions", bot.Description, "the description it left out" );
+            Assert.IsNull( bot.Person.PhotoId );
+        }
+
+        [TestMethod]
+        public void AnEditCanEmptyTheDescription()
+        {
+            var bot = OnBot();
+            bot.Description = "Says hello";
+
+            ChatDoorHelper.ApplyBotFacts( bot, null, string.Empty, false, null );
+
+            Assert.AreEqual( string.Empty, bot.Description );
+        }
+
+        #endregion An edit's facts
+
         #region Whose words a case is about
 
         private static readonly Guid TedAlias = new Guid( "11111111-1111-4111-8111-111111111111" );

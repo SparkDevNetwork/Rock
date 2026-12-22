@@ -81,7 +81,21 @@ describe("the bot dialog", () => {
         await wrapper.get("[data-testid='bot-photo-remove']").trigger("click");
         expect(wrapper.find("[data-testid='bot-photo'] img").exists()).toBe(false);
         await wrapper.get("[data-testid='dialog-confirm']").trigger("click");
-        expect(wrapper.emitted("save")).toEqual([[{ name: "Chip", description: "Rock Solid Church's helper.", isPhotoChanged: true, photoFileGuid: null }]]);
+        expect(wrapper.emitted("save")).toEqual([[{ name: null, description: null, isPhotoChanged: true, photoFileGuid: null }]]);
+    });
+
+    // Somebody else may have changed a fact since the dialog opened, so one left alone is not sent.
+    test.each([
+        ["bot-name", " Front Desk ", { name: "Front Desk", description: null }],
+        ["bot-description", "Answers questions", { name: null, description: "Answers questions" }],
+        ["bot-description", "", { name: null, description: "" }],
+        ["bot-name", " Chip ", { name: null, description: null }]
+    ])("saves only what was changed: %s to '%s'", async (testId, typed, facts) => {
+        const wrapper = draw({ bot: chip });
+        await wrapper.get(`[data-testid='${testId}']`).setValue(typed);
+        await wrapper.get("[data-testid='dialog-confirm']").trigger("click");
+
+        expect(wrapper.emitted("save")).toEqual([[{ ...facts, isPhotoChanged: false, photoFileGuid: null }]]);
     });
 
     test("uploads a picked photo and saves it as the new one", async () => {
@@ -95,7 +109,7 @@ describe("the bot dialog", () => {
 
         expect(upload).toHaveBeenCalledWith(file);
         await wrapper.get("[data-testid='dialog-confirm']").trigger("click");
-        expect(wrapper.emitted("save")).toEqual([[{ name: "Chip", description: "Rock Solid Church's helper.", isPhotoChanged: true, photoFileGuid: "f9" }]]);
+        expect(wrapper.emitted("save")).toEqual([[{ name: null, description: null, isPhotoChanged: true, photoFileGuid: "f9" }]]);
     });
 
     test("says why a photo could not be uploaded", async () => {

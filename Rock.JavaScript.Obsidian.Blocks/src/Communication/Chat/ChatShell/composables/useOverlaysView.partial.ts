@@ -26,12 +26,13 @@
 // place each part sits in, the conversation or the open thread, and moves focus as each one ends,
 // so it needs the block's frame and elements, which the shell's half never sees.
 
-import { computed, getCurrentScope, nextTick, provide, ref, Ref, shallowRef, watch, WatchStopHandle } from "vue";
+import { computed, getCurrentScope, nextTick, onBeforeUnmount, provide, ref, Ref, shallowRef, watch, WatchStopHandle } from "vue";
+import { failedWords, placeSentence } from "../errors.partial";
 import { isOwnMessage } from "../feedLayout.partial";
 import type { ChatShell } from "../shell.partial";
 import { CardPlace, ChatError, ChatPerson, ColumnKind, PersonProfile, TimelineMessage } from "../types.partial";
 import { personName } from "../ui/face.partial";
-import { editTextsKey, MessageActionRequest, MessageActionsState, quoteKey, removedNotice } from "./useMessageActions.partial";
+import { ActionNotice, editTextsKey, MessageActionRequest, MessageActionsState, quoteKey, removedNotice } from "./useMessageActions.partial";
 import { ReportSubject } from "./useReports.partial";
 import { shownMembers } from "./useMembers.partial";
 import { RoomChoice } from "./usePrefs.partial";
@@ -58,6 +59,8 @@ export type OverlaysViewDependencies = {
     openReactionPicker: (column: ColumnKind, channelId: string, message: TimelineMessage, opener: HTMLElement) => void;
 
     closeReactionPicker: () => void;
+
+    showNotice: (notice: ActionNotice) => void;
 };
 
 /** Where a dialog asked from a card or a message was asked: the card's opener, the message, and whether it is in the thread drawer. */
@@ -98,6 +101,9 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
 
     /** The face of a Members row the card was opened from, which the card's own face lines up with; null from anywhere else. */
     const cardFace = shallowRef<HTMLElement | null>(null);
+
+    /** Moved on by every change a member row's Message may not outlive; see the sync watcher below. */
+    let memberMessageGeneration = 0;
 
     /**
      * What the block confirmation open now was asked from: the card's opener, the message it sits
@@ -320,16 +326,28 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
             return;
         }
 
+        const generation = ++memberMessageGeneration;
         const isHere = askedHere();
-        const person = await askedShell.profile.readPerson(personAliasGuid, channelId);
-        // A late answer opens it only for a person still where they asked, nor may it cover the
-        // conversation they have gone back to writing in.
-        if (!person?.can_message || !isHere() || mainElement.value?.contains(document.activeElement)) {
+        const result = await askedShell.profile.readPerson(personAliasGuid, channelId);
+        // A slow answer must not replace another conversation or a newer member's Message.
+        if (generation !== memberMessageGeneration || shell.value !== askedShell || activeChannelId.value !== channelId || panelKind.value !== "members") {
+            return;
+        }
+
+        // Told to a person writing in the room beside the panel too, since nothing opens.
+        if (!result.ok) {
+            dependencies.showNotice({ code: "member-message", text: placeSentence(result.error, failedWords("Couldn't open the conversation.").alone), icon: "alert", tone: "failure", error: result.error });
+            return;
+        }
+
+        // It opens only for a person still where they asked, nor may it cover the conversation
+        // they have gone back to writing in.
+        if (!result.person.can_message || !isHere() || mainElement.value?.contains(document.activeElement)) {
             return;
         }
 
         // The row's button goes with the panel, so focus is lost, and moved, only if it is still there.
-        onCardMessage(person, { isOnlyLost: true });
+        onCardMessage(result.person, { isOnlyLost: true });
     }
 
     /**
@@ -744,6 +762,12 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
         }
     });
 
+    // A Message belongs to this opening of Members, even if the same room's panel is closed and
+    // reopened before Vue's next render, so it is invalidated at each change, not after batching.
+    watch([shell, activeChannelId, panelKind], () => {
+        memberMessageGeneration++;
+    }, { flush: "sync" });
+
     // A picker or a card belongs to a message on screen, so another conversation or a full view
     // over it closes them, and the frame closes a profile in the panel column with its card; so
     // are the details, which belong to the conversation.
@@ -771,6 +795,10 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
     });
 
     // #endregion Watchers
+
+    onBeforeUnmount(() => {
+        memberMessageGeneration++;
+    });
 
     return {
         isDetailsOpen, isSettingsOpen, cardAnchor, cardPlace, cardFace, cardOpenCount, onCardMessage, onLeave, onRename, openDetails, detailsReturnTarget, closeDetails, onRoomChoice,

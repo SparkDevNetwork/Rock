@@ -622,13 +622,13 @@ WHERE av.[AttributeId] = @AttributeId
         }
 
         /// <summary>
-        /// Makes a bot, or saves an existing bot's name, description and photo, then pushes its
-        /// person so chat shows the new name and face at once.
+        /// Makes a bot, or saves what changed of an existing bot's name, description and photo, then
+        /// pushes its person so chat shows the new name and face at once.
         /// </summary>
         /// <param name="bot">The bot, or null to make one.</param>
         /// <param name="viewer">The signed-in person.</param>
-        /// <param name="name">The name.</param>
-        /// <param name="description">The description.</param>
+        /// <param name="name">The name; null keeps the one an existing bot has.</param>
+        /// <param name="description">The description; null keeps the one an existing bot has.</param>
         /// <param name="isPhotoChanged">Whether the photo changed.</param>
         /// <param name="photoFileGuid">The new photo's binary file, or null for none.</param>
         /// <param name="context">The church's chat settings.</param>
@@ -643,7 +643,7 @@ WHERE av.[AttributeId] = @AttributeId
             }
 
             name = name?.Trim();
-            if ( name.IsNullOrWhiteSpace() )
+            if ( name == string.Empty || ( name == null && bot == null ) )
             {
                 return BotAnswer<ChatBotBag>.Refused( BotNameRequiredMessage );
             }
@@ -667,12 +667,7 @@ WHERE av.[AttributeId] = @AttributeId
             }
             else
             {
-                bot.Person.LastName = name;
-                bot.Description = description?.Trim();
-                if ( isPhotoChanged )
-                {
-                    bot.Person.PhotoId = photoId;
-                }
+                ApplyBotFacts( bot, name, description, isPhotoChanged, photoId );
             }
 
             rockContext.SaveChanges();
@@ -680,6 +675,33 @@ WHERE av.[AttributeId] = @AttributeId
             PushPerson( bot.PersonId, rockContext );
 
             return BotAnswer<ChatBotBag>.Ok( ToBotBag( bot, BotRightsOf( bot, viewer, context, rockContext ) ) );
+        }
+
+        /// <summary>
+        /// Puts an edit's facts on a bot. One the editor left alone keeps what Rock holds, which
+        /// somebody else may have changed since the dialog opened.
+        /// </summary>
+        /// <param name="bot">The bot, with its person.</param>
+        /// <param name="name">The new name, or null to keep the one it has.</param>
+        /// <param name="description">The new description, or null to keep the one it has.</param>
+        /// <param name="isPhotoChanged">Whether the photo changed.</param>
+        /// <param name="photoId">The new photo's binary file, or null for none.</param>
+        internal static void ApplyBotFacts( ChatBot bot, string name, string description, bool isPhotoChanged, int? photoId )
+        {
+            if ( name != null )
+            {
+                bot.Person.LastName = name;
+            }
+
+            if ( description != null )
+            {
+                bot.Description = description.Trim();
+            }
+
+            if ( isPhotoChanged )
+            {
+                bot.Person.PhotoId = photoId;
+            }
         }
 
         /// <summary>

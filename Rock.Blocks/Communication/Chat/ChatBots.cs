@@ -320,11 +320,11 @@ namespace Rock.Blocks.Communication.Chat
         }
 
         /// <summary>
-        /// Makes a bot when no key is given, otherwise saves the bot's name, description and photo.
+        /// Makes a bot when no key is given, otherwise saves what changed of the bot's name, description and photo.
         /// </summary>
         /// <param name="botIdKey">The bot, or null to make one.</param>
-        /// <param name="name">The name.</param>
-        /// <param name="description">The description.</param>
+        /// <param name="name">The name; null keeps the one an existing bot has.</param>
+        /// <param name="description">The description; null keeps the one an existing bot has.</param>
         /// <param name="isPhotoChanged">Whether the photo changed.</param>
         /// <param name="photoFileGuid">The new photo's binary file, or null for none.</param>
         /// <returns>The bot as listed.</returns>

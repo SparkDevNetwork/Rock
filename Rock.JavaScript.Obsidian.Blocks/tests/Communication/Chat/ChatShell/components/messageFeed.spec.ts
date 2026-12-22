@@ -1714,6 +1714,48 @@ describe("Jump to latest", () => {
         expect(wrapper.get("[data-testid='jump-latest']").text()).toBe("1 new message");
     });
 
+    // The browser drops a wheel turned while a scroll a script began is still gliding, so the feed
+    // ends its own glide there. In the rig the glide stands where the press put it, one screen short.
+    describe("a wheel turned while it glides", () => {
+        async function pressJump(deltaY: number): Promise<{ scroller: HTMLElement, writes: number[], state: ReturnType<typeof timeline> }> {
+            const state = timeline([message(1, anna, at(14, 0))]);
+            const wrapper = draw({ timeline: state });
+            placeScroll(wrapper, 0);
+            await nextTick();
+            const scroller = wrapper.get("[data-testid='message-feed']").element as HTMLElement;
+            await wrapper.get("[data-testid='jump-latest']").trigger("click");
+            const top = scroller.scrollTop;
+            expect(top).toBe(1000);
+            const writes: number[] = [];
+            let now = top;
+            Object.defineProperty(scroller, "scrollTop", { configurable: true, get: () => now, set: (value: number) => {
+                writes.push(value);
+                now = value;
+            } });
+
+            scroller.dispatchEvent(new WheelEvent("wheel", { deltaY }));
+            await nextTick();
+            return { scroller, writes, state };
+        }
+
+        test("upwards, ends it where it stands, and the reader is no longer taken to the newest message", async () => {
+            const { scroller, writes, state } = await pressJump(-100);
+            expect(writes).toEqual([1000]);
+
+            state.messages.push(message(2, anna, at(14, 1)));
+            await nextTick();
+            await nextTick();
+
+            expect(scroller.scrollTop).toBe(1000);
+        });
+
+        test("downwards, the way it is going, leaves it be", async () => {
+            const { writes } = await pressJump(100);
+
+            expect(writes).toEqual([]);
+        });
+    });
+
     test("from the keyboard, hands focus to the newest message, since the button hides once there", async () => {
         const wrapper = mount(MessageFeed, inSession({
             props: { pending: [], personAliasGuid: me, timeline: timeline([message(1, anna, at(14, 0)), message(2, anna, at(14, 1))]) },

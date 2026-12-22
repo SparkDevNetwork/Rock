@@ -1349,6 +1349,37 @@ describe("the Chat Bots page", () => {
             expect(mockInvoke).toHaveBeenCalledWith("SaveBot", expect.objectContaining({ botIdKey: "b1", name: "Chip the Puppet" }));
         });
 
+        // Nobody knows what Rock holds of a fact whose save was not answered, so it is sent whatever it is now.
+        test.each([
+            ["description", "bot-description", "", "Temporary instructions"],
+            ["name", "bot-name", "Welcome Bot", "Temporary Bot"]
+        ])("sends the %s again once its save was not answered, though it is back as it was", async (fact, testId, original, sent) => {
+            const welcome = bot("b1", "Welcome Bot", { description: "" });
+            let held = { ...welcome };
+            let saves = 0;
+            answer({
+                OpenBot: () => ok(detail({ ...held })),
+                GetChannels: () => ok([prayer]),
+                SaveBot: payload => {
+                    held = { ...held, name: payload.name as string ?? held.name, description: payload.description as string ?? held.description };
+                    return ++saves === 1 ? refused(null, 0) : ok({ ...held });
+                }
+            });
+            const wrapper = await draw({ bots: [welcome] });
+
+            await press(wrapper, "bot-edit");
+            await wrapper.get(`[data-testid='${testId}']`).setValue(sent);
+            await press(wrapper, "dialog-confirm");
+            expect(wrapper.find("[data-testid='bot-dialog-error']").exists()).toBe(true);
+
+            await wrapper.get(`[data-testid='${testId}']`).setValue(original);
+            await press(wrapper, "dialog-confirm");
+            expect(mockInvoke).toHaveBeenLastCalledWith("SaveBot", expect.objectContaining({ name: null, description: null, [fact]: original }));
+
+            await press(wrapper, "bot-edit");
+            expect(typed(wrapper, testId)).toBe(original);
+        });
+
         // Closed sooner, the save's answer would land on whichever dialog was opened next.
         test("stays open until its save is answered", async () => {
             const chip = bot("b1", "Chip");

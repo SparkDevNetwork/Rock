@@ -631,6 +631,29 @@ describe("a link to a message", () => {
     });
 });
 
+// Saying a reply is too far back is the landing's own too, so each way to it says it once.
+describe("a landing on a reply further back than the pages it fetches", () => {
+    test.each([
+        ["a mention", (h: Awaited<ReturnType<typeof setup>>) => h.jump.openThreadFromMentions(channel, 40, 2)],
+        ["a search result", (h: Awaited<ReturnType<typeof setup>>) => {
+            h.shell.search.state.rows = [{ channel_id: channel, message: { id: 2, parent_id: 40 } }];
+            h.jump.onSearchOpen(2);
+        }],
+        ["a push's tap", (h: Awaited<ReturnType<typeof setup>>) => h.jump.openPlace(channel, 40, 2)]
+    ])("from %s, opens the thread at its newest and says it is too far back", async (_from, open) => {
+        const h = await setup({ isThreadLong: true });
+        await h.openByLoad(channel);
+
+        await open(h);
+        for (let i = 0; i < 5; i++) {
+            await settle();
+        }
+
+        expect(h.jump.landingReplyId.value).toBeNull();
+        expect(h.notices.map(n => n.text)).toEqual(["That message is too far back to jump to."]);
+    });
+});
+
 // Saying a message is not there is the landing's own, so the inbox, search and every list that
 // lands in a conversation say it the same way and once; no landing in a conversation is too far back.
 describe("a landing on a message that is not there", () => {

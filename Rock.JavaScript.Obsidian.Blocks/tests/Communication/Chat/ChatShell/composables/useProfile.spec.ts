@@ -23,7 +23,7 @@
 /* eslint-disable @typescript-eslint/naming-convention */
 import { ChatProfileDetailsBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatProfileDetailsBag";
 import { createProfile, PersonProfileResult, profileDetailsWait } from "../../../../../src/Communication/Chat/ChatShell/composables/useProfile.partial";
-import { PersonProfile } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
+import { ChatError, PersonProfile } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 
 // #region Fixtures
 
@@ -51,13 +51,16 @@ type Setup = {
     profile: ReturnType<typeof createProfile>;
     personCalls: Array<{ personAliasGuid: string, channelId: string, answer: Deferred<PersonProfileResult> }>;
     detailsCalls: Array<{ personAliasGuid: string, answer: Deferred<ChatProfileDetailsBag | null> }>;
+    notify: jest.Mock;
 };
 
 function setup(options: { hasDetailsDoor?: boolean } = {}): Setup {
     const personCalls: Setup["personCalls"] = [];
     const detailsCalls: Setup["detailsCalls"] = [];
 
+    const notify = jest.fn();
     const profile = createProfile({
+        notify,
         getPerson: (personAliasGuid, channelId) => {
             const answer = deferred<PersonProfileResult>();
             personCalls.push({ personAliasGuid, channelId, answer });
@@ -72,7 +75,7 @@ function setup(options: { hasDetailsDoor?: boolean } = {}): Setup {
             }
     });
 
-    return { profile, personCalls, detailsCalls };
+    return { profile, personCalls, detailsCalls, notify };
 }
 
 // #endregion Fixtures
@@ -193,6 +196,37 @@ describe("the profile card", () => {
         await settle();
 
         expect(s.profile.state.card).toBeNull();
+    });
+
+    // Nothing opens, so the press on the name or face is answered in a notice.
+    test.each([
+        ["the server's words", { code: "rpc.person_not_found", severity: "failed", text: "This person isn't available." }, "This person isn't available."],
+        ["its own words", { code: "rpc.unavailable", severity: "failed" }, "Couldn't open this profile. Try again in a moment."]
+    ])("a card that cannot be opened says so in %s", async (_, error, text) => {
+        const s = setup();
+        s.profile.openCard(anna, team);
+
+        s.personCalls[0].answer.resolve({ ok: false, error: error as ChatError });
+        await settle();
+
+        expect(s.notify.mock.calls).toEqual([[{ code: "profile", text, icon: "alert", tone: "failure", error }]]);
+    });
+
+    test("a card closed, or read again while open, says nothing when its read fails", async () => {
+        const s = setup();
+        const refused: PersonProfileResult = { ok: false, error: { code: "rpc.unavailable", severity: "failed" } };
+        s.profile.openCard(anna, team);
+        s.profile.closeCard();
+        s.personCalls[0].answer.resolve(refused);
+
+        s.profile.openCard(anna, team);
+        s.personCalls[1].answer.resolve({ ok: true, person: profile(anna, "Anna") });
+        await settle();
+        s.profile.resync();
+        s.personCalls[2].answer.resolve(refused);
+        await settle();
+
+        expect(s.notify).not.toHaveBeenCalled();
     });
 
     test("closing drops an answer still on its way", async () => {

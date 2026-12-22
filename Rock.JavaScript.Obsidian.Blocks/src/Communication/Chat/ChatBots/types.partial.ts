@@ -168,11 +168,13 @@ export type ScheduleAttempt = { id: string, planned: PlannedPost };
 /** A row the feed brings into view: a post, or a scheduled one. */
 export type FeedReveal = { kind: "post", id: number } | { kind: "queued", id: string };
 
-/** A bot's three facts as the New bot and Edit dialogs save them. */
+/** A bot's three facts as the New bot and Edit dialogs save them, an edit naming only those it changed. */
 export type BotFacts = {
-    name: string;
+    /** Null where an edit left it alone, which keeps the one Rock has. */
+    name: string | null;
 
-    description: string;
+    /** Null where an edit left it alone; empty for none. */
+    description: string | null;
 
     /** Whether the photo changed: a new one uploaded, or the old one removed; false keeps it. */
     isPhotoChanged: boolean;

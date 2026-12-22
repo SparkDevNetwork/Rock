@@ -156,9 +156,33 @@ export function useNewestEnd(scroller: () => HTMLElement | null, content: Ref<HT
     // A wheel, a finger, a press on the scrollbar or a key is the person taking the scroller, so
     // the hold ends before their first scroll is reported, and a row settling in that frame is
     // never put back against them.
-    function onTakeOver(): void {
+    function onTakeOver(event: Event): void {
         if (held) {
             letGo();
+        }
+        else if (event.type === "wheel" && (event as WheelEvent).deltaY < 0) {
+            endGlide();
+        }
+    }
+
+    /**
+     * Ends a glide to the newest message where it stands, for a person who turns the wheel back up
+     * while it plays: the browser drops a wheel turned during a scroll a script began, where it
+     * lets a finger or a key take over. A write is what ends it. From then on they are at the
+     * newest message only if they stand within its reach; with no glide in flight nothing changes.
+     */
+    function endGlide(): void {
+        const element = scroller();
+        if (!element || !isAtNewest.value || !isEndNewest()) {
+            return;
+        }
+
+        const top = element.scrollTop;
+        const fromEnd = endOfScroller(element) - top;
+        if (fromEnd >= 1) {
+            element.scrollTop = top;
+            readerTop = top;
+            isAtNewest.value = fromEnd < nearBottomPx;
         }
     }
 

@@ -28,7 +28,7 @@
 // leaves it where it is while that is still drawn, else gives it to the start of the column that
 // last held it.
 //
-// The landings on one message that may not be drawn yet are their own, in useLandings, made here
+// The landings on one message that may not be drawn yet are their own, in made here
 // since they open and close the drawer the frame owns.
 //
 // What each kind of panel is, the lists the column opens on the shell and the panels' wiring to the
@@ -45,8 +45,7 @@ import { EscapeLayer, openSurfaces, pullEscapeLayer, pushEscapeLayer } from "../
 import { memberFaces } from "../ui/face.partial";
 import { isMotionReduced } from "../ui/viewport.partial";
 import { firstDrawn, FocusTarget, FocusStopOptions, useFrameFocus } from "./useFrameFocus.partial";
-import { Landings, messageMissingNotice, ReplyCheck, ReplyLanding, useLandings } from "./useLandings.partial";
-import { tooFarBackNotice } from "./useMentions.partial";
+import { Landings, messageMissingNotice, ReplyLanding, useLandings } from "./useLandings.partial";
 import { quoteKey } from "./useMessageActions.partial";
 import { ActivityTab, ColumnList, isConversationList, isListPanel, ListPanelKind, MembersPanelViews, membersPanelViews, PanelKind, panelLists, PersonOrigin, PinsPanelWiring, pinsPanelWiring, SearchPanelWiring, searchPanelWiring, ShownList, tabList, ThreadOrigin, ThreadsPanelWiring, threadsPanelWiring } from "./usePanelsView.partial";
 import { useRoomsView } from "./useRoomsView.partial";
@@ -269,7 +268,7 @@ export type Frame = MembersPanelViews & ThreadsPanelWiring & PinsPanelWiring & S
 
     /**
      * The column's crossfade began to fade a panel out: it is out of reach from then on, so the
-     * keyboard and focus go only into the panel coming in.
+     * keyboard and focus go only into the panel coming in, and it stays where it stood.
      */
     onPanelLeave: (element: Element) => void;
 
@@ -810,10 +809,18 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         void openList(tabList(tab));
     }
 
-    /** The panel fading out is out of reach and unread while the next fades in over its place. */
+    /**
+     * The panel fading out is out of reach and unread while the next fades in over its place. It
+     * keeps the room for Activity's head it was drawn with, since the head may change height with
+     * the panel shown, as when a search's results take the tabs' place, and would move it.
+     */
     function onPanelLeave(element: Element): void {
         element.setAttribute("inert", "");
         element.setAttribute("aria-hidden", "true");
+        const room = getComputedStyle(element).getPropertyValue("--chat-activity-top");
+        if (room) {
+            (element as HTMLElement).style.setProperty("--chat-activity-top", room);
+        }
     }
 
     /** The conversation's empty threads list asked for every thread followed, which Activity's Threads lists. */
@@ -1052,16 +1059,6 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         shell.value.members.openAdd();
     }
 
-    /**
-     * Says a link's reply is too far back once its landing ran out of the pages it fetches
-     * still looking; the thread stays at its newest. A conversation's landing is never too far back.
-     */
-    async function sayIfTooFarBack(landing: Promise<ReplyCheck>): Promise<void> {
-        if (await landing === "more") {
-            dependencies.showNotice(tooFarBackNotice);
-        }
-    }
-
     function isNewMessageHeldUnder(): boolean {
         const directMessages = shell.value.directMessages;
         return isNewMessageUnder && canKeepNewMessage() && (directMessages.chosen.length > 0 || !!directMessages.boxText.trim());
@@ -1212,7 +1209,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         const opening = isLinkedRoomOpen(reply.channelId);
         const isHere = askedHere();
         if (await opening && isHere()) {
-            await sayIfTooFarBack(landOnReply(reply));
+            await landOnReply(reply);
         }
     }
 
@@ -1724,7 +1721,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     // A link to a reply opens its thread, and a link to a message lands on it in its conversation,
     // once the conversation it names is the first to open, as the page load puts it on screen
     // before its history answers; a person who chose another first drops it. Past the pages a
-    // reply's landing fetches the link says the reply is too far back, and a room the person may
+    // reply's landing fetches the landing says the reply is too far back, and a room the person may
     // not read says the message isn't available. Made before the watch below, which would
     // otherwise close the thread this opens.
     watch(activeChannelId, channelId => {

@@ -87,7 +87,8 @@ function setUp(activeChannelId: string | null, thread: { channelId: string, root
                 rootElement: ref(undefined),
                 frame,
                 openReactionPicker,
-                closeReactionPicker: jest.fn()
+                closeReactionPicker: jest.fn(),
+                showNotice: jest.fn()
             });
             return () => h("div", child ? [h(child)] : []);
         }
