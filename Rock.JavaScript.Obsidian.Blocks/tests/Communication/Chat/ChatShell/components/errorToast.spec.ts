@@ -18,7 +18,7 @@
 // one has to say which one it was.
 import { mount } from "@vue/test-utils";
 import { nextTick, reactive } from "vue";
-import ErrorToast from "../../../../../src/Communication/Chat/ChatShell/components/errorToast.partial.obs";
+import ErrorToast, { ToastNotice } from "../../../../../src/Communication/Chat/ChatShell/components/errorToast.partial.obs";
 import { ChatError } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 import { providedSession } from "../sessionShapes";
 
@@ -83,6 +83,31 @@ describe("the toast's pill", () => {
 
         expect(toast.get("[data-code='rpc.rate_limited']").text()).toBe("Slow down a little.");
         expect(document.querySelector("[aria-live='assertive']")?.textContent).toBe("Slow down a little.");
+        wrapper.unmount();
+    });
+
+    // The announcer clears a region and writes it again for words said twice, so each saying is counted.
+    test("says a failure each time it is raised, in the same words too, and never for another notice beside it", async () => {
+        const wrapper = mount(ErrorToast, { props: { errors: [], notices: [] }, attachTo: document.body });
+        const refused = (): ToastNotice => ({ code: "starred", text: "Chat is having trouble right now.", icon: "alert", tone: "failure" });
+        const region = document.querySelector("[data-testid='announcer-assertive']")!;
+        const said: string[] = [];
+        const observer = new MutationObserver(() => region.textContent && said.push(region.textContent));
+        observer.observe(region, { childList: true, characterData: true, subtree: true });
+        const raise = async (notices: ToastNotice[]): Promise<void> => {
+            await wrapper.setProps({ notices });
+            await new Promise(resolve => setTimeout(resolve, 5));
+        };
+
+        const first = refused();
+        await raise([first]);
+        expect(said).toHaveLength(1);
+        await raise([first, { code: "copied", text: "Copied to clipboard", icon: "copy" }]);
+        expect(said).toHaveLength(1);
+        await raise([refused()]);
+        expect(said).toEqual([first.text, first.text]);
+        expect(wrapper.findAll("[data-code='starred']")).toHaveLength(1);
+        observer.disconnect();
         wrapper.unmount();
     });
 

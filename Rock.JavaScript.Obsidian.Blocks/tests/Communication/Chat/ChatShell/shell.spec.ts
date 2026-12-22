@@ -11246,12 +11246,12 @@ describe("her status through the shell", () => {
     }
 
     /** One browser of hers: each tab a shell signed in with channel A open, sharing the browser's locks and channel. */
-    function browser(): { open: (tokenPerson?: string | null) => Promise<ReturnType<typeof build>> } {
+    function browser(): { open: (tokenPerson?: string | null, announce?: ShellOptions["announce"]) => Promise<ReturnType<typeof build>> } {
         const locks = createLockFake();
         const channels = createChannelFake();
         return {
-            open: async (tokenPerson: string | null = person) => {
-                const h = build({ locks: locks.tab(), channel: name => channels.open(name) });
+            open: async (tokenPerson: string | null = person, announce) => {
+                const h = build({ locks: locks.tab(), channel: name => channels.open(name), announce });
                 h.tokenPerson.value = tokenPerson;
                 h.exchangeSettings.value = settingsIn("normal");
                 const starting = h.shell.start();
@@ -11395,7 +11395,8 @@ describe("her status through the shell", () => {
     test("read only begun since either tab's last exchange: B's choice makes one call, refused; no tab shows it, B alone says why and closes, A follows its own settings", async () => {
         const b = browser();
         const a = await b.open();
-        const t2 = await b.open();
+        const announce = jest.fn();
+        const t2 = await b.open(person, announce);
         jest.spyOn(Math, "random").mockReturnValue(0.5);
         t2.statusAnswers.value = [statusSaveFailures.readOnlyBanner as { status: number, body: unknown }];
 
@@ -11403,6 +11404,9 @@ describe("her status through the shell", () => {
         await advance(1000);
         await advance(60_000);
 
+        // the failure's notice says why as it is drawn, so nothing is said beside it
+        expect(t2.toasts.filter(t => t.code === "status").map(t => t.tone)).toEqual(["failure"]);
+        expect(announce.mock.calls.filter(([text]) => text.startsWith("Not saved."))).toEqual([]);
         expect([...saves(a), ...saves(t2)]).toEqual([{ status: "appear_offline" }]);
         expect([a, t2].map(tab => [tab.shell.prefs.shownStatus().appear_offline, tab.shell.prefs.isChoicePending()])).toEqual([[false, false], [false, false]]);
         expect(t2.toasts.filter(t => t.code === "status").map(t => t.text)).toEqual(["Chat is read only tonight while Cedar Hill moves to its new server."]);

@@ -100,10 +100,10 @@
         const items: NoticeItem[] = [
             ...errors
                 .filter(e => e.severity !== "degraded" && !isHeldByConnection(e, state))
-                .map((e): NoticeItem => ({ key: `error ${errorKey(e)}`, code: e.code, text: messageForError(e), tone: "failure", isOwned: true, onDismiss: () => emit("dismiss", e) })),
+                .map((e): NoticeItem => ({ key: `error ${errorKey(e)}`, code: e.code, text: messageForError(e), tone: "failure", raisedBy: e, isOwned: true, onDismiss: () => emit("dismiss", e) })),
             ...notices
                 .filter(n => !isHeldByConnection(n.error, state))
-                .map((n): NoticeItem => ({ key: `notice ${n.code}`, code: n.code, text: n.text, icon: n.icon, tone: n.tone, isOwned: true, onDismiss: () => emit("dismissNotice", n), ...offered(n) }))
+                .map((n): NoticeItem => ({ key: `notice ${n.code}`, code: n.code, text: n.text, icon: n.icon, tone: n.tone, raisedBy: n, isOwned: true, onDismiss: () => emit("dismissNotice", n), ...offered(n) }))
         ];
         const keys = items.map(item => item.key);
 

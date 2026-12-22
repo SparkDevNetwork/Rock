@@ -465,7 +465,7 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
     }
     const rule = createSaveRule(() => isStopped);
 
-    const status = createStatusTabs(state, rule, dependencies, () => isStopped, (text, isAssertive) => dependencies.announce(text, isAssertive ? "assertive" : "polite"));
+    const status = createStatusTabs(state, rule, dependencies, () => isStopped);
 
     function room(channelId: string): RoomPrefs {
         return state.rooms[channelId] ??= { notes: {} };
@@ -481,11 +481,20 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
         return failureNote(failure, () => void retry());
     }
 
-    /** Saves a setting by the one save rule; a refusal is said at once, wherever it is shown. */
-    async function save<T>(key: string, change: SaveChange<T>): Promise<void> {
+    /**
+     * Saves a setting by the one save rule; a refusal is shown and said once. Chosen from a menu,
+     * which closed as it was chosen, the failure notice shows it under the code given and says it
+     * as it is drawn. Otherwise the change draws its note under its control, and it is said here.
+     */
+    async function save<T>(key: string, change: SaveChange<T>, menuCode: string | null = null): Promise<void> {
         await rule.save(key, {
             ...change,
             refused: failure => {
+                if (menuCode) {
+                    dependencies.notify({ code: menuCode, text: failure.alone, icon: "alert", tone: "failure", error: failure.connectionError });
+                    return;
+                }
+
                 change.refused(failure);
                 if (!isHeldByConnection(failure.connectionError, dependencies.connection?.())) {
                     dependencies.announce(`Not saved. ${failure.alone}`, "assertive");
@@ -616,14 +625,9 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
                     }
                 },
                 refused: failure => {
-                    if (isFromMenu) {
-                        dependencies.notify({ code: "notify-mode", text: failure.alone, icon: "alert", error: failure.connectionError });
-                    }
-                    else {
-                        room(channelId).notes.notify = refusalNote(failure, () => prefs.setNotifyMode(channelId, mode, false));
-                    }
+                    room(channelId).notes.notify = refusalNote(failure, () => prefs.setNotifyMode(channelId, mode, false));
                 }
-            });
+            }, isFromMenu ? "notify-mode" : null);
         },
 
         setStarred: async (channelId: string, isStarred: boolean, isFromMenu: boolean): Promise<void> => {
@@ -652,15 +656,10 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
                 show: shown => dependencies.channels.applyPrefs(channelId, shown),
                 ask: () => askRoom(channelId, value),
                 refused: failure => {
-                    if (isFromMenu) {
-                        dependencies.notify({ code: "starred", text: failure.alone, icon: "alert", error: failure.connectionError });
-                    }
-                    else {
-                        delete notes.hide;
-                        notes.star = refusalNote(failure, () => prefs.setStarred(channelId, isStarred, false));
-                    }
+                    delete notes.hide;
+                    notes.star = refusalNote(failure, () => prefs.setStarred(channelId, isStarred, false));
                 }
-            });
+            }, isFromMenu ? "starred" : null);
         },
 
         setHidden: async (channelId: string, isHidden: boolean): Promise<void> => {

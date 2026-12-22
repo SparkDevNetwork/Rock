@@ -140,7 +140,7 @@ type Setup = {
     channels: ReturnType<typeof createChannelStore>;
     prefCalls: Array<{ channelId: string | null, changes: Record<string, unknown>, answer: Deferred<PrefsCallResult> }>;
     doorCalls: Array<{ setting: PersonSettingKey, value: boolean, answer: Deferred<PersonSettingResult> }>;
-    toasts: Array<{ code: string, text: string, icon: string, error?: unknown }>;
+    toasts: Array<{ code: string, text: string, icon?: string, tone?: string, error?: unknown }>;
 
     /** How many times the settings asked the sidebar to be read again. */
     reloads: { count: number };
@@ -269,6 +269,9 @@ describe("a room's notify mode", () => {
             "You'll be notified only when mentioned",
             readOnlySentence
         ]);
+        // the failure's notice says it as it is drawn, so nothing is said beside it
+        expect(s.toasts[2].tone).toBe("failure");
+        expect(s.lastSaid()).toBeNull();
         expect(rowOf(s, team)?.notify_mode).toBe("mentions");
     });
 
@@ -495,8 +498,9 @@ describe("star and hide", () => {
         s.prefCalls[2].answer.resolve(refused());
         await settle();
 
-        expect(s.toasts.map(t => [t.text, t.icon])).toEqual([[readOnlySentence, "alert"]]);
-        expect(s.lastSaid()?.text).toBe(`Not saved. ${readOnlySentence}`);
+        // the failure's notice says it as it is drawn, so nothing is said beside it
+        expect(s.toasts.map(t => [t.text, t.icon, t.tone])).toEqual([[readOnlySentence, "alert", "failure"]]);
+        expect(s.lastSaid()).toBeNull();
         expect(rowOf(s, team)?.is_favorite).toBe(false);
     });
 

@@ -112,8 +112,8 @@
 
     const { announce } = useAnnouncer();
 
-    /** The words each drawn notice was last said in, so one raised again unchanged is not said twice. */
-    const said = new Map<string, string>();
+    /** What each drawn notice was last said for, so one only shown again is not said twice. */
+    const said = new Map<string, Pick<NoticeItem, "text" | "raisedBy">>();
 
     /** The design's toast life, used where the sheet is not on the page. */
     const fallbackLifeMs = 2600;
@@ -152,7 +152,8 @@
         }
     }, { immediate: true });
 
-    // A notice is said as it is first drawn and again only in new words; a failure interrupts.
+    // A notice is said as it is first drawn and again in new words; a failure interrupts, and is
+    // said each time it is raised, since each is another try of the person's that did not go through.
     watch(notices.items, all => {
         const keys = all.map(item => item.key);
         said.forEach((_, key) => {
@@ -162,8 +163,9 @@
         });
 
         for (const item of all) {
-            if (said.get(item.key) !== item.text) {
-                said.set(item.key, item.text);
+            const last = said.get(item.key);
+            if (last?.text !== item.text || (item.tone === "failure" && last.raisedBy !== item.raisedBy)) {
+                said.set(item.key, { text: item.text, raisedBy: item.raisedBy });
                 announce(item.text, item.tone === "failure" ? "assertive" : "polite");
             }
         }

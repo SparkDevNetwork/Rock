@@ -23,7 +23,6 @@
 import { newGuid } from "@Obsidian/Utility/guid";
 import { reactive, shallowReactive, watch } from "vue";
 import { failureWords } from "../errors.partial";
-import { isHeldByConnection } from "../connection.partial";
 import { CallResult } from "../platformCall.partial";
 import { ChatError } from "../types.partial";
 import type { PageEventTargets } from "./useMarkRead.partial";
@@ -318,11 +317,10 @@ function statusChange(choice: StatusChoice): StatusChange {
  * @param rule The settings' save rule, which owns when the save goes.
  * @param dependencies What the settings reach outside themselves.
  * @param isStopped Whether the settings have stopped.
- * @param announce Says a sentence to screen readers.
  *
  * @returns Her status's half.
  */
-export function createStatusTabs(state: PrefsState, rule: SaveRule, dependencies: PrefsDependencies, isStopped: () => boolean, announce: (text: string, isAssertive: boolean) => void): StatusTabs {
+export function createStatusTabs(state: PrefsState, rule: SaveRule, dependencies: PrefsDependencies, isStopped: () => boolean): StatusTabs {
     const reach = dependencies.status;
     const person = (reach?.personAliasGuid ?? "").toLowerCase();
     const names = `${(reach?.tenantId ?? "").toLowerCase()}:${person}`;
@@ -631,12 +629,8 @@ export function createStatusTabs(state: PrefsState, rule: SaveRule, dependencies
         if (isPending() && tab.newest?.page === tabId) {
             return;
         }
-        const words = failureWords(saved.error);
-        dependencies.notify({ code: "status", text: words.alone, icon: "alert", error: saved.error });
-        // the whole chat's connection state already says why, and the toast is let go beside it
-        if (!isHeldByConnection(saved.error, dependencies.connection?.())) {
-            announce(`Not saved. ${words.alone}`, true);
-        }
+        // the menu it was chosen from has closed, so the failure's notice shows it and says it
+        dependencies.notify({ code: "status", text: failureWords(saved.error).alone, icon: "alert", tone: "failure", error: saved.error });
     }
 
     /**

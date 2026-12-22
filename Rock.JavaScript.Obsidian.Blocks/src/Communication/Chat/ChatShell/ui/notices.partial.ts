@@ -38,6 +38,12 @@ export type NoticeItem = {
     /** A name tests and the page's own scripts find the pill by, such as an error's code. */
     code?: string;
 
+    /**
+     * What raised it, one object for each time it was raised, which tells a failure that happened
+     * again in the same words from the same one shown again beside another notice.
+     */
+    raisedBy?: object;
+
     action?: NoticeAction;
     isDismissible?: boolean;
     isLasting?: boolean;

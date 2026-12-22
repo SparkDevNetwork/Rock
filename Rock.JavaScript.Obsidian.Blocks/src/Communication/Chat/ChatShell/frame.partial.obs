@@ -1379,6 +1379,7 @@
 
     /** The refused sign-out's notice, which is the shell's to let go rather than the list's. */
     const signOutCode = "app-sign-out";
+    const signOutNotice: ToastNotice = { code: signOutCode, text: appSignOutFailed, icon: "alert", tone: "failure", action: { label: "Try again", onPress: onSignOutAgain } };
 
     const rootElement = ref<HTMLElement>();
 
@@ -1426,7 +1427,7 @@
         if (shell.value.state.appSignOut !== "failed" || isSettingsOpen.value) {
             return notices.value;
         }
-        return [...notices.value, { code: signOutCode, text: appSignOutFailed, icon: "alert", tone: "failure", action: { label: "Try again", onPress: onSignOutAgain } }];
+        return [...notices.value, signOutNotice];
     });
 
     const activeChannelId = computed((): string | null => shell.value.state.activeChannelId);
