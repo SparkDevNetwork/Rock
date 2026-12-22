@@ -98,10 +98,19 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
         return shell.value.presence.status.now();
     }
 
+    /**
+     * The message the line was pressed for, until it is shown. One read after the person went on
+     * stays here, so it takes no box from them and the line offers it until it is pressed again.
+     */
+    const askedId = ref<string | null>(null);
+
+    /** Whether the person is still where they last pressed the line. */
+    let isHere = (): boolean => false;
+
     const place = computed((): AiPlace | null => {
         const message = opened.value;
         // On its way to a conversation it is a row there, as any message being sent is.
-        if (!message || state.value.isSending && message.channelId) {
+        if (!message || message.id === askedId.value || state.value.isSending && message.channelId) {
             return null;
         }
         if (!message.channelId) {
@@ -214,10 +223,19 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
         if (!message) {
             return;
         }
-        const isHere = dependencies.askedHere();
-        const target = message.id === opened.value?.id ? message : await held.value.open();
-        // gone on meanwhile, the line still offers it
-        if (target && isHere()) {
+        isHere = dependencies.askedHere();
+        const isOpened = message.id === opened.value?.id;
+        // its answer is on its way already, for where the person is now
+        if (!isOpened && message.id === askedId.value) {
+            return;
+        }
+        askedId.value = message.id;
+        const target = isOpened ? message : await held.value.open();
+        if (target && !isHere()) {
+            return;
+        }
+        askedId.value = null;
+        if (target) {
             await show(target, isHere);
         }
     }

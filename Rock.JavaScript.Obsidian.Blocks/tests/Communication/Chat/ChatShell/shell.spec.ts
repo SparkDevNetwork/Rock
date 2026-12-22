@@ -11745,6 +11745,41 @@ describe("an answer that arrives after the person has gone on", () => {
         await flush();
     }
 
+    test.each([
+        ["leaves the box to a person who began to write in it, and waits on the line", 1, true],
+        ["takes the box of a person who waited", 1, false],
+        ["takes the box of a person who pressed the line twice", 2, false]
+    ])("an AI's message read late %s", async (_what, presses, isWriting) => {
+        const held = deferred<unknown>();
+        const h = await mountChat({}, h => {
+            prepare(h, forTeam);
+            const open = h.listAnswers.chat_ai_open_message as () => unknown;
+            h.listAnswers.chat_ai_open_message = () => held.promise.then(open);
+        });
+        const own = box();
+        for (let i = 0; i < presses; i++) {
+            await wrapper.get(target("your-ai-waiting")).trigger("click");
+        }
+        if (isWriting) {
+            own.focus();
+            type("please pray for ");
+        }
+
+        held.resolve(null);
+        await flush(200);
+
+        expect(wrapper.find(".chat-ai-box").exists()).toBe(!isWriting);
+        if (isWriting) {
+            expect(document.activeElement).toBe(own);
+            type("my sister");
+            await enter();
+            expect(sentBy(h)).toEqual([[channelA, "please pray for my sister", null]]);
+            await wrapper.get(target("your-ai-waiting")).trigger("click");
+            await flush(200);
+            expect(wrapper.get(`.chat-ai-box ${target("composer-input")}`).text()).toBe("From my AI");
+        }
+    });
+
     test.each([[false], [true]])("a refused edit says why, under its editor for a person who waited and in a notice for one who went on (%s)", async hasGone => {
         const hint = "This message has a word that isn't allowed in chat.";
         const held = deferred<unknown>();
