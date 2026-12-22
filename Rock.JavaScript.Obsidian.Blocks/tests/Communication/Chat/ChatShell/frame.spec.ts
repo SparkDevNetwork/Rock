@@ -277,6 +277,7 @@ function fakeShell(): Record<string, unknown> {
             windowCount: () => 0,
             openWindow: jest.fn(async () => "stop"),
             closeWindow: jest.fn(),
+            stopOpening: jest.fn(),
             copies: (channelId: string, messageId: number) => timelineOf(channelId).messages.filter(message => message.id === messageId)
         },
         motion: createMessageMotion(),

@@ -258,6 +258,9 @@ export type Timelines = {
     /** Lets the window go, so the live timeline is drawn again; a page on its way for it lands nothing. */
     closeWindow: (channelId: string) => void;
 
+    /** Ends an open of a window still on its way, leaving what is drawn as it is: whoever asked for it no longer wants it. */
+    stopOpening: (channelId: string) => void;
+
     /** The window held for a channel, or null. */
     windowOf: (channelId: string) => FeedWindow | null;
 
@@ -1851,6 +1854,10 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
         loadNewer: (channelId: string): Promise<void> => pageWindow(channelId, "newer"),
 
         closeWindow,
+
+        stopOpening: (channelId: string): void => {
+            windowSync(channelId).openTurn++;
+        },
 
         windowOf: (channelId: string): FeedWindow | null => windows.get(channelId) ?? null,
 
