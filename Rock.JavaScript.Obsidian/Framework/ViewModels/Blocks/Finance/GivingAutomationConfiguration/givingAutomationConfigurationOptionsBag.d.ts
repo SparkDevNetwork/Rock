@@ -49,7 +49,10 @@ export type GivingAutomationConfigurationOptionsBag = {
      */
     isCampusColumnVisible: boolean;
 
-    /** Gets or sets a value indicating whether the current person can change the settings and alert types. */
+    /**
+     * Gets or sets a value indicating whether the current person can change the settings
+     * and alert types. When false, the add, edit, delete, reorder and save controls are hidden.
+     */
     isEditable: boolean;
 
     /** Gets or sets the URL of the parent page, used when navigating away on Save or Cancel. */
