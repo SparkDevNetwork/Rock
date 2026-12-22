@@ -18,7 +18,7 @@ import { flushPromises, mount, shallowMount } from "@vue/test-utils";
 import ChatConfiguration from "../../../src/Communication/Chat/chatConfiguration.obs";
 import CheckBox from "@Obsidian/Controls/checkBox.obs";
 import { credentialUnreadableSentence as cardSentence } from "../../../src/Administration/SparkConnectedServices/chatViewModel.partial";
-import { credentialUnreadableSentence, hasUnsavedChanges, toBag, toEmptyState, toFormModel } from "../../../src/Communication/Chat/ChatConfiguration/viewModel.partial";
+import { anotherDatabaseSentences, credentialUnreadableSentence, hasUnsavedChanges, toBag, toEmptyState, toFormModel } from "../../../src/Communication/Chat/ChatConfiguration/viewModel.partial";
 
 const mockConfig: Record<string, unknown> = { isChatConfigured: true };
 const mockInvoke = jest.fn();
@@ -74,6 +74,47 @@ function pointsCheckBox(wrapper: ReturnType<typeof draw>): ReturnType<typeof wra
 
     return control!.get("input");
 }
+
+describe("a Rock on another database than chat was turned on for", () => {
+    function drawPaused(isEditable: boolean): ReturnType<typeof mount> {
+        Object.assign(mockConfig, { isEditable, isChatConfigured: false, isOnAnotherDatabase: true });
+        const slot = { template: "<div><slot /></div>" };
+
+        return mount(ChatConfiguration, {
+            global: { stubs: { Panel: slot, NotificationBox: slot, RockButton: { template: "<button><slot /></button>" } } }
+        });
+    }
+
+    afterEach(() => {
+        Object.assign(mockConfig, { isChatConfigured: true, isOnAnotherDatabase: false });
+    });
+
+    it("says that nothing is sent, in place of the settings and of the way to turn chat on", () => {
+        const wrapper = drawPaused(true);
+        anotherDatabaseSentences.forEach(sentence => expect(wrapper.text()).toContain(sentence));
+        expect(wrapper.find(".chat-configuration-settings").exists()).toBe(false);
+        expect(wrapper.text()).not.toContain("Go to Spark Connected Services");
+        wrapper.unmount();
+    });
+
+    it("lets someone who may edit say that Rock moved, and says so when that fails", async () => {
+        const wrapper = drawPaused(true);
+        mockInvoke.mockClear();
+        mockInvoke.mockResolvedValueOnce({ isSuccess: false, errorMessage: "Not now." });
+        await wrapper.get("button").trigger("click");
+        await flushPromises();
+        expect(mockInvoke).toHaveBeenCalledWith("ConfirmRockMoved");
+        expect(wrapper.text()).toContain("Not now.");
+        wrapper.unmount();
+    });
+
+    it("offers no button to someone who may only view", () => {
+        const wrapper = drawPaused(false);
+        expect(wrapper.find("button").exists()).toBe(false);
+        expect(wrapper.text()).toContain("Someone who can edit these settings can do this.");
+        wrapper.unmount();
+    });
+});
 
 describe("Chat Points", () => {
     it("keeps the switch from someone who may only view the settings", () => {

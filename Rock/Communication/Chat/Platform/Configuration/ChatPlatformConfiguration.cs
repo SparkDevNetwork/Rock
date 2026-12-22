@@ -133,6 +133,13 @@ namespace Rock.Communication.Chat.Platform.Configuration
         public string PrivateKey { get; set; }
 
         /// <summary>
+        /// The database chat was turned on for, as
+        /// <see cref="ChatPlatformConfigurationService.ReadDatabaseIdentity"/> names it, or null
+        /// where chat was turned on before this was kept.
+        /// </summary>
+        public string DatabaseIdentity { get; set; }
+
+        /// <summary>
         /// The time the chat platform would rather not hear from this church before, as it last
         /// advised. Null where it has not asked for one.
         /// </summary>
@@ -152,20 +159,39 @@ namespace Rock.Communication.Chat.Platform.Configuration
         public bool HasBeenEnabled => TenantId.HasValue;
 
         /// <summary>
+        /// True when these settings were stored by a different database than the one Rock is
+        /// running on, which is what a test copy of a church's Rock looks like. It holds the
+        /// live church's key, so everything it did would be done to the live church. Set when
+        /// the settings are read.
+        /// </summary>
+        [Newtonsoft.Json.JsonIgnore]
+        public bool IsOnAnotherDatabase { get; set; }
+
+        /// <summary>
+        /// What a job or Sync Now says where <see cref="IsOnAnotherDatabase"/> is true.
+        /// </summary>
+        internal const string OnAnotherDatabaseSentence = "Chat is paused, because this Rock runs on a different database than the one chat was turned on for. Chat Configuration says what to do.";
+
+        /// <summary>
         /// True when chat has everything it needs to run: a church to be, somewhere to
-        /// reach, a key the browser may use, and a key to sign with. One question with
-        /// one answer for everything that runs chat, because the configuration screen
-        /// and the session gates both ask it and a church that saw two different answers
-        /// could not be told why.
+        /// reach, a key the browser may use, a key to sign with, and the database it was
+        /// turned on for. One question with one answer for everything that runs chat,
+        /// because the configuration screen and the session gates both ask it and a church
+        /// that saw two different answers could not be told why.
         /// </summary>
         /// <remarks>
-        /// Not the question Enable asks. The two disagree on exactly one church, the one
-        /// whose stored key this installation cannot decrypt: it is set up and it cannot
-        /// chat. Both answers are true, and the alternative, a single answer, would offer
-        /// that church an Enable that strands the tenant it already has.
+        /// Not the question Enable asks. The two disagree on a church whose stored key this
+        /// installation cannot decrypt, and on a copy of a church's database: each is set up
+        /// and it cannot chat. Both answers are true, and the alternative, a single answer,
+        /// would offer that church an Enable that strands the tenant it already has.
         /// </remarks>
         [Newtonsoft.Json.JsonIgnore]
-        public bool IsConfigured =>
+        public bool IsConfigured => HasCredentials && !IsOnAnotherDatabase;
+
+        /// <summary>
+        /// True when this church holds everything the platform gave it, in a form Rock can use.
+        /// </summary>
+        private bool HasCredentials =>
             TenantId.HasValue
             && !string.IsNullOrWhiteSpace( PrivateKey )
             && !string.IsNullOrWhiteSpace( ProjectUrl )
@@ -175,12 +201,10 @@ namespace Rock.Communication.Chat.Platform.Configuration
         /// True when this church has been set up on the chat platform and Rock cannot use
         /// what it was given, most often because the database was restored onto an
         /// installation with a different encryption key, so the signing key reads as absent.
-        /// It is the one answer on which <see cref="HasBeenEnabled"/> and
-        /// <see cref="IsConfigured"/> disagree, named once so both admin screens say the same
-        /// thing about it.
+        /// Named once so both admin screens say the same thing about it.
         /// </summary>
         [Newtonsoft.Json.JsonIgnore]
-        public bool IsEnabledWithoutCredentials => HasBeenEnabled && !IsConfigured;
+        public bool IsEnabledWithoutCredentials => HasBeenEnabled && !HasCredentials;
 
         /// <summary>
         /// Whether Group Type Detail shows and saves a group type's chat settings, which is when

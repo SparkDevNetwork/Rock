@@ -59,7 +59,7 @@ namespace Rock.Jobs
             // cached settings read a minute.
             if ( !configuration.IsConfigured )
             {
-                Result = "Nothing was claimed. Chat is not set up for this church.";
+                Result = "Nothing was claimed. " + ( configuration.IsOnAnotherDatabase ? ChatPlatformConfiguration.OnAnotherDatabaseSentence : "Chat is not set up for this church." );
                 return;
             }
 

@@ -24,10 +24,12 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Rock.Blocks;
 using Rock.Blocks.Communication.Chat;
 using Rock.Communication.Chat.Platform.Configuration;
+using Rock.Communication.Chat.Platform.Session;
 using Rock.Communication.Chat.Platform.Sync;
-using Rock.Tests.Integration.Communication.Chat.Platform.Doors;
 using Rock.Data;
+using Rock.Jobs;
 using Rock.Model;
+using Rock.Tests.Integration.Communication.Chat.Platform.Doors;
 using Rock.Tests.Integration.Communication.Chat.Platform.Sync;
 using Rock.Tests.Integration.TestFramework.Database;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration;
@@ -91,6 +93,98 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 Assert.AreEqual( reopened.IsWarning, line.IsWarning );
             }
         }
+
+        #region A copy of the church's Rock
+
+        [TestMethod]
+        public void ACopyOfTheChurchsRockSendsNothingToChatUntilStaffSayItMoved()
+        {
+            using ( ChatPlatformConfigurationService.OverrideDatabaseIdentity( "LIVE-SQL/Rock" ) )
+            using ( var scene = new ChatDoorScene() )
+            {
+                var room = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Copied room" );
+                var member = scene.AddChatPerson( "Copied" );
+
+                Assert.IsTrue( ChatPlatformConfigurationService.Read().IsConfigured, "chat runs on the database it was turned on for" );
+
+                using ( ChatPlatformConfigurationService.OverrideDatabaseIdentity( "TEST-SQL/Rock" ) )
+                {
+                    var before = scene.WaitForPushes().Count;
+                    AddInRequest( room, member );
+                    scene.AddToBanList( member );
+                    Assert.AreEqual( before, scene.WaitForPushes().Count, "no save on the copy reaches the live church, a ban's included" );
+
+                    var run = Assert.ThrowsExactly<RockJobWarningException>( () => new ChatPlatformSync().Execute() );
+                    StringAssert.Contains( run.Message, "Nothing was sent", "and neither does the hourly job, which turns red" );
+                    Assert.IsNull( ChatSessionHelper.TryMintSyncToken( new ChatSessionContext { Configuration = ChatPlatformConfigurationService.Read() } ).ChurchToken,
+                        "nothing can sign a request as this church" );
+
+                    using ( var rockContext = new RockContext() )
+                    {
+                        var block = CreateBlock( rockContext );
+                        var box = ( ChatConfigurationInitializationBox ) block.GetObsidianBlockInitialization();
+                        Assert.IsTrue( box.IsOnAnotherDatabase, "the settings page says so" );
+                        Assert.IsFalse( box.IsCredentialUnreadable );
+
+                        Assert.AreEqual( HttpStatusCode.OK, block.ConfirmRockMoved().StatusCode );
+                        box = ( ChatConfigurationInitializationBox ) block.GetObsidianBlockInitialization();
+                        Assert.IsTrue( box.IsChatConfigured && !box.IsOnAnotherDatabase, "and shows the settings again once staff say Rock moved" );
+                    }
+
+                    AddInRequest( room, scene.Fixture.AddPerson( "AfterTheMove" ) );
+                    Assert.AreEqual( before + 1, scene.WaitForPushes().Count, "and saves reach chat again" );
+                }
+            }
+        }
+
+        [TestMethod]
+        public void TheDatabaseCanBeNamedAndAChurchThatTurnedChatOnBeforeThisIsTiedToItsOwn()
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var identity = ChatPlatformConfigurationService.ReadDatabaseIdentity();
+                StringAssert.EndsWith( identity, "/" + DatabaseName() );
+                Assert.AreEqual( identity, ChatPlatformConfigurationService.Read().DatabaseIdentity, "turning chat on stores it" );
+
+                var stored = ChatPlatformConfigurationService.Read();
+                stored.DatabaseIdentity = null;
+                stored.PrivateKey = Rock.Security.Encryption.EncryptString( stored.PrivateKey );
+                Rock.Web.SystemSettings.SetValue( Rock.SystemKey.SystemSetting.CHAT_PLATFORM_CONFIGURATION, stored.ToJson() );
+                Assert.IsTrue( ChatPlatformConfigurationService.Read().IsConfigured, "a church with none stored keeps its chat" );
+
+                ChatPlatformConfigurationService.SaveDatabaseIdentity();
+                Assert.AreEqual( identity, ChatPlatformConfigurationService.Read().DatabaseIdentity );
+                Assert.IsTrue( ChatPlatformConfigurationService.Read().IsConfigured );
+            }
+        }
+
+        private static string DatabaseName()
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                return rockContext.Database.SqlQuery<string>( "SELECT DB_NAME()" ).Single();
+            }
+        }
+
+        private static void AddInRequest( Guid room, int personId )
+        {
+            using ( ChatSyncProjectionFixture.InsideRequest() )
+            using ( var rockContext = new RockContext() )
+            {
+                var group = new GroupService( rockContext ).Queryable( "GroupType" ).Single( g => g.Guid == room );
+                new GroupMemberService( rockContext ).Add( new GroupMember
+                {
+                    GroupId = group.Id,
+                    GroupTypeId = group.GroupTypeId,
+                    PersonId = personId,
+                    GroupRoleId = group.GroupType.DefaultGroupRoleId.Value,
+                    GroupMemberStatus = GroupMemberStatus.Active
+                } );
+                rockContext.SaveChanges();
+            }
+        }
+
+        #endregion A copy of the church's Rock
 
         #region Support
 

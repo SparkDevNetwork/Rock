@@ -78,12 +78,24 @@ namespace Rock.Jobs
         {
             var configuration = ChatPlatformConfigurationService.Read();
 
+            if ( configuration.IsOnAnotherDatabase )
+            {
+                // Red, because a church that did move its Rock has no chat until someone says so.
+                Result = "Nothing was sent. " + ChatPlatformConfiguration.OnAnotherDatabaseSentence;
+                throw new RockJobWarningException( Result );
+            }
+
             if ( !configuration.IsConfigured )
             {
                 Result = configuration.HasBeenEnabled
                     ? "Nothing was sent. Chat is set up for this church, but this installation cannot read the signing key it was given."
                     : "Nothing was sent. Chat is not set up for this church.";
                 return;
+            }
+
+            if ( configuration.DatabaseIdentity.IsNullOrWhiteSpace() )
+            {
+                ChatPlatformConfigurationService.SaveDatabaseIdentity();
             }
 
             var isManualRun = IsManualRun();

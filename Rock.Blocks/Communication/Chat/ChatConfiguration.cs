@@ -72,6 +72,7 @@ namespace Rock.Blocks.Communication.Chat
                 IsChatConfigured = configuration.IsConfigured,
                 IsEditable = BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ),
                 IsCredentialUnreadable = configuration.IsEnabledWithoutCredentials,
+                IsOnAnotherDatabase = configuration.IsOnAnotherDatabase,
                 ConnectedServicesUrl = RequestContext.ResolveRockUrl( ConnectedServicesRoute ),
                 ReportsUrl = GetReportsUrl(),
                 NavigationUrls = new System.Collections.Generic.Dictionary<string, string>
@@ -164,6 +165,24 @@ namespace Rock.Blocks.Communication.Chat
             // The line depends on what was just saved (the switch, the chat page), so the screen is
             // given it fresh, read back from storage as the next opening of the screen would read it.
             return ActionOk( MissedEmailStatus( ChatPlatformConfigurationService.Read() ) );
+        }
+
+        /// <summary>
+        /// Turns chat on again after a church moves its Rock to another database, which until then
+        /// is read as a copy of the church and sends nothing.
+        /// </summary>
+        /// <returns>Success, or a refusal.</returns>
+        [BlockAction]
+        public BlockActionResult ConfirmRockMoved()
+        {
+            if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+            {
+                return ActionForbidden( "You are not authorized to change these settings." );
+            }
+
+            ChatPlatformConfigurationService.SaveDatabaseIdentity();
+
+            return ActionOk();
         }
 
         /// <summary>

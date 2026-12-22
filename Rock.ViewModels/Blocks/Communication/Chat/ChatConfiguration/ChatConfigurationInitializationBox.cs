@@ -42,6 +42,13 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration
         public bool IsCredentialUnreadable { get; set; }
 
         /// <summary>
+        /// Gets or sets whether chat is paused because this Rock runs on a different database
+        /// than the one chat was turned on for: a test copy, or a Rock that has moved. The
+        /// screen then asks which, and a person who can edit may say it moved.
+        /// </summary>
+        public bool IsOnAnotherDatabase { get; set; }
+
+        /// <summary>
         /// Gets or sets the settings, when there are any to show.
         /// </summary>
         public ChatConfigurationBag Configuration { get; set; }

@@ -18,12 +18,14 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
 
 using Microsoft.Extensions.DependencyInjection;
 
 using Rock.Bus.Locking;
 using Rock.Communication.Chat.Platform.Events;
 using Rock.Configuration;
+using Rock.Data;
 using Rock.Model;
 using Rock.Security;
 using Rock.SystemKey;
@@ -68,6 +70,10 @@ namespace Rock.Communication.Chat.Platform.Configuration
     {
         private static readonly object _saveLock = new object();
 
+        // Kept for the process, which cannot change its database without starting again. Only an
+        // answer is kept, so a failed read is asked again.
+        private static string _databaseIdentity;
+
         /// <summary>
         /// The settings as stored, with the signing key decrypted. A church that has
         /// never saved any gets an empty configuration rather than null, so every caller
@@ -86,7 +92,99 @@ namespace Rock.Communication.Chat.Platform.Configuration
                 configuration.PrivateKey = Encryption.DecryptString( configuration.PrivateKey );
             }
 
+            if ( configuration.DatabaseIdentity.IsNotNullOrWhiteSpace() )
+            {
+                // One that could not be read is not read as different, or a moment's trouble with
+                // the database would turn a church's chat off.
+                var current = ReadDatabaseIdentity();
+                configuration.IsOnAnotherDatabase = current != null
+                    && !string.Equals( current, configuration.DatabaseIdentity, StringComparison.OrdinalIgnoreCase );
+            }
+
             return configuration;
+        }
+
+        /// <summary>
+        /// Names the database Rock is running on: the server, or the availability group, and the
+        /// database's name there.
+        /// </summary>
+        /// <returns>The name, or null where it could not be read.</returns>
+        /// <remarks>
+        /// Chosen for what it survives. Upgrading Rock or SQL Server, restoring a backup over the
+        /// church's own database and failing over inside an availability group all keep it, and a
+        /// copy restored beside the original or on another server changes it. SQL Server's own ids
+        /// do not serve: the service broker's is the same in a copy, and the recovery ids change
+        /// when a church restores its own backup in place. It cannot tell a whole server cloned
+        /// under the same name.
+        /// </remarks>
+        internal static string ReadDatabaseIdentity()
+        {
+            var known = Volatile.Read( ref _databaseIdentity );
+            if ( known != null )
+            {
+                return known;
+            }
+
+            try
+            {
+                using ( var rockContext = new RockContext() )
+                {
+                    // A developer's LocalDB takes a new instance name each time it starts.
+                    known = rockContext.Database.SqlQuery<string>( @"
+SELECT COALESCE(
+        CAST( [group_database_id] AS NVARCHAR(128) ),
+        CAST( CASE WHEN SERVERPROPERTY( 'IsLocalDB' ) = 1 THEN SERVERPROPERTY( 'MachineName' ) ELSE SERVERPROPERTY( 'ServerName' ) END AS NVARCHAR(128) )
+    ) + N'/' + [name]
+FROM sys.databases
+WHERE [database_id] = DB_ID()" ).FirstOrDefault();
+                }
+            }
+            catch ( Exception exception )
+            {
+                ExceptionLogService.LogException( new Exception( "Chat could not read which database Rock is running on.", exception ) );
+                return null;
+            }
+
+            Volatile.Write( ref _databaseIdentity, known );
+
+            return known;
+        }
+
+        /// <summary>
+        /// Stands in for the database Rock is running on until disposed. For tests.
+        /// </summary>
+        /// <param name="identity">What the database is to be named.</param>
+        /// <returns>The stand-in, ended when disposed.</returns>
+        internal static IDisposable OverrideDatabaseIdentity( string identity )
+        {
+            Volatile.Write( ref _databaseIdentity, identity );
+
+            return new DatabaseIdentityOverride();
+        }
+
+        private sealed class DatabaseIdentityOverride : IDisposable
+        {
+            /// <inheritdoc />
+            public void Dispose()
+            {
+                Volatile.Write( ref _databaseIdentity, null );
+            }
+        }
+
+        /// <summary>
+        /// Ties the chat settings to the database Rock is running on now: when staff say Rock moved,
+        /// and once for a church that turned chat on before this was kept.
+        /// </summary>
+        public static void SaveDatabaseIdentity()
+        {
+            var identity = ReadDatabaseIdentity();
+
+            lock ( _saveLock )
+            {
+                var stored = ReadStored();
+                stored.DatabaseIdentity = identity;
+                Write( stored );
+            }
         }
 
         /// <summary>
@@ -151,10 +249,13 @@ namespace Rock.Communication.Chat.Platform.Configuration
                 return;
             }
 
+            var identity = ReadDatabaseIdentity();
+
             lock ( _saveLock )
             {
                 var stored = ReadStored();
 
+                stored.DatabaseIdentity = identity;
                 stored.TenantId = entry.TenantId;
                 stored.ProjectUrl = entry.ProjectUrl;
                 stored.PublishableKey = entry.PublishableKey;

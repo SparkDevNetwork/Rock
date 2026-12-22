@@ -53,6 +53,13 @@ export type ChatConfigurationInitializationBox = {
     /** Gets or sets a value indicating whether the current person can edit the chat configuration. */
     isEditable: boolean;
 
+    /**
+     * Gets or sets whether chat is paused because this Rock runs on a different database
+     * than the one chat was turned on for: a test copy, or a Rock that has moved. The
+     * screen then asks which, and a person who can edit may say it moved.
+     */
+    isOnAnotherDatabase: boolean;
+
     /** Gets or sets the navigation urls. */
     navigationUrls?: Record<string, string> | null;
 

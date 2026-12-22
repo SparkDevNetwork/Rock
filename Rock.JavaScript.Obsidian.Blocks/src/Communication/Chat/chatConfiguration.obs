@@ -6,7 +6,14 @@
 
     <Panel v-else type="block" title="Chat Configuration">
 
-        <div v-if="!config.isChatConfigured" class="chat-configuration-empty-state">
+        <NotificationBox v-if="config.isOnAnotherDatabase" :alertType="AlertType.Warning" heading="Chat is paused on this Rock">
+            <p v-for="sentence in anotherDatabaseSentences" :key="sentence">{{ sentence }}</p>
+            <p v-if="message">{{ message }}</p>
+            <RockButton v-if="isEditable" class="margin-t-md" :btnType="BtnType.Primary" :disabled="isSaving" @click="onRockMoved">We moved this Rock</RockButton>
+            <p v-else>Someone who can edit these settings can do this.</p>
+        </NotificationBox>
+
+        <div v-else-if="!config.isChatConfigured" class="chat-configuration-empty-state">
             <p>{{ emptyState.message }}</p>
             <a v-if="emptyState.isConnectedServicesLinkShown" :href="connectedServicesUrl">Go to Spark Connected Services</a>
         </div>
@@ -165,7 +172,7 @@
 
 <script setup lang="ts">
     import { computed, ref } from "vue";
-    import { hasUnsavedChanges, toBag, toEmptyState, toFormModel } from "./ChatConfiguration/viewModel.partial";
+    import { anotherDatabaseSentences, hasUnsavedChanges, toBag, toEmptyState, toFormModel } from "./ChatConfiguration/viewModel.partial";
     import CheckBox from "@Obsidian/Controls/checkBox.obs";
     import ChatSyncNowButton from "@Obsidian/Controls/Internal/chatSyncNowButton.obs";
     import DataViewPicker from "@Obsidian/Controls/dataViewPicker.obs";
@@ -262,6 +269,22 @@
         finally {
             isSaving.value = false;
         }
+    }
+
+    /** Turns chat on again for a Rock that moved, and opens the settings that were hidden until then. */
+    async function onRockMoved(): Promise<void> {
+        isSaving.value = true;
+        message.value = "";
+
+        const result = await invokeBlockAction("ConfirmRockMoved");
+
+        if (result.isSuccess) {
+            window.location.reload();
+            return;
+        }
+
+        message.value = result.errorMessage || "Chat could not be turned back on. Try again.";
+        isSaving.value = false;
     }
 
     /**

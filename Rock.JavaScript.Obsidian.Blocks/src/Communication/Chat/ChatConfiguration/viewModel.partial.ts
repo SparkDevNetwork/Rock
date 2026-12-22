@@ -27,6 +27,13 @@ export const credentialUnreadableSentence = "Chat was enabled for this organizat
 /** Said when chat has not been enabled for this organization. */
 export const notEnabledSentence = "Chat is not turned on for this organization yet. It is enabled from Spark Connected Services, which sets up the chat platform and hands Rock the keys it needs. The settings on this page appear once that is done.";
 
+/** Said when this Rock is not on the database chat was turned on for: a test copy, or a Rock that has moved. */
+export const anotherDatabaseSentences = [
+    "This Rock runs on a different database than the one chat was turned on for, so it sends nothing to chat.",
+    "If this is a test copy, leave chat paused. Your live Rock is not affected.",
+    "If you moved Rock here and the old one is turned off, press the button to turn chat back on."
+];
+
 /** What the screen says when it has no settings to show. */
 export type ChatConfigurationEmptyState = {
     message: string;

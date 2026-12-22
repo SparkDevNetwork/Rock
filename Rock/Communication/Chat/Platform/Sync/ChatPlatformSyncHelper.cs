@@ -1101,7 +1101,12 @@ namespace Rock.Communication.Chat.Platform.Sync
             var stored = configuration ?? new ChatPlatformConfiguration();
             if ( !stored.IsConfigured )
             {
-                return new SyncNowResult { RefusalMessage = stored.HasBeenEnabled ? UnreadableKeyMessage : NeverEnabledMessage };
+                return new SyncNowResult
+                {
+                    RefusalMessage = stored.IsOnAnotherDatabase ? ChatPlatformConfiguration.OnAnotherDatabaseSentence
+                        : stored.HasBeenEnabled ? UnreadableKeyMessage
+                        : NeverEnabledMessage
+                };
             }
 
             // Read only now: reading the job probes its lock, and a probe as the schedule fires takes
