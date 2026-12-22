@@ -1572,6 +1572,18 @@ describe("New message's lookup", () => {
         expect(dm.error).toBeNull();
     });
 
+    test("it names somebody with no first name by their last", async () => {
+        const { dependencies } = setup();
+        const dm = createDirectMessages(dependencies);
+        const unnamed = { ...person(2), nick_name: null as unknown as string, last_name: "Okafor" };
+        dm.giveBack({ ...returned, people: [person(1), unnamed] });
+
+        dm.begin([person(1), unnamed]);
+        await flush();
+
+        expect(dm.error).toContain(`goes only to ${person(1).nick_name} and Okafor.`);
+    });
+
     test("begun on others, it says nothing of a message handed back", async () => {
         const { dependencies } = setup();
         const dm = createDirectMessages(dependencies);

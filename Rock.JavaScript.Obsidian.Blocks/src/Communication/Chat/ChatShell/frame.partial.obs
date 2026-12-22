@@ -1499,7 +1499,8 @@
         linkedMessage,
         campuses,
         showNotice,
-        isCovered: isWelcomeShown
+        isCovered: isWelcomeShown,
+        unsentBoxes
     });
 
     const {

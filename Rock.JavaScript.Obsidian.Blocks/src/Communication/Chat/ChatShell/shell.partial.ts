@@ -1383,8 +1383,11 @@ export function createChatShell(options: ShellOptions): ChatShell {
         },
         onHandBack: (row, notice) => {
             if (row.errorCode === peopleChangedCode && row.people) {
+                // Another tab that held this row too may have given its words back already.
+                const place = peoplePlace(row.people);
+                const isBack = drafts.of(place).text.includes(row.body) && !drafts.unsent().some(send => send.localId === row.localId);
                 // New message, or the toast in its place, says why
-                if (returnWords(peoplePlace(row.people), row.body, null)) {
+                if (returnWords(place, isBack ? "" : row.body, null)) {
                     directMessages.giveBack({ channelId: row.channelId, people: row.people, text: notice });
                 }
                 sender.discard(row.localId);

@@ -98,6 +98,9 @@ export type FrameViewDependencies = {
 
     /** Whether something over the whole frame, the welcome guide, covers every pane, so none is in front of the person; none where nothing can. */
     isCovered?: Readonly<Ref<boolean>>;
+
+    /** How many of the chat's boxes hold words the person typed; none where nothing counts them. */
+    unsentBoxes?: Readonly<Ref<number>>;
 };
 
 /** What the template draws of the frame, and the ways the block moves between its columns. */
@@ -1689,13 +1692,27 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         }
     });
 
-    // A message whose conversation holds others by now is back in New message, which opens over
-    // that conversation while it is still what the person looks at, and never moves them from elsewhere.
+    /**
+     * Whether the person has begun something in the conversation they sent to: a panel opened, words,
+     * a quote or a file in a box, or a field, dialog or menu they are in. Its own empty box, where a
+     * send leaves them, is nothing begun.
+     */
+    function hasBegunIn(channelId: string): boolean {
+        const tray = shell.value.trayOf(channelId);
+        const active = document.activeElement;
+        return !!panelKind.value || (dependencies.unsentBoxes?.value ?? 0) > 0
+            || !!shell.value.messageActions.state.quotes[quoteKey(channelId)] || tray.files.length > 0 || !!tray.gif
+            || !!active?.closest("input, textarea, [contenteditable='true'], [role='dialog'], [role='menu']") && !active.closest("[data-focus-stop='composer']");
+    }
+
+    // A message whose conversation holds others by now is back in New message, which opens over that
+    // conversation while the person still looks at it and has begun nothing there. It never moves them
+    // from elsewhere, nor takes the words they are typing.
     watch(() => shell.value.directMessages.returned, returned => {
         if (!returned) {
             return;
         }
-        if (returned.channelId.toLowerCase() === activeChannelId.value?.toLowerCase() && !mainView.value && !isConversationHidden.value) {
+        if (returned.channelId.toLowerCase() === activeChannelId.value?.toLowerCase() && !mainView.value && !isConversationHidden.value && !hasBegunIn(activeChannelId.value)) {
             void openMainView("newdm", returned.people);
         }
         else {

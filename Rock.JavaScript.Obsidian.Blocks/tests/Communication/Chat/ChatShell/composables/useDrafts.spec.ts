@@ -593,6 +593,14 @@ describe("a send kept beside the draft", () => {
         expect(drafts(storage).unsent()[0].people).toEqual([ben]);
     });
 
+    test("a send for somebody with no first name is kept as any other", () => {
+        const storage = memoryStorage();
+        const unnamed = { person_alias_guid: "a0000002-0000-4000-8000-000000000000", nick_name: null as unknown as string, last_name: "Okafor", avatar_url: null };
+        drafts(storage).updateSend({ ...row, people: [unnamed] }, "submit");
+
+        expect(drafts(storage).unsent()).toMatchObject([{ body: row.body, people: [unnamed] }]);
+    });
+
     test.each([["Ben"], [[{ nick_name: "Ben" }]], [[null]]])("a kept send whose people cannot be read is not tried: %j", people => {
         const storage = memoryStorage();
         drafts(storage).updateSend(row, "submit");

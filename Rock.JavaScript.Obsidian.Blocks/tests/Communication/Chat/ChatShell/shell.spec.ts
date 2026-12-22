@@ -167,6 +167,8 @@ function build(options: {
     stored: Record<string, string>,
     isFull: { value: boolean },
     fireBlur: () => void,
+    /** Another tab wrote this key of the device's storage. */
+    fireStorage: (key: string) => void,
     fireOnline: () => void,
     fireOffline: () => void,
     fireShown: () => void,
@@ -627,6 +629,7 @@ function build(options: {
         shell, history, saves, joined, removed, stored, isFull, topics, counts, realtimeOptions, mintGate, bootstrap, pageDocument, sent, tokenPerson, reloads, heldSends, heldBootstraps, heldFacts,
         channelReads, channelFacts, directoryCalls, sendRefusals, personCalls, personAnswer, foundDm, historyCalls, prefsCalls, prefsAnswer, deviceCalls, emojiCalls, deviceAnswer, exchangeSettings, heldExchange, exchangeAnswers, exchangeTimes, exchangeSignals, exchangeBodies, exchangeHeaders, exchangePresence, exchangeRead, statusCalls, statusAnswer, statusAnswers, toasts, notices, bootstrapCalls, marks, heldMint, serverAheadSeconds, exchangeDelayMs, memberCalls, begins, uploads, blockCalls, blocksAnswer, listCalls, listAnswers, reports, typingCalls, probes, isRockReached, bootstrapRefusal,
         fireBlur: () => (windowListeners["blur"] ?? []).forEach(l => l()),
+        fireStorage: (key: string) => (windowListeners["storage"] ?? []).forEach(l => l({ key, newValue: stored[key] ?? null })),
         fireOnline: () => (windowListeners["online"] ?? []).forEach(l => l()),
         fireOffline: () => (windowListeners["offline"] ?? []).forEach(l => l()),
         fireShown: () => (documentListeners["visibilitychange"] ?? []).forEach(l => l()),
@@ -4161,6 +4164,40 @@ describe("a direct message's first message", () => {
         await settle();
         expect(fresh.shell.directMessages.boxText).toBe("Only for you");
         await fresh.shell.stop();
+    });
+
+    // Two tabs hold the one row that failed, and both try it again.
+    test("words given back by another tab are not given back a second time", async () => {
+        const signInMark = () => ({ owner: person, kept: true });
+        const h = await started({ signInMark });
+        h.foundDm.value = channelB;
+        h.shell.directMessages.begin([other]);
+        await settle();
+        answerHistory(h, channelB, 20);
+        await settle();
+        h.sendRefusals.value = [{ status: 503, body: { code: "PT503", message: "rpc.unavailable" } }];
+        const sending = h.shell.directMessages.sendFirst("Only for you");
+        await settle();
+        answerHistory(h, channelB, 20);
+        await sending;
+        const [{ localId }] = h.shell.sender.pending(channelB);
+        const place = peoplePlace([other]);
+        const changed = { status: 409, body: { code: "PT409", message: "rpc.people_changed", hint: "Changed." } };
+
+        const tab = await started({ signInMark, stored: h.stored });
+        tab.sendRefusals.value = [changed];
+        await tab.shell.sender.retryAll([localId]);
+        expect(tab.shell.drafts.of(place).text).toBe("Only for you");
+        await tab.shell.stop();
+
+        // this tab hears of the other's write before its own refusal
+        h.fireStorage(Object.keys(h.stored).find(key => key.startsWith("rock-chat:draft:") && key.endsWith(place))!);
+        h.sendRefusals.value = [changed];
+        await h.shell.sender.retryAll([localId]);
+
+        expect(h.shell.drafts.of(place).text).toBe("Only for you");
+        expect(h.shell.sender.pending(channelB)).toEqual([]);
+        await h.shell.stop();
     });
 
     test("a send to a found conversation that got no answer names its people on every try, a reload between", async () => {

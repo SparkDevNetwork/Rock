@@ -447,7 +447,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
                 && (row.parentId === undefined || Number.isSafeInteger(row.parentId))
                 && (row.quotedMessageId === undefined || Number.isSafeInteger(row.quotedMessageId))
                 && (row.quoteKind === undefined || row.quoteKind === "reply")
-                && (row.people === undefined || Array.isArray(row.people) && row.people.every(person => typeof person?.person_alias_guid === "string" && typeof person.nick_name === "string"))
+                && (row.people === undefined || Array.isArray(row.people) && row.people.every(person => typeof person?.person_alias_guid === "string" && (person.nick_name === null || typeof person.nick_name === "string")))
                 && row.at >= now() - keptForMs && (!row.mentions || Array.isArray(row.mentions))) : undefined;
             const attempt = draft.attempt && [draft.attempt.key, draft.attempt.body, draft.attempt.to, draft.attempt.names].every(part => typeof part === "string") ? draft.attempt : undefined;
             return { text: draft.text, later, unsent, attempt, mentions: Array.isArray(draft.mentions) ? draft.mentions : [], at: draft.at };

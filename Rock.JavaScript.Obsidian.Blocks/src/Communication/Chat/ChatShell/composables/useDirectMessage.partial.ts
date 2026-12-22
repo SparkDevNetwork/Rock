@@ -870,7 +870,7 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
                 lookUp();
             }
             if (returned && peoplePlace(returned.people) === box.value) {
-                state.error = `${returned.text} What you send now goes only to ${joinNames(returned.people.map(person => person.nick_name), 0)}.`;
+                state.error = `${returned.text} What you send now goes only to ${joinNames(returned.people.map(person => person.nick_name || person.last_name), 0)}.`;
             }
         },
 

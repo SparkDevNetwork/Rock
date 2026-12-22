@@ -287,6 +287,8 @@ function fakeShell(): Record<string, unknown> {
         // sends are reactive, as the sender's own rows are, so a test's new sends reach what reads them
         sender: reactive({ hasPending: false, pending: (): unknown[] => [], retryAll: jest.fn(async () => true), discard: jest.fn(), lastFailure: () => mockFailureNews.last }),
         drafts,
+        // one place's files and GIF waiting, for every place
+        trayOf: jest.fn((tray => () => tray)({ files: [], gif: null, notice: null, endNotice: jest.fn() })),
         reloadLoses: jest.fn(() => null),
         directMessages: reactive({
             boxText: "",
@@ -8220,6 +8222,56 @@ describe("New message", () => {
         expect(directMessagesOf().tellReturned).toHaveBeenCalledTimes(1);
         expect(directMessagesOf().begin).not.toHaveBeenCalled();
         expect(w.find("[data-testid='main-view']").exists()).toBe(view);
+    });
+
+    // She may be typing there: New message would take her next words from the box they are for.
+    test.each(["a thread opened", "words in the box", "a quote taken", "a file waiting", "a field focused"])("a message handed back takes no focus from what she has begun in its conversation: %s", async begun => {
+        const w = await mountBlock(1200);
+        await openRow(w, team.channel_id);
+        const box = w.get("[data-testid='frame-main'] [data-testid='composer-input']").element as HTMLElement;
+        box.focus();
+        const field = document.body.appendChild(document.createElement("input"));
+        if (begun === "a thread opened") {
+            timelineOf(team.channel_id).messages.push(storedMessage(40, { reply_count: 2 }));
+            await settle();
+            await w.get("[data-testid='frame-main'] [data-testid='thread-summary']").trigger("click");
+        }
+        else if (begun === "words in the box") {
+            typeText(box, "And");
+        }
+        else if (begun === "a quote taken") {
+            const actions = mockShell!.messageActions as { state: { quotes: Record<string, unknown> } };
+            actions.state.quotes[team.channel_id] = storedMessage(7);
+        }
+        else if (begun === "a file waiting") {
+            (mockShell!.trayOf as (channelId: string) => { gif: unknown })(team.channel_id).gif = { id: "g", kind: "gif", slug: "wave", title: "Wave", url: "https://static.klipy.com/wave.mp4", still: "https://static.klipy.com/wave.jpg", width: 400, height: 300, token: "wave" };
+        }
+        else {
+            field.focus();
+        }
+        await settle();
+        const focused = document.activeElement;
+
+        directMessagesOf().returned = { channelId: team.channel_id, people: [annaPerson], text: "Changed." };
+        await settle();
+        field.remove();
+
+        expect(directMessagesOf().tellReturned).toHaveBeenCalledTimes(1);
+        expect(w.find("[data-testid='main-view']").exists()).toBe(false);
+        if (begun !== "a field focused") {
+            expect(document.activeElement).toBe(focused);
+        }
+    });
+
+    test("a message handed back reopens New message while she waits in the empty box of its conversation", async () => {
+        const w = await mountBlock(1200);
+        await openRow(w, team.channel_id);
+        (w.get("[data-testid='frame-main'] [data-testid='composer-input']").element as HTMLElement).focus();
+
+        directMessagesOf().returned = { channelId: team.channel_id, people: [annaPerson], text: "Changed." };
+        await settle();
+
+        expect(w.get("[data-testid='main-view']").attributes("data-kind")).toBe("newdm");
     });
 
     test("lets go under another full view once a conversation is chosen there", async () => {
