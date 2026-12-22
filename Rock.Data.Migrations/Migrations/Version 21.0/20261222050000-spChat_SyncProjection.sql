@@ -38,7 +38,7 @@
     <param name='ProfilesVisibleByDefault' datatype='bit'>Whether a person who never chose shows their profile.</param>
     <param name='OpenDirectMessagesByDefault' datatype='bit'>Whether a person who never chose accepts direct messages from anyone.</param>
     <param name='PublicApplicationRoot' datatype='nvarchar(4000)'>The public address of this Rock, ending in a slash, that photo and icon links are built on.</param>
-    <param name='ScopePersonIdsJson' datatype='nvarchar(max)'>Optional. People whose own rows a save touched, as a JSON array of person ids.</param>
+    <param name='ScopePersonIdsJson' datatype='nvarchar(max)'>Optional. People whose own rows a save touched, as a JSON array of person ids. A person merged away since is read as the one they were merged into, here and in the memberships.</param>
     <param name='ScopeGroupGuidsJson' datatype='nvarchar(max)'>Optional. Groups whose channel and whole membership a save touched, as a JSON array of group guids. Guids rather than ids, so a deleted group can still be named.</param>
     <param name='ScopeMemberKeysJson' datatype='nvarchar(max)'>Optional. Single memberships a save touched, as a JSON array of [group guid, person id] pairs.</param>
     <param name='ScopeChannelGuidsJson' datatype='nvarchar(max)'>Optional. Groups whose channel row alone a save touched, as a JSON array of group guids: a save that changed nothing deciding who is in the channel, such as a rename, so none of its memberships is read.</param>
@@ -128,9 +128,14 @@ BEGIN
         ELSE 1
     END;
 
-    SELECT DISTINCT CAST( [J].[value] AS INT ) AS [PersonId]
+    -- Keys can wait while chat is out of reach, and their person can be merged away meanwhile. The
+    -- alias a person was created with keeps their first id and follows them through every merge, so
+    -- it says who they are now. By the old id a removal would name nobody, and the survivor, who
+    -- now holds the alias, would go on reading the room.
+    SELECT DISTINCT COALESCE( [PA].[PersonId], CAST( [J].[value] AS INT ) ) AS [PersonId]
     INTO #ScopePeople
-    FROM OPENJSON( @ScopePersonIdsJson ) AS [J];
+    FROM OPENJSON( @ScopePersonIdsJson ) AS [J]
+    LEFT JOIN [PersonAlias] AS [PA] ON [PA].[AliasPersonId] = CAST( [J].[value] AS INT );
 
     SELECT DISTINCT CAST( [J].[value] AS UNIQUEIDENTIFIER ) AS [GroupGuid]
     INTO #ScopeGroupGuids
@@ -139,9 +144,10 @@ BEGIN
 
     SELECT DISTINCT
         CAST( JSON_VALUE( [J].[value], '$[0]' ) AS UNIQUEIDENTIFIER ) AS [GroupGuid],
-        CAST( JSON_VALUE( [J].[value], '$[1]' ) AS INT ) AS [PersonId]
+        COALESCE( [PA].[PersonId], CAST( JSON_VALUE( [J].[value], '$[1]' ) AS INT ) ) AS [PersonId]
     INTO #ScopeMemberKeys
     FROM OPENJSON( @ScopeMemberKeysJson ) AS [J]
+    LEFT JOIN [PersonAlias] AS [PA] ON [PA].[AliasPersonId] = CAST( JSON_VALUE( [J].[value], '$[1]' ) AS INT )
     WHERE CAST( JSON_VALUE( [J].[value], '$[0]' ) AS UNIQUEIDENTIFIER ) <> @ZeroGuid;
 
     -- Every group the call asks about: each group key, each channel key, and the group of each

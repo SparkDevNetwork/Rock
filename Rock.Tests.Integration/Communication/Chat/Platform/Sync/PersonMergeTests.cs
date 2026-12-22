@@ -184,6 +184,50 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
 
         #endregion Bans and mutes
 
+        #region Changes still owed
+
+        [TestMethod]
+        [DataRow( false, DisplayName = "merged once" )]
+        [DataRow( true, DisplayName = "and the survivor merged again" )]
+        public void ARemovalReadAfterTheMergeNamesThePersonTheyAreNow( bool isMergedAgain )
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var fixture = scene.Fixture;
+                var room = fixture.AddChannel( fixture.SharedGroupTypeId, "Lost before the merge" );
+                var loserId = fixture.AddPerson( "Merged" );
+                var nowId = fixture.AddPerson( "Survivor" );
+                fixture.AddMember( room, loserId );
+                fixture.DeleteMember( room, loserId );
+
+                // Something else keeps the survivor in chat, so chat is sent who they are.
+                fixture.AddMember( fixture.AddChannel( fixture.SharedGroupTypeId, "Lobby" ), nowId );
+
+                // The keys of a save chat did not take, held while the person is merged away.
+                var owed = new ChatPlatformSyncHelper.ImmediateChanges();
+                owed.PersonIds.Add( loserId );
+                owed.MemberKeys.Add( (room, loserId) );
+
+                Merge( loserId, nowId );
+
+                if ( isMergedAgain )
+                {
+                    var lastId = fixture.AddPerson( "Last" );
+                    Merge( nowId, lastId );
+                    nowId = lastId;
+                }
+
+                var push = fixture.ProjectChanges( owed ).Body;
+
+                Assert.AreEqual( 0, push["members"].Count() );
+                Assert.AreEqual( scene.Alias( nowId ), ( Guid ) push["absent"]["members"].Single()[1],
+                    "the removal is the survivor's now, and unsaid they go on reading the room under the alias they were given" );
+                Assert.IsTrue( push["aliases"].Any( r => ( Guid ) r[0] == scene.Alias( nowId ) ), "and the person asked about is read as who they are now" );
+            }
+        }
+
+        #endregion Changes still owed
+
         #region Conversations
 
         [TestMethod]
