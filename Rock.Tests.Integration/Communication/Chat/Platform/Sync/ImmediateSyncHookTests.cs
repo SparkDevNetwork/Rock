@@ -946,6 +946,9 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 WaitUntil( () => scene.Platform.Taken.ToList().SelectMany( p => Absent( p.Json, "members" ) ).Count() == people.Count,
                     "the people removed go on reading their room for as long as chat cannot take the smaller change", 60 );
                 Assert.AreEqual( 0, MemberAliases( scene.Platform.Taken.ToList(), slow ).Count );
+
+                var sent = scene.Platform.Pushes.Count;
+                WaitUntil( () => scene.Platform.Pushes.Count > sent, "chat answers again, so what is left waits no longer than a first failure does", 5 );
             }
         }
 

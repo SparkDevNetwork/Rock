@@ -88,7 +88,8 @@ namespace Rock.Communication.Chat.Platform.Sync
             }
 
             /// <summary>
-            /// Sends what is owed after a wait, and again after a longer one while any is left.
+            /// Sends what is owed after a wait, and again while any is left: after a longer wait
+            /// each time nothing was taken, and after the first one again once something was.
             /// </summary>
             private async Task SendUntilTakenAsync()
             {
@@ -99,10 +100,10 @@ namespace Rock.Communication.Chat.Platform.Sync
                 {
                     await Task.Delay( delay ).ConfigureAwait( false );
 
-                    var isAnyLeft = await SendOnceAsync().ConfigureAwait( false );
-                    if ( isAnyLeft )
+                    var sent = await SendOnceAsync().ConfigureAwait( false );
+                    if ( sent.IsAnyLeft )
                     {
-                        delay = TimeSpan.FromTicks( Math.Min( delay.Ticks * 2, LongestResendDelay.Ticks ) );
+                        delay = sent.IsAnyTaken ? firstDelay : TimeSpan.FromTicks( Math.Min( delay.Ticks * 2, LongestResendDelay.Ticks ) );
                         continue;
                     }
 
@@ -123,8 +124,8 @@ namespace Rock.Communication.Chat.Platform.Sync
             /// does not take keeps nothing else back, so a removal never waits for a change that is
             /// too slow to land, and a platform that is out of reach is asked once.
             /// </summary>
-            /// <returns>Whether the platform did not take some of it.</returns>
-            private async Task<bool> SendOnceAsync()
+            /// <returns>Whether some of it is still owed, and whether the platform took any.</returns>
+            private async Task<(bool IsAnyLeft, bool IsAnyTaken)> SendOnceAsync()
             {
                 var owed = new List<ImmediateChanges>();
                 while ( _changes.TryDequeue( out var changes ) )
@@ -133,7 +134,8 @@ namespace Rock.Communication.Chat.Platform.Sync
                 }
 
                 var packs = new Queue<List<ImmediateChanges>>( Packed( owed ) );
-                var isTaken = true;
+                var isAnyLeft = false;
+                var isAnyTaken = false;
                 var isOutOfReach = false;
 
                 while ( !isOutOfReach && packs.Count > 0 && !_isForgotten )
@@ -150,7 +152,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                         // a full sync.
                         if ( !configuration.IsConfigured )
                         {
-                            return false;
+                            return (false, false);
                         }
 
                         var sent = await SendAsync( configuration, untaken ).ConfigureAwait( false );
@@ -162,9 +164,13 @@ namespace Rock.Communication.Chat.Platform.Sync
                         LogPushFailure( exception );
                     }
 
-                    if ( !untaken.IsEmpty )
+                    if ( untaken.IsEmpty )
                     {
-                        isTaken = false;
+                        isAnyTaken = true;
+                    }
+                    else
+                    {
+                        isAnyLeft = true;
 
                         // Each stays a change of its own, so the next round sorts and packs them
                         // afresh: owed as one pack, a removal would count as large as all it was
@@ -176,12 +182,12 @@ namespace Rock.Communication.Chat.Platform.Sync
 
                 if ( _isForgotten )
                 {
-                    return false;
+                    return (false, false);
                 }
 
                 packs.SelectMany( p => p ).ToList().ForEach( _changes.Enqueue );
 
-                return !isTaken;
+                return (isAnyLeft, isAnyTaken);
             }
 
             /// <summary>
