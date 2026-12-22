@@ -276,6 +276,10 @@
     const copyStatus = ref("");
     const { announce } = useAnnouncer();
     async function copy(): Promise<void> {
+        // The page may have stood open past a sign-out; the box then goes with its words.
+        if (editTexts?.endIfLoginOver()) {
+            return;
+        }
         copyStatus.value = (await copyWords(draftWords(text.value, initialPieces ?? []))).status;
         announce(copyStatus.value);
     }

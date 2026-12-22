@@ -26,7 +26,7 @@
 import { readFileSync } from "fs";
 import { join } from "path";
 import { mount, VueWrapper } from "@vue/test-utils";
-import { defineComponent, h, nextTick, onErrorCaptured, reactive } from "vue";
+import { defineComponent, h, nextTick, onErrorCaptured, reactive, ref } from "vue";
 import { ChannelFacts, MentionRow, SidebarRow, TimelineMessage } from "../../../../src/Communication/Chat/ChatShell/types.partial";
 import { ShellOptions } from "../../../../src/Communication/Chat/ChatShell/shell.partial";
 import ChannelDirectoryComponent from "../../../../src/Communication/Chat/ChatShell/components/channelDirectory.partial.obs";
@@ -403,7 +403,8 @@ function fakeShell(): Record<string, unknown> {
             cancelEdit: jest.fn(),
             keepEditText: jest.fn(),
             keptEditText: jest.fn(() => null),
-            keptEditPieces: jest.fn(() => null)
+            keptEditPieces: jest.fn(() => null),
+            endIfLoginOver: jest.fn(() => false)
         },
         // the reactions the rows, the composers and the picker read, as useReactions holds them
         reactions: {
@@ -9723,6 +9724,17 @@ describe("settings", () => {
         Object.assign(wordsBack, { sentence: "Your message wasn't sent.", hasText: false });
         await settle();
         expect(notice()!.textContent).not.toContain("Copy text");
+    });
+
+    test("a notice whose news another took over is no longer drawn", async () => {
+        await mountBlock(1200);
+        const isOver = ref(false);
+        mockShellOptions!.notify!({ code: "edit-not-saved", text: "Your edit wasn't saved.", icon: "alert", tone: "failure", isOver: () => isOver.value });
+        await settle();
+        expect(document.querySelector("[data-code='edit-not-saved']")).not.toBeNull();
+        isOver.value = true;
+        await settle();
+        expect(document.querySelector("[data-code='edit-not-saved']")).toBeNull();
     });
 
     test("the blocks are told Chat settings shows their list from its open to its close", async () => {

@@ -21,7 +21,7 @@
 // The words of an edit left unfinished are the message actions' to keep: the editor tells them
 // each change and opens with what they kept for its message. An empty editor saves nothing and
 // stays open, as an empty composer sends nothing.
-import { mount, VueWrapper } from "@vue/test-utils";
+import { flushPromises, mount, VueWrapper } from "@vue/test-utils";
 import { nextTick } from "vue";
 import MessageEditor from "../../../../../src/Communication/Chat/ChatShell/components/messageEditor.partial.obs";
 import { EditTexts, editTextsKey } from "../../../../../src/Communication/Chat/ChatShell/composables/useMessageActions.partial";
@@ -47,7 +47,8 @@ function keeping(kept: Record<number, string> = {}): EditTexts & { keepEditText:
     return {
         keptEditText: (messageId: number): string | null => kept[messageId] ?? null,
         keptEditPieces: () => null,
-        keepEditText: jest.fn()
+        keepEditText: jest.fn(),
+        endIfLoginOver: () => false
     };
 }
 
@@ -311,6 +312,21 @@ describe("an edit whose message is gone", () => {
 
         expect(writeText).toHaveBeenCalledWith("Ask @Ada first");
         expect(box(wrapper).textContent).toContain("@Ada");
+    });
+
+    test("copies nothing once the person who wrote them is no longer signed in", async () => {
+        const writeText = jest.fn(async () => undefined);
+        Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+        wrapper = mount(MessageEditor, {
+            props: { message: { ...message, body: null }, gone },
+            global: { provide: { ...providedSession({ isPhone: false }), [editTextsKey as symbol]: { ...keeping({ 42: "See you at nine" }), endIfLoginOver: () => true } } },
+            attachTo: document.body
+        });
+        await wrapper.get("[data-testid='edit-copy']").trigger("click");
+        await flushPromises();
+
+        expect(writeText).not.toHaveBeenCalled();
+        expect(wrapper.text()).not.toContain("Copied");
     });
 
     test("words typed back to the message's own are not kept", async () => {

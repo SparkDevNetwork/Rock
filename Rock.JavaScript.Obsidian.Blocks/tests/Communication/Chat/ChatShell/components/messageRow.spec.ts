@@ -1293,7 +1293,7 @@ describe("edit in place", () => {
     }
 
     describe.each([["a direct message", false], ["a channel", true]] as const)("a changed edit of a message gone from %s", (_kind, isChannel) => {
-        const kept = (text: string | null): object => ({ keepEditText: jest.fn(), keptEditText: () => text, keptEditPieces: () => null });
+        const kept = (text: string | null): object => ({ keepEditText: jest.fn(), keptEditText: () => text, keptEditPieces: () => null, endIfLoginOver: () => false });
 
         function drawn(props: RowProps, text: string | null): VueWrapper {
             const options = inSession({ props: { personAliasGuid: me, isOwn: true, position: "single", isChannel, ...props }, attachTo: document.body }) as { global: { provide: object } };

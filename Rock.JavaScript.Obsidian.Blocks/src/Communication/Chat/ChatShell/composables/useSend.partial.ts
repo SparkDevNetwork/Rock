@@ -258,8 +258,11 @@ export type WordsBack = {
 /** How much of a message its notice shows, enough to know it by. */
 const knownByLength = 32;
 
+/** What a person wrote that a notice tells of. */
+export type OwnWords = "message" | "edit";
+
 /** One message or edit by its first words, or several by their number. */
-function named(what: "message" | "edit", texts: string[]): string {
+function named(what: OwnWords, texts: string[]): string {
     if (texts.length > 1) {
         return `${texts.length} ${what}s`;
     }
@@ -270,9 +273,9 @@ function named(what: "message" | "edit", texts: string[]): string {
     return start ? `your ${what} “${start}”` : `your ${what}`;
 }
 
-/** What a send says that reached the platform after its room was lost to the person. */
-export function sentSentence(row: PendingMessage): string {
-    return capitalized(`${named("message", [draftWords(row.body, row.mentions ?? [])])} was sent.`);
+/** What a send or an edit says that reached the platform after its room was lost to the person. */
+export function placedSentence(what: OwnWords, words: string): string {
+    return capitalized(`${named(what, [words])} was ${what === "message" ? "sent" : "saved"}.`);
 }
 
 function capitalized(sentence: string): string {
@@ -291,17 +294,18 @@ function capitalized(sentence: string): string {
 export function wordsBack(rows: PendingMessage[], edits: KeptEdit[]): WordsBack | null {
     // A row read back from the device never heard its answer, whatever it is refused for since.
     const isAnswered = (row: PendingMessage): boolean => row.startedAt !== undefined && row.errorCode !== null && !isConnectionCause({ code: row.errorCode, severity: "failed" });
-    const read = (some: PendingMessage[]): string[] => some.map(row => draftWords(row.body, row.mentions ?? []));
-    const refused = read(rows.filter(isAnswered));
-    const unknown = read(rows.filter(row => !isAnswered(row)));
-    const changed = edits.map(edit => draftWords(edit.text, edit.pieces ?? []));
+    const sent = rows.map(row => ({ words: draftWords(row.body, row.mentions ?? []), isKnown: isAnswered(row) }));
+    const changed = edits.map(edit => ({ words: draftWords(edit.text, edit.pieces ?? []), isKnown: !edit.isUnsure }));
+    const wordsOf = (some: typeof sent, isKnown: boolean): string[] => some.filter(one => one.isKnown === isKnown).map(one => one.words);
+    const [refused, unknown, unsaved, unsure] = [wordsOf(sent, true), wordsOf(sent, false), wordsOf(changed, true), wordsOf(changed, false)];
     const sentences = [
         refused.length ? `${named("message", refused)} ${refused.length > 1 ? "weren't" : "wasn't"} sent.` : "",
         unknown.length ? `couldn't confirm that ${named("message", unknown)} ${unknown.length > 1 ? "were" : "was"} sent.` : "",
-        changed.length ? `${named("edit", changed)} ${changed.length > 1 ? "weren't" : "wasn't"} saved.` : ""
+        unsaved.length ? `${named("edit", unsaved)} ${unsaved.length > 1 ? "weren't" : "wasn't"} saved.` : "",
+        unsure.length ? `couldn't confirm that ${named("edit", unsure)} ${unsure.length > 1 ? "were" : "was"} saved.` : ""
     ].filter(sentence => sentence);
 
-    return sentences.length ? { sentence: sentences.map(capitalized).join(" "), words: joined(...read(rows), ...changed) } : null;
+    return sentences.length ? { sentence: sentences.map(capitalized).join(" "), words: joined(...[...sent, ...changed].map(one => one.words)) } : null;
 }
 
 /** What the platform's send answers. */

@@ -127,7 +127,8 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
     provide(editTextsKey, {
         keepEditText: (...kept): void => shell.value.messageActions.keepEditText(...kept),
         keptEditText: (messageId: number): string | null => shell.value.messageActions.keptEditText(messageId),
-        keptEditPieces: messageId => shell.value.messageActions.keptEditPieces(messageId)
+        keptEditPieces: messageId => shell.value.messageActions.keptEditPieces(messageId),
+        endIfLoginOver: () => shell.value.messageActions.endIfLoginOver()
     });
 
     // #endregion Values

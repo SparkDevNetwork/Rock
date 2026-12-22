@@ -1442,7 +1442,7 @@
      * Settings, which says it itself, is closed, and the person's words from a lost conversation.
      */
     const shownNotices = computed((): ToastNotice[] => [
-        ...notices.value,
+        ...notices.value.filter(notice => !notice.isOver?.()),
         ...(shell.value.wordsBack.sentence ? [wordsBackNotice] : []),
         ...(shell.value.state.appSignOut === "failed" && !isSettingsOpen.value ? [signOutNotice] : [])
     ]);

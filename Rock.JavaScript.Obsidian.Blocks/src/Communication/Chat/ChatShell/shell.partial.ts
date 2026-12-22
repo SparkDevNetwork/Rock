@@ -40,10 +40,10 @@ import { StatusChannel, StatusLocks } from "./composables/statusTabs.partial";
 import { Blocks, createBlocks } from "./composables/useBlocks.partial";
 import { createForwards, crossingOf, Forwards } from "./composables/useForward.partial";
 import { createReports, Reports } from "./composables/useReports.partial";
-import { canMakeSendKey, createSender, isComposerOpen, isInConversation, JoinResult, mediaArgs, newLocalId, noKeySentence, ReplyTarget, Sender, SendResult, sentSentence, wordsBack } from "./composables/useSend.partial";
+import { canMakeSendKey, createSender, isComposerOpen, isInConversation, JoinResult, mediaArgs, newLocalId, noKeySentence, OwnWords, ReplyTarget, Sender, placedSentence, SendResult, wordsBack } from "./composables/useSend.partial";
 import { ChatSettings, readSettings, serviceBanner } from "./composables/useSession.partial";
 import { createThreads, Threads, ThreadsDependencies } from "./composables/useThreads.partial";
-import { createDrafts, DraftStorage, Drafts, DraftsDependencies } from "./composables/useDrafts.partial";
+import { createDrafts, DraftStorage, Drafts, DraftsDependencies, draftWords } from "./composables/useDrafts.partial";
 import { ActionNotice, createMessageActions, MessageActions, quoteKey } from "./composables/useMessageActions.partial";
 import { createReactions, Reactions } from "./composables/useReactions.partial";
 import { createScheduled, Scheduled } from "./composables/useScheduled.partial";
@@ -968,6 +968,13 @@ export function createChatShell(options: ShellOptions): ChatShell {
         return owner !== login?.owner || !!owner && owner !== personAliasGuid.toLowerCase();
     }
 
+    /** Says of a message or an edit of a lost room that it was placed after all, each under its own code, so none takes another's place. */
+    function tellPlaced(what: OwnWords, id: number | string, channelId: string, body: string, pieces?: DisplayPiece[] | null): void {
+        if (state.lostRooms.includes(channelId) && !isLoginOver()) {
+            options.notify?.({ code: `${what}-placed-${id}`, text: placedSentence(what, draftWords(body, pieces ?? [])), icon: "check" });
+        }
+    }
+
     function returnWords(place: string, body: string, notice: string, pieces?: DisplayPiece[]): boolean {
         if (isLoginOver()) {
             drafts.checkOwner();
@@ -987,6 +994,9 @@ export function createChatShell(options: ShellOptions): ChatShell {
             returnWords(place, body, messageForError(error), pieces);
             refusePosting(channelId, error);
         },
+        isLoginOver,
+        isRoomLost: channelId => state.lostRooms.includes(channelId),
+        onEditSaved: edit => tellPlaced("edit", edit.messageId, edit.channelId, edit.text, edit.pieces),
         call,
         timelines,
         threads,
@@ -1362,8 +1372,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
         onRoomRefused: refusePosting,
         onGifsOff: () => gifs.turnOff(),
         onStored: row => {
-            if (state.lostRooms.includes(row.channelId) && row.quoteKind !== "forward" && !isLoginOver()) {
-                options.notify?.({ code: "sent-late", text: sentSentence(row), icon: "check" });
+            if (row.quoteKind !== "forward") {
+                tellPlaced("message", row.localId, row.channelId, row.body, row.mentions);
             }
         },
         onHandBack: (row, notice) => {
@@ -1390,7 +1400,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
     // Worked out from what the sender and the actions hold, so a room given back takes its words back.
     // Nothing of them is drawn once chat has ended for the person.
     const unplaced = computed(() => {
-        const isShown = state.phase === "ready" && !isLoginOver();
+        // asked first, so an ordinary send reads nothing of the sign-in here
+        const isShown = state.lostRooms.length > 0 && state.phase === "ready" && !isLoginOver();
         const lost = new Set(isShown ? state.lostRooms : []);
         const rows = sender.failedIn(channelId => lost.has(channelId));
         const edits = messageActions.editsIn(lost);
@@ -1976,7 +1987,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             },
             copy: async (): Promise<void> => {
                 const given = unplaced.value;
-                if (isLoginOver() || given.back && await messageActions.copyWords(given.back.words)) {
+                if (messageActions.endIfLoginOver() || given.back && await messageActions.copyWords(given.back.words)) {
                     dropWords(given);
                 }
             },

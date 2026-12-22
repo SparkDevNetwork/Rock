@@ -438,6 +438,25 @@ describe("the text of an unfinished edit", () => {
         expect(actions.keptEditText(42)).toBe("changed");
     });
 
+    test("saved twice, waits for both answers, and a refusal of the second leaves the first unsure", async () => {
+        const [first, second] = [deferred<CallResult>(), deferred<CallResult>()];
+        const { actions } = await setup([own(42)], [first, second]);
+        const held = (): object[] => actions.editsIn(new Set([channel]));
+
+        actions.startEdit(channel, 42);
+        actions.keepEditText(42, "changed");
+        const saves = [actions.saveEdit("changed")];
+        actions.startEdit(channel, 42);
+        saves.push(actions.saveEdit("changed"));
+        first.resolve(refused("rpc.timeout", ""));
+        await saves[0];
+        expect(held()).toEqual([]);
+
+        second.resolve(refused("rpc.not_editable", "This message can't be edited."));
+        await saves[1];
+        expect(held()).toMatchObject([{ text: "changed", isUnsure: true }]);
+    });
+
     test("tells no refusal of an edit cancelled while it was being saved", async () => {
         const answer = deferred<CallResult>();
         const { actions, notices } = await setup([own(42)], [answer]);

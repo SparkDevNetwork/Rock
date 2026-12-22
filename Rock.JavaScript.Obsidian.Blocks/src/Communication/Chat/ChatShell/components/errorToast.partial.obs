@@ -30,6 +30,9 @@
 
         /** The failure a notice tells, where it tells one, which the whole chat's connection state may explain instead. */
         error?: ChatError;
+
+        /** Whether something else tells its news by now, so it is not drawn beside that. */
+        isOver?: () => boolean;
     };
 
     // #endregion Types

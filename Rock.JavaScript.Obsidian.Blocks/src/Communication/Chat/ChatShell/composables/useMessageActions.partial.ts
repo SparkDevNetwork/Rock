@@ -34,7 +34,7 @@
 // client only keeps from offering what would be refused.
 /* eslint-disable @typescript-eslint/naming-convention */
 import { InjectionKey, reactive, toRaw } from "vue";
-import { failedWords, inRoomKind, isRefusedForGood, messageForError } from "../errors.partial";
+import { failedWords, inRoomKind, isConnectionCause, isRefusedForGood, messageForError } from "../errors.partial";
 import { isOwnMessage } from "../feedLayout.partial";
 import { CallResult } from "../platformCall.partial";
 import { CardPlace, ChatError, DisplayPiece, MarkUnreadAnswer, MessageAction, MessageMetadata, MessagePinnedEvent, RoomKind, TimelineMessage } from "../types.partial";
@@ -73,6 +73,9 @@ export type ActionNotice = {
 
     /** The failure a toast tells, where it tells one, so the toast is let go while the whole chat's connection state explains it. */
     error?: ChatError;
+
+    /** Whether something else tells its news by now, so it is not drawn beside that. */
+    isOver?: () => boolean;
 };
 
 /**
@@ -119,6 +122,15 @@ export type MessageActionsDependencies = {
 
     /** A save can be the first news that the room closed. Keep the edit in its own place. */
     onPostingClosed?: (channelId: string, place: string, body: string, pieces: DisplayPiece[], error: ChatError) => void;
+
+    /** Whether the page has outlived the sign-in it was opened under. */
+    isLoginOver?: () => boolean;
+
+    /** Whether a room is lost to the person, whose edits there the shell then tells of. */
+    isRoomLost?: (channelId: string) => boolean;
+
+    /** The platform took an edit, whose words are the ones it was sent with. */
+    onEditSaved?: (edit: KeptEdit) => void;
 
     /** Writes to the clipboard; absent where there is none. */
     writeText?: (text: string) => Promise<void>;
@@ -209,7 +221,10 @@ export type MessageActions = {
     /** The pieces those words were kept with. */
     keptEditPieces: (messageId: number) => DisplayPiece[] | null;
 
-    /** The unfinished edits of messages in these rooms. */
+    /** Lets go of every edit when the person who wrote them is no longer the one signed in; true when so. */
+    endIfLoginOver: () => boolean;
+
+    /** The unfinished edits of messages in these rooms, but one whose save has no answer yet. */
     editsIn: (channelIds: ReadonlySet<string>) => KeptEdit[];
 
     /** Opens the delete confirm; nothing is called until it is confirmed. */
@@ -276,10 +291,21 @@ export type MessageActions = {
 };
 
 /** What an editor reaches of the actions, to keep its words and open with them again. */
-export type EditTexts = Pick<MessageActions, "keepEditText" | "keptEditText" | "keptEditPieces">;
+export type EditTexts = Pick<MessageActions, "keepEditText" | "keptEditText" | "keptEditPieces" | "endIfLoginOver">;
 
 /** The changed words of an unfinished edit, with the pieces that name their mentions. */
-export type KeptEdit = { messageId: number, channelId: string, text: string, pieces: DisplayPiece[] | null };
+export type KeptEdit = {
+    messageId: number;
+    channelId: string;
+    text: string;
+    pieces: DisplayPiece[] | null;
+
+    /** How many saves of these very words have no answer yet. */
+    savesOut?: number;
+
+    /** One of them never got its answer, so they may be saved, whatever a later try is told. */
+    isUnsure?: boolean;
+};
 
 /**
  * Provided over the feed and the thread drawer, so an editor drawn deep in a row reaches the
@@ -865,10 +891,25 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
             editing.isSaving = true;
             editing.error = null;
 
+            // Words typed since are kept anew, so what comes of this save is never said of them.
+            const kept = edits.get(editing.messageId);
+            if (kept) {
+                kept.savesOut = (kept.savesOut ?? 0) + 1;
+            }
+
             const asked = dependencies.timelines.revisions.sequence;
             const result = await dependencies.call("chat_edit_message", { p_message_id: editing.messageId, p_body: body });
             if (isStopped) {
                 return false;
+            }
+            if (kept) {
+                kept.savesOut!--;
+                if (result.ok) {
+                    dependencies.onEditSaved?.(kept);
+                }
+                else if (isConnectionCause(result.error)) {
+                    kept.isUnsure = true;
+                }
             }
 
             if (!result.ok && result.error.code === "authz.leaders_only" && dependencies.onPostingClosed) {
@@ -885,12 +926,13 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
             // still held for Edit; an edit cancelled meanwhile holds none. Its error is not passed
             // on, since the connection's state would hide it and says nothing of a lost edit.
             if (turn !== editTurn) {
-                if (result.ok && edits.get(editing.messageId)?.text === body) {
+                if (result.ok && edits.get(editing.messageId)?.text.trim() === body) {
                     edits.delete(editing.messageId);
                 }
-                if (!result.ok && edits.has(editing.messageId)) {
+                const isRoomLost = (): boolean => !!dependencies.isRoomLost?.(editing.channelId);
+                if (!result.ok && edits.has(editing.messageId) && !isRoomLost()) {
                     const reason = messageForError(inRoomKind(result.error, dependencies.roomKind?.(editing.channelId)));
-                    dependencies.notify({ code: "edit-not-saved", text: `Your edit wasn't saved. ${reason}`, icon: "alert", tone: "failure" });
+                    dependencies.notify({ code: "edit-not-saved", text: `Your edit wasn't saved. ${reason}`, icon: "alert", tone: "failure", isOver: isRoomLost });
                 }
                 return false;
             }
@@ -932,7 +974,17 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
 
         keptEditPieces: (messageId: number): DisplayPiece[] | null => edits.get(messageId)?.pieces ?? null,
 
-        editsIn: channelIds => Array.from(edits.values()).filter(edit => channelIds.has(edit.channelId)),
+        endIfLoginOver: (): boolean => {
+            if (!dependencies.isLoginOver?.()) {
+                return false;
+            }
+            editTurn++;
+            state.editing = null;
+            edits.clear();
+            return true;
+        },
+
+        editsIn: channelIds => Array.from(edits.values()).filter(edit => !edit.savesOut && channelIds.has(edit.channelId)),
 
         askDelete: (channelId: string, message: TimelineMessage): void => {
             if (isStopped) {
