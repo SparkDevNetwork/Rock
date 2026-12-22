@@ -18,6 +18,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -45,6 +46,7 @@ using Rock.Utility;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatShell;
 
 using ChatSkill = Rock.AI.Agent.Skills.RockChatSkill;
+using Group = Rock.Model.Group;
 
 namespace Rock.AI.Agent.Tests.Skills.RockChatSkill;
 
@@ -555,6 +557,18 @@ public partial class RockChatSkillTests
         return new JObject { ["threads"] = new JArray( threads.Take( limit ) ), ["has_more"] = threads.Count > limit };
     }
 
+    /// <summary>
+    /// Whether the platform's search finds words in a message: whole words, all of them or those of
+    /// one side of an "or", and never the id a mention stands as.
+    /// </summary>
+    private static bool Holds( string body, string query )
+    {
+        var text = Regex.Replace( body, "<@[^>]*>", string.Empty );
+
+        return Regex.Split( query, @"\s+or\s+", RegexOptions.IgnoreCase ).Any( side => side.Split( ' ' ).All( w =>
+            Regex.IsMatch( text, @"(?<!\w)" + Regex.Escape( w.Trim( '"', '@', '-' ) ) + @"(?!\w)", RegexOptions.IgnoreCase ) != w.StartsWith( "-" ) ) );
+    }
+
     private void SeedPlatform()
     {
         _platform
@@ -605,7 +619,7 @@ public partial class RockChatSkillTests
                 var words = ( string ) a["p_query"];
                 var from = ( string ) a["p_from"];
                 var room = ( string ) a["p_channel_id"];
-                var matches = All( m => ( ( string ) m["body"] ).IndexOf( words, StringComparison.OrdinalIgnoreCase ) >= 0 && ( from == null || from == ( string ) m["person_alias_guid"] ) )
+                var matches = All( m => Holds( ( string ) m["body"], words ) && ( from == null || from == ( string ) m["person_alias_guid"] ) )
                     .Where( f => room == null || room == f.Room.ToString() );
                 var found = Newest( matches, a, "p_cursor" );
                 return new JObject { ["results"] = Rows( found.Rows ), ["has_more"] = found.HasMore, ["cursor"] = found.HasMore ? found.Rows.Last().Message["id"].ToString() : null };

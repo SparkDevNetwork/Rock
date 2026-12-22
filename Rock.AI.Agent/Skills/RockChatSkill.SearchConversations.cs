@@ -15,6 +15,7 @@
 // </copyright>
 //
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using System.Threading.Tasks;
@@ -38,6 +39,13 @@ internal sealed partial class RockChatSkill
 
     private const int MaxNameLength = 100;
 
+    // What to do where more than one person has the name. Fixed words, since a name is written by other people.
+    private const string TakeTheFirst = "Take the first person listed, the only one of them the person has a direct or group message with, and say whom you took.";
+
+    private const string AskWhich = "Where more than one still fits, ask which one is meant, naming each with what sets them apart: the campus, or when they last wrote with each other. Prepare a message only when that is settled, never for a guess.";
+
+    private const string LookFirst = "The person has no direct or group message with any of these people that AI may see. Look in recent messages for the one who is meant.";
+
     private const string NoConversationFound = "Nothing of that name was found in what AI may see. That does not mean that there is none.";
 
     #endregion
@@ -52,8 +60,8 @@ internal sealed partial class RockChatSkill
     /// <returns>The conversations and people.</returns>
     [Description( "Finds chat conversations by part of their name or of the name of someone in them, and the people of that name the current person can write to." )]
     [AgentPurpose( "Finds the IdKey of a conversation to read, or of a person or conversation to prepare a message for." )]
-    [AgentUsage( "Leave partialName out to list the conversations the person is in." )]
-    [AgentUsage( "When more than one person fits the name, ask the current person which one they mean." )]
+    [AgentUsage( "Leave partialName out to list the conversations the person is in: favorites first, then those last used. That finds whom her, him or the group means." )]
+    [AgentUsage( "People the current person talks with come first, with talksIn and lastMessageDateTime. Others only share the name." )]
     [AgentToolGuid( "d0c46cdf-4c9b-4c7b-a0f3-e95aa04f4ed1" )]
     public Task<AgentToolResult> SearchConversations( [Description( "Part of a conversation's or a person's name." )] string partialName = null )
     {
@@ -80,9 +88,17 @@ internal sealed partial class RockChatSkill
 
             // Matched on the name the AI is given and not on the platform's, so a conversation whose
             // people are withheld is not found by their names.
-            var conversations = ( await reading.Filter.FilterConversationsAsync( channelGuids.Where( g => g.HasValue ).Select( g => g.Value ).Distinct() ) )
+            var known = ( await reading.Filter.FilterConversationsAsync( channelGuids.Where( g => g.HasValue ).Select( g => g.Value ).Distinct() ) )
+                .ToList();
+            var lastMessages = ReadLastMessages( sidebar, known );
+            var conversations = known
                 .Where( c => Contains( c.Name, name ) || c.People?.Any( p => Contains( p, name ) ) == true )
-                .Select( ChatConversationResult.From )
+                .Select( c =>
+                {
+                    var result = ChatConversationResult.From( c );
+                    result.LastMessageDateTime = lastMessages.TryGetValue( c.ChannelGuid, out var time ) ? time : null;
+                    return result;
+                } )
                 .ToList();
 
             if ( name.Length == 0 )
@@ -95,13 +111,44 @@ internal sealed partial class RockChatSkill
                 .Where( p => ReadGuid( p["person_alias_guid"] ).HasValue )
                 .GroupBy( p => ReadGuid( p["person_alias_guid"] ).Value )
                 .ToDictionary( g => g.Key, g => ReadGuid( g.First()["campus_id"] ) );
-            var people = reading.Filter.FilterPeople( campuses.Keys )
+
+            // Those the person talks with, out of the conversations already read, the last talked with
+            // first. The platform looks up only a few people, by the alphabet, and may leave them out.
+            var talks = known.Where( c => lastMessages.ContainsKey( c.ChannelGuid ) )
+                .OrderByDescending( c => lastMessages[c.ChannelGuid] ?? DateTimeOffset.MinValue )
+                .SelectMany( c => c.PersonAliasGuids.Select( g => new { AliasGuid = g, Conversation = c } ) )
+                .GroupBy( t => t.AliasGuid )
+                .ToDictionary( g => g.Key, g => g.First().Conversation );
+            var talkedWith = reading.Filter.FilterPeople( talks.Keys ).Where( p => Contains( p.Name, name ) ).ToList();
+            var people = talkedWith
+                .Concat( reading.Filter.FilterPeople( campuses.Keys ) )
                 .Where( p => p.PersonId != AgentRequestContext.CurrentPerson.Id )
-                .Select( p => new ChatPersonResult { Id = p.PersonId, Name = p.Name, Campus = campuses[p.AliasGuid].HasValue ? CampusCache.Get( campuses[p.AliasGuid].Value, reading.RockContext )?.Name : null } )
+                .GroupBy( p => p.PersonId )
+                .Select( g => g.First() )
+                .Select( p =>
+                {
+                    var campusGuid = campuses.TryGetValue( p.AliasGuid, out var campus ) ? campus : null;
+                    var talk = talks.TryGetValue( p.AliasGuid, out var conversation ) ? conversation : null;
+
+                    return new ChatPersonResult
+                    {
+                        Id = p.PersonId,
+                        Name = p.Name,
+                        Campus = campusGuid.HasValue ? CampusCache.Get( campusGuid.Value, reading.RockContext )?.Name : null,
+                        TalksIn = talk?.Kind,
+                        LastMessageDateTime = talk == null ? null : lastMessages[talk.ChannelGuid]
+                    };
+                } )
                 .ToList();
 
             var result = ListOf( conversations, null, people, NoConversationFound, $"Only the first {MaxConversations} are listed. Search with more of the name to see others." )
                 .WithInstructions( $"At most {MaxPeople} people are looked up. Search with a full name when the person is not among them." );
+
+            if ( people.Count > 1 )
+            {
+                var talkedWithCount = people.Count( p => p.TalksIn != null );
+                result.WithInstructions( talkedWithCount == 1 ? TakeTheFirst : talkedWithCount == 0 ? LookFirst + " " + AskWhich : AskWhich );
+            }
 
             return isDirectoryCut ? result.WithInstructions( "There may be more channels of that name. Search with more of it." ) : result;
         } );
@@ -110,6 +157,21 @@ internal sealed partial class RockChatSkill
     #endregion
 
     #region Helper Methods
+
+    /// <summary>
+    /// When the newest message of each direct and group message was sent, null where that is not
+    /// known. Everybody in one that AI may see may be shown, which is not so in a channel. One with
+    /// somebody the person blocked is left out.
+    /// </summary>
+    private static Dictionary<Guid, DateTimeOffset?> ReadLastMessages( JObject sidebar, List<ChatAiConversation> known )
+    {
+        var rows = Rows( sidebar["channels"] )
+            .Where( r => ReadGuid( r["channel_id"] ).HasValue && ( string ) r["can_post_code"] != "authz.dm_blocked" )
+            .ToDictionary( r => ReadGuid( r["channel_id"] ).Value, r => r["last_message_at"] );
+
+        return known.Where( c => c.PersonAliasGuids != null && rows.ContainsKey( c.ChannelGuid ) )
+            .ToDictionary( c => c.ChannelGuid, c => rows[c.ChannelGuid]?.Type == JTokenType.String ? TimeZoneInfo.ConvertTime( ReadTime( rows[c.ChannelGuid] ), RockDateTime.OrgTimeZoneInfo ) : ( DateTimeOffset? ) null );
+    }
 
     private static bool Contains( string text, string part )
     {

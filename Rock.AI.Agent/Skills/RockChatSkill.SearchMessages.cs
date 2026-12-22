@@ -41,6 +41,12 @@ internal sealed partial class RockChatSkill
 
     private const int MaxQueryWords = 8;
 
+    // How many of a search's words are looked for one by one where nothing holds them all, each in
+    // two forms, and how many messages that gives at most.
+    private const int MaxNearWords = 4;
+
+    private const int MaxNearMessages = 10;
+
     #endregion
 
     #region Tool(s)
@@ -60,11 +66,13 @@ internal sealed partial class RockChatSkill
     /// <returns>The messages, newest first, and those that mention the person before those that only hold their name.</returns>
     [Description( "Searches the chat messages the current person can read by their words, or lists the messages that mention the person. Newest first. Each message holds its newest replies." )]
     [AgentPurpose( "Finds chat messages across conversations." )]
-    [AgentUsage( "The search matches words, not meaning. Try another word when nothing is found." )]
+    [AgentUsage( "The search matches whole words, not meaning, and needs all of them. Use one or two that people would have written, and put other words for the same thing beside them with or: chairs or seats or benches." )]
+    [AgentUsage( "The newest word counts. Before you give a time, a number or say that something is still needed, look at the replies and at what was written later: ListMessages of its conversation with since set to when the message was sent." )]
+    [AgentUsage( "One search that finds nothing does not mean that nobody wrote it. Search other words, then read the conversation where it would be, before you say so, and say what you looked at." )]
     [AgentUsage( "To find what somebody said to or about the current person, search for the current person's first name with the other's personIdKey. That finds mentions of them too, marked mentionsYou." )]
     [AgentToolGuid( "67d98da7-aa24-450e-b501-c65a6b929e53" )]
     public Task<AgentToolResult> SearchMessages(
-        [Description( "The words to look for, 2 to 200 characters and up to 8 words. Leave out only with mentionsMe." )] string query = null,
+        [Description( "The words to look for, 2 to 200 characters and up to 8 words beside or. Leave out only with mentionsMe." )] string query = null,
         [Description( "True to list the messages that mention the person, instead of searching for words." )] bool mentionsMe = false,
         [Description( "The IdKey of the person who wrote the messages." )] string personIdKey = null,
         [Description( "The IdKey of the only conversation to look in." )] string conversationIdKey = null,
@@ -101,13 +109,30 @@ internal sealed partial class RockChatSkill
                         ? ReadOwnNameAsync( reading, words, besideName, writer, since, until, position )
                         : ReadSearchAsync( reading, words, writer, since, until, position ) );
 
+            // Looked for here and not left to the AI, which would need one more step for it.
+            var nearWords = !isNobody && !mentionsMe && start == null && page.Messages.Count == 0 && page.Next == null ? ReadNearWords( words ) : null;
+            if ( nearWords != null )
+            {
+                var near = await FillPageAsync( reading, Math.Min( size, MaxNearMessages ), null, position => ReadSearchAsync( reading, nearWords, writer, since, until, position ) );
+                page = (near.Messages, null);
+            }
+
             reading.GivenCount = page.Messages.Count;
 
-            return ListOf( reading, new ChatMessageListResult
+            var answer = ListOf( reading, new ChatMessageListResult
             {
                 Messages = page.Messages.Select( m => Describe( reading, m, true, page.Messages ) ).ToList(),
                 NextCursor = SealCursor( nameof( SearchMessages ), arguments, page.Next )
             }, "Nothing was found in what AI may see. That does not mean that nobody wrote it." );
+
+            if ( nearWords != null && page.Messages.Count > 0 )
+            {
+                return answer.WithInstructions( "No message holds all that was searched for. These hold only some of the words, the newest first, and may be about something else. Read what was written around the one that fits before you answer." );
+            }
+
+            return page.Messages.Count == 0 && page.Next == null && !mentionsMe
+                ? answer.WithInstructions( "People often write it in other words. Unless you did already, search once with other words joined by or, then read the conversation or direct message where it would be with ListMessages. Only then say that you found nothing. Say what you looked at." )
+                : answer;
         } );
     }
 
@@ -127,7 +152,7 @@ internal sealed partial class RockChatSkill
             return;
         }
 
-        if ( words.Length < 2 || words.Length > MaxQueryLength || words.Split( ' ' ).Length > MaxQueryWords )
+        if ( words.Length < 2 || words.Length > MaxQueryLength || words.Split( ' ' ).Count( w => !IsOr( w ) ) > MaxQueryWords )
         {
             throw new ChatRefusal( $"Search for 2 to {MaxQueryLength} characters and up to {MaxQueryWords} words." );
         }
@@ -143,11 +168,18 @@ internal sealed partial class RockChatSkill
 
     /// <summary>
     /// The words of a search beside the person's own first or nick name, their last name left out
-    /// with it.
+    /// with it, for each side of an "or" that holds the name.
     /// </summary>
     /// <param name="words">The search.</param>
-    /// <returns>The other words, or null where it does not hold the person's name.</returns>
-    private List<string> ReadWordsBesideOwnName( string words )
+    /// <returns>The other words of each side, or null where none holds the person's name.</returns>
+    private List<List<string>> ReadWordsBesideOwnName( string words )
+    {
+        var sides = Regex.Split( words, @"\s+or\s+", RegexOptions.IgnoreCase ).Select( ReadSideBesideOwnName ).Where( s => s != null ).ToList();
+
+        return sides.Count > 0 ? sides : null;
+    }
+
+    private List<string> ReadSideBesideOwnName( string words )
     {
         var person = AgentRequestContext.CurrentPerson;
         var names = new[] { person.NickName, person.FirstName }.Where( n => n.IsNotNullOrWhiteSpace() ).ToList();
@@ -157,6 +189,41 @@ internal sealed partial class RockChatSkill
         return others.Count == parts.Count
             ? null
             : others.Where( p => !string.Equals( p, person.LastName, StringComparison.CurrentCultureIgnoreCase ) ).ToList();
+    }
+
+    /// <summary>
+    /// The search that finds messages with any of the longest words, each as written and with or
+    /// without an s at its end.
+    /// </summary>
+    /// <param name="words">The search that found nothing.</param>
+    /// <returns>The search, or null where the words were meant exactly as they stand.</returns>
+    private string ReadNearWords( string words )
+    {
+        var person = AgentRequestContext.CurrentPerson;
+        var parts = words.Split( ' ' );
+
+        if ( words.Contains( "\"" ) || parts.Any( w => w.StartsWith( "-" ) ) )
+        {
+            return null;
+        }
+
+        // The person's own name was looked for among the mentions and says nothing of what is asked.
+        var names = new[] { person.NickName, person.FirstName, person.LastName };
+        var near = parts.Select( ReadBareWord )
+            .Where( w => w.Length > 2 && w.All( char.IsLetterOrDigit ) && !names.Contains( w, StringComparer.CurrentCultureIgnoreCase ) )
+            .Distinct( StringComparer.CurrentCultureIgnoreCase )
+            .OrderByDescending( w => w.Length )
+            .Take( MaxNearWords )
+            .SelectMany( w => new[] { w, w.EndsWith( "s", StringComparison.OrdinalIgnoreCase ) ? w.Substring( 0, w.Length - 1 ) : w + "s" } )
+            .ToList();
+        var query = string.Join( " or ", near );
+
+        return near.Count > 0 && query.Length <= MaxQueryLength ? query : null;
+    }
+
+    private static bool IsOr( string word )
+    {
+        return string.Equals( word, "or", StringComparison.OrdinalIgnoreCase );
     }
 
     /// <summary>
@@ -185,12 +252,12 @@ internal sealed partial class RockChatSkill
     /// as a word, so a search of the words alone misses it: the mentions are read first, then the
     /// words, without what the mentions gave.
     /// </summary>
-    private static async Task<ChatRead> ReadOwnNameAsync( ChatReading reading, string words, List<string> others, ChatAiPerson writer, DateTime? since, DateTime? until, JObject position )
+    private static async Task<ChatRead> ReadOwnNameAsync( ChatReading reading, string words, List<List<string>> sides, ChatAiPerson writer, DateTime? since, DateTime? until, JObject position )
     {
         // By the words the AI is given. The platform's own hold the id of a person who may not be named.
         bool IsMention( ChatAiMessage message )
         {
-            return message.IsCallerMentioned && others.All( w => IsMatch( message.Text, w ) );
+            return message.IsCallerMentioned && sides.Any( s => s.All( w => IsMatch( message.Text, w ) ) );
         }
 
         // Only a place among the mentions names a time.

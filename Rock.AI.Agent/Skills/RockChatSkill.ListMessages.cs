@@ -54,6 +54,7 @@ internal sealed partial class RockChatSkill
     [AgentPurpose( "Reads a chat conversation without marking anything as read." )]
     [AgentToolPrerequisite( "Call ListUnreadConversations or SearchConversations to determine the conversationIdKey." )]
     [AgentUsage( "A message holds its newest replies, and earlierThreads holds older messages that were replied to in the time of the page. Tell of both." )]
+    [AgentUsage( "The newest word counts. A later message or reply may change a time, a number or whether something is still needed." )]
     [AgentUsage( "Within a page the oldest message is first. Read on with nextCursor while the oldest message is still unread, to see everything the person missed." )]
     [AgentToolGuid( "4c1a008c-db94-496b-a761-0d97ec9c5213" )]
     public Task<AgentToolResult> ListMessages(

@@ -566,6 +566,195 @@ public partial class RockChatSkillTests
 
     #endregion
 
+    #region Who is meant
+
+    private const string TakeTheFirst = "Take the first person listed";
+
+    private const string AskWhich = "ask which one is meant";
+
+    /// <summary>
+    /// Has the person share a conversation with somebody of a name, or none.
+    /// </summary>
+    private Person SeedNamesake( string nickName, int roomId, DateTimeOffset? lastMessage, params Person[] others )
+    {
+        var person = SeedPerson( nickName, 40 );
+
+        if ( lastMessage.HasValue )
+        {
+            var room = Guid.NewGuid();
+            SeedRoom( roomId, room, others.Length > 0 ? "Trip" : "Chat Direct Message", DirectTypeId, false, new[] { _me, person }.Concat( others ).ToArray() );
+            _rooms[room] = new List<JObject>();
+            _sidebar.Add( new JObject { ["channel_id"] = room.ToString(), ["is_unread"] = false, ["last_message_at"] = lastMessage.Value.ToString( "o" ) } );
+        }
+
+        return person;
+    }
+
+    private void FindPeople( params Person[] people )
+    {
+        _platform.On( "chat_search_people", a => new JObject { ["people"] = new JArray( people.Select( p => new JObject { ["person_alias_guid"] = p.PrimaryAliasGuid.ToString(), ["nick_name"] = p.NickName } ).Take( ( int ) a["p_limit"] ) ) } );
+    }
+
+    [TestMethod]
+    public async Task OfPeopleOfOneName_TheOneThePersonTalksWith_IsFirst_EvenPastTheMostLookedUp()
+    {
+        var strangers = Enumerable.Range( 0, 12 ).Select( i => SeedPerson( "Sarah", 40 ) ).ToArray();
+        var known = SeedNamesake( "Sarah", 9, new DateTimeOffset( 2026, 12, 20, 12, 0, 0, TimeSpan.Zero ) );
+        FindPeople( strangers.Append( known ).ToArray() );
+
+        var answer = Read( await Skill().SearchConversations( "sarah" ) );
+
+        Assert.AreEqual( Key( known ), ( string ) answer["people"][0]["idKey"] );
+        Assert.AreEqual( "direct_message", ( string ) answer["people"][0]["talksIn"] );
+        Assert.AreEqual( new DateTimeOffset( 2026, 12, 20, 12, 0, 0, TimeSpan.Zero ), DateTimeOffset.Parse( ( string ) answer["people"][0]["lastMessageDateTime"] ) );
+        Assert.IsTrue( answer["people"].Skip( 1 ).All( p => p["talksIn"] == null && p["lastMessageDateTime"] == null ) );
+        Assert.AreEqual( 11, answer["people"].Count() );
+        StringAssert.Contains( Instructions( answer ), TakeTheFirst );
+        Assert.IsFalse( Instructions( answer ).Contains( "Sarah" ), "a name is somebody else's words and never stands among the instructions" );
+    }
+
+    [TestMethod]
+    public async Task OfTwoPeopleThePersonTalksWith_TheAnswerSaysToAsk_TheLatestFirst()
+    {
+        var group = SeedNamesake( "Sarah", 9, new DateTimeOffset( 2026, 12, 1, 12, 0, 0, TimeSpan.Zero ), _anna );
+        var direct = SeedNamesake( "Sarah", 10, new DateTimeOffset( 2026, 12, 20, 12, 0, 0, TimeSpan.Zero ) );
+        FindPeople( group, SeedPerson( "Sarah", 40 ), direct );
+
+        var answer = Read( await Skill().SearchConversations( "sarah" ) );
+
+        CollectionAssert.AreEqual( new[] { Key( direct ), Key( group ) }, answer["people"].Take( 2 ).Select( p => ( string ) p["idKey"] ).ToList() );
+        Assert.AreEqual( "group_message", ( string ) answer["people"][1]["talksIn"] );
+        StringAssert.Contains( Instructions( answer ), AskWhich );
+        StringAssert.Contains( Instructions( answer ), "never for a guess" );
+        Assert.IsFalse( Instructions( answer ).Contains( TakeTheFirst ) );
+    }
+
+    [TestMethod]
+    public async Task OfStrangersOfOneName_TheAnswerSaysToLookFirst_AndThenToAsk()
+    {
+        FindPeople( SeedPerson( "Sarah", 40 ), SeedPerson( "Sarah", 50 ) );
+
+        var answer = Read( await Skill().SearchConversations( "sarah" ) );
+
+        StringAssert.Contains( Instructions( answer ), "Look in recent messages" );
+        StringAssert.Contains( Instructions( answer ), AskWhich );
+
+        FindPeople( SeedPerson( "Sarah", 40 ) );
+        Assert.IsFalse( Instructions( Read( await Skill().SearchConversations( "sarah" ) ) ).Contains( AskWhich ) );
+    }
+
+    [TestMethod]
+    [DataRow( "closed" )]
+    [DataRow( "blocked" )]
+    [DataRow( "private off" )]
+    public async Task AConversationClosedToAi_TellsNothingOfWhomThePersonTalksWith( string kind )
+    {
+        Allow( kind != "private off" );
+        var other = SeedPerson( "Sarah", 40 );
+        var known = SeedNamesake( "Sarah", 9, new DateTimeOffset( 2026, 12, 20, 12, 0, 0, TimeSpan.Zero ) );
+        var row = _sidebar.Last();
+        var room = Guid.Parse( ( string ) row["channel_id"] );
+        FindPeople( other, known );
+        _pastPeople[room] = PastPeople( room, kind != "closed", MembersOf( room ) );
+        row["can_post_code"] = kind == "blocked" ? "authz.dm_blocked" : null;
+        var closed = Read( await Skill().SearchConversations( "sarah" ) )["people"];
+
+        _sidebar.Remove( row );
+        Assert.AreEqual( Read( await Skill().SearchConversations( "sarah" ) )["people"].ToString(), closed.ToString() );
+        Assert.IsTrue( closed.All( p => p["talksIn"] == null ) );
+    }
+
+    [TestMethod]
+    public async Task ThePersonsConversations_SayWhenTheyWereLastUsed_AndAChannelDoesNot()
+    {
+        // In a channel the last to write may be somebody withheld.
+        _sidebar.ForEach( r => r["last_message_at"] = "2026-12-20T12:00:00+00:00" );
+
+        var conversations = Read( await Skill().SearchConversations() )["conversations"];
+
+        Assert.IsNotNull( conversations.Single( c => ( string ) c["kind"] == "direct_message" )["lastMessageDateTime"] );
+        Assert.IsTrue( conversations.Where( c => ( string ) c["kind"] == "channel" ).All( c => c["lastMessageDateTime"] == null ) );
+    }
+
+    #endregion
+
+    #region Other words
+
+    private const string TryOtherWords = "People often write it in other words.";
+
+    [TestMethod]
+    [DataRow( "anyone bring chair" )]
+    [DataRow( "chair" )]
+    [DataRow( "Ted chair" )]
+    public async Task ASearchWithNoHit_GivesWhatHoldsOneOfTheWords_AndSaysSo( string query )
+    {
+        Say( Commons, _anna, "Nothing about it" );
+        var root = Say( Commons, _anna, "Two chairs are missing" );
+        Say( Commons, _anna, "I have them", root );
+
+        var answer = Read( await Skill().SearchMessages( query ) );
+
+        Assert.AreEqual( "Two chairs are missing", ( string ) answer["messages"].Single()["text"] );
+        CollectionAssert.AreEqual( new[] { "I have them" }, Words( answer["messages"].Single()["replies"] ) );
+        StringAssert.Contains( Instructions( answer ), "These hold only some of the words" );
+        Assert.IsNull( answer["nothingFound"] );
+        Assert.AreEqual( 2, _platform.CallsOf( "chat_search_messages" ).Count );
+    }
+
+    [TestMethod]
+    public async Task ASearchWithNoHit_GivesFewNearOnes()
+    {
+        for ( var i = 0; i < 30; i++ )
+        {
+            Say( Commons, _anna, "chairs " + i );
+        }
+
+        var answer = Read( await Skill().SearchMessages( "missing chairs" ) );
+
+        Assert.AreEqual( 10, answer["messages"].Count() );
+        Assert.IsNull( answer["nextCursor"] );
+        Assert.AreEqual( 10, ( int ) _platform.CallsOf( "chat_ai_finish_call" ).Last()["p_message_count"] );
+    }
+
+    [TestMethod]
+    public async Task ASearchThatFindsNothing_SaysWhatToTryNext_WhetherSomethingWasWithheldOrNot()
+    {
+        var nobody = Read( await Skill().SearchMessages( "missing chairs" ) );
+        Say( Commons, _noah, "missing chairs" );
+        Say( Commons, _noah, "a chair" );
+
+        Assert.AreEqual( nobody.ToString(), Read( await Skill().SearchMessages( "missing chairs" ) ).ToString() );
+        StringAssert.Contains( Instructions( nobody ), TryOtherWords );
+        StringAssert.Contains( Instructions( nobody ), "Say what you looked at." );
+
+        // A list of mentions has no words to change.
+        Assert.IsNull( Read( await Skill().SearchMessages( mentionsMe: true ) )["instructions"] );
+    }
+
+    [TestMethod]
+    [DataRow( "\"missing chairs\"" )]
+    [DataRow( "chairs -missing" )]
+    public async Task ASearchThatIsExact_IsNotWidened( string query )
+    {
+        Say( Commons, _anna, "chair missing" );
+
+        Assert.AreEqual( 0, Read( await Skill().SearchMessages( query ) )["messages"].Count() );
+        Assert.AreEqual( 1, _platform.CallsOf( "chat_search_messages" ).Count );
+    }
+
+    [TestMethod]
+    public async Task ASearch_TakesOtherWordsJoinedByOr_BesideThePersonsNameToo()
+    {
+        Say( Commons, _anna, "Two benches" );
+        SayTo( Commons, _anna, "bring seats" );
+        SayTo( Commons, _anna, "thank you" );
+
+        CollectionAssert.AreEqual( new[] { "@Ted Decker bring seats", "Two benches" }, Words( Read( await Skill().SearchMessages( "one or two or three or seats or stools or sofas or benches" ) )["messages"] ) );
+        CollectionAssert.AreEqual( new[] { "@Ted Decker bring seats", "Two benches" }, Words( Read( await Skill().SearchMessages( "Ted seats or benches" ) )["messages"] ) );
+    }
+
+    #endregion
+
     #region Prepared messages
 
     [TestMethod]

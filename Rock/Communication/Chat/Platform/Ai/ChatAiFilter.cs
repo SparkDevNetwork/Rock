@@ -434,6 +434,7 @@ namespace Rock.Communication.Chat.Platform.Ai
                 Kind = isPair ? ChatAiConversation.DirectMessageKind : ChatAiConversation.GroupMessageKind,
                 Name = ChatAiText.ToOneLine( isPair && others.Count == 1 ? others[0].FullName : isNamed ? group.Name : others.Select( p => p.NickName ).ToList().AsDelimited( ", ", " and " ) ),
                 People = others.Select( p => ChatAiText.ToOneLine( p.FullName ) ).ToList(),
+                PersonAliasGuids = others.Where( p => p.PrimaryAliasGuid.HasValue ).Select( p => p.PrimaryAliasGuid.Value ).ToList(),
                 IsPrivate = true
             };
         }
@@ -639,6 +640,12 @@ namespace Rock.Communication.Chat.Platform.Ai
         /// Gets or sets the other people in a direct or group message, or null for a channel.
         /// </summary>
         public List<string> People { get; set; }
+
+        /// <summary>
+        /// Gets or sets the same people by their aliases, or null for a channel. Used to know them
+        /// again and never given to an AI.
+        /// </summary>
+        public List<Guid> PersonAliasGuids { get; set; }
 
         /// <summary>
         /// Gets or sets a value indicating whether only its members can read it.

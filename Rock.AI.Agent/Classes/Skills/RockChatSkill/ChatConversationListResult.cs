@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+using System;
 using System.Collections.Generic;
 
 using Rock.AI.Agent.Classes.Common;
@@ -101,6 +102,17 @@ internal class ChatPersonResult : KeyNameResult
     /// Gets or sets the campus, which tells two people of one name apart.
     /// </summary>
     public string Campus { get; set; }
+
+    /// <summary>
+    /// Gets or sets the kind of conversation the person has with them, a direct message or a group
+    /// message, or null where there is none that AI may see.
+    /// </summary>
+    public string TalksIn { get; set; }
+
+    /// <summary>
+    /// Gets or sets when the newest message in it was sent, in the church's time, or null.
+    /// </summary>
+    public DateTimeOffset? LastMessageDateTime { get; set; }
 
     #endregion
 }
