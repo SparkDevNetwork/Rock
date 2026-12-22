@@ -7509,6 +7509,38 @@ describe("message search", () => {
         expect(document.activeElement).toBe(w.get("[data-testid='header-search']").element);
     });
 
+    // The results take the tabs' place, so the head over the lists grows shorter. The room kept for
+    // it is the shown list's; the list fading out keeps the room it was drawn with and stays put.
+    test("the list the results replace stays where it stood as it fades, though the head over it is shorter", async () => {
+        const w = await mountBlock(1200, true);
+        const column = w.get("[data-testid='frame-panel'] .chat-frame-panel-inner").element as HTMLElement;
+        const head = w.get("[data-testid='frame-panel'] .chat-frame-activity").element as HTMLElement;
+        const measure = async (height: number): Promise<void> => {
+            Object.defineProperty(head, "offsetHeight", { configurable: true, get: () => height });
+            FakeResizeObserver.resize(1200);
+            await nextTick();
+        };
+        await measure(134);
+        // jsdom hands no custom property down, as a browser does from the column to what is in it
+        const read = window.getComputedStyle.bind(window);
+        const inherited = jest.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) => {
+            const style = read(element, pseudo);
+            const own = style.getPropertyValue.bind(style);
+            style.getPropertyValue = name => own(name) || (name === "--chat-activity-top" && column.contains(element) ? column.style.getPropertyValue(name) : "");
+            return style;
+        });
+
+        await searchFromActivity(w, "hike");
+        inherited.mockRestore();
+        await measure(86);
+        expect(column.style.getPropertyValue("--chat-activity-top")).toBe("86px");
+
+        const leaving = w.get("[data-testid='frame-panel'] .chat-panel-swap-leave-active").element as HTMLElement;
+        const coming = w.get("[data-testid='search-panel']").element as HTMLElement;
+        expect(leaving.style.getPropertyValue("--chat-activity-top")).toBe("134px");
+        expect(coming.style.getPropertyValue("--chat-activity-top")).toBe("");
+    });
+
     test("Activity draws its search field over its tabs, and opens with focus on its tab, as a phone's keyboard would cover Mentions", async () => {
         for (const width of [1200, 390]) {
             const w = await mountBlock(width);

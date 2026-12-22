@@ -259,7 +259,7 @@ export type Frame = MembersPanelViews & ThreadsPanelWiring & PinsPanelWiring & S
 
     /**
      * The column's crossfade began to fade a panel out: it is out of reach from then on, so the
-     * keyboard and focus go only into the panel coming in.
+     * keyboard and focus go only into the panel coming in, and it stays where it stood.
      */
     onPanelLeave: (element: Element) => void;
 
@@ -797,10 +797,18 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         void openList(tabList(tab));
     }
 
-    /** The panel fading out is out of reach and unread while the next fades in over its place. */
+    /**
+     * The panel fading out is out of reach and unread while the next fades in over its place. It
+     * keeps the room for Activity's head it was drawn with, since the head may change height with
+     * the panel shown, as when a search's results take the tabs' place, and would move it.
+     */
     function onPanelLeave(element: Element): void {
         element.setAttribute("inert", "");
         element.setAttribute("aria-hidden", "true");
+        const room = getComputedStyle(element).getPropertyValue("--chat-activity-top");
+        if (room) {
+            (element as HTMLElement).style.setProperty("--chat-activity-top", room);
+        }
     }
 
     /** The conversation's empty threads list asked for every thread followed, which Activity's Threads lists. */
