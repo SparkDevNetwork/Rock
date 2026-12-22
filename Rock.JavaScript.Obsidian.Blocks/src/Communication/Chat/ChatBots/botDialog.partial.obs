@@ -176,6 +176,9 @@
     const name = ref(props.bot?.name ?? "");
     const description = ref(props.bot?.description ?? "");
 
+    /** What Rock is known to hold of each fact. Once sent, a fact is not known, as a save that was not answered may have been stored. */
+    const known: { name?: string, description?: string } = { name: props.bot?.name, description: props.bot?.description };
+
     /** The face shown: the bot's own, a picked photo once read, or none. */
     const photoUrl = ref<string | null>(props.bot?.photoUrl ?? null);
 
@@ -237,9 +240,9 @@
         isPhotoChanged.value = true;
     }
 
-    /** What was typed for a fact, or null where it is the bot's own still, which somebody else may have changed since. */
-    function changed(typed: string, own: string | undefined): string | null {
-        return typed.trim() === own?.trim() ? null : typed.trim();
+    /** What was typed for a fact, or null where it is the one the dialog opened with, which somebody else may have changed since. */
+    function changed(typed: string, opened: string | undefined): string | null {
+        return typed.trim() === opened?.trim() ? null : typed.trim();
     }
 
     /** The facts to save, or null while they cannot be: something is still out, or the name is missing, which the field then says. */
@@ -253,12 +256,14 @@
             return null;
         }
 
-        return { description: changed(description.value, props.bot?.description), name: changed(name.value, props.bot?.name), isPhotoChanged: isPhotoChanged.value, photoFileGuid: photoFileGuid.value };
+        return { description: changed(description.value, known.description), name: changed(name.value, known.name), isPhotoChanged: isPhotoChanged.value, photoFileGuid: photoFileGuid.value };
     }
 
     function onConfirm(): void {
         const facts = readFacts();
         if (facts) {
+            known.name = facts.name === null ? known.name : undefined;
+            known.description = facts.description === null ? known.description : undefined;
             emit("save", facts);
         }
     }
