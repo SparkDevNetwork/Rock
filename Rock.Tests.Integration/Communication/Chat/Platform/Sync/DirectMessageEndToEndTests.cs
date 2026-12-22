@@ -400,7 +400,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         #region Person merge
 
         [TestMethod]
-        public void APersonMergeLeavesOneConversationWithAllItsHistoryAndKeepsTheBan()
+        public void APersonMergeLeavesEachConversationItsOwnHistoryAndKeepsTheBan()
         {
             using ( var scene = new Scene() )
             {
@@ -415,14 +415,13 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 scene.Push( room, ada );
                 scene.Push( room, lou, m => m.IsChatBanned = true );
 
-                // Cal's conversation with Lou first, so it is the oldest, then with Ada; one
-                // message in each.
-                var oldest = scene.Start( cal, lou );
-                var twin = scene.Start( cal, ada );
+                // One message in each of Cal's conversations with the two.
+                var withLou = scene.Start( cal, lou );
+                var withAda = scene.Start( cal, ada );
                 var first = ChatDoorHelper.SendWorkflowDirectMessage( lou, cal, "Before the merge, from Lou", scene.Configuration );
                 var second = ChatDoorHelper.SendWorkflowDirectMessage( ada, cal, "Before the merge, from Ada", scene.Configuration );
-                Assert.AreEqual( oldest, first.ChannelGuid, "the workflow reused Lou's conversation" );
-                Assert.AreEqual( twin, second.ChannelGuid, "and Ada's" );
+                Assert.AreEqual( withLou, first.ChannelGuid, "the workflow reused Lou's conversation" );
+                Assert.AreEqual( withAda, second.ChannelGuid, "and Ada's" );
 
                 // The Person Merge block's path, then the full sync that restates the church.
                 using ( ChatSyncProjectionFixture.InsideRequest() )
@@ -435,23 +434,17 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                     } );
                 }
 
-                Assert.AreEqual( 2, scene.Platform.WaitForMessageCount( scene.TenantId, oldest, n => n == 2 ),
-                    "the kept conversation holds both conversations' messages once the merge's push lands" );
-
                 using ( var rockContext = new RockContext() )
                 {
                     var run = ChatPlatformSync.Run( rockContext, scene.Configuration, true );
                     Assert.IsFalse( run.IsFailure, run.Message );
                 }
 
-                Assert.AreEqual( 2, scene.Platform.WaitForMessageCount( scene.TenantId, oldest, n => n == 2 ),
-                    "and still does after the full sync restates the church" );
-                Assert.AreEqual( 0, scene.Platform.WaitForMessageCount( scene.TenantId, twin, n => n == 0 ), "the twin holds none" );
-                // Rock archived it, which keeps its channel and takes everyone out of it.
-                foreach ( var personAlias in new[] { adaAlias, scene.Fixture.PrimaryAliasGuid( cal ) } )
+                foreach ( var conversation in new[] { withLou, withAda } )
                 {
-                    Assert.IsNotNull( scene.Platform.WaitForMember( scene.TenantId, twin, personAlias, r => r != null && r["absent_since"].Type != Newtonsoft.Json.Linq.JTokenType.Null ),
-                        "and nobody is in it" );
+                    Assert.AreEqual( 1, scene.Platform.WaitForMessageCount( scene.TenantId, conversation, n => n == 1 ), "each conversation keeps its own message" );
+                    Assert.IsNotNull( scene.Platform.WaitForMember( scene.TenantId, conversation, adaAlias, r => r != null && r["absent_since"].Type == Newtonsoft.Json.Linq.JTokenType.Null ),
+                        "and Ada is in both" );
                 }
 
                 var member = scene.Platform.WaitForMember( scene.TenantId, room, adaAlias, r => r != null && ( bool ) r["is_banned"] );

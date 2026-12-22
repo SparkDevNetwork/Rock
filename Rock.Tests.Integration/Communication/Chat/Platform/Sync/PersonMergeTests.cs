@@ -39,10 +39,9 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
     ///         a banned person back in.
     ///     </para>
     ///     <para>
-    ///         When each of the two people had a conversation with the same third person, both
-    ///         conversations hold the same people once they are merged. Chat keeps the oldest, the
-    ///         one the direct message door already reopens, and archives the rest, so the platform
-    ///         moves their history into it.
+    ///         When each of the two people had a conversation with the same third person, both stay.
+    ///         Their messages were written to different people, and nothing done to the one that lost
+    ///         its place could be undone.
     ///     </para>
     /// </remarks>
     [TestClass]
@@ -163,65 +162,59 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             }
         }
 
-        #endregion Bans and mutes
-
-        #region Twin conversations
-
         [TestMethod]
-        public void TwinConversationsLeaveOnlyTheOldestLive()
+        public void ABanOnAnArchivedMembershipOfTheMergedAwayPersonIsInTheMergesPush()
         {
             using ( var scene = new ChatDoorScene() )
             {
-                var survivorId = scene.AddChatPerson( "Survivor", isOpenDmAllowed: true );
-                var loserId = scene.AddChatPerson( "Merged", isOpenDmAllowed: true );
-                var otherId = scene.AddChatPerson( "Other", isOpenDmAllowed: true );
-                var fourthId = scene.AddChatPerson( "Fourth", isOpenDmAllowed: true );
-
-                // Oldest first: the merged-away person's conversation with the other person, the
-                // survivor's, then a group of all three, which after the merge is the same two
-                // people. The survivor's conversation with a fourth person has no twin.
-                var oldest = scene.Start( otherId, scene.Alias( loserId ) ).ChannelGuid.Value;
-                var survivors = scene.Start( otherId, scene.Alias( survivorId ) ).ChannelGuid.Value;
-                var group = scene.Start( otherId, scene.Alias( loserId ), scene.Alias( survivorId ) ).ChannelGuid.Value;
-                var unrelated = scene.Start( fourthId, scene.Alias( survivorId ) ).ChannelGuid.Value;
-
-                Merge( loserId, survivorId );
-
-                CollectionAssert.AreEqual( new List<Guid> { oldest }, scene.DirectMessagesWithExactly( survivorId, otherId ),
-                    "one conversation of the two people is left, the oldest, which the door reopens" );
-                Assert.IsTrue( scene.AnyGroup( survivors ).IsArchived, "the survivor's own twin is archived" );
-                Assert.IsTrue( scene.AnyGroup( group ).IsArchived, "and so is the group that became the same two people" );
-                Assert.IsFalse( scene.AnyGroup( unrelated ).IsArchived, "a conversation with no twin is left alone" );
-            }
-        }
-
-        [TestMethod]
-        public void TheMergePushNamesTheArchivedTwinsMembersAsGone()
-        {
-            using ( var scene = new ChatDoorScene() )
-            {
-                var survivorId = scene.AddChatPerson( "Survivor", isOpenDmAllowed: true );
-                var loserId = scene.AddChatPerson( "Merged", isOpenDmAllowed: true );
-                var otherId = scene.AddChatPerson( "Other", isOpenDmAllowed: true );
-
-                scene.Start( otherId, scene.Alias( loserId ) );
-                var twin = scene.Start( otherId, scene.Alias( survivorId ) ).ChannelGuid.Value;
+                var fixture = scene.Fixture;
+                var room = fixture.AddChannel( fixture.SharedGroupTypeId, "Removed under a ban" );
+                var survivorId = fixture.AddPerson( "Survivor" );
+                var loserId = fixture.AddPerson( "Merged" );
+                fixture.AddMember( room, loserId, m => { m.IsChatBanned = true; m.IsArchived = true; m.ArchivedDateTime = RockDateTime.Now; } );
                 var before = scene.WaitForPushes().Count;
 
                 Merge( loserId, survivorId );
 
-                var merge = scene.WaitForPushes().Skip( before ).ToList();
-                Assert.AreEqual( 1, merge.Count, "the merge pushes once, after it commits" );
-                // An archived group keeps its channel and loses its members, which is what tells the
-                // platform the conversation is now empty and its history belongs to the one kept.
-                CollectionAssert.IsSubsetOf(
-                    new[] { (twin, scene.Alias( survivorId )), (twin, scene.Alias( otherId )) },
-                    merge[0].AbsentMembers,
-                    "every member of the archived twin is named gone in the push, at once" );
+                var merge = scene.WaitForPushes().Skip( before ).Single();
+                Assert.IsTrue( merge.Members.Any( m => ( Guid ) m[0] == room && ( Guid ) m[1] == scene.Alias( survivorId ) ),
+                    "the ban is in the push that says who the banned person is now, or they could walk into the room until the full sync" );
             }
         }
 
-        #endregion Twin conversations
+        #endregion Bans and mutes
+
+        #region Conversations
+
+        [TestMethod]
+        public void AMergeLeavesEveryConversationLive()
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var survivorId = scene.AddChatPerson( "Survivor", isOpenDmAllowed: true );
+                var loserId = scene.AddChatPerson( "Merged", isOpenDmAllowed: true );
+                var otherId = scene.AddChatPerson( "Other", isOpenDmAllowed: true );
+
+                // Three conversations that hold the same two people once the merge has run.
+                var conversations = new[]
+                {
+                    scene.Start( otherId, scene.Alias( loserId ) ).ChannelGuid.Value,
+                    scene.Start( otherId, scene.Alias( survivorId ) ).ChannelGuid.Value,
+                    scene.Start( otherId, scene.Alias( loserId ), scene.Alias( survivorId ) ).ChannelGuid.Value
+                };
+                var before = scene.WaitForPushes().Count;
+
+                Merge( loserId, survivorId );
+
+                CollectionAssert.AreEquivalent( conversations, scene.DirectMessagesWithExactly( survivorId, otherId ) );
+
+                var merge = scene.WaitForPushes().Skip( before ).Single();
+                CollectionAssert.IsSubsetOf( conversations, merge.Members.Where( m => ( Guid ) m[1] == scene.Alias( survivorId ) ).Select( m => ( Guid ) m[0] ).ToList(),
+                    "and the survivor's place in each is pushed at once" );
+            }
+        }
+
+        #endregion Conversations
 
         #region Merge paths
 
