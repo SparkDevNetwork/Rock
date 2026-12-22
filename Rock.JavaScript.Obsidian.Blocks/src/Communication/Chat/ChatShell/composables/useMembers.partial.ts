@@ -747,9 +747,10 @@ export function createMembers(dependencies: MembersDependencies): Members {
             }
 
             const generation = rosterGeneration;
+            const last = state.rows[state.rows.length - 1];
             state.isLoadingMore = true;
             state.moreError = null;
-            const result = await fetchPage(channelId, state.rows[state.rows.length - 1], null);
+            const result = await fetchPage(channelId, last, null);
             if (isStopped || generation !== rosterGeneration) {
                 return;
             }
@@ -757,6 +758,10 @@ export function createMembers(dependencies: MembersDependencies): Members {
             state.isLoadingMore = false;
             if (!result.ok) {
                 state.moreError = result.error;
+                return;
+            }
+            // read again meanwhile and ending on somebody else, the list would miss those between
+            if (state.rows[state.rows.length - 1]?.person_alias_guid !== last?.person_alias_guid) {
                 return;
             }
 

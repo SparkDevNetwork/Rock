@@ -1498,6 +1498,26 @@ describe("a room changed elsewhere", () => {
         expect(members.state.isLoading).toBe(false);
     });
 
+    test("a further page asked before the list was read again is dropped where it would leave somebody out, and may be asked again", async () => {
+        const people = [...fullPage(100), ...fullPage(200)];
+        const added = member(1, "Aaron", "Able");
+        const further = deferred<CallResult>();
+        const { members, calls } = doorHarness({ calls: [page(people.slice(0, memberPageSize)), further, page([added, ...people.slice(0, memberPageSize - 1)]), page([people[memberPageSize - 1], ben])] });
+        await members.open(channel);
+        const paging = members.loadMore();
+        members.roomChanged(channel);
+        await settle();
+        further.resolve(page(people.slice(memberPageSize)));
+        await paging;
+
+        expect(members.state.rows).toHaveLength(memberPageSize);
+        expect(members.state.isLoadingMore).toBe(false);
+        expect(members.state.hasMore).toBe(true);
+        await members.loadMore();
+        expect(calls[3].args.p_after).toBe(people[memberPageSize - 2].person_alias_guid);
+        expect(members.state.rows.slice(-2)).toEqual([people[memberPageSize - 1], ben]);
+    });
+
     test("reads again as many people as were loaded, page by page, so a list loaded further never shrinks", async () => {
         const first = fullPage(10);
         const second = fullPage(100);
