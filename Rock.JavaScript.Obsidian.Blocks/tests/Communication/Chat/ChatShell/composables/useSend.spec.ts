@@ -81,6 +81,19 @@ describe("a message the person's own AI prepared", () => {
         expect(timelines.state(channel).messages.map(m => [m.id, m.client_key])).toEqual([[51, key]]);
     });
 
+    test("one the platform sends itself goes that way alone, in the thread it answers", async () => {
+        const send = jest.fn(async (): Promise<SendResult> => ({ ok: true, id: 52, createdAt: "2026-12-21T21:33:00Z" }));
+        const { sender, sent, timelines } = await setup([]);
+        const sending = sender.sendPrepared(channel, "Closes Friday.", key, { rootId: 7, send });
+        expect(sender.pending(channel)[0]).toMatchObject({ parentId: 7, isShownInChannel: false });
+        expect(await sending).toEqual({ ok: true });
+        expect(timelines.state(channel).messages).toEqual([]);
+
+        expect(await sender.sendPrepared(channel, "Closes Friday.", key, { rootId: null, send })).toEqual({ ok: true });
+        expect(send).toHaveBeenCalledTimes(2);
+        expect(sent).toEqual([]);
+    });
+
     test("refused, it leaves no failed row and answers why", async () => {
         const { sender } = await setup([lost]);
         expect(await sender.sendPrepared(channel, "Closes Friday.", key)).toEqual(lost);

@@ -536,7 +536,8 @@ function build(options: {
                 personCalls.push(body);
                 return fakeResponse(personAnswer.value.status, personAnswer.value.body);
             }
-            if (url.endsWith("/rest/v1/rpc/chat_send_message")) {
+            // the platform's send of a message an AI prepared is the ordinary one behind its check
+            if (url.endsWith("/rest/v1/rpc/chat_send_message") || url.endsWith("/rest/v1/rpc/chat_ai_send_message")) {
                 sent.push({ channelId: body.p_channel_id, body: body.p_body, args: body });
                 const refusal = sendRefusals.value.shift();
                 const id = 900 + sent.length;
@@ -3467,7 +3468,6 @@ describe("a direct message's first message", () => {
             audience: { kind: "person" }, prepared_at: "2026-12-21T15:00:00Z", expires_at: null, body: "From my AI"
         };
         h.listAnswers["chat_ai_get_message"] = { is_on: true, opened: prepared, waiting: null };
-        h.listAnswers["chat_ai_mark_sent"] = { is_on: true, opened: null, waiting: null };
         const { host, frame } = mountFrame(h);
         await frame.openMainView("newdm", [other]);
         h.shell.directMessages.edit("My own words");
@@ -11757,7 +11757,7 @@ describe("an answer that arrives after the person has gone on", () => {
             h.listAnswers.chat_ai_get_message = opened;
             return opened;
         };
-        h.listAnswers.chat_ai_mark_sent = { is_on: true, opened: null, waiting: null };
+        h.listAnswers.chat_ai_discard_message = { is_on: true, opened: null, waiting: null };
     }
 
     /** Opens the prepared message from the line over the list and goes into its box. */
@@ -11803,6 +11803,48 @@ describe("an answer that arrives after the person has gone on", () => {
             await flush(200);
             expect(wrapper.get(`.chat-ai-box ${target("composer-input")}`).text()).toBe("From my AI");
         }
+    });
+
+    test("an AI's message goes by a call of its own, with its id and the page it is sent from, and asks nothing after", async () => {
+        const h = await mountChat({}, h => prepare(h, forTeam));
+        await openPrepared();
+        const asked = h.listCalls.length;
+        await enter();
+        expect(h.sent.map(s => s.args)).toEqual([
+            { p_id: prepared.id, p_channel_id: channelA, p_body: "From my AI", p_parent_id: null, p_client: h.shell.presence.status.clientId() }
+        ]);
+        expect(h.listCalls.slice(asked).filter(c => c.name.startsWith("chat_ai_"))).toEqual([]);
+        expect(wrapper.find(".chat-ai-box").exists()).toBe(false);
+    });
+
+    test.each([
+        ["as the AI wrote them, go", null],
+        ["the person changed stay to be copied", "Meet at the north gate"]
+    ])("an AI's message discarded in another window is not sent from here, and the words %s", async (_what, changed) => {
+        const h = await mountChat({}, h => prepare(h, forTeam));
+        await openPrepared();
+        const words = (): string => wrapper.get(`.chat-ai-box ${target("composer-input")}`).text();
+        if (changed) {
+            typeOver(wrapper.get(`.chat-ai-box ${target("composer-input")}`).element as HTMLElement, changed);
+        }
+        h.sendRefusals.value = [{ status: 404, body: { code: "PT404", message: "rpc.ai_message_gone", hint: "This message is no longer available." } }];
+
+        await enter();
+        await flush(200);
+
+        expect(wrapper.get(target("your-ai-strip")).text()).toBe("This message is no longer availableAsk your AI to prepare it again.Close");
+        expect(words()).toBe(changed ?? "");
+        const editor = wrapper.get(`.chat-ai-box ${target("composer-input")}`).element;
+        expect(editor.getAttribute("contenteditable")).toBe("false");
+        // a reload would lose words only this page holds, so it asks first, and never comes by itself
+        expect([h.shell.reloadLoses() !== null, h.shell.hasUnsent]).toEqual([!!changed, !!changed]);
+        await enter();
+        expect(h.sent).toHaveLength(1);
+
+        await wrapper.get(target("your-ai-discard")).trigger("click");
+        await flush();
+        expect(wrapper.find(".chat-ai-box").exists()).toBe(false);
+        expect(box().textContent).not.toContain("gate");
     });
 
     test.each([[false], [true]])("a refused edit says why, under its editor for a person who waited and in a notice for one who went on (%s)", async hasGone => {

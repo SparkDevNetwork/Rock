@@ -15,7 +15,7 @@
 // </copyright>
 //
 // A person's own AI in chat, joined to the rest of the shell: the settings, the message it prepared,
-// and the way that message goes, which is the ordinary send under the message's own id.
+// and the way that message goes, which is the platform's own send of it.
 import { InjectionKey } from "vue";
 import { AiMessage, createAiCalls } from "./aiCalls.partial";
 import { AiMessageDependencies, AiMessageHolder, createAiMessage } from "./composables/useAiMessage.partial";
@@ -23,7 +23,7 @@ import { AiSettingsHolder, createAiSettings } from "./composables/useAiSettings.
 import { DirectMessages } from "./composables/useDirectMessage.partial";
 import { Profile } from "./composables/useProfile.partial";
 import { Rooms } from "./composables/useRooms.partial";
-import { Sender } from "./composables/useSend.partial";
+import { Sender, SendResult } from "./composables/useSend.partial";
 import { ShellCall } from "./shellCall.partial";
 import { PersonRow } from "./types.partial";
 
@@ -60,6 +60,9 @@ export type ShellAiDependencies = Pick<AiMessageDependencies, "page" | "now" | "
 
     /** The person is sending there, so their typing turn and a Mark unread's hold end. */
     sending: (channelId: string, rootId: number | null) => void;
+
+    /** The platform's send of a message it holds. */
+    post: (message: AiMessage, channelId: string, body: string) => Promise<SendResult>;
 
     /** A send went, for what counts them. */
     sent: () => void;
@@ -146,8 +149,10 @@ export function createShellAi(dependencies: ShellAiDependencies): ShellAi {
         },
         send: async (channelId, prepared, body) => {
             dependencies.sending(channelId, prepared.rootId);
-            const result = await modules.sender.sendPrepared(channelId, body, prepared.id,
-                prepared.rootId === null ? undefined : { parentId: prepared.rootId, isShownInChannel: false });
+            const result = await modules.sender.sendPrepared(channelId, body, prepared.id, {
+                rootId: prepared.rootId,
+                send: () => dependencies.post(prepared, channelId, body)
+            });
             dependencies.sent();
             return result;
         }

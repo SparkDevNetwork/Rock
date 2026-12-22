@@ -505,7 +505,10 @@ export type ForwardSendResult = { ok: true } | {
     isConfirmed?: () => boolean;
 };
 
-/** How a message the person's own AI prepared went, by the platform's own answer. */
+/** Another send than the ordinary one, and the thread it answers, or null. */
+export type PreparedSend = { rootId: number | null, send: () => Promise<SendResult> };
+
+/** How words another box holds went, by the platform's own answer. */
 export type PreparedSendResult = { ok: true } | { ok: false, error: ChatError };
 
 /** The sender a shell holds. */
@@ -535,11 +538,12 @@ export type Sender = {
     sendForward: (channelId: string, note: string, originalId: number, crossing: QuoteCrossing, key?: string) => Promise<ForwardSendResult>;
 
     /**
-     * Sends the words of a message the person's own AI prepared, under the message's id. It is
-     * posted only once the platform answers so: a copy of it on the page may be other words
-     * another window sent. A refused one leaves no row, since its words go back to its own box.
+     * Sends words another box holds, under the key it keeps for them. They are posted only once the
+     * platform answers so: a copy on the page may be other words another window sent. A refused
+     * send leaves no row, since its words go back to that box. A message the person's own AI
+     * prepared names the thread it answers and the platform's own send of it.
      */
-    sendPrepared: (channelId: string, body: string, key: string, reply?: ReplyTarget) => Promise<PreparedSendResult>;
+    sendPrepared: (channelId: string, body: string, key: string, by?: PreparedSend) => Promise<PreparedSendResult>;
 
     /**
      * Sends failed rows again, one at a time and oldest first, each once the one before it is
@@ -614,7 +618,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
      * Sends a row's text once, under its key, after a status choice of hers still being saved;
      * a stopped sender sends nothing.
      */
-    async function sendOnce(row: PendingMessage): Promise<SendResult> {
+    async function sendOnce(row: PendingMessage, send = (): Promise<SendResult> => sendRow(row)): Promise<SendResult> {
         if (isStopped) {
             return notSent;
         }
@@ -631,21 +635,26 @@ export function createSender(dependencies: SenderDependencies): Sender {
         // A send that rejects is a failure like any other, so its row ends failed with a Retry
         // and a Discard rather than sending for good.
         try {
-            // read off the row, so a retry sends the same reply the first try did
-            const reply = typeof row.parentId === "number" ? { parentId: row.parentId, isShownInChannel: row.isShownInChannel === true } : undefined;
-            if (row.quoteKind) {
-                return await dependencies.send(row.channelId, row.body, row.localId, reply, row.quotedMessageId, row.attachments, row.quoteKind);
-            }
-            if (row.attachments?.length) {
-                return await dependencies.send(row.channelId, row.body, row.localId, reply, row.quotedMessageId, row.attachments);
-            }
-            return typeof row.quotedMessageId === "number"
-                ? await dependencies.send(row.channelId, row.body, row.localId, reply, row.quotedMessageId)
-                : await dependencies.send(row.channelId, row.body, row.localId, reply);
+            return await send();
         }
         catch {
             return notSent;
         }
+    }
+
+    /** The ordinary send of a row. */
+    function sendRow(row: PendingMessage): Promise<SendResult> {
+        // read off the row, so a retry sends the same reply the first try did
+        const reply = typeof row.parentId === "number" ? { parentId: row.parentId, isShownInChannel: row.isShownInChannel === true } : undefined;
+        if (row.quoteKind) {
+            return dependencies.send(row.channelId, row.body, row.localId, reply, row.quotedMessageId, row.attachments, row.quoteKind);
+        }
+        if (row.attachments?.length) {
+            return dependencies.send(row.channelId, row.body, row.localId, reply, row.quotedMessageId, row.attachments);
+        }
+        return typeof row.quotedMessageId === "number"
+            ? dependencies.send(row.channelId, row.body, row.localId, reply, row.quotedMessageId)
+            : dependencies.send(row.channelId, row.body, row.localId, reply);
     }
 
     /**
@@ -1009,7 +1018,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
             };
         },
 
-        sendPrepared: async (channelId, body, key, reply) => {
+        sendPrepared: async (channelId, body, key, by) => {
             const localId = sendKey(key);
             if (isStopped || !localId) {
                 return notSent;
@@ -1019,17 +1028,17 @@ export function createSender(dependencies: SenderDependencies): Sender {
                 localId, channelId, body,
                 status: "sending", errorCode: null, startedAt: Date.now(),
                 isPrepared: true,
-                ...(reply ? { parentId: reply.parentId, isShownInChannel: reply.isShownInChannel } : {})
+                ...(typeof by?.rootId === "number" ? { parentId: by.rootId, isShownInChannel: false } : {})
             });
-            dependencies.motion.sent(localId, quoteKey(channelId, reply?.parentId));
+            dependencies.motion.sent(localId, quoteKey(channelId, by?.rootId ?? undefined));
             rows.push(row);
             sentKeys.add(localId);
             await retrying.get(channelId);
 
-            let result = await sendOnce(row);
+            let result = await sendOnce(row, by?.send);
             // Posted, with its answer lost: asked again, the platform says whether these were the words.
             if (!result.ok && isConnectionCause(result.error) && landedKeys.has(localId)) {
-                result = await sendOnce(row);
+                result = await sendOnce(row, by?.send);
             }
             if (isStopped) {
                 return notSent;

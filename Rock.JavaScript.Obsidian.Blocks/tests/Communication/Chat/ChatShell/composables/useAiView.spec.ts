@@ -15,6 +15,7 @@
 // </copyright>
 //
 // Where the message a person's own AI prepared is put on screen, and what that leaves of the person's own.
+import { flushPromises } from "@vue/test-utils";
 import { effectScope, reactive, ref, shallowRef } from "vue";
 import { AiViewDependencies, useAiView } from "../../../../../src/Communication/Chat/ChatShell/composables/useAiView.partial";
 import { PersonRow } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
@@ -108,6 +109,31 @@ test("a room closed to the person takes the words with it, and says so once", as
     expect(h.ai.message.lose).toHaveBeenCalledTimes(1);
     expect(h.ai.message.discard).toHaveBeenCalledTimes(1);
     expect(h.showNotice).toHaveBeenCalledTimes(1);
+});
+
+test("one refused as gone after the person went to another room says so in a notice, as its strip is out of sight", async () => {
+    const h = build("c0000001-0000-4000-8000-000000000000");
+    h.activeChannelId.value = "c0000001-0000-4000-8000-000000000000" as unknown as null;
+    h.ai.message.send.mockImplementation(async () => {
+        h.activeChannelId.value = null;
+        h.ai.message.state.isGone = true;
+    });
+
+    h.view.box.value?.onSend("From my AI");
+    await flushPromises();
+
+    expect(h.showNotice.mock.calls).toEqual([[expect.objectContaining({ text: "This message is no longer available. Ask your AI to prepare it again." })]]);
+});
+
+test("the line goes back to words kept in one that is gone, before anything takes their box", async () => {
+    const h = build("c0000001-0000-4000-8000-000000000000");
+    h.ai.message.state.isGone = true;
+    h.ai.message.state.waiting = preparedMessage({ id: "a1000001-0000-4000-8000-000000000002" });
+    h.ai.message.open.mockResolvedValue(null);
+
+    await h.view.onLine();
+
+    expect(h.onSelect).toHaveBeenCalledWith("c0000001-0000-4000-8000-000000000000");
 });
 
 test("the box takes nothing while a Discard is on its way", () => {

@@ -169,6 +169,11 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
         void dependencies.returnFocus(["composer", "header"], { within: within === "thread" ? "panel" : "main" });
     }
 
+    /** Says that the message can't be sent any more where no strip is on screen to say it. */
+    function tellGone(): void {
+        dependencies.showNotice({ code: "ai-message-gone", text: goneSentence, icon: "alert" });
+    }
+
     async function send(body: string): Promise<void> {
         const from = place.value;
         const sending = held.value.send(body, dependencies.askedHere());
@@ -177,6 +182,10 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
             focusBox(from);
         }
         await sending;
+        // sent from here, then left: its strip is in a place that is not on screen
+        if (state.value.isGone && !place.value) {
+            tellGone();
+        }
         if (from === "new" || opened.value) {
             focusBox(place.value ?? "conversation");
         }
@@ -214,7 +223,7 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
         if (await from.reloadChannel(message.channelId) === "refused" && opened.value?.id === message.id) {
             from.ai.message.lose();
             await from.ai.message.discard();
-            dependencies.showNotice({ code: "ai-message-gone", text: goneSentence, icon: "alert" });
+            tellGone();
         }
     }
 
@@ -230,7 +239,8 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
             return;
         }
         askedId.value = message.id;
-        const target = isOpened ? message : await held.value.open();
+        // words kept in one that is gone are gone back to, since nothing takes their box
+        const target = isOpened ? message : await held.value.open() ?? (state.value.isGone ? opened.value : null);
         if (target && !isHere()) {
             return;
         }

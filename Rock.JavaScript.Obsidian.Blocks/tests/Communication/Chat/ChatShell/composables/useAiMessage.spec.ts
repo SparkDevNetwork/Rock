@@ -61,7 +61,6 @@ function build(over: { isAllowed?: boolean, isFramed?: boolean, held?: AiMessage
     const calls = {
         messages: () => answer("messages", () => undefined),
         open: () => answer("open", () => held.value = { isOn: true, opened: opened(held.value.waiting ? { id: held.value.waiting.id } : {}), waiting: null }),
-        markSent: () => answer("markSent", () => held.value = { ...held.value, opened: null }),
         discard: () => answer("discard", () => held.value = { ...held.value, opened: null })
     } as unknown as AiCalls;
 
@@ -240,7 +239,7 @@ describe("holding it", () => {
 });
 
 describe("sending it", () => {
-    test("it goes as edited, once, and the platform is told only after chat took it", async () => {
+    test("it goes as edited, once, and nothing more is asked of the platform", async () => {
         const h = await openedOne();
         let land!: (result: PreparedSendResult) => void;
         h.sendAnswer.value = new Promise(resolve => land = resolve);
@@ -252,10 +251,10 @@ describe("sending it", () => {
         expect(h.sends).toHaveLength(1);
         expect(h.sends[0].message.id).toBe(prepared().id);
         expect(h.sends[0].body).toBe("Closes Friday.");
-        expect(h.asked).not.toContain("markSent");
+        const asked = [...h.asked];
         land({ ok: true });
         await sending;
-        expect(h.asked).toContain("markSent");
+        expect(h.asked).toEqual(asked);
         expect(h.ai.state.opened).toBeNull();
     });
 
@@ -280,7 +279,7 @@ describe("sending it", () => {
         expect(h.ai.state.text).toBe("Closes Friday.");
         expect(h.ai.state.refusal).toBeTruthy();
         expect(h.ai.state.isHeld).toBe(true);
-        expect(h.asked).not.toContain("markSent");
+        expect(h.ai.state.isGone).toBe(false);
     });
 
     test("one another window sent with other words says so and never says these went", async () => {
@@ -290,7 +289,6 @@ describe("sending it", () => {
         await h.ai.send("Other words.", () => true);
         expect(h.ai.state.opened).toBeNull();
         expect(h.notices.map(notice => notice.text)).toEqual(["This message was already sent from another window."]);
-        expect(h.asked).toContain("markSent");
     });
 
     test("one this window's own lost try already sent says the changes did not go", async () => {
@@ -304,17 +302,73 @@ describe("sending it", () => {
         expect(h.notices.map(notice => notice.text)).toEqual(["This message was already sent, without your last changes."]);
     });
 
-    test("one posted whose mark was lost is not offered again", async () => {
+    test("one sent is not offered again by a read from before its send", async () => {
         const h = await openedOne();
         h.ai.engage();
-        h.refusals.markSent = "rpc.transport";
         await h.ai.send("Closes Friday.", () => true);
+        // what the stand-in holds is still the message as it was opened
         expect(h.held.value.opened).not.toBeNull();
-        delete h.refusals.markSent;
         await h.ai.refresh();
-        await flushPromises();
         expect(h.ai.state.opened).toBeNull();
-        expect(h.asked.filter(name => name === "markSent")).toHaveLength(2);
+    });
+
+    const gone: PreparedSendResult = { ok: false, error: { code: "rpc.ai_message_gone", severity: "failed" } };
+
+    test("one discarded in another window is not sent: its strip says it is gone, and the AI's words go", async () => {
+        const h = await openedOne();
+        h.ai.engage();
+        h.sendAnswer.value = gone;
+        await h.ai.send("Sign-up closes Friday.", () => true);
+        expect(h.ai.state).toMatchObject({ isGone: true, text: "", refusal: null, isSending: false });
+        expect(h.ai.isChanged).toBe(false);
+
+        h.ai.engage();
+        await h.ai.send("Sign-up closes Friday.", () => true);
+        expect(h.sends).toHaveLength(1);
+        await h.ai.discard();
+        expect(h.ai.state.opened).toBeNull();
+    });
+
+    test("words the person changed in it stay to be copied, and can't be sent or changed", async () => {
+        const h = await openedOne();
+        h.ai.engage();
+        h.ai.edit("Closes on Friday at noon.");
+        h.sendAnswer.value = gone;
+        await h.ai.send("Closes on Friday at noon.", () => true);
+        expect(h.ai.state).toMatchObject({ isGone: true, text: "Closes on Friday at noon." });
+        // Reload asks before it loses them
+        expect(h.ai.isChanged).toBe(true);
+
+        h.ai.engage();
+        h.ai.edit("Something else.");
+        await h.ai.send("Closes on Friday at noon.", () => true);
+        expect(h.sends).toHaveLength(1);
+        expect(h.ai.state.text).toBe("Closes on Friday at noon.");
+
+        // coming back into view, the platform holds nothing, and they are still there
+        h.held.value = { isOn: true, opened: null, waiting: null };
+        h.fire("visibilitychange");
+        await flushPromises();
+        expect(h.ai.state.text).toBe("Closes on Friday at noon.");
+        await h.ai.discard();
+        expect(h.ai.state).toMatchObject({ opened: null, text: "", isGone: false });
+    });
+
+    test("a newer message never takes the place of words kept in one that is gone", async () => {
+        const h = await openedOne();
+        h.ai.engage();
+        h.ai.edit("Closes on Friday at noon.");
+        h.sendAnswer.value = gone;
+        await h.ai.send("Closes on Friday at noon.", () => true);
+        h.held.value = { isOn: true, opened: null, waiting: newer };
+        await h.ai.refresh();
+
+        expect(await h.ai.open()).toBeNull();
+        expect(h.ai.state.text).toBe("Closes on Friday at noon.");
+        expect(h.notices.map(notice => notice.text)).toEqual(["Close the message that is no longer available first."]);
+
+        await h.ai.discard();
+        expect((await h.ai.open())?.id).toBe(newer.id);
     });
 });
 
@@ -374,6 +428,14 @@ describe("letting it go", () => {
         await h.ai.discard();
         expect(h.ai.state.opened).toBeNull();
         expect(h.ai.state.isGone).toBe(false);
+    });
+
+    test("one whose room closed to the person keeps the words they changed, to be copied", async () => {
+        const h = await openedOne();
+        h.ai.edit("Changed");
+        h.ai.lose();
+        h.ai.lose();
+        expect(h.ai.state).toMatchObject({ isGone: true, text: "Changed" });
     });
 
     test("turning the switch off takes both away", async () => {

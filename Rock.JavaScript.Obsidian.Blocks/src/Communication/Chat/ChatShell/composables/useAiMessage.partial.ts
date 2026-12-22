@@ -41,10 +41,11 @@ const mismatchCode = "rpc.idempotency_mismatch";
 const notSent: PreparedSendResult = { ok: false, error: { code: "rpc.transport", severity: "failed" } };
 
 const finishFirstSentence = "Send or discard the message you already opened first.";
+const closeFirstSentence = "Close the message that is no longer available first.";
 
 /** What the prepared message reaches outside itself. */
 export type AiMessageDependencies = {
-    calls: Pick<AiCalls, "messages" | "open" | "markSent" | "discard">;
+    calls: Pick<AiCalls, "messages" | "open" | "discard">;
 
     /** Whether the church and Rock let the person use this at all; nobody else is asked about. */
     isAllowed: boolean;
@@ -60,7 +61,7 @@ export type AiMessageDependencies = {
     /** Starts the conversation with the one person the message is for, and puts it on screen while the sender is still here. */
     reach: (message: AiMessage, isHere: () => boolean) => Promise<{ ok: true, channelId: string } | { ok: false, error: ChatError }>;
 
-    /** The ordinary send of these words to a conversation, under the message's id. */
+    /** Sends these words to a conversation, unless the platform no longer holds the message. */
     send: (channelId: string, message: AiMessage, body: string) => Promise<PreparedSendResult>;
 
     notify: (notice: ActionNotice) => void;
@@ -83,7 +84,7 @@ export type AiMessageState = {
     /** Why the last try to send it was refused, or null. */
     refusal: string | null;
 
-    /** Whether the open one can no longer be sent, which its strip says until it is closed. */
+    /** Whether the open one can no longer be sent, which its strip says until it is closed. The box then holds only words the person changed, to be copied. */
     isGone: boolean;
 
     isSending: boolean;
@@ -116,10 +117,10 @@ export type AiMessageHolder = {
     /** Sends the words in the box, unless they are held. A conversation started for them opens only while the person is still here. */
     send: (body: string, isHere: () => boolean) => Promise<void>;
 
-    /** Drops the open message, or closes one that is gone. */
+    /** Drops the open message, or closes one that is gone, with the words kept in it. */
     discard: () => Promise<void>;
 
-    /** The open message's conversation closed to the person: its words go, and its strip says so. */
+    /** The open message can no longer be sent, and its strip says so. The AI's words go; words the person changed stay to be copied. */
     lose: () => void;
 
     /** Takes everything away, as when the person turns their switch off. */
@@ -144,8 +145,7 @@ export function createAiMessage(dependencies: AiMessageDependencies): AiMessageH
         isOn: false, waiting: null, opened: null, text: "", refusal: null, isGone: false, isSending: false, isDiscarding: false, isHeld: true
     });
 
-    // What this window already sent. One the platform was not heard to take note of is told again
-    // rather than the message being offered again.
+    // What this window already sent, so a read from before a send never offers its message again.
     const finished = new Set<string>();
 
     // The ids this window tried to send without hearing back, so one posted all the same is not
@@ -232,11 +232,6 @@ export function createAiMessage(dependencies: AiMessageDependencies): AiMessageH
         }
     }
 
-    async function finish(id: string): Promise<void> {
-        finished.add(id);
-        await change(() => calls.markSent(id));
-    }
-
     async function refresh(): Promise<void> {
         if (!isAsked || isStopped || changing > 0) {
             return;
@@ -249,10 +244,18 @@ export function createAiMessage(dependencies: AiMessageDependencies): AiMessageH
         }
 
         take(answer.data);
-        const left = answer.data.opened;
-        if (left && finished.has(left.id)) {
-            await finish(left.id);
-        }
+    }
+
+    /** Whether the box holds words the person changed. One that is gone holds no others. */
+    function isChanged(): boolean {
+        return !!state.opened && state.text !== (state.isGone ? "" : state.opened.text);
+    }
+
+    function lose(): void {
+        const own = isChanged() ? state.text : "";
+        setOpened(state.opened);
+        state.text = own;
+        state.isGone = !!state.opened;
     }
 
     async function open(): Promise<AiMessage | null> {
@@ -261,8 +264,8 @@ export function createAiMessage(dependencies: AiMessageDependencies): AiMessageH
             return null;
         }
 
-        if (state.opened && !state.isGone) {
-            tell(finishFirstSentence);
+        if (state.opened && (!state.isGone || isChanged())) {
+            tell(state.isGone ? closeFirstSentence : finishFirstSentence);
             return null;
         }
 
@@ -339,6 +342,10 @@ export function createAiMessage(dependencies: AiMessageDependencies): AiMessageH
             }
             // turned off or lost while it was on its way: there is no strip to go back to
             if (state.opened?.id === message.id && !state.isGone) {
+                if (result.error.code === aiGoneCode) {
+                    lose();
+                    return;
+                }
                 state.refusal = messageForError(result.error);
                 isEngaged = false;
                 hold();
@@ -346,6 +353,7 @@ export function createAiMessage(dependencies: AiMessageDependencies): AiMessageH
             return;
         }
 
+        finished.add(message.id);
         if (state.opened?.id === message.id) {
             setOpened(null);
         }
@@ -354,7 +362,6 @@ export function createAiMessage(dependencies: AiMessageDependencies): AiMessageH
                 ? "This message was already sent, without your last changes."
                 : "This message was already sent from another window.");
         }
-        await finish(message.id);
     }
 
     /** The strip goes only once the platform's copy has, so the words are never gone here and kept there. */
@@ -405,7 +412,7 @@ export function createAiMessage(dependencies: AiMessageDependencies): AiMessageH
     return {
         state,
         get isChanged() {
-            return !!state.opened && !state.isGone && state.text !== state.opened.text;
+            return isChanged();
         },
         refresh,
         open,
@@ -422,13 +429,7 @@ export function createAiMessage(dependencies: AiMessageDependencies): AiMessageH
         },
         send,
         discard,
-        lose: () => {
-            if (state.opened) {
-                setOpened(state.opened);
-                state.text = "";
-                state.isGone = true;
-            }
-        },
+        lose,
         clear,
         stop: () => {
             isStopped = true;

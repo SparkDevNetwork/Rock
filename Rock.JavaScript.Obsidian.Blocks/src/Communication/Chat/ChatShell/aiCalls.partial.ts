@@ -113,14 +113,29 @@ export type AiCalls = {
 
     /** Opens the waiting message: its words come back, and its time stops. */
     open: (id: string) => Promise<AiAnswer<AiMessages>>;
-
-    /** Says it was posted; the platform checks that it was, and drops its words. */
-    markSent: (id: string) => Promise<AiAnswer<AiMessages>>;
     discard: (id: string) => Promise<AiAnswer<AiMessages>>;
 };
 
 /** Refused: the message is not there any more. */
 export const aiGoneCode = "rpc.ai_message_gone";
+
+/** The call that sends the message, which the platform refuses once it holds the message no more. */
+export const aiSendCall = "chat_ai_send_message";
+
+/**
+ * What that call takes, by the names the wire contract gives.
+ *
+ * @param id The message's id, which it is posted under.
+ * @param channelId The conversation it goes to.
+ * @param body Its words, as the person changed them.
+ * @param rootId The thread it answers, or null.
+ * @param clientId The page it is sent from, or null once chat stopped.
+ *
+ * @returns The arguments.
+ */
+export function aiSendArgs(id: string, channelId: string, body: string, rootId: number | null, clientId: string | null): Record<string, unknown> {
+    return { p_id: id, p_channel_id: channelId, p_body: body, p_parent_id: rootId, p_client: clientId };
+}
 
 /** Refused: the message opened before is still open. */
 export const aiFinishFirstCode = "rpc.ai_finish_first";
@@ -220,7 +235,6 @@ export function createAiCalls(call: (name: string, args: Record<string, unknown>
         activity: before => ask("chat_ai_list_activity", { p_before_at: before?.at ?? null, p_before_id: before?.id ?? null }, readActivity),
         messages: () => ask("chat_ai_get_message", {}, readMessages),
         open: id => ask("chat_ai_open_message", { p_id: id }, readMessages),
-        markSent: id => ask("chat_ai_mark_sent", { p_id: id }, readMessages),
         discard: id => ask("chat_ai_discard_message", { p_id: id }, readMessages)
     };
 }
