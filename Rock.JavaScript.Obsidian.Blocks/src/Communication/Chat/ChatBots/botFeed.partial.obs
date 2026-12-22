@@ -30,11 +30,12 @@
                         <IconButton icon="pencil" label="Edit post" tooltip="Edit" @click="emit('edit', post)" />
                         <IconButton icon="trash" label="Delete post" tooltip="Delete" @click="emit('delete', post)" />
                     </div>
-                    <!-- Chat's own actions (reply, quote, react, report) do not apply on this page: no bar, no phone sheet. -->
+                    <!-- Chat's own actions (reply, quote, react, report) do not apply on this page: no bar, no phone sheet. The feed's own sheet opens from the row, so the feed says when it would. -->
                     <MessageRow :message="post.message"
                                 :rowKey="String(post.message.id)"
                                 isChannel
                                 isPreviewing
+                                :aria-haspopup="isTouchLayout && isToolOffered(post) ? 'dialog' : undefined"
                                 :isEditing="post.message.id === editingId"
                                 :editError="post.message.id === editingId ? editError : null"
                                 :isEditSaving="post.message.id === editingId && isEditSaving"

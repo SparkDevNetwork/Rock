@@ -5,7 +5,7 @@
          :class="rootClasses"
          :role="state === 'system' ? 'note' : 'article'"
          :aria-label="ariaLabel"
-         :aria-haspopup="isSheetSurface ? 'dialog' : undefined"
+         :aria-haspopup="isSheetOffered ? 'dialog' : undefined"
          v-bind="listAttrs"
          :data-testid="pending ? 'pending-row' : 'message-row'"
          :data-status="pending ? pending.status : undefined"

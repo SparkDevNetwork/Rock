@@ -1473,6 +1473,14 @@ describe("the phone's action sheet", () => {
         expect(root(draw({ message: message() })).getAttribute("aria-haspopup")).toBeNull();
     });
 
+    test.each([
+        ["in a room only previewed", { message: message(), isPreviewing: true }],
+        ["open in the editor", { message: message(), isEditing: true }],
+        ["deleted", { message: message({ body: null, deleted_at: "2026-10-15T09:05:00Z" }) }]
+    ])("a touch row %s opens nothing, so it announces no dialog", (_case, props) => {
+        expect(root(onPhone(props)).hasAttribute("aria-haspopup")).toBe(false);
+    });
+
     // A long press is the message's own on a touch screen, so a link or photo under the finger is
     // never lifted to be dragged away; a pointer may still drag one out on a wide screen.
     test("a touch row cancels the drag of a link or photo in it, and a pointer row lets it go", () => {

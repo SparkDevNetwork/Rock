@@ -1469,8 +1469,8 @@ describe("the Chat Bots page on a phone", () => {
         document.body.innerHTML = "";
     });
 
-    async function drawAt(width: number): Promise<VueWrapper> {
-        const chip = bot("b1", "Chip");
+    async function drawAt(width: number, canPost = true): Promise<VueWrapper> {
+        const chip = bot("b1", "Chip", { canPost });
         answer({ OpenBot: () => ok(detail(chip, [post(1, "Serve Day is this Saturday!")])), GetChannels: () => ok([prayer]) });
         const wrapper = await draw({ bots: [chip, bot("b2", "GitHub")] });
         widths.forEach(told => told([{ contentRect: { width } }]));
@@ -1479,6 +1479,19 @@ describe("the Chat Bots page on a phone", () => {
     }
 
     const page = (wrapper: VueWrapper): ReturnType<VueWrapper["get"]> => wrapper.get("[data-testid='chat-bots']");
+
+    // Enter on a post, or a hold, opens its two tools, which only someone who may post as the bot has.
+    test.each([["someone who may post", true, "dialog"], ["someone who may only look", false, undefined]] as const)("a post says to %s whether it opens a dialog, as Enter on it then does", async (_who, canPost, popup) => {
+        const wrapper = await drawAt(375, canPost);
+        await wrapper.findAll("[data-testid='bot-row']")[0].trigger("click");
+        await flushPromises();
+        const post = wrapper.get<HTMLElement>("[data-testid='bot-post'] [data-testid='message-row']");
+
+        expect(post.attributes("aria-haspopup")).toBe(popup);
+        post.element.focus();
+        await post.trigger("keydown", { key: "Enter" });
+        expect(document.querySelector("[data-testid='sheet']") !== null).toBe(canPost);
+    });
 
     test("shows the list first, a bot's feed and box once one is picked, and the header's Back returns to the list", async () => {
         const wrapper = await drawAt(375);
