@@ -70,7 +70,19 @@ namespace Rock.AI.Agent.Skills;
 [AgentUsage( "When you do not know enough about a subject to know what to search for, open a curated topic instead of guessing at search terms. The overview lists the topics with a hint for each; GetTopic opens one and GetArticle reads down through it, revealing a little at a time so you can choose where to go next. Curated topics are never returned by search, so this is the only route to them." )]
 [AgentUsage( "When asked to author Rock UI or Lava endpoints, open the coding guide topic advertised by GetKnowledgeBaseOverview: pass its topic key unchanged to GetTopic, open the root article it lists, and follow that article's routing for the requested outcome. Retrieve only what the route assigns. Never construct or guess a topic or article key." )]
 [AgentUsage( "Every content tool scopes its answer to one Rock version, and by default that is this server's version. When the person asks about a different Rock version, pass its major number as rockVersion. That works only when this skill allows a version override, and GetKnowledgeBaseOverview reports whether it does. When you pass rockVersion, pass the same value to every call in the conversation, because mixing versions combines documentation and code from different releases." )]
-[AgentGuardrail( "Never construct, edit, or guess a topic key or an article key. Take them only from the overview's topic list, a topic's table of contents, or a parent article's child list." )]
+/*
+    12/22/26 - CLAUDE
+
+    Other Rock tools name a topic or article key in their own instructions, such
+    as nextgen_email_templates for template markup and email-html/core-rules for
+    email drafts, so the agent can open it without first loading the whole
+    overview. Those keys are permanent on the knowledge base side. The guardrail,
+    GetTopic, and GetArticle all allow keys from that source, so the pointers no
+    longer contradict the rule against guessing a key.
+
+    Reason: Let tools point straight to a knowledge base article without breaking the key rules.
+*/
+[AgentGuardrail( "Never construct, edit, or guess a topic key or an article key. Take them only from the overview's topic list, a topic's table of contents, a parent article's child list, or another Rock tool's instructions that name the key." )]
 [AgentSkillGuid( "DFCBFDE8-6BF2-4DDF-81FE-FDD436E5FD90" )]
 [EntityTypeGuid( "959F0B92-A3BB-4AAA-9143-CF7D77895392" )]
 internal sealed partial class CommunityKnowledgeBaseSkill : AgentSkillComponent

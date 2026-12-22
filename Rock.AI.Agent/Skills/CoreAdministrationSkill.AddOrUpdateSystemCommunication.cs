@@ -46,6 +46,7 @@ internal sealed partial class CoreAdministrationSkill
     [Description( "Adds a new system communication template or updates an existing one. These are the templates used by workflow actions and other features to send email, SMS, or push messages." )]
     [AgentUsage( "title is required when adding. Supplying systemCommunicationIdKey updates that template and leaves any parameter you omit unchanged." )]
     [AgentUsage( "To edit an existing body, read it with GetSystemCommunicationEmailContent and save it in the same turn, sending the whole edited body as body and the contentHash you read as expectedContentHash. The body is not saved to chat history, so on a later turn read it again before editing." )]
+    [AgentUsage( "Before you write a new email body or change its layout, call the CommunityKnowledgeBaseSkill GetArticle tool with articleKey email-html/core-rules and follow it. For NextGen template markup, follow the nextgen_email_templates topic instead." )]
     [AgentToolPrerequisite( "Call ListCategories with the SystemCommunication entity type to determine the categoryIdKey." )]
     [AgentToolGuid( "A847041F-D744-40C8-9DF9-D4614B4AB1F2" )]
     public AgentToolResult AddOrUpdateSystemCommunication(

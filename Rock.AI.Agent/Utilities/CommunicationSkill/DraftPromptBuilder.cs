@@ -43,6 +43,17 @@ internal static class DraftPromptBuilder
             emailSignatureSection = $"- Finish the email with the following phrase: {request.EmailClosingPhrase}\r\n";
         }
 
+        /*
+            12/22/26 - CLAUDE
+
+            The HTML rules for email (Outlook-safe markup, buttons, images) live in the
+            Community Knowledge Base, not here, so they don't cost tokens on every tool
+            call and can change without a Rock release. The article key is named directly
+            so the agent makes one GetArticle call instead of first loading the whole
+            knowledge base overview. The key is permanent on the Griffin side.
+
+            Reason: Point email drafts to the email HTML guide without growing the prompt.
+        */
         return $@"Draft a professional, well-structured email that meets the requirements below. Do not send it yet. Once the draft is ready, call the AddOrUpdateCommunicationDraft tool with the same recipientIdKey and communicationType and pass the composed content in the top-level `draftedSubject` and `draftedBody` tool parameters — do NOT place the composed content inside any other field. The tool will then persist the draft and ask the user to verify it before it is sent.
 {recipientsSection}
 
@@ -58,6 +69,7 @@ internal static class DraftPromptBuilder
 ### Requirements
 - Write a concise subject line (≤ 70 characters) and return it in the top-level `draftedSubject` tool parameter.
 - Return the composed body in the top-level `draftedBody` tool parameter.
+- Write the body as HTML. Before composing it, call the CommunityKnowledgeBaseSkill GetArticle tool with articleKey `email-html/core-rules` and follow that article. You do not need GetKnowledgeBaseOverview or GetTopic first.
 {emailSignatureSection}- Greet the recipient by name. If multiple recipients, use a general greeting.
 - Match the requested tone.
 - Keep paragraphs short and easy to scan.
