@@ -7553,7 +7553,8 @@ describe("settings", () => {
 
 // A browser's push as the shell is handed it: the permission and the token held by the test, and
 // a worker already active. Firebase's values come from the token exchange's settings.
-function fakeBrowserPush(permission: { value: string }, token: () => Promise<string> = async () => "fcm-1"): NonNullable<ShellOptions["push"]> {
+function fakeBrowserPush(permission: { value: string }, token: () => Promise<string> = async () => "fcm-1",
+    end: () => Promise<void> = async () => undefined): NonNullable<ShellOptions["push"]> {
     const cookie: { value: string | null } = { value: null };
     const worker = { state: "activated", addEventListener: () => undefined, removeEventListener: () => undefined } as unknown as ServiceWorker;
     return {
@@ -7566,6 +7567,12 @@ function fakeBrowserPush(permission: { value: string }, token: () => Promise<str
         },
         registerWorker: async () => ({ installing: null, waiting: null, active: worker }),
         getToken: token,
+        isAnotherSignedIn: () => false,
+        endAddress: async isDue => {
+            if (isDue()) {
+                await end();
+            }
+        },
         writeCookie: value => {
             cookie.value = value;
         },
@@ -7620,18 +7627,16 @@ describe("the browser row", () => {
     });
 
     test("Turn on with the browser already allowing shows on only once the register settles", async () => {
-        // the load's own release has the browser's token at once; the Turn on's waits
-        let token: () => Promise<string> = async () => "fcm-1";
+        const held = deferred<string>();
+        const endAddress = jest.fn(async () => undefined);
         const h = await started({
             stored: { [pushOffKey(person)]: "true" },
-            push: fakeBrowserPush({ value: "granted" }, () => token()),
+            push: fakeBrowserPush({ value: "granted" }, () => held.promise, endAddress),
             pushSettings: pushSettings("off")
         });
         expect(h.shell.state.push).toBe("offered");
-        expect(h.deviceCalls.map(c => c.name)).toEqual(["chat_unregister_device"]);
+        expect(endAddress).toHaveBeenCalledTimes(1);
 
-        const held = deferred<string>();
-        token = () => held.promise;
         const turning = h.shell.turnOnPush();
         // busy from the click, before anything settles
         expect(h.shell.state.push).toBe("turning_on");
@@ -7641,7 +7646,7 @@ describe("the browser row", () => {
         held.resolve("fcm-1");
         await turning;
         expect(h.shell.state.push).toBe("on");
-        expect(h.deviceCalls.map(c => c.name)).toEqual(["chat_unregister_device", "chat_register_device"]);
+        expect(h.deviceCalls.map(c => c.name)).toEqual(["chat_register_device"]);
     });
 
     test("a Turn on takes the header's offer away at the click, and one that fails is told and Off again", async () => {
@@ -7662,16 +7667,17 @@ describe("the browser row", () => {
         expect(h.shell.state.push).toBe("offered");
     });
 
-    // Nothing is remembered of a release: a register whose answer was lost would leave such a
-    // memory standing, and the next person's load would skip the release it needed.
-    test("every load that will not register lets go the browser's token, even after an earlier load let it go", async () => {
+    // Nothing is remembered of a letting go: a register whose answer was lost would leave such a
+    // memory standing, and the next person's load would skip the letting go it needed.
+    test("every load that will not register ends the browser's address, even after an earlier load ended one", async () => {
         const stored: Record<string, string> = {};
-        const first = await started({ stored, push: fakeBrowserPush({ value: "granted" }), pushSettings: pushSettings("off") });
-        expect(first.deviceCalls.map(c => c.name)).toEqual(["chat_unregister_device"]);
+        const endAddress = jest.fn(async () => undefined);
+        const first = await started({ stored, push: fakeBrowserPush({ value: "granted" }, undefined, endAddress), pushSettings: pushSettings("off") });
+        expect(endAddress).toHaveBeenCalledTimes(1);
         first.shell.stop();
 
-        const next = await started({ stored, push: fakeBrowserPush({ value: "granted" }), pushSettings: pushSettings("off") });
-        expect(next.deviceCalls.map(c => c.name)).toEqual(["chat_unregister_device"]);
+        await started({ stored, push: fakeBrowserPush({ value: "granted" }, undefined, endAddress), pushSettings: pushSettings("off") });
+        expect(endAddress).toHaveBeenCalledTimes(2);
     });
 
     test("a choice is kept per church and person, so another person on the browser registers only on their own yes", async () => {
@@ -7682,7 +7688,7 @@ describe("the browser row", () => {
         expect(ada.shell.state.push).toBe("offered");
         ada.shell.stop();
 
-        // Ben said yes on this browser before; Cy never chose here, so her load lets the token go
+        // Ben said yes on this browser before; Cy never chose here, so that load ends the address
         const ben = "a0000009-0000-4000-8000-000000000000";
         stored[pushOffKey(ben)] = "false";
         const benLoad = await started({ stored, personAliasGuid: ben, push: fakeBrowserPush({ value: "granted" }), pushSettings: pushSettings("off") });
@@ -7691,16 +7697,21 @@ describe("the browser row", () => {
         benLoad.shell.stop();
 
         const cy = "a000000e-0000-4000-8000-000000000000";
-        const cyLoad = await started({ stored, personAliasGuid: cy, push: fakeBrowserPush({ value: "granted" }), pushSettings: pushSettings("off") });
-        expect(cyLoad.deviceCalls.map(c => c.name)).toEqual(["chat_unregister_device"]);
+        const endAddress = jest.fn(async () => undefined);
+        const cyLoad = await started({ stored, personAliasGuid: cy, push: fakeBrowserPush({ value: "granted" }, undefined, endAddress), pushSettings: pushSettings("off") });
+        expect(endAddress).toHaveBeenCalledTimes(1);
+        expect(cyLoad.deviceCalls).toEqual([]);
         expect(cyLoad.shell.state.push).toBe("offered");
 
         expect(stored[pushOffKey(person)]).toBe("true");
         expect(stored[pushOffKey(cy)]).toBeUndefined();
     });
 
-    test("an unregister the platform refuses is told, and the browser stays turned off", async () => {
-        const h = await started({ stored: { [pushOffKey(person)]: "false" }, push: fakeBrowserPush({ value: "granted" }), pushSettings: pushSettings("off") });
+    test("an unregister the platform refuses, in a browser that cannot end its address, is told, and the browser stays turned off", async () => {
+        const push = fakeBrowserPush({ value: "granted" }, undefined, async () => {
+            throw new Error("blocked");
+        });
+        const h = await started({ stored: { [pushOffKey(person)]: "false" }, push, pushSettings: pushSettings("off") });
         h.deviceAnswer.value = { status: 500, body: { code: "rpc.unavailable", message: "x" } };
 
         await h.shell.turnOffPush();

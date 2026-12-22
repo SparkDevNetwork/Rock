@@ -17,7 +17,7 @@
 // Only Rock writes the sign-in mark. Cached pages and open tabs must read it afresh.
 import { readFileSync } from "fs";
 import { resolve } from "path";
-import { browserSignInMark, createBrowserShellBuilder, probeHeartbeatWorker, signInMarkCookieName } from "../../../../src/Communication/Chat/ChatShell/browserShell.partial";
+import { browserSignInMark, createBrowserShellBuilder, desktopDeviceKey, probeHeartbeatWorker, pushTurnName, signInMarkCookieName, signOutMarkerPair } from "../../../../src/Communication/Chat/ChatShell/browserShell.partial";
 import { ShellOptions } from "../../../../src/Communication/Chat/ChatShell/shell.partial";
 import { createDrafts } from "../../../../src/Communication/Chat/ChatShell/composables/useDrafts.partial";
 import { createPushRegistration } from "../../../../src/Communication/Chat/ChatShell/composables/usePush.partial";
@@ -199,7 +199,7 @@ describe("the browser's push", () => {
     /** A browser with web push: a service worker container, notifications and a push manager. */
     function withWebPush(): () => void {
         const host = window as unknown as Record<string, unknown>;
-        Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: {} });
+        Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: { getRegistration: async () => undefined } });
         host.Notification = { permission: "granted", requestPermission: jest.fn() };
         host.PushManager = function PushManager(): void { /* present is all push asks */ };
         return () => {
@@ -208,6 +208,151 @@ describe("the browser's push", () => {
             delete host.PushManager;
         };
     }
+
+    describe("this browser's address", () => {
+        const scope = "/Scripts/Rock/Chat/";
+        let restore: () => void;
+
+        beforeEach(() => {
+            restore = withWebPush();
+        });
+
+        afterEach(() => {
+            restore();
+            localStorage.removeItem(desktopDeviceKey);
+        });
+
+        /** Push as the block hands it to the shell, over a service worker container of the test's. */
+        function pushOver(serviceWorker: Record<string, unknown>): NonNullable<ShellOptions["push"]> {
+            Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: serviceWorker });
+            const options = createBrowserShellBuilder({
+                linkedChannelId: null, areSharedChannelsFilteredByCampus: false, notify: jest.fn(),
+                announce: jest.fn(), invokeBlockAction: jest.fn(), mentionViews: {} as never
+            })({ personAliasGuid: owner } as never) as unknown as ShellOptions;
+            return options.push!;
+        }
+
+        /** The worker container of a browser whose address ends as the test says. */
+        function browser(unsubscribe: () => Promise<boolean> = async () => true): { container: { getRegistration: jest.Mock }, unsubscribe: jest.Mock, postMessage: jest.Mock, pushManager: { getSubscription: jest.Mock } } {
+            const ends = jest.fn(unsubscribe);
+            const postMessage = jest.fn();
+            const pushManager = { getSubscription: jest.fn(async (): Promise<unknown> => ({ unsubscribe: ends })) };
+            const getRegistration = jest.fn(async (): Promise<unknown> => ({ scope: window.location.origin + scope, active: { postMessage }, pushManager }));
+            return { container: { getRegistration }, unsubscribe: ends, postMessage, pushManager };
+        }
+
+        test("ends where it is due, and only chat's own", async () => {
+            const { container, unsubscribe, pushManager } = browser();
+            const push = pushOver(container);
+
+            await push.endAddress(() => false);
+            expect(unsubscribe).not.toHaveBeenCalled();
+
+            await push.endAddress(() => true);
+            expect(container.getRegistration).toHaveBeenCalledWith(scope);
+            expect(unsubscribe).toHaveBeenCalledTimes(1);
+
+            // a church's site-wide worker, which the browser answers where chat has none
+            container.getRegistration.mockResolvedValueOnce({ scope: window.location.origin + "/", pushManager });
+            await push.endAddress(() => true);
+            container.getRegistration.mockResolvedValueOnce(undefined);
+            await push.endAddress(() => true);
+            pushManager.getSubscription.mockResolvedValueOnce(null);
+            await push.endAddress(() => true);
+            expect(unsubscribe).toHaveBeenCalledTimes(1);
+        });
+
+        test("a browser that cannot find its worker fails only where there was something to end, and is asked all the same", async () => {
+            const { container } = browser();
+            const push = pushOver(container);
+            container.getRegistration.mockRejectedValue(new Error("temporary"));
+
+            await expect(push.endAddress(() => false)).resolves.toBeUndefined();
+            const isDue = jest.fn(() => true);
+            await expect(push.endAddress(isDue)).rejects.toThrow("temporary");
+            expect(isDue).toHaveBeenCalledTimes(1);
+        });
+
+        test("a sign-out left unfinished ends it whoever asks, clears the last person's alerts and only then the marker", async () => {
+            cookies = signOutMarkerPair;
+            const { container, unsubscribe, postMessage } = browser();
+            unsubscribe.mockRejectedValueOnce(new Error("blocked"));
+            const push = pushOver(container);
+
+            await expect(push.endAddress(() => false)).rejects.toThrow("blocked");
+            expect(written).toEqual([]);
+
+            await push.endAddress(() => false);
+            expect(unsubscribe).toHaveBeenCalledTimes(2);
+            expect(postMessage).toHaveBeenCalledWith({ type: "chat.push.dismiss" });
+            expect(written).toEqual([expect.stringMatching(/^rock_chat_dismiss=.*path=\/.*max-age=0/)]);
+        });
+
+        test("the desktop app forgets its installation, on the page's word or an unfinished sign-out's", async () => {
+            window.rockChatDesktop = {} as never;
+            try {
+                const push = pushOver({});
+                for (const act of ["due", "sign-out"]) {
+                    localStorage.setItem(desktopDeviceKey, "installation");
+                    await push.endAddress(() => false);
+                    expect(localStorage.getItem(desktopDeviceKey)).toBe("installation");
+                    cookies = act === "sign-out" ? signOutMarkerPair : "";
+                    await push.endAddress(() => act === "due");
+                    expect(localStorage.getItem(desktopDeviceKey)).toBeNull();
+                }
+            }
+            finally {
+                delete window.rockChatDesktop;
+            }
+        });
+
+        test.each(["Web Locks", "a browser without them"])("one turn at a time, the question asked within it (%s)", async kind => {
+            let last: Promise<unknown> = Promise.resolve();
+            const request = jest.fn((_name: string, work: () => Promise<void>) => last = last.then(work));
+            if (kind === "Web Locks") {
+                Object.defineProperty(navigator, "locks", { configurable: true, value: { request } });
+            }
+            try {
+                let end!: (value: boolean) => void;
+                const { container } = browser(() => new Promise<boolean>(done => end = done));
+                const push = pushOver(container);
+                const first = push.endAddress(() => true);
+                await new Promise(done => setTimeout(done));
+                const isDue = jest.fn(() => false);
+                const second = push.endAddress(isDue);
+                await new Promise(done => setTimeout(done));
+                expect(isDue).not.toHaveBeenCalled();
+
+                end(true);
+                await Promise.all([first, second]);
+                expect(isDue).toHaveBeenCalledTimes(1);
+                expect(request.mock.calls.map(call => call[0])).toEqual(kind === "Web Locks" ? [pushTurnName, pushTurnName] : []);
+            }
+            finally {
+                delete (navigator as unknown as { locks?: unknown }).locks;
+            }
+        });
+
+        test("somebody else is signed in only where the mark names them", () => {
+            const push = pushOver({});
+            for (const [mark, isAnother] of [["", false], [`${owner}.kept`, false], [`${owner}.session`, false],
+                ["b0000001-0000-4000-8000-000000000000.kept", true], ["b0000001-0000-4000-8000-000000000000.session", true]] as const) {
+                cookies = mark ? `${signInMarkCookieName}=${mark}` : "";
+                expect(push.isAnotherSignedIn()).toBe(isAnother);
+            }
+        });
+
+        test("Rock's marker and its script use the very names chat does", () => {
+            const root = resolve(__dirname, "../../../../../");
+            const helper = readFileSync(resolve(root, "Rock/Communication/Chat/Platform/Session/ChatSessionHelper.cs"), "utf8");
+            const script = readFileSync(resolve(root, "RockWeb/Scripts/Rock/Chat/chatPushDismiss.js"), "utf8");
+
+            expect(/DismissCookieName\s*=\s*"([^"]+)"/.exec(helper)?.[1] + "=1").toBe(signOutMarkerPair);
+            for (const name of [pushTurnName, desktopDeviceKey, signOutMarkerPair]) {
+                expect(script).toContain(name);
+            }
+        });
+    });
 
     test("a remembered login after a lapsed short login enables only the current owner", () => {
         const restore = withWebPush();

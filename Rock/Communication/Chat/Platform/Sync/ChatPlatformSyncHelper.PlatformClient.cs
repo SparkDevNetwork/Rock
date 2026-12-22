@@ -223,11 +223,11 @@ namespace Rock.Communication.Chat.Platform.Sync
                 bool? removed = null;
                 var body = new JObject { ["p_token"] = deviceToken }.ToString( Formatting.None );
 
-                // Retried as a sign-out's other calls are. A retry that lands after the next person on
-                // this browser registered the same token removes their registration too, since the
-                // platform removes a token by holding it; that fails closed, a browser with no push
-                // until its next page load registers it again, and never sends one person's
-                // notifications to another.
+                // Retried as a sign-out's other calls are. A retry can land after the next person on
+                // this browser turned push on: the browser ended the address this token stands for when
+                // the last person left, or the desktop app forgot the installation, so theirs is another
+                // token and this removes nothing of theirs. Where it could not be ended, chat registers
+                // nobody until it is.
                 SendWithRetry(
                     () => BuildDataRequest( UnregisterDevicePath, new StringContent( body, Encoding.UTF8, "application/json" ) ),
                     ( response, statusCode, answer ) =>
