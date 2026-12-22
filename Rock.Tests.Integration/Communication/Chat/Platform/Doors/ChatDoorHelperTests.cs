@@ -972,6 +972,61 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         }
 
         [TestMethod]
+        [DataRow( "a direct message", 6.5, 1.5 )]
+        [DataRow( "a post into a channel", 8.0, 0.0 )]
+        public void AWorkflowPostsNothingWithTooLittleTimeLeftToHearTheAnswer( string kind, double pushSeconds, double questionSeconds )
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var ann = scene.AddChatPerson( "Ann", isOpenDmAllowed: true );
+                var ben = scene.AddChatPerson( "Ben", isOpenDmAllowed: true );
+                var room = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Announcements" );
+                scene.Fixture.AddMember( room, ann );
+                Assert.AreEqual( "ok", scene.Start( ann, scene.Alias( ben ) ).Code );
+                scene.WaitForPushes();
+                Func<ChatDoorOutcome> send = () => kind == "a direct message"
+                    ? scene.SendWorkflowDirectMessage( ann, ben, "Hello" )
+                    : scene.SendWorkflowChannelMessage( room, ann, "Hello" );
+
+                // Everything before the post succeeds, and the post's own answer would come late.
+                scene.Platform.PushDelay = TimeSpan.FromSeconds( pushSeconds );
+                scene.Platform.FindDelay = TimeSpan.FromSeconds( questionSeconds );
+                scene.Platform.PostDelay = TimeSpan.FromSeconds( 2.5 );
+
+                var held = send();
+                Assert.AreEqual( questionSeconds > 0 ? 1 : 0, scene.Platform.FindCalls.Count, "the push was taken in time" );
+                Assert.AreEqual( 0, scene.Platform.Posts, "a message said not to be sent is not in chat, or the next try would double it" );
+                Assert.AreEqual( "rpc.unavailable", held.Code, held.Message );
+                StringAssert.Contains( held.Message, "Nothing was sent; try again in a few minutes" );
+
+                scene.Platform.PushDelay = scene.Platform.FindDelay = scene.Platform.PostDelay = TimeSpan.Zero;
+                var sent = send();
+                Assert.AreEqual( "ok", sent.Code, sent.Message );
+                Assert.AreEqual( 1, scene.Platform.Posts, "the next try posts it, once" );
+            }
+        }
+
+        [TestMethod]
+        public void AWorkflowsMessageStillGoesWhereEveryAnswerIsSlowButInTime()
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var ann = scene.AddChatPerson( "Ann", isOpenDmAllowed: true );
+                var ben = scene.AddChatPerson( "Ben", isOpenDmAllowed: true );
+                Assert.AreEqual( "ok", scene.Start( ann, scene.Alias( ben ) ).Code );
+                scene.WaitForPushes();
+
+                scene.Platform.PushDelay = TimeSpan.FromSeconds( 2 );
+                scene.Platform.FindDelay = TimeSpan.FromSeconds( 1 );
+                scene.Platform.PostDelay = TimeSpan.FromSeconds( 2.5 );
+
+                var sent = scene.SendWorkflowDirectMessage( ann, ben, "Hello" );
+                Assert.AreEqual( "ok", sent.Code, sent.Message );
+                Assert.AreEqual( 1, scene.Platform.Posts );
+            }
+        }
+
+        [TestMethod]
         public void AWorkflowsMessageIsNotPostedWhereItsNewConversationHasNotReachedChat()
         {
             using ( var scene = new ChatDoorScene() )

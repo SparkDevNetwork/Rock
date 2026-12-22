@@ -81,6 +81,11 @@ namespace Rock.Communication.Chat.Platform.Doors
         // The immediate sync's own background timeout, so a workflow waits as long as a push may take.
         private static readonly TimeSpan WorkflowWait = TimeSpan.FromSeconds( 10 );
 
+        // The least of that wait a post starts with. A line a door posts for a person is given two
+        // seconds; a workflow may run again and post twice where only the answer was late, so its
+        // post is given one more.
+        private static readonly TimeSpan PostReserve = TimeSpan.FromSeconds( 3 );
+
         // The platform's limits rather than Rock's own, so a door refuses exactly what the platform
         // and every client do: the most people a conversation takes besides the one starting it,
         // and the longest name it carries.
@@ -907,11 +912,17 @@ namespace Rock.Communication.Chat.Platform.Doors
 
         /// <summary>
         /// Posts through the platform under the church's sync credential, within what is left of
-        /// the workflow's wait.
+        /// the workflow's wait, or not at all where that is too little to hear the answer in.
         /// </summary>
         private static async Task<ChatDoorOutcome> PostAsync( ChatPlatformConfiguration configuration, Guid channelGuid, string body, Guid? senderAliasGuid, Stopwatch stopwatch )
         {
-            using ( var timeout = new CancellationTokenSource( Remaining( stopwatch ) ) )
+            var remaining = Remaining( stopwatch );
+            if ( remaining < PostReserve )
+            {
+                return Outcome( UnavailableCode, "Chat took too long to answer. Nothing was sent; try again in a few minutes." );
+            }
+
+            using ( var timeout = new CancellationTokenSource( remaining ) )
             {
                 var answer = await ChatPlatformSyncHelper.SendSystemMessageAsync( configuration, channelGuid, body, senderAliasGuid, null, timeout.Token ).ConfigureAwait( false );
 

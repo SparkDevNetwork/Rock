@@ -621,6 +621,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         public bool IsPostFailing { get; set; }
 
         /// <summary>
+        /// How long a post that was taken goes unanswered.
+        /// </summary>
+        public TimeSpan PostDelay { get; set; } = TimeSpan.Zero;
+
+        /// <summary>
         /// The people the platform holds in a room, by the pushes it took.
         /// </summary>
         public List<Guid> HeldIn( Guid channelGuid )
@@ -684,6 +689,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                         SystemKind = ( string ) post["p_system_kind"]
                     } );
                 }
+
+                await Task.Delay( PostDelay, cancellationToken );
 
                 return Answer( "{\"id\":1,\"created_at\":\"2026-10-06T00:00:00.000000+00:00\"}" );
             }
