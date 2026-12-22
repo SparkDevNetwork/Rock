@@ -30,7 +30,7 @@
              ref="frameElement"
              class="chat-frame"
              :class="{ 'is-pane-motion-on': paneMove === 'slide' }"
-             :inert="isWelcomeShown || undefined"
+             :inert="isFrameCovered || undefined"
              data-testid="chat-frame"
              :data-pane="pane"
              :data-under="paneUnder"
@@ -1994,6 +1994,9 @@
 
     /** Whether the connection state shows centred, in place of a chat that never loaded. */
     const isConnectionCentred = computed((): boolean => !isPromptShown.value && !isRefused.value && shell.value.state.connection.cause !== "ok" && shell.value.state.connection.isFirstLoad);
+
+    /** Whether something stands over the whole frame, which is out of reach under it. */
+    const isFrameCovered = computed((): boolean => isWelcomeShown.value || isConnectionCentred.value);
 
     // Says the outage is over once, politely, as the state closes over a chat that had loaded; a
     // first load that opens says nothing, as any load that lands says nothing.

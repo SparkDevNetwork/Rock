@@ -2344,6 +2344,30 @@ describe("the connection strip and the conversation header", () => {
     });
 });
 
+describe("the connection state over a chat that never loaded", () => {
+    test("puts the chat it covers out of reach until chat loads", async () => {
+        const w = await mountBlock(1200);
+        const frame = w.get("[data-testid='chat-frame']");
+        Object.assign(mockShell!.state.connection as object, { cause: "ourSide", isFirstLoad: true });
+        await settle();
+
+        expect(w.get("[data-testid='connection-retry']").element.closest("[inert]")).toBeNull();
+        expect(frame.attributes("inert")).toBeDefined();
+
+        Object.assign(mockShell!.state.connection as object, { cause: "ok", isFirstLoad: false });
+        await settle();
+        expect(frame.attributes("inert")).toBeUndefined();
+    });
+
+    test("the strip over a chat that has loaded leaves it in reach", async () => {
+        const w = await mountBlock(1200);
+        Object.assign(mockShell!.state.connection as object, { cause: "offline", isFirstLoad: false });
+        await settle();
+
+        expect(w.get("[data-testid='chat-frame']").attributes("inert")).toBeUndefined();
+    });
+});
+
 describe("with nothing open", () => {
     test("draws no header bar and no composer, and asks for a conversation", async () => {
         const w = await mountBlock(1200);
