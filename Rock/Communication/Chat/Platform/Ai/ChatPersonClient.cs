@@ -279,8 +279,11 @@ namespace Rock.Communication.Chat.Platform.Ai
                         }
                     }
                 }
-                catch ( Exception exception ) when ( ( exception is HttpRequestException || exception is OperationCanceledException || exception is IOException ) && !cancellationToken.IsCancellationRequested )
+                catch ( Exception exception ) when ( exception is HttpRequestException || exception is OperationCanceledException || exception is IOException )
                 {
+                    // A call ended early is told as that, whatever broke at the same moment.
+                    cancellationToken.ThrowIfCancellationRequested();
+
                     // The kind of failure only: a message can carry the address and what was sent.
                     failure = exception.GetType().Name;
                     if ( isLast )

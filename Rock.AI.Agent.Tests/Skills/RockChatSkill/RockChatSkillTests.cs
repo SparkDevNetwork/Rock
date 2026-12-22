@@ -18,6 +18,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 
 using Microsoft.Extensions.DependencyInjection;
@@ -93,7 +94,13 @@ public partial class RockChatSkillTests
 
     private List<JObject> _sidebar;
 
+    // Who the platform says was ever in a direct message, where it is not who Rock has in it.
+    private Dictionary<Guid, JObject> _pastPeople;
+
     private int _nextId = 100;
+
+    // The time the next calls may take, or null for the usual.
+    private CancellationTokenSource _callTime;
 
     [TestInitialize]
     public void TestInitialize()
@@ -160,14 +167,14 @@ public partial class RockChatSkillTests
         var allowed = new[]
         {
             "chat_ai_begin_call", "chat_ai_finish_call", "chat_ai_prepare_message", "chat_get_bootstrap", "chat_get_history",
-            "chat_get_thread_history", "chat_list_mentions", "chat_search_messages", "chat_search_people", "chat_list_directory", "chat_get_person"
+            "chat_get_thread_history", "chat_ai_get_past_people", "chat_list_mentions", "chat_search_messages", "chat_search_people", "chat_list_directory", "chat_get_person"
         };
         Assert.AreEqual( 0, called.Except( allowed ).Count(), string.Join( ", ", called.Except( allowed ) ) );
     }
 
     [TestMethod]
-    [DynamicData( nameof( AllTools ) )]
-    public async Task ATool_StoppedWhileItRan_GivesNothing( string tool )
+    [DynamicData( nameof( ReadingTools ) )]
+    public async Task AReadingTool_StoppedWhileItRan_GivesNothing( string tool )
     {
         Say( Commons, _anna, "Hello" );
         _platform.On( "chat_ai_finish_call", _ => new JObject { ["was_running"] = false } );
@@ -176,6 +183,25 @@ public partial class RockChatSkillTests
 
         Assert.AreEqual( ToolStatus.Error, result.GetStatus() );
         Assert.IsFalse( JsonSerializer.Serialize( result ).Contains( "Hello" ) );
+    }
+
+    [TestMethod]
+    [DynamicData( nameof( AllTools ) )]
+    public async Task ATool_WhoseTimeIsUp_SaysSoAndIsFinished( string tool )
+    {
+        // The time runs out as the first thing after the gate is read.
+        _callTime = new CancellationTokenSource();
+        foreach ( var name in new[] { "chat_get_bootstrap", "chat_get_history", "chat_search_messages", "chat_list_mentions" } )
+        {
+            _platform.On( name, _ =>
+            {
+                _callTime.Cancel();
+                throw new System.Net.Http.HttpRequestException();
+            } );
+        }
+
+        AssertRefused( "Chat took too long to answer. Try again in a minute, or ask for less.", await CallAsync( tool ) );
+        Assert.IsTrue( ( bool ) _platform.CallsOf( "chat_ai_finish_call" ).Single()["p_is_refused"] );
     }
 
     [TestMethod]
@@ -291,6 +317,11 @@ public partial class RockChatSkillTests
             Wait = ( duration, cancellationToken ) => Task.CompletedTask
         };
 
+        if ( _callTime != null )
+        {
+            skill.StartCallTime = () => _callTime;
+        }
+
         return skill;
     }
 
@@ -363,6 +394,7 @@ public partial class RockChatSkillTests
         SeedRoom( 4, NoahDirect, "Chat Direct Message", DirectTypeId, false, _me, _noah );
 
         _rooms = new[] { Commons, Elders, AnnaDirect, NoahDirect }.ToDictionary( r => r, r => new List<JObject>() );
+        _pastPeople = new Dictionary<Guid, JObject>();
         _sidebar = _rooms.Keys.Select( r => new JObject { ["channel_id"] = r.ToString(), ["is_member"] = true, ["is_unread"] = true, ["can_post_code"] = null } ).ToList();
     }
 
@@ -441,9 +473,14 @@ public partial class RockChatSkillTests
                 page["read_cursor"] = null;
                 return page;
             } )
+            .On( "chat_ai_get_past_people", a => new JObject
+            {
+                ["conversations"] = new JArray( a["p_channel_ids"].Select( ReadRoom ).Select( r => _pastPeople.TryGetValue( r, out var past ) ? past : PastPeople( r, true, MembersOf( r ) ) ) )
+            } )
             .On( "chat_list_mentions", a =>
             {
-                var found = Newest( All( m => ( bool ) m["mentions_me"] ), a, "p_before_id" );
+                var room = ( string ) a["p_channel_id"];
+                var found = Newest( All( m => ( bool ) m["mentions_me"] ).Where( f => room == null || room == f.Room.ToString() ), a, "p_before_id" );
                 return new JObject { ["mentions"] = Rows( found.Rows ), ["has_more"] = found.HasMore };
             } )
             .On( "chat_search_messages", a =>
@@ -465,6 +502,17 @@ public partial class RockChatSkillTests
             } )
             .On( "chat_get_person", a => new JObject { ["is_self"] = ( string ) a["p_person_alias_guid"] == _me.PrimaryAliasGuid.ToString(), ["can_message"] = true, ["dm_channel_id"] = null } )
             .On( "chat_ai_prepare_message", a => new JObject { ["id"] = Guid.NewGuid().ToString(), ["expires_at"] = "2026-12-21T10:10:00+00:00" } );
+    }
+
+    private static JObject PastPeople( Guid room, bool isComplete, params Guid[] people )
+    {
+        return new JObject { ["channel_id"] = room.ToString(), ["people"] = new JArray( people.Select( p => p.ToString() ) ), ["is_complete"] = isComplete };
+    }
+
+    private Guid[] MembersOf( Guid room )
+    {
+        var groupId = _rockContext.Set<Group>().First( g => g.Guid == room ).Id;
+        return _rockContext.Set<GroupMember>().Where( m => m.GroupId == groupId ).ToList().Select( m => m.Person.PrimaryAliasGuid.Value ).ToArray();
     }
 
     private static Guid ReadRoom( JToken token )

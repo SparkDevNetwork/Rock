@@ -59,6 +59,26 @@ public partial class RockChatSkillTests
     }
 
     [TestMethod]
+    public async Task Prepare_WhoseEndWasNotHeard_StillSaysTheMessageWaits()
+    {
+        // The first answer was lost on its way, so asking again finds the call over already.
+        _platform.On( "chat_ai_finish_call", _ => new JObject { ["was_running"] = false } );
+        AssertSuccess( await Skill().AddOrUpdateMessageDraft( "Hi", Key( Commons ) ) );
+
+        _platform.On( "chat_ai_finish_call", _ => throw new FakeChatRefusal( "rpc.maintenance", "Chat is down." ) );
+        AssertSuccess( await Skill().AddOrUpdateMessageDraft( "Hi", Key( Commons ) ) );
+        Assert.AreEqual( 2, _platform.CallsOf( "chat_ai_prepare_message" ).Count );
+    }
+
+    [TestMethod]
+    public async Task Prepare_WithNoAnswer_DoesNotSayThatItFailed()
+    {
+        _platform.On( "chat_ai_prepare_message", _ => throw new System.Net.Http.HttpRequestException() );
+
+        AssertRefused( "Chat did not say whether the message is ready. Ask the person to look in Rock Chat before preparing it again.", await Skill().AddOrUpdateMessageDraft( "Hi", Key( Commons ) ) );
+    }
+
+    [TestMethod]
     public async Task Prepare_ForAPersonWithNoConversationYet_NamesThePerson()
     {
         AssertSuccess( await Skill().AddOrUpdateMessageDraft( "Hi Anna", personIdKey: Key( _anna ) ) );

@@ -114,6 +114,17 @@ public partial class RockChatSkillTests
     }
 
     [TestMethod]
+    public async Task ASearchThatEndsBeforeItStarts_IsToldTheDatesAreWrong()
+    {
+        var noon = new DateTime( 2026, 12, 20, 12, 0, 0 );
+        const string refusal = "The dates are wrong: since must be earlier than until.";
+
+        AssertRefused( refusal, await Skill().SearchMessages( "hello", since: noon, until: noon ) );
+        AssertRefused( refusal, await Skill().SearchMessages( mentionsMe: true, since: noon.AddDays( 1 ), until: noon ) );
+        AssertSuccess( await Skill().SearchMessages( "hello", since: noon, until: noon.AddMinutes( 1 ) ) );
+    }
+
+    [TestMethod]
     public async Task ASearchOf200000Letters_IsRefusedInPlainWords()
     {
         AssertRefused( "Search for 2 to 200 characters and up to 8 words.", await Skill().SearchMessages( new string( 'a', 200000 ) ) );

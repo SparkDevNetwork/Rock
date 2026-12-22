@@ -65,7 +65,7 @@ internal sealed partial class RockChatSkill
                 .Select( r => r.ChannelGuid.Value );
 
             // The sort is a stable one, so within each kind the person's own sidebar order holds.
-            var conversations = reading.Filter.FilterConversations( rows )
+            var conversations = ( await reading.Filter.FilterConversationsAsync( rows ) )
                 .OrderBy( c => c.Kind != ChatAiConversation.ChannelKind ? 0 : mentioned.Contains( c.ChannelGuid ) ? 1 : 2 )
                 .Select( c =>
                 {
@@ -89,16 +89,57 @@ internal sealed partial class RockChatSkill
     /// </summary>
     private static async Task<HashSet<Guid>> ReadMentionedRoomsAsync( ChatReading reading, JObject sidebar )
     {
-        var unread = new HashSet<long>( Rows( sidebar["me"]?["unread_mentions"] ).Select( m => ( long? ) m["message_id"] ?? 0 ) );
-        if ( unread.Count == 0 )
+        // The newest few are named one by one, and the rest only counted by room. Neither says who
+        // wrote them, so the messages themselves are read.
+        var named = Rows( sidebar["me"]?["unread_mentions"] ).ToList();
+        var namedIds = new HashSet<long>( named.Select( m => ( long? ) m["message_id"] ?? 0 ) );
+        var readUpTo = Rows( sidebar["channels"] )
+            .Where( r => ReadGuid( r["channel_id"] ).HasValue && ( ( int? ) r["mention_count"] > 0 || ( int? ) r["all_mention_count"] > 0 ) )
+            .ToDictionary( r => ReadGuid( r["channel_id"] ).Value, r => ( long? ) r["read_cursor"] ?? 0 );
+        var mentioned = new HashSet<Guid>();
+
+        bool IsUnread( ChatAiFoundMessage found )
         {
-            return new HashSet<Guid>();
+            var id = ( long? ) found.Message["id"] ?? 0;
+            var isInRoom = ( long? ) found.Message["parent_id"] == null || ( bool? ) found.Message["shown_in_channel"] == true;
+
+            return namedIds.Contains( id ) || ( isInRoom && readUpTo.TryGetValue( found.ChannelGuid, out var cursor ) && id > cursor );
         }
 
-        var answer = await reading.CallAsync( "chat_list_mentions", new JObject { ["p_limit"] = MaxConversations } );
-        var messages = reading.Filter.FilterMessages( Rows( answer["mentions"] ).Select( FoundIn ) );
+        async Task ReadAsync( JObject paging )
+        {
+            paging["p_limit"] = MaxConversations;
+            var answer = await reading.CallAsync( "chat_list_mentions", paging );
+            var unread = Rows( answer["mentions"] ).Select( FoundIn ).Where( f => f.Message != null && IsUnread( f ) );
 
-        return new HashSet<Guid>( messages.Where( m => unread.Contains( m.MessageId ) ).Select( m => m.Conversation.ChannelGuid ) );
+            mentioned.UnionWith( ( await reading.Filter.FilterMessagesAsync( unread ) ).Select( m => m.Conversation.ChannelGuid ) );
+        }
+
+        var rooms = named.Select( m => ReadGuid( m["channel_id"] ) ).Where( g => g.HasValue ).Select( g => g.Value ).Union( readUpTo.Keys ).ToList();
+        if ( rooms.Count == 0 )
+        {
+            return mentioned;
+        }
+
+        await ReadAsync( new JObject() );
+
+        // A room the newest hundred did not settle is read by itself, from its newest unread mention.
+        foreach ( var room in await reading.Filter.FilterConversationsAsync( rooms ) )
+        {
+            if ( !mentioned.Contains( room.ChannelGuid ) )
+            {
+                var newest = named.FirstOrDefault( m => ReadGuid( m["channel_id"] ) == room.ChannelGuid && m["created_at"]?.Type == JTokenType.String );
+
+                await ReadAsync( new JObject
+                {
+                    ["p_channel_id"] = room.ChannelGuid.ToString(),
+                    ["p_before_created_at"] = newest?["created_at"],
+                    ["p_before_id"] = newest == null ? ( long? ) null : ( long ) newest["message_id"] + 1
+                } );
+            }
+        }
+
+        return mentioned;
     }
 
     /// <summary>

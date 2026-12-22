@@ -17,6 +17,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -57,6 +58,39 @@ public partial class RockChatSkillTests
 
         Assert.IsFalse( Json( result ).Contains( "Noah" ) );
         Assert.IsFalse( Conversations( result ).Any( c => c.MentionsYou == true ) );
+        Assert.AreEqual( 0, Conversations( await Skill().ListUnreadConversations( mentionsOnly: true ) ).Count );
+    }
+
+    [TestMethod]
+    public async Task ListUnread_FindsAMentionOlderThanTheNewestHundred()
+    {
+        var old = Say( Elders, _anna, "Ted, long ago", isMention: true );
+        for ( var i = 0; i < 100; i++ )
+        {
+            Say( Commons, _noah, "Ted, hidden", isMention: true );
+        }
+
+        // The platform names only the newest unread mentions one by one, and counts the rest by room.
+        _platform.On( "chat_get_bootstrap", _ => new JObject { ["channels"] = new JArray( _sidebar ), ["me"] = new JObject { ["unread_mentions"] = new JArray() } } );
+        _sidebar[0]["mention_count"] = 100;
+        _sidebar[1]["mention_count"] = 1;
+        _sidebar[1]["read_cursor"] = old - 1;
+
+        Assert.AreEqual( "Elders", Conversations( await Skill().ListUnreadConversations( mentionsOnly: true ) ).Single().Name );
+
+        // One read of the newest, then one of each room it did not settle.
+        Assert.AreEqual( 3, _platform.CallsOf( "chat_list_mentions" ).Count );
+    }
+
+    [TestMethod]
+    public async Task ListUnread_TellsOfNoMentionThatWasRead()
+    {
+        var read = Say( Commons, _anna, "Ted, read", isMention: true );
+        Say( Commons, _noah, "Ted, hidden", isMention: true );
+        _platform.On( "chat_get_bootstrap", _ => new JObject { ["channels"] = new JArray( _sidebar ), ["me"] = new JObject { ["unread_mentions"] = new JArray() } } );
+        _sidebar[0]["all_mention_count"] = 1;
+        _sidebar[0]["read_cursor"] = read;
+
         Assert.AreEqual( 0, Conversations( await Skill().ListUnreadConversations( mentionsOnly: true ) ).Count );
     }
 
@@ -146,6 +180,51 @@ public partial class RockChatSkillTests
     }
 
     [TestMethod]
+    public async Task ListMessages_WhoseTimeIsUp_GivesTheWholeReads_AndCanGoOn()
+    {
+        for ( var i = 0; i < 120; i++ )
+        {
+            Say( Commons, i % 10 == 0 ? _anna : _noah, "Message " + i );
+        }
+
+        _callTime = new CancellationTokenSource();
+        _platform.On( "chat_get_history", a =>
+        {
+            if ( _platform.CallsOf( "chat_get_history" ).Count == 2 )
+            {
+                _callTime.Cancel();
+                throw new System.Net.Http.HttpRequestException();
+            }
+
+            return Page( _rooms[Commons], a );
+        } );
+
+        var first = Messages( await Skill().ListMessages( Key( Commons ) ) );
+        Assert.AreEqual( 5, first.Messages.Count );
+        Assert.AreEqual( 5, ( int ) _platform.CallsOf( "chat_ai_finish_call" ).Single()["p_message_count"] );
+
+        _callTime = null;
+        var second = Messages( await Skill().ListMessages( Key( Commons ), cursor: first.NextCursor ) );
+
+        CollectionAssert.AreEqual( Enumerable.Range( 0, 12 ).Select( i => "Message " + ( i * 10 ) ).ToList(), Texts( second ).Concat( Texts( first ) ).ToList() );
+        Assert.IsNull( second.NextCursor );
+    }
+
+    [TestMethod]
+    public async Task AThread_WhoseTimeIsUp_IsNotToldAsMissing()
+    {
+        var root = Say( Commons, _anna, "Who comes?" );
+        _callTime = new CancellationTokenSource();
+        _platform.On( "chat_get_history", _ =>
+        {
+            _callTime.Cancel();
+            throw new System.Net.Http.HttpRequestException();
+        } );
+
+        AssertRefused( "Chat took too long to answer. Try again in a minute, or ask for less.", await Skill().ListMessages( Key( Commons ), root ) );
+    }
+
+    [TestMethod]
     public async Task ACursor_TellsNothingAndFitsOnlyItsOwnRequest()
     {
         for ( var i = 0; i < 5; i++ )
@@ -189,6 +268,75 @@ public partial class RockChatSkillTests
         var page = Messages( await Skill().ListMessages( Key( Commons ), root ) );
 
         CollectionAssert.AreEqual( new[] { "Who comes?", "I do" }, Texts( page ) );
+    }
+
+    [TestMethod]
+    public async Task AThreadNeverOpened_IsUnread_AndItsFirstMessageIsNot()
+    {
+        var root = Say( Commons, _anna, "Who comes?" );
+        Say( Commons, _anna, "I do", root );
+
+        var page = Messages( await Skill().ListMessages( Key( Commons ), root ) );
+
+        CollectionAssert.AreEqual( new bool?[] { false, true }, page.Messages.Select( m => m.IsUnread ).ToList() );
+    }
+
+    [TestMethod]
+    public async Task AThreadThatStartsWithWithheldWords_IsAnsweredAsOneThatDoesNotExist()
+    {
+        var root = Say( Commons, _noah, "Who comes?" );
+        Say( Commons, _anna, "I do", root );
+
+        var hidden = await Skill().ListMessages( Key( Commons ), root );
+
+        Assert.AreEqual( Json( await Skill().ListMessages( Key( Commons ), 999999 ) ), Json( hidden ) );
+        AssertRefused( "That thread was not found in this conversation.", hidden );
+        AssertRefused( "That thread was not found in this conversation.", await Skill().AddOrUpdateMessageDraft( "Hi", Key( Commons ), threadMessageId: root ) );
+    }
+
+    [TestMethod]
+    public async Task AReply_NamesItsThreadOnlyWhereItsFirstMessageMayBeGiven()
+    {
+        var shown = Say( Commons, _anna, "Who comes?" );
+        var hidden = Say( Commons, _noah, "Who else?" );
+        Say( Commons, _anna, "hello one", shown );
+        Say( Commons, _anna, "hello two", hidden );
+
+        var page = Messages( await Skill().SearchMessages( "hello" ) );
+
+        CollectionAssert.AreEqual( new[] { "hello two", "hello one" }, Texts( page ) );
+        CollectionAssert.AreEqual( new long?[] { null, shown }, page.Messages.Select( m => m.ThreadMessageId ).ToList() );
+    }
+
+    [TestMethod]
+    [DataRow( "left" )]
+    [DataRow( "unknown" )]
+    [DataRow( "missing" )]
+    [DataRow( "stranger" )]
+    public async Task AGroupMessageAChildLeft_IsLeftOutWhole( string past )
+    {
+        var room = Guid.NewGuid();
+        var bea = SeedPerson( "Bea", 50 );
+        SeedRoom( 9, room, "Trip", DirectTypeId, false, _me, _anna, bea );
+        _rooms[room] = new List<JObject>();
+        _sidebar.Add( new JObject { ["channel_id"] = room.ToString(), ["is_member"] = true, ["is_unread"] = true, ["can_post_code"] = null } );
+        Say( room, _anna, "hello Noah" );
+
+        Assert.IsTrue( Conversations( await Skill().ListUnreadConversations() ).Any( c => c.Name == "Trip" ), "nobody left" );
+
+        // Rock keeps no row of someone who left, so only the platform knows.
+        var me = _me.PrimaryAliasGuid.Value;
+        var others = new[] { me, _anna.PrimaryAliasGuid.Value, bea.PrimaryAliasGuid.Value };
+        _pastPeople[room] = past == "left" ? PastPeople( room, true, others.Append( _noah.PrimaryAliasGuid.Value ).ToArray() )
+            : past == "unknown" ? PastPeople( room, false, others )
+            : past == "missing" ? PastPeople( Guid.NewGuid(), true, others )
+            : PastPeople( room, true, others.Append( Guid.NewGuid() ).ToArray() );
+
+        Assert.IsFalse( Conversations( await Skill().ListUnreadConversations() ).Any( c => c.Name == "Trip" ) );
+        Assert.IsFalse( Conversations( await Skill().SearchConversations( "Trip" ) ).Any() );
+        Assert.AreEqual( 0, Messages( await Skill().SearchMessages( "hello" ) ).Messages.Count );
+        AssertRefused( NotFound, await Skill().ListMessages( Key( room ) ) );
+        AssertRefused( NotFound, await Skill().AddOrUpdateMessageDraft( "Hi", Key( room ) ) );
     }
 
     [TestMethod]

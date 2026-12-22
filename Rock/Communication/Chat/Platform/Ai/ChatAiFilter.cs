@@ -21,6 +21,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 
 using Newtonsoft.Json.Linq;
 
@@ -69,6 +70,8 @@ namespace Rock.Communication.Chat.Platform.Ai
 
         private readonly RockContext _rockContext;
 
+        private readonly Func<List<Guid>, Task<Dictionary<Guid, List<Guid>>>> _readPastPeopleAsync;
+
         // Null for someone who is left out.
         private readonly Dictionary<Guid, ChatAiPerson> _people = new Dictionary<Guid, ChatAiPerson>();
 
@@ -86,9 +89,11 @@ namespace Rock.Communication.Chat.Platform.Ai
         /// </summary>
         /// <param name="caller">The person whose AI is calling.</param>
         /// <param name="isPrivateAllowed">Whether the call may read direct messages, group messages and private channels.</param>
+        /// <param name="readPastPeopleAsync">Asks the platform who was ever in each of these direct messages. One it does not know in full is left out of its answer.</param>
         /// <param name="rockContext">The context the people and rooms are read in.</param>
-        internal ChatAiFilter( Person caller, bool isPrivateAllowed, RockContext rockContext )
+        internal ChatAiFilter( Person caller, bool isPrivateAllowed, Func<List<Guid>, Task<Dictionary<Guid, List<Guid>>>> readPastPeopleAsync, RockContext rockContext )
         {
+            _readPastPeopleAsync = readPastPeopleAsync;
             _callerId = caller.Id;
             _isPrivateAllowed = isPrivateAllowed;
             _rockContext = rockContext;
@@ -103,11 +108,11 @@ namespace Rock.Communication.Chat.Platform.Ai
         /// </summary>
         /// <param name="found">The platform's messages, each with the room it is in.</param>
         /// <returns>The messages allowed, in the order given.</returns>
-        internal List<ChatAiMessage> FilterMessages( IEnumerable<ChatAiFoundMessage> found )
+        internal async Task<List<ChatAiMessage>> FilterMessagesAsync( IEnumerable<ChatAiFoundMessage> found )
         {
             var list = found.Where( f => f?.Message != null ).ToList();
 
-            LoadConversations( list.Select( f => f.ChannelGuid ).Concat( list.Select( f => ReadGuid( ( f.Message["quoted"] as JObject )?["channel_id"] ) ?? Guid.Empty ) ) );
+            await LoadConversationsAsync( list.Select( f => f.ChannelGuid ).Concat( list.Select( f => ReadGuid( ( f.Message["quoted"] as JObject )?["channel_id"] ) ?? Guid.Empty ) ) ).ConfigureAwait( false );
             LoadPeople( list.SelectMany( f => PeopleIn( f.Message ) ) );
 
             return list.Select( Build ).Where( m => m != null ).ToList();
@@ -118,10 +123,10 @@ namespace Rock.Communication.Chat.Platform.Ai
         /// </summary>
         /// <param name="channelGuids">The rooms the platform says the person can read.</param>
         /// <returns>The ones allowed, in the order given.</returns>
-        internal List<ChatAiConversation> FilterConversations( IEnumerable<Guid> channelGuids )
+        internal async Task<List<ChatAiConversation>> FilterConversationsAsync( IEnumerable<Guid> channelGuids )
         {
             var list = channelGuids.ToList();
-            LoadConversations( list );
+            await LoadConversationsAsync( list ).ConfigureAwait( false );
 
             return list.Select( g => Conversation( g ) ).Where( c => c != null ).ToList();
         }
@@ -333,7 +338,7 @@ namespace Rock.Communication.Chat.Platform.Ai
             }
         }
 
-        private void LoadConversations( IEnumerable<Guid> channelGuids )
+        private async Task LoadConversationsAsync( IEnumerable<Guid> channelGuids )
         {
             var missing = channelGuids.Distinct().Where( g => !_conversations.ContainsKey( g ) ).ToList();
             if ( missing.Count == 0 )
@@ -348,8 +353,7 @@ namespace Rock.Communication.Chat.Platform.Ai
 
             var directIds = groups.Where( g => g.GroupTypeId == directTypeId ).Select( g => g.Id ).ToList();
 
-            // Everyone who was ever in it, since a child who left still wrote to the others and they
-            // to them.
+            // Every row Rock has, one of somebody who left among them where it kept it.
             var members = directIds.Count == 0 || !_isPrivateAllowed
                 ? new List<DirectMember>()
                 : new GroupMemberService( _rockContext ).AsNoFilter().AsNoTracking()
@@ -358,13 +362,26 @@ namespace Rock.Communication.Chat.Platform.Ai
                     .ToList();
             var botPersonIds = ReadBotPersonIds( members.Select( m => m.Person.Id ) );
 
+            // Withheld whole when one person in it may not be shown: the others' half of it tells
+            // what they wrote.
+            var openDirects = groups
+                .Where( g => directIds.Contains( g.Id ) && members.Any( m => m.GroupId == g.Id ) && members.Where( m => m.GroupId == g.Id ).All( m => MayBeShown( m.Person, botPersonIds ) ) )
+                .Select( g => g.Guid )
+                .ToList();
+
+            // A child who left still wrote to the others and they to them, and Rock may have deleted
+            // the child's row. Only the platform, which holds the words, knows who was ever there.
+            var pastPeople = openDirects.Count == 0 ? new Dictionary<Guid, List<Guid>>() : await _readPastPeopleAsync( openDirects ).ConfigureAwait( false );
+            LoadPeople( pastPeople.Values.SelectMany( p => p ) );
+            openDirects.RemoveAll( g => !pastPeople.TryGetValue( g, out var past ) || past.Any( p => FindPerson( p ) == null ) );
+
             foreach ( var guid in missing )
             {
                 var group = groups.FirstOrDefault( g => g.Guid == guid );
                 _conversations[guid] = group == null
                     ? null
                     : group.GroupTypeId == directTypeId
-                        ? BuildDirect( group, members.Where( m => m.GroupId == group.Id ).ToList(), botPersonIds )
+                        ? openDirects.Contains( guid ) ? BuildDirect( group, members.Where( m => m.GroupId == group.Id ) ) : null
                         : BuildChannel( group );
             }
         }
@@ -378,15 +395,8 @@ namespace Rock.Communication.Chat.Platform.Ai
                 : new ChatAiConversation { GroupId = group.Id, ChannelGuid = group.Guid, Kind = ChatAiConversation.ChannelKind, Name = ChatAiText.ToOneLine( group.Name ), IsPrivate = isPrivate };
         }
 
-        private ChatAiConversation BuildDirect( Group group, List<DirectMember> members, HashSet<int> botPersonIds )
+        private ChatAiConversation BuildDirect( Group group, IEnumerable<DirectMember> members )
         {
-            // Withheld whole when one person in it may not be shown: the others' half of it tells
-            // what they wrote.
-            if ( !_isPrivateAllowed || members.Count == 0 || members.Any( m => !MayBeShown( m.Person, botPersonIds ) ) )
-            {
-                return null;
-            }
-
             var others = members.Where( m => m.IsCurrent && m.Person.Id != _callerId )
                 .Select( m => m.Person )
                 .GroupBy( p => p.Id )
@@ -494,7 +504,8 @@ namespace Rock.Communication.Chat.Platform.Ai
         public long MessageId { get; set; }
 
         /// <summary>
-        /// Gets or sets the first message of the thread it is a reply in, or null.
+        /// Gets or sets the first message of the thread it is a reply in, or null. Whether that
+        /// message may be given is not decided here, so an answer asks before it names it.
         /// </summary>
         public long? ThreadMessageId { get; set; }
 

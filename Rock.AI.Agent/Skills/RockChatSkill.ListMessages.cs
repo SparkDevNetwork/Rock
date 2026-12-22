@@ -59,11 +59,11 @@ internal sealed partial class RockChatSkill
             var size = ReadLimit( limit );
             var arguments = string.Join( "|", conversationIdKey, threadMessageId, WriteTime( since ) );
             var start = OpenCursor( nameof( ListMessages ), arguments, cursor );
-            var conversation = reading.RequireConversation();
+            var conversation = await reading.RequireConversationAsync();
 
-            if ( threadMessageId.HasValue && start == null )
+            if ( threadMessageId.HasValue )
             {
-                await RequireThreadInRoomAsync( reading, threadMessageId.Value );
+                await RequireThreadAsync( reading, threadMessageId.Value );
             }
 
             long? firstUnread = null;
@@ -74,7 +74,9 @@ internal sealed partial class RockChatSkill
                 paging[threadMessageId.HasValue ? "p_root_id" : "p_channel_id"] = threadMessageId.HasValue ? threadMessageId.Value : reading.ChannelGuid.ToString();
 
                 var answer = await reading.CallAsync( threadMessageId.HasValue ? "chat_get_thread_history" : "chat_get_history", paging, ConversationNotFound );
-                firstUnread = threadMessageId.HasValue ? ( long? ) answer["read_cursor"] + 1 : ( long? ) answer["first_unread_id"];
+
+                // A thread the person never opened has no place they read to, and all of it is unread.
+                firstUnread = threadMessageId.HasValue ? ( ( long? ) answer["read_cursor"] ?? 0 ) + 1 : ( long? ) answer["first_unread_id"];
 
                 var rows = Rows( answer["messages"] ).OrderByDescending( m => ( long ) m["id"] ).ToList();
                 var hasMore = ( bool? ) answer["has_more"] == true && rows.Count > 0;
@@ -99,7 +101,9 @@ internal sealed partial class RockChatSkill
             var messages = page.Messages.Select( m =>
             {
                 var result = ChatMessageResult.From( m, false );
-                result.IsUnread = !m.IsOwn && firstUnread.HasValue && m.MessageId >= firstUnread.Value;
+
+                // The message a thread starts with is the room's, and read or unread there.
+                result.IsUnread = !m.IsOwn && m.MessageId != threadMessageId && firstUnread.HasValue && m.MessageId >= firstUnread.Value;
                 return result;
             } ).Reverse().ToList();
 
@@ -120,21 +124,14 @@ internal sealed partial class RockChatSkill
     #region Helper Methods
 
     /// <summary>
-    /// Makes sure a thread is in the room the call names. The platform reads a thread by its first
-    /// message alone and does not say where it is, so without this a private conversation could be
-    /// read under the name of another room.
+    /// Makes sure a thread is in the room the call names and starts with words the AI may be given.
+    /// The platform reads a thread by its first message alone and does not say where it is, so
+    /// without this a private conversation could be read under the name of another room. A thread
+    /// somebody withheld started is told as one that does not exist.
     /// </summary>
-    private static async Task RequireThreadInRoomAsync( ChatReading reading, long threadMessageId )
+    private static async Task RequireThreadAsync( ChatReading reading, long threadMessageId )
     {
-        if ( threadMessageId < 1 || threadMessageId == long.MaxValue )
-        {
-            throw new ChatRefusal( ThreadNotFound );
-        }
-
-        var paging = new JObject { ["p_channel_id"] = reading.ChannelGuid.ToString(), ["p_before_id"] = threadMessageId + 1, ["p_limit"] = 1 };
-        var answer = await reading.CallAsync( "chat_get_history", paging, ConversationNotFound );
-
-        if ( !Rows( answer["messages"] ).Any( m => ( long? ) m["id"] == threadMessageId ) )
+        if ( !await IsThreadGivenAsync( reading, reading.ChannelGuid.Value, threadMessageId ) )
         {
             throw new ChatRefusal( ThreadNotFound );
         }

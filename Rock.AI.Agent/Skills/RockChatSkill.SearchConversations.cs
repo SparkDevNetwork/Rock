@@ -74,7 +74,7 @@ internal sealed partial class RockChatSkill
 
             // Matched on the name the AI is given and not on the platform's, so a conversation whose
             // people are withheld is not found by their names.
-            var conversations = reading.Filter.FilterConversations( channelGuids.Where( g => g.HasValue ).Select( g => g.Value ).Distinct() )
+            var conversations = ( await reading.Filter.FilterConversationsAsync( channelGuids.Where( g => g.HasValue ).Select( g => g.Value ).Distinct() ) )
                 .Where( c => Contains( c.Name, name ) || c.People?.Any( p => Contains( p, name ) ) == true )
                 .Select( ChatConversationResult.From )
                 .ToList();

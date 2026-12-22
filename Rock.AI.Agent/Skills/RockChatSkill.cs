@@ -68,6 +68,10 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
 
     private const string PersonNotFound = "Nobody was found.";
 
+    private const string NotAnswered = "Chat could not answer. Try again in a minute.";
+
+    private const string TookTooLong = "Chat took too long to answer. Try again in a minute, or ask for less.";
+
     private const string CursorPurpose = "Rock.Chat.Ai.Cursor";
 
     private const int DefaultPageSize = 20;
@@ -79,6 +83,12 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
     private const int ReadSize = 50;
 
     private const int MaxReads = 6;
+
+    // The most conversations the platform tells the past people of at once.
+    private const int MaxPastPeopleConversations = 500;
+
+    // The platform lets a call run for 60 seconds. This leaves time to tell it that the call is over.
+    private static readonly TimeSpan CallTime = TimeSpan.FromSeconds( 40 );
 
     #endregion
 
@@ -102,6 +112,11 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
     /// Gets or sets the client that calls the platform as the person. Replaced by tests.
     /// </summary>
     internal ChatPersonClient Client { get; set; } = ChatPersonClient.Default;
+
+    /// <summary>
+    /// Gets or sets how the time one call may take is started. Replaced by tests.
+    /// </summary>
+    internal Func<CancellationTokenSource> StartCallTime { get; set; } = () => new CancellationTokenSource( CallTime );
 
     #endregion
 
@@ -134,6 +149,7 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
     private async Task<AgentToolResult> RunAsync( string kind, int maxMessages, string conversationIdKey, Func<ChatReading, Task<AgentToolResult>> work )
     {
         AgentToolResult result;
+        using var callTime = StartCallTime();
 
         try
         {
@@ -147,16 +163,20 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
             else
             {
                 var call = new ChatAiCall { Kind = kind, MaxMessages = maxMessages, ChannelGuid = ReadChannelGuid( conversationIdKey, rockContext ) };
-                var access = await ChatAiAccess.BeginAsync( AgentRequestContext, _request, call, Client, rockContext, CancellationToken.None );
+                var access = await ChatAiAccess.BeginAsync( AgentRequestContext, _request, call, Client, rockContext, callTime.Token );
 
-                result = access.IsAllowed ? await RunAsync( new ChatReading( this, call, access, rockContext ), work ) : Error( access.Message );
+                result = access.IsAllowed ? await RunAsync( new ChatReading( this, call, access, rockContext, callTime.Token ), work ) : Error( access.Message );
             }
+        }
+        catch ( OperationCanceledException ) when ( callTime.IsCancellationRequested )
+        {
+            result = Error( TookTooLong );
         }
         catch ( Exception ex )
         {
             // The kind of failure only. A message can hold what was read or searched for.
             _logger.LogError( "A person's AI could not use chat ({Kind}): {Failure}.", kind, ex.GetType().Name );
-            result = Error( "Chat could not answer. Try again in a minute." );
+            result = Error( NotAnswered );
         }
 
         // Chat's words are never kept in the assistant's history.
@@ -175,13 +195,18 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
         {
             result = Error( refusal.Message );
         }
+        catch ( OperationCanceledException )
+        {
+            result = Error( TookTooLong );
+        }
         finally
         {
             var isAnswered = result?.Status == ToolStatus.Success;
             var ended = await ChatAiAccess.FinishAsync( AgentRequestContext.CurrentPerson, reading.Access, isAnswered ? reading.GivenCount : 0, !isAnswered, Client );
 
-            // Turned off, or its app disconnected, while it was reading: what it read is dropped.
-            if ( isAnswered && ended != null )
+            // Turned off, or its app disconnected, while it was reading: what it read is dropped. A
+            // message it prepared waits in chat whatever became of the call, so that is still said.
+            if ( isAnswered && ended != null && !reading.HasPrepared )
             {
                 result = Error( ended.Message );
             }
@@ -237,7 +262,8 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
 
     /// <summary>
     /// Fills one page with messages that may be given, reading on past those that may not. It stops
-    /// when the page is full or after a fixed number of reads, and never says which.
+    /// when the page is full, after a fixed number of reads or when the call's time is up, and never
+    /// says which.
     /// </summary>
     /// <param name="reading">The call.</param>
     /// <param name="limit">How many messages were asked for.</param>
@@ -246,15 +272,52 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
     /// <returns>The messages, and where the next page starts or null at the end.</returns>
     private static async Task<(List<ChatAiMessage> Messages, JObject Next)> FillPageAsync( ChatReading reading, int limit, JObject position, Func<JObject, Task<ChatRead>> readAsync )
     {
+        var page = await ReadPageAsync( reading, limit, position, readAsync );
+
+        // A reply names its thread only where the thread's first message may be given too. The id
+        // alone would tell that somebody withheld wrote there.
+        foreach ( var message in page.Messages.Where( m => m.ThreadMessageId.HasValue ) )
+        {
+            var isGiven = false;
+
+            try
+            {
+                isGiven = await IsThreadGivenAsync( reading, message.Conversation.ChannelGuid, message.ThreadMessageId.Value );
+            }
+            catch ( OperationCanceledException )
+            {
+                // The words are read and still given. One that could not be asked about names no thread.
+            }
+
+            message.ThreadMessageId = isGiven ? message.ThreadMessageId : null;
+        }
+
+        return page;
+    }
+
+    private static async Task<(List<ChatAiMessage> Messages, JObject Next)> ReadPageAsync( ChatReading reading, int limit, JObject position, Func<JObject, Task<ChatRead>> readAsync )
+    {
         var given = new List<ChatAiMessage>();
         var most = Math.Min( limit, reading.Access.MaxMessages );
         JObject afterLast = null;
 
         for ( var reads = 0; reads < MaxReads; reads++ )
         {
-            var read = await readAsync( position );
+            ChatRead read;
+            List<ChatAiMessage> allowed;
 
-            foreach ( var message in reading.Filter.FilterMessages( read.Found ) )
+            try
+            {
+                read = await readAsync( position );
+                allowed = await reading.Filter.FilterMessagesAsync( read.Found );
+            }
+            catch ( OperationCanceledException ) when ( reads > 0 )
+            {
+                // The next page starts with what this read did not finish.
+                break;
+            }
+
+            foreach ( var message in allowed )
             {
                 // A next page is promised only once a message for it was seen, so words withheld at
                 // the end of a room leave no empty page behind to tell of them.
@@ -276,6 +339,32 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
         }
 
         return (given, position);
+    }
+
+    /// <summary>
+    /// Whether the first message of a thread is in the room and may be given.
+    /// </summary>
+    /// <param name="reading">The call.</param>
+    /// <param name="channelGuid">The room.</param>
+    /// <param name="threadMessageId">The first message.</param>
+    /// <returns><c>true</c> where it may.</returns>
+    private static async Task<bool> IsThreadGivenAsync( ChatReading reading, Guid channelGuid, long threadMessageId )
+    {
+        if ( reading.Threads.TryGetValue( threadMessageId, out var isGiven ) )
+        {
+            return isGiven;
+        }
+
+        if ( threadMessageId > 0 && threadMessageId < long.MaxValue )
+        {
+            var paging = new JObject { ["p_channel_id"] = channelGuid.ToString(), ["p_before_id"] = threadMessageId + 1, ["p_limit"] = 1 };
+            var answer = await reading.CallAsync( "chat_get_history", paging, ConversationNotFound );
+            var first = Rows( answer["messages"] ).Where( m => ( long? ) m["id"] == threadMessageId ).Select( m => new ChatAiFoundMessage { ChannelGuid = channelGuid, Message = m } );
+
+            isGiven = ( await reading.Filter.FilterMessagesAsync( first ) ).Count > 0;
+        }
+
+        return reading.Threads[threadMessageId] = isGiven;
     }
 
     /// <summary>
@@ -341,6 +430,8 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
     {
         private readonly RockChatSkill _skill;
 
+        private readonly CancellationToken _callTime;
+
         /// <summary>
         /// Gets what the gate allowed.
         /// </summary>
@@ -366,13 +457,24 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
         /// </summary>
         public int GivenCount { get; set; }
 
-        public ChatReading( RockChatSkill skill, ChatAiCall call, ChatAiAccessResult access, RockContext rockContext )
+        /// <summary>
+        /// Gets or sets a value indicating whether the call left a message waiting in chat.
+        /// </summary>
+        public bool HasPrepared { get; set; }
+
+        /// <summary>
+        /// Gets the first messages of threads already asked about, with whether each may be given.
+        /// </summary>
+        public Dictionary<long, bool> Threads { get; } = new Dictionary<long, bool>();
+
+        public ChatReading( RockChatSkill skill, ChatAiCall call, ChatAiAccessResult access, RockContext rockContext, CancellationToken callTime )
         {
             _skill = skill;
+            _callTime = callTime;
             Access = access;
             RockContext = rockContext;
             ChannelGuid = call.ChannelGuid;
-            Filter = new ChatAiFilter( skill.AgentRequestContext.CurrentPerson, access.IsPrivateAllowed, rockContext );
+            Filter = new ChatAiFilter( skill.AgentRequestContext.CurrentPerson, access.IsPrivateAllowed, ReadPastPeopleAsync, rockContext );
         }
 
         /// <summary>
@@ -381,13 +483,29 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
         /// <param name="functionName">The function.</param>
         /// <param name="arguments">Its arguments.</param>
         /// <param name="notFound">The sentence that stands for any refusal about a room or a person, or null to pass on the platform's.</param>
+        /// <param name="noAnswer">The sentence for a call that got no answer, or null for the ordinary ones.</param>
         /// <returns>The answer.</returns>
-        public async Task<JObject> CallAsync( string functionName, JObject arguments, string notFound = null )
+        public async Task<JObject> CallAsync( string functionName, JObject arguments, string notFound = null, string noAnswer = null )
         {
-            var answer = await _skill.Client.CallAsync( _skill.AgentRequestContext.CurrentPerson, functionName, arguments, CancellationToken.None );
+            ChatPersonAnswer answer;
+
+            try
+            {
+                answer = await _skill.Client.CallAsync( _skill.AgentRequestContext.CurrentPerson, functionName, arguments, _callTime );
+            }
+            catch ( OperationCanceledException ) when ( noAnswer != null )
+            {
+                throw new ChatRefusal( noAnswer );
+            }
+
             if ( answer.IsOk && answer.Value is JObject value )
             {
                 return value;
+            }
+
+            if ( noAnswer != null && ( answer.IsOk || answer.Code == ChatPersonClient.UnavailableCode ) )
+            {
+                throw new ChatRefusal( noAnswer );
             }
 
             // One sentence for everybody who cannot be reached, whichever function said so.
@@ -400,18 +518,48 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
             // not exist. Only a platform that did not answer is told as itself.
             var isAnswered = !answer.IsOk && answer.Code != ChatPersonClient.UnavailableCode && answer.Code != ChatPersonClient.SessionRefusedCode;
 
-            throw new ChatRefusal( isAnswered && notFound != null ? notFound : answer.IsOk ? "Chat could not answer. Try again in a minute." : ChatAiAccess.Refuse( answer ).Message );
+            throw new ChatRefusal( isAnswered && notFound != null ? notFound : answer.IsOk ? NotAnswered : ChatAiAccess.Refuse( answer ).Message );
         }
 
         /// <summary>
         /// Gets the conversation the call names, where the AI may be told of it.
         /// </summary>
         /// <returns>The conversation.</returns>
-        public ChatAiConversation RequireConversation()
+        public async Task<ChatAiConversation> RequireConversationAsync()
         {
-            var conversation = ChannelGuid.HasValue ? Filter.FilterConversations( new[] { ChannelGuid.Value } ).FirstOrDefault() : null;
+            var conversation = ChannelGuid.HasValue ? ( await Filter.FilterConversationsAsync( new[] { ChannelGuid.Value } ) ).FirstOrDefault() : null;
 
             return conversation ?? throw new ChatRefusal( ConversationNotFound );
+        }
+
+        /// <summary>
+        /// Asks the platform who was ever in each of these direct messages, those who left included.
+        /// </summary>
+        /// <returns>The people by conversation. One the platform does not know in full is not in it.</returns>
+        private async Task<Dictionary<Guid, List<Guid>>> ReadPastPeopleAsync( List<Guid> channelGuids )
+        {
+            var known = new Dictionary<Guid, List<Guid>>();
+
+            for ( var start = 0; start < channelGuids.Count; start += MaxPastPeopleConversations )
+            {
+                var asked = channelGuids.Skip( start ).Take( MaxPastPeopleConversations ).Select( g => g.ToString() );
+                var answer = await CallAsync( "chat_ai_get_past_people", new JObject { ["p_channel_ids"] = new JArray( asked ) } );
+
+                foreach ( var row in Rows( answer["conversations"] ) )
+                {
+                    var channelGuid = ReadGuid( row["channel_id"] );
+                    var people = ( row["people"] as JArray )?.Select( ReadGuid ).ToList();
+                    var isComplete = row["is_complete"]?.Type == JTokenType.Boolean && ( bool ) row["is_complete"];
+
+                    // Anything but a whole answer is no answer.
+                    if ( channelGuid.HasValue && isComplete && people?.Count > 0 && people.All( p => p.HasValue ) )
+                    {
+                        known[channelGuid.Value] = people.Select( p => p.Value ).ToList();
+                    }
+                }
+            }
+
+            return known;
         }
     }
 

@@ -17,6 +17,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -57,12 +58,19 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
         private Guid _classedAsChild;
         private Guid _bot;
         private int _nextId = 100;
+        private Guid? _unknownRoom;
+        private List<Guid> _left;
+        private List<Guid> _askedOfPlatform;
 
         [TestInitialize]
         public void TestInitialize()
         {
             _app = TestHelper.CreateScopedRockApp();
             _rockContext = _app.App.CreateRockContext();
+
+            _unknownRoom = null;
+            _left = new List<Guid>();
+            _askedOfPlatform = new List<Guid>();
 
             _me = Seed( "Ted", 40 );
             _anna = Seed( "Anna", 35 ).PrimaryAliasGuid.Value;
@@ -235,16 +243,16 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
         {
             var rooms = new[] { PublicRoom, PrivateRoom, AdultsDirect, PinnedRoom };
 
-            CollectionAssert.AreEqual( new[] { "Commons", "News" }, Filter( false ).FilterConversations( rooms ).Select( c => c.Name ).ToList() );
-            CollectionAssert.AreEqual( new[] { "Commons", "Elders", "Anna Decker", "News" }, Filter( true ).FilterConversations( rooms ).Select( c => c.Name ).ToList() );
-            Assert.AreEqual( 0, Filter( false ).FilterMessages( new[] { Found( PrivateRoom, Message( _anna, "Hello" ) ), Found( AdultsDirect, Message( _anna, "Hello" ) ) } ).Count );
+            CollectionAssert.AreEqual( new[] { "Commons", "News" }, Conversations( false, rooms ).Select( c => c.Name ).ToList() );
+            CollectionAssert.AreEqual( new[] { "Commons", "Elders", "Anna Decker", "News" }, Conversations( true, rooms ).Select( c => c.Name ).ToList() );
+            Assert.AreEqual( 0, Messages( false, new[] { Found( PrivateRoom, Message( _anna, "Hello" ) ), Found( AdultsDirect, Message( _anna, "Hello" ) ) } ).Count );
         }
 
         [TestMethod]
         public void ADirectMessageThatHoldsAMinor_IsLeftOutWhole()
         {
-            Assert.AreEqual( 0, Filter( true ).FilterConversations( new[] { ChildDirect } ).Count );
-            Assert.AreEqual( 0, Filter( true ).FilterMessages( new[] { Found( ChildDirect, Message( _anna, "Hello Noah" ) ) } ).Count );
+            Assert.AreEqual( 0, Conversations( true, new[] { ChildDirect } ).Count );
+            Assert.AreEqual( 0, Messages( true, new[] { Found( ChildDirect, Message( _anna, "Hello Noah" ) ) } ).Count );
         }
 
         [TestMethod]
@@ -254,7 +262,42 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
             member.GroupMemberStatus = GroupMemberStatus.Inactive;
             member.IsArchived = true;
 
-            Assert.AreEqual( 0, Filter( true ).FilterConversations( new[] { ChildDirect } ).Count );
+            Assert.AreEqual( 0, Conversations( true, new[] { ChildDirect } ).Count );
+        }
+
+        [TestMethod]
+        public void ADirectMessageSomeoneWithheldLeft_IsLeftOut_ThoughRockHasNoRowOfThem()
+        {
+            Assert.AreEqual( 1, Conversations( true, new[] { AdultsDirect } ).Count );
+
+            foreach ( var withheld in Withheld() )
+            {
+                _left = new List<Guid> { withheld };
+
+                Assert.AreEqual( 0, Conversations( true, new[] { AdultsDirect } ).Count, withheld.ToString() );
+                Assert.AreEqual( 0, Messages( true, new[] { Found( AdultsDirect, Message( _anna, "Hello" ) ) } ).Count, withheld.ToString() );
+            }
+
+            _left = new List<Guid> { Seed( "Bea", 50 ).PrimaryAliasGuid.Value };
+            Assert.AreEqual( "Anna Decker", Conversations( true, new[] { AdultsDirect } ).Single().Name, "an adult who left hides nothing and is not named" );
+        }
+
+        [TestMethod]
+        public void ADirectMessageWhosePastIsNotKnown_IsLeftOut()
+        {
+            _unknownRoom = AdultsDirect;
+
+            Assert.AreEqual( 0, Conversations( true, new[] { AdultsDirect } ).Count );
+        }
+
+        [TestMethod]
+        public void ThePlatform_IsAskedOnlyOfDirectMessagesRockHasNoObjectionTo()
+        {
+            Conversations( true, new[] { PublicRoom, PrivateRoom, AdultsDirect, ChildDirect } );
+            CollectionAssert.AreEqual( new[] { AdultsDirect }, _askedOfPlatform );
+
+            Conversations( false, new[] { PublicRoom, AdultsDirect } );
+            Assert.AreEqual( 1, _askedOfPlatform.Count );
         }
 
         [TestMethod]
@@ -266,14 +309,14 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
                 var room = Guid.NewGuid();
                 SeedRoom( id++, room, "Chat Direct Message", DirectTypeId, null, _me.PrimaryAliasGuid.Value, withheld );
 
-                Assert.AreEqual( 0, Filter( true ).FilterConversations( new[] { room } ).Count );
+                Assert.AreEqual( 0, Conversations( true, new[] { room } ).Count );
             }
         }
 
         [TestMethod]
         public void ARoomRockDoesNotKnow_IsLeftOut()
         {
-            Assert.AreEqual( 0, Filter( true ).FilterConversations( new[] { Guid.NewGuid() } ).Count );
+            Assert.AreEqual( 0, Conversations( true, new[] { Guid.NewGuid() } ).Count );
         }
 
         [TestMethod]
@@ -285,7 +328,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
             SeedRoom( 20, unnamed, "Chat Direct Message", DirectTypeId, null, _me.PrimaryAliasGuid.Value, bea, _anna );
             SeedRoom( 21, named, "Trip", DirectTypeId, null, _me.PrimaryAliasGuid.Value, bea, _anna );
 
-            var given = Filter( true ).FilterConversations( new[] { unnamed, named } );
+            var given = Conversations( true, new[] { unnamed, named } );
 
             Assert.AreEqual( "Anna and Bea", given[0].Name );
             Assert.AreEqual( ChatAiConversation.GroupMessageKind, given[0].Kind );
@@ -445,14 +488,36 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
             return new[] { _child, _unknownAge, _lockedAsChild, _classedAsChild, _bot, Guid.NewGuid() };
         }
 
+        private List<ChatAiConversation> Conversations( bool isPrivateAllowed, IEnumerable<Guid> rooms )
+        {
+            return Filter( isPrivateAllowed ).FilterConversationsAsync( rooms ).GetAwaiter().GetResult();
+        }
+
+        private List<ChatAiMessage> Messages( bool isPrivateAllowed, IEnumerable<ChatAiFoundMessage> found )
+        {
+            return Filter( isPrivateAllowed ).FilterMessagesAsync( found ).GetAwaiter().GetResult();
+        }
+
         private ChatAiFilter Filter( bool isPrivateAllowed )
         {
-            return new ChatAiFilter( _me, isPrivateAllowed, _rockContext );
+            return new ChatAiFilter( _me, isPrivateAllowed, ReadPastPeopleAsync, _rockContext );
+        }
+
+        /// <summary>
+        /// The platform's answer: everyone Rock has a row of, and whoever a test says left.
+        /// </summary>
+        private Task<Dictionary<Guid, List<Guid>>> ReadPastPeopleAsync( List<Guid> rooms )
+        {
+            _askedOfPlatform.AddRange( rooms );
+
+            return Task.FromResult( rooms.Where( r => r != _unknownRoom ).ToDictionary(
+                r => r,
+                r => _rockContext.Set<GroupMember>().ToList().Where( m => m.GroupId == _rockContext.Set<Group>().First( g => g.Guid == r ).Id ).Select( m => m.Person.PrimaryAliasGuid.Value ).Concat( _left ).ToList() ) );
         }
 
         private List<ChatAiMessage> Filter( params JObject[] messages )
         {
-            return Filter( false ).FilterMessages( messages.Select( m => Found( PublicRoom, m ) ) );
+            return Messages( false, messages.Select( m => Found( PublicRoom, m ) ) );
         }
 
         private ChatAiQuote Forward( bool isPrivateAllowed, Guid? source, string roomName )
@@ -468,7 +533,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
             var message = Message( _anna, "Look" );
             message["quoted"] = quoted;
 
-            return Filter( isPrivateAllowed ).FilterMessages( new[] { Found( PublicRoom, message ) } ).Single().Quote;
+            return Messages( isPrivateAllowed, new[] { Found( PublicRoom, message ) } ).Single().Quote;
         }
 
         private static ChatAiFoundMessage Found( Guid room, JObject message )

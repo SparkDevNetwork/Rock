@@ -74,13 +74,14 @@ internal sealed partial class RockChatSkill
             var size = ReadLimit( limit );
             var words = ChatAiText.ToOneLine( query );
             RefuseQuery( words, mentionsMe );
+            RefuseDates( since, until );
 
             var arguments = string.Join( "|", words, mentionsMe, personIdKey, conversationIdKey, WriteTime( since ), WriteTime( until ) );
             var start = OpenCursor( nameof( SearchMessages ), arguments, cursor );
 
             if ( conversationIdKey.IsNotNullOrWhiteSpace() )
             {
-                reading.RequireConversation();
+                await reading.RequireConversationAsync();
             }
 
             var writer = personIdKey.IsNotNullOrWhiteSpace() ? FindPerson( reading, personIdKey ) : null;
@@ -123,6 +124,14 @@ internal sealed partial class RockChatSkill
         if ( words.Length < 2 || words.Length > MaxQueryLength || words.Split( ' ' ).Length > MaxQueryWords )
         {
             throw new ChatRefusal( $"Search for 2 to {MaxQueryLength} characters and up to {MaxQueryWords} words." );
+        }
+    }
+
+    private static void RefuseDates( DateTime? since, DateTime? until )
+    {
+        if ( since.HasValue && until.HasValue && ToChurchTime( since.Value ) >= ToChurchTime( until.Value ) )
+        {
+            throw new ChatRefusal( "The dates are wrong: since must be earlier than until." );
         }
     }
 

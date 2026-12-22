@@ -70,6 +70,11 @@ internal sealed partial class RockChatSkill
             var other = isForPerson ? await RequirePersonAsync( reading, personIdKey ) : null;
             var name = isForPerson ? other.Name : await RequireReadableAsync( reading );
 
+            if ( threadMessageId.HasValue )
+            {
+                await RequireThreadAsync( reading, threadMessageId.Value );
+            }
+
             // Answered again with the same message where the first answer was lost, so it may be repeated.
             var prepared = await reading.CallAsync( "chat_ai_prepare_message", new JObject
             {
@@ -78,7 +83,9 @@ internal sealed partial class RockChatSkill
                 ["p_channel_id"] = isForPerson ? null : reading.ChannelGuid.ToString(),
                 ["p_person_alias_guid"] = other?.AliasGuid.ToString(),
                 ["p_parent_id"] = threadMessageId
-            } );
+            }, null, "Chat did not say whether the message is ready. Ask the person to look in Rock Chat before preparing it again." );
+
+            reading.HasPrepared = true;
 
             return Success( new ChatPreparedMessageResult
             {
@@ -102,7 +109,7 @@ internal sealed partial class RockChatSkill
     /// <returns>The room's name.</returns>
     private static async Task<string> RequireReadableAsync( ChatReading reading )
     {
-        var conversation = reading.RequireConversation();
+        var conversation = await reading.RequireConversationAsync();
         await reading.CallAsync( "chat_get_history", new JObject { ["p_channel_id"] = reading.ChannelGuid.ToString(), ["p_limit"] = 1 }, ConversationNotFound );
 
         return conversation.Name;
@@ -125,7 +132,7 @@ internal sealed partial class RockChatSkill
         var existing = ReadGuid( card["dm_channel_id"] );
         var isReachable = ( bool? ) card["is_self"] != true
             && ( bool? ) card["can_message"] == true
-            && ( existing.HasValue ? reading.Filter.FilterConversations( new[] { existing.Value } ).Any() : CanStartDirectMessage( reading ) );
+            && ( existing.HasValue ? ( await reading.Filter.FilterConversationsAsync( new[] { existing.Value } ) ).Any() : CanStartDirectMessage( reading ) );
 
         return isReachable ? other : throw new ChatRefusal( PersonNotFound );
     }
