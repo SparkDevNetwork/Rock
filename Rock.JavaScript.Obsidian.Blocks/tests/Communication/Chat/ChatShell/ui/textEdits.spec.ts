@@ -43,6 +43,14 @@ describe("formatting the selection", () => {
         expect(wrapped(text, 0, text.length, ["*"])?.text).toBe("- *one*\n> *two*\n3. *three*");
     });
 
+    test("a block of code among the selected lines keeps its own words", () => {
+        const text = "before\n```\nrun()\n```\nnext";
+        const bold = wrapped(text, 0, text.length, ["*"]);
+        expect(bold).toEqual({ text: "*before*\n```\nrun()\n```\n*next*", start: 1, end: 28 });
+        expect(wrapped(bold!.text, 0, bold!.text.length, ["*"])).toEqual({ text, start: 0, end: text.length });
+        expect(wrapped(text, 11, 16, ["*"])).toBeNull();
+    });
+
     test.each([
         ["bullet", "- one\n- two"],
         ["numbered", "1. one\n2. two"],

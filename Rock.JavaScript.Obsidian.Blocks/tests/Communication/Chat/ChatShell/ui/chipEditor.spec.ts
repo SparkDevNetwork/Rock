@@ -1622,6 +1622,18 @@ describe("editing at a parsed boundary", () => {
         expect(textOf(w)).toBe(twice);
     });
 
+    test("Bold over everything marks the words around a block and leaves the block, on and off", () => {
+        const text = "before\n```\nrun()\n```\nnext";
+        const w = draw(text, null);
+        selectRange(w, 0, text.length);
+        inputType(w, "formatBold");
+        expect(textOf(w)).toBe("*before*\n```\nrun()\n```\n*next*");
+        expect(editor(w).querySelector("[data-line=code]")?.textContent).toBe("run()");
+        expect(Array.from(editor(w).querySelectorAll("strong"), each => each.textContent)).toEqual(["before", "next"]);
+        inputType(w, "formatBold");
+        expect(textOf(w)).toBe(text);
+    });
+
     test.each([["formatBold", "*"], ["formatItalic", "_"]])("%s after a closing fence starts on a plain line", async (format, marker) => {
         const block = "```\ncode\n```";
         const w = draw(block, null);

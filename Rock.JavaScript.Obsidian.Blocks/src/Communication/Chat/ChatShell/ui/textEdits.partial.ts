@@ -16,7 +16,7 @@
 //
 /// <reference lib="es2022.intl" />
 
-import { FormatDoc, parseFormat } from "../formatGrammar.partial";
+import { FormatDoc, FormatLine, parseFormat } from "../formatGrammar.partial";
 import type { FormatKind } from "./chipEditor.partial.obs";
 
 /** A format's edit: the new text and the selection in it, as offsets in the wire text. */
@@ -31,12 +31,18 @@ export const lineTools = ["quote", "bullet", "numbered"];
 /** Shift and Enter after an unfinished fence has no parsed block yet. */
 const openingFence = /^```[a-z0-9+#-]*\s*$/i;
 
+/** Whether a line is a fenced block's, its fences included, where no other format applies. */
+function isBlockLine(line: FormatLine): boolean {
+    return line.kind === "code" || line.kind === "fence";
+}
+
 /**
  * A mark around the selection, each line's words wrapped on their own, since the server reads a
  * mark within a line; edge white space and a line's list or quote mark stay outside, where a
  * marker would not be read or would hide the line's mark. A selection already wrapped, inside
  * or just outside it, is unwrapped; words of the selection already marked this way join the one
- * run. With nothing selected, the pair goes in with the caret between.
+ * run. A block of code is left as it is, since a mark there is only a letter of the code. With
+ * nothing selected, the pair goes in with the caret between.
  */
 export function wrapped(text: string, from: number, to: number, markers: readonly string[], doc = parseFormat(text)): FormatEdit | null {
     const marker = markers[0];
@@ -78,7 +84,7 @@ export function wrapped(text: string, from: number, to: number, markers: readonl
     }
     const spans: Span[] = [];
     let remove = true;
-    for (const line of doc.lines) {
+    for (const line of doc.lines.filter(each => !isBlockLine(each))) {
         let start = Math.max(from, line.markerTo ?? line.from);
         let end = Math.min(to, line.to);
         while (start < end && !units[start].trim()) {
@@ -136,7 +142,7 @@ export function prefixed(text: string, start: number, end: number, kind: FormatK
     let number = 0;
     const out = lines.map(line => {
         const original = text.slice(line.from, line.to);
-        if (line.kind === "code" || line.kind === "fence" || (words.length && !original.trim())) {
+        if (isBlockLine(line) || (words.length && !original.trim())) {
             return original;
         }
         const body = text.slice(line.markerTo ?? line.from, line.to);
