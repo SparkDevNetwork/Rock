@@ -187,6 +187,33 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             }
         }
 
+        /// <summary>
+        /// The names of what was left out come from three tables, and a church's database can hold
+        /// their columns in different collations.
+        /// </summary>
+        [TestMethod]
+        [DataRow( "DataView", "Name", "NVARCHAR(100)", "NOT NULL" )]
+        [DataRow( "Person", "NickName", "NVARCHAR(50)", "NULL" )]
+        [DataRow( "GroupType", "Name", "NVARCHAR(100)", "NOT NULL" )]
+        public void ANameColumnInAnotherCollation_StopsNeitherASaveNorTheWholeChurch( string table, string column, string type, string nullability )
+        {
+            using ( var fixture = new ChatSyncProjectionFixture() )
+            {
+                var room = fixture.AddChannel( fixture.SharedGroupTypeId, "Room" );
+                var annId = fixture.AddPerson( "Ann" );
+                fixture.AddMember( room, annId );
+                fixture.DeleteMember( room, annId );
+                fixture.SetOtherCollationDirectly( table, column, type, nullability );
+
+                var changes = new ChatPlatformSyncHelper.ImmediateChanges();
+                changes.MemberKeys.Add( (room, annId) );
+
+                Assert.AreEqual( fixture.PrimaryAliasGuid( annId ), ( Guid ) fixture.ProjectChanges( changes ).Body["absent"]["members"].Single()[1],
+                    "a push that cannot be read removes nobody" );
+                Assert.IsTrue( fixture.Project().Rows( "channels" ).Any( r => ( Guid ) r[0] == room ) );
+            }
+        }
+
         #endregion Ids of all zeros
 
         #region Channel names

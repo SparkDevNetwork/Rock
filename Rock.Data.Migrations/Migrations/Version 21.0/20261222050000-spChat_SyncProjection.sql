@@ -769,6 +769,10 @@ BEGIN
     -- persisted, and the person and the group with a guid of all zeros, so the job can name each
     -- one rather than let it quietly never appear. Only the whole restatement reports them. The
     -- mark says such a group is a chat channel, since the statement at the top gives it one too.
+    --
+    -- The one place where text from several tables meets. A database whose collation was changed can
+    -- hold their columns in different ones, which SQL Server refuses to join, and with it every call,
+    -- so each name is given the database's own.
     SELECT
         [L].[badge_key],
         [L].[name],
@@ -776,7 +780,7 @@ BEGIN
     FROM (
         SELECT
             [J].[DataViewGuid] AS [badge_key],
-            [DV].[Name] AS [name],
+            [DV].[Name] COLLATE DATABASE_DEFAULT AS [name],
             CASE
                 WHEN [DV].[Id] IS NULL THEN 'missing'
                 WHEN [DV].[EntityTypeId] <> @PersonEntityTypeId THEN 'not_people'
@@ -797,7 +801,7 @@ BEGIN
 
         SELECT
             NULL,
-            CAST( [P].[Id] AS NVARCHAR( 20 ) ) + N', ' + COALESCE( [P].[NickName], N'' ) + N' ' + COALESCE( [P].[LastName], N'' ),
+            CAST( [P].[Id] AS NVARCHAR( 20 ) ) + N', ' + COALESCE( [P].[NickName] COLLATE DATABASE_DEFAULT, N'' ) + N' ' + COALESCE( [P].[LastName] COLLATE DATABASE_DEFAULT, N'' ),
             'person',
             -2
         FROM [PersonAlias] AS [PA]
@@ -809,7 +813,7 @@ BEGIN
 
         SELECT
             NULL,
-            CAST( [G].[Id] AS NVARCHAR( 20 ) ) + N', ' + [G].[Name],
+            CAST( [G].[Id] AS NVARCHAR( 20 ) ) + N', ' + [G].[Name] COLLATE DATABASE_DEFAULT,
             'group',
             -1
         FROM [Group] AS [G]

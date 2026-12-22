@@ -365,6 +365,25 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
+        /// Gives a text column another collation than the database's, as one is left with when a
+        /// database's collation is changed. Put back when disposed.
+        /// </summary>
+        /// <param name="table">The table.</param>
+        /// <param name="column">The column, which no index may hold.</param>
+        /// <param name="type">The column's type, such as NVARCHAR(50).</param>
+        /// <param name="nullability">NULL or NOT NULL, as the column has it.</param>
+        public void SetOtherCollationDirectly( string table, string column, string type, string nullability )
+        {
+            var sql = $"ALTER TABLE [{table}] ALTER COLUMN [{column}] {type} COLLATE {{0}} {nullability}";
+            _restores.Add( context => context.Database.ExecuteSqlCommand( string.Format( sql, "DATABASE_DEFAULT" ) ) );
+
+            using ( var rockContext = new RockContext() )
+            {
+                rockContext.Database.ExecuteSqlCommand( string.Format( sql, "Latin1_General_100_CS_AS" ) );
+            }
+        }
+
+        /// <summary>
         /// Writes a person's nick name past Rock's own save path, for the states a row can only
         /// reach from outside Rock.
         /// </summary>
