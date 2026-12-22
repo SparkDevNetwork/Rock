@@ -25,10 +25,11 @@ using Rock.Communication.Chat.Platform.Events;
 using Rock.Communication.Chat.Platform.Session;
 using Rock.Communication.Chat.Platform.Sync;
 using Rock.Model;
-using Rock.Security;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration;
 using Rock.ViewModels.Utility;
 using Rock.Web.Cache;
+
+using Authorization = Rock.Security.Authorization;
 
 namespace Rock.Blocks.Communication.Chat
 {
