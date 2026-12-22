@@ -440,6 +440,26 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
         }
 
         [TestMethod]
+        public void EverySave_LeavesTheTestAppSwitchAsStored_AndItStartsOff()
+        {
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                PrimeSettingKey();
+                Func<bool> isAllowed = () => SystemSettings.GetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION ).Contains( "\"IsDesktopTestAppAllowed\":true" );
+
+                SaveChurchSettings( new ChatPlatformConfiguration { MinimumAge = 13 } );
+                Assert.IsFalse( isAllowed() );
+
+                // No screen has this switch, so it is stored by hand on a test site and every save keeps it.
+                SystemSettings.SetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION, "{\"IsDesktopTestAppAllowed\":true}" );
+                RockCache.ClearAllCachedItems( false );
+                SaveChurchSettings( new ChatPlatformConfiguration { MinimumAge = 16 } );
+                SavePlatformCredentials( Credentials() );
+                Assert.IsTrue( isAllowed() );
+            }
+        }
+
+        [TestMethod]
         public void SaveChurchSettings_WhenTheStoredKeyCannotBeDecrypted_LeavesItByteIdentical()
         {
             using ( TestHelper.CreateScopedRockApp() )

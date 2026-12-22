@@ -21,6 +21,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Web;
@@ -40,8 +41,10 @@ using Rock.Model;
 using Rock.Net;
 using Rock.Rest.v2;
 using Rock.Security;
+using Rock.SystemKey;
 using Rock.Tests.Shared.TestFramework;
 using Rock.Tests.Shared.Utility;
+using Rock.Web;
 using Rock.Web.Cache;
 
 namespace Rock.Tests.Communication.Chat.Platform.Session
@@ -52,6 +55,9 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
     [TestClass]
     public class ChatDesktopSignInTests
     {
+        private static readonly string _state = new string( 'S', 42 ) + "A";
+        private static readonly string _challenge = new string( 'C', 42 ) + "A";
+
         private readonly SecuritySettings _settings = new SecuritySettings();
         private readonly PersonSession _browser = new PersonSession
         {
@@ -67,8 +73,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
             internal Browser( TrackingResponseContext response ) : base( response )
             {
                 RequestUri = new Uri( "https://church.example/chat" );
-                QueryString["DesktopState"] = new string( 'A', 43 );
-                QueryString["DesktopChallenge"] = new string( 'A', 43 );
+                QueryString["DesktopRequest"] = StartedRequest( DateTime.UtcNow.AddSeconds( 60 ) );
             }
 
             internal void UseClient( HttpRequest request )
@@ -101,7 +106,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
             internal List<string> Logged { get; } = new List<string>();
             public RockRequestContext RockRequestContext => Browser;
 
-            internal Site( PersonSession session )
+            internal Site( PersonSession session, string chatSettings = null )
             {
                 RockCache.AddOrUpdate( SecuritySettingsService.SecuritySettingsCacheKey, new SecuritySettings() );
                 SetRockLogger( this );
@@ -113,13 +118,41 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
                 config.Services.Replace( typeof( IHttpControllerTypeResolver ), this );
                 config.MapHttpAttributeRoutes();
                 _client = new HttpMessageInvoker( new HttpServer( config ) );
+                SystemSettings.Remove();
+                if ( chatSettings != null )
+                {
+                    _scope.App.CreateRockContext().Set<Rock.Model.Attribute>().Add( new Rock.Model.Attribute
+                    {
+                        Id = 1,
+                        EntityTypeQualifierColumn = Rock.Model.Attribute.SYSTEM_SETTING_QUALIFIER,
+                        EntityTypeQualifierValue = string.Empty,
+                        Key = SystemSetting.CHAT_PLATFORM_CONFIGURATION,
+                        Name = SystemSetting.CHAT_PLATFORM_CONFIGURATION,
+                        DefaultValue = chatSettings,
+                        Guid = Guid.NewGuid(),
+                        Categories = new List<Category>(),
+                        AttributeQualifiers = new List<AttributeQualifier>()
+                    } );
+                }
+            }
+
+            /// <summary>
+            /// The app's own call, before it opens the browser.
+            /// </summary>
+            internal Task<HttpResponseMessage> Start( string body, string origin = null, string type = "application/json" )
+            {
+                var content = new StringContent( body, Encoding.UTF8, type );
+                return Send( HttpMethod.Post, "/api/v2/chat/desktop/start", content, null, null, null, null, origin );
             }
 
             /// <summary>
             /// The app's request, then the approval page. Returns the token in its form.
             /// </summary>
-            internal string Approve()
+            internal async Task<string> Approve( bool isTest = false )
             {
+                var answer = await Start( StartBody( isTest: isTest ) );
+                Assert.AreEqual( HttpStatusCode.OK, answer.StatusCode );
+                Browser.QueryString["DesktopRequest"] = await RequestIn( answer );
                 ChatDesktopSignInHelper.Begin( Browser );
                 var id = Peek( KeepCookies().Single().Value, "Request" )["Id"].ToObject<Guid>().ToString( "N" );
                 return ChatDesktopSignInHelper.Approval( Browser, id ).DesktopRequestToken;
@@ -128,7 +161,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
             internal Task<HttpResponseMessage> Press( string token, string site = "same-origin", string mode = "navigate", string dest = "document" )
             {
                 var form = new FormUrlEncodedContent( new Dictionary<string, string> { ["RequestToken"] = token } );
-                return Send( HttpMethod.Post, "/api/v2/chat/desktop/open", form, site, mode, dest );
+                return Send( HttpMethod.Post, "/api/v2/chat/desktop/open", form, site, mode, dest, null, "https://church.example" );
             }
 
             internal Task<HttpResponseMessage> Launch( string site = "same-origin", string mode = "navigate", string dest = "document", string purpose = null )
@@ -136,7 +169,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
                 return Send( HttpMethod.Get, "/api/v2/chat/desktop/launch", null, site, mode, dest, purpose );
             }
 
-            private async Task<HttpResponseMessage> Send( HttpMethod method, string path, HttpContent content, string site, string mode, string dest, string purpose = null )
+            private async Task<HttpResponseMessage> Send( HttpMethod method, string path, HttpContent content, string site, string mode, string dest, string purpose = null, string origin = null )
             {
                 var request = new HttpRequestMessage( method, "https://church.example" + path ) { Content = content };
                 if ( purpose != null )
@@ -145,9 +178,9 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
                 }
 
                 request.Properties["RockServiceProvider"] = this;
-                if ( method == HttpMethod.Post )
+                if ( origin != null )
                 {
-                    request.Headers.Add( "Origin", "https://church.example" );
+                    request.Headers.Add( "Origin", origin );
                 }
 
                 if ( site != null )
@@ -199,6 +232,31 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
             public bool IsEnabled( LogLevel level ) => true;
             public IDisposable BeginScope<TState>( TState state ) => null;
             public void Log<TState>( LogLevel level, EventId id, TState state, Exception exception, Func<TState, Exception, string> format ) => Logged.Add( format( state, exception ) );
+        }
+
+        /// <summary>
+        /// What Rock seals for the app, as another node of the same church would have sealed it.
+        /// </summary>
+        private static string StartedRequest( DateTime expires, string purpose = "Start", string origin = "https://church.example" )
+        {
+            var grant = new Newtonsoft.Json.Linq.JObject { ["State"] = _state, ["Challenge"] = _challenge, ["Origin"] = origin, ["Expires"] = expires };
+            return Encryption.EncryptStringForPurpose( grant.ToString(), "Rock.Chat.Desktop." + purpose );
+        }
+
+        private static string StartBody( string state = null, string challenge = null, bool isTest = false )
+        {
+            var body = new Newtonsoft.Json.Linq.JObject { ["state"] = state ?? _state, ["challenge"] = challenge ?? _challenge };
+            if ( isTest )
+            {
+                body["test"] = true;
+            }
+
+            return body.ToString();
+        }
+
+        private static async Task<string> RequestIn( HttpResponseMessage answer )
+        {
+            return ( string ) Newtonsoft.Json.Linq.JObject.Parse( await answer.Content.ReadAsStringAsync() )["request"];
         }
 
         private static Newtonsoft.Json.Linq.JObject Peek( string token, string purpose )
@@ -258,13 +316,12 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
         }
 
         [TestMethod]
-        [DataRow( "0", "com.rockrms.chat" )]
-        [DataRow( "1", "com.rockrms.chat.test" )]
-        public async Task OnlyTheRedirectToTheAppCarriesTheCode( string isTest, string scheme )
+        [DataRow( false, "com.rockrms.chat" )]
+        [DataRow( true, "com.rockrms.chat.test" )]
+        public async Task OnlyTheRedirectToTheAppCarriesTheCode( bool isTest, string scheme )
         {
-            using var site = new Site( _browser );
-            site.Browser.QueryString["DesktopTest"] = isTest;
-            var opened = await site.Press( site.Approve() );
+            using var site = new Site( _browser, "{\"IsDesktopTestAppAllowed\":true}" );
+            var opened = await site.Press( await site.Approve( isTest ) );
             var page = await opened.Content.ReadAsStringAsync();
             var cookie = site.KeepCookies().Single();
 
@@ -283,7 +340,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
             var launched = await site.Launch();
             var code = Code( launched );
             Assert.AreEqual( scheme, launched.Headers.Location.Scheme );
-            Assert.AreEqual( site.Browser.QueryString["DesktopState"], HttpUtility.ParseQueryString( launched.Headers.Location.Query )["state"] );
+            Assert.AreEqual( _state, HttpUtility.ParseQueryString( launched.Headers.Location.Query )["state"] );
             Assert.AreEqual( "https://church.example", HttpUtility.ParseQueryString( launched.Headers.Location.Query )["site"] );
             Assert.IsNull( launched.Content );
             var removed = site.Response.RemovedCookies.Single();
@@ -300,10 +357,140 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
         }
 
         [TestMethod]
+        public async Task NoAddressOrLogHoldsTheStateHoweverLongTheLoginTakes()
+        {
+            using var site = new Site( null );
+            var answer = await site.Start( StartBody() );
+            Assert.AreEqual( HttpStatusCode.OK, answer.StatusCode );
+            Assert.AreEqual( "application/json", answer.Content.Headers.ContentType.MediaType );
+            var request = await RequestIn( answer );
+            Assert.IsFalse( site.Response.AddedCookies.Any() );
+
+            // Windows opens no address much longer than 2,000 characters.
+            Assert.IsTrue( Uri.EscapeDataString( request ).Length < 1500, Uri.EscapeDataString( request ).Length.ToString() );
+
+            // Another node of the church, with nothing in its memory, opens it.
+            using var node = new Site( null );
+            node.Browser.QueryString["DesktopRequest"] = request;
+            ChatDesktopSignInHelper.Begin( node.Browser );
+            var cookie = node.KeepCookies().Single();
+            var id = Peek( cookie.Value, "Request" )["Id"].ToObject<Guid>().ToString( "N" );
+
+            // From here the login pages carry only this address, and the browser's own cookie lasts
+            // thirty minutes, so the first minute never runs out on a password or a second factor.
+            Assert.AreEqual( "https://church.example/chat?DesktopSignIn=" + id, node.Response.RedirectUrl );
+            Assert.IsTrue( Peek( cookie.Value, "Request" )["Expires"].ToObject<DateTime>() > DateTime.UtcNow.AddMinutes( 29 ) );
+            Assert.IsTrue( Peek( request, "Start" )["Expires"].ToObject<DateTime>() <= DateTime.UtcNow.AddSeconds( 60 ) );
+            node.Browser.QueryString.Remove( "DesktopRequest" );
+            Assert.IsTrue( ChatDesktopSignInHelper.NeedsLogin( node.Browser, id ) );
+            node.Browser.SetPersonSession( _browser );
+            Assert.IsFalse( ChatDesktopSignInHelper.NeedsLogin( node.Browser, id ) );
+            Assert.IsNotNull( ChatDesktopSignInHelper.Approval( node.Browser, id ).DesktopRequestToken );
+
+            var written = string.Join( "\n", new[] { request, cookie.Value, node.Response.RedirectUrl }
+                .Concat( site.Logged ).Concat( node.Logged ).Concat( node.Response.Headers.Values ) );
+            Assert.IsFalse( written.Contains( _state ) || written.Contains( _challenge ) );
+        }
+
+        [TestMethod]
+        public async Task TheTestAppIsRefusedUntilTheSiteAllowsIt()
+        {
+            foreach ( var settings in new[] { null, "{}", "{\"IsDesktopTestAppAllowed\":false}" } )
+            {
+                using var church = new Site( _browser, settings );
+                var refused = await church.Start( StartBody( isTest: true ) );
+                Assert.AreEqual( HttpStatusCode.Unauthorized, refused.StatusCode );
+                Assert.AreEqual( "{\"code\":\"desktop.refused\"}", await refused.Content.ReadAsStringAsync() );
+                Assert.AreEqual( HttpStatusCode.OK, ( await church.Start( StartBody() ) ).StatusCode );
+            }
+
+            using var ours = new Site( _browser, "{\"IsDesktopTestAppAllowed\":true}" );
+            Assert.AreEqual( HttpStatusCode.OK, ( await ours.Start( StartBody( isTest: true ) ) ).StatusCode );
+        }
+
+        [TestMethod]
+        public async Task StartTakesOnlyTheAppsOwnSmallRequest()
+        {
+            using var site = new Site( null );
+            var bodies = new List<string> { string.Empty, "null", "[]", "{", "\"text\"", "{}", "{\"state\":1,\"challenge\":2}" };
+            foreach ( var value in new[] { string.Empty, new string( 'A', 42 ), new string( 'A', 44 ), new string( 'A', 42 ) + "B", new string( 'A', 42 ) + "\n", "<" + new string( 'A', 42 ) } )
+            {
+                bodies.Add( StartBody( state: value ) );
+                bodies.Add( StartBody( challenge: value ) );
+            }
+
+            bodies.Add( StartBody().Replace( "}", ",\"test\":\"1\"}" ) );
+            bodies.Add( StartBody() + new string( ' ', 1024 ) );
+            foreach ( var body in bodies )
+            {
+                Assert.AreEqual( HttpStatusCode.Unauthorized, ( await site.Start( body ) ).StatusCode, body );
+            }
+
+            Assert.AreEqual( HttpStatusCode.Unauthorized, ( await site.Start( StartBody(), "https://church.example" ) ).StatusCode );
+            Assert.AreEqual( HttpStatusCode.Unauthorized, ( await site.Start( StartBody(), type: "text/plain" ) ).StatusCode );
+            Assert.IsFalse( site.Logged.Any( line => line.Contains( _state ) || line.Contains( _challenge ) || line.Contains( "AAAA" ) ) );
+            Assert.IsFalse( site.Response.AddedCookies.Any() );
+            Assert.AreEqual( HttpStatusCode.OK, ( await site.Start( StartBody() ) ).StatusCode );
+        }
+
+        [TestMethod]
+        public async Task StartIsLimitedLikeTheOtherSteps()
+        {
+            using var site = new Site( null );
+            var answers = new List<HttpStatusCode>();
+            for ( var i = 0; i < 121; i++ )
+            {
+                answers.Add( ( await site.Start( "{}" ) ).StatusCode );
+            }
+
+            Assert.AreEqual( ( HttpStatusCode ) 429, answers.Last() );
+            Assert.IsTrue( answers.Contains( HttpStatusCode.Unauthorized ) );
+        }
+
+        [TestMethod]
+        public void ARequestThatCannotBeUsedAsksThePersonToStartAgain()
+        {
+            var soon = DateTime.UtcNow.AddSeconds( 60 );
+            var requests = new[]
+            {
+                null, string.Empty, "broken.bad", StartedRequest( soon ) + "x", StartedRequest( DateTime.UtcNow.AddSeconds( -1 ) ),
+                StartedRequest( soon, origin: "https://other.example" ),
+                StartedRequest( soon, "Request" ), StartedRequest( soon, "Form" ), StartedRequest( soon, "Launch" ), StartedRequest( soon, "Code" )
+            };
+            foreach ( var request in requests )
+            {
+                using var site = new Site( _browser );
+                site.Browser.QueryString["DesktopRequest"] = request;
+
+                // The form of address that carried the state is gone.
+                site.Browser.QueryString["DesktopState"] = _state;
+                site.Browser.QueryString["DesktopChallenge"] = _challenge;
+                ChatDesktopSignInHelper.Begin( site.Browser );
+                Assert.IsFalse( site.Response.AddedCookies.Any(), request );
+                Assert.AreEqual( "https://church.example/chat?DesktopSignIn=expired", site.Response.RedirectUrl, request );
+            }
+        }
+
+        [TestMethod]
+        public async Task AStartedRequestStandsInForNothingElse()
+        {
+            using var site = new Site( _browser );
+            await site.Press( await site.Approve() );
+            var launch = site.KeepCookies().Single();
+            var started = site.Browser.QueryString["DesktopRequest"];
+
+            Assert.AreEqual( HttpStatusCode.Unauthorized, ( await site.Press( started ) ).StatusCode );
+            launch.Value = started;
+            site.Browser.SetCookie( launch );
+            await Refusal( await site.Launch() );
+            Assert.IsFalse( ChatDesktopSignInHelper.SignIn( site.Browser, RockApp.Current.CreateRockContext(), started, new string( 'A', 43 ) ) );
+        }
+
+        [TestMethod]
         public async Task OneApprovalGivesOneCode()
         {
             using var site = new Site( _browser );
-            await site.Press( site.Approve() );
+            await site.Press( await site.Approve() );
             var cookie = site.KeepCookies().Single();
             var first = Code( await site.Launch() );
             StringAssert.Contains( await Refusal( await site.Launch() ), "press Sign in to try again" );
@@ -325,7 +512,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
         public async Task OnlyOurOwnPageMayOpenTheApp( string from, string mode, string dest )
         {
             using var site = new Site( _browser );
-            var token = site.Approve();
+            var token = await site.Approve();
             await Refusal( await site.Press( token, from, mode, dest ) );
             Assert.IsFalse( site.KeepCookies().Any() );
 
@@ -342,7 +529,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
         public async Task APrefetchNeverSpendsTheApproval( string purpose )
         {
             using var site = new Site( _browser );
-            await site.Press( site.Approve() );
+            await site.Press( await site.Approve() );
             site.KeepCookies();
             await Refusal( await site.Launch( purpose: purpose ) );
             Assert.IsFalse( site.Response.RemovedCookies.Any() );
@@ -364,7 +551,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
                 PersonAlias = _browser.PersonAlias,
                 IssuedDateTime = _browser.IssuedDateTime
             };
-            await site.Press( site.Approve() );
+            await site.Press( await site.Approve() );
             site.KeepCookies();
             site.Browser.SetPersonSession( other );
             await Refusal( await site.Launch() );
@@ -372,20 +559,20 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
             site.Browser.SetPersonSession( _browser );
 
             // The login was locked between the press and the launch.
-            await site.Press( site.Approve() );
+            await site.Press( await site.Approve() );
             site.KeepCookies();
             _browser.UserLogin.IsLockedOut = true;
             await Refusal( await site.Launch() );
             _browser.UserLogin.IsLockedOut = false;
 
             // A newer request from the app replaced this one.
-            await site.Press( site.Approve() );
+            await site.Press( await site.Approve() );
             site.KeepCookies();
-            site.Approve();
+            await site.Approve();
             await Refusal( await site.Launch() );
 
             // The minute has passed, whatever the browser's own clock says.
-            await site.Press( site.Approve() );
+            await site.Press( await site.Approve() );
             var late = site.KeepCookies().Single();
             var grant = Peek( late.Value, "Launch" );
             grant["Expires"] = DateTime.UtcNow.AddSeconds( -1 );
@@ -398,8 +585,8 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
         public async Task StaleFormReturnsToChatWithoutOpeningTheApp()
         {
             using var site = new Site( _browser );
-            var token = site.Approve();
-            site.Approve();
+            var token = await site.Approve();
+            await site.Approve();
             var answer = await site.Press( token );
             Assert.AreEqual( HttpStatusCode.SeeOther, answer.StatusCode );
             Assert.AreEqual( "https://church.example/chat?DesktopSignIn=expired", answer.Headers.Location.AbsoluteUri );
@@ -410,7 +597,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
         public async Task ABrowserTooOldToProveItsRequestIsToldToUpdate()
         {
             using var site = new Site( _browser );
-            var token = site.Approve();
+            var token = await site.Approve();
             foreach ( var answer in new[] { await site.Press( token, null ), await site.Launch( null ) } )
             {
                 var page = await Refusal( answer );

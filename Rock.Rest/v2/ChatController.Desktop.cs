@@ -21,6 +21,7 @@ using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 
 using Rock.Communication.Chat.Platform.Session;
@@ -42,6 +43,56 @@ namespace Rock.Rest.v2
     /// </summary>
     public sealed partial class ChatController
     {
+        /// <summary>
+        /// What the desktop app sends in a body. A value of the wrong kind refuses the request.
+        /// </summary>
+        private sealed class DesktopAppRequest
+        {
+            [JsonPropertyName( "state" )]
+            public string State { get; set; }
+
+            [JsonPropertyName( "challenge" )]
+            public string Challenge { get; set; }
+
+            [JsonPropertyName( "test" )]
+            public bool IsTest { get; set; }
+
+            [JsonPropertyName( "code" )]
+            public string Code { get; set; }
+
+            [JsonPropertyName( "verifier" )]
+            public string Verifier { get; set; }
+        }
+
+        /// <summary>
+        /// The app's first call. It answers anyone, so it stores nothing and repeats nothing it was
+        /// sent. The answer is a sealed form of the request, for the address the browser opens.
+        /// </summary>
+        [HttpPost]
+        [Route( "desktop/start" )]
+        [ProducesResponse( HttpStatusCode.OK )]
+        [ProducesResponse( HttpStatusCode.Unauthorized )]
+        [SystemGuid.RestActionGuid( "05D14489-7420-4D62-A6D8-C22CC2AE9D7D" )]
+        public async Task<IActionResult> StartDesktop()
+        {
+            if ( !AllowDesktopRequest( "start" ) )
+            {
+                return StatusCode( ( HttpStatusCode ) 429 );
+            }
+
+            var body = await ReadAppRequest( 1024 );
+            var request = body == null ? null : ChatDesktopSignInHelper.Start( RockRequestContext, body.State, body.Challenge, body.IsTest );
+            if ( request == null )
+            {
+                return DesktopRefused();
+            }
+
+            return ResponseMessage( new HttpResponseMessage( HttpStatusCode.OK )
+            {
+                Content = new StringContent( JsonSerializer.Serialize( new { request } ), Encoding.UTF8, "application/json" )
+            } );
+        }
+
         /// <summary>
         /// Takes the approval form. Answering with a redirect to the app would break on a site whose
         /// form-action policy names only itself, because that policy follows a form's redirects. The
@@ -158,10 +209,6 @@ namespace Rock.Rest.v2
 
         private IActionResult DesktopOpenFailed( HttpStatusCode status, string advice = "Return to Rock Chat and press Sign in to try again." )
         {
-#if NETFRAMEWORK
-            System.Web.HttpContext.Current.Response.SuppressFormsAuthenticationRedirect = true;
-            System.Web.HttpContext.Current.Response.TrySkipIisCustomErrors = true;
-#endif
             return ResponseMessage( DesktopPage( status, $"<h1>Rock Chat couldn't sign you in.</h1><p>{advice}</p>" ) );
         }
 
@@ -180,7 +227,30 @@ namespace Rock.Rest.v2
         }
 
         /// <summary>
-        /// Accepts only a native JSON POST. Parse here so malformed bodies get the same refusal.
+        /// Accepts only a native JSON POST of a known size. Parse here so malformed bodies get the
+        /// same refusal. Returns null for anything else.
+        /// </summary>
+        private async Task<DesktopAppRequest> ReadAppRequest( int maximumBytes )
+        {
+            if ( !IsSecureDesktopRequest()
+                || !ChatDesktopSignInHelper.IsAppRequest( Request.Headers.Contains( "Origin" ), Request.Content?.Headers.ContentType?.MediaType )
+                || !( Request.Content.Headers.ContentLength <= maximumBytes ) )
+            {
+                return null;
+            }
+
+            try
+            {
+                return JsonSerializer.Deserialize<DesktopAppRequest>( await Request.Content.ReadAsByteArrayAsync() );
+            }
+            catch ( JsonException )
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Swaps the code from the app's address for a desktop login.
         /// </summary>
         [HttpPost]
         [Route( "desktop/sign-in" )]
@@ -194,45 +264,30 @@ namespace Rock.Rest.v2
                 return StatusCode( ( HttpStatusCode ) 429 );
             }
 
-            if ( !IsSecureDesktopRequest()
-                || !ChatDesktopSignInHelper.IsAppRequest( Request.Headers.Contains( "Origin" ), Request.Content?.Headers.ContentType?.MediaType ) )
-            {
-                return DesktopRefused();
-            }
-
-            string code;
-            string verifier;
-            try
-            {
-                using ( var body = JsonDocument.Parse( await Request.Content.ReadAsByteArrayAsync() ) )
-                {
-                    var root = body.RootElement;
-                    if ( root.ValueKind != JsonValueKind.Object
-                        || !root.TryGetProperty( "code", out var value ) || value.ValueKind != JsonValueKind.String
-                        || !root.TryGetProperty( "verifier", out var proof ) || proof.ValueKind != JsonValueKind.String )
-                    {
-                        return DesktopRefused();
-                    }
-
-                    code = value.GetString();
-                    verifier = proof.GetString();
-                }
-            }
-            catch ( Exception ex ) when ( ex is JsonException || ex is InvalidOperationException )
+            var body = await ReadAppRequest( 8192 );
+            if ( body == null )
             {
                 return DesktopRefused();
             }
 
             using ( var context = RockApp.Current.CreateRockContext() )
             {
-                return ChatDesktopSignInHelper.SignIn( RockRequestContext, context, code, verifier )
+                return ChatDesktopSignInHelper.SignIn( RockRequestContext, context, body.Code, body.Verifier )
                     ? StatusCode( HttpStatusCode.NoContent )
                     : DesktopRefused();
             }
         }
 
+        /// <summary>
+        /// The first thing every desktop call asks. A refusal must reach the app or the browser as
+        /// written, not as a login redirect or an error page of the web server.
+        /// </summary>
         private bool AllowDesktopRequest( string action )
         {
+#if NETFRAMEWORK
+            System.Web.HttpContext.Current.Response.SuppressFormsAuthenticationRedirect = true;
+            System.Web.HttpContext.Current.Response.TrySkipIisCustomErrors = true;
+#endif
             RockRequestContext.Response.SetHttpHeader( "Cache-Control", "no-store" );
             RockRequestContext.Response.SetHttpHeader( "Referrer-Policy", "no-referrer" );
             return RateLimiterCache.TryRecordAction( $"chat-desktop-{action}", RockRequestContext.ClientInformation.IpAddress, TimeSpan.FromMinutes( 1 ), 120 );
@@ -257,10 +312,6 @@ namespace Rock.Rest.v2
 
         private IActionResult DesktopRefused()
         {
-#if NETFRAMEWORK
-            System.Web.HttpContext.Current.Response.SuppressFormsAuthenticationRedirect = true;
-            System.Web.HttpContext.Current.Response.TrySkipIisCustomErrors = true;
-#endif
             return ResponseMessage( new HttpResponseMessage( HttpStatusCode.Unauthorized )
             {
                 Content = new StringContent( "{\"code\":\"desktop.refused\"}", Encoding.UTF8, "application/json" )

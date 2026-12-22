@@ -25,7 +25,7 @@ namespace Rock.Tests.Shared.Utility
 {
     /// <summary>
     /// An <see cref="IRockResponseContext"/> implementation that captures
-    /// cookie writes, removals and headers so tests can assert on what the code
+    /// cookie writes, removals, headers and redirects so tests can assert on what the code
     /// under test emitted via the response context. All other interface
     /// methods are no-ops; add captures here only when a second test
     /// needs them.
@@ -50,6 +50,11 @@ namespace Rock.Tests.Shared.Utility
         /// </summary>
         public Dictionary<string, string> Headers { get; } = new Dictionary<string, string>();
 
+        /// <summary>
+        /// The last address <see cref="RedirectToUrl(string, bool)"/> was called with.
+        /// </summary>
+        public string RedirectUrl { get; private set; }
+
         /// <inheritdoc/>
         public void AddCookie( BrowserCookie cookie ) => AddedCookies.Add( cookie );
 
@@ -63,7 +68,7 @@ namespace Rock.Tests.Shared.Utility
         public void AddHtmlElement( string id, string name, string content, Dictionary<string, string> attributes, ResponseElementLocation location ) { }
 
         /// <inheritdoc/>
-        public void RedirectToUrl( string url, bool permanent = false ) { }
+        public void RedirectToUrl( string url, bool permanent = false ) => RedirectUrl = url;
 
         /// <inheritdoc/>
         public void SetHttpHeader( string name, string value ) => Headers[name] = value;

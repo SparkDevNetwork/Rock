@@ -25,6 +25,7 @@ using System.Text.RegularExpressions;
 
 using Microsoft.Extensions.Logging;
 
+using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Data;
 using Rock.Enums.Net;
 using Rock.Logging;
@@ -47,13 +48,14 @@ namespace Rock.Communication.Chat.Platform.Session
 
         // The "__Host-" prefix forbids a path, and no other request needs this cookie.
         private const string LaunchCookieName = "__Secure-RockChatDesktopLaunch";
+        private const string StartPurpose = "Rock.Chat.Desktop.Start";
         private const string RequestPurpose = "Rock.Chat.Desktop.Request";
         private const string FormPurpose = "Rock.Chat.Desktop.Form";
         private const string LaunchPurpose = "Rock.Chat.Desktop.Launch";
         private const string CodePurpose = "Rock.Chat.Desktop.Code";
         private const string DesktopSettings = "{\"IsChatDesktop\":true}";
 
-        // Separate encryption purposes keep the cookies, form and code non-interchangeable.
+        // Separate encryption purposes keep the address, cookies, form and code non-interchangeable.
         private sealed class Grant
         {
             public Guid Id { get; set; }
@@ -123,29 +125,58 @@ namespace Rock.Communication.Chat.Platform.Session
         }
 
         /// <summary>
-        /// Remove the state before Rock creates login return URLs or records a page view.
-        /// The public request id alone cannot authorize the form or recover the state.
+        /// Seals what the app sent, for the address its browser opens. Web servers, traces and the
+        /// browser's history all keep addresses, so the state itself must never be in one. Nothing
+        /// is stored, because anyone may ask. Returns null for a request Rock does not take.
+        /// </summary>
+        internal static string Start( RockRequestContext request, string state, string challenge, bool isTest )
+        {
+            if ( !IsRandomValue( state ) || !IsRandomValue( challenge ) )
+            {
+                return null;
+            }
+
+            // Any program can claim the Test app's address, so only a site that tests it answers to it.
+            if ( isTest && !ChatPlatformConfigurationService.Read().IsDesktopTestAppAllowed )
+            {
+                return null;
+            }
+
+            return new Grant
+            {
+                State = state,
+                Challenge = challenge,
+                IsTest = isTest,
+                Origin = Origin( request ),
+                Expires = DateTime.UtcNow.AddSeconds( 60 )
+            }.Protect( StartPurpose );
+        }
+
+        /// <summary>
+        /// Moves the app's request from the address into this browser's cookie before Rock creates
+        /// login return URLs or records a page view. The address has a minute to arrive here. The
+        /// cookie then leaves half an hour for the login. The public request id alone cannot
+        /// authorize the form or recover the state.
         /// </summary>
         internal static void Begin( RockRequestContext request )
         {
-            var state = request.QueryString["DesktopState"];
-            var challenge = request.QueryString["DesktopChallenge"];
             var origin = Origin( request );
-            if ( origin == null || !IsRandomValue( state ) || !IsRandomValue( challenge ) )
+            if ( origin == null )
             {
                 return;
             }
 
-            var grant = new Grant
+            var path = request.RequestUri.AbsolutePath;
+            var grant = Read( request.QueryString["DesktopRequest"], StartPurpose, request );
+            if ( grant == null )
             {
-                Id = Guid.NewGuid(),
-                State = state,
-                Challenge = challenge,
-                IsTest = request.QueryString["DesktopTest"] == "1",
-                Origin = origin,
-                Path = request.RequestUri.AbsolutePath,
-                Expires = DateTime.UtcNow.AddMinutes( 30 )
-            };
+                request.Response.RedirectToUrl( ExpiredUrl( origin, path ) );
+                return;
+            }
+
+            grant.Id = Guid.NewGuid();
+            grant.Path = path;
+            grant.Expires = DateTime.UtcNow.AddMinutes( 30 );
             request.Response.AddCookie( new BrowserCookie
             {
                 Name = CookieName,
@@ -165,6 +196,14 @@ namespace Rock.Communication.Chat.Platform.Session
         private static string ContinueUrl( Grant grant )
         {
             return $"{grant.Origin}{grant.Path}?DesktopSignIn={grant.Id:N}";
+        }
+
+        /// <summary>
+        /// The chat page, explaining how to start again.
+        /// </summary>
+        private static string ExpiredUrl( string origin, string path )
+        {
+            return $"{origin}{path}?DesktopSignIn=expired";
         }
 
         private static Grant PendingRequest( RockRequestContext request, string id )
@@ -246,7 +285,7 @@ namespace Rock.Communication.Chat.Platform.Session
 
             if ( !IsCurrent( grant, request ) )
             {
-                return new Uri( $"{grant.Origin}{grant.Path}?DesktopSignIn=expired" );
+                return new Uri( ExpiredUrl( grant.Origin, grant.Path ) );
             }
 
             if ( switchAccount )

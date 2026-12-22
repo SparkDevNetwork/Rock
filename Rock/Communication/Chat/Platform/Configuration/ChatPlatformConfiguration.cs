@@ -106,6 +106,13 @@ namespace Rock.Communication.Chat.Platform.Configuration
         /// </summary>
         public bool IsAiConnectionAllowed { get; set; }
 
+        /// <summary>
+        /// Whether the desktop app's Test build may sign in to this site. Its address back from the
+        /// browser is one that any program can claim, so this stays off for a church. No screen has
+        /// it: a site used for testing gets it in its stored settings by hand, and every save keeps it.
+        /// </summary>
+        public bool IsDesktopTestAppAllowed { get; set; }
+
         #endregion Church half
 
         #region Platform half

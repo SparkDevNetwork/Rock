@@ -637,7 +637,7 @@ namespace Rock.Model
                 key.Contains( "password" ) ||
                 key.Contains( "secret" ) ||
                 key == "cc" ||
-                key == "desktopstate" ||
+                key == "desktoprequest" ||
                 key == "verifier" ||
                 key == "code";
         }
@@ -674,7 +674,7 @@ namespace Rock.Model
         /// &amp;, %26 or #. The short cc and code keys must start a parameter.
         /// </summary>
         private static readonly Regex _nestedSensitiveValueRegex = new Regex(
-            @"(?<key>rckipid|rckid|personactionidentifier|apikey|api-key|token|password|secret|(?<=^|[?&;]|%3F|%26)(?:cc|code|desktopstate|verifier))(?<separator>=|%3D)(?:(?!%26)[^&#])*",
+            @"(?<key>rckipid|rckid|personactionidentifier|apikey|api-key|token|password|secret|(?<=^|[?&;]|%3F|%26)(?:cc|code|desktoprequest|verifier))(?<separator>=|%3D)(?:(?!%26)[^&#])*",
             RegexOptions.Compiled | RegexOptions.IgnoreCase );
 
         /// <summary>
