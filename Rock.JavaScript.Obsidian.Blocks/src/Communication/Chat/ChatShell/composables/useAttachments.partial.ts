@@ -86,6 +86,9 @@ const photoQuality = 0.82;
  */
 const previewSide = 16;
 const previewQuality = 0.6;
+
+/** A jpeg's own quality: its tables alone take most of the cap, so what the picture adds is kept small. */
+const jpegPreviewQuality = 0.3;
 const previewCap = 1024;
 
 /** The one form a stored preview may take: a webp or jpeg as base64, never a link or an SVG. */
@@ -319,6 +322,35 @@ export function isStoredPreview(value: string | null | undefined): value is stri
 }
 
 /**
+ * A canvas's jpeg without the colour profile and Exif browsers write into it: a preview needs
+ * neither, and either takes the smallest picture past the cap. Its segments are walked to the
+ * scan, and the application ones dropped but the two that say how its colours are read.
+ *
+ * @param url The jpeg as the canvas wrote it, a data URL.
+ *
+ * @returns The same picture, or what was given where it does not read as a jpeg.
+ */
+function withoutMetadata(url: string): string {
+    const comma = url.indexOf(",") + 1;
+    const bytes = atob(url.slice(comma));
+    let kept = bytes.slice(0, 2);
+    let at = 2;
+    while (bytes.charCodeAt(at) === 0xff) {
+        const marker = bytes.charCodeAt(at + 1);
+        // the scan, which runs to the end
+        if (marker === 0xda) {
+            return url.slice(0, comma) + btoa(kept + bytes.slice(at));
+        }
+
+        const end = at + 2 + bytes.charCodeAt(at + 2) * 256 + bytes.charCodeAt(at + 3);
+        const isMetadata = marker > 0xe0 && marker <= 0xef && marker !== 0xee;
+        kept += isMetadata ? "" : bytes.slice(at, end);
+        at = end;
+    }
+    return url;
+}
+
+/**
  * Draws a photo's blurred preview from the photo already decoded, so it is made of the canvas's
  * pixels and never of a thumbnail the file carries: a webp, or a jpeg where this browser cannot
  * write webp (its canvas writes a PNG instead). A preview that fails, is a PNG or reaches the cap
@@ -332,7 +364,7 @@ async function drawPreview(image: DecodedImage, codec: ImageCodec): Promise<stri
     try {
         let url = await codec.encodeUrl(image, width, height, "image/webp", previewQuality);
         if (!url.startsWith("data:image/webp;")) {
-            url = await codec.encodeUrl(image, width, height, "image/jpeg", previewQuality);
+            url = withoutMetadata(await codec.encodeUrl(image, width, height, "image/jpeg", jpegPreviewQuality));
         }
 
         return isStoredPreview(url) ? url : null;

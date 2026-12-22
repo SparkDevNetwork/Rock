@@ -454,6 +454,26 @@ describe("a photo's blurred preview", () => {
         expect((h.begins[0].p_files as Array<Record<string, unknown>>)[0].preview).toBe("data:image/jpeg;base64,cmUtZW5jb2RlZA==");
     });
 
+    // A browser writes a colour profile or Exif into a canvas's jpeg, which alone takes it past the
+    // cap: every photo sent from a browser with no webp once went without a preview.
+    test("a jpeg preview is sent without the browser's metadata, which would take it past the cap", async () => {
+        const segment = (marker: number, length: number): string => String.fromCharCode(0xff, marker, (length + 2) >> 8, (length + 2) & 0xff) + "x".repeat(length);
+        const start = "\u00ff\u00d8" + segment(0xe0, 14);
+        const picture = segment(0xdb, 65) + segment(0xc0, 15) + segment(0xc4, 100) + segment(0xda, 10) + "scan\u00ff\u00d9";
+        const written = `data:image/jpeg;base64,${btoa(start + segment(0xe1, 76) + segment(0xe2, 472) + segment(0xed, 200) + picture)}`;
+        expect(written.length).toBeGreaterThan(1024);
+        const codec = fakeCodec();
+        codec.encodeUrl = (_image, _width, _height, type) => Promise.resolve(type === "image/webp" ? "data:image/png;base64,cG5n" : written);
+        const h = harness(codec);
+        const photo = picked("p.jpg", "image/jpeg");
+        codec.sizes.set(photo, { width: 800, height: 600 });
+
+        createAttachments(h.dependencies).trayFor(channel, channel).add([photo]);
+        await settle();
+
+        expect((h.begins[0].p_files as Array<Record<string, unknown>>)[0].preview).toBe(`data:image/jpeg;base64,${btoa(start + picture)}`);
+    });
+
     // A preview is a nicety: past the cap or failing to draw, the photo goes without one.
     test("a preview past the cap, or one that fails to draw, is left out and the photo still goes", async () => {
         const codec = fakeCodec();
