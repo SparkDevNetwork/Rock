@@ -241,6 +241,11 @@ namespace Rock.Communication.Chat.Platform.Doors
 
             // This door enrols nobody, so no person's own row needs pushing with the conversation.
             var channelGuid = CreateDirectMessage( rockContext, context.Configuration.TenantId.Value, personIds, Enumerable.Empty<int>() );
+            if ( !channelGuid.HasValue )
+            {
+                return Refuse( "door.not_allowed", "This conversation can't be started." );
+            }
+
             var push = await ChatPlatformSyncHelper.FlushAsync( rockContext ).ConfigureAwait( false );
 
             // A push still on its way is no failure: the client waits for the conversation to arrive.
@@ -336,7 +341,11 @@ namespace Rock.Communication.Chat.Platform.Doors
             }
 
             // The person's save hook records the change for the immediate sync, and this waits for it.
-            rockContext.SaveChanges();
+            if ( !TrySave( rockContext ) )
+            {
+                return new ChatPersonSettingResultBag { Code = "door.not_allowed", Message = "That setting can't be changed." };
+            }
+
             var push = await ChatPlatformSyncHelper.FlushAsync( rockContext ).ConfigureAwait( false );
 
             return new ChatPersonSettingResultBag
@@ -393,7 +402,7 @@ namespace Rock.Communication.Chat.Platform.Doors
             }
 
             AddOrRestoreMember( rockContext, room.GroupId, caller.Id );
-            if ( !TrySaveMembership( rockContext ) )
+            if ( !TrySave( rockContext ) )
             {
                 return Membership( "door.not_allowed", "You can't join this channel." );
             }
@@ -450,7 +459,10 @@ namespace Rock.Communication.Chat.Platform.Doors
             }
 
             RemoveMember( rockContext, room.GroupId, caller.Id );
-            rockContext.SaveChanges();
+            if ( !TrySave( rockContext ) )
+            {
+                return Membership( "door.not_allowed", isDirect ? "You can't leave this conversation." : "You can't leave this channel." );
+            }
 
             return await FinishAsync( context.Configuration, rockContext, channelGuid, isDirect ? caller.FullName + " left the conversation." : null, SystemKind.Left ).ConfigureAwait( false );
         }
@@ -571,7 +583,7 @@ namespace Rock.Communication.Chat.Platform.Doors
                 AddOrRestoreMember( rockContext, room.GroupId, person.Id );
             }
 
-            if ( !HasCapacityFor( rockContext, room.GroupId, newcomerIds ) || !TrySaveMembership( rockContext ) )
+            if ( !HasCapacityFor( rockContext, room.GroupId, newcomerIds ) || !TrySave( rockContext ) )
             {
                 // Rock's own message names the person and the requirement, which not everyone who
                 // may add people here is meant to learn, so the sentence names neither.
@@ -670,7 +682,10 @@ namespace Rock.Communication.Chat.Platform.Doors
             var group = new GroupService( rockContext ).Get( room.GroupId );
             group.Name = trimmed.Length == 0 ? DirectMessageName : trimmed;
             ChatPlatformSyncHelper.RecordGroupChange( rockContext, channelGuid );
-            rockContext.SaveChanges();
+            if ( !TrySave( rockContext ) )
+            {
+                return Membership( "door.not_allowed", "This conversation can't be renamed." );
+            }
 
             var line = trimmed.Length == 0
                 ? caller.FullName + " removed the conversation's name."
@@ -743,7 +758,13 @@ namespace Rock.Communication.Chat.Platform.Doors
                     }
                     else
                     {
-                        channelGuid = CreateDirectMessage( rockContext, configuration.TenantId.Value, personIds, personIds );
+                        var created = CreateDirectMessage( rockContext, configuration.TenantId.Value, personIds, personIds );
+                        if ( !created.HasValue )
+                        {
+                            return Outcome( "door.not_allowed", "Rock did not save the conversation. A workflow or one of the group type's rules stopped it." );
+                        }
+
+                        channelGuid = created.Value;
                     }
 
                     // A push still pending is not checked: the post that follows names the reason
@@ -1005,8 +1026,8 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// <param name="tenantId">The church.</param>
         /// <param name="personIds">Everyone in it.</param>
         /// <param name="enrolledPersonIds">People whose own rows the push carries too, having just been enrolled.</param>
-        /// <returns>The conversation's Guid.</returns>
-        private static Guid CreateDirectMessage( RockContext rockContext, Guid tenantId, IList<int> personIds, IEnumerable<int> enrolledPersonIds )
+        /// <returns>The conversation's Guid, or null where the church's own rules refuse it.</returns>
+        private static Guid? CreateDirectMessage( RockContext rockContext, Guid tenantId, IList<int> personIds, IEnumerable<int> enrolledPersonIds )
         {
             var derived = DirectMessageGuid( tenantId, personIds );
 
@@ -1023,8 +1044,7 @@ namespace Rock.Communication.Chat.Platform.Doors
             // conversation at once both try, and exactly one save wins.
             try
             {
-                rockContext.SaveChanges();
-                return derived;
+                return TrySave( rockContext ) ? derived : ( Guid? ) null;
             }
             catch ( Exception exception ) when ( Rock.SystemGuid.DuplicateSystemGuidException.CatchDuplicateSystemGuidException( exception, DirectMessageName ) != null )
             {
@@ -1064,9 +1084,8 @@ namespace Rock.Communication.Chat.Platform.Doors
             var fallback = Guid.NewGuid();
             ChatPlatformSyncHelper.RecordGroupChange( rockContext, fallback );
             AddDirectMessageGroup( rockContext, fallback, personIds );
-            rockContext.SaveChanges();
 
-            return fallback;
+            return TrySave( rockContext ) ? fallback : ( Guid? ) null;
         }
 
         /// <summary>
@@ -1404,12 +1423,13 @@ namespace Rock.Communication.Chat.Platform.Doors
         }
 
         /// <summary>
-        /// Saves the memberships the context holds, unless the church's own rules refuse them: the
-        /// group's, such as its capacity or a requirement, or a workflow that stops the save.
+        /// Saves what a door changed, unless the church's own rules refuse it: a group's, such as its
+        /// capacity or a requirement, or a workflow that stops the save. A door answers that a change
+        /// is made, and says so in the room, only after this has.
         /// </summary>
-        /// <param name="rockContext">The context the memberships are staged in.</param>
-        /// <returns>True when they were saved, or there was nothing to change.</returns>
-        private static bool TrySaveMembership( RockContext rockContext )
+        /// <param name="rockContext">The context the change is staged in.</param>
+        /// <returns>True when it was saved, or there was nothing to change.</returns>
+        private static bool TrySave( RockContext rockContext )
         {
             try
             {

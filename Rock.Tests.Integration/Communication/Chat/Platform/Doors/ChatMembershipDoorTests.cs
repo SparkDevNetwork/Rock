@@ -336,6 +336,43 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         }
 
         [TestMethod]
+        [DataRow( "leave a channel", "You can't leave this channel." )]
+        [DataRow( "leave a conversation", "You can't leave this conversation." )]
+        [DataRow( "remove from a channel", "That person can't be removed." )]
+        [DataRow( "remove from a conversation", "That person can't be removed." )]
+        [DataRow( "rename a conversation", "This conversation can't be renamed." )]
+        public void AChangeAWorkflowStopsIsRefusedAndAnnouncesNothing( string act, string sentence )
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var lee = scene.AddChatPerson( "Lee" );
+                var bo = scene.AddChatPerson( "Bo", isOpenDmAllowed: true );
+                var cy = scene.AddChatPerson( "Cy", isOpenDmAllowed: true );
+                var manager = scene.AddManagerRole();
+                var channel = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Team" );
+                scene.Fixture.AddMember( channel, lee, m => m.GroupRoleId = manager );
+                scene.Fixture.AddMember( channel, bo );
+                var conversation = scene.Start( lee, scene.Alias( bo ), scene.Alias( cy ) ).ChannelGuid.Value;
+                var room = act.EndsWith( "channel" ) ? channel : conversation;
+                var name = scene.Group( room ).Name;
+                var pushes = scene.WaitForPushes().Count;
+                scene.Fixture.StopMembershipSavesOf( bo );
+                scene.Fixture.StopSaves<Group>( "Id", scene.Group( conversation ).Id );
+
+                var result = act.StartsWith( "leave" ) ? scene.Leave( bo, room )
+                    : act.StartsWith( "remove" ) ? scene.Remove( lee, room, scene.Alias( bo ) )
+                    : scene.Rename( lee, room, "New name" );
+
+                Assert.AreEqual( "door.not_allowed", result.Code, "a save Rock stopped was answered as done" );
+                Assert.AreEqual( sentence, result.Message );
+                CollectionAssert.Contains( scene.ActiveMembers( room ), bo );
+                Assert.AreEqual( name, scene.Group( room ).Name );
+                Assert.AreEqual( 0, scene.Platform.Posts, "nothing happened, so no line says it did" );
+                Assert.AreEqual( pushes, scene.WaitForPushes().Count );
+            }
+        }
+
+        [TestMethod]
         public void JoiningAChannelThePersonIsAlreadyInChangesNothingAndPostsNoLine()
         {
             using ( var scene = new ChatDoorScene() )

@@ -259,6 +259,43 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         }
 
         [TestMethod]
+        public void AConversationAWorkflowStopsIsRefusedToAPersonAndToAWorkflow()
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var ada = scene.AddChatPerson( "Ada" );
+                var bo = scene.AddChatPerson( "Bo", isOpenDmAllowed: true );
+                scene.Fixture.StopMembershipSavesOf( bo );
+
+                var started = scene.Start( ada, scene.Alias( bo ) );
+                Assert.AreEqual( "door.not_allowed", started.Code, "a save Rock stopped was answered as done" );
+                Assert.AreEqual( "This conversation can't be started.", started.Message );
+                Assert.IsNull( started.ChannelGuid );
+
+                var sent = scene.SendWorkflowDirectMessage( ada, bo, "Hello" );
+                Assert.AreEqual( "door.not_allowed", sent.Code );
+                Assert.AreEqual( 0, scene.Platform.Posts );
+                Assert.AreEqual( 0, scene.DirectMessagesWithExactly( ada, bo ).Count );
+            }
+        }
+
+        [TestMethod]
+        public void ASettingAWorkflowStopsIsRefusedAndStaysAsItWas()
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var ada = scene.AddChatPerson( "Ada", isOpenDmAllowed: false );
+                scene.Fixture.StopSaves<Person>( "Id", ada );
+
+                var result = scene.SaveSetting( ada, "open_dm", true );
+
+                Assert.AreEqual( "door.not_allowed", result.Code, "a save Rock stopped was answered as done" );
+                Assert.AreEqual( "That setting can't be changed.", result.Message );
+                Assert.AreEqual( false, scene.Person( ada ).IsChatOpenDirectMessageAllowed );
+            }
+        }
+
+        [TestMethod]
         public void AGroupConversationIsReopenedByItsExactPeopleInAnyOrder()
         {
             using ( var scene = new ChatDoorScene() )
