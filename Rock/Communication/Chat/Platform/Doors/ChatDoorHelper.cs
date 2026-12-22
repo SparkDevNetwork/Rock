@@ -414,7 +414,7 @@ namespace Rock.Communication.Chat.Platform.Doors
             }
 
             AddOrRestoreMember( rockContext, room.GroupId, caller.Id );
-            if ( !TrySave( rockContext ) )
+            if ( !HasCapacityFor( rockContext, room.GroupId, new List<int> { caller.Id } ) || !TrySave( rockContext ) )
             {
                 return Membership( "door.not_allowed", "You can't join this channel." );
             }

@@ -318,6 +318,38 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         }
 
         [TestMethod]
+        [DataRow( false, DisplayName = "the old membership is inactive" )]
+        [DataRow( true, DisplayName = "the old membership is archived" )]
+        public void SomeoneWhoWasInAFullChannelBeforeCannotJoinItAgainUntilThereIsAPlace( bool isArchived )
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var ada = scene.AddChatPerson( "Ada" );
+                var bo = scene.AddChatPerson( "Bo" );
+                var room = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Open room" );
+                scene.Fixture.AddMember( room, ada );
+                scene.Fixture.AddMember( room, bo, m =>
+                {
+                    m.IsArchived = isArchived;
+                    m.GroupMemberStatus = isArchived ? GroupMemberStatus.Active : GroupMemberStatus.Inactive;
+                } );
+                SetHardCapacity( scene, room, 1 );
+
+                var refused = scene.Join( bo, room );
+
+                Assert.AreEqual( "door.not_allowed", refused.Code, "a membership brought back went past the group's limit" );
+                Assert.AreEqual( "You can't join this channel.", refused.Message );
+                CollectionAssert.AreEqual( new[] { ada }, scene.ActiveMembers( room ) );
+                Assert.AreEqual( 0, scene.Platform.Posts );
+
+                SetHardCapacity( scene, room, 2 );
+
+                Assert.AreEqual( "ok", scene.Join( bo, room ).Code, "with a place free the old membership comes back" );
+                CollectionAssert.AreEquivalent( new[] { ada, bo }, scene.ActiveMembers( room ) );
+            }
+        }
+
+        [TestMethod]
         public void AJoinAWorkflowStopsIsRefusedAndAnnouncesNobody()
         {
             using ( var scene = new ChatDoorScene() )
