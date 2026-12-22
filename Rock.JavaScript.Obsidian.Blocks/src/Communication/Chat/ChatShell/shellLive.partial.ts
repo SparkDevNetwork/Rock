@@ -505,13 +505,18 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         const listed = new Set(rows.map(row => row.channel_id));
         // Back in the list after it was gone, a room can be read again. One the list never stopped
         // naming tells nothing of why it closed.
-        endLostReads(state.errors, channelId => listed.has(channelId) && !channels.rowOf(channelId));
+        endLostReads(state, channelId => listed.has(channelId) && !channels.rowOf(channelId));
         for (const { channel_id: channelId, is_member: isMember, hidden } of channels.rows) {
             if (isMember && !hidden && !listed.has(channelId)) {
                 timelines.revisions.lose(channelId);
                 void askIfLost(channelId);
             }
         }
+        // A message the device kept over a reload may be for a room lost meanwhile. No list names it, so it is asked.
+        const isUnknown = (channelId: string): boolean => !listed.has(channelId) && channelId !== state.activeChannelId && !channels.rowOf(channelId)
+            && !rooms.factsOf(channelId) && !state.lostRooms.includes(channelId);
+        // a conversation just started may not be on the platform yet
+        new Set(sender.failedIn(isUnknown).filter(row => !row.isFirstMessage).map(row => row.channelId)).forEach(channelId => void askIfLost(channelId));
         channels.batchRows(() => {
             // through the settings, which keep any room setting whose save is still out
             const unreadMentions = answer?.me?.unread_mentions ?? [];
@@ -702,6 +707,9 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
                 closeActive();
             }
             rooms.readLost(channelId, () => report(inRoomKind({ code: "rt.read_revoked", severity: "permission", channelId }, kind)));
+        }
+        if (!state.lostRooms.includes(channelId)) {
+            state.lostRooms.push(channelId);
         }
         timelines.revisions.lose(channelId, true);
         delete rooms.state.facts[channelId];

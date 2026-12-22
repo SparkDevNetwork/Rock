@@ -217,8 +217,8 @@ export function peoplePlace(people: ReadonlyArray<Pick<PersonRow, "person_alias_
 /** A mention token in any letter case, as the box writes it. */
 const tokenPattern = /<@([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|all)>/gi;
 
-export function joined(first: string, second: string): string {
-    return [first, second].filter(part => part.trim() !== "").join("\n\n");
+export function joined(...parts: string[]): string {
+    return parts.filter(part => part.trim() !== "").join("\n\n");
 }
 
 /** A locked box has no chip editor, so its display and clipboard share the draft's saved names. */

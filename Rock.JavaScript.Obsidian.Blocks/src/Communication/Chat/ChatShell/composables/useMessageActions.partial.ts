@@ -33,8 +33,8 @@
 // someone else starts with a new shell that holds none. The database refuses what it must whatever the client offers; the
 // client only keeps from offering what would be refused.
 /* eslint-disable @typescript-eslint/naming-convention */
-import { InjectionKey, reactive, ref, toRaw } from "vue";
-import { failedWords, inRoomKind, isRefusedForGood, messageForError } from "../errors.partial";
+import { InjectionKey, reactive, toRaw } from "vue";
+import { failedWords, inRoomKind, isConnectionCause, isRefusedForGood, messageForError } from "../errors.partial";
 import { isOwnMessage } from "../feedLayout.partial";
 import { CallResult } from "../platformCall.partial";
 import { CardPlace, ChatError, DisplayPiece, MarkUnreadAnswer, MessageAction, MessageMetadata, MessagePinnedEvent, RoomKind, TimelineMessage } from "../types.partial";
@@ -73,6 +73,9 @@ export type ActionNotice = {
 
     /** The failure a toast tells, where it tells one, so the toast waits while the whole chat's connection state explains it. */
     error?: ChatError;
+
+    /** Whether something else tells its news by now, so it is not drawn beside that. */
+    isOver?: () => boolean;
 };
 
 /**
@@ -119,6 +122,15 @@ export type MessageActionsDependencies = {
 
     /** A save can be the first news that the room closed. Keep the edit in its own place. */
     onPostingClosed?: (channelId: string, place: string, body: string, pieces: DisplayPiece[], error: ChatError) => void;
+
+    /** Whether the page has outlived the sign-in it was opened under. */
+    isLoginOver?: () => boolean;
+
+    /** Whether a room is lost to the person, whose edits there the shell then tells of. */
+    isRoomLost?: (channelId: string) => boolean;
+
+    /** The platform took an edit, whose words are the ones it was sent with. */
+    onEditSaved?: (edit: KeptEdit) => void;
 
     /** Writes to the clipboard; absent where there is none. */
     writeText?: (text: string) => Promise<void>;
@@ -190,17 +202,30 @@ export type MessageActions = {
      */
     startEditNewest: (channelId: string, rootId?: number | null) => boolean;
 
-    /** Closes the editor without saving. */
-    cancelEdit: () => void;
+    /** Closes the editor without saving, or lets go of the edit left unfinished on the message named. */
+    cancelEdit: (messageId?: number) => void;
 
     /** Saves the open editor's text; true once the platform took it. */
     saveEdit: (body: string, rootId?: number | null, pieces?: DisplayPiece[] | null) => Promise<boolean>;
 
-    /** Keeps what the open editor holds now, for its message alone; any other message's report is late and dropped. */
-    keepEditText: (messageId: number, text: string) => void;
+    /**
+     * Keeps what the open editor holds now, for its message alone; any other message's report is late
+     * and dropped. Null once the words are the message's own again. The pieces name its mentions, which
+     * a message gone since no longer does.
+     */
+    keepEditText: (messageId: number, text: string | null, pieces?: DisplayPiece[] | null) => void;
 
     /** The words an unfinished edit of a message was left with, or null when it has none. */
     keptEditText: (messageId: number) => string | null;
+
+    /** The pieces those words were kept with. */
+    keptEditPieces: (messageId: number) => DisplayPiece[] | null;
+
+    /** Lets go of every edit when the person who wrote them is no longer the one signed in; true when so. */
+    endIfLoginOver: () => boolean;
+
+    /** The unfinished edits of messages in these rooms, but one whose save has no answer yet. */
+    editsIn: (channelIds: ReadonlySet<string>) => KeptEdit[];
 
     /** Opens the delete confirm; nothing is called until it is confirmed. */
     askDelete: (channelId: string, message: TimelineMessage) => void;
@@ -240,6 +265,9 @@ export type MessageActions = {
     /** Copies a message's text to the clipboard, or other words from it, as a link held in it. */
     copy: (message: TimelineMessage, text?: string) => Promise<void>;
 
+    /** Copies words that are on no message; true once the clipboard holds them. */
+    copyWords: (words: string) => Promise<boolean>;
+
     /** Copies the link to a message in a conversation, which opens the chat page landed on it. */
     copyLink: (channelId: string, message: TimelineMessage) => Promise<void>;
 
@@ -263,7 +291,21 @@ export type MessageActions = {
 };
 
 /** What an editor reaches of the actions, to keep its words and open with them again. */
-export type EditTexts = Pick<MessageActions, "keepEditText" | "keptEditText">;
+export type EditTexts = Pick<MessageActions, "keepEditText" | "keptEditText" | "keptEditPieces" | "endIfLoginOver">;
+
+/** The changed words of an unfinished edit, with the pieces that name their mentions. */
+export type KeptEdit = {
+    messageId: number;
+    channelId: string;
+    text: string;
+    pieces: DisplayPiece[] | null;
+
+    /** How many saves of these very words have no answer yet. */
+    savesOut?: number;
+
+    /** One of them never got its answer, so they may be saved, whatever a later try is told. */
+    isUnsure?: boolean;
+};
 
 /**
  * Provided over the feed and the thread drawer, so an editor drawn deep in a row reaches the
@@ -733,9 +775,8 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
     // answer counts only while its number is still the newest.
     let editTurn = 0;
 
-    // The words of each edit left unfinished, by message.
-    const editTexts = new Map<number, string>();
-    const hasEditText = ref(false);
+    // The words of each edit left unfinished, by message. They outlive the message, whose row draws them.
+    const edits = reactive(new Map<number, KeptEdit>());
 
     /** Toasts a refusal: the server's sentence, or the client's own for its severity. */
     function notifyRefusal(channelId: string, error: ChatError): void {
@@ -754,14 +795,14 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
      * Writes to the clipboard and says it was done, or that copy isn't available where there is
      * no clipboard, no text to write, or the browser refuses one.
      */
-    async function writeToClipboard(text: (() => string) | null, done: ActionNotice): Promise<void> {
+    async function writeToClipboard(text: (() => string) | null, done: ActionNotice): Promise<boolean> {
         if (isStopped) {
-            return;
+            return false;
         }
 
         if (!dependencies.writeText || !text) {
             dependencies.notify(copyUnavailableNotice);
-            return;
+            return false;
         }
 
         try {
@@ -772,22 +813,18 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
             if (!isStopped) {
                 dependencies.notify(copyUnavailableNotice);
             }
-            return;
+            return false;
         }
 
         if (!isStopped) {
             dependencies.notify(done);
         }
+        return true;
     }
 
     /** A room and its drawer share one writer, including for a reply only the drawer holds. */
     function applyAnswer(channelId: string, event: string, payload: Record<string, unknown>): void {
         (dependencies.threads ?? dependencies.timelines).applyEvent(channelId, event, payload);
-    }
-
-    function dropEditText(messageId: number): void {
-        editTexts.delete(messageId);
-        hasEditText.value = editTexts.size > 0;
     }
 
     /** Opens the editor on a message, overtaking any save still out. */
@@ -804,7 +841,7 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
         state,
 
         get hasEdit() {
-            return !!state.editing || hasEditText.value;
+            return !!state.editing || edits.size > 0;
         },
 
         startEdit,
@@ -834,12 +871,14 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
             return false;
         },
 
-        cancelEdit: (): void => {
-            editTurn++;
-            if (state.editing) {
-                dropEditText(state.editing.messageId);
+        cancelEdit: (messageId = state.editing?.messageId): void => {
+            if (messageId !== undefined) {
+                edits.delete(messageId);
             }
-            state.editing = null;
+            if (messageId === state.editing?.messageId) {
+                editTurn++;
+                state.editing = null;
+            }
         },
 
         saveEdit: async (body, rootId, pieces): Promise<boolean> => {
@@ -852,16 +891,31 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
             editing.isSaving = true;
             editing.error = null;
 
+            // Words typed since are kept anew, so what comes of this save is never said of them.
+            const kept = edits.get(editing.messageId);
+            if (kept) {
+                kept.savesOut = (kept.savesOut ?? 0) + 1;
+            }
+
             const asked = dependencies.timelines.revisions.sequence;
             const result = await dependencies.call("chat_edit_message", { p_message_id: editing.messageId, p_body: body });
             if (isStopped) {
                 return false;
             }
+            if (kept) {
+                kept.savesOut!--;
+                if (result.ok) {
+                    dependencies.onEditSaved?.(kept);
+                }
+                else if (isConnectionCause(result.error)) {
+                    kept.isUnsure = true;
+                }
+            }
 
             if (!result.ok && result.error.code === "authz.leaders_only" && dependencies.onPostingClosed) {
                 dependencies.onPostingClosed(editing.channelId, quoteKey(editing.channelId, rootId), body, pieces ?? [], result.error);
                 if (turn === editTurn) {
-                    dropEditText(editing.messageId);
+                    edits.delete(editing.messageId);
                     state.editing = null;
                 }
                 return false;
@@ -872,12 +926,13 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
             // still held for Edit; an edit cancelled meanwhile holds none. Its error is not passed
             // on, since the connection's state would hide it and says nothing of a lost edit.
             if (turn !== editTurn) {
-                if (result.ok && editTexts.get(editing.messageId) === body) {
-                    dropEditText(editing.messageId);
+                if (result.ok && edits.get(editing.messageId)?.text.trim() === body) {
+                    edits.delete(editing.messageId);
                 }
-                if (!result.ok && editTexts.has(editing.messageId)) {
+                const isRoomLost = (): boolean => !!dependencies.isRoomLost?.(editing.channelId);
+                if (!result.ok && edits.has(editing.messageId) && !isRoomLost()) {
                     const reason = messageForError(inRoomKind(result.error, dependencies.roomKind?.(editing.channelId)));
-                    dependencies.notify({ code: "edit-not-saved", text: `Your edit wasn't saved. ${reason}`, icon: "alert", tone: "failure" });
+                    dependencies.notify({ code: "edit-not-saved", text: `Your edit wasn't saved. ${reason}`, icon: "alert", tone: "failure", isOver: isRoomLost });
                 }
                 return false;
             }
@@ -893,7 +948,7 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
             // a mention typed in the editor is drawn as a name at once and never as its token.
             const answer = (result.data ?? {}) as { edited_at?: string | null, pieces?: DisplayPiece[] | null };
             const latest = dependencies.timelines.revisions.ledger.get(editing.messageId)?.message?.changes.edited_at;
-            dropEditText(editing.messageId);
+            edits.delete(editing.messageId);
             state.editing = null;
             const newer = answer.edited_at && typeof latest?.value === "string"
                 ? Date.parse(answer.edited_at) > Date.parse(latest.value) : !latest || latest.at <= asked;
@@ -903,14 +958,33 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
             return true;
         },
 
-        keepEditText: (messageId: number, text: string): void => {
-            if (!isStopped && state.editing?.messageId === messageId) {
-                editTexts.set(messageId, text);
-                hasEditText.value = true;
+        keepEditText: (messageId, text, pieces = null): void => {
+            if (isStopped || state.editing?.messageId !== messageId) {
+                return;
+            }
+            if (text === null) {
+                edits.delete(messageId);
+            }
+            else {
+                edits.set(messageId, { messageId, channelId: state.editing.channelId, text, pieces });
             }
         },
 
-        keptEditText: (messageId: number): string | null => editTexts.get(messageId) ?? null,
+        keptEditText: (messageId: number): string | null => edits.get(messageId)?.text ?? null,
+
+        keptEditPieces: (messageId: number): DisplayPiece[] | null => edits.get(messageId)?.pieces ?? null,
+
+        endIfLoginOver: (): boolean => {
+            if (!dependencies.isLoginOver?.()) {
+                return false;
+            }
+            editTurn++;
+            state.editing = null;
+            edits.clear();
+            return true;
+        },
+
+        editsIn: channelIds => Array.from(edits.values()).filter(edit => !edit.savesOut && channelIds.has(edit.channelId)),
 
         askDelete: (channelId: string, message: TimelineMessage): void => {
             if (isStopped) {
@@ -1087,13 +1161,15 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
             return true;
         },
 
-        copy: (message: TimelineMessage, text: string = messageText(message)): Promise<void> => writeToClipboard(() => text, copiedNotice),
+        copy: async (message: TimelineMessage, text: string = messageText(message)): Promise<void> => void await writeToClipboard(() => text, copiedNotice),
+
+        copyWords: words => writeToClipboard(() => words, copiedNotice),
 
         // The page's address is read as the link is asked for, so a page reached by another
         // address since still writes its own.
-        copyLink: (channelId: string, message: TimelineMessage): Promise<void> => {
+        copyLink: async (channelId: string, message: TimelineMessage): Promise<void> => {
             const pageHref = dependencies.pageHref;
-            return writeToClipboard(pageHref ? () => messageLinkOf(pageHref(), channelId, message) : null, linkCopiedNotice);
+            await writeToClipboard(pageHref ? () => messageLinkOf(pageHref(), channelId, message) : null, linkCopiedNotice);
         },
 
         startQuote: (key: string, message: TimelineMessage, crossing?: QuoteCrossing): void => {
@@ -1132,8 +1208,7 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
             // for good: what is on screen stays as it was, and nothing still out lands in it
             isStopped = true;
             // an unfinished edit's words are this person's, held only while chat runs for them
-            editTexts.clear();
-            hasEditText.value = false;
+            edits.clear();
         }
     };
 }

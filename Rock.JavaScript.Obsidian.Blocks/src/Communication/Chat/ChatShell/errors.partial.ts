@@ -492,16 +492,17 @@ export function errorKey(error: ChatError): string {
 /**
  * Takes back what was said of a lost read once its room can be read again.
  *
- * @param errors The failures being told, changed in place.
+ * @param state The failures being told and the rooms lost, both changed in place.
  * @param isReadable Whether a room is one the person can read now.
  */
-export function endLostReads(errors: ChatError[], isReadable: (channelId: string) => boolean): void {
+export function endLostReads({ errors, lostRooms }: { errors: ChatError[], lostRooms: string[] }, isReadable: (channelId: string) => boolean): void {
     for (let index = errors.length - 1; index >= 0; index--) {
         const { code, channelId } = errors[index];
         if (code === "rt.read_revoked" && channelId && isReadable(channelId)) {
             errors.splice(index, 1);
         }
     }
+    lostRooms.splice(0, lostRooms.length, ...lostRooms.filter(channelId => !isReadable(channelId)));
 }
 
 /**

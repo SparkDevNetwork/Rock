@@ -5715,6 +5715,294 @@ describe("the live sidebar", () => {
             }
         });
 
+        // A message on its way when its room is lost has no place left to stand. What became of it is
+        // said, and the words are given back to whoever wrote them, until copied or let go.
+        describe("the person's own, given back", () => {
+            const mark = (): { owner: string, kept: boolean } => ({ owner: person, kept: true });
+            const refused = { status: 403, body: { code: "42501", message: "authz.not_member", hint: "You're not in this channel." } };
+            const tellLost = (h: ReturnType<typeof build>): void => {
+                loseRoom(h, channelA);
+                topicOf(h, personalTopic(tenant, person)).listeners.broadcast({ event: "membership.changed", payload: { channel_id: channelA } });
+            };
+            let writeText: jest.Mock;
+
+            beforeEach(() => {
+                writeText = jest.fn(async () => undefined);
+                Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+            });
+
+            /** Sends each message, loses the room with all still on their way, and answers them. */
+            async function lostWith(bodies: string[], answer: "refused" | "cut" | "stored", options: Parameters<typeof build>[0] = {}): Promise<ReturnType<typeof build>> {
+                const h = await startedLive(options);
+                h.heldSends.value = [];
+                h.sendRefusals.value = answer === "refused" ? bodies.map(() => refused) : [];
+                const sends = bodies.map(body => h.shell.send(body));
+                await settle();
+                tellLost(h);
+                await settle();
+                expect(h.shell.state.activeChannelId).toBeNull();
+                expect(h.shell.wordsBack.sentence).toBeNull();
+                h.heldSends.value.forEach(send => answer === "cut" ? send.reject(new TypeError("Failed to fetch")) : send.resolve());
+                await Promise.all(sends);
+                await settle();
+                h.heldSends.value = null;
+                return h;
+            }
+
+            test("refused, it was not sent, and copying gives all of it and lets the notice go", async () => {
+                const body = `Bring the blue folder and the spare keys. ${"More of it. ".repeat(200)}The end.`;
+                const h = await lostWith([body], "refused");
+
+                expect(h.shell.wordsBack.sentence).toBe("Your message “Bring the blue folder and the…” wasn't sent.");
+                await h.shell.wordsBack.copy();
+                expect(writeText).toHaveBeenCalledWith(body);
+                expect(h.toasts.map(toast => toast.code)).toContain("copied");
+                expect(h.shell.wordsBack.sentence).toBeNull();
+                expect(h.shell.sender.pending(channelA)).toEqual([]);
+            });
+
+            test("a clipboard that refuses keeps them", async () => {
+                const h = await lostWith(["Bring the key"], "refused");
+                writeText.mockRejectedValue(new Error("denied"));
+                await h.shell.wordsBack.copy();
+
+                expect(h.shell.wordsBack.sentence).toBe("Your message “Bring the key” wasn't sent.");
+                h.shell.wordsBack.drop();
+                expect(h.shell.wordsBack.sentence).toBeNull();
+                expect(h.shell.sender.pending(channelA)).toEqual([]);
+            });
+
+            test("with no answer, chat says it could not confirm it", async () => {
+                const h = await lostWith(["Bring the key"], "cut");
+
+                expect(h.shell.wordsBack.sentence).toBe("Couldn't confirm that your message “Bring the key” was sent.");
+            });
+
+            test("stored with its answer late, it was sent, and nothing is given back", async () => {
+                const h = await lostWith(["Bring the key"], "stored");
+
+                expect(h.toasts.map(toast => toast.text)).toContain("Your message “Bring the key” was sent.");
+                expect(h.shell.wordsBack.sentence).toBeNull();
+            });
+
+            test("two on their way are one notice, copied in the order they were written", async () => {
+                const h = await lostWith(["Bring the key", "And the lamp"], "refused");
+
+                expect(h.shell.wordsBack.sentence).toBe("2 messages weren't sent.");
+                await h.shell.wordsBack.copy();
+                expect(writeText).toHaveBeenCalledWith("Bring the key\n\nAnd the lamp");
+            });
+
+            test("one refused before the room is lost is given back too, without what it quoted", async () => {
+                const h = await startedLive();
+                h.shell.messageActions.startQuote(channelA, { ...h.shell.timelines.state(channelA).messages[0], body: "Their secret words" });
+                h.sendRefusals.value = [refused];
+                await h.shell.send("Bring the key");
+                expect(h.shell.wordsBack.sentence).toBeNull();
+                tellLost(h);
+                await settle();
+
+                expect(h.shell.wordsBack.sentence).toBe("Your message “Bring the key” wasn't sent.");
+                await h.shell.wordsBack.copy();
+                expect(writeText).toHaveBeenCalledWith("Bring the key");
+            });
+
+            test("a changed edit is given back, also after its editor was left", async () => {
+                const h = await startedLive();
+                h.shell.messageActions.startEdit(channelA, 10);
+                h.shell.messageActions.keepEditText(10, "Bring the key and the lamp");
+                tellLost(h);
+                await settle();
+
+                expect(h.shell.wordsBack.sentence).toBe("Your edit “Bring the key and the lamp” wasn't saved.");
+                h.shell.wordsBack.drop();
+                expect(h.shell.messageActions.hasEdit).toBe(false);
+            });
+
+            /** Saves an edit and loses the room; the answer comes when the test gives it. */
+            async function lostEditing(options: Parameters<typeof build>[0] = {}): Promise<{ h: ReturnType<typeof build>, answer: (reply: Response | Error) => Promise<void> }> {
+                const h = await startedLive(options);
+                h.shell.messageActions.startEdit(channelA, 10);
+                h.shell.messageActions.keepEditText(10, "New plan ");
+                const before = h.saves.length;
+                const saving = h.shell.messageActions.saveEdit("New plan");
+                await settle();
+                const { answer } = h.saves[before];
+                tellLost(h);
+                await settle();
+                return {
+                    h,
+                    answer: async reply => {
+                        if (reply instanceof Error) {
+                            answer.reject(reply);
+                        }
+                        else {
+                            answer.resolve(reply);
+                        }
+                        await saving;
+                        await settle();
+                    }
+                };
+            }
+
+            test("an edit still being saved is told of only once its answer is known: saved", async () => {
+                const { h, answer } = await lostEditing();
+                expect(h.shell.wordsBack.sentence).toBeNull();
+                await answer(fakeResponse(200, { id: 10, edited_at: "2026-10-06T10:00:00Z" }));
+
+                expect(h.toasts.map(toast => toast.text)).toContain("Your edit “New plan” was saved.");
+                expect(h.shell.wordsBack.sentence).toBeNull();
+                expect(h.shell.messageActions.hasEdit).toBe(false);
+            });
+
+            test.each([
+                ["refused", fakeResponse(refused.status, refused.body), "Your edit “New plan” wasn't saved."],
+                ["not known", new TypeError("Failed to fetch"), "Couldn't confirm that your edit “New plan” was saved."]
+            ])("an edit still being saved is told of only once its answer is known: %s, in one notice", async (_kind, reply, sentence) => {
+                const { h, answer } = await lostEditing();
+                expect(h.shell.wordsBack.sentence).toBeNull();
+                await answer(reply);
+
+                expect(h.shell.wordsBack.sentence).toBe(sentence);
+                expect(h.toasts.map(toast => toast.code)).not.toContain("edit-not-saved");
+                await h.shell.wordsBack.copy();
+                expect(writeText).toHaveBeenCalledWith("New plan ");
+                expect(h.shell.wordsBack.sentence).toBeNull();
+            });
+
+            test("an edit whose failure was told before the room is lost has its one notice change", async () => {
+                const h = await startedLive();
+                h.shell.messageActions.startEdit(channelA, 10);
+                h.shell.messageActions.keepEditText(10, "New plan");
+                const before = h.saves.length;
+                const saving = h.shell.messageActions.saveEdit("New plan");
+                h.shell.messageActions.startEdit(channelA, 9);
+                await settle();
+                h.saves[before].answer.reject(new TypeError("Failed to fetch"));
+                await saving;
+                const told = h.notices.find(notice => notice.code === "edit-not-saved") as { isOver?: () => boolean };
+                expect(told.isOver?.()).toBe(false);
+                tellLost(h);
+                await settle();
+
+                expect(h.shell.wordsBack.sentence).toBe("Couldn't confirm that your edit “New plan” was saved.");
+                expect(told.isOver?.()).toBe(true);
+            });
+
+            test("an edit saved after another person signed in is not told of", async () => {
+                let owner = person;
+                const { h, answer } = await lostEditing({ signInMark: () => ({ owner, kept: true }) });
+                owner = "a0000002-0000-4000-8000-000000000000";
+                await answer(fakeResponse(200, { id: 10, edited_at: "2026-10-06T10:00:00Z" }));
+
+                expect(h.toasts.map(toast => toast.text).join()).not.toContain("New plan");
+            });
+
+            test("two stored late at the same moment are both told", async () => {
+                const h = await lostWith(["Apple", "Banana"], "stored");
+                const told = h.toasts.filter(toast => /was sent/.test(toast.text));
+
+                expect(told.map(toast => toast.text)).toEqual(["Your message “Apple” was sent.", "Your message “Banana” was sent."]);
+                // a notice takes the place of the one under its own code
+                expect(new Set(told.map(toast => toast.code)).size).toBe(2);
+            });
+
+            test("with no room lost, a send reads nothing of who is signed in for it", async () => {
+                const signInMark = jest.fn(mark);
+                const h = await startedLive({ signInMark });
+                expect(h.shell.wordsBack.sentence).toBeNull();
+                await h.shell.send("Bring the key");
+                await settle();
+                signInMark.mockClear();
+
+                expect(h.shell.wordsBack.sentence).toBeNull();
+                expect(signInMark).not.toHaveBeenCalled();
+            });
+
+            test.each([["signed out", null], ["another person's", "a0000002-0000-4000-8000-000000000000"]])("on a page left %s, an edit's words are let go instead of copied", async (_kind, next) => {
+                let owner: string | null = person;
+                const h = await startedLive({ signInMark: () => owner ? { owner, kept: true } : null });
+                h.shell.messageActions.startEdit(channelA, 10);
+                h.shell.messageActions.keepEditText(10, "My private revision");
+                expect(h.shell.messageActions.endIfLoginOver()).toBe(false);
+                expect(h.shell.messageActions.keptEditText(10)).toBe("My private revision");
+                owner = next;
+
+                expect(h.shell.messageActions.endIfLoginOver()).toBe(true);
+                expect(h.shell.messageActions.keptEditText(10)).toBeNull();
+                expect(h.shell.messageActions.hasEdit).toBe(false);
+            });
+
+            test("let back in, the notice goes and the message stands in its room", async () => {
+                const h = await lostWith(["Bring the key"], "refused");
+                h.bootstrap.value = snapshot();
+                delete h.heldFacts[channelA];
+                topicOf(h, personalTopic(tenant, person)).listeners.broadcast({ event: "membership.changed", payload: { channel_id: channelA } });
+                await settle();
+
+                expect(h.shell.wordsBack.sentence).toBeNull();
+                expect(h.shell.sender.pending(channelA)).toMatchObject([{ body: "Bring the key", status: "failed" }]);
+            });
+
+            test("nothing of them stays after a sign-out, and another person signed in gets none", async () => {
+                const h = await lostWith(["Bring the key"], "refused", { signInMark: mark, endDesktopSignIns: async () => ({ code: "ok" }) as never });
+                expect(JSON.stringify(h.stored)).not.toContain("Bring the key");
+                await h.shell.signOutApps();
+                await settle();
+                expect(h.shell.wordsBack.sentence).toBeNull();
+
+                let owner = person;
+                const other = await lostWith(["Bring the lamp"], "refused", { signInMark: () => ({ owner, kept: true }) });
+                expect(other.shell.wordsBack.sentence).not.toBeNull();
+                owner = "a0000002-0000-4000-8000-000000000000";
+                await other.shell.wordsBack.copy();
+                expect(writeText).not.toHaveBeenCalled();
+                expect(other.shell.wordsBack.sentence).toBeNull();
+            });
+
+            test("an answer that comes after another person signed in gives back nothing", async () => {
+                let owner = person;
+                const h = await startedLive({ signInMark: () => ({ owner, kept: true }) });
+                h.heldSends.value = [];
+                h.sendRefusals.value = [refused];
+                const send = h.shell.send("Bring the key");
+                await settle();
+                tellLost(h);
+                await settle();
+                owner = "a0000002-0000-4000-8000-000000000000";
+                h.heldSends.value[0].resolve();
+                await send;
+                await settle();
+
+                expect(h.shell.wordsBack.sentence).toBeNull();
+            });
+
+            test("the page closed before the answer: the next one asks whether the room is lost, once, and gives them back", async () => {
+                const h = await startedLive({ signInMark: mark });
+                h.heldSends.value = [];
+                void h.shell.send("Bring the key");
+                await settle();
+                await h.shell.stop();
+
+                const fresh = build({ signInMark: mark, stored: { ...h.stored }, linkedChannelId: channelB });
+                loseRoom(fresh, channelA);
+                const starting = fresh.shell.start();
+                await settle();
+                answerHistory(fresh, channelB, 10);
+                await starting;
+                await settle();
+
+                expect(fresh.shell.wordsBack.sentence).toBe("Couldn't confirm that your message “Bring the key” was sent.");
+                expect(fresh.sent).toHaveLength(0);
+                const asked = fresh.channelReads.filter(id => id === channelA).length;
+                topicOf(fresh, personalTopic(tenant, person)).listeners.broadcast({ event: "membership.changed", payload: { channel_id: channelB } });
+                await settle();
+                expect(fresh.channelReads.filter(id => id === channelA)).toHaveLength(asked);
+                fresh.shell.wordsBack.drop();
+                expect(JSON.stringify(fresh.stored)).not.toContain("Bring the key");
+            });
+        });
+
         test.each(["mentions", "threads"])("Activity %s drops a lost room from both loaded and late pages", async tab => {
             const h = await startedLive();
             const inbox = tab === "mentions";

@@ -24,7 +24,7 @@
 // Each step marks the page's performance timeline (chat:mint, chat:exchange, chat:history,
 // chat:join, chat:sidebar, chat:first-message), so the time from opening the page to the first
 // message on screen can be split into the steps that make it up.
-import { reactive } from "vue";
+import { computed, reactive } from "vue";
 import { classifyPlatformError, errorKey, isConnectionCause, isReportedRefusal, messageForError } from "./errors.partial";
 import { Connection, ConnectionState, createConnection, probeRock } from "./connection.partial";
 import type { CallKind, CallResult } from "./platformCall.partial";
@@ -40,10 +40,10 @@ import { StatusChannel, StatusLocks } from "./composables/statusTabs.partial";
 import { Blocks, createBlocks } from "./composables/useBlocks.partial";
 import { createForwards, crossingOf, Forwards } from "./composables/useForward.partial";
 import { createReports, Reports } from "./composables/useReports.partial";
-import { canMakeSendKey, createSender, isComposerOpen, isInConversation, JoinResult, mediaArgs, newLocalId, noKeySentence, ReplyTarget, Sender, SendResult } from "./composables/useSend.partial";
+import { canMakeSendKey, createSender, isComposerOpen, isInConversation, JoinResult, mediaArgs, newLocalId, noKeySentence, OwnWords, ReplyTarget, Sender, placedSentence, SendResult, wordsBack } from "./composables/useSend.partial";
 import { ChatSettings, readSettings, serviceBanner } from "./composables/useSession.partial";
 import { createThreads, Threads, ThreadsDependencies } from "./composables/useThreads.partial";
-import { createDrafts, DraftStorage, Drafts, DraftsDependencies } from "./composables/useDrafts.partial";
+import { createDrafts, DraftStorage, Drafts, DraftsDependencies, draftWords } from "./composables/useDrafts.partial";
 import { ActionNotice, createMessageActions, MessageActions, quoteKey } from "./composables/useMessageActions.partial";
 import { createReactions, Reactions } from "./composables/useReactions.partial";
 import { createScheduled, Scheduled } from "./composables/useScheduled.partial";
@@ -202,6 +202,9 @@ export type ShellState = {
      * the phase.
      */
     startWait: "connecting" | null;
+
+    /** The rooms lost to the person while chat runs, where none of their own words has a place any more. */
+    lostRooms: string[];
 
     /**
      * Whether the page load is still choosing the first conversation, which it does after the
@@ -478,6 +481,18 @@ export type ChatShell = {
     /** Lets go of a sign-out that was refused. */
     dismissAppSignOut: () => void;
 
+    /** The person's own words from rooms lost to them: what became of them, and the words to copy or let go. */
+    wordsBack: {
+        readonly sentence: string | null;
+
+        /** Whether there are words to copy, which files alone have none of. */
+        readonly hasText: boolean;
+
+        /** Copies all of them, and lets them go once the clipboard holds them. */
+        copy: () => Promise<void>;
+        drop: () => void;
+    };
+
     /** A pointer or key press anywhere in the page, the first of which lets it play sounds. */
     notePress: () => void;
 
@@ -543,6 +558,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         connection: { cause: "ok", isFirstLoad: false, isTrying: false },
         errors: [],
         activeChannelId: null,
+        lostRooms: [],
         conversationChoice: null,
         banner: null,
         service: { state: "normal", banner: null },
@@ -946,10 +962,21 @@ export function createChatShell(options: ShellOptions): ChatShell {
         });
     }
 
-    function returnWords(place: string, body: string, notice: string, pieces?: DisplayPiece[]): boolean {
-        // An answer can outlive its login. A stale page must not redisplay words even in memory.
+    /** An answer can outlive its login. A stale page must not redisplay words even in memory. */
+    function isLoginOver(): boolean {
         const owner = options.signInMark?.()?.owner;
-        if (owner !== login?.owner || (owner && owner !== personAliasGuid.toLowerCase())) {
+        return owner !== login?.owner || !!owner && owner !== personAliasGuid.toLowerCase();
+    }
+
+    /** Says of a message or an edit of a lost room that it was placed after all, each under its own code, so none takes another's place. */
+    function tellPlaced(what: OwnWords, id: number | string, channelId: string, body: string, pieces?: DisplayPiece[] | null): void {
+        if (state.lostRooms.includes(channelId) && !isLoginOver()) {
+            options.notify?.({ code: `${what}-placed-${id}`, text: placedSentence(what, draftWords(body, pieces ?? [])), icon: "check" });
+        }
+    }
+
+    function returnWords(place: string, body: string, notice: string, pieces?: DisplayPiece[]): boolean {
+        if (isLoginOver()) {
             drafts.checkOwner();
             return false;
         }
@@ -967,6 +994,9 @@ export function createChatShell(options: ShellOptions): ChatShell {
             returnWords(place, body, messageForError(error), pieces);
             refusePosting(channelId, error);
         },
+        isLoginOver,
+        isRoomLost: channelId => state.lostRooms.includes(channelId),
+        onEditSaved: edit => tellPlaced("edit", edit.messageId, edit.channelId, edit.text, edit.pieces),
         call,
         timelines,
         threads,
@@ -1342,6 +1372,11 @@ export function createChatShell(options: ShellOptions): ChatShell {
         roomKind: roomKindOf,
         onRoomRefused: refusePosting,
         onGifsOff: () => gifs.turnOff(),
+        onStored: row => {
+            if (row.quoteKind !== "forward") {
+                tellPlaced("message", row.localId, row.channelId, row.body, row.mentions);
+            }
+        },
         onHandBack: (row, notice) => {
             const place = quoteKey(row.channelId, row.parentId);
             if (!returnWords(place, row.body, notice, row.mentions)) {
@@ -1362,6 +1397,22 @@ export function createChatShell(options: ShellOptions): ChatShell {
             sender.discard(row.localId);
         }
     });
+
+    // Worked out from what the sender and the actions hold, so a room given back takes its words back.
+    // Nothing of them is drawn once chat has ended for the person.
+    const unplaced = computed(() => {
+        // asked first, so an ordinary send reads nothing of the sign-in here
+        const isShown = state.lostRooms.length > 0 && state.phase === "ready" && !isLoginOver();
+        const lost = new Set(isShown ? state.lostRooms : []);
+        const rows = sender.failedIn(channelId => lost.has(channelId));
+        const edits = messageActions.editsIn(lost);
+        return { rows, edits, back: wordsBack(rows, edits) };
+    });
+
+    function dropWords({ rows, edits } = unplaced.value): void {
+        rows.forEach(row => sender.discard(row.localId));
+        edits.forEach(edit => messageActions.cancelEdit(edit.messageId));
+    }
 
     /**
      * Whether a send can be keyed, saying why not when it cannot. The sender makes no row without
@@ -1929,6 +1980,22 @@ export function createChatShell(options: ShellOptions): ChatShell {
             state.appSignOut = "none";
             drafts.flush();
             session.signedOut();
+        },
+
+        wordsBack: {
+            get sentence() {
+                return unplaced.value.back?.sentence ?? null;
+            },
+            get hasText() {
+                return !!unplaced.value.back?.words;
+            },
+            copy: async (): Promise<void> => {
+                const given = unplaced.value;
+                if (messageActions.endIfLoginOver() || given.back && await messageActions.copyWords(given.back.words)) {
+                    dropWords(given);
+                }
+            },
+            drop: () => dropWords()
         },
 
         dismissAppSignOut: (): void => {

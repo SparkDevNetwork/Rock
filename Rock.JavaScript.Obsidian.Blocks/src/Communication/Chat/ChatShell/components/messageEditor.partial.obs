@@ -4,12 +4,12 @@
          class="chat-editor"
          :class="{ 'is-community': isCommunity, 'is-phone': isPhone, 'is-later': !!later }"
          data-testid="message-editor">
-        <InlineNotice v-if="conflict && !isGone" :note="{ kind: 'error', text: conflict }" data-testid="edit-error" />
+        <InlineNotice v-if="conflict && !gone" :note="{ kind: 'error', text: conflict }" data-testid="edit-error" />
         <LinkRow v-if="link" ref="linkRow" :link="link" @write="editor?.setLink(link.from, $event)" @leave="editor?.setLink(link.from, $event, false)" @dismiss="editor?.focus()" />
         <ChipEditor ref="editor"
                     class="chat-editor-input"
                     :text="initialText"
-                    :isDisabled="isSaving || isGone || canRetry"
+                    :isDisabled="isSaving || !!gone || canRetry"
                     :pieces="initialPieces"
                     :isConversation="!isCommunity"
                     placeholder="Edit message"
@@ -18,19 +18,19 @@
                     @formats="onFormats"
                     @send="onSave"
                     @escape="!isSaving && emit('cancel')" />
-        <template v-if="isGone || canRetry">
+        <template v-if="gone || canRetry">
             <div class="chat-editor-status" data-testid="edit-error">{{ status }} {{ copyStatus }}</div>
             <div class="chat-editor-foot" data-testid="message-editor-foot">
                 <Button kind="ghost" size="sm" data-testid="edit-close" @click="emit('cancel')">Close</Button>
-                <Button v-if="!isGone" kind="brand" size="sm" data-testid="edit-retry" :disabled="isSaving || isSavePaused" @click="emit('save', text)">Try again</Button>
-                <Button kind="ghost" size="sm" data-testid="edit-copy" @click="copy">Copy text</Button>
+                <Button v-if="!gone" kind="brand" size="sm" data-testid="edit-retry" :disabled="isSaving || isSavePaused" @click="emit('save', text)">Try again</Button>
+                <Button kind="ghost" size="sm" ref="copyButton" data-testid="edit-copy" @click="copy">Copy text</Button>
             </div>
         </template>
         <div v-else-if="errorSentence && !conflict" class="chat-refusal" role="alert" data-testid="edit-error">
             <Icon name="alert" size="xs" />
             <span>{{ errorSentence }}</span>
         </div>
-        <div v-if="!isGone && !canRetry" class="chat-editor-foot" data-testid="message-editor-foot">
+        <div v-if="!gone && !canRetry" class="chat-editor-foot" data-testid="message-editor-foot">
             <!-- A phone has no Escape, and its Enter key is the keyboard's own, so only a keyboard's screen names them. -->
             <!-- A message waiting to go is edited with its time, pressed to choose another. -->
             <LaterMenu v-if="later && at" :later="{ ...later, at, unavailable: null }" placement="top-start" @choose="onChooseTime">
@@ -164,6 +164,7 @@
     import { computed, inject, nextTick, onMounted, PropType, ref, toRef, watch } from "vue";
     import { useChatSession } from "../chatSession.partial";
     import { editTextsKey, messageText } from "../composables/useMessageActions.partial";
+    import { draftWords } from "../composables/useDrafts.partial";
     import { copyWords, EditDraft } from "../composables/useQueuedEdit.partial";
     import Button from "../ui/button.partial.obs";
     import LinkRow, { EditingLink } from "../ui/linkRow.partial.obs";
@@ -194,9 +195,11 @@
 
         draft: Object as PropType<EditDraft>,
         canRetry: Boolean,
-        isGone: {
-            type: Boolean,
-            default: false
+
+        /** Why the message takes no change any more. The box then only holds the words, to be copied. */
+        gone: {
+            type: String,
+            default: ""
         },
 
         isSaving: {
@@ -234,6 +237,7 @@
     const rootElement = ref<HTMLElement>();
     const editor = ref<InstanceType<typeof ChipEditor>>();
     const linkRow = ref<InstanceType<typeof LinkRow>>();
+    const copyButton = ref<InstanceType<typeof Button>>();
 
     const link = ref<EditingLink | null>(null);
 
@@ -261,7 +265,8 @@
      * of kept words too, which hold no mention the message did not.
      */
     const originalText = props.message.body ?? "";
-    const initialPieces: DisplayPiece[] | null = props.message.pieces ?? null;
+    const initialPieces: DisplayPiece[] | null = props.message.pieces
+        ?? (typeof props.message.id === "number" ? editTexts?.keptEditPieces(props.message.id) : null) ?? null;
 
     /** What the editor opens with: the words this edit was left with, else the message's own. */
     const initialText = props.draft?.text ?? (typeof props.message.id === "number" ? editTexts?.keptEditText(props.message.id) : null) ?? originalText;
@@ -269,10 +274,13 @@
     /** What the box holds now, as wire text. */
     const text = props.draft ? toRef(props.draft, "text") : ref(initialText);
     const copyStatus = ref("");
-    const goneText = "This message was already sent or canceled.";
     const { announce } = useAnnouncer();
     async function copy(): Promise<void> {
-        copyStatus.value = (await copyWords(text.value)).status;
+        // The page may have stood open past a sign-out; the box then goes with its words.
+        if (editTexts?.endIfLoginOver()) {
+            return;
+        }
+        copyStatus.value = (await copyWords(draftWords(text.value, initialPieces ?? []))).status;
         announce(copyStatus.value);
     }
 
@@ -293,10 +301,18 @@
     /** Why the save failed, or cannot be made; nothing while the whole chat's connection state explains it. */
     const errorSentence = computed((): string => timeRefusal.value ? timeRefusal.value : props.error && !isHeldByConnection(props.error, connection?.value) ? messageForError(props.error) : "");
 
-    const status = computed(() => props.isGone ? goneText : props.canRetry ? errorSentence.value || "Couldn't confirm this change." : conflict.value);
+    const status = computed(() => props.gone ? props.gone : props.canRetry ? errorSentence.value || "Couldn't confirm this change." : conflict.value);
     watch(status, sentence => {
         if (sentence) {
             announce(sentence);
+        }
+    });
+
+    // Left in the closed box, the next Escape would let the words go.
+    watch(() => props.gone, async gone => {
+        if (gone && rootElement.value?.contains(document.activeElement)) {
+            await nextTick();
+            copyButton.value?.focus();
         }
     });
 
@@ -310,7 +326,7 @@
     function onType(value: string): void {
         text.value = value;
         if (typeof props.message.id === "number") {
-            editTexts?.keepEditText(props.message.id, value);
+            editTexts?.keepEditText(props.message.id, value === originalText ? null : value, initialPieces);
         }
     }
 
@@ -319,7 +335,7 @@
      * The message's own words again, at its own time, change nothing, so they only close the editor.
      */
     function onSave(): void {
-        if (props.isGone || props.canRetry || props.isSaving || isSavePaused.value || linkRow.value?.settle() === false) {
+        if (props.gone || props.canRetry || props.isSaving || isSavePaused.value || linkRow.value?.settle() === false) {
             return;
         }
         const body = (editor.value?.getText() ?? "").trim();
@@ -372,6 +388,10 @@
     onMounted(() => {
         // Vue can ignore a bubbling key stamped in the same millisecond as the parent listener.
         rootElement.value?.addEventListener("keydown", onKeydown);
+        // Come upon later, a message already gone asks nothing of the person.
+        if (props.gone) {
+            return;
+        }
         // The box opens with the caret after the last of its text, where a person most often picks up.
         editor.value?.focus();
         rootElement.value?.scrollIntoView?.({ block: "nearest", behavior: isMotionReduced() ? "auto" : "smooth" });

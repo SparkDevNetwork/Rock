@@ -30,6 +30,9 @@
 
         /** The failure a notice tells, where it tells one, which waits while the whole chat's connection state explains it. */
         error?: ChatError;
+
+        /** Whether something else tells its news by now, so it is not drawn beside that. */
+        isOver?: () => boolean;
     };
 
     // #endregion Types
@@ -81,7 +84,9 @@
             action: {
                 label: action.label,
                 onPress: () => {
-                    emit("dismissNotice", notice);
+                    if (!action.isNoticeKept) {
+                        emit("dismissNotice", notice);
+                    }
                     action.onPress();
                 }
             },
