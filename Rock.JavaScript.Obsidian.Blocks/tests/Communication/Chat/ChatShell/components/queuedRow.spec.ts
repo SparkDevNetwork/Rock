@@ -293,6 +293,16 @@ describe("the scheduled list", () => {
         queue.stop();
     });
 
+    test("a message refused for mentioning everyone says so and can be edited", () => {
+        const queue = createScheduled(jest.fn());
+        queue.state.rows = [{ ...row, body: "Good morning @all", not_posted_reason: "no_mention_all" }];
+        const w = panel(queue);
+        expect(words(w, "queued-failed")).toContain("Didn't send. You can't mention everyone in this conversation.");
+        expect(w.find("[aria-label='Edit']").exists() || w.findAll("button").some(item => item.text() === "Edit")).toBe(true);
+        expect(w.text()).not.toContain("Copy text");
+        queue.stop();
+    });
+
     test.each(["refresh", "save"])("a missing row on %s keeps the open words to copy and close", async action => {
         const queue = createScheduled(async name => name === "chat_scheduled_edit"
             ? { ok: false, status: 404, error: { code: "rpc.message_not_found", severity: "failed" }, retryAfterSeconds: null }
