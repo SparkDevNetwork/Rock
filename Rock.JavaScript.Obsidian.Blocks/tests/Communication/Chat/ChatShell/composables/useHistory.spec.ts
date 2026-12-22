@@ -1992,6 +1992,64 @@ describe("a block, as what is held is masked where it is written", () => {
         expect(second).toMatchObject({ thread_unread: false, reactions: [{ emoji: "page" }] });
     });
 
+    /**
+     * The open room scrolled back to its first message, rows 1 to count, answered at the revision it
+     * stands at. The catch-up's page is 2 and its bound 3, so its reread leaves the older rows out.
+     */
+    async function scrolledBack(count: number): Promise<{ timelines: ReturnType<typeof createTimelines>, fetches: Array<{ limit: number, beforeId?: number, afterId?: number }>, room: { rev: number, deleted: number[], newest: number }, bodies: () => Array<string | null | undefined> }> {
+        const fetches: Array<{ limit: number, beforeId?: number, afterId?: number }> = [];
+        const room = { rev: 10, deleted: [] as number[], newest: count };
+        const { timelines } = masked(async (_c, options) => {
+            fetches.push(options);
+            const all = Array.from({ length: room.newest }, (_, i) => room.deleted.includes(i + 1) ? { ...message(i + 1), body: null, deleted_at: "t" } : message(i + 1));
+            const run = options.afterId !== undefined ? all.filter(m => m.id > (options.afterId as number)).slice(0, options.limit)
+                : options.beforeId !== undefined ? all.filter(m => m.id < (options.beforeId as number)).slice(-options.limit) : all;
+            return { messages: run, rev: room.rev, read_cursor: null, unread_count: 0, first_unread_id: null, has_more: options.afterId !== undefined ? run.length > 0 && run[run.length - 1].id < room.newest : run.length > 0 && run[0].id > 1 };
+        }, { page: 2, max: 3 });
+        await timelines.loadNewest(channel);
+        await timelines.onJoined(channel);
+        fetches.length = 0;
+        return { timelines, fetches, room, bodies: () => timelines.state(channel).messages.map(m => m.body) };
+    }
+
+    test.each(["the connection dropped", "the room was left and opened again"])("words deleted further back than the catch-up rereads go too, the reader's place kept, after %s", async what => {
+        const h = await scrolledBack(6);
+        if (what.startsWith("the room")) {
+            h.timelines.leave(channel);
+        }
+        Object.assign(h.room, { rev: 13, deleted: [1, 5], newest: 7 });
+
+        await h.timelines.onJoined(channel);
+        await settle();
+
+        expect(h.bodies()).toEqual([null, "m2", "m3", "m4", null, "m6", "m7"]);
+        // the newest first, then what is older, newest first
+        expect(readsBefore(h.fetches)).toEqual([4, 2]);
+        expect(h.timelines.state(channel).hasMore).toBe(false);
+        expect(h.timelines.state(channel).rev).toBe(13);
+    });
+
+    test("a reader further back than two bounds lets go of what neither read, and scrolls to it again", async () => {
+        const h = await scrolledBack(12);
+        Object.assign(h.room, { rev: 13, deleted: [1] });
+
+        await h.timelines.onJoined(channel);
+        await settle();
+
+        expect(ids(h.timelines.state(channel).messages)).toEqual([6, 7, 8, 9, 10, 11, 12]);
+        expect(h.timelines.state(channel).hasMore).toBe(true);
+    });
+
+    test("a reconnect in a room that has not moved asks nothing more of a reader scrolled back", async () => {
+        const h = await scrolledBack(12);
+
+        await h.timelines.onJoined(channel);
+        await settle();
+
+        expect(h.fetches).toEqual([{ limit: 2, afterId: 12 }]);
+        expect(ids(h.timelines.state(channel).messages)).toHaveLength(12);
+    });
+
     test("an unblock in the open room reads only the pages that hold one of his rows, skipping those between", async () => {
         const h = await heldPastBound(12, id => id === 2 || id === 9);
 

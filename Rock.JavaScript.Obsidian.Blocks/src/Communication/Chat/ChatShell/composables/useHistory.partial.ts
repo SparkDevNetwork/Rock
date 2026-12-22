@@ -454,6 +454,12 @@ type ChannelSync = {
     /** Whether the next catch-up reads the held run again whatever the revision says: a repair or a reopen. */
     isRereadDue: boolean;
 
+    /**
+     * The rows the last reread left out, held further back than its bound: those up to this id not
+     * read since. The reread counts the room current for all it holds, so they are read again too.
+     */
+    unread: { through: number, before: number } | null;
+
     /** Whether the next newest page replaces what is held: the revision went backwards. */
     isReloadDue: boolean;
 
@@ -573,7 +579,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
         if (!channelSync) {
             channelSync = {
                 epoch: 0, runToken: 0, running: null, isRerunAsked: false, hasJoined: false, isLoading: false, isJoinPending: false, olderLoad: null,
-                above: new Map(), known: null, confirmedAt: 0, cancelReorder: null, reorderHole: null, cancelRepair: null, isRereadDue: false, isReloadDue: false, isNewestDue: false
+                above: new Map(), known: null, confirmedAt: 0, cancelReorder: null, reorderHole: null, cancelRepair: null, isRereadDue: false, unread: null, isReloadDue: false, isNewestDue: false
             };
             syncs.set(channelId, channelSync);
         }
@@ -894,7 +900,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
      * forward first and reads the held run again only when that page's revision says the room moved
      * meanwhile: a Realtime restart rejoins every viewer at once, and most rooms have not moved. Past
      * the bound, or when the revision went backwards, the channel is reloaded at its newest page and
-     * paging goes on from there. Once caught up it reads again the rows read before an unblock. A
+     * paging goes on from there. Once caught up it reads again the older rows that are out of date. A
      * failed page is tried again with growing, randomised waits while this run still owns the
      * channel; meanwhile the channel says it is behind. A failure that may be the connection while
      * the whole chat's state shows stops the pass behind instead, since the connection owner tries
@@ -927,6 +933,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
         let attempt = 0;
         // the lowest revision a page of the reread was read at, which the whole reread holds
         let rereadRev: number | null = null;
+        const startedAt = ++revisions.sequence;
 
         while (isOwner()) {
             const isPastBound = fetched >= max || channelSync.isReloadDue || isNewestFirst;
@@ -1023,9 +1030,12 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
             if (!answer.page.has_more || !range) {
                 timeline.isBehind = false;
                 caughtUp(channelId, isReread ? rereadRev : null);
+                if (isReread && rereadRev !== null) {
+                    channelSync.unread = { through: rereadFrom, before: startedAt };
+                }
                 dependencies.onNewest?.(channelId);
                 // inside the pass, so the run owns it and a join confirmed meanwhile gets a pass after it
-                await rereadReleased(channelId, isOwner);
+                await rereadOlder(channelId, isOwner);
                 return;
             }
             afterId = range.newest;
@@ -1227,8 +1237,12 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
         }
     }
 
-    /** Whether a row is withheld for someone let go after it was read, so only a read now gives it back. */
-    function isReadBeforeRelease(message: TimelineMessage): boolean {
+    /** Whether only a read now puts a row right: a reread left it out, or it is withheld for someone let go after it was read. */
+    function isOutOfDate(channelId: string, message: TimelineMessage): boolean {
+        const { unread } = sync(channelId);
+        if (unread && message.id <= unread.through && (pageReadAt.get(message.id) ?? 0) < unread.before) {
+            return true;
+        }
         if (released.size === 0 || (!message.blocked && !message.quoted?.blocked)) {
             return false;
         }
@@ -1239,11 +1253,11 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
             || (!!message.quoted?.blocked && releasedAt(message.quoted.person_alias_guid) > readAt);
     }
 
-    /** The newest held row older than this id that was read before an unblock, if any. */
+    /** The newest held row older than this id that is out of date, if any. */
     function newestStaleBefore(channelId: string, id: number): TimelineMessage | undefined {
         const messages = toRaw(state(channelId).messages);
         for (let i = positionOf(messages, id) - 1; i >= 0; i--) {
-            if (isReadBeforeRelease(messages[i])) {
+            if (isOutOfDate(channelId, messages[i])) {
                 return messages[i];
             }
         }
@@ -1251,17 +1265,17 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
     }
 
     /**
-     * The tail of a caught-up pass: reads again, newest first, the pages holding a row read before
-     * an unblock, skipping pages that hold none, up to a bound's worth of rows; past the bound what
-     * is older is let go and read by scrolling. A held row inside a page's span that the page does
-     * not carry is no longer on the timeline, so it is let go rather than asked for by every later
-     * pass. A failed read waits and tries again as the pass does, without saying the room is
-     * behind, since it is caught up on what is new; one that may be the connection while the whole
-     * chat's state shows stops it, its rows kept for recovery's pass; a refusal ends it as it ends
-     * the pass. A leave, a newer run, a replace or a stop ends it with the rows kept, still out of
-     * date, for the next pass.
+     * The tail of a caught-up pass: reads again, newest first, the pages holding a row out of date,
+     * skipping pages that hold none, up to a bound's worth of rows, so a reader scrolled back keeps
+     * their place; past the bound what is older is let go and read by scrolling. A held row inside a
+     * page's span that the page does not carry is no longer on the timeline, so it is let go rather
+     * than asked for by every later pass. A failed read waits and tries again as the pass does,
+     * without saying the room is behind, since it is caught up on what is new; one that may be the
+     * connection while the whole chat's state shows stops it, its rows kept for recovery's pass; a
+     * refusal ends it as it ends the pass. A leave, a newer run, a replace or a stop ends it with the
+     * rows kept, still out of date, for the next pass.
      */
-    async function rereadReleased(channelId: string, isOwner: () => boolean): Promise<void> {
+    async function rereadOlder(channelId: string, isOwner: () => boolean): Promise<void> {
         const { page: pageSize, max } = dependencies.catchUp?.() ?? defaultCatchUp;
         const timeline = state(channelId);
         let before = Number.MAX_SAFE_INTEGER;
@@ -1303,7 +1317,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
             const carried = new Set(answer.page.messages.map(m => m.id));
             const messages = toRaw(timeline.messages);
             for (let i = positionOf(messages, next.id + 1) - 1; i >= 0 && messages[i].id >= oldest; i--) {
-                if (!carried.has(messages[i].id) && isReadBeforeRelease(messages[i])) {
+                if (!carried.has(messages[i].id) && isOutOfDate(channelId, messages[i])) {
                     timeline.messages.splice(i, 1);
                 }
             }
