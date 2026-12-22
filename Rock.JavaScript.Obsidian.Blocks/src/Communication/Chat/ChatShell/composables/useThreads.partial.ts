@@ -155,7 +155,7 @@ export type ThreadsDependencies = {
     call: (name: string, args: Record<string, unknown>, options?: { keepalive?: boolean }) => Promise<CallResult>;
 
     /** The channel timelines, whose roots a thread's changes move, in a window far back too. */
-    timelines: Pick<Timelines, "state" | "keepThreadRead" | "revisions" | "applyEvent" | "copies" | "recordHelped">;
+    timelines: Pick<Timelines, "state" | "keepThreadRead" | "revisions" | "applyEvent" | "copies" | "recordHelped" | "markThread">;
 
     /** The reader, so their own reply does not mark a thread unread. */
     personAliasGuid: string;
@@ -388,13 +388,13 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
     }
 
     /**
-     * The roots a follow change moves in a timeline: on the All tab a row's conversation is not the
-     * one the list was opened from, so they are looked up where the row says it lives.
+     * The conversation a follow change is in: on the All tab a row's conversation is not the one
+     * the list was opened from, so it is the one the row says.
      */
-    function followedRoots(rootId: number): TimelineMessage[] {
+    function channelOf(rootId: number): string {
         const thread = state.thread;
         const rowChannelId = state.list.rows.find(r => r.root.id === rootId)?.channel_id;
-        return timelineRoots(thread?.rootId === rootId ? thread.channelId : rowChannelId ?? state.list.channelId ?? "", rootId);
+        return thread?.rootId === rootId ? thread.channelId : rowChannelId ?? state.list.channelId ?? "";
     }
 
     /**
@@ -411,9 +411,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
             state.thread.following = following;
         }
 
-        for (const root of followedRoots(rootId)) {
-            root.thread_following = following;
-        }
+        dependencies.timelines.markThread(channelOf(rootId), rootId, { thread_following: following });
     }
 
     /**
@@ -426,7 +424,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
             return read;
         }
 
-        return state.list.rows.find(r => r.root.id === rootId)?.following ?? followedRoots(rootId)[0]?.thread_following ?? read;
+        return state.list.rows.find(r => r.root.id === rootId)?.following ?? timelineRoots(channelOf(rootId), rootId)[0]?.thread_following ?? read;
     }
 
     /** Drops a thread's unread marks, which no longer apply once it is unfollowed. */
@@ -435,9 +433,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
             markRow(row, { isFollowing: row.following, isUnread: false });
         }
 
-        for (const root of followedRoots(rootId)) {
-            root.thread_unread = false;
-        }
+        dependencies.timelines.markThread(channelOf(rootId), rootId, { thread_unread: false });
     }
 
     /**
@@ -469,11 +465,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         // at once rather than at the next save, and stays gone from a conversation whose
         // history arrives after it, as one opened from the All tab does.
         dependencies.timelines.keepThreadRead(rootId);
-        for (const held of timelineRoots(channelId, rootId)) {
-            if (held.thread_unread) {
-                held.thread_unread = false;
-            }
-        }
+        dependencies.timelines.markThread(channelId, rootId, { thread_unread: false });
         for (const row of state.list.rows.filter(r => r.root.id === rootId)) {
             markRow(row, { isFollowing: row.following, isUnread: false });
         }
@@ -722,11 +714,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
             return;
         }
 
-        for (const root of timelineRoots(channelId, rootId)) {
-            if (root.thread_following === true) {
-                root.thread_unread = isUnread;
-            }
-        }
+        dependencies.timelines.markThread(channelId, rootId, { thread_unread: isUnread });
         for (const row of state.list.rows.filter(r => r.channel_id === channelId && r.root.id === rootId && r.following)) {
             markRow(row, { isFollowing: true, isUnread });
         }
@@ -1295,9 +1283,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
                 row.following = true;
                 row.root.thread_following = true;
             }
-            for (const held of timelineRoots(channelId, rootId)) {
-                held.thread_following = true;
-            }
+            dependencies.timelines.markThread(channelId, rootId, { thread_following: true });
 
             if (thread) {
                 insertReply(message);

@@ -5827,6 +5827,40 @@ describe("the live sidebar", () => {
             expect(h.shell.directMessages.recent?.map(m => m.body)).toEqual([null, null]);
             await h.shell.stop();
         });
+
+        // The reader's own marks on a thread carry no revision, so a page read before them must not undo them.
+        type Marks = { thread_following: boolean, thread_unread: boolean };
+        const ownMarks: Array<[string, Marks, (h: ReturnType<typeof build>) => Promise<unknown>, Marks]> = [
+            ["reading a thread and closing it", { thread_following: true, thread_unread: true }, async h => {
+                h.shell.threads.seen(23);
+                await h.shell.threads.closeThread();
+            }, { thread_following: true, thread_unread: false }],
+            ["unfollowing a thread", { thread_following: true, thread_unread: true }, h => h.shell.threads.follow(10, false), { thread_following: false, thread_unread: false }],
+            ["following a thread", { thread_following: false, thread_unread: false }, h => h.shell.threads.follow(10, true), { thread_following: true, thread_unread: false }],
+            ["replying in a thread", { thread_following: false, thread_unread: false }, async h => h.shell.threads.upsertReply(channelA, { ...page(24).messages[0], parent_id: 10 }), { thread_following: true, thread_unread: false }]
+        ];
+
+        test.each(ownMarks)("%s stands though a page of the room read before it lands after it", async (_what, before, act, after) => {
+            const h = await startedLive();
+            const root = (marks: Marks): TimelineMessage => ({ ...page(10).messages[0], reply_count: 3, ...marks });
+            await readRoomAgain(h, [root(before)], 10);
+            h.listAnswers.chat_get_thread_history = () => ({ root: root(before), messages: [{ ...page(23).messages[0], parent_id: 10 }], following: before.thread_following, read_cursor: 22, has_more: false, rev: 10 });
+            h.listAnswers.chat_mark_thread_read = { read_cursor: 23, last_reply_id: 23, thread_unread: false };
+            h.listAnswers.chat_follow_thread = (body: { p_follow: boolean }) => ({ following: body.p_follow, read_cursor: null });
+
+            personal(h, "resync", {});
+            await settle();
+            const early = h.history[channelA].shift()!;
+            await h.shell.threads.openThread(channelA, 10);
+            await act(h);
+            await h.shell.threads.closeThread();
+            await settle();
+            early.resolve(fakeResponse(200, { ...page(10), messages: [root(before)], rev: 10 }));
+            await settle();
+
+            expect(h.shell.timelines.state(channelA).messages[0]).toMatchObject(after);
+            await h.shell.stop();
+        });
     });
 
     test.each(["deleted", "hidden"])("a source %s elsewhere changes only its quotes in the open conversation", async change => {

@@ -309,6 +309,9 @@ export type Timelines = {
     /** A local answer has no revision. The room event orders the same mark against pages and other events. */
     recordHelped: (messageId: number, helped: boolean, rev?: number) => boolean;
 
+    /** Puts the reader's own marks on a thread's root, on every copy here and over any page read before them. */
+    markThread: (channelId: string, rootId: number, marks: Pick<TimelineMessage, "thread_following" | "thread_unread">) => void;
+
     /** The root whose thread is open on screen, which every page shows read while it stays open; null once none is. */
     keepThreadRead: (rootId: number | null) => void;
 
@@ -1776,6 +1779,13 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
                 delete local.fields.helped;
             }
             return true;
+        },
+
+        markThread: (channelId, rootId, marks) => {
+            for (const root of copies(channelId, rootId)) {
+                Object.assign(root, marks);
+            }
+            recordLive(rootId, marks);
         },
 
         recordReactions: (messageId: number, reactions: Reaction[]): void => {
