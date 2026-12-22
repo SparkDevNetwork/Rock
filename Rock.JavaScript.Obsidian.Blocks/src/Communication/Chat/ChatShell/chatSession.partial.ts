@@ -57,6 +57,9 @@ export type SessionContext = {
     openQuestion?: Readonly<Ref<TimelineMessage | null>>;
     setHelped?: (id: number, helped: boolean) => Promise<boolean>;
     isPostingLocked?: (isInThread: boolean) => boolean;
+
+    /** Whether the open thread's first message was deleted, so it takes no more replies. */
+    isThreadClosed?: Readonly<Ref<boolean>>;
     isScheduling?: Readonly<Ref<boolean>>;
     isPhone: Readonly<Ref<boolean>>;
 
