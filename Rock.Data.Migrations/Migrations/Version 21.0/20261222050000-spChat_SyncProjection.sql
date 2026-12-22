@@ -315,21 +315,15 @@ BEGIN
 
     CREATE UNIQUE CLUSTERED INDEX [IX_ChatGroups] ON #ChatGroups ( [GroupId] );
 
-    -- The channels a membership may belong to. A channel that is archived, deactivated or has its chat
-    -- turned off keeps its own row but takes no members, which is how chat goes quiet on it without
-    -- anything being deleted.
-    SELECT
-        [CG].[GroupId],
-        [CG].[ChannelGuid]
-    INTO #LiveChannels
-    FROM #ChatGroups AS [CG]
-    WHERE [CG].[IsOpen] = 1;
-
-    CREATE UNIQUE CLUSTERED INDEX [IX_LiveChannels] ON #LiveChannels ( [GroupId] );
-
-    -- Each live membership, and each row of another status or archived that still carries a ban in
-    -- force. A ban outlives the membership it was set on, so a person removed from a group while
-    -- banned stays kept out of its channel, and joining again cannot bring them past it. The
+    -- Each live membership, and each other row that still carries a ban in force. A membership is
+    -- live when it is active, not archived, and its channel is open: a channel that is archived,
+    -- deactivated or has its chat turned off keeps its own row but takes no members, which is how
+    -- chat goes quiet on it without anything being deleted.
+    --
+    -- A ban outlives the membership it was set on, so a person removed from a group while
+    -- banned stays kept out of its channel, and joining again cannot bring them past it. It
+    -- outlives the channel's closing too: a job can open the channel again without a push, and the
+    -- next change of anybody in it opens it on the far side, which must know the ban by then. The
     -- ban's end is compared in the organization's time, which is how Rock stores it and what
     -- @StampedAt is. Read in one pass, so the extra rows cost the membership read nothing more.
     -- Such a row beside a live one is kept too: the chat doors count a ban on any of a person's
@@ -350,23 +344,25 @@ BEGIN
         [GM].[GroupRoleId],
         [GM].[IsChatBanned],
         [GM].[ChatBannedUntil],
-        [LC].[ChannelGuid],
-        CAST( CASE WHEN [GM].[GroupMemberStatus] = 1 AND [GM].[IsArchived] = 0 THEN 1 ELSE 0 END AS BIT ) AS [IsLive]
+        [CG].[ChannelGuid],
+        CAST( CASE WHEN [GM].[GroupMemberStatus] = 1 AND [GM].[IsArchived] = 0 AND [CG].[IsOpen] = 1 THEN 1 ELSE 0 END AS BIT ) AS [IsLive]
     FROM [GroupMember] AS [GM]
-    INNER JOIN #LiveChannels AS [LC] ON [LC].[GroupId] = [GM].[GroupId]
-    WHERE ( ( [GM].[GroupMemberStatus] = 1 AND [GM].[IsArchived] = 0 )
+    INNER JOIN #ChatGroups AS [CG] ON [CG].[GroupId] = [GM].[GroupId]
+    WHERE ( ( [GM].[GroupMemberStatus] = 1 AND [GM].[IsArchived] = 0 AND [CG].[IsOpen] = 1 )
             OR ( [GM].[IsChatBanned] = 1
                  AND ( [GM].[ChatBannedUntil] IS NULL OR [GM].[ChatBannedUntil] > @StampedAt ) ) )
         -- A bot is posted as, never a member, whatever rows a church made for its person.
         AND NOT EXISTS ( SELECT 1 FROM [ChatBot] AS [CB] WHERE [CB].[PersonId] = [GM].[PersonId] )
         -- A scoped call reads each requested group's whole live membership and each requested
-        -- membership, and nothing from a channel it staged only to decide enrolment.
+        -- membership, and nothing from a channel it staged only to decide enrolment, which is said
+        -- first because it spares reading those channels' people.
+        AND [CG].[IsRequested] = 1
         AND ( @IsScoped = 0
-              OR [LC].[ChannelGuid] IN ( SELECT [SGG].[GroupGuid] FROM #ScopeGroupGuids AS [SGG] )
+              OR [CG].[ChannelGuid] IN ( SELECT [SGG].[GroupGuid] FROM #ScopeGroupGuids AS [SGG] )
               OR EXISTS (
                   SELECT 1
                   FROM #ScopeMemberKeys AS [SMK]
-                  WHERE [SMK].[GroupGuid] = [LC].[ChannelGuid]
+                  WHERE [SMK].[GroupGuid] = [CG].[ChannelGuid]
                       AND [SMK].[PersonId] = [GM].[PersonId] ) )
     OPTION ( RECOMPILE );
 
@@ -382,8 +378,8 @@ BEGIN
     FROM #MemberRows AS [MR]
     WHERE @IsScoped = 1;
 
-    -- Everyone who needs an alias row on the far side. The last arm looks redundant, since a live
-    -- channel is a chat group, but it makes containment hold by construction: without it, a person
+    -- Everyone who needs an alias row on the far side. The last arm carries the people whom only a
+    -- ban keeps in the picture, and makes containment hold by construction: without it, a person
     -- who left between the two statements is a membership with no alias.
     CREATE TABLE #Enrolled (
         [PersonId] INT NOT NULL
@@ -718,10 +714,11 @@ BEGIN
     -- granted, a ban in any role bans, and a ban without an end outlasts every dated one.
     --
     -- A person carried only by a ban on a row that is no membership leads nothing and is sent with
-    -- no end: the far side reads a ban whose end has passed as a membership, and a removed person
-    -- must never become a member by the clock. The row leaves at the first reading after the ban
-    -- ends, when it is no longer staged. Beside a live row the person is a membership, so the
-    -- folded ban keeps its end, an archived row's included, and the clock may lift it.
+    -- no end: the far side reads a ban whose end has passed as a membership, and neither a removed
+    -- person nor anybody in a closed channel may become a member by the clock. The row leaves at
+    -- the first reading after the ban ends, when it is no longer staged. Beside a live row the
+    -- person is a membership, so the folded ban keeps its end, an archived row's included, and the
+    -- clock may lift it.
     SELECT
         [F].[ChannelGuid] AS [channel_id],
         [A].[AliasGuid] AS [person_alias_guid],

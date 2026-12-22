@@ -554,6 +554,116 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         }
 
         [TestMethod]
+        public void ABanHoldsWhileItsRoomIsClosedPastItsEndAndWhenAJobOpensTheRoomAgain()
+        {
+            var platform = LocalChatPlatform.FromEnvironment();
+
+            using ( var fixture = new ChatSyncProjectionFixture() )
+            using ( var recorder = new PushRecorder() )
+            using ( var sync = ChatPlatformSyncHelper.OverrideImmediateSync( recorder ) )
+            {
+                var configuration = platform.ProvisionChurch();
+                fixture.StoreConfiguration( configuration );
+                var tenantId = configuration.TenantId.Value;
+
+                // The fixture's type makes every channel public.
+                var room = fixture.AddChannel( fixture.SharedGroupTypeId, "Closed ban channel" );
+                var lobby = fixture.AddChannel( fixture.SharedGroupTypeId, "Lobby" );
+                var kept = fixture.AddPerson( "KeptOut" );
+                var timed = fixture.AddPerson( "TimedOut" );
+                var third = fixture.AddPerson( "Third" );
+                DateTime until;
+
+                using ( ChatSyncProjectionFixture.InsideRequest() )
+                using ( var rockContext = new RockContext() )
+                {
+                    foreach ( var personId in new[] { kept, timed, third } )
+                    {
+                        AddMember( rockContext, room, personId );
+                        AddMember( rockContext, lobby, personId );
+                    }
+
+                    rockContext.SaveChanges();
+                }
+
+                Assert.IsNotNull( platform.WaitForMember( tenantId, room, fixture.PrimaryAliasGuid( timed ), r => r != null ),
+                    "the memberships never reached the platform: " + string.Join( " ", sync.Warnings ) );
+                until = RockDateTime.Now.AddSeconds( 30 );
+
+                using ( ChatSyncProjectionFixture.InsideRequest() )
+                using ( var rockContext = new RockContext() )
+                {
+                    foreach ( var member in new GroupMemberService( rockContext ).Queryable().Where( m => m.Group.Guid == room && m.PersonId != third ).ToList() )
+                    {
+                        member.IsChatBanned = true;
+                        member.ChatBannedUntil = member.PersonId == timed ? until : ( DateTime? ) null;
+                    }
+
+                    rockContext.SaveChanges();
+                }
+
+                Assert.IsTrue( sync.WaitForPushes( TimeSpan.FromSeconds( 20 ) ) );
+                Assert.IsNotNull( platform.WaitForMember( tenantId, room, fixture.PrimaryAliasGuid( timed ), r => r != null && ( bool ) r["is_banned"] && r["ban_expires_at"].Type != JTokenType.Null ),
+                    "the ban with an end never reached the platform: " + string.Join( " ", sync.Warnings ) );
+
+                using ( ChatSyncProjectionFixture.InsideRequest() )
+                using ( var rockContext = new RockContext() )
+                {
+                    new GroupService( rockContext ).Get( room ).IsActive = false;
+                    rockContext.SaveChanges();
+                }
+
+                Assert.IsTrue( sync.WaitForPushes( TimeSpan.FromSeconds( 20 ) ) );
+
+                foreach ( var personId in new[] { kept, timed } )
+                {
+                    var row = platform.WaitForMember( tenantId, room, fixture.PrimaryAliasGuid( personId ), r => true );
+                    Assert.IsTrue( row["absent_since"].Type == JTokenType.Null && ( bool ) row["is_banned"] && row["ban_expires_at"].Type == JTokenType.Null,
+                        "the platform holds the ban of a closed room, with no end: " + row );
+                }
+
+                // Past the end Rock stored, by the platform's clock too, so a ban that could lapse has.
+                var left = until.AddSeconds( 2 ) - RockDateTime.Now;
+                if ( left > TimeSpan.Zero )
+                {
+                    System.Threading.Thread.Sleep( left );
+                }
+
+                foreach ( var personId in new[] { kept, timed } )
+                {
+                    var token = PersonToken( personId, configuration );
+                    var list = Post( configuration, "/rest/v1/rpc/chat_get_bootstrap", token, null );
+                    Assert.IsTrue( list.IsSuccess, list.Body );
+                    StringAssert.Contains( list.Body, lobby.ToString(), "the list is the person's own" );
+                    Assert.IsFalse( list.Body.Contains( room.ToString() ), "a banned person sees the closed room in their list" );
+                    Assert.IsFalse( CallAsPerson( configuration, token, "chat_get_history", room ).IsSuccess, "a banned person reads the closed room" );
+                }
+
+                // A job opens the room, which is not sent, and somebody else's save is what opens it in chat.
+                using ( var rockContext = new RockContext() )
+                {
+                    new GroupService( rockContext ).Get( room ).IsActive = true;
+                    rockContext.SaveChanges();
+                }
+
+                var newcomer = fixture.AddPerson( "Newcomer" );
+                using ( ChatSyncProjectionFixture.InsideRequest() )
+                using ( var rockContext = new RockContext() )
+                {
+                    AddMember( rockContext, room, newcomer );
+                    rockContext.SaveChanges();
+                }
+
+                Assert.IsTrue( sync.WaitForPushes( TimeSpan.FromSeconds( 20 ) ) );
+                Assert.IsTrue( CallAsPerson( configuration, PersonToken( newcomer, configuration ), "chat_get_history", room ).IsSuccess, "the room is open again" );
+
+                var keptToken = PersonToken( kept, configuration );
+                Assert.IsFalse( CallAsPerson( configuration, keptToken, "chat_get_history", room ).IsSuccess, "the room opened for the person banned from it" );
+                Assert.IsFalse( Post( configuration, "/rest/v1/rpc/chat_send_message", keptToken, new JObject { ["p_channel_id"] = room, ["p_body"] = "let me in" } ).IsSuccess, "and lets them write" );
+            }
+        }
+
+        [TestMethod]
         public void APersonStaffAddBackBesideAnArchivedBanStaysOutOfThePublicRoomUntilThatBanEnds()
         {
             var platform = LocalChatPlatform.FromEnvironment();

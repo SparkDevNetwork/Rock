@@ -18,8 +18,8 @@ namespace Rock.Data.Migrations;
 
 /// <summary>
 /// Leaves a person's alias or a group out of the chat sync when its Guid is all zeros, which chat
-/// refuses together with everything sent beside it, and reads a person merged away as the one they
-/// were merged into.
+/// refuses together with everything sent beside it, reads a person merged away as the one they
+/// were merged into, and tells chat of a ban while its room is closed as well.
 /// </summary>
 [SqlMigration( 20261222050000, "21.0" )]
 internal class KeepChatRoomsClosed : Migration

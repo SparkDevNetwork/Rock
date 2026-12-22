@@ -116,7 +116,12 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
 
                 var off = fixture.Project();
                 AssertIsOpen( off, room, false );
-                Assert.AreEqual( 0, MembersOf( off, room ), "nobody is in a room whose chat is off, so nobody can read or post in it" );
+
+                // The one row left is the ban, which has no end, so it never becomes a membership.
+                var kept = off.Rows( "members" ).Single( r => ( Guid ) off.Value( "members", r, "channel_id" ) == room );
+                Assert.AreEqual( fixture.PrimaryAliasGuid( banned ), ( Guid ) off.Value( "members", kept, "person_alias_guid" ), "nobody is in a room whose chat is off, so nobody can read or post in it" );
+                Assert.IsTrue( ( bool ) off.Value( "members", kept, "is_banned" ) );
+                Assert.AreEqual( Newtonsoft.Json.Linq.JTokenType.Null, off.Value( "members", kept, "ban_expires_at" ).Type );
                 Assert.AreEqual( 1, MembersOf( off, other ), "and a room whose chat is on keeps its people" );
 
                 Switch( fixture, room, switchedAt, true );
