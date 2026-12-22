@@ -28,9 +28,11 @@ using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
+using Rock.Communication.Chat.Platform.Ai;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Contract;
 using Rock.Communication.Chat.Platform.Doors;
+using Rock.Communication.Chat.Platform.Session;
 using Rock.Data;
 using Rock.Logging;
 using Rock.Model;
@@ -848,6 +850,18 @@ namespace Rock.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
+        /// The client that asks the platform something as one person, over a test's transport while
+        /// one is held.
+        /// </summary>
+        /// <returns>The client.</returns>
+        internal static ChatPersonClient PersonClient()
+        {
+            var handler = Volatile.Read( ref _override )?.Handler;
+
+            return handler == null ? ChatPersonClient.Default : new ChatPersonClient( handler );
+        }
+
+        /// <summary>
         /// Sends every immediate push through another transport until the returned override is
         /// disposed. For tests.
         /// </summary>
@@ -979,7 +993,7 @@ namespace Rock.Communication.Chat.Platform.Sync
 
             try
             {
-                parts.Push( WithLargeGroupsByMember( WithMembershipsOfWholePeople( keys ) ) );
+                parts.Push( WithLargeGroupsByMember( WithNewRoomsWhole( WithMembershipsOfWholePeople( keys ) ) ) );
             }
             catch ( Exception exception )
             {
@@ -1097,6 +1111,37 @@ namespace Rock.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
+        /// The keys with each room chat was never sent named whole, so the push that first makes a
+        /// room carries everybody in it, whichever one change came first.
+        /// </summary>
+        /// <param name="keys">The keys.</param>
+        /// <returns>The same keys where chat was sent every room they name.</returns>
+        private static ImmediateChanges WithNewRoomsWhole( ImmediateChanges keys )
+        {
+            var named = keys.MemberKeys.Select( k => k.GroupGuid ).Concat( keys.ChannelGuids ).Except( keys.GroupGuids ).ToList();
+            if ( named.Count == 0 )
+            {
+                return keys;
+            }
+
+            using ( var rockContext = new RockContext() )
+            {
+                // The groups the projection is about to mark, asked in its words. A group chat is off
+                // for is left out, since it is never marked and would be read whole at every change.
+                var newRooms = new GroupService( rockContext ).AsNoFilter()
+                    .Where( g => named.Contains( g.Guid )
+                        && !g.ChatChannelFirstEnabledDateTime.HasValue
+                        && g.GroupType.IsChatAllowed
+                        && ( g.IsChatEnabledOverride ?? g.GroupType.IsChatEnabledForAllGroups ) )
+                    .Select( g => g.Guid )
+                    .ToList();
+
+                // By member, so one row the platform refuses never keeps the rest of the room back.
+                return newRooms.Count == 0 ? keys : ByMember( rockContext, keys, newRooms );
+            }
+        }
+
+        /// <summary>
         /// The keys with their groups named by channel and member instead where those groups hold
         /// more people than one part does, so they can be sent in parts.
         /// </summary>
@@ -1113,28 +1158,42 @@ namespace Rock.Communication.Chat.Platform.Sync
 
             using ( var rockContext = new RockContext() )
             {
-                // Every row counts, inactive and archived included, since a member who has gone is
-                // named absent.
-                var members = new GroupMemberService( rockContext ).AsNoFilter()
-                    .Where( m => groupGuids.Contains( m.Group.Guid ) );
-
-                if ( members.Count() <= PushPartKeys )
-                {
-                    return keys;
-                }
-
-                var byMember = new ImmediateChanges();
-                byMember.Add( keys );
-                byMember.GroupGuids.Clear();
-                byMember.ChannelGuids.UnionWith( groupGuids );
-
-                foreach ( var member in members.Select( m => new { m.Group.Guid, m.PersonId } ).Distinct() )
-                {
-                    byMember.MemberKeys.Add( (member.Guid, member.PersonId) );
-                }
-
-                return byMember;
+                return MembersOf( rockContext, groupGuids ).Count() <= PushPartKeys ? keys : ByMember( rockContext, keys, groupGuids );
             }
+        }
+
+        /// <summary>
+        /// The keys with some groups named by channel and by everybody in them.
+        /// </summary>
+        /// <param name="rockContext">The context read in.</param>
+        /// <param name="keys">The keys.</param>
+        /// <param name="groupGuids">The groups.</param>
+        /// <returns>New keys, naming the same rows and those groups' own.</returns>
+        private static ImmediateChanges ByMember( RockContext rockContext, ImmediateChanges keys, List<Guid> groupGuids )
+        {
+            var byMember = new ImmediateChanges();
+            byMember.Add( keys );
+            byMember.GroupGuids.ExceptWith( groupGuids );
+            byMember.ChannelGuids.UnionWith( groupGuids );
+
+            foreach ( var member in MembersOf( rockContext, groupGuids ).Select( m => new { m.Group.Guid, m.PersonId } ).Distinct() )
+            {
+                byMember.MemberKeys.Add( (member.Guid, member.PersonId) );
+            }
+
+            return byMember;
+        }
+
+        /// <summary>
+        /// The member rows of some groups. Every row counts, inactive and archived included, since a
+        /// member who has gone is named absent.
+        /// </summary>
+        /// <param name="rockContext">The context read in.</param>
+        /// <param name="groupGuids">The groups.</param>
+        /// <returns>The rows, unread.</returns>
+        private static IQueryable<GroupMember> MembersOf( RockContext rockContext, List<Guid> groupGuids )
+        {
+            return new GroupMemberService( rockContext ).AsNoFilter().Where( m => groupGuids.Contains( m.Group.Guid ) );
         }
 
         /// <summary>
@@ -1327,6 +1386,64 @@ namespace Rock.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
+        /// Reads whom the minimum age keeps out and gives the platform the list. One that could not
+        /// be read is never sent, since an empty list would let everyone in again.
+        /// </summary>
+        /// <param name="client">A signed-in client.</param>
+        /// <param name="rockContext">The context read in.</param>
+        /// <returns>Why the platform does not hold this list, or null where it does.</returns>
+        internal static string SendKeptOut( PlatformClient client, RockContext rockContext )
+        {
+            try
+            {
+                var keptOut = ChatSessionHelper.ReadKeptOutByAge( rockContext );
+
+                return client.SendKeptOut( keptOut.ReadAtUtc, keptOut.PersonAliasGuids );
+            }
+            catch ( Exception exception )
+            {
+                ExceptionLogService.LogException( exception );
+
+                return "it could not be read, so none was sent";
+            }
+        }
+
+        /// <summary>
+        /// Tells the platform whom the minimum age keeps out after a save that may change it, without holding up the save.
+        /// Where it fails, the next full sync sends the list again.
+        /// </summary>
+        internal static void SendKeptOutInBackground()
+        {
+            var handler = Volatile.Read( ref _override )?.Handler;
+
+            Task.Run( () =>
+            {
+                try
+                {
+                    var configuration = ChatPlatformConfigurationService.Read();
+                    if ( !configuration.IsConfigured )
+                    {
+                        return;
+                    }
+
+                    using ( var rockContext = new RockContext() )
+                    using ( var client = new PlatformClient( configuration, handler ) )
+                    {
+                        var problem = client.SignIn( out var failure ) ? SendKeptOut( client, rockContext ) : failure;
+                        if ( problem != null )
+                        {
+                            ExceptionLogService.LogException( new Exception( "The list of people the minimum age keeps out of chat: " + problem ) );
+                        }
+                    }
+                }
+                catch ( Exception exception )
+                {
+                    ExceptionLogService.LogException( exception );
+                }
+            } );
+        }
+
+        /// <summary>
         /// Logs why a push did not land, at most once a minute, since every save made while the
         /// platform is unreachable fails the same way.
         /// </summary>
@@ -1351,8 +1468,12 @@ namespace Rock.Communication.Chat.Platform.Sync
         /// <param name="rockContext">A context the save did not use.</param>
         /// <param name="configuration">The church's chat settings.</param>
         /// <param name="changes">What the save touched.</param>
+        /// <param name="isToBeSent">
+        /// Whether the rows go to the platform. Where they do not, the projection's mark on a group
+        /// that is a channel for the first time is undone: it says chat was sent the room.
+        /// </param>
         /// <returns>The push body.</returns>
-        internal static PushBody ProjectChanges( RockContext rockContext, ChatPlatformConfiguration configuration, ImmediateChanges changes )
+        internal static PushBody ProjectChanges( RockContext rockContext, ChatPlatformConfiguration configuration, ImmediateChanges changes, bool isToBeSent = true )
         {
             if ( rockContext == null )
             {
@@ -1380,7 +1501,7 @@ namespace Rock.Communication.Chat.Platform.Sync
 
             var contract = JObject.Parse( ChatWireContract.Json );
 
-            return ReadProjection( rockContext, parameters, PushProjectionTimeoutSeconds, reader => ReadPushBody( reader, contract ) );
+            return ReadProjection( rockContext, parameters, PushProjectionTimeoutSeconds, reader => ReadPushBody( reader, contract ), isToBeSent );
         }
 
         /// <summary>
@@ -1394,7 +1515,7 @@ namespace Rock.Communication.Chat.Platform.Sync
         internal static ScopedProjection ReadScopedProjection( RockContext rockContext, ChatPlatformConfiguration configuration, ImmediateChanges changes )
         {
             // The push body itself, so a decision made here reads exactly what the platform is sent.
-            var body = ProjectChanges( rockContext, configuration, changes ).Body;
+            var body = ProjectChanges( rockContext, configuration, changes, false ).Body;
             var contract = JObject.Parse( ChatWireContract.Json );
             var read = new ScopedProjection();
             var aliases = new Dictionary<Guid, ProjectedAlias>();

@@ -29,6 +29,8 @@ using Humanizer;
 
 using Microsoft.Extensions.Logging;
 
+using Newtonsoft.Json.Linq;
+
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Contract;
 using Rock.Communication.Chat.Platform.Session;
@@ -59,6 +61,9 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// The code every door answers with when it did what was asked.
         /// </summary>
         internal const string OkCode = "ok";
+
+        // The contract's code for a platform that gave no usable answer, so asking again is worth it.
+        private const string UnavailableCode = "rpc.unavailable";
 
         // The platform's names for the kinds of channel a door tells apart.
         private const string SharedChannelType = "shared";
@@ -210,16 +215,23 @@ namespace Rock.Communication.Chat.Platform.Doors
             // ban in it is not stepped around by starting again. Every row of its people is asked,
             // not only the live ones the projection reads, so a ban staff left on an archived row
             // beside one they added back refuses here as it would refuse a new start.
-            if ( read.Existing.HasValue )
+            var (existing, refusal) = await ConversationToUseAsync( read, caller, others.Select( o => o.Guid ) ).ConfigureAwait( false );
+            if ( refusal != null )
             {
-                var bannedPersonId = FirstBannedPerson( rockContext, new List<int> { read.ExistingGroupId }, personIds );
+                // No sentence where asking again may help: the page has its own for that.
+                return Refuse( refusal, refusal == UnavailableCode ? null : "This conversation can't be started." );
+            }
+
+            if ( existing != null )
+            {
+                var bannedPersonId = FirstBannedPerson( rockContext, new List<int> { existing.GroupId }, personIds );
                 if ( bannedPersonId.HasValue )
                 {
                     var banned = others.FirstOrDefault( o => o.PersonId == bannedPersonId.Value );
                     return NotEligible( banned?.Guid, banned?.NickName, banned?.LastName );
                 }
 
-                return new ChatDirectMessageResultBag { Code = OkCode, ChannelGuid = read.Existing };
+                return new ChatDirectMessageResultBag { Code = OkCode, ChannelGuid = existing.Guid };
             }
 
             // The projection sees active rows only, so a ban kept on an inactive or archived row of
@@ -241,6 +253,11 @@ namespace Rock.Communication.Chat.Platform.Doors
 
             // This door enrols nobody, so no person's own row needs pushing with the conversation.
             var channelGuid = CreateDirectMessage( rockContext, context.Configuration.TenantId.Value, personIds, Enumerable.Empty<int>() );
+            if ( !channelGuid.HasValue )
+            {
+                return Refuse( "door.not_allowed", "This conversation can't be started." );
+            }
+
             var push = await ChatPlatformSyncHelper.FlushAsync( rockContext ).ConfigureAwait( false );
 
             // A push still on its way is no failure: the client waits for the conversation to arrive.
@@ -336,7 +353,11 @@ namespace Rock.Communication.Chat.Platform.Doors
             }
 
             // The person's save hook records the change for the immediate sync, and this waits for it.
-            rockContext.SaveChanges();
+            if ( !TrySave( rockContext ) )
+            {
+                return new ChatPersonSettingResultBag { Code = "door.not_allowed", Message = "That setting can't be changed." };
+            }
+
             var push = await ChatPlatformSyncHelper.FlushAsync( rockContext ).ConfigureAwait( false );
 
             return new ChatPersonSettingResultBag
@@ -393,7 +414,7 @@ namespace Rock.Communication.Chat.Platform.Doors
             }
 
             AddOrRestoreMember( rockContext, room.GroupId, caller.Id );
-            if ( !TrySaveMembership( rockContext ) )
+            if ( !HasCapacityFor( rockContext, room.GroupId, new List<int> { caller.Id } ) || !TrySave( rockContext ) )
             {
                 return Membership( "door.not_allowed", "You can't join this channel." );
             }
@@ -450,7 +471,10 @@ namespace Rock.Communication.Chat.Platform.Doors
             }
 
             RemoveMember( rockContext, room.GroupId, caller.Id );
-            rockContext.SaveChanges();
+            if ( !TrySave( rockContext ) )
+            {
+                return Membership( "door.not_allowed", isDirect ? "You can't leave this conversation." : "You can't leave this channel." );
+            }
 
             return await FinishAsync( context.Configuration, rockContext, channelGuid, isDirect ? caller.FullName + " left the conversation." : null, SystemKind.Left ).ConfigureAwait( false );
         }
@@ -571,7 +595,7 @@ namespace Rock.Communication.Chat.Platform.Doors
                 AddOrRestoreMember( rockContext, room.GroupId, person.Id );
             }
 
-            if ( !HasCapacityFor( rockContext, room.GroupId, newcomerIds ) || !TrySaveMembership( rockContext ) )
+            if ( !HasCapacityFor( rockContext, room.GroupId, newcomerIds ) || !TrySave( rockContext ) )
             {
                 // Rock's own message names the person and the requirement, which not everyone who
                 // may add people here is meant to learn, so the sentence names neither.
@@ -670,7 +694,10 @@ namespace Rock.Communication.Chat.Platform.Doors
             var group = new GroupService( rockContext ).Get( room.GroupId );
             group.Name = trimmed.Length == 0 ? DirectMessageName : trimmed;
             ChatPlatformSyncHelper.RecordGroupChange( rockContext, channelGuid );
-            rockContext.SaveChanges();
+            if ( !TrySave( rockContext ) )
+            {
+                return Membership( "door.not_allowed", "This conversation can't be renamed." );
+            }
 
             var line = trimmed.Length == 0
                 ? caller.FullName + " removed the conversation's name."
@@ -725,8 +752,13 @@ namespace Rock.Communication.Chat.Platform.Doors
 
                     // The administrator's act still does not step around a ban in the conversation,
                     // nor one kept on an inactive or archived row the projection does not read.
-                    var isBanned = read.Existing.HasValue && read.BannedPersonIds.Any();
-                    if ( isBanned || KeptBanInConversationOf( rockContext, senderPersonId, personIds ).HasValue )
+                    var (existing, refusal) = await ConversationToUseAsync( read, people[0], new[] { people[1].PrimaryAliasGuid.Value } ).ConfigureAwait( false );
+                    if ( refusal != null )
+                    {
+                        return Outcome( refusal, "These two people have more than one conversation, and chat " + ( refusal == UnavailableCode ? "did not say which one was written in last." : "offers none of them for a new message." ) );
+                    }
+
+                    if ( existing?.IsAnyoneBanned == true || KeptBanInConversationOf( rockContext, senderPersonId, personIds ).HasValue )
                     {
                         return Outcome( "door.target_not_eligible", "Someone in this conversation is banned from it." );
                     }
@@ -734,16 +766,22 @@ namespace Rock.Communication.Chat.Platform.Doors
                     // The workflow saves outside any request, which the save hooks do not push, so the
                     // conversation and both people are named for this context's commit.
                     Guid channelGuid;
-                    if ( read.Existing.HasValue )
+                    if ( existing != null )
                     {
-                        channelGuid = read.Existing.Value;
+                        channelGuid = existing.Guid;
                         ChatPlatformSyncHelper.RecordGroupChange( rockContext, channelGuid );
                         personIds.ForEach( id => ChatPlatformSyncHelper.RecordPersonChange( rockContext, id ) );
                         rockContext.SaveChanges();
                     }
                     else
                     {
-                        channelGuid = CreateDirectMessage( rockContext, configuration.TenantId.Value, personIds, personIds );
+                        var created = CreateDirectMessage( rockContext, configuration.TenantId.Value, personIds, personIds );
+                        if ( !created.HasValue )
+                        {
+                            return Outcome( "door.not_allowed", "Rock did not save the conversation. A workflow or one of the group type's rules stopped it." );
+                        }
+
+                        channelGuid = created.Value;
                     }
 
                     // A push still pending is not checked: the post that follows names the reason
@@ -881,25 +919,82 @@ namespace Rock.Communication.Chat.Platform.Doors
 
         /// <summary>
         /// What one projection read says about a set of people: each person's alias row, the live
-        /// direct message of exactly them, and who shares a private room with the caller.
+        /// direct messages of exactly them, and who shares a private room with the caller.
         /// </summary>
         private sealed class DirectMessageRead
         {
             public Dictionary<int, ChatPlatformSyncHelper.ProjectedAlias> People { get; set; }
 
-            public Guid? Existing { get; set; }
-
             /// <summary>
-            /// The Rock group of the live conversation, when there is one.
+            /// The live conversations of exactly these people, the oldest first. More than one is what
+            /// a merge of two people's records, or the earlier chat, leaves.
             /// </summary>
-            public int ExistingGroupId { get; set; }
-
-            public HashSet<int> BannedPersonIds { get; } = new HashSet<int>();
+            public List<ExistingConversation> Existing { get; } = new List<ExistingConversation>();
 
             /// <summary>
             /// The people who share with the caller a private room whose members the caller may see.
             /// </summary>
             public HashSet<int> SharedPersonIds { get; } = new HashSet<int>();
+        }
+
+        /// <summary>
+        /// A live direct message some people already have.
+        /// </summary>
+        private sealed class ExistingConversation
+        {
+            public int GroupId { get; set; }
+
+            public Guid Guid { get; set; }
+
+            /// <summary>
+            /// Whether the projection holds a ban in force on one of its people.
+            /// </summary>
+            public bool IsAnyoneBanned { get; set; }
+        }
+
+        /// <summary>
+        /// Which of the conversations some people already have a new message belongs in.
+        /// </summary>
+        /// <param name="read">What the projection says of these people.</param>
+        /// <param name="writer">The person writing, whom the platform is asked as.</param>
+        /// <param name="otherAliasGuids">The other people.</param>
+        /// <returns>The conversation, or null where they have none, and the code of the refusal where none may be used.</returns>
+        /// <remarks>
+        /// Of several it is the one written in last, which only the platform knows, so it is asked
+        /// the question every client asks before it opens one. Only the one it names is used, and
+        /// only where Rock holds it as theirs too: a guess would put the words where nobody looks
+        /// for them, or where somebody who has left still reads.
+        /// </remarks>
+        private static async Task<(ExistingConversation Conversation, string Refusal)> ConversationToUseAsync( DirectMessageRead read, Person writer, IEnumerable<Guid> otherAliasGuids )
+        {
+            if ( read.Existing.Count <= 1 )
+            {
+                return (read.Existing.FirstOrDefault(), null);
+            }
+
+            using ( var timeout = new CancellationTokenSource( ChatPlatformSyncHelper.AwaitedPushBudget ) )
+            {
+                try
+                {
+                    var question = new JObject { ["p_person_alias_guids"] = new JArray( otherAliasGuids.Select( g => g.ToString( "D" ) ) ) };
+                    var answer = await ChatPlatformSyncHelper.PersonClient().CallAsync( writer, "chat_find_dm", question, timeout.Token, false ).ConfigureAwait( false );
+                    var named = answer.IsOk ? ( answer.Value as JObject )?["channel_id"] : null;
+                    if ( named?.Type == JTokenType.Null )
+                    {
+                        // An answer, as when the writer blocked somebody in it: asking again changes nothing.
+                        return (null, "door.not_allowed");
+                    }
+
+                    var guid = ( ( string ) named ).AsGuidOrNull();
+                    var conversation = read.Existing.FirstOrDefault( c => c.Guid == guid );
+
+                    return (conversation, conversation == null ? UnavailableCode : null);
+                }
+                catch ( OperationCanceledException )
+                {
+                    return (null, UnavailableCode);
+                }
+            }
         }
 
         /// <summary>
@@ -921,8 +1016,8 @@ namespace Rock.Communication.Chat.Platform.Doors
             var people = personIds.ToList();
             var count = people.Count;
 
-            // The caller's direct messages whose active members are exactly these people. Stream-era
-            // twins are read too, and the lowest id among the live ones wins.
+            // The caller's direct messages whose active members are exactly these people, the oldest
+            // first.
             var candidates = new GroupService( rockContext ).Queryable()
                 .Where( g => g.GroupTypeId == directMessageTypeId && g.IsActive && !g.IsArchived )
                 .Where( g => g.Members.Any( m => m.PersonId == callerId && m.GroupMemberStatus == GroupMemberStatus.Active && !m.IsArchived ) )
@@ -972,10 +1067,7 @@ namespace Rock.Communication.Chat.Platform.Doors
 
                 if ( isExact )
                 {
-                    read.Existing = candidate.Guid;
-                    read.ExistingGroupId = candidate.Id;
-                    read.BannedPersonIds.UnionWith( inIt.Where( m => m.IsBanned ).Select( m => m.PersonId.Value ) );
-                    break;
+                    read.Existing.Add( new ExistingConversation { GroupId = candidate.Id, Guid = candidate.Guid, IsAnyoneBanned = inIt.Any( m => m.IsBanned ) } );
                 }
             }
 
@@ -1005,8 +1097,8 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// <param name="tenantId">The church.</param>
         /// <param name="personIds">Everyone in it.</param>
         /// <param name="enrolledPersonIds">People whose own rows the push carries too, having just been enrolled.</param>
-        /// <returns>The conversation's Guid.</returns>
-        private static Guid CreateDirectMessage( RockContext rockContext, Guid tenantId, IList<int> personIds, IEnumerable<int> enrolledPersonIds )
+        /// <returns>The conversation's Guid, or null where the church's own rules refuse it.</returns>
+        private static Guid? CreateDirectMessage( RockContext rockContext, Guid tenantId, IList<int> personIds, IEnumerable<int> enrolledPersonIds )
         {
             var derived = DirectMessageGuid( tenantId, personIds );
 
@@ -1023,8 +1115,7 @@ namespace Rock.Communication.Chat.Platform.Doors
             // conversation at once both try, and exactly one save wins.
             try
             {
-                rockContext.SaveChanges();
-                return derived;
+                return TrySave( rockContext ) ? derived : ( Guid? ) null;
             }
             catch ( Exception exception ) when ( Rock.SystemGuid.DuplicateSystemGuidException.CatchDuplicateSystemGuidException( exception, DirectMessageName ) != null )
             {
@@ -1064,9 +1155,8 @@ namespace Rock.Communication.Chat.Platform.Doors
             var fallback = Guid.NewGuid();
             ChatPlatformSyncHelper.RecordGroupChange( rockContext, fallback );
             AddDirectMessageGroup( rockContext, fallback, personIds );
-            rockContext.SaveChanges();
 
-            return fallback;
+            return TrySave( rockContext ) ? fallback : ( Guid? ) null;
         }
 
         /// <summary>
@@ -1404,12 +1494,13 @@ namespace Rock.Communication.Chat.Platform.Doors
         }
 
         /// <summary>
-        /// Saves the memberships the context holds, unless the church's own rules refuse them: the
-        /// group's, such as its capacity or a requirement, or a workflow that stops the save.
+        /// Saves what a door changed, unless the church's own rules refuse it: a group's, such as its
+        /// capacity or a requirement, or a workflow that stops the save. A door answers that a change
+        /// is made, and says so in the room, only after this has.
         /// </summary>
-        /// <param name="rockContext">The context the memberships are staged in.</param>
-        /// <returns>True when they were saved, or there was nothing to change.</returns>
-        private static bool TrySaveMembership( RockContext rockContext )
+        /// <param name="rockContext">The context the change is staged in.</param>
+        /// <returns>True when it was saved, or there was nothing to change.</returns>
+        private static bool TrySave( RockContext rockContext )
         {
             try
             {

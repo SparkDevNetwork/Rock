@@ -179,15 +179,11 @@ namespace Rock.Communication.Chat.Platform.Doors
                 var targetName = new PersonService( rockContext ).Get( targetId.Value ).FullName;
                 RemoveMember( rockContext, room.GroupId, targetId.Value );
 
-                try
-                {
-                    rockContext.SaveChanges();
-                }
-                catch ( GroupMemberValidationException ) when ( isPromoting )
+                if ( !TrySave( rockContext ) )
                 {
                     // The church's own rules for the role, such as its most members or a requirement
                     // the person does not meet, are the group's call, and nothing was saved.
-                    return Membership( "door.not_allowed", "That person can't lead this channel." );
+                    return Membership( "door.not_allowed", isPromoting ? "That person can't lead this channel." : "That person can't be removed." );
                 }
 
                 var isDirect = room.Channel.ChannelType == DirectChannelType;

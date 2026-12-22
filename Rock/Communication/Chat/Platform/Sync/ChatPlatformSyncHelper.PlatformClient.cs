@@ -66,6 +66,8 @@ namespace Rock.Communication.Chat.Platform.Sync
 
             private const string SystemMessagePath = "/rest/v1/rpc/chat_send_system_message";
 
+            private const string KeptOutPath = "/rest/v1/rpc/chat_sync_kept_out";
+
             private const string ClaimEventsPath = "/rest/v1/rpc/chat_rock_events_claim";
 
             private const string AckEventsPath = "/rest/v1/rpc/chat_rock_events_ack";
@@ -102,6 +104,9 @@ namespace Rock.Communication.Chat.Platform.Sync
             // Postgres's code for a statement cancelled by its timeout. The data API runs the call in
             // one transaction, so it rolled back whole and the same submission id may be sent again.
             private const string StatementTimeoutCode = "57014";
+
+            // Postgres's code for the call it ended to free another of a deadlock, rolled back whole too.
+            private const string DeadlockCode = "40P01";
 
             private readonly ChatPlatformConfiguration _configuration;
 
@@ -378,6 +383,11 @@ namespace Rock.Communication.Chat.Platform.Sync
                 if ( statusCode == 500 && ( string ) body?["code"] == StatementTimeoutCode )
                 {
                     return "it was busy and cancelled the call at its statement timeout (" + StatementTimeoutCode + ")";
+                }
+
+                if ( statusCode == 500 && ( string ) body?["code"] == DeadlockCode )
+                {
+                    return "it ended the call to free a deadlock (" + DeadlockCode + ")";
                 }
 
                 return null;
@@ -700,6 +710,51 @@ namespace Rock.Communication.Chat.Platform.Sync
                 var value = ( answer.Body as JObject )?["enabled"];
 
                 return value?.Type == JTokenType.Boolean ? ( bool? ) value : null;
+            }
+
+            /// <summary>
+            /// Gives the platform everyone the church's own rules keep out of chat, the whole list
+            /// each time, so whoever is missing from it is let in again. Sent again, the same list
+            /// under the same read time, where the call did not complete.
+            /// </summary>
+            /// <param name="readAtUtc">When the list was read, so an older one arriving late changes nothing.</param>
+            /// <param name="personAliasGuids">Their primary aliases.</param>
+            /// <returns>Why the platform does not hold this whole list, or null where it does.</returns>
+            public string SendKeptOut( DateTime readAtUtc, IReadOnlyCollection<Guid> personAliasGuids )
+            {
+                var people = new JObject { ["p_people"] = new JArray( personAliasGuids.Select( g => g.ToString( "D" ) ) ) }.ToString( Formatting.None );
+                string problem = null;
+
+                var unreached = SendWithRetry(
+                    () =>
+                    {
+                        RefreshTokenIfExpiring();
+
+                        var request = BuildDataRequest( KeptOutPath, new StringContent( people, Encoding.UTF8, "application/json" ) );
+                        request.Headers.TryAddWithoutValidation( ReadTimeHeader, FormatReadTime( readAtUtc ) );
+
+                        return request;
+                    },
+                    ( response, statusCode, body ) =>
+                    {
+                        var held = body?["kept_out"]?.Type == JTokenType.Integer ? ( int? ) body["kept_out"] : null;
+
+                        if ( !response.IsSuccessStatusCode || !held.HasValue )
+                        {
+                            problem = "the chat platform refused the call: " + ( ( string ) body?["message"] ?? "HTTP " + statusCode );
+                        }
+                        else if ( body["superseded"]?.Type == JTokenType.Boolean && ( bool ) body["superseded"] )
+                        {
+                            // Right after a save this one should be the newest, so another server's clock may be ahead.
+                            problem = "a list with a later read time already stands, so this one changed nothing";
+                        }
+                        else if ( held.Value < personAliasGuids.Count )
+                        {
+                            problem = $"the chat platform keeps out {held.Value} of the {personAliasGuids.Count} people sent";
+                        }
+                    } );
+
+                return unreached == null ? problem : "the chat platform could not be reached: " + unreached;
             }
 
             /// <summary>

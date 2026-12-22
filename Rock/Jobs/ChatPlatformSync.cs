@@ -393,10 +393,14 @@ namespace Rock.Jobs
 
                 var resolved = ChatPlatformSyncHelper.Resolve( acknowledgement, polled );
 
+                // Ages pass the minimum with no save to say so, so every run states the list again.
+                var keptOutFailure = ChatPlatformSyncHelper.SendKeptOut( client, rockContext );
+                var keptOutWarning = keptOutFailure == null ? null : "The list of people the minimum age keeps out: " + keptOutFailure + ".";
+
                 return new RunResult
                 {
                     IsFailure = resolved.IsFailure,
-                    Message = Join( Describe( submissionId, rowCounts, resolved.Message ), projection.BadgeWarning )
+                    Message = Join( Join( Describe( submissionId, rowCounts, resolved.Message ), keptOutWarning ), projection.BadgeWarning )
                 };
             }
         }

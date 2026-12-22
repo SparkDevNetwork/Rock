@@ -147,13 +147,13 @@ namespace Rock.Tests.Communication.Chat.Platform.Sync
         [TestMethod]
         public void Request_TellsTheScreenToFollowAsLongAsAPersonsRunCanTake()
         {
-            // A person's run can spend the projection's timeout reading the church, every exchange and
-            // submission attempt at the request timeout, and then the whole manual poll. A screen that
+            // A person's run can spend the projection's timeout reading the church, every exchange,
+            // submission and kept-out list attempt at the request timeout, and then the whole manual poll. A screen that
             // gives up sooner tells a large church "still running" about a sync that will finish.
             var result = ChatPlatformSyncHelper.RequestSyncNow( Configured(), true, () => IdleJob( 900 ), id => { } );
 
             var longestRun = TimeSpan.FromSeconds( ChatPlatformSync.ProjectionTimeoutSeconds )
-                + TimeSpan.FromTicks( ChatPlatformSyncHelper.PlatformClient.RequestTimeout.Ticks * 2 * ChatPlatformSyncHelper.PlatformClient.TransportAttempts )
+                + TimeSpan.FromTicks( ChatPlatformSyncHelper.PlatformClient.RequestTimeout.Ticks * 3 * ChatPlatformSyncHelper.PlatformClient.TransportAttempts )
                 + ChatPlatformSyncHelper.PollBudget.Manual.Duration;
 
             Assert.IsTrue( result.Status.BudgetMilliseconds >= longestRun.TotalMilliseconds,

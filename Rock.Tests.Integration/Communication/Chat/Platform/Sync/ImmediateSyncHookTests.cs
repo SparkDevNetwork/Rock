@@ -142,6 +142,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             {
                 var fixture = scene.Fixture;
                 var channel = fixture.AddChannel( fixture.SharedGroupTypeId, "Two saves channel" );
+                // A room chat already holds, since the first push of any other carries everybody in it.
+                fixture.MarkChannelDirectly( channel );
                 var adaId = fixture.AddPerson( "Ada" );
                 var boId = fixture.AddPerson( "Bo" );
 
@@ -628,6 +630,120 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 var alias = fixture.PrimaryAliasGuid( memberId );
                 WaitUntil( () => scene.Platform.Pushes.Any( p => Rows( p.Json, "members" ).Any( r => ( Guid ) r[0] == room && ( Guid ) r[1] == alias ) ),
                     "Rock makes the members active after the group's own save, so chat must be told once they are" );
+            }
+        }
+
+        [TestMethod]
+        [DataRow( "a member is added" )]
+        [DataRow( "a member is edited" )]
+        [DataRow( "the room is renamed" )]
+        public void TheFirstPushOfARoomCarriesEverybodyInItAndTheNextOnlyItsOwnChange( string change )
+        {
+            using ( var scene = new Scene() )
+            {
+                var fixture = scene.Fixture;
+                SwitchType( fixture, "for all groups", false );
+                var room = fixture.AddChannel( fixture.SharedGroupTypeId, "Hikers" );
+                var people = new[] { "Ann", "Ben", "Cara" }.Select( fixture.AddPerson ).ToList();
+                people.ForEach( id => fixture.AddMember( room, id ) );
+
+                SwitchType( fixture, "for all groups", true );
+                Assert.AreEqual( 0, scene.WaitForPushes().Count, "a group that was never a room waits for its first change or the full sync" );
+
+                ChangeOne( fixture, room, people, change );
+
+                var first = scene.WaitForPushes();
+                CollectionAssert.AreEquivalent( people.Select( fixture.PrimaryAliasGuid ).ToList(), MemberAliases( first, room ),
+                    "a room is never in chat with only some of its people" );
+
+                var tedId = fixture.AddPerson( "Ted" );
+                AddInRequest( room, tedId );
+                CollectionAssert.AreEquivalent( new[] { fixture.PrimaryAliasGuid( tedId ) }, MemberAliases( scene.WaitForPushes().Skip( first.Count ).ToList(), room ),
+                    "a room chat holds is told of the one change alone" );
+            }
+        }
+
+        [TestMethod]
+        public void AChangeInAGroupThatIsNotARoomSendsNoneOfItsPeople()
+        {
+            using ( var scene = new Scene() )
+            {
+                var fixture = scene.Fixture;
+                var group = fixture.AddChannel( fixture.SharedGroupTypeId, "Kept out of chat", g => g.IsChatEnabledOverride = false );
+                fixture.AddMember( group, fixture.AddPerson( "Ann" ) );
+
+                AddInRequest( group, fixture.AddPerson( "Ted" ) );
+
+                Assert.AreEqual( 0, MemberAliases( scene.WaitForPushes(), group ).Count );
+                Assert.IsNull( fixture.ChannelMark( group ) );
+            }
+        }
+
+        [TestMethod]
+        public void ALargeRoomIsWholeInItsFirstPushInPartsOfNoMoreThanTheCeiling()
+        {
+            using ( var scene = new Scene() )
+            {
+                var fixture = scene.Fixture;
+                var room = fixture.AddChannel( fixture.SharedGroupTypeId, "Large new room" );
+                var templateId = fixture.AddPerson( "Template" );
+                fixture.AddMember( room, templateId );
+                var members = ChatPlatformSyncHelper.PushRowCeiling / 2;
+                fixture.SeedMembersDirectly( room, templateId, members - 1 );
+
+                AddInRequest( room, fixture.AddPerson( "Ted" ) );
+
+                var pushes = scene.WaitForPushes();
+                Assert.AreEqual( members + 1, MemberAliases( pushes, room ).Count );
+                AssertWithinCeiling( pushes );
+            }
+        }
+
+        [TestMethod]
+        public void APersonChatRefusesDoesNotKeepTheRestOfANewRoomBack()
+        {
+            using ( var scene = new Scene() )
+            {
+                var fixture = scene.Fixture;
+                var room = fixture.AddChannel( fixture.SharedGroupTypeId, "New mixed room" );
+                var people = new[] { "Ann", "Ben", "Cara" }.Select( fixture.AddPerson ).ToList();
+                people.ForEach( id => fixture.AddMember( room, id ) );
+                var refused = fixture.PrimaryAliasGuid( people[1] );
+                scene.Platform.RefusedAlias = refused;
+
+                people.Add( fixture.AddPerson( "Ted" ) );
+                AddInRequest( room, people.Last() );
+
+                scene.WaitForPushes();
+                CollectionAssert.AreEquivalent( people.Select( fixture.PrimaryAliasGuid ).Where( a => a != refused ).ToList(), MemberAliases( scene.Platform.Taken, room ) );
+            }
+        }
+
+        private static void ChangeOne( ChatSyncProjectionFixture fixture, Guid room, List<int> people, string change )
+        {
+            if ( change == "a member is added" )
+            {
+                people.Add( fixture.AddPerson( "Dan" ) );
+                AddInRequest( room, people.Last() );
+                return;
+            }
+
+            var guideRoleId = fixture.AddRole( fixture.SharedGroupTypeId, "Guide", isLeader: true );
+            var annId = people.First();
+
+            using ( ChatSyncProjectionFixture.InsideRequest() )
+            using ( var rockContext = new RockContext() )
+            {
+                if ( change == "a member is edited" )
+                {
+                    new GroupMemberService( rockContext ).Queryable().Single( m => m.Group.Guid == room && m.PersonId == annId ).GroupRoleId = guideRoleId;
+                }
+                else
+                {
+                    new GroupService( rockContext ).Queryable().Single( g => g.Guid == room ).Name = "Sunday hikers";
+                }
+
+                rockContext.SaveChanges();
             }
         }
 

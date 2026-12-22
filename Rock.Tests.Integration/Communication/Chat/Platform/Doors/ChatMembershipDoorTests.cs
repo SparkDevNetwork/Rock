@@ -126,6 +126,25 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         }
 
         [TestMethod]
+        public void JoiningAChannelChatWasNeverSentSendsEverybodyInIt()
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var room = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Older group" );
+                var people = new[] { "Ann", "Ben", "Cara" }.Select( scene.Fixture.AddPerson ).ToList();
+                people.ForEach( id => scene.Fixture.AddMember( room, id ) );
+                var ada = scene.AddChatPerson( "Ada" );
+                Assert.IsNull( scene.Fixture.ChannelMark( room ) );
+
+                // The door reads the room before it saves, and that read sends nothing.
+                Assert.AreEqual( "ok", scene.Join( ada, room ).Code );
+
+                var sent = scene.WaitForPushes().SelectMany( p => p.Members ).Where( r => ( Guid ) r[0] == room ).Select( r => ( Guid ) r[1] ).Distinct().ToList();
+                CollectionAssert.AreEquivalent( people.Concat( new[] { ada } ).Select( scene.Alias ).ToList(), sent );
+            }
+        }
+
+        [TestMethod]
         public void APinnedChannelThatIsNotPublicCanBeJoined()
         {
             using ( var scene = new ChatDoorScene() )
@@ -299,6 +318,38 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         }
 
         [TestMethod]
+        [DataRow( false, DisplayName = "the old membership is inactive" )]
+        [DataRow( true, DisplayName = "the old membership is archived" )]
+        public void SomeoneWhoWasInAFullChannelBeforeCannotJoinItAgainUntilThereIsAPlace( bool isArchived )
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var ada = scene.AddChatPerson( "Ada" );
+                var bo = scene.AddChatPerson( "Bo" );
+                var room = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Open room" );
+                scene.Fixture.AddMember( room, ada );
+                scene.Fixture.AddMember( room, bo, m =>
+                {
+                    m.IsArchived = isArchived;
+                    m.GroupMemberStatus = isArchived ? GroupMemberStatus.Active : GroupMemberStatus.Inactive;
+                } );
+                SetHardCapacity( scene, room, 1 );
+
+                var refused = scene.Join( bo, room );
+
+                Assert.AreEqual( "door.not_allowed", refused.Code, "a membership brought back went past the group's limit" );
+                Assert.AreEqual( "You can't join this channel.", refused.Message );
+                CollectionAssert.AreEqual( new[] { ada }, scene.ActiveMembers( room ) );
+                Assert.AreEqual( 0, scene.Platform.Posts );
+
+                SetHardCapacity( scene, room, 2 );
+
+                Assert.AreEqual( "ok", scene.Join( bo, room ).Code, "with a place free the old membership comes back" );
+                CollectionAssert.AreEquivalent( new[] { ada, bo }, scene.ActiveMembers( room ) );
+            }
+        }
+
+        [TestMethod]
         public void AJoinAWorkflowStopsIsRefusedAndAnnouncesNobody()
         {
             using ( var scene = new ChatDoorScene() )
@@ -313,6 +364,43 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 Assert.AreEqual( "You can't join this channel.", result.Message );
                 Assert.AreEqual( 0, scene.ActiveMemberCount( room ) );
                 Assert.AreEqual( 0, scene.Platform.Posts );
+            }
+        }
+
+        [TestMethod]
+        [DataRow( "leave a channel", "You can't leave this channel." )]
+        [DataRow( "leave a conversation", "You can't leave this conversation." )]
+        [DataRow( "remove from a channel", "That person can't be removed." )]
+        [DataRow( "remove from a conversation", "That person can't be removed." )]
+        [DataRow( "rename a conversation", "This conversation can't be renamed." )]
+        public void AChangeAWorkflowStopsIsRefusedAndAnnouncesNothing( string act, string sentence )
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var lee = scene.AddChatPerson( "Lee" );
+                var bo = scene.AddChatPerson( "Bo", isOpenDmAllowed: true );
+                var cy = scene.AddChatPerson( "Cy", isOpenDmAllowed: true );
+                var manager = scene.AddManagerRole();
+                var channel = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Team" );
+                scene.Fixture.AddMember( channel, lee, m => m.GroupRoleId = manager );
+                scene.Fixture.AddMember( channel, bo );
+                var conversation = scene.Start( lee, scene.Alias( bo ), scene.Alias( cy ) ).ChannelGuid.Value;
+                var room = act.EndsWith( "channel" ) ? channel : conversation;
+                var name = scene.Group( room ).Name;
+                var pushes = scene.WaitForPushes().Count;
+                scene.Fixture.StopMembershipSavesOf( bo );
+                scene.Fixture.StopSaves<Group>( "Id", scene.Group( conversation ).Id );
+
+                var result = act.StartsWith( "leave" ) ? scene.Leave( bo, room )
+                    : act.StartsWith( "remove" ) ? scene.Remove( lee, room, scene.Alias( bo ) )
+                    : scene.Rename( lee, room, "New name" );
+
+                Assert.AreEqual( "door.not_allowed", result.Code, "a save Rock stopped was answered as done" );
+                Assert.AreEqual( sentence, result.Message );
+                CollectionAssert.Contains( scene.ActiveMembers( room ), bo );
+                Assert.AreEqual( name, scene.Group( room ).Name );
+                Assert.AreEqual( 0, scene.Platform.Posts, "nothing happened, so no line says it did" );
+                Assert.AreEqual( pushes, scene.WaitForPushes().Count );
             }
         }
 

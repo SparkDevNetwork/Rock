@@ -15,6 +15,7 @@
 // </copyright>
 //
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Data.Entity;
 using System.Linq;
@@ -52,6 +53,10 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         internal const string ExchangePath = "/functions/v1/token-exchange";
 
         internal const string SystemPostPath = "/rest/v1/rpc/chat_send_system_message";
+
+        internal const string KeptOutPath = "/rest/v1/rpc/chat_sync_kept_out";
+
+        internal const string FindConversationPath = "/rest/v1/rpc/chat_find_dm";
 
         internal const string BotCallPrefix = "/rest/v1/rpc/chat_bot_";
 
@@ -566,6 +571,36 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         public (string Code, string Sentence)? BotRefusal { get; set; }
 
         /// <summary>
+        /// The conversation the platform names when asked which one some people have, or null for none.
+        /// </summary>
+        public Guid? FoundConversation { get; set; }
+
+        /// <summary>
+        /// Whether the platform gives no answer to which conversation some people have.
+        /// </summary>
+        public bool IsFindFailing { get; set; }
+
+        /// <summary>
+        /// How long that question goes unanswered.
+        /// </summary>
+        public TimeSpan FindDelay { get; set; } = TimeSpan.Zero;
+
+        /// <summary>
+        /// The people each such question named, in order.
+        /// </summary>
+        public List<List<Guid>> FindCalls { get; } = new List<List<Guid>>();
+
+        /// <summary>
+        /// Each whole list of people kept out of chat that Rock has sent, in order.
+        /// </summary>
+        public ConcurrentQueue<List<Guid>> KeptOut { get; } = new ConcurrentQueue<List<Guid>>();
+
+        /// <summary>
+        /// Whether the platform answers that a newer list already stands.
+        /// </summary>
+        public bool IsKeptOutSuperseded { get; set; }
+
+        /// <summary>
         /// How many posts Rock has made through the system post.
         /// </summary>
         public int Posts { get; private set; }
@@ -630,6 +665,29 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 }
 
                 return Answer( "{\"id\":1,\"created_at\":\"2026-10-06T00:00:00.000000+00:00\"}" );
+            }
+
+            if ( path == ChatDoorScene.KeptOutPath )
+            {
+                var list = Newtonsoft.Json.Linq.JObject.Parse( await request.Content.ReadAsStringAsync() );
+                KeptOut.Enqueue( list["p_people"].Select( g => ( Guid ) g ).ToList() );
+
+                return Answer( "{\"kept_out\":" + list["p_people"].Count() + ( IsKeptOutSuperseded ? ",\"superseded\":true}" : "}" ) );
+            }
+
+            if ( path == ChatDoorScene.FindConversationPath )
+            {
+                var question = Newtonsoft.Json.Linq.JObject.Parse( await request.Content.ReadAsStringAsync() );
+                lock ( _sync )
+                {
+                    FindCalls.Add( question["p_person_alias_guids"].Select( g => ( Guid ) g ).ToList() );
+                }
+
+                await Task.Delay( FindDelay, cancellationToken );
+
+                return IsFindFailing
+                    ? new HttpResponseMessage( HttpStatusCode.ServiceUnavailable ) { Content = new StringContent( string.Empty ) }
+                    : Answer( new Newtonsoft.Json.Linq.JObject { ["channel_id"] = FoundConversation }.ToString( Newtonsoft.Json.Formatting.None ) );
             }
 
             if ( path.StartsWith( ChatDoorScene.BotCallPrefix ) )

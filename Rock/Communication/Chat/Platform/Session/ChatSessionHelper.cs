@@ -527,6 +527,9 @@ namespace Rock.Communication.Chat.Platform.Session
             person.SetBirthDate( birthDate.Value );
             rockContext.SaveChanges();
 
+            // Chat may hold them as kept out for want of this date.
+            Sync.ChatPlatformSyncHelper.SendKeptOutInBackground();
+
             return new ChatBirthdateResultBag
             {
                 Code = ChatBirthdateCode.Saved,
@@ -1082,17 +1085,59 @@ namespace Rock.Communication.Chat.Platform.Session
         /// <returns>Ok, or why this person's age keeps them out.</returns>
         internal static ChatMintGate EvaluateAge( Person person, int? minimumAge )
         {
+            return EvaluateAge( person.Age, minimumAge );
+        }
+
+        private static ChatMintGate EvaluateAge( int? age, int? minimumAge )
+        {
             if ( !minimumAge.HasValue || minimumAge.Value <= 0 )
             {
                 return ChatMintGate.Ok;
             }
 
-            if ( !person.Age.HasValue )
+            if ( !age.HasValue )
             {
                 return ChatMintGate.AgeVerificationRequired;
             }
 
-            return person.Age.Value < minimumAge.Value ? ChatMintGate.AgeRestricted : ChatMintGate.Ok;
+            return age.Value < minimumAge.Value ? ChatMintGate.AgeRestricted : ChatMintGate.Ok;
+        }
+
+        /// <summary>
+        /// Everyone enrolled in chat whom the age gate refuses now, by primary alias. The platform
+        /// asks this list where it acts for a person with no sign-in, as for a scheduled message.
+        /// </summary>
+        /// <remarks>
+        /// Reads the minimum age as saved now, not as its caller last knew it: a full sync takes
+        /// minutes, and its list would otherwise undo one sent for a save made meanwhile.
+        /// </remarks>
+        /// <param name="rockContext">The context read in.</param>
+        /// <returns>The whole list, empty where the church has no minimum age, and when it was read.</returns>
+        internal static (DateTime ReadAtUtc, List<Guid> PersonAliasGuids) ReadKeptOutByAge( RockContext rockContext )
+        {
+            // The database's clock, since two web servers' clocks differ, and taken before anything
+            // is read, so a list is never called newer than what it says.
+            var readAtUtc = DateTime.SpecifyKind( rockContext.Database.SqlQuery<DateTime>( "SELECT SYSUTCDATETIME()" ).Single(), DateTimeKind.Utc );
+            var minimumAge = ChatPlatformConfigurationService.ReadSavedMinimumAge( rockContext );
+
+            // Only a church with no minimum age lets an unknown age in, and it keeps nobody out.
+            if ( EvaluateAge( ( int? ) null, minimumAge ) == ChatMintGate.Ok )
+            {
+                return (readAtUtc, new List<Guid>());
+            }
+
+            // Archived and deceased too: the full sync never withdraws an enrolment.
+            var chatPeopleGuid = Guid.Parse( Rock.SystemGuid.Group.GROUP_CHAT_PEOPLE );
+            var people = new GroupMemberService( rockContext ).Queryable( true, true )
+                .Where( m => m.Group.Guid == chatPeopleGuid && m.Person.PrimaryAliasGuid.HasValue )
+                .Select( m => new { m.Person.PrimaryAliasGuid, m.Person.Age } )
+                .ToList()
+                .Where( p => EvaluateAge( p.Age, minimumAge ) != ChatMintGate.Ok )
+                .Select( p => p.PrimaryAliasGuid.Value )
+                .Distinct()
+                .ToList();
+
+            return (readAtUtc, people);
         }
 
         /// <summary>

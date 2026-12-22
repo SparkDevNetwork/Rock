@@ -15,6 +15,7 @@
 // </copyright>
 //
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Reflection;
@@ -93,6 +94,114 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 Assert.AreEqual( reopened.Message, line.Message );
                 Assert.AreEqual( reopened.IsWarning, line.IsWarning );
             }
+        }
+
+        [TestMethod]
+        public void SavingAnotherMinimumAgeTellsChatAtOnceWhomItKeepsOut()
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var child = scene.Fixture.AddPerson( "Child" );
+                scene.SetAge( child, 14 );
+                scene.Fixture.AddMember( Rock.SystemGuid.Group.GROUP_CHAT_PEOPLE.AsGuid(), child );
+
+                var settings = Load();
+                settings.MinimumAge = 18;
+                Save( settings );
+                CollectionAssert.Contains( WaitForKeptOut( scene, 1 ), scene.Alias( child ) );
+
+                settings.MinimumAge = 13;
+                Save( settings );
+                CollectionAssert.DoesNotContain( WaitForKeptOut( scene, 2 ), scene.Alias( child ), "a lower age lets them in again" );
+
+                var before = SupersededLogged();
+                scene.Platform.IsKeptOutSuperseded = true;
+                settings.MinimumAge = 16;
+                Save( settings );
+                Assert.IsTrue( SpinWait.SpinUntil( () => { Thread.Sleep( 50 ); return SupersededLogged() > before; }, TimeSpan.FromSeconds( 20 ) ),
+                    "a save another server's later list covers is logged" );
+            }
+        }
+
+        [TestMethod]
+        public void ASaveFromAServerWhoseCacheIsOldSendsTheListTheDatabaseNowAsksFor()
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var child = scene.Fixture.AddPerson( "Child" );
+                scene.SetAge( child, 16 );
+                scene.Fixture.AddMember( Rock.SystemGuid.Group.GROUP_CHAT_PEOPLE.AsGuid(), child );
+
+                var settings = Load();
+                settings.MinimumAge = 18;
+                Save( settings );
+                WaitForKeptOut( scene, 1 );
+                Assert.AreEqual( 18, ChatPlatformConfigurationService.Read().MinimumAge );
+
+                // Another server lowers the age, and this one's cache does not know it.
+                using ( var rockContext = new RockContext() )
+                {
+                    rockContext.Database.ExecuteSqlCommand(
+                        "UPDATE [Attribute] SET [DefaultValue] = REPLACE( [DefaultValue], '\"MinimumAge\":18', '\"MinimumAge\":13' ) WHERE [Key] = @p0 AND [EntityTypeQualifierColumn] = 'SystemSetting'",
+                        Rock.SystemKey.SystemSetting.CHAT_PLATFORM_CONFIGURATION );
+                    Assert.AreEqual( 13, ChatPlatformConfigurationService.ReadSavedMinimumAge( rockContext ) );
+                }
+
+                Assert.AreEqual( 18, ChatPlatformConfigurationService.Read().MinimumAge, "the cache is old" );
+                Save( settings );
+
+                CollectionAssert.Contains( WaitForKeptOut( scene, 2 ), scene.Alias( child ), "the save put 18 back, so they are kept out again" );
+            }
+        }
+
+        [TestMethod]
+        public void SomeoneWhoGivesTheirBirthDateIsTakenOffTheListAtOnce()
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var bo = scene.Fixture.AddPerson( "Bo" );
+                scene.Fixture.AddMember( Rock.SystemGuid.Group.GROUP_CHAT_PEOPLE.AsGuid(), bo );
+
+                var settings = Load();
+                settings.MinimumAge = 13;
+                Save( settings );
+                CollectionAssert.Contains( WaitForKeptOut( scene, 1 ), scene.Alias( bo ), "their age is not known" );
+
+                using ( var rockContext = new RockContext() )
+                {
+                    var saved = ChatSessionHelper.SaveBirthdate( new PersonService( rockContext ).Get( bo ), RockDateTime.Now.Year - 40, 4, 12, rockContext );
+                    Assert.AreEqual( "ok", saved.Session.Gate, "they are let in" );
+                }
+
+                CollectionAssert.DoesNotContain( WaitForKeptOut( scene, 2 ), scene.Alias( bo ) );
+            }
+        }
+
+        private static int SupersededLogged()
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                return new ExceptionLogService( rockContext ).Queryable().Count( e => e.Description.Contains( "a list with a later read time already stands" ) );
+            }
+        }
+
+        private static void Save( ChatConfigurationBag settings )
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                var saved = CreateBlock( rockContext ).SaveConfiguration( settings );
+                Assert.AreEqual( HttpStatusCode.OK, saved.StatusCode, saved.Error );
+            }
+        }
+
+        /// <summary>
+        /// The nth list of people kept out that chat was sent, waited for since the save does not wait.
+        /// </summary>
+        private static List<Guid> WaitForKeptOut( ChatDoorScene scene, int count )
+        {
+            Assert.IsTrue( SpinWait.SpinUntil( () => scene.Platform.KeptOut.Count >= count, TimeSpan.FromSeconds( 20 ) ), "chat was not told" );
+
+            return scene.Platform.KeptOut.ElementAt( count - 1 );
         }
 
         #region A copy of the church's Rock

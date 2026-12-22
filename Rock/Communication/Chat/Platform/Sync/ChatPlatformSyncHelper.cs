@@ -101,11 +101,11 @@ namespace Rock.Communication.Chat.Platform.Sync
         private static readonly string OvertakenMessage = "The schedule started a sync at the same moment, and it submitted nothing because the chat platform asked for a backoff. Press Sync Now again.";
 
         // The longest a person's run can take, so the screen never gives up on one that will finish:
-        // the projection's timeout, every exchange and submission attempt and one status read at the
+        // the projection's timeout, every exchange, submission and kept-out list attempt and one status read at the
         // request timeout, the longest waits between busy answers, and the manual poll. An estimate
         // that leaves out the short retry waits.
         private static readonly int SyncNowBudgetMilliseconds = ( int ) ( TimeSpan.FromSeconds( ChatPlatformSync.ProjectionTimeoutSeconds )
-            + TimeSpan.FromTicks( PlatformClient.RequestTimeout.Ticks * ( ( 2 * PlatformClient.TransportAttempts ) + 1 ) )
+            + TimeSpan.FromTicks( PlatformClient.RequestTimeout.Ticks * ( ( 3 * PlatformClient.TransportAttempts ) + 1 ) )
             + TimeSpan.FromTicks( PlatformClient.BusyRetryCeiling.Ticks * ( PlatformClient.TransportAttempts - 1 ) )
             + PollBudget.Manual.Duration ).TotalMilliseconds;
 
@@ -769,12 +769,13 @@ namespace Rock.Communication.Chat.Platform.Sync
         /// <param name="parameters">The procedure's parameters, by name.</param>
         /// <param name="timeoutSeconds">How long the call may take.</param>
         /// <param name="read">Reads the result sets, from the reader on the first.</param>
+        /// <param name="isMarkKept">Whether what is read is sent to the platform, so the channel mark stands.</param>
         /// <returns>What the caller read.</returns>
         /// <remarks>
         /// The procedure writes the channel mark before it reads anything, and the mark must commit
-        /// even when what is sent next fails, so no transaction may span this call.
+        /// even when what is sent next fails, so no transaction of the caller's may span this call.
         /// </remarks>
-        internal static T ReadProjection<T>( RockContext rockContext, IDictionary<string, object> parameters, int timeoutSeconds, Func<DbDataReader, T> read )
+        internal static T ReadProjection<T>( RockContext rockContext, IDictionary<string, object> parameters, int timeoutSeconds, Func<DbDataReader, T> read, bool isMarkKept = true )
         {
             // The context owns the connection: close it only if it was opened here, never dispose it.
             var connection = rockContext.Database.Connection;
@@ -787,8 +788,11 @@ namespace Rock.Communication.Chat.Platform.Sync
                     connection.Open();
                 }
 
+                // Never committed, so disposing of it takes the mark back.
+                using ( var transaction = isMarkKept ? null : connection.BeginTransaction() )
                 using ( var command = connection.CreateCommand() )
                 {
+                    command.Transaction = transaction;
                     command.CommandText = "[dbo].[spChat_SyncProjection]";
                     command.CommandType = CommandType.StoredProcedure;
                     command.CommandTimeout = timeoutSeconds;

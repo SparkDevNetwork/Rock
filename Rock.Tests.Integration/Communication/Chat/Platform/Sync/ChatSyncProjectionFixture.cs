@@ -784,27 +784,43 @@ DROP TABLE #Seeded;",
         /// <param name="personId">The person.</param>
         public void StopMembershipSavesOf( int personId )
         {
+            StopSaves<GroupMember>( "PersonId", personId );
+        }
+
+        /// <summary>
+        /// Has a workflow stop every save and delete of the records a column names, as a church's
+        /// own trigger may. Taken away again when disposed.
+        /// </summary>
+        /// <typeparam name="T">The kind of record.</typeparam>
+        /// <param name="column">The column that names them.</param>
+        /// <param name="value">Its value on them.</param>
+        public void StopSaves<T>( string column, int value )
+        {
             using ( var rockContext = new RockContext() )
             {
                 // An action that reports an error is what stops the save.
                 var actionType = new WorkflowActionType { Name = "Stop", EntityTypeId = EntityTypeCache.Get( typeof( Rock.Workflow.Action.LogError ) ).Id };
                 var activityType = new WorkflowActivityType { Name = "Start", IsActive = true, IsActivatedWithWorkflow = true };
                 activityType.ActionTypes.Add( actionType );
-                var workflowType = new WorkflowType { Name = "Stop a membership", WorkTerm = "Stop", IsActive = true, ForeignKey = ForeignKey };
+                var workflowType = new WorkflowType { Name = "Stop a save", WorkTerm = "Stop", IsActive = true, ForeignKey = ForeignKey };
                 workflowType.ActivityTypes.Add( activityType );
 
-                new WorkflowTriggerService( rockContext ).Add( new WorkflowTrigger
+                foreach ( var when in new[] { WorkflowTriggerType.PreSave, WorkflowTriggerType.PreDelete } )
                 {
-                    IsActive = true,
-                    EntityTypeId = EntityTypeCache.GetId<GroupMember>().Value,
-                    EntityTypeQualifierColumn = "PersonId",
-                    EntityTypeQualifierValue = personId.ToString(),
-                    EntityTypeQualifierValuePrevious = personId.ToString(),
-                    WorkflowTriggerType = WorkflowTriggerType.PreSave,
-                    WorkflowName = "Stop",
-                    WorkflowType = workflowType,
-                    ForeignKey = ForeignKey
-                } );
+                    new WorkflowTriggerService( rockContext ).Add( new WorkflowTrigger
+                    {
+                        IsActive = true,
+                        EntityTypeId = EntityTypeCache.Get( typeof( T ) ).Id,
+                        EntityTypeQualifierColumn = column,
+                        EntityTypeQualifierValue = value.ToString(),
+                        EntityTypeQualifierValuePrevious = value.ToString(),
+                        WorkflowTriggerType = when,
+                        WorkflowName = "Stop",
+                        WorkflowType = workflowType,
+                        ForeignKey = ForeignKey
+                    } );
+                }
+
                 rockContext.SaveChanges();
             }
 
@@ -1132,7 +1148,7 @@ DROP TABLE #Seeded;",
         /// defaults the projection reads and the badge list matter. The badge list is the badges
         /// this fixture made, in the order it made them.
         /// </summary>
-        private ChatPlatformConfiguration Configuration()
+        internal ChatPlatformConfiguration Configuration()
         {
             return new ChatPlatformConfiguration
             {

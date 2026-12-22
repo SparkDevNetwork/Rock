@@ -459,6 +459,43 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             }
         }
 
+        [TestMethod]
+        [DataRow( true )]
+        [DataRow( false )]
+        public void AfterAMergeAMessageGoesToTheConversationWrittenInLast( bool isNewerLast )
+        {
+            using ( var scene = new Scene() )
+            {
+                var ben = scene.AddChatPerson( "Ben" );
+                var formerAnn = scene.AddChatPerson( "Ann" );
+                var ann = scene.AddChatPerson( "Ann" );
+                var older = scene.Start( ben, formerAnn );
+                var newer = scene.Start( ben, ann );
+                foreach ( var other in isNewerLast ? new[] { formerAnn, ann } : new[] { ann, formerAnn } )
+                {
+                    Assert.AreEqual( "ok", ChatDoorHelper.SendWorkflowDirectMessage( ben, other, "Before the merge", scene.Configuration ).Code );
+                }
+
+                using ( ChatSyncProjectionFixture.InsideRequest() )
+                using ( var rockContext = new RockContext() )
+                {
+                    rockContext.WrapTransaction( () =>
+                    {
+                        rockContext.Database.ExecuteSqlCommand( "EXEC dbo.spCrm_PersonMerge @p0, @p1", formerAnn, ann );
+                        ChatPlatformSyncHelper.RecordPersonMerge( rockContext, ann );
+                    } );
+                    Assert.AreEqual( ChatPlatformSyncHelper.PushOutcome.Applied, ChatPlatformSyncHelper.FlushAsync( rockContext, TimeSpan.FromSeconds( 20 ) ).GetAwaiter().GetResult() );
+                }
+
+                var writtenInLast = isNewerLast ? newer : older;
+                Assert.AreEqual( writtenInLast, scene.Start( ben, ann ), "New message" );
+
+                var sent = ChatDoorHelper.SendWorkflowDirectMessage( ben, ann, "After the merge", scene.Configuration );
+                Assert.AreEqual( "ok", sent.Code, sent.Message );
+                Assert.AreEqual( writtenInLast, sent.ChannelGuid, "a workflow's message" );
+            }
+        }
+
         #endregion Person merge
 
         #region Support
