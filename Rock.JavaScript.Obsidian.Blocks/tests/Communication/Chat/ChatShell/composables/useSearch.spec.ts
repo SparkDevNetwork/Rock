@@ -1033,6 +1033,115 @@ describe("files, live", () => {
         expect(s.search.state.files.rows.map(r => r.id)).toEqual(["f4"]);
     });
 
+    test("after a drop the open list is read again in place: what was missed joins, what was deleted goes, older pages stay", async () => {
+        const s = filesSetup();
+        await openFiles(s, filesPage([file("f5", 50), file("f4", 40)], 40));
+        s.files.push(filesPage([file("f3", 30)], 30));
+        await s.search.loadMore();
+        s.search.openedFile("f3");
+        const again = deferred<CallResult>();
+        s.files.push(again);
+
+        s.search.rejoined(channel);
+        expect(s.search.state.files.isLoading).toBe(false);
+        expect(s.search.state.files.rows.map(r => r.id)).toEqual(["f5", "f4", "f3"]);
+        s.search.applyEvent(channel, "message.created", created(70, [carried("f7", "file")]));
+        again.resolve(filesPage([file("f6", 60), file("f4", 40)], 40));
+        await settle();
+
+        expect(s.search.state.files.rows.map(r => r.id)).toEqual(["f7", "f6", "f4", "f3"]);
+        expect(s.search.state.files.cursor).toBe(30);
+        expect(s.search.state.files.currentId).toBe("f3");
+    });
+
+    test("more missed than a page holds leaves no gap: the rows below it are read again by scrolling", async () => {
+        const s = filesSetup();
+        await openFiles(s, filesPage([file("f2", 20), file("f1", 10)]));
+        s.files.push(filesPage([file("f9", 90), file("f8", 80)], 80));
+
+        s.search.rejoined(channel);
+        await settle();
+
+        expect(s.search.state.files.rows.map(r => r.id)).toEqual(["f9", "f8"]);
+        expect(s.search.state.files.cursor).toBe(80);
+        expect(s.search.state.files.hasMore).toBe(true);
+    });
+
+    test("a further page asked while the list is read again after a drop never lands under a gap", async () => {
+        const s = filesSetup();
+        await openFiles(s, filesPage([file("f2", 20)], 20));
+        const again = deferred<CallResult>();
+        const further = deferred<CallResult>();
+        s.files.push(again, further);
+        s.search.rejoined(channel);
+        const paging = s.search.loadMore();
+
+        again.resolve(filesPage([file("f9", 90)], 90));
+        await settle();
+        further.resolve(filesPage([file("f1", 10)]));
+        await paging;
+
+        expect(s.search.state.files.rows.map(r => r.id)).toEqual(["f9"]);
+        expect(s.search.state.files.cursor).toBe(90);
+        expect(s.search.state.files.isLoadingMore).toBe(false);
+    });
+
+    test("a second drop while the first's read is out trusts no row held, which a file heard live between them may top", async () => {
+        const s = filesSetup();
+        await openFiles(s, filesPage([file("f1", 10)]));
+        s.files.push(deferred<CallResult>(), filesPage([file("f9", 90), file("f8", 80)], 80));
+
+        s.search.rejoined(channel);
+        s.search.applyEvent(channel, "message.created", created(90, [carried("f9", "file")]));
+        s.search.rejoined(channel);
+        await settle();
+
+        expect(s.search.state.files.rows.map(r => r.id)).toEqual(["f9", "f8"]);
+        expect(s.search.state.files.cursor).toBe(80);
+    });
+
+    test("a first read still out as the connection drops is asked again under the filters as they stand", async () => {
+        const s = filesSetup();
+        await s.search.begin({ scope: "conversation", channelId: channel });
+        s.files.push(deferred<CallResult>(), filesPage([file("f2", 20)]));
+        void s.search.setSubject("files");
+
+        s.search.rejoined(channel);
+        await settle();
+
+        expect(s.search.state.files.rows.map(r => r.id)).toEqual(["f2"]);
+        expect(s.search.state.files.isLoading).toBe(false);
+    });
+
+    test("a drop with Messages shown lets Files' rows go, so Files reads afresh when chosen", async () => {
+        const s = filesSetup();
+        await openFiles(s, filesPage([file("f1", 10)]));
+        await s.search.setSubject("messages");
+
+        s.search.rejoined(channel);
+        expect(s.fileCalls()).toHaveLength(1);
+        s.files.push(filesPage([file("f2", 20), file("f1", 10)]));
+        await s.search.setSubject("files");
+
+        expect(s.search.state.files.rows.map(r => r.id)).toEqual(["f2", "f1"]);
+    });
+
+    test("another room's rejoin, a closed panel and Files never opened read nothing", async () => {
+        const s = filesSetup();
+        s.search.rejoined(channel);
+        await s.search.begin({ scope: "conversation", channelId: channel });
+        s.search.rejoined(channel);
+        expect(s.fileCalls()).toHaveLength(0);
+
+        s.files.push(filesPage([file("f1", 10)]));
+        await s.search.setSubject("files");
+        s.search.rejoined(otherChannel);
+        s.search.close();
+        s.search.rejoined(channel);
+
+        expect(s.fileCalls()).toHaveLength(1);
+    });
+
     test("Messages' results never move live", async () => {
         const s = filesSetup();
         await s.search.begin({ scope: "conversation", channelId: channel });

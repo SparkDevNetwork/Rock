@@ -187,6 +187,9 @@ export type Search = {
     /** A room's event, which the files listed take where it adds or takes away a file. */
     applyEvent: (channelId: string, event: string, payload: unknown) => void;
 
+    /** A room's topic was joined again after a drop, so Files of that room may have missed some. */
+    rejoined: (channelId: string) => void;
+
     /** The panel closed: anything on its way is dropped. */
     close: () => void;
 
@@ -400,6 +403,9 @@ export function createSearch(dependencies: SearchDependencies): Search {
      */
     let filesTurn = 0;
 
+    // Whether the panel is on screen, from its begin to its close.
+    let isShown = false;
+
     /** The listing whose rows are on screen, which Load more continues and a live file is held to. */
     // Only the first page replaces live inserts. An append already keeps them.
     let arrivals: Map<number, Partial<MessageCreatedEvent & TimelineMessage>> | null = null;
@@ -555,10 +561,11 @@ export function createSearch(dependencies: SearchDependencies): Search {
     /**
      * Reads Files' first page. A read the person asked for at once, Files chosen, a room switch or
      * a chip changed, shows the skeleton; one typing asked keeps the rows on screen until its
-     * answer replaces them, so the list never blinks as a name is typed.
+     * answer replaces them, so the list never blinks as a name is typed. A listing continued, whole
+     * until now, is read again in place: the older rows stay where the page read meets them.
      */
-    async function readFiles(isFresh: boolean): Promise<void> {
-        const filesAsk = filesAskFor(state.files.query);
+    async function readFiles(isFresh: boolean, continued: FilesAsk | null = null): Promise<void> {
+        const filesAsk = continued ?? filesAskFor(state.files.query);
         if (isStopped || !filesAsk) {
             return;
         }
@@ -574,6 +581,7 @@ export function createSearch(dependencies: SearchDependencies): Search {
 
         const asked = revisions.sequence;
         files.channelId = filesAsk.p_channel_id;
+        const newestHeld = continued ? files.rows[0]?.message_id ?? 0 : 0;
         const sent = arrivals = new Map<number, Partial<MessageCreatedEvent & TimelineMessage>>();
         const result = await sendFiles(filesAsk, null);
         if (isStopped || turn !== filesTurn) {
@@ -589,19 +597,22 @@ export function createSearch(dependencies: SearchDependencies): Search {
 
         // The list on screen is replaced, so a page asked of it meanwhile is its own and is dropped.
         const page = (result.data && typeof result.data === "object" ? result.data : {}) as Record<string, unknown>;
-        shownFilesAsk = filesAsk;
+        shownFilesAsk = { ...filesAsk };
         files.isLoadingMore = false;
         files.moreError = null;
         files.shownQuery = filesAsk.p_query ?? "";
-        files.rows = shownFiles(Array.isArray(page.files) ? page.files : [], asked);
+        const cursor = typeof page.cursor === "number" ? page.cursor : null;
+        const isMet = cursor !== null && newestHeld >= cursor;
+        const older = isMet ? files.rows.filter(row => row.message_id < cursor) : [];
+        files.rows = [...shownFiles(Array.isArray(page.files) ? page.files : [], asked), ...older];
         sent.forEach((message, id) => {
             if (!revisions.withdrawnSince(id, asked)) {
                 addSent(message, id);
             }
         });
-        files.cursor = typeof page.cursor === "number" ? page.cursor : null;
+        files.cursor = isMet ? files.cursor : cursor;
         files.hasMore = files.cursor !== null;
-        files.currentId = null;
+        files.currentId = continued ? files.currentId : null;
     }
 
     /** Reads Files again at once, dropping a pause typing began; rows of another room go first. */
@@ -779,6 +790,7 @@ export function createSearch(dependencies: SearchDependencies): Search {
         state,
 
         begin: (options): Promise<void> => {
+            isShown = true;
             generation++;
             shownAsk = null;
             typing.cancel();
@@ -922,7 +934,21 @@ export function createSearch(dependencies: SearchDependencies): Search {
             }
         },
 
+        rejoined: (channelId): void => {
+            if (isStopped || !isShown || channelId !== state.files.channelId) {
+                return;
+            }
+            if (state.subject !== "files") {
+                leaveFilesBehind();
+                return;
+            }
+            // Rows are trusted down from the newest only when no read was out or had failed: a file
+            // heard live since would sit above a gap.
+            void readFiles(false, arrivals === null && !state.files.error ? shownFilesAsk : null);
+        },
+
         close: (): void => {
+            isShown = false;
             generation++;
             state.isLoading = false;
             state.isLoadingMore = false;

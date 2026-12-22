@@ -4103,6 +4103,20 @@ describe("a thread's live counts", () => {
     });
 });
 
+// What was sent while a room's topic was down is never heard, so its open Files list is told.
+test("a room's topic joined again after a drop tells Search; its first join does not", async () => {
+    const h = await started();
+    const live = topicOf(h, channelTopic(tenant, channelA));
+    const rejoined = jest.spyOn(h.shell.search, "rejoined");
+
+    live.status?.("SUBSCRIBED");
+    expect(rejoined).not.toHaveBeenCalled();
+
+    live.status?.("CHANNEL_ERROR");
+    live.status?.("SUBSCRIBED");
+    expect(rejoined.mock.calls).toEqual([[channelA]]);
+});
+
 describe("unsent messages on this device", () => {
     const signInMark = () => ({ owner: person, kept: true });
 

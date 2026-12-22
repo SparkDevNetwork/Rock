@@ -815,6 +815,9 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             mark("chat:join");
             // a rejoin after a drop shows the room catching up until what was missed is in
             timelines.onJoined(channelId, isRejoin).catch(error => report(classifyPlatformError(error)));
+            if (isRejoin) {
+                search.rejoined(channelId);
+            }
         },
         onUnknownError: () => {
             problems.report("realtime", "rt.unknown");
