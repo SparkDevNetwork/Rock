@@ -429,6 +429,28 @@ function segmentAt(text: string, at: number, byWord: boolean): Span {
     return { from: at, to: at };
 }
 
+/** Only a fenced block's opening marker takes the line break after it. */
+function isFenced(text: string, { open }: Pair): boolean {
+    return text[open.to - 1] === "\n";
+}
+
+/**
+ * The line break on each side of a fenced block is the block's own: words joined to a fence would
+ * make it plain letters. An edit that only reaches such a break from outside leaves it, unless
+ * nothing would be left beside the fence.
+ */
+function besideFences(text: string, { from, to }: Span, pairs: Pair[]): Span {
+    for (const { open, close } of pairs.filter(pair => isFenced(text, pair))) {
+        if (from === close.to && from < to && to < text.length && text[to] !== "\n") {
+            from++;
+        }
+        if (to === open.from && from < to && from > 0 && text[from - 1] !== "\n") {
+            to--;
+        }
+    }
+    return { from, to };
+}
+
 /** Word jumps see past hidden markers, without losing their wire offsets. */
 export function deleteSpan(edit: TextEdit, kind: DeleteKind, doc: FormatDoc, pairs = markerPairs(edit.text, doc)): Span {
     const { text, from, to } = edit;
@@ -499,7 +521,7 @@ export function deleted(edit: TextEdit, kind: DeleteKind, read: Read = parseForm
     const { text } = edit;
     const doc = read(text);
     const pairs = markerPairs(text, doc);
-    const { from, to } = deleteSpan(edit, kind, doc, pairs);
+    const { from, to } = besideFences(text, deleteSpan(edit, kind, doc, pairs), pairs);
     if (from === to) {
         return edit;
     }
@@ -631,6 +653,14 @@ export function editAtCaret(before: TextEdit, action: Change, doc: FormatDoc, he
             ({ from, to } = span);
         }
     }
+    const kept = besideFences(text, { from, to }, pairs);
+    if (isDeletion && from !== to && kept.from === kept.to) {
+        // The key crosses the block's edge, so the next one deletes what the person sees there.
+        const isBackward = "erase" in action ? action.erase.endsWith("ackward") : action.caret !== from;
+        const crossed = pairs.find(pair => isFenced(text, pair) && (isBackward ? pair.close.to === from : pair.open.from === to));
+        return { edit: caret(text, isBackward ? crossed?.close.from ?? from : crossed?.open.to ?? to), run: null };
+    }
+    ({ from, to } = kept);
     let insert = "insert" in action ? action.insert : "";
     if ("line" in action) {
         const next = continued(before, read);

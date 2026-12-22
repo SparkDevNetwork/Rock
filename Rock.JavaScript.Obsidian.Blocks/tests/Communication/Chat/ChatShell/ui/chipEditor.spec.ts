@@ -1608,6 +1608,20 @@ describe("editing at a parsed boundary", () => {
         expect(await sent(w)).toBe(block + "\nafter");
     });
 
+    test.each([
+        ["Backspace", "next", "```\nrun(\n```\nnext"],
+        ["Delete", "\n```\nnext", "```\nrun()\n```\next"]
+    ])("%s at the edge of a block goes over it, and the next press deletes what is there", async (name, rest, twice) => {
+        const text = "```\nrun()\n```\nnext";
+        const w = draw(text, null);
+        selectRange(w, text.length - rest.length);
+        await key(w, name);
+        expect(textOf(w)).toBe(text);
+        expect(editor(w).querySelector("[data-line=code]")?.textContent).toBe("run()");
+        await key(w, name);
+        expect(textOf(w)).toBe(twice);
+    });
+
     test.each([["formatBold", "*"], ["formatItalic", "_"]])("%s after a closing fence starts on a plain line", async (format, marker) => {
         const block = "```\ncode\n```";
         const w = draw(block, null);
