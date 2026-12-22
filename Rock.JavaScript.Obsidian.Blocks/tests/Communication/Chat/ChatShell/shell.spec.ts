@@ -8473,6 +8473,31 @@ describe("a send whose GIF expired", () => {
         expect(h.shell.messageActions.state.quotes[quoteKey(channelA)]?.id).toBe(expected);
     });
 
+    test("puts back a quote deleted while the send was out without its words", async () => {
+        const h = await started();
+        h.shell.messageActions.startQuote(quoteKey(channelA), page(10).messages[0]);
+        h.shell.trayOf(channelA).stageGif({ slug: "a", title: "A", url: "https://static.klipy.com/ii/md/a.mp4", still: "https://static.klipy.com/ii/md/a.jpg", width: 498, height: 280, token: "stale" });
+        h.heldSends.value = [];
+        h.sendRefusals.value = [{ status: 400, body: { code: "P0001", message: "rpc.bad_gif", hint: "That GIF can't be sent. Search again." } }];
+        const first = h.shell.send("yay");
+        await settle();
+        const held = h.heldSends.value[0];
+        h.heldSends.value = null;
+        await h.shell.send("and hello");
+        await settle();
+        expect(h.shell.messageActions.state.quotes[quoteKey(channelA)]).toBeUndefined();
+
+        topicOf(h, channelTopic(tenant, channelA)).listeners.broadcast({ event: "message.deleted", payload: { id: 10, channel_id: channelA, rev: 6, deleted_at: "2026-09-23T10:02:00Z" } });
+        await settle();
+        held.resolve();
+        await first;
+        await settle();
+
+        const back = h.shell.messageActions.state.quotes[quoteKey(channelA)];
+        expect(back).toEqual(expect.objectContaining({ id: 10, deleted_at: "2026-09-23T10:02:00Z" }));
+        expect(back.body ?? "").toBe("");
+    });
+
     test("puts a thread reply's quote and its also-send choice back under the thread", async () => {
         const h = await started();
         const quoted = page(10).messages[0];
