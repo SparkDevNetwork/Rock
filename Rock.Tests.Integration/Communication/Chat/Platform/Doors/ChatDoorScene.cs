@@ -58,6 +58,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
 
         internal const string FindConversationPath = "/rest/v1/rpc/chat_find_dm";
 
+        internal const string RoomPath = "/rest/v1/rpc/chat_get_channel";
+
         internal const string BotCallPrefix = "/rest/v1/rpc/chat_bot_";
 
         internal static readonly TimeSpan PushWait = TimeSpan.FromSeconds( 30 );
@@ -614,6 +616,17 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         public List<List<Guid>> FindCalls { get; } = new List<List<Guid>>();
 
         /// <summary>
+        /// Why the platform lets the person asking write nothing in a room, as its code and
+        /// sentence, or null where they may.
+        /// </summary>
+        public (string Code, string Sentence)? PostingRefusal { get; set; }
+
+        /// <summary>
+        /// Whether the platform gives no answer about a room.
+        /// </summary>
+        public bool IsRoomFailing { get; set; }
+
+        /// <summary>
         /// Each whole list of people kept out of chat that Rock has sent, in order.
         /// </summary>
         public ConcurrentQueue<List<Guid>> KeptOut { get; } = new ConcurrentQueue<List<Guid>>();
@@ -730,6 +743,23 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 return IsFindFailing
                     ? new HttpResponseMessage( HttpStatusCode.ServiceUnavailable ) { Content = new StringContent( string.Empty ) }
                     : Answer( new Newtonsoft.Json.Linq.JObject { ["channel_id"] = _isFoundConversationSet ? _foundConversation : ConversationHolding( people.Concat( new[] { Guid.Parse( request.Headers.Authorization.Parameter ) } ) ) }.ToString( Newtonsoft.Json.Formatting.None ) );
+            }
+
+            if ( path == ChatDoorScene.RoomPath )
+            {
+                var room = ( Guid ) Newtonsoft.Json.Linq.JObject.Parse( await request.Content.ReadAsStringAsync() )["p_channel_id"];
+                var reader = Guid.Parse( request.Headers.Authorization.Parameter );
+
+                return IsRoomFailing
+                    ? new HttpResponseMessage( HttpStatusCode.ServiceUnavailable ) { Content = new StringContent( string.Empty ) }
+                    : Answer( new Newtonsoft.Json.Linq.JObject
+                    {
+                        ["channel_id"] = room,
+                        ["can_post"] = !PostingRefusal.HasValue,
+                        ["can_post_code"] = PostingRefusal?.Code,
+                        ["can_post_reason"] = PostingRefusal?.Sentence,
+                        ["people"] = new Newtonsoft.Json.Linq.JArray( HeldIn( room ).Where( g => g != reader ).Select( g => new Newtonsoft.Json.Linq.JObject { ["person_alias_guid"] = g } ) )
+                    }.ToString( Newtonsoft.Json.Formatting.None ) );
             }
 
             if ( path.StartsWith( ChatDoorScene.BotCallPrefix ) )

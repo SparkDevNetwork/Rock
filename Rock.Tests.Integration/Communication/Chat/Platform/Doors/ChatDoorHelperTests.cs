@@ -281,7 +281,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         [DataRow( "fails", "rpc.unavailable", null )]
         [DataRow( "answers too late", "rpc.unavailable", null )]
         [DataRow( "names one Rock does not hold as theirs", "rpc.unavailable", null )]
-        [DataRow( "offers none", "door.not_allowed", "This conversation can't be started. If somebody has just left it, try again in a few minutes." )]
+        [DataRow( "offers none", "door.not_allowed", "This conversation can't be started." )]
         public void OfTwoConversationsOfTheSamePeopleNoneIsGuessedWhereChat( string answer, string code, string sentence )
         {
             using ( var scene = new ChatDoorScene() )
@@ -358,7 +358,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 Assert.AreEqual( code, held.Code, held.Message );
                 Assert.IsNull( held.ChannelGuid, "no conversation is named, so no client can send to it" );
                 Assert.IsFalse( held.IsPending, "and none is told to wait for it" );
-                StringAssert.Contains( held.Message, "ry again in a few minutes" );
+                StringAssert.Contains( held.Message, "ry again later" );
+                Assert.AreEqual( platform == "only the leave is slow", held.Message.Contains( "somebody has just left" ), "somebody leaving is named only where chat said it holds them" );
                 Assert.AreEqual( 1, scene.DirectMessagesWithExactly( ann, ben, dee ).Count, "and no second one is made beside it" );
 
                 scene.Platform.IsPushFailing = false;
@@ -368,6 +369,35 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 var opened = scene.Start( ann, others );
                 Assert.AreEqual( "ok", opened.Code, opened.Message );
                 Assert.AreEqual( room, opened.ChannelGuid, "then the old conversation opens" );
+            }
+        }
+
+        /// <summary>
+        /// Chat offers no conversation for other reasons than somebody who has just left, and says
+        /// which. The person reads that reason, and nothing about anybody leaving.
+        /// </summary>
+        [TestMethod]
+        [DataRow( "they blocked the other", "authz.dm_blocked", "You blocked this person." )]
+        [DataRow( "the other is not available", "authz.dm_unavailable", "This person isn't available in chat." )]
+        [DataRow( "no reason", "door.not_allowed", "This conversation can't be started." )]
+        [DataRow( "no answer", "rpc.unavailable", null )]
+        public void WhereChatOffersNoConversationThePersonReadsTheReasonChatGives( string reason, string code, string sentence )
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var ann = scene.AddChatPerson( "Ann", isOpenDmAllowed: true );
+                var ben = scene.AddChatPerson( "Ben", isOpenDmAllowed: true );
+                Assert.AreEqual( "ok", scene.Start( ann, scene.Alias( ben ) ).Code );
+                scene.WaitForPushes();
+
+                scene.Platform.FoundConversation = null;
+                scene.Platform.PostingRefusal = code.StartsWith( "authz." ) ? (code, sentence) : ( (string, string)? ) null;
+                scene.Platform.IsRoomFailing = reason == "no answer";
+
+                var refused = scene.Start( ann, scene.Alias( ben ) );
+                Assert.AreEqual( sentence, refused.Message );
+                Assert.AreEqual( code, refused.Code );
+                Assert.IsNull( refused.ChannelGuid );
             }
         }
 

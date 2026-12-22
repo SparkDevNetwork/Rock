@@ -154,6 +154,45 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             }
         }
 
+        /// <summary>
+        /// Somebody who blocked a person reads that they did. The person blocked is never told,
+        /// neither while somebody who left is still held nor after.
+        /// </summary>
+        [TestMethod]
+        public void OnlyTheOneWhoBlockedReadsOfTheBlockWhenTheyStartANewMessage()
+        {
+            using ( var scene = new Scene() )
+            {
+                scene.Platform.AddSystemAuthor( scene.TenantId );
+                var ann = scene.AddChatPerson( "Ann" );
+                var ben = scene.AddChatPerson( "Ben" );
+                var cara = scene.AddChatPerson( "Cara" );
+                var room = scene.Start( ann, ben, cara );
+                scene.Block( ann, ben );
+
+                scene.Pushes.Hold( true );
+                Assert.AreEqual( "ok", scene.Leave( cara, room ).Code );
+                var whileHeld = scene.NewMessage( ben, ann, "For Ann alone" );
+                TestContext.WriteLine( "[held] the one blocked, while Cara is held: " + whileHeld.Door?.Code + " '" + whileHeld.Door?.Message + "'" );
+                Assert.IsFalse( whileHeld.IsPosted );
+                StringAssert.Contains( whileHeld.Door.Message, "somebody has just left", "chat still holds Cara" );
+                Assert.IsFalse( whileHeld.Door.Message.Contains( "block" ), "nobody is told that they were blocked" );
+
+                scene.Pushes.Release();
+                Assert.IsTrue( SpinWait.SpinUntil( () => scene.HeldIn( room ).Count == 2, TimeSpan.FromSeconds( 30 ) ), "chat takes Cara out in the end" );
+
+                var blocker = scene.NewMessage( ann, ben, "For Ben alone" );
+                TestContext.WriteLine( "[held] the one who blocked: " + blocker.Door?.Code + " '" + blocker.Door?.Message + "'" );
+                Assert.IsFalse( blocker.IsPosted );
+                Assert.AreEqual( "authz.dm_blocked", blocker.Door.Code );
+                StringAssert.StartsWith( blocker.Door.Message, "You blocked this person." );
+
+                var blocked = scene.StartAgain( ben, ann );
+                TestContext.WriteLine( "[held] the one blocked, afterwards: " + blocked.Code + " '" + blocked.Message + "'" );
+                Assert.IsFalse( ( blocked.Code + blocked.Message ).Contains( "block" ), "nobody is told that they were blocked" );
+            }
+        }
+
         #endregion The door
 
         #region The membership doors
@@ -654,6 +693,23 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                     && Call( callerId, "chat_send_message", new JObject { ["p_channel_id"] = channelGuid.ToString(), ["p_body"] = body } ).IsOk;
 
                 return (named, door, isPosted);
+            }
+
+            /// <summary>
+            /// Rock's door alone, asked for a conversation that is already there.
+            /// </summary>
+            public ChatDirectMessageResultBag StartAgain( int callerId, int otherId )
+            {
+                return AsCaller( callerId, ( caller, context, rockContext ) => ChatDoorHelper.StartDirectMessageAsync( caller, new[] { Fixture.PrimaryAliasGuid( otherId ) }, context, rockContext ) );
+            }
+
+            /// <summary>
+            /// Blocks a person, as the page does.
+            /// </summary>
+            public void Block( int personId, int otherId )
+            {
+                var answer = Call( personId, "chat_block_person", new JObject { ["p_person_alias_guid"] = Fixture.PrimaryAliasGuid( otherId ).ToString() } );
+                Assert.IsTrue( answer.IsOk, "the platform did not take the block: " + answer.Code );
             }
 
             /// <summary>

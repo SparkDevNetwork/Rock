@@ -281,10 +281,10 @@ namespace Rock.Communication.Chat.Platform.Doors
                     return new ChatDirectMessageResultBag { Code = OkCode, ChannelGuid = existing.Guid };
 
                 case ConversationRefusal.NotTaken:
-                    return Refuse( UnavailableCode, "Chat is still catching up with who is in this conversation. Try again in a few minutes." );
+                    return Refuse( UnavailableCode, "Chat is still catching up with who is in this conversation. Try again later." );
 
                 case ConversationRefusal.NoneNamed:
-                    return Refuse( "door.not_allowed", "This conversation can't be started. If somebody has just left it, try again in a few minutes." );
+                    return await WhyNoneNamedAsync( caller, open.FirstOrDefault(), others.Select( o => read.People[o.PersonId].PrimaryAliasGuid ) ).ConfigureAwait( false );
 
                 default:
                     // No sentence where asking again may help: the page has its own for that.
@@ -835,10 +835,10 @@ namespace Rock.Communication.Chat.Platform.Doors
             switch ( refusal )
             {
                 case ConversationRefusal.NotTaken:
-                    return Outcome( UnavailableCode, "Chat has not taken in who is in this conversation yet. Nothing was sent; try again in a few minutes." );
+                    return Outcome( UnavailableCode, "Chat has not taken in who is in this conversation yet. Nothing was sent; try again later." );
 
                 case ConversationRefusal.NoneNamed:
-                    return Outcome( "door.not_allowed", "Chat offers no conversation between these two people alone. Nothing was sent; if somebody has just left it, try again in a few minutes." );
+                    return Outcome( "door.not_allowed", "Chat offers no conversation between these two people alone. Nothing was sent; if somebody has just left it, try again later." );
 
                 default:
                     return Outcome( UnavailableCode, "Chat did not say which conversation is between these two people alone. Nothing was sent; try again in a few minutes." );
@@ -1026,8 +1026,8 @@ namespace Rock.Communication.Chat.Platform.Doors
             NoAnswer,
 
             /// <summary>
-            /// Chat answered that it has none: it still holds somebody there who has left, or the
-            /// writer blocked one of the people.
+            /// Chat answered that it has none: it still holds somebody there who has left, the writer
+            /// blocked one of the people, or one of them is not available in chat.
             /// </summary>
             NoneNamed
         }
@@ -1082,6 +1082,56 @@ namespace Rock.Communication.Chat.Platform.Doors
                 catch ( OperationCanceledException )
                 {
                     return (null, ConversationRefusal.NoAnswer);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Why chat names no conversation of these people, in the words the writer reads.
+        /// </summary>
+        /// <param name="writer">The person writing, whom the platform is asked as.</param>
+        /// <param name="conversation">A conversation Rock holds as theirs, or null.</param>
+        /// <param name="otherAliasGuids">The other people, by their primary aliases.</param>
+        /// <returns>The refusal.</returns>
+        /// <remarks>
+        /// Chat's own reason why the writer may not post there comes first. It says that somebody is
+        /// blocked only to the person who blocked them. Somebody having just left is said only where
+        /// chat does hold another person there.
+        /// </remarks>
+        private static async Task<ChatDirectMessageResultBag> WhyNoneNamedAsync( Person writer, ExistingConversation conversation, IEnumerable<Guid> otherAliasGuids )
+        {
+            const string CannotStart = "This conversation can't be started.";
+            if ( conversation == null )
+            {
+                return Refuse( "door.not_allowed", CannotStart );
+            }
+
+            using ( var timeout = new CancellationTokenSource( ChatPlatformSyncHelper.AwaitedPushBudget ) )
+            {
+                try
+                {
+                    var question = new JObject { ["p_channel_id"] = conversation.Guid.ToString( "D" ) };
+                    var answer = await ChatPlatformSyncHelper.PersonClient().CallAsync( writer, "chat_get_channel", question, timeout.Token, false ).ConfigureAwait( false );
+                    if ( !answer.IsOk || !( answer.Value is JObject room ) )
+                    {
+                        return Refuse( UnavailableCode, null );
+                    }
+
+                    var code = ( string ) room["can_post_code"];
+                    if ( code.IsNotNullOrWhiteSpace() )
+                    {
+                        return Refuse( code, ( string ) room["can_post_reason"] );
+                    }
+
+                    var held = ( room["people"] as JArray ?? new JArray() ).Select( p => ( ( string ) p["person_alias_guid"] ).AsGuid() );
+
+                    return Refuse( "door.not_allowed", held.Except( otherAliasGuids ).Any()
+                        ? CannotStart + " If somebody has just left it, try again later."
+                        : CannotStart );
+                }
+                catch ( OperationCanceledException )
+                {
+                    return Refuse( UnavailableCode, null );
                 }
             }
         }
