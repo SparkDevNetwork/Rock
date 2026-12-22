@@ -1372,6 +1372,16 @@ describe("the Chat Bots page", () => {
         await wrapper.findAll("[data-testid='bot-row']")[2].trigger("click");
         await flushPromises();
         expect(wrapper.find("[data-testid='bots-load-error']").exists()).toBe(false);
+        expect(wrapper.get("[data-testid='header-title']").text()).toBe("Missions");
+    });
+
+    test("names the bot being opened while the page's first one is on its way", async () => {
+        answer({ OpenBot: () => new Promise(() => undefined) });
+        const wrapper = await draw({ bots: [bot("b1", "Chip")] });
+
+        expect(wrapper.get("[data-testid='header-title']").text()).toBe("Chip");
+        expect(wrapper.find("[data-testid='header-about']").exists()).toBe(false);
+        expect(wrapper.find("[data-testid='bot-box']").exists()).toBe(false);
     });
 
     // A post out is its own bot's: another bot's box, words and sidebar line are not held by it.
@@ -1666,6 +1676,21 @@ describe("the Chat Bots page on a phone", () => {
         await wrapper.findAll("[data-testid='bot-row']")[1].trigger("click");
         await flushPromises();
         expect(wrapper.get("[data-testid='bots-load-error']").text()).toContain("Chat could not be reached. Try again in a few minutes.");
+
+        await wrapper.get("[data-testid='header-back']").trigger("click");
+        expect(page(wrapper).attributes("data-pane")).toBe("list");
+    });
+
+    test("keeps Back while the bot picked after one that failed to open is on its way", async () => {
+        const bots = [bot("b1", "Chip"), bot("b2", "GitHub")];
+        answer({ OpenBot: payload => payload.botIdKey === "b1" ? refused("Chat could not be reached.") : new Promise(() => undefined) });
+        const wrapper = await draw({ bots });
+        widths.forEach(told => told([{ contentRect: { width: 375 } }]));
+        await flushPromises();
+
+        await wrapper.findAll("[data-testid='bot-row']")[1].trigger("click");
+        await flushPromises();
+        expect(wrapper.get("[data-testid='header-title']").text()).toBe("GitHub");
 
         await wrapper.get("[data-testid='header-back']").trigger("click");
         expect(page(wrapper).attributes("data-pane")).toBe("list");

@@ -39,7 +39,7 @@
                         @action="openDialog(null)" />
 
             <template v-else-if="shownBot">
-                <!-- The header stays when a bot fails to open, so a phone's Back still returns to the list. -->
+                <!-- The header stands while a bot opens and when it fails to, so a phone's Back always returns to the list. -->
                 <ChatHeader :title="shownBot.name"
                             tag="Bot"
                             :subtitle="`What ${shownBot.name} has posted and what is coming up, in every channel you can read`"
@@ -47,8 +47,8 @@
                             :isAboutOpen="isPanelShown"
                             @about="onAbout"
                             @back="pane = 'list'" />
-                <EmptyState v-if="!detail" tone="error" :title="loadError" data-testid="bots-load-error" />
-                <template v-else>
+                <EmptyState v-if="loadError" tone="error" :title="loadError" data-testid="bots-load-error" />
+                <template v-if="detail">
                     <BotFeed :posts="detail.posts"
                              :botName="detail.bot.name"
                              :canPost="detail.bot.canPost"
@@ -424,10 +424,10 @@
     // #endregion Values
 
     /**
-     * The bot the main column is about: the one open, or the one picked that failed to open,
-     * which keeps its header and Back.
+     * The bot the main column is about: the one open, or with none open the one picked, on its way
+     * or failed, which keeps its header and Back.
      */
-    const shownBot = computed((): ChatBot | null => detail.value?.bot ?? (loadError.value ? bots.value.find(one => one.idKey === selectedIdKey.value) ?? null : null));
+    const shownBot = computed((): ChatBot | null => detail.value?.bot ?? bots.value.find(one => one.idKey === selectedIdKey.value) ?? null);
 
     /** The open bot's draft. */
     const draft = computed((): BotDraft => detail.value ? drafts.value[detail.value.bot.idKey] ?? noDraft : noDraft);
