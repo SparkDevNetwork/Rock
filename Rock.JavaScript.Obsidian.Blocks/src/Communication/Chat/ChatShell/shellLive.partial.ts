@@ -142,7 +142,7 @@ export type ShellLive = {
     /** Whether the room was closed because nobody could say it is still readable, and is being asked again. */
     isReadInDoubt: (channelId: string) => boolean;
 
-    /** Reads the sidebar again, unless a rejoin's wait is pending, whose read this then is. */
+    /** Reads the sidebar again, at once. */
     reloadSidebar: () => void;
 
     /**
@@ -178,7 +178,7 @@ export type ShellLive = {
     /** The poll's read of the open room's newer messages, while the live connection is down. */
     pollRoom: () => void;
 
-    /** Cancels the recheck's and the rejoin's waits and the mend clock. */
+    /** Cancels the recheck's and the list's waits and the mend clock. */
     stop: () => void;
 };
 
@@ -233,9 +233,6 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
     /** When a sidebar read last landed, for recovery to take it rather than read again. */
     let sidebarLandedAt = Number.NEGATIVE_INFINITY;
 
-    /** How many sidebar reads have been asked, for a rejoin to take one asked since rather than read again. */
-    let sidebarAsks = 0;
-
     /** The changes that arrived while a read is out, replayed over its answer; null while none is out. */
     let sidebarJournal: JournaledChange[] | null = null;
 
@@ -283,7 +280,10 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
     /** The rooms closed until it is known whether the person may still read them. */
     const inDoubt = new Set<string>();
 
-    /** The wait before a rejoin's sidebar read, pending; null when none is. */
+    /**
+     * The wait before a read every page would otherwise make in the same second. While it is pending
+     * the list and what the members hold are owed a read, which it makes, or any read asked sooner.
+     */
     let sidebarWait: ReturnType<typeof setTimeout> | null = null;
 
     /** Tells the room on screen of its newest message as named outside its topic, so it can tell a lost copy. */
@@ -378,7 +378,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
      * before its time against a wall clock set back, and the clock only ever ends in a read or a
      * new wait. Offline too, or with only Realtime down: Rock and the platform may still answer, a
      * read that cannot reach them fails at once, and the rejoin's read on return sets the clock
-     * again. Not while a rejoin's read waits, which sets the clock.
+     * again. Not while a read waits its turn, which sets the clock.
      */
     function mendIfDue(): void {
         if (isStopped() || sidebarWait !== null) {
@@ -392,19 +392,17 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         void loadSidebar().catch(() => undefined);
     }
 
-    /** Cancels a rejoin's wait still pending. */
-    function cancelSidebarWait(): void {
+    /**
+     * Fetches the sidebar and replaces the rows with it, or, while a read is out, has one more read
+     * follow it. A read a newer ask overtook answers with the newer one's sidebar. Either is asked
+     * for from now on, so it settles a read that was waiting, whose reason lies before.
+     */
+    function loadSidebar(): Promise<SidebarRow[]> {
         if (sidebarWait !== null) {
             clearTimeout(sidebarWait);
             sidebarWait = null;
+            members.rejoined();
         }
-    }
-
-    /**
-     * Fetches the sidebar and replaces the rows with it, or, while a read is out, has one more read
-     * follow it. A read a newer ask overtook answers with the newer one's sidebar.
-     */
-    function loadSidebar(): Promise<SidebarRow[]> {
         if (isSidebarQueued) {
             return sidebarAnswer;
         }
@@ -430,7 +428,6 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         // Set as the read is asked, not as it answers, so one that fails or hangs is asked again.
         mendAt = Date.now() + mendMs() * (mendWaitFloor + (1 - mendWaitFloor) * Math.random());
         armMendTimer(mendAt - Date.now());
-        sidebarAsks++;
         const read = readSidebar();
         sidebarRead = read;
         const settled = (): void => {
@@ -570,44 +567,40 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         return channels.rows;
     }
 
-    /**
-     * Reads the sidebar again, unless a rejoin's wait is pending, whose read this then is. A failed
-     * read is reported where it fails, so nothing is left to catch here.
-     */
+    /** Reads the sidebar again. A failed read is reported where it fails, so nothing is left to catch here. */
     function reloadSidebar(): void {
+        void loadSidebar().catch(() => undefined);
+    }
+
+    /**
+     * Reads the sidebar again after a random wait, for what reaches every page at once: a Realtime
+     * restart that rejoins them all, or a room lost with many others.
+     */
+    function reloadAfterWait(): void {
+        if (!isStopped()) {
+            sidebarWait ??= setTimeout(reloadSidebar, Math.random() * channelChangedWaitMs);
+        }
+    }
+
+    /** Reads the sidebar again after a loss, whose row may stay a moment: a wait pending is its read too. */
+    function reloadAfterLoss(): void {
         if (sidebarWait === null) {
-            void loadSidebar().catch(() => undefined);
+            reloadSidebar();
         }
     }
 
     /**
-     * Reads the sidebar again after the personal topic was joined again, after a random wait so a
-     * Realtime restart that rejoins every client at once does not read every sidebar in the same
-     * second. What the members hold of a room's rights may have missed a change too. A drop found
-     * as the page was shown again is this page's alone, so it reads at once. A read asked since
-     * the rejoin, as recovery's when chat is reached again in the same moment, already holds
-     * everything missed, so the rejoin takes it rather than reading twice.
+     * Reads the sidebar again after the personal topic was joined again, which may have missed a
+     * change to a room's rights too. A drop found as the page was shown again is this page's
+     * alone, so it reads at once.
      *
      * @param isShown Whether the drop was found as the page was shown again.
      */
     function reloadAfterRejoin(isShown = false): void {
-        if (isStopped() || (sidebarWait !== null && !isShown)) {
-            return;
+        reloadAfterWait();
+        if (isShown && !isStopped()) {
+            reloadSidebar();
         }
-        const asksAtRejoin = sidebarAsks;
-        const reload = (): void => {
-            sidebarWait = null;
-            members.rejoined();
-            if (sidebarAsks === asksAtRejoin) {
-                void loadSidebar().catch(() => undefined);
-            }
-        };
-        if (isShown) {
-            cancelSidebarWait();
-            reload();
-            return;
-        }
-        sidebarWait = setTimeout(reload, Math.random() * channelChangedWaitMs);
     }
 
     /**
@@ -822,14 +815,25 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             if (event === "dm.preview" && preview !== null && typeof preview === "object" && "status" in preview) {
                 presence.status.carried(preview.sender?.person_alias_guid, preview.status);
             }
+            // A recheck names no room, so the one on screen is the one it may have changed.
+            const isRecheck = event === "session.recheck";
+            const changed = isRecheck ? state.activeChannelId : (payload as Partial<Record<keyof ChannelUnreadEvent, unknown>> | null)?.channel_id;
+            // Told with many others at once that a room is lost: the read of the list waits its turn.
+            // The new token below does not, as the words stop with it. A room not listed is one gained.
+            const isLostWithMany = (payload as { many?: unknown } | null)?.many === true
+                && (isRecheck || (typeof changed === "string" && !!channels.rowOf(changed)));
             const receivedAt = event === "channel.unread" || event === "room.rang" ? new Date(presence.status.now()).toISOString() : undefined;
-            channels.applyPersonalEvent(event, payload, receivedAt);
+            if (isLostWithMany) {
+                reloadAfterWait();
+            }
+            else {
+                channels.applyPersonalEvent(event, payload, receivedAt);
+            }
             mentions.applyPersonalEvent(event, payload);
             if (replayedEvents.has(event)) {
                 sidebarJournal?.push({ event, payload, receivedAt });
             }
 
-            const changed = (payload as Partial<Record<keyof ChannelUnreadEvent, unknown>> | null)?.channel_id;
             if (event === "dm.preview" || event === "channel.unread") {
                 noteNamed(changed, (payload as Partial<ChannelUnreadEvent> | null)?.message_id);
             }
@@ -842,7 +846,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
                 void directMessages.membershipChanged(typeof changed === "string" ? changed : null);
             }
             // A room's facts change with its members and with its own name, description or kind.
-            if (event === "membership.changed" && typeof changed === "string") {
+            if ((event === "membership.changed" || isRecheck) && typeof changed === "string") {
                 // the sidebar tells of a loss only for a room it lists
                 const isUnlisted = (channels.rowOf(changed) ?? { hidden: true }).hidden === true;
                 if (isUnlisted) {
@@ -854,15 +858,16 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             if (event === "channel.updated") {
                 rooms.channelUpdated(typeof changed === "string" ? changed : null);
             }
-            if (event === "membership.changed" || event === "channel.updated") {
+            if (event === "membership.changed" || event === "channel.updated" || isRecheck) {
                 members.roomChanged(typeof changed === "string" ? changed : null);
             }
             // Of the topics that carry a room, only the open one's can need a cut here: a bell the
             // person no longer may hear is left by the list read the membership change brings.
-            // Rock asks for a recheck when someone is banned, deactivated or merged. The
-            // good new token reads the list too, which shows what the person may still see.
-            if (event === "session.recheck") {
-                recheckThen(true);
+            // Rock asks for a recheck when someone is banned, deactivated or merged, or has lost
+            // several rooms. The good new token reads the list too, which shows what the person
+            // may still see.
+            if (isRecheck) {
+                recheckThen(!isLostWithMany);
             }
             else if (event === "membership.changed" && changed === state.activeChannelId) {
                 recheckThen(false);
@@ -870,7 +875,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         },
         onPersonalRejoined: isShown => reloadAfterRejoin(isShown),
         // A bell Realtime closed or revoked may mean the person left the room; the list says.
-        onBellLost: () => void loadSidebar().catch(() => undefined),
+        onBellLost: reloadAfterLoss,
         onJoined: (channelId, isRejoin) => {
             mark("chat:join");
             // a rejoin after a drop shows the room catching up until what was missed is in
@@ -905,7 +910,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             // list is loaded again without it.
             if (error?.code === "rt.read_revoked" && state.activeChannelId) {
                 readLost(state.activeChannelId);
-                void loadSidebar().catch(() => undefined);
+                reloadAfterLoss();
                 return;
             }
             // The live connection says nothing of whether chat reaches its server: the connection
@@ -959,7 +964,10 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         },
         stop: () => {
             cancelRecheck();
-            cancelSidebarWait();
+            if (sidebarWait !== null) {
+                clearTimeout(sidebarWait);
+                sidebarWait = null;
+            }
             if (mendTimer !== null) {
                 clearTimeout(mendTimer);
                 mendTimer = null;

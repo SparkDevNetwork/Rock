@@ -2200,6 +2200,73 @@ describe("the live cut", () => {
         expect(h.counts.bootstraps).toBe(before.bootstraps + 1);
     });
 
+    // More than a hundred people lost a room in one sync. The words must stop at once, so the token
+    // does not wait; the list would otherwise be read by every open page in the same second.
+    test.each([
+        ["the room on screen", "membership.changed", { channel_id: channelA, many: true }, 1],
+        ["another room", "membership.changed", { channel_id: channelB, many: true }, 0],
+        ["several rooms", "session.recheck", { many: true }, 1]
+    ])("told with many others that %s is lost, the page asks for its token at once and reads the list once, after a wait", async (_lost, event, payload, mints) => {
+        const h = build();
+        h.bootstrap.value = { channels: [{ channel_id: channelA, is_member: true } as SidebarRow, { channel_id: channelB, is_member: true } as SidebarRow] };
+        const starting = h.shell.start();
+        await settle();
+        answerHistory(h, channelA, 10);
+        await starting;
+        await settle();
+        topicOf(h, channelTopic(tenant, channelA)).status?.("SUBSCRIBED");
+        await settle();
+        jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+        jest.spyOn(Math, "random").mockReturnValue(0.5);
+        const before = { ...h.counts };
+
+        personal(h, event, payload);
+        await settle();
+        expect(h.counts.mints).toBe(before.mints + mints);
+        if (mints === 1) {
+            const open = topicOf(h, channelTopic(tenant, channelA));
+            open.listeners["system"]?.({ status: "error", message: "You do not have permissions to read from this Channel topic: x" });
+            open.status?.("CLOSED");
+            await settle();
+            expect(h.shell.state.activeChannelId).toBeNull();
+        }
+        jest.advanceTimersByTime(2_400);
+        await settle();
+        expect(h.counts.bootstraps).toBe(before.bootstraps);
+
+        jest.advanceTimersByTime(200);
+        await settle();
+        expect(h.counts.bootstraps).toBe(before.bootstraps + 1);
+        expect(h.counts.mints).toBe(before.mints + mints);
+    });
+
+    // One of the rooms lost may be a public one that is still on screen, where Join must come back.
+    test("a recheck offers Join in the public room on screen the person is no longer in", async () => {
+        const h = await started();
+        expect(h.shell.rooms.state.facts[channelA]?.is_member).toBe(true);
+
+        h.channelFacts[channelA] = memberFacts(channelA, { is_member: false, is_public: true, can_post: false, can_post_code: "authz.join_required" });
+        personal(h, "session.recheck", {});
+        await settle();
+
+        expect(h.shell.rooms.state.facts[channelA]).toEqual(expect.objectContaining({ is_member: false, can_post_code: "authz.join_required" }));
+    });
+
+    // The room's own read and Realtime can both refuse it.
+    test("a recheck that lost the person the room on screen says so once", async () => {
+        const h = await started();
+        topicOf(h, channelTopic(tenant, channelA)).status?.("SUBSCRIBED");
+        h.heldFacts[channelA] = deferred<Response>();
+        h.heldFacts[channelA].resolve(fakeResponse(403, { code: "42501", message: "authz.not_readable" }));
+
+        personal(h, "session.recheck", { many: true });
+        topicOf(h, channelTopic(tenant, channelA)).listeners["system"]?.({ status: "error", message: "You do not have permissions to read from this Channel topic: x" });
+        await settle();
+
+        expect(h.shell.state.activeChannelId).toBeNull();
+        expect(h.shell.state.errors.map(e => [e.code, e.channelId])).toEqual([["rt.read_revoked", channelA]]);
+    });
+
     test("a change to the channel on screen fetches a new token after a random wait of up to five seconds", async () => {
         const h = await started();
         jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
@@ -7261,6 +7328,116 @@ describe("the live sidebar", () => {
             await settle();
 
             expect(rowOf(h, channelB)).toEqual(expect.objectContaining({ is_unread: true, last_message_id: 11 }));
+        });
+
+        // A room lost with many others lets the list's read wait its turn. Whatever else asks for the
+        // list meanwhile, and whatever read is out, the list drawn in the end is asked for after the
+        // last change.
+        describe("with the read of a room lost with many others still waiting", () => {
+            const newDm = "d00000e1-0000-4000-8000-000000000000";
+
+            function newDmRow(): SidebarRow {
+                return sidebarRow(newDm, { name: null, channel_type: "dm", dm_people: [{ person_alias_guid: "cy-ames", nick_name: "Cy", last_name: "Ames", avatar_url: null }], dm_other_count: 1, room_kind: "person", title: "Cy Ames", last_message_id: 21, is_unread: true });
+            }
+
+            /** The list without the room lost, and with whatever came since. */
+            function without(channelId: string, ...added: SidebarRow[]): ReturnType<typeof snapshot> {
+                const answer = snapshot();
+                answer.channels = [...answer.channels.filter(row => row.channel_id !== channelId), ...added];
+                return answer;
+            }
+
+            async function waiting(): Promise<ReturnType<typeof build>> {
+                const h = await startedLive();
+                jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+                jest.spyOn(Math, "random").mockReturnValue(0.5);
+                h.heldBootstraps.value = [];
+                personal(h, "membership.changed", { channel_id: channelB, many: true });
+                await settle();
+                expect(h.heldBootstraps.value).toHaveLength(0);
+                return h;
+            }
+
+            function firstMessage(h: ReturnType<typeof build>): void {
+                personal(h, "channel.unread", { channel_id: newDm, message_id: 21, id: "5e0000d1-0000-4000-8000-000000000000" });
+                personal(h, "dm.preview", { channel_id: newDm, message_id: 21, preview: "hi", sent_at: "2026-10-19T10:00:00Z", sender: { nick_name: "Cy", last_name: "Ames" }, is_own: false, posted_by_rock: false, preview_line: "hi", id: "5e0000d2-0000-4000-8000-000000000000" });
+            }
+
+            test("a new conversation is listed at once, by the one read owed", async () => {
+                const h = await waiting();
+                firstMessage(h);
+                await settle();
+                expect(h.heldBootstraps.value).toHaveLength(1);
+
+                // both signals asked, so one read follows the first
+                h.heldBootstraps.value[0].resolve(fakeResponse(200, without(channelB, newDmRow())));
+                await settle();
+                h.heldBootstraps.value[1].resolve(fakeResponse(200, without(channelB, newDmRow())));
+                await settle();
+                expect(rowOf(h, newDm)).toBeDefined();
+                expect(rowOf(h, channelB)).toBeUndefined();
+
+                jest.advanceTimersByTime(10_000);
+                await settle();
+                expect(h.heldBootstraps.value).toHaveLength(2);
+            });
+
+            test("a new conversation that comes while an earlier read is out is listed by the read after it", async () => {
+                const h = await waiting();
+                personal(h, "session.recheck", {});
+                await settle();
+                expect(h.heldBootstraps.value).toHaveLength(1);
+
+                firstMessage(h);
+                await settle();
+                h.heldBootstraps.value[0].resolve(fakeResponse(200, without(channelB)));
+                await settle();
+                jest.advanceTimersByTime(2_600);
+                await settle();
+                h.heldBootstraps.value.slice(1).forEach(read => read.resolve(fakeResponse(200, without(channelB, newDmRow()))));
+                await settle();
+
+                expect(rowOf(h, newDm)).toBeDefined();
+            });
+
+            test.each([
+                ["lost with many others", { channel_id: channelE, many: true }],
+                ["lost alone", { channel_id: channelE }]
+            ])("a room %s while an earlier read is out is gone after the read that follows it", async (_lost, payload) => {
+                const h = await waiting();
+                personal(h, "session.recheck", {});
+                await settle();
+                expect(h.heldBootstraps.value).toHaveLength(1);
+
+                personal(h, "membership.changed", payload);
+                await settle();
+                h.heldBootstraps.value[0].resolve(fakeResponse(200, without(channelB)));
+                await settle();
+                expect(rowOf(h, channelE)).toBeDefined();
+                jest.advanceTimersByTime(2_600);
+                await settle();
+                const after = without(channelB);
+                after.channels = after.channels.filter(row => row.channel_id !== channelE);
+                h.heldBootstraps.value.slice(1).forEach(read => read.resolve(fakeResponse(200, after)));
+                await settle();
+
+                expect(rowOf(h, channelE)).toBeUndefined();
+            });
+
+            test("a room gained in the same sync reads the list at once", async () => {
+                const h = await waiting();
+                personal(h, "membership.changed", { channel_id: newDm, many: true });
+                await settle();
+                expect(h.heldBootstraps.value).toHaveLength(1);
+
+                h.heldBootstraps.value[0].resolve(fakeResponse(200, without(channelB, newDmRow())));
+                await settle();
+                expect(rowOf(h, newDm)).toBeDefined();
+                expect(rowOf(h, channelB)).toBeUndefined();
+                jest.advanceTimersByTime(10_000);
+                await settle();
+                expect(h.heldBootstraps.value).toHaveLength(1);
+            });
         });
 
         test("nothing lands once the shell stops, neither the answer nor a rejoin's wait", async () => {
