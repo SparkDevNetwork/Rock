@@ -223,7 +223,19 @@ namespace Rock.Blocks.Engagement
                     break;
             }
 
-            var stepQueryable = new StepService( rockContext ).Queryable().AsNoTracking();
+            /*
+                12/3/26 - CLAUDE
+
+                No AsNoTracking here. This list is reorderable, and ReorderItem
+                saves the step types this query returns. On EF Core an
+                AsNoTracking anywhere in the query, including this joined steps
+                query, makes the whole query untracked, so the new order was
+                never saved. GroupTypeList avoids AsNoTracking for the same
+                reason.
+
+                Reason: EF Core applies a nested AsNoTracking to the outer query.
+            */
+            var stepQueryable = new StepService( rockContext ).Queryable();
 
             var campusContext = RequestContext.GetContextEntity<Campus>();
             if ( campusContext != null )

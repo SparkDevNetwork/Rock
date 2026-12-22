@@ -1685,6 +1685,7 @@ namespace Rock.Blocks.Group
                 Reason: Scope KioskDevice invalidation to attendance-taking
                 group types.
             */
+#if REVIEW_NETFRAMEWORK
             if ( checkinDataUpdated )
             {
                 var groupTypeCacheForKiosk = GetGroupTypeCache( entity );
@@ -1693,6 +1694,7 @@ namespace Rock.Blocks.Group
                     Rock.CheckIn.KioskDevice.Clear();
                 }
             }
+#endif
 
             var saveReturnUrl = PageParameter( PageParameterKey.ReturnUrl );
             if ( PageCache.Layout.Site.IsSafeRedirectUrl( saveReturnUrl, RequestContext.RequestUri ) )
@@ -4441,11 +4443,19 @@ namespace Rock.Blocks.Group
                         return currentLocation;
                     }
 
+#if REVIEW_NETFRAMEWORK
                     System.Data.Entity.Spatial.DbGeography point;
                     try
                     {
                         point = System.Data.Entity.Spatial.DbGeography.FromText( wkt );
                     }
+#else
+                    NetTopologySuite.Geometries.Point point;
+                    try
+                    {
+                        point = new NetTopologySuite.IO.WKTReader().Read( wkt ) as NetTopologySuite.Geometries.Point;
+                    }
+#endif
                     catch
                     {
                         // The picker emits invalid WKT for empty or partial
@@ -4469,11 +4479,19 @@ namespace Rock.Blocks.Group
                         return currentLocation;
                     }
 
+#if REVIEW_NETFRAMEWORK
                     System.Data.Entity.Spatial.DbGeography fence;
                     try
                     {
                         fence = System.Data.Entity.Spatial.DbGeography.PolygonFromText( wkt, System.Data.Entity.Spatial.DbGeography.DefaultCoordinateSystemId );
                     }
+#else
+                    NetTopologySuite.Geometries.Polygon fence;
+                    try
+                    {
+                        fence = new NetTopologySuite.IO.WKTReader().Read( wkt ) as NetTopologySuite.Geometries.Polygon;
+                    }
+#endif
                     catch
                     {
                         return null;

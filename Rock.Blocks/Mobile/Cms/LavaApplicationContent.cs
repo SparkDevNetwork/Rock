@@ -19,7 +19,9 @@ using System;
 using System.ComponentModel;
 
 using Rock.Attribute;
+#if REVIEW_NETFRAMEWORK
 using Rock.Common.Mobile.Blocks.Content;
+#endif
 using Rock.Model;
 using Rock.Web.Cache;
 
@@ -100,7 +102,11 @@ namespace Rock.Blocks.Mobile.Cms
         {
             var application = LavaApplicationCache.Get( GetAttributeValue( AttributeKey.Application ).AsGuid() );
 
+#if REVIEW_NETFRAMEWORK
             return new Rock.Common.Mobile.Blocks.Cms.LavaApplicationContent.Configuration
+#else
+            return new
+#endif
             {
                 ApplicationSlug = application?.Slug,
                 InitialEndpoint = GetAttributeValue( AttributeKey.InitialEndpoint ),
@@ -131,7 +137,11 @@ namespace Rock.Blocks.Mobile.Cms
             var content = GetAttributeValue( AttributeKey.InitialTemplate )
                 .ResolveMergeFields( mergeFields, null, GetAttributeValue( AttributeKey.EnabledLavaCommands ) );
 
+#if REVIEW_NETFRAMEWORK
             return new CallbackResponse
+#else
+            return new
+#endif
             {
                 Content = content
             };

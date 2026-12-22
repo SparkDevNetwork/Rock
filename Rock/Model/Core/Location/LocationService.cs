@@ -322,6 +322,22 @@ namespace Rock.Model
         public Location GetByGeoPoint( DbGeography point )
 #endif
         {
+#if REVIEW_NET
+            /*
+                12/22/26 - CLAUDE
+
+                WKTReader does not set a coordinate system, so the shape would be sent to
+                SQL Server with an SRID of 0, which is not valid for a geography. DbGeography
+                on .NET Framework uses 4326 by default.
+
+                Reason: SQL Server needs a valid SRID on geography values.
+            */
+            if ( point != null && point.SRID <= 0 )
+            {
+                point.SRID = 4326;
+            }
+
+#endif
             // get the first address that has a GeoPoint the value
             // use the 'Where Max(ID)' trick instead of TOP 1 to optimize SQL performance
             var qryWhere = Queryable()
@@ -370,6 +386,14 @@ namespace Rock.Model
         public Location GetByGeoFence( DbGeography fence )
 #endif
         {
+#if REVIEW_NET
+            // See the engineering note in GetByGeoPoint.
+            if ( fence != null && fence.SRID <= 0 )
+            {
+                fence.SRID = 4326;
+            }
+
+#endif
             // get the first address that has the GeoFence value
             // use the 'Where Max(ID)' trick instead of TOP 1 to optimize SQL performance
             var qryWhere = Queryable()

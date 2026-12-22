@@ -3409,9 +3409,13 @@ namespace Rock.Blocks.Event
 
                 Reason: The Obsidian gateway control is required to collect payments.
             */
+#if REVIEW_NETFRAMEWORK
             return component is IObsidianHostedGatewayComponent
                 && component is IHostedGatewayComponent hostedComponent
                 && hostedComponent.GetSupportedHostedGatewayModes( gateway ).Contains( HostedGatewayMode.Hosted );
+#else
+            return false;
+#endif
         }
 
         /// <summary>

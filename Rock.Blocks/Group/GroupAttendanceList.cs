@@ -689,10 +689,12 @@ namespace Rock.Blocks.Group
             occurrenceService.Delete( occurrence );
             RockContext.SaveChanges();
 
+#if REVIEW_NETFRAMEWORK
             if ( locationId.HasValue )
             {
                 Rock.CheckIn.KioskLocationAttendance.Remove( locationId.Value );
             }
+#endif
 
             return ActionOk();
         }

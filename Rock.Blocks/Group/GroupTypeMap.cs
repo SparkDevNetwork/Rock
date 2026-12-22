@@ -310,8 +310,13 @@ namespace Rock.Blocks.Group
                         .Select( l => new
                         {
                             l.LocationId,
+#if REVIEW_NETFRAMEWORK
                             Latitude = l.Location.GeoPoint.Latitude,
                             Longitude = l.Location.GeoPoint.Longitude
+#else
+                            Latitude = ( double? ) l.Location.GeoPoint.Y,
+                            Longitude = ( double? ) l.Location.GeoPoint.X
+#endif
                         } )
                         .FirstOrDefault()
                 } )
@@ -487,8 +492,13 @@ namespace Rock.Blocks.Group
                 { "City", groupLocation.Location.City },
                 { "State", groupLocation.Location.State },
                 { "PostalCode", groupLocation.Location.PostalCode },
+#if REVIEW_NETFRAMEWORK
                 { "Latitude", groupLocation.Location.GeoPoint?.Latitude },
                 { "Longitude", groupLocation.Location.GeoPoint?.Longitude }
+#else
+                { "Latitude", groupLocation.Location.GeoPoint?.Y },
+                { "Longitude", groupLocation.Location.GeoPoint?.X }
+#endif
             };
         }
 

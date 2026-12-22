@@ -1,7 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net472</TargetFramework>
+    <TargetFrameworks>net472;net10.0</TargetFrameworks>
     <IsPackable>False</IsPackable>
     <RockWebPath>..\RockWeb</RockWebPath>
     <CopyToRockWeb>True</CopyToRockWeb>
@@ -9,7 +9,7 @@
 
   <ItemGroup>
     <PackageReference Include="CsvHelper" Version="2.16.3" />
-    <PackageReference Include="Microsoft.AspNet.WebApi.Core" Version="5.2.9" />
+    <PackageReference Condition="'$(TargetFramework)' == '' or '$(TargetFramework)' == 'net472'" Include="Microsoft.AspNet.WebApi.Core" Version="5.2.9" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
   </ItemGroup>
 
@@ -23,12 +23,13 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Reference Include="Slingshot.Core">
+    <Reference Condition="'$(TargetFramework)' == '' or '$(TargetFramework)' == 'net472'" Include="Slingshot.Core">
       <HintPath>..\libs\Slingshot\net472\Slingshot.Core.dll</HintPath>
     </Reference>
-    <Reference Include="Microsoft.CSharp" />
-    <Reference Include="System.IO.Compression" />
-    <Reference Include="System.Web" />
+    <Reference Condition="'$(TargetFramework)' == 'net10.0'" Include="Slingshot.Core">
+      <HintPath>..\libs\Slingshot\net10.0\Slingshot.Core.dll</HintPath>
+    </Reference>
+    <Reference Condition="'$(TargetFramework)' == '' or '$(TargetFramework)' == 'net472'" Include="System.IO.Compression" />
   </ItemGroup>
 
 </Project>

@@ -800,11 +800,8 @@ namespace Rock.Blocks.Types.Mobile.Groups
                 foreach ( var groupLocation in groupLocations )
                 {
 #if REVIEW_NET
-                    var geoPoint = new NetTopologySuite.Geometries.Point( longitude, latitude )
-                    {
-                        SRID = 4326
-                    };
-                    double meters = groupLocation.Location.GeoPoint.Distance( geoPoint );
+                    var geoPoint = Location.GetGeoPoint( latitude, longitude );
+                    double meters = Rock.Core.Geography.GeographyHelpers.GetDistanceInMeters( groupLocation.Location.GeoPoint, geoPoint );
 #else
                     var geoPoint = System.Data.Entity.Spatial.DbGeography.FromText( string.Format( "POINT({0} {1})", longitude, latitude ) );
                     double meters = groupLocation.Location.GeoPoint.Distance( geoPoint ) ?? 0.0D;

@@ -15,9 +15,17 @@
 // </copyright>
 //
 
+#if REVIEW_NET
+using System;
+#endif
 using System.Collections.Generic;
 using System.Threading.Tasks;
 
+#if REVIEW_NET
+using NetTopologySuite.Geometries;
+
+using Rock.Attribute;
+#endif
 using Rock.Core.Geography.Classes;
 using Rock.Core.Geography.GeographyExtensions.GoogleMaps;
 using Rock.Enums.Geography;
@@ -29,6 +37,45 @@ namespace Rock.Core.Geography
     /// </summary>
     public static class GeographyHelpers
     {
+#if REVIEW_NET
+        /// <summary>
+        /// Gets the straight-line distance between two points that are already
+        /// in memory.
+        /// </summary>
+        /// <param name="origin">The point the distance is measured from.</param>
+        /// <param name="destination">The point the distance is measured to.</param>
+        /// <returns>The distance in meters.</returns>
+        /// <remarks>
+        /// This is public so Rock.NCOA can use it. It is not meant for plugins.
+        /// </remarks>
+        [RockInternal( "21.0", true )]
+        public static double GetDistanceInMeters( Point origin, Point destination )
+        {
+            /*
+                12/22/26 - CLAUDE
+
+                Point.Distance() only returns meters inside a database query, where SQL Server
+                does the math. In memory it treats longitude and latitude as flat coordinates and
+                returns degrees. DbGeography on .NET Framework returns meters in both places.
+
+                This uses the haversine formula with the mean radius of the earth. It is within
+                about half a percent of what SQL Server returns.
+
+                Reason: Distances calculated in memory were in degrees instead of meters.
+            */
+            const double earthRadiusMeters = 6371008.8;
+            var originLatitude = origin.Y * Math.PI / 180;
+            var destinationLatitude = destination.Y * Math.PI / 180;
+            var halfLatitudeSine = Math.Sin( ( destinationLatitude - originLatitude ) / 2 );
+            var halfLongitudeSine = Math.Sin( ( destination.X - origin.X ) * Math.PI / 360 );
+
+            var haversine = ( halfLatitudeSine * halfLatitudeSine )
+                + ( Math.Cos( originLatitude ) * Math.Cos( destinationLatitude ) * halfLongitudeSine * halfLongitudeSine );
+
+            return earthRadiusMeters * 2 * Math.Asin( Math.Min( 1, Math.Sqrt( haversine ) ) );
+        }
+
+#endif
         /// <summary>
         /// Asynchronously geocodes the specified input string to retrieve latitude and longitude coordinates.
         /// </summary>

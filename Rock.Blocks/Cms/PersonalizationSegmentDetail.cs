@@ -259,6 +259,7 @@ namespace Rock.Blocks.Cms
 
             var scheduleService = new ScheduleService( RockContext );
             var oldSchedule = entity.PersistedScheduleId.HasValue ? scheduleService.Get( entity.PersistedScheduleId.Value ) : null;
+            var isNewScheduleAdded = false;
 
             var oldName = entity.Name;
             var oldSegmentKey = entity.SegmentKey;
@@ -307,7 +308,25 @@ namespace Rock.Blocks.Cms
                             };
 
                             scheduleService.Add( newSchedule );
-                            entity.PersistedScheduleId = newSchedule.Id;
+
+                            /*
+                                12/3/26 - CLAUDE
+
+                                Link through the navigation property. newSchedule
+                                is not saved yet, so its Id is still 0. EF6 matched
+                                a foreign key of 0 to the added schedule, but EF Core
+                                keeps its own temporary key and would save
+                                PersistedScheduleId as 0.
+
+                                PersistedScheduleId keeps its old value until the save,
+                                so isNewScheduleAdded tells the cleanup below that the
+                                schedule changed. Do not set PersistedScheduleId to null
+                                here, because EF6 then fails to save.
+
+                                Reason: EF Core does not match a foreign key of 0 to an added entity.
+                            */
+                            entity.PersistedSchedule = newSchedule;
+                            isNewScheduleAdded = true;
                         }
                         else
                         {
@@ -350,7 +369,8 @@ namespace Rock.Blocks.Cms
 
             // If the schedule was changed/removed, and the old schedule was a unique schedule (no name)... then delete the old schedule.
             // This prevents orphaned unique schedules from accumulating in the database.
-            if ( oldSchedule != null && oldSchedule.Name.IsNullOrWhiteSpace() && oldSchedule.Id != ( entity.PersistedScheduleId ?? 0 ) )
+            var isScheduleChanged = isNewScheduleAdded || oldSchedule?.Id != entity.PersistedScheduleId;
+            if ( oldSchedule != null && oldSchedule.Name.IsNullOrWhiteSpace() && isScheduleChanged )
             {
                 scheduleService.Delete( oldSchedule );
             }

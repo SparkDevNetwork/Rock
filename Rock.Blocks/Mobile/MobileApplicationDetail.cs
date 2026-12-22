@@ -15,6 +15,7 @@
 // </copyright>
 //
 
+#if REVIEW_NETFRAMEWORK
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -1902,3 +1903,4 @@ namespace Rock.Blocks.Mobile
         #endregion
     }
 }
+#endif

@@ -51,7 +51,7 @@ namespace Rock.Blocks.Example
     [DisplayName( "Sample Data Installer" )]
     [Category( "Examples" )]
     [Description( "Installs a sample data package into a fresh Rock database." )]
-    [SupportedSiteTypes( Model.SiteType.Web )]
+    [SupportedSiteTypes( SiteType.Web )]
 
     [BooleanField( "Include Prerelease Packages",
         Description = "Also offer prerelease sample data packages, for testing a sample data release before it is final.",

@@ -503,7 +503,11 @@ namespace Rock.Blocks.Security
                 {
                     if ( person.PrimaryAlias != null )
                     {
+#if REVIEW_NETFRAMEWORK
                         Authorization.SetUnsecurePersonIdentifier( person.PrimaryAlias.Guid );
+#else
+                        throw new NotImplementedException( "Not implemented in this environment." );
+#endif
                     }
                 }
             }

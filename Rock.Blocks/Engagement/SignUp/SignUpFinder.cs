@@ -1275,7 +1275,10 @@ namespace Rock.Blocks.Engagement.SignUp
 #if REVIEW_NETFRAMEWORK
                         geoPointOrigin = DbGeography.FromText( $"POINT({mapCoordinate.Longitude} {mapCoordinate.Latitude})" );
 #else
-                        geoPointOrigin = new NetTopologySuite.Geometries.Point( mapCoordinate.Longitude.Value, mapCoordinate.Latitude.Value );
+                        geoPointOrigin = new NetTopologySuite.Geometries.Point( mapCoordinate.Longitude.Value, mapCoordinate.Latitude.Value )
+                        {
+                            SRID = 4326,
+                        };
 #endif
                     }
                 }
@@ -1309,10 +1312,10 @@ namespace Rock.Blocks.Engagement.SignUp
 
             foreach ( var opportunity in opportunities.Where( o => !o.DistanceInMiles.HasValue && o.GeoPoint != null ) )
             {
-#if NETFRAMEWORK
+#if REVIEW_NETFRAMEWORK
                 double meters = opportunity.GeoPoint.Distance( geoPointOrigin ) ?? 0.0D;
 #else
-                double meters = opportunity.GeoPoint.Distance( geoPointOrigin );
+                double meters = Rock.Core.Geography.GeographyHelpers.GetDistanceInMeters( opportunity.GeoPoint, geoPointOrigin );
 #endif
                 double miles = meters * Location.MilesPerMeter;
 

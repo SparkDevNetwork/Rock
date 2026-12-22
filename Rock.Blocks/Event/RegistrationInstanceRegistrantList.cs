@@ -358,7 +358,7 @@ namespace Rock.Blocks.Event
 
             var requiredSignatureDocumentTemplateId = registrationInstance.RegistrationTemplate?.RequiredSignatureDocumentTemplateId;
 
-            var registrantQry = new RegistrationRegistrantService( rockContext ).Queryable()
+            IQueryable<RegistrationRegistrant> registrantQry = new RegistrationRegistrantService( rockContext ).Queryable()
                 .Include( r => r.PersonAlias.Person )
                 .Include( r => r.Fees.Select( f => f.RegistrationTemplateFee ) )
                 .Include( r => r.GroupMember.Group );
