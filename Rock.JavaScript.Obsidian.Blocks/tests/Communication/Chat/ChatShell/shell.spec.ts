@@ -7914,6 +7914,36 @@ describe("a send whose GIF expired", () => {
         expect(h.shell.messageActions.state.quotes[quoteKey(channelA)]).toEqual(quoted);
     });
 
+    test.each([["with no quote", null, 10], ["quoting something else", 11, 10], ["while another quote waits in the box", null, 12]])("puts the quote back after another message was sent %s, unless one was chosen since", async (_what, nextQuote, expected) => {
+        const h = await started();
+        const quote = (id: number): void => h.shell.messageActions.startQuote(quoteKey(channelA), page(id).messages[0]);
+        const gif = { slug: "a", title: "A", url: "https://static.klipy.com/ii/md/a.mp4", still: "https://static.klipy.com/ii/md/a.jpg", width: 498, height: 280, token: "stale" };
+        quote(10);
+        h.shell.trayOf(channelA).stageGif(gif);
+        h.heldSends.value = [];
+        h.sendRefusals.value = [{ status: 400, body: { code: "P0001", message: "rpc.bad_gif", hint: "That GIF can't be sent. Search again." } }];
+        const first = h.shell.send("yay");
+        await settle();
+        const held = h.heldSends.value[0];
+        h.heldSends.value = null;
+
+        if (nextQuote !== null) {
+            quote(nextQuote);
+        }
+        await h.shell.send("and hello");
+        await settle();
+        if (expected === 12) {
+            quote(12);
+        }
+        held.resolve();
+        await first;
+        await settle();
+
+        expect(h.sent.map(sent => sent.args.p_quoted_message_id)).toEqual([10, nextQuote ?? undefined]);
+        expect(h.shell.drafts.of(quoteKey(channelA)).text).toBe("yay");
+        expect(h.shell.messageActions.state.quotes[quoteKey(channelA)]?.id).toBe(expected);
+    });
+
     test("puts a thread reply's quote and its also-send choice back under the thread", async () => {
         const h = await started();
         const quoted = page(10).messages[0];

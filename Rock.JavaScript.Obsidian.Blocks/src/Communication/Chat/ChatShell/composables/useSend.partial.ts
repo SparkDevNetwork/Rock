@@ -938,10 +938,11 @@ export function createSender(dependencies: SenderDependencies): Sender {
             }
             dependencies.motion.sent(localId, quoteKey(channelId, reply?.parentId));
 
-            // Keep the box's original so a pending quote follows its changes. A crossing
-            // carries the preview frozen when the person chose it.
-            const taken = typeof quotedMessageId === "number" && !crossing ? dependencies.quoteTaken?.(channelId, reply?.parentId) : undefined;
-            const quoted = crossing?.quoted ?? (taken && taken.id === quotedMessageId ? computed(() => quotePreview(taken)) : undefined);
+            // Keep the box's original so a pending quote follows its changes, and comes back with
+            // the words. A crossing carries the preview frozen when the person chose it.
+            const inBox = typeof quotedMessageId === "number" ? dependencies.quoteTaken?.(channelId, reply?.parentId) : undefined;
+            const taken = inBox?.id === quotedMessageId ? inBox : undefined;
+            const quoted = crossing?.quoted ?? (taken ? computed(() => quotePreview(taken)) : undefined);
             const mentions = dependencies.mentionsTyped?.(channelId, reply?.parentId) ?? [];
 
             rows.push(reactive({
@@ -952,6 +953,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
                 errorCode: null,
                 startedAt: Date.now(),
                 ...(quoted ? { quoted } : {}),
+                ...(taken ? { quotedMessage: taken } : {}),
                 // A forward supplies its own key even on the first try.
                 ...(attempt && !attempt.opening && crossing?.kind !== "forward" ? { isFirstMessage: true } : {}),
                 ...(reply ? { parentId: reply.parentId, isShownInChannel: reply.isShownInChannel } : {}),

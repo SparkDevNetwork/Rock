@@ -1250,9 +1250,6 @@ export function createChatShell(options: ShellOptions): ChatShell {
         isEnabled: () => session.settings().flags.gifs
     });
 
-    /** The quote each place's latest send used up, which a hand-back puts back. */
-    const takenQuotes = new Map<string, TimelineMessage>();
-
     const drafts = createDrafts({
         storage: options.storage,
         tenantId,
@@ -1340,9 +1337,9 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 attachments.restore(place, row.attachments);
             }
             drafts.setAlsoSent(place, row.isShownInChannel === true);
-            const quote = takenQuotes.get(place);
-            if (quote && quote.id === row.quotedMessageId) {
-                messageActions.startQuote(place, quote, row.quoteKind && row.quoted ? { kind: row.quoteKind, quoted: row.quoted } : undefined);
+            // a quote chosen since stays, as a GIF does
+            if (row.quotedMessage && !messageActions.state.quotes[place]) {
+                messageActions.startQuote(place, row.quotedMessage, row.quoteKind && row.quoted ? { kind: row.quoteKind, quoted: row.quoted } : undefined);
             }
             if (row.errorCode !== "authz.leaders_only") {
                 attachments.trayFor(place, row.channelId).notice = notice;
@@ -1382,13 +1379,6 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 }
                 drafts.setAlsoSent(place, false);
                 messageActions.cancelQuote(place);
-                // Keep the original for a refusal that returns the message to the box.
-                if (quote) {
-                    takenQuotes.set(place, quote);
-                }
-                else {
-                    takenQuotes.delete(place);
-                }
             });
         }
         finally {

@@ -1398,6 +1398,9 @@ export type PendingMessage = {
     /** The message it quotes, sent on every try under the row's key. */
     quotedMessageId?: number;
 
+    /** The message quoted as the box held it, which goes back there with the words if the send does. Kept for the page alone. */
+    quotedMessage?: TimelineMessage;
+
     /**
      * The box's live quote or a frozen cross-room preview, kept on confirmation until the
      * platform supplies its copy.
