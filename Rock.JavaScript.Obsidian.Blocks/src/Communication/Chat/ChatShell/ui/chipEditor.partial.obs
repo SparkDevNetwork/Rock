@@ -1,6 +1,6 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <div ref="host" class="chat-ed-host" :class="$attrs.class" @keydown.capture="onKeydown" @keyup.capture="onKeyup"></div>
+    <div ref="host" class="chat-ed-host" :class="[$attrs.class, { 'has-more-below': hasMoreBelow }]" @keydown.capture="onKeydown" @keyup.capture="onKeyup"></div>
 </template>
 
 <!-- Not scoped: CodeMirror makes every element in the box, so none carries the component's mark. -->
@@ -28,6 +28,12 @@
 .chat-ed-host .cm-scroller {
     overflow: hidden auto;
     font: inherit;
+}
+
+/* and how its foot says that words wait below it */
+.chat-ed-host.has-more-below .cm-scroller {
+    -webkit-mask-image: var(--chat-ed-more, none);
+    mask-image: var(--chat-ed-more, none);
 }
 
 .chat-ed-host .cm-line {
@@ -231,6 +237,9 @@
     // #region Values
 
     const host = ref<HTMLElement>();
+
+    /** Whether words wait below the last line in sight. */
+    const hasMoreBelow = ref(false);
 
     /** The element a person types in, which the @ picker takes as its combobox; a new one for each conversation. */
     const editorElement = ref<HTMLElement>();
@@ -1477,6 +1486,26 @@
         finishComposition();
         view?.dispatch({ effects: typing.reconfigure(typingFor(isDisabled)) });
     });
+
+    // The words and their room change size as they are edited and as what stands around the box does.
+    watch(editorElement, (words, _old, onCleanup) => {
+        const scroller = words?.closest(".cm-scroller");
+        if (!words || !scroller) {
+            hasMoreBelow.value = false;
+            return;
+        }
+        const measure = (): void => {
+            hasMoreBelow.value = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop > 1;
+        };
+        const observer = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
+        observer?.observe(scroller);
+        observer?.observe(words);
+        scroller.addEventListener("scroll", measure, { passive: true });
+        onCleanup(() => {
+            observer?.disconnect();
+            scroller.removeEventListener("scroll", measure);
+        });
+    }, { flush: "post" });
 
     // An empty change has CodeMirror ask for the element's attributes again.
     watch([() => props.placeholder, isPhone, isEnterSending], () => view?.dispatch({}));

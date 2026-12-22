@@ -95,6 +95,24 @@ describe("the held box", () => {
         expect(w.emitted("send")).toEqual([["Setup starts at 8."]]);
     });
 
+    test("fades at its foot while words wait below, until the last is reached", async () => {
+        const w = mountBox();
+        await nextTick();
+        const scroller = w.get(".cm-scroller").element as HTMLElement;
+        Object.defineProperties(scroller, { scrollHeight: { value: 474 }, clientHeight: { value: 300 } });
+
+        await w.get(".cm-scroller").trigger("scroll");
+        expect(w.get(".chat-ed-host").classes()).toContain("has-more-below");
+
+        scroller.scrollTop = 100;
+        await w.get(".cm-scroller").trigger("scroll");
+        expect(w.get(".chat-ed-host").classes()).toContain("has-more-below");
+
+        scroller.scrollTop = 174;
+        await w.get(".cm-scroller").trigger("scroll");
+        expect(w.get(".chat-ed-host").classes()).not.toContain("has-more-below");
+    });
+
     test("the paperclip and the clock are greyed, as only words can go", () => {
         const w = mountBox();
 
