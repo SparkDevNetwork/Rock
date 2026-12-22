@@ -23,6 +23,14 @@ using System.ServiceModel.Channels;
 using System.Web.Http.Controllers;
 using System.Web.Http.Filters;
 
+#if REVIEW_NET
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.Mvc.Filters;
+
+using HttpActionContext = Microsoft.AspNetCore.Mvc.Filters.ActionExecutingContext;
+#endif
+
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
@@ -43,8 +51,13 @@ namespace Rock.Rest.Filters
     /// to have authorization for one of the actions to access the endpoint.
     /// </para>
     /// </summary>
+#if REVIEW_NET
+    public class SecuredAttribute : System.Attribute, IAsyncActionFilter
+    {
+#else
     public class SecuredAttribute : ActionFilterAttribute
     {
+#endif
         /// <summary>
         /// The security actions that will be checked when authorizing the request.
         /// If this is empty then it will be automatically determined by the HTTP verb.
@@ -91,6 +104,30 @@ namespace Rock.Rest.Filters
             SecurityActions = securityActions ?? Array.Empty<string>();
         }
 
+#if REVIEW_NET
+        /// <summary>
+        /// Called before the action method is invoked.
+        /// </summary>
+        /// <param name="actionContext">The action context.</param>
+        /// <param name="next">The delegate that executes the rest of the pipeline.</param>
+        /// <returns>A task that represents the operation.</returns>
+        public async Task OnActionExecutionAsync( ActionExecutingContext actionContext, ActionExecutionDelegate next )
+        {
+            var person = RockRequestContextAccessor.Current?.CurrentPerson;
+            var actionMethod = actionContext.HttpContext.Request.Method;
+            var item = GetSecuredItem( actionContext, actionMethod );
+            var authorized = IsAuthorized( item, person, actionMethod, actionContext );
+
+            if ( !authorized )
+            {
+                actionContext.Result = new Microsoft.AspNetCore.Mvc.UnauthorizedResult();
+                return;
+            }
+
+            await next();
+        }
+
+#else
         /// <summary>
         /// Occurs before the action method is invoked.
         /// </summary>
@@ -159,6 +196,7 @@ namespace Rock.Rest.Filters
 
             return person;
         }
+#endif
 
         /// <summary>
         /// Gets the <see cref="ISecured"/> item that authorization is checked against
@@ -171,10 +209,17 @@ namespace Rock.Rest.Filters
         /// <returns>The <see cref="ISecured"/> item to authorize against. Never <c>null</c>.</returns>
         private static ISecured GetSecuredItem( HttpActionContext actionContext, string actionMethod )
         {
+#if REVIEW_NET
+            var reflectedHttpActionDescriptor = ( ControllerActionDescriptor ) actionContext.ActionDescriptor;
+
+            var controller = reflectedHttpActionDescriptor;
+            var controllerClassName = controller.ControllerTypeInfo.FullName;
+#else
             var reflectedHttpActionDescriptor = ( ReflectedHttpActionDescriptor ) actionContext.ActionDescriptor;
 
             var controller = actionContext.ActionDescriptor.ControllerDescriptor;
             var controllerClassName = controller.ControllerType.FullName;
+#endif
 
             var apiId = RestControllerService.GetApiId( reflectedHttpActionDescriptor.MethodInfo, actionMethod, controller.ControllerName, out Guid? restActionGuid );
             ISecured item;
@@ -232,12 +277,21 @@ namespace Rock.Rest.Filters
                 return true;
             }
 
+#if REVIEW_NET
+            if ( actionContext.HttpContext.Request.Headers.ContainsKey( "X-Rock-App-Id" ) && actionContext.HttpContext.Request.Headers.ContainsKey( "X-Rock-Mobile-Api-Key" ) )
+#else
             if ( actionContext.Request.Headers.Contains( "X-Rock-App-Id" ) && actionContext.Request.Headers.Contains( "X-Rock-Mobile-Api-Key" ) )
+#endif
             {
                 // Normal authorization failed, but this is a Mobile App request so check
                 // if the application itself has been given permission.
+#if REVIEW_NET
+                var appId = actionContext.HttpContext.Request.Headers["X-Rock-App-Id"].First().AsIntegerOrNull();
+                var mobileApiKey = actionContext.HttpContext.Request.Headers["X-Rock-Mobile-Api-Key"].First();
+#else
                 var appId = actionContext.Request.Headers.GetValues( "X-Rock-App-Id" ).First().AsIntegerOrNull();
                 var mobileApiKey = actionContext.Request.Headers.GetValues( "X-Rock-Mobile-Api-Key" ).First();
+#endif
 
                 if ( appId.HasValue )
                 {

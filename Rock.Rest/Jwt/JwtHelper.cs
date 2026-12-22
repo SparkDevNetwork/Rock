@@ -18,7 +18,11 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+#if REVIEW_NET
+using Microsoft.EntityFrameworkCore;
+#else
 using System.Data.Entity;
+#endif
 using System.Diagnostics;
 using System.IdentityModel.Tokens.Jwt;
 using System.Linq;
@@ -391,7 +395,7 @@ namespace Rock.Rest.Jwt
             return _configurationManagerCache.GetOrAdd( jwksJsonFileUrl, url =>
             {
                 var httpDocumentRetriever = new HttpDocumentRetriever();
-                httpDocumentRetriever.RequireHttps = !System.Web.Hosting.HostingEnvironment.IsDevelopmentEnvironment;
+                httpDocumentRetriever.RequireHttps = !RockApp.Current.HostingSettings.IsDevelopmentEnvironment;
                 return new ConfigurationManager<OpenIdConnectConfiguration>(
                     url,
                     new OpenIdConnectConfigurationRetriever(),

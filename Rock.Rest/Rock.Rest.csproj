@@ -1,7 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net472</TargetFramework>
+    <TargetFrameworks>net472;net10.0</TargetFrameworks>
     <PackageId>RockRMS.Rock.Rest</PackageId>
     <GenerateDocumentationFile>True</GenerateDocumentationFile>
     <RockWebPath>..\RockWeb</RockWebPath>
@@ -15,6 +15,15 @@
     <None Remove="Swagger\CustomAssets\v2\index.html" />
   </ItemGroup>
 
+  <ItemGroup Condition=" '$(TargetFramework)' != 'net472' ">
+    <Compile Remove="Binders\**\*.cs" />
+    <Compile Remove="Controllers\**\*.cs" />
+    <Compile Remove="Handler\**\*.cs" />
+    <Compile Remove="Swagger\**\*.cs" />
+    <Compile Remove="Utility\**\*.cs" />
+    <Compile Remove="Validation\**\*.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <EmbeddedResource Include="Swagger\CustomAssets\index.html" />
     <EmbeddedResource Include="Swagger\CustomAssets\screen.css" />
@@ -22,7 +31,7 @@
     <EmbeddedResource Include="Swagger\CustomAssets\v2\index.html" />
   </ItemGroup>
 
-  <ItemGroup>
+  <ItemGroup Condition=" '$(TargetFramework)' == 'net472' ">
     <PackageReference Include="Ical.Net" Version="4.2.0" />
     <PackageReference Include="ImageResizer" Version="4.2.8" />
     <PackageReference Include="Microsoft.AspNet.WebApi.Cors" Version="5.2.9" />
@@ -37,6 +46,10 @@
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.15.0" />
     <PackageReference Include="System.Linq.Dynamic.Core" Version="1.7.0" />
     <PackageReference Include="System.Runtime.CompilerServices.Unsafe" Version="6.1.2" />
+  </ItemGroup>
+
+  <ItemGroup Condition=" '$(TargetFramework)' != 'net472' ">
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
   <ItemGroup>
@@ -57,6 +70,9 @@
     <Reference Include="Rock.Common.Tv">
       <HintPath>..\libs\Rock.Common.Tv\Rock.Common.Tv.dll</HintPath>
     </Reference>
+  </ItemGroup>
+
+  <ItemGroup Condition=" '$(TargetFramework)' == 'net472' ">
     <Reference Include="System.ComponentModel.Composition" />
     <Reference Include="System.IO.Compression" />
     <Reference Include="System.ServiceModel" />

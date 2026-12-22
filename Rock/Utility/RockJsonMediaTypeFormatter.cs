@@ -14,20 +14,22 @@
 // limitations under the License.
 // </copyright>
 //
-#if REVIEW_NETFRAMEWORK
 using System;
 using System.Collections.Generic;
+#if REVIEW_NETFRAMEWORK
 using System.Data.Entity;
 using System.Linq;
 using System.Net.Http.Formatting;
 using System.Text;
 using System.Web;
+#endif
 
 using Rock.Configuration;
 using Rock.Web.Cache;
 
 namespace Rock.Utility
 {
+#if REVIEW_NETFRAMEWORK
     /// <summary>
     /// 
     /// </summary>
@@ -471,6 +473,7 @@ namespace Rock.Utility
             }
         }
     }
+#endif
 
     /// <summary>
     /// Decides which attributes hold secrets that REST readers may only receive
@@ -613,4 +616,3 @@ namespace Rock.Utility
         }
     }
 }
-#endif

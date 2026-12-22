@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+#if NETFRAMEWORK
 using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
@@ -197,3 +198,4 @@ namespace Rock.Rest
         #endregion
     }
 }
+#endif

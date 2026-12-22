@@ -40,6 +40,8 @@ using IActionResult = System.Web.Http.IHttpActionResult;
 using RoutePrefixAttribute = System.Web.Http.RoutePrefixAttribute;
 using RouteAttribute = System.Web.Http.RouteAttribute;
 using HttpPostAttribute = System.Web.Http.HttpPostAttribute;
+#else
+using RoutePrefixAttribute = Microsoft.AspNetCore.Mvc.RouteAttribute;
 #endif
 
 namespace Rock.Rest.v2
@@ -106,7 +108,11 @@ namespace Rock.Rest.v2
 
                 var agent = _agentBuilder.Build( agentCache.Id );
 
+#if REVIEW_NETFRAMEWORK
                 using ( var contentStream = await Request.Content.ReadAsStreamAsync() )
+#else
+                var contentStream = Request.Body;
+#endif
                 {
                     var mcpRequest = new McpRequest
                     {
@@ -117,9 +123,14 @@ namespace Rock.Rest.v2
 
                     if ( mcpResponse.Content == null )
                     {
+#if REVIEW_NETFRAMEWORK
                         return StatusCode( HttpStatusCode.Accepted );
+#else
+                        return StatusCode( Microsoft.AspNetCore.Http.StatusCodes.Status202Accepted );
+#endif
                     }
 
+#if REVIEW_NETFRAMEWORK
                     var result = new HttpResponseMessage( HttpStatusCode.OK )
                     {
                         Content = new StreamContent( mcpResponse.Content )
@@ -128,6 +139,9 @@ namespace Rock.Rest.v2
                     result.Content.Headers.ContentType = new MediaTypeHeaderValue( "application/json" );
 
                     return ResponseMessage( result );
+#else
+                    return File( mcpResponse.Content, "application/json" );
+#endif
                 }
             }
         }
@@ -171,20 +185,31 @@ namespace Rock.Rest.v2
 
                 var agent = _agentBuilder.Build( agentCache.Id );
 
+#if REVIEW_NETFRAMEWORK
                 using ( var contentStream = await Request.Content.ReadAsStreamAsync() )
+#endif
                 {
                     var mcpRequest = new McpRequest
                     {
+#if REVIEW_NETFRAMEWORK
                         Content = contentStream
+#else
+                        Content = Request.Body
+#endif
                     };
 
                     var mcpResponse = await _mcpServer.HandleRequestAsync( agent, mcpRequest, cancellationToken );
 
                     if ( mcpResponse.Content == null )
                     {
+#if REVIEW_NETFRAMEWORK
                         return StatusCode( HttpStatusCode.Accepted );
+#else
+                        return Accepted();
+#endif
                     }
 
+#if REVIEW_NETFRAMEWORK
                     var result = new HttpResponseMessage( HttpStatusCode.OK )
                     {
                         Content = new StreamContent( mcpResponse.Content )
@@ -193,6 +218,9 @@ namespace Rock.Rest.v2
                     result.Content.Headers.ContentType = new MediaTypeHeaderValue( "application/json" );
 
                     return ResponseMessage( result );
+#else
+                    return File( mcpResponse.Content, "application/json" );
+#endif
                 }
             }
         }

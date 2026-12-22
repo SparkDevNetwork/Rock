@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+#if NETFRAMEWORK
 using System.Collections.Generic;
 using System.Web.Http.Routing;
 
@@ -51,3 +52,4 @@ namespace Rock.Rest.Constraints
         }
     }
 }
+#endif

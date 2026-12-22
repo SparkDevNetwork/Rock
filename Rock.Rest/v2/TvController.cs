@@ -29,6 +29,10 @@ using System.Web;
 using System.Web.Http;
 #endif
 
+#if REVIEW_NET
+using Microsoft.EntityFrameworkCore;
+#endif
+
 using Newtonsoft.Json;
 
 using Rock.Configuration;
@@ -50,6 +54,10 @@ using HttpPostAttribute = System.Web.Http.HttpPostAttribute;
 using IActionResult = System.Web.Http.IHttpActionResult;
 using RoutePrefixAttribute = System.Web.Http.RoutePrefixAttribute;
 using RouteAttribute = System.Web.Http.RouteAttribute;
+#else
+using Microsoft.AspNetCore.Mvc;
+
+using RoutePrefixAttribute = Microsoft.AspNetCore.Mvc.RouteAttribute;
 #endif
 
 namespace Rock.Rest.v2.Controllers
@@ -168,7 +176,11 @@ namespace Rock.Rest.v2.Controllers
             }
 
             // Get requested cache control from client (client trumps server. We'll use this to set the response header to help inform any CDNs
+#if REVIEW_NETFRAMEWORK
             var cacheRequest = this.Request.GetHeader( "X-Rock-Tv-RequestedCacheControl" );
+#else
+            var cacheRequest = this.Request.Headers.TryGetValue( "X-Rock-Tv-RequestedCacheControl", out var cacheRequestValues ) ? cacheRequestValues.FirstOrDefault() : null;
+#endif
             if ( cacheRequest.IsNotNullOrWhiteSpace() )
             {
                 var cacheParts = cacheRequest.Split( ':' );
@@ -241,7 +253,11 @@ namespace Rock.Rest.v2.Controllers
                 mergeFields.Add( "IsDemoModeEnabled", RockRequestContext.GetHeader( "X-Rock-IsDemoModeEnabled" ) );
 
                 // Get device data
+#if REVIEW_NETFRAMEWORK
                 var deviceData = this.Request.GetHeader( "X-Rock-DeviceData" );
+#else
+                var deviceData = this.Request.Headers.TryGetValue( "X-Rock-DeviceData", out var deviceDataValues ) ? deviceDataValues.FirstOrDefault() : null;
+#endif
 
                 if ( deviceData.IsNotNullOrWhiteSpace() )
                 {
@@ -282,7 +298,11 @@ namespace Rock.Rest.v2.Controllers
         public IActionResult PostInteractions( [FromBody] List<TvInteractionSession> sessions, Guid? personalDeviceGuid = null )
         {
             var person = GetPerson();
+#if REVIEW_NETFRAMEWORK
             var ipAddress = System.Web.HttpContext.Current?.Request?.UserHostAddress;
+#else
+            var ipAddress = RockRequestContext.ClientInformation.IpAddress;
+#endif
             var personSessionId = InteractionService.GetPersonSessionIdForInteraction( RockRequestContext );
 
             using ( var rockContext = RockApp.Current.CreateRockContext() )
@@ -298,7 +318,11 @@ namespace Rock.Rest.v2.Controllers
                 // Check to see if we have a site and the API key is valid.
                 if ( TvHelper.GetCurrentApplicationSite() == null )
                 {
+#if REVIEW_NETFRAMEWORK
                     return StatusCode( System.Net.HttpStatusCode.Forbidden );
+#else
+                    return StatusCode( ( int ) System.Net.HttpStatusCode.Forbidden );
+#endif
                 }
 
                 // Get the personal device identifier if they provided it's unique identifier.
@@ -488,7 +512,11 @@ namespace Rock.Rest.v2.Controllers
             var response = new HttpResponseMessage();
             var authCode = string.Empty;
 
+#if REVIEW_NETFRAMEWORK
             var deviceData = JsonConvert.DeserializeObject<DeviceData>( this.Request.GetHeader( "X-Rock-DeviceData" ) );
+#else
+            var deviceData = JsonConvert.DeserializeObject<DeviceData>( this.Request.Headers["X-Rock-DeviceData"] );
+#endif
             var site = SiteCache.Get( siteId );
 
             var authGenerationCount = 0;
@@ -498,7 +526,11 @@ namespace Rock.Rest.v2.Controllers
             var remoteAuthenticationSessionService = new RemoteAuthenticationSessionService( rockContext );
 
             // Get client IP
+#if REVIEW_NETFRAMEWORK
             var clientIp = WebRequestHelper.GetClientIpAddress( new HttpRequestWrapper( HttpContext.Current?.Request ) );
+#else
+            var clientIp = RockRequestContext.ClientInformation.IpAddress;
+#endif
 
             var expireDateTime = RockDateTime.Now.AddMinutes( _codeReusePeriodInMinutes );
 
@@ -562,7 +594,11 @@ namespace Rock.Rest.v2.Controllers
             var loginPageReference = site.LoginPageReference;
             loginPageReference.Parameters.AddOrReplace( "AuthCode", authCode );
 
+#if REVIEW_NETFRAMEWORK
             var qrData = HttpUtility.UrlEncode( $"{GlobalAttributesCache.Value( "PublicApplicationRoot" ).TrimEnd( '/' )}{loginPageReference.BuildUrl()}" );
+#else
+            var qrData = $"{GlobalAttributesCache.Value( "PublicApplicationRoot" ).TrimEnd( '/' )}{loginPageReference.BuildUrl()}".UrlEncode();
+#endif
             authReturn.AuthenticationUrlQrCode = $"{GlobalAttributesCache.Value( "PublicApplicationRoot" )}GetQRCode.ashx?data={qrData}&outputType=png";
 
             response.Content = new StringContent( authReturn.ToJson(), System.Text.Encoding.UTF8, "application/json" );
@@ -615,7 +651,11 @@ namespace Rock.Rest.v2.Controllers
             }
 
             // Get requested cache control from client (client trumps server. We'll use this to set the response header to help inform any CDNs
+#if REVIEW_NETFRAMEWORK
             var cacheRequest = this.Request.GetHeader( "X-Rock-Tv-RequestedCacheControl" );
+#else
+            var cacheRequest = this.Request.Headers.TryGetValue( "X-Rock-Tv-RequestedCacheControl", out var cacheRequestValues ) ? cacheRequestValues.FirstOrDefault() : null;
+#endif
 
             if ( cacheRequest.IsNotNullOrWhiteSpace() )
             {
@@ -689,7 +729,11 @@ namespace Rock.Rest.v2.Controllers
                 mergeFields.Add( "IsDemoModeEnabled", RockRequestContext.GetHeader( "X-Rock-IsDemoModeEnabled" ) );
 
                 // Get device data
+#if REVIEW_NETFRAMEWORK
                 var deviceData = this.Request.GetHeader( "X-Rock-DeviceData" );
+#else
+                var deviceData = this.Request.Headers.TryGetValue( "X-Rock-DeviceData", out var deviceDataValues ) ? deviceDataValues.FirstOrDefault() : null;
+#endif
 
                 if ( deviceData.IsNotNullOrWhiteSpace() )
                 {
@@ -742,13 +786,21 @@ namespace Rock.Rest.v2.Controllers
             var response = new HttpResponseMessage();
             var authCheckResponse = new AuthCodeCheckResponse();
 
+#if REVIEW_NETFRAMEWORK
             var deviceData = JsonConvert.DeserializeObject<DeviceData>( this.Request.GetHeader( "X-Rock-DeviceData" ) );
+#else
+            var deviceData = JsonConvert.DeserializeObject<DeviceData>( this.Request.Headers["X-Rock-DeviceData"] );
+#endif
 
             var rockContext = RockApp.Current.CreateRockContext();
             var remoteAuthenticationSessionService = new RemoteAuthenticationSessionService( rockContext );
 
             // Get client Ip address
+#if REVIEW_NETFRAMEWORK
             var clientIp = WebRequestHelper.GetClientIpAddress( new HttpRequestWrapper( HttpContext.Current?.Request ) );
+#else
+            var clientIp = RockRequestContext.ClientInformation.IpAddress;
+#endif
 
             var expireDateTime = RockDateTime.Now.AddMinutes( _codeReusePeriodInMinutes );
 
@@ -770,7 +822,11 @@ namespace Rock.Rest.v2.Controllers
                 validatedSession.SessionEndDateTime = RockDateTime.Now;
                 rockContext.SaveChanges();
 
+#if REVIEW_NETFRAMEWORK
                 authCheckResponse.CurrentPerson = TvHelper.GetTvPerson( validatedSession.AuthorizedPersonAlias.Person );
+#else
+                throw new NotImplementedException();
+#endif
 
                 // Obsolete property because of incorrect spelling.
 #pragma warning disable
@@ -825,14 +881,26 @@ namespace Rock.Rest.v2.Controllers
         private IActionResult GetCommonLaunchPacket()
         {
             // Read site Id from the request header
+#if REVIEW_NETFRAMEWORK
             var siteId = this.Request.GetHeader( "X-Rock-App-Id" ).AsIntegerOrNull();
+#else
+            var siteId = this.Request.Headers.TryGetValue( "X-Rock-App-Id", out var siteIdValues ) ? siteIdValues.FirstOrDefault().AsIntegerOrNull() : null;
+#endif
 
             // Get device data from the request header
             // Get device data
+#if REVIEW_NETFRAMEWORK
             var deviceData = JsonConvert.DeserializeObject<DeviceData>( this.Request.GetHeader( "X-Rock-DeviceData" ) );
+#else
+            var deviceData = JsonConvert.DeserializeObject<DeviceData>( this.Request.Headers["X-Rock-DeviceData"] );
+#endif
             if ( deviceData == null )
             {
+#if REVIEW_NETFRAMEWORK
                 StatusCode( HttpStatusCode.InternalServerError );
+#else
+                StatusCode( ( int ) HttpStatusCode.InternalServerError );
+#endif
             }
 
             if ( !siteId.HasValue )
@@ -859,6 +927,7 @@ namespace Rock.Rest.v2.Controllers
 
                 if ( person != null )
                 {
+#if REVIEW_NETFRAMEWORK
                     // TODO: Reading identity from the Web API principal (GetUserPrincipal /
                     // Identity.Name) is the legacy pattern; this should resolve the current
                     // person / user from RockRequestContext / PersonSession instead. Left as-is
@@ -910,6 +979,9 @@ namespace Rock.Rest.v2.Controllers
                             }
                         );
                     }
+#else
+                    throw new NotImplementedException();
+#endif
                 }
 
                 // Get or create the personal device.
@@ -982,7 +1054,11 @@ namespace Rock.Rest.v2.Controllers
             catch ( Exception )
             {
                 // Ooops...
+#if REVIEW_NETFRAMEWORK
                 return StatusCode( HttpStatusCode.InternalServerError );
+#else
+                return StatusCode( ( int ) HttpStatusCode.InternalServerError );
+#endif
             }
         }
 

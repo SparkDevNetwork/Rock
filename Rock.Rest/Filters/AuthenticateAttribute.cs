@@ -28,6 +28,14 @@ using System.Web.Http.Filters;
 
 using Microsoft.Extensions.DependencyInjection;
 
+#if REVIEW_NET
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.Mvc.Filters;
+
+using HttpActionContext = Microsoft.AspNetCore.Mvc.Filters.AuthorizationFilterContext;
+#endif
+
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Enums.Security;
@@ -43,8 +51,14 @@ namespace Rock.Rest.Filters
     /// 
     /// </summary>
     /// <seealso cref="System.Web.Http.Filters.AuthorizationFilterAttribute" />
+#if REVIEW_NETFRAMEWORK
     public class AuthenticateAttribute : AuthorizationFilterAttribute
+#else
+    [AttributeUsage( AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = true, Inherited = true )]
+    public class AuthenticateAttribute : System.Attribute, IAuthorizationFilter
+#endif
     {
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Standard Claims needed for OIDC Authentication.
         /// </summary>
@@ -65,12 +79,17 @@ namespace Rock.Rest.Filters
             /// </summary>
             public const string Scope = "scope";
         }
+#endif
 
         /// <summary>
         /// Calls when a process requests authorization.
         /// </summary>
         /// <param name="actionContext">The action context, which encapsulates information for using <see cref="T:System.Web.Http.Filters.AuthorizationFilterAttribute" />.</param>
+#if REVIEW_NETFRAMEWORK
         public override void OnAuthorization( HttpActionContext actionContext )
+#else
+        public void OnAuthorization( HttpActionContext actionContext )
+#endif
         {
             // Each helper attempts one authentication state and returns true when
             // it has handled the request - either by authenticating the caller or
@@ -82,10 +101,14 @@ namespace Rock.Rest.Filters
                 return;
             }
 
+            // Rock.Oidc, which issues and validates these tokens, has not been
+            // converted to .NET Core. Until it is, nothing there can send one.
+#if REVIEW_NETFRAMEWORK
             if ( TryAuthenticateFromOidcToken( actionContext ) )
             {
                 return;
             }
+#endif
 
             if ( TryAuthenticateFromApiKey( actionContext ) )
             {
@@ -161,7 +184,11 @@ namespace Rock.Rest.Filters
             // current user having been established as a PIN login upstream.
             if ( IsPinAuthentication( currentUser ) )
             {
+#if REVIEW_NETFRAMEWORK
                 actionContext.Response = new HttpResponseMessage( HttpStatusCode.Unauthorized );
+#else
+                actionContext.Result = new UnauthorizedResult();
+#endif
                 return true;
             }
 
@@ -176,12 +203,17 @@ namespace Rock.Rest.Filters
             if ( currentUser != null )
             {
                 var principal = new GenericPrincipal( new GenericIdentity( currentUser.UserName ), null );
+#if REVIEW_NETFRAMEWORK
                 actionContext.Request.SetUserPrincipal( principal );
+#else
+                actionContext.HttpContext.User = principal;
+#endif
             }
 
             return true;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Attempts to authenticate the request from an ASOS (OpenID Connect)
         /// bearer token. The token's client must be approved for user API access,
@@ -278,6 +310,7 @@ namespace Rock.Rest.Filters
                 return true;
             }
         }
+#endif
 
         /// <summary>
         /// Attempts to authenticate the request from a Rock API key, supplied
@@ -294,8 +327,12 @@ namespace Rock.Rest.Filters
 
             if ( string.IsNullOrWhiteSpace( authToken ) )
             {
+#if REVIEW_NETFRAMEWORK
                 string queryString = actionContext.Request.RequestUri.Query;
                 authToken = System.Web.HttpUtility.ParseQueryString( queryString ).Get( "apikey" );
+#else
+                authToken = actionContext.HttpContext.Request.Query["apikey"];
+#endif
             }
 
             if ( string.IsNullOrWhiteSpace( authToken ) )
@@ -330,13 +367,21 @@ namespace Rock.Rest.Filters
             // PIN authentications are not permitted to access the REST API.
             if ( IsPinAuthentication( userLogin ) )
             {
+#if REVIEW_NETFRAMEWORK
                 actionContext.Response = new HttpResponseMessage( HttpStatusCode.Unauthorized );
+#else
+                actionContext.Result = new UnauthorizedResult();
+#endif
                 return true;
             }
 
             var identity = new GenericIdentity( userLogin.UserName );
             var principal = new GenericPrincipal( identity, null );
+#if REVIEW_NETFRAMEWORK
             actionContext.Request.SetUserPrincipal( principal );
+#else
+            actionContext.HttpContext.User = principal;
+#endif
 
             // API-key requests participate in PersonSession via a long-lived
             // ApiKey-source session, which SignInWithApiKey finds or creates,
@@ -393,7 +438,11 @@ namespace Rock.Rest.Filters
                 // PIN authentications are not permitted to access the REST API.
                 if ( IsPinAuthentication( userLogin ) )
                 {
+#if REVIEW_NETFRAMEWORK
                     actionContext.Response = new HttpResponseMessage( HttpStatusCode.Unauthorized );
+#else
+                    actionContext.Result = new UnauthorizedResult();
+#endif
                     return true;
                 }
 
@@ -403,7 +452,11 @@ namespace Rock.Rest.Filters
                 {
                     var identity = new GenericIdentity( userLogin.UserName );
                     var principal = new GenericPrincipal( identity, null );
+#if REVIEW_NETFRAMEWORK
                     actionContext.Request.SetUserPrincipal( principal );
+#else
+                    actionContext.HttpContext.User = principal;
+#endif
                     SetRequestContextUser( actionContext, userLogin );
                 }
 
@@ -415,7 +468,11 @@ namespace Rock.Rest.Filters
 
             if ( person != null )
             {
+#if REVIEW_NETFRAMEWORK
                 actionContext.Request.Properties.Add( "Person", person );
+#else
+                TryGetRequestContext( actionContext )?.SetCurrentIdentity( person, null );
+#endif
                 return true;
             }
 
@@ -442,7 +499,11 @@ namespace Rock.Rest.Filters
         /// <returns><c>true</c> if the action accepts the scope; otherwise <c>false</c>.</returns>
         private static bool ActionHasRequiredScope( HttpActionContext actionContext, string scope )
         {
+#if REVIEW_NETFRAMEWORK
             return actionContext.ActionDescriptor is ReflectedHttpActionDescriptor descriptor
+#else
+            return actionContext.ActionDescriptor is ControllerActionDescriptor descriptor
+#endif
                 && descriptor.MethodInfo.GetCustomAttribute<RequiredScopeAttribute>() is RequiredScopeAttribute attribute
                 && attribute.Scopes.Contains( scope );
         }
@@ -457,7 +518,11 @@ namespace Rock.Rest.Filters
         private bool TryRetrieveHeader( HttpActionContext actionContext, string key, out string value )
         {
             value = null;
+#if REVIEW_NETFRAMEWORK
             var hasValue = actionContext.Request.Headers.TryGetValues( key, out var values );
+#else
+            var hasValue = actionContext.HttpContext.Request.Headers.TryGetValue( key, out var values );
+#endif
             hasValue = hasValue && values.Any();
 
             if ( hasValue )
@@ -523,6 +588,7 @@ namespace Rock.Rest.Filters
         /// <returns>The current <see cref="RockRequestContext"/>, or <c>null</c>.</returns>
         internal static RockRequestContext TryGetRequestContext( HttpActionContext actionContext )
         {
+#if REVIEW_NETFRAMEWORK
             if ( !actionContext.Request.Properties.TryGetValue( "RockServiceProvider", out var objectProvider )
                 || !( objectProvider is IServiceProvider serviceProvider ) )
             {
@@ -530,6 +596,9 @@ namespace Rock.Rest.Filters
             }
 
             return serviceProvider.GetService<IRockRequestContextAccessor>()?.RockRequestContext;
+#else
+            return actionContext.HttpContext.RequestServices?.GetService<IRockRequestContextAccessor>()?.RockRequestContext;
+#endif
         }
     }
 }

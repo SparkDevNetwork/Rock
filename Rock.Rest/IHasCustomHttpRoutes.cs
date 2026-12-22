@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+#if NETFRAMEWORK
 using System.Web.Http;
 
 namespace Rock.Rest
@@ -32,3 +33,4 @@ namespace Rock.Rest
         void AddRoutes( HttpRouteCollection routes );
     }
 }
+#endif

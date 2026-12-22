@@ -23,7 +23,13 @@ using System.Text.RegularExpressions;
 using System.Web.Http;
 using System.Web.Http.Controllers;
 using System.Web.Http.Filters;
+#if REVIEW_NET
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.Mvc.Filters;
+#else
 using System.Web.Http.ModelBinding;
+#endif
 
 using Rock.Data;
 using Rock.Model;
@@ -35,6 +41,39 @@ namespace Rock.Rest.Filters
     /// Class RockCacheabilityAttribute.
     /// Implements the <see cref="System.Web.Http.Filters.ActionFilterAttribute" />
     /// </summary>
+#if REVIEW_NET
+    public class RockCacheabilityAttribute : System.Attribute, IAsyncActionFilter
+    {
+        /// <inheritdoc/>
+        public async Task OnActionExecutionAsync( ActionExecutingContext actionContext, ActionExecutionDelegate next )
+        {
+            await next();
+
+            var reflectedHttpActionDescriptor = ( ControllerActionDescriptor ) actionContext.ActionDescriptor;
+            var actionMethod = actionContext.HttpContext.Request.Method;
+            var controller = reflectedHttpActionDescriptor;
+
+            RestActionCache restActionCache;
+            var apiId = RestControllerService.GetApiId( reflectedHttpActionDescriptor.MethodInfo, actionMethod, controller.ControllerName, out var restActionGuid );
+
+            if ( restActionGuid.HasValue )
+            {
+                restActionCache = RestActionCache.Get( restActionGuid.Value );
+            }
+            else
+            {
+#pragma warning disable CS0618 // Type or member is obsolete
+                restActionCache = RestActionCache.Get( apiId );
+#pragma warning restore CS0618 // Type or member is obsolete
+            }
+
+            if ( restActionCache != null && restActionCache.CacheControlHeader.IsNotNullOrWhiteSpace() )
+            {
+                actionContext.HttpContext.Response.Headers["Cache-Control"] = restActionCache.CacheControlHeader;
+            }
+        }
+    }
+#else
     public class RockCacheabilityAttribute : ActionFilterAttribute
     {
         /// <summary>
@@ -81,4 +120,5 @@ namespace Rock.Rest.Filters
             }
         }
     }
+#endif
 }

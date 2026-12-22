@@ -16,8 +16,13 @@
 //
 using System;
 using System.Collections.Generic;
-using System.Data.Entity.Infrastructure;
 using System.Linq;
+
+#if REVIEW_NET
+using DbEntityEntry = Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry;
+#else
+using System.Data.Entity.Infrastructure;
+#endif
 
 using Rock.Data;
 using Rock.Model;
@@ -577,7 +582,13 @@ namespace Rock.Rest
         /// <returns><c>true</c> if the record's content was changed; otherwise <c>false</c>.</returns>
         private static bool HasContentChanged( DbEntityEntry entry, ICollection<string> protectedPropertyNames )
         {
-            return entry.CurrentValues.PropertyNames
+#if REVIEW_NET
+            var propertyNames = entry.CurrentValues.Properties.Select( p => p.Name );
+#else
+            var propertyNames = entry.CurrentValues.PropertyNames;
+#endif
+
+            return propertyNames
                 .Where( name => !protectedPropertyNames.Contains( name ) && !AuditPropertyNames.Contains( name ) )
                 .Any( name => IsChanged( entry, name ) );
         }

@@ -340,6 +340,8 @@ namespace Rock.Lava
                 {
                     currentPerson = httpContext.Items[currentPersonKey] as Person;
                 }
+#else
+                currentPerson = Rock.Net.RockRequestContextAccessor.Current?.CurrentPerson;
 #endif
             }
 

@@ -31,6 +31,12 @@ using System.Web.Http.OData;
 
 using Microsoft.Extensions.DependencyInjection;
 
+#if REVIEW_NET
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+#endif
+
+using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
 using Rock.Net;
@@ -55,8 +61,12 @@ namespace Rock.Rest
     /// Supports ODataV3 Queries and ODataRouting
     /// </summary>
     /// <seealso cref="System.Web.Http.ApiController" />
+#if REVIEW_NET
+    public class ApiControllerBase : ControllerBase
+#else
     [ODataRouting]
     public class ApiControllerBase : ApiController
+#endif
     {
         /// <summary>
         /// Gets the rock request context that describes the current request
@@ -66,6 +76,9 @@ namespace Rock.Rest
         /// The rock request context that describes the current request
         /// being made.
         /// </value>
+#if REVIEW_NET
+        public RockRequestContext RockRequestContext => RockRequestContextAccessor.Current;
+#else
         public RockRequestContext RockRequestContext { get; private set; }
 
         /// <inheritdoc/>
@@ -78,6 +91,7 @@ namespace Rock.Rest
 
             return base.ExecuteAsync( controllerContext, cancellationToken );
         }
+#endif
 
         /// <summary>
         /// Gets the currently logged in Person
@@ -109,17 +123,25 @@ namespace Rock.Rest
         /// <param name="controller">The ApiController instance that is looking up the current person.</param>
         /// <param name="rockContext">The rock context. Retained for signature compatibility; no longer used by this method.</param>
         /// <returns>The current <see cref="Person"/>, or <c>null</c> when the request is anonymous.</returns>
+#if REVIEW_NETFRAMEWORK
         internal static Rock.Model.Person GetPerson( ApiController controller, RockContext rockContext )
+#else
+        internal static Rock.Model.Person GetPerson( ControllerBase controller, RockContext rockContext )
+#endif
         {
+#if REVIEW_NETFRAMEWORK
             if ( controller.Request.Properties.Keys.Contains( "Person" ) )
             {
                 return controller.Request.Properties["Person"] as Person;
             }
+#endif
 
             var person = ( controller as ApiControllerBase )?.RockRequestContext?.CurrentPerson;
             if ( person != null )
             {
+#if REVIEW_NETFRAMEWORK
                 controller.Request.Properties.Add( "Person", person );
+#endif
                 return person;
             }
 
@@ -191,6 +213,7 @@ namespace Rock.Rest
         /// <returns><c>true</c> if the current person has access; otherwise, <c>false</c>.</returns>
         protected bool IsCurrentPersonAuthorized( string securityAction )
         {
+#if REVIEW_NETFRAMEWORK
             if ( ActionContext.ActionDescriptor is ReflectedHttpActionDescriptor actionDescriptor )
             {
                 var restGuid = actionDescriptor.MethodInfo.GetCustomAttribute<SystemGuid.RestActionGuidAttribute>()?.Guid;
@@ -202,6 +225,16 @@ namespace Rock.Rest
                     return restAction?.IsAuthorized( securityAction, RockRequestContext.CurrentPerson ) ?? false;
                 }
             }
+#else
+            var restGuid = ControllerContext.ActionDescriptor.MethodInfo.GetCustomAttribute<SystemGuid.RestActionGuidAttribute>()?.Guid;
+
+            if ( restGuid.HasValue )
+            {
+                var restAction = RestActionCache.Get( restGuid.Value );
+
+                return restAction?.IsAuthorized( securityAction, RockRequestContext.CurrentPerson ) ?? false;
+            }
+#endif
 
             return false;
         }
@@ -483,11 +516,16 @@ namespace Rock.Rest
         /// <returns><c>true</c> if the entity is tracked by the context; otherwise <c>false</c>.</returns>
         private static bool IsTrackedEntity( object entity, DbContext context )
         {
+#if REVIEW_NETFRAMEWORK
             return context != null && context.Entry( entity ).State != System.Data.Entity.EntityState.Detached;
+#else
+            return context != null && context.Entry( entity ).State != Microsoft.EntityFrameworkCore.EntityState.Detached;
+#endif
         }
 
         #region .NET Core compatible methods
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Returns a response object to indicate that no content was generated.
         /// </summary>
@@ -532,6 +570,7 @@ namespace Rock.Rest
 
             return new NegotiatedContentResult<HttpError>( HttpStatusCode.InternalServerError, error, this );
         }
+#endif
 
         #endregion
     }

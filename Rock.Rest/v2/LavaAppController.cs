@@ -17,6 +17,9 @@
 
 using System;
 using System.Diagnostics;
+#if REVIEW_NET
+using System.Linq;
+#endif
 using System.Net;
 using System.Net.Http;
 using System.Text;
@@ -35,6 +38,11 @@ using HttpPostAttribute = System.Web.Http.HttpPostAttribute;
 using IActionResult = System.Web.Http.IHttpActionResult;
 using RouteAttribute = System.Web.Http.RouteAttribute;
 using RoutePrefixAttribute = System.Web.Http.RoutePrefixAttribute;
+#else
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+
+using RoutePrefixAttribute = Microsoft.AspNetCore.Mvc.RouteAttribute;
 #endif
 
 namespace Rock.Rest.v2
@@ -160,20 +168,13 @@ namespace Rock.Rest.v2
         {
             var context = ProcessEndpointRequest( applicationSlug, endpointSlug );
 
-            // Create response
-            HttpResponseMessage responseMessage = new HttpResponseMessage( context.EndpointResponse.ResponseStatus );
-            if ( context.EndpointResponse.Content != null )
+            // The endpoint is not always resolved (a 404 short-circuits before it is
+            // known), so fall back to the historical default in that case.
+            var contentType = context.LavaEndpoint?.ContentType;
+
+            if ( contentType.IsNullOrWhiteSpace() )
             {
-                // The endpoint is not always resolved (a 404 short-circuits before it is
-                // known), so fall back to the historical default in that case.
-                var contentType = context.LavaEndpoint?.ContentType;
-
-                if ( contentType.IsNullOrWhiteSpace() )
-                {
-                    contentType = DefaultContentType;
-                }
-
-                responseMessage.Content = new StringContent( context.EndpointResponse.Content, Encoding.UTF8, contentType );
+                contentType = DefaultContentType;
             }
 
             /*
@@ -192,6 +193,16 @@ namespace Rock.Rest.v2
                 ? "no-store"
                 : context.LavaEndpoint?.CacheControlHeader.ToStringSafe();
 
+#if REVIEW_NET
+            return new LavaContentResult( context.EndpointResponse.ResponseStatus, context.EndpointResponse.Content, contentType, cacheHeader );
+#else
+            // Create response
+            HttpResponseMessage responseMessage = new HttpResponseMessage( context.EndpointResponse.ResponseStatus );
+            if ( context.EndpointResponse.Content != null )
+            {
+                responseMessage.Content = new StringContent( context.EndpointResponse.Content, Encoding.UTF8, contentType );
+            }
+
             if ( cacheHeader.IsNotNullOrWhiteSpace() )
             {
                 responseMessage.Headers.Add( "Cache-Control", cacheHeader );
@@ -199,6 +210,7 @@ namespace Rock.Rest.v2
 
             // Return results
             return ResponseMessage( responseMessage );
+#endif
         }
 
         /// <summary>
@@ -257,8 +269,13 @@ namespace Rock.Rest.v2
                 return true;
             }
 
+#if REVIEW_NETFRAMEWORK
             if ( HttpContext.Current.Request.Headers[HeaderKeys.CrossSiteForgeryFlag] == null
                     || HttpContext.Current.Request.Headers[HeaderKeys.CrossSiteForgeryFlag].AsBoolean() != true )
+#else
+            if ( Request.Headers.ContainsKey( HeaderKeys.CrossSiteForgeryFlag ) == false
+                    || Request.Headers[HeaderKeys.CrossSiteForgeryFlag].FirstOrDefault().AsBoolean() != true )
+#endif
             {
                 context.EndpointResponse.ResponseStatus = HttpStatusCode.Unauthorized;
                 context.EndpointResponse.Message = "CSRF token is missing. Please ensure your request includes the appropriate security headers.";
@@ -337,7 +354,11 @@ namespace Rock.Rest.v2
             }
 
             // Get Lava Endpoint
+#if REVIEW_NETFRAMEWORK
             context.LavaEndpoint = context.LavaApplication.GetEndpoint( context.EndpointSlug, LavaEndpoint.GetHttpMethodFromRequestMethod( Request.Method ) );
+#else
+            context.LavaEndpoint = context.LavaApplication.GetEndpoint( context.EndpointSlug, LavaEndpoint.GetHttpMethodFromString( Request.Method ) );
+#endif
 
             if ( context.LavaEndpoint == null || !context.LavaEndpoint.IsActive )
             {
@@ -355,7 +376,11 @@ namespace Rock.Rest.v2
         /// <param name="context"></param>
         private void MergeRequest( EndpointExecutionContext context )
         {
+#if REVIEW_NETFRAMEWORK
             var mergeFields = LavaApplicationRequestHelpers.RequestToDictionary( HttpContext.Current.Request, context.CurrentPerson );
+#else
+            var mergeFields = LavaApplicationRequestHelpers.RequestToDictionary( RockRequestContext );
+#endif
             mergeFields.Add( "ConfigurationRigging", context.LavaApplication.ConfigurationRigging );
 
             var content = string.Empty;
@@ -381,7 +406,11 @@ namespace Rock.Rest.v2
 
                 Reason: A JSON endpoint must be able to return an error body with a non-200 status.
             */
+#if REVIEW_NETFRAMEWORK
             var statusCode = HttpContext.Current?.Response.StatusCode;
+#else
+            var statusCode = HttpContext?.Response.StatusCode;
+#endif
 
             if ( statusCode != null && statusCode != 200 )
             {
@@ -484,6 +513,54 @@ namespace Rock.Rest.v2
 
             #endregion
         }
+
+#if REVIEW_NET
+        /// <summary>
+        /// Sends the response of a Lava endpoint.
+        /// </summary>
+        internal class LavaContentResult : IActionResult
+        {
+            private readonly int _statusCode;
+            private readonly string _content;
+            private readonly string _contentType;
+            private readonly string _cacheHeader;
+
+            /// <summary>
+            /// Initializes a new instance of the <see cref="LavaContentResult"/> class.
+            /// </summary>
+            /// <param name="statusCode">The status code of the response.</param>
+            /// <param name="content">The body of the response, or <c>null</c> to send no body.</param>
+            /// <param name="contentType">The media type of the body, without a charset.</param>
+            /// <param name="cacheHeader">The value of the Cache-Control header, or blank to not send one.</param>
+            public LavaContentResult( HttpStatusCode statusCode, string content, string contentType, string cacheHeader )
+            {
+                _statusCode = ( int ) statusCode;
+                _content = content;
+                _contentType = contentType;
+                _cacheHeader = cacheHeader;
+            }
+
+            /// <inheritdoc/>
+            public async System.Threading.Tasks.Task ExecuteResultAsync( ActionContext context )
+            {
+                var response = context.HttpContext.Response;
+
+                response.StatusCode = _statusCode;
+
+                if ( _cacheHeader.IsNotNullOrWhiteSpace() )
+                {
+                    response.Headers["Cache-Control"] = _cacheHeader;
+                }
+
+                if ( _content != null )
+                {
+                    response.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue( _contentType, "utf-8" ).ToString();
+
+                    await response.WriteAsync( _content, Encoding.UTF8 );
+                }
+            }
+        }
+#endif
 
         #endregion
     }

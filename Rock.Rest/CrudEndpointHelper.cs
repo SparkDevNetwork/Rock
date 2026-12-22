@@ -20,6 +20,11 @@ using System.Linq;
 using System.Net;
 using System.Reflection;
 
+using Microsoft.AspNetCore.Mvc;
+#if REVIEW_NET
+using Microsoft.AspNetCore.Mvc.Formatters;
+#endif
+
 using Rock.Attribute;
 using Rock.Configuration;
 using Rock.Data;
@@ -36,6 +41,9 @@ using System.Web.Http.Results;
 using HttpError = System.Web.Http.HttpError;
 using IActionResult = System.Web.Http.IHttpActionResult;
 using RoutePrefixAttribute = System.Web.Http.RoutePrefixAttribute;
+#else
+using RoutePrefixAttribute = Microsoft.AspNetCore.Mvc.RouteAttribute;
+using Microsoft.EntityFrameworkCore;
 #endif
 
 namespace Rock.Rest
@@ -159,7 +167,11 @@ namespace Rock.Rest
                     // check.
                     if ( !entity.IsDynamicProxyEntity() )
                     {
+#if REVIEW_NETFRAMEWORK
                         var clone = entitySet.Create();
+#else
+                        var clone = entitySet.CreateProxy();
+#endif
 
                         entitySet.Add( clone );
                         service.SetValues( entity, clone );
@@ -289,7 +301,11 @@ namespace Rock.Rest
                 }
 
                 var routePrefixAttribute = _controller.GetType().GetCustomAttribute<RoutePrefixAttribute>();
+#if REVIEW_NET
+                var locationUri = new Uri( $"{routePrefixAttribute.Template}/{entity.Id}", UriKind.Relative );
+#else
                 var locationUri = new Uri( $"{routePrefixAttribute.Prefix}/{entity.Id}", UriKind.Relative );
+#endif
                 var response = new CreatedAtResponseBag
                 {
                     Id = entity.Id,
@@ -298,7 +314,11 @@ namespace Rock.Rest
                     Location = $"{_controller.RockRequestContext.RootUrlPath}{locationUri}"
                 };
 
+#if REVIEW_NET
+                return new CreatedResult( locationUri, response );
+#else
                 return new CreatedNegotiatedContentResult<CreatedAtResponseBag>( locationUri, response, _controller );
+#endif
             }
             catch ( Exception ex )
             {
@@ -337,7 +357,11 @@ namespace Rock.Rest
                         return authorizationResult;
                     }
 
+#if REVIEW_NET
+                    return new OkObjectResult( entity );
+#else
                     return new OkNegotiatedContentResult<TEntity>( entity, _controller );
+#endif
                 }
             }
             catch ( Exception ex )
@@ -755,7 +779,11 @@ namespace Rock.Rest
                         } );
                     }
 
+#if REVIEW_NET
+                    return new OkObjectResult( values );
+#else
                     return new OkNegotiatedContentResult<Dictionary<string, object>>( values, _controller );
+#endif
                 }
             }
             catch ( Exception ex )
@@ -902,6 +930,7 @@ namespace Rock.Rest
                     // encode those since we wouldn't normally. This should not cause
                     // a problem for attribute value keys because those are not
                     // included in these responses.
+#if REVIEW_NETFRAMEWORK
                     var formatter = Utility.ApiPickerJsonMediaTypeFormatter.CreateV2Formatter();
                     if ( formatter.SerializerSettings.ContractResolver is Newtonsoft.Json.Serialization.DefaultContractResolver defaultContractResolver )
                     {
@@ -909,6 +938,18 @@ namespace Rock.Rest
                     }
 
                     return new FormattedContentResult<EntitySearchResultsBag>( HttpStatusCode.OK, results, formatter, null, _controller );
+#else
+                    var formatter = new SystemTextJsonOutputFormatter( new System.Text.Json.JsonSerializerOptions
+                    {
+                        PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase,
+                        DictionaryKeyPolicy = System.Text.Json.JsonNamingPolicy.CamelCase
+                    } );
+
+                    return new OkObjectResult( results )
+                    {
+                        Formatters = new FormatterCollection<IOutputFormatter> { formatter }
+                    };
+#endif
                 }
             }
             catch ( System.Exception ex )
@@ -955,6 +996,7 @@ namespace Rock.Rest
                 // encode those since we wouldn't normally. This should not cause
                 // a problem for attribute value keys because those are not
                 // included in these responses.
+#if REVIEW_NETFRAMEWORK
                 var formatter = Utility.ApiPickerJsonMediaTypeFormatter.CreateV2Formatter();
                 if ( formatter.SerializerSettings.ContractResolver is Newtonsoft.Json.Serialization.DefaultContractResolver defaultContractResolver )
                 {
@@ -962,6 +1004,18 @@ namespace Rock.Rest
                 }
 
                 return new FormattedContentResult<EntitySearchResultsBag>( HttpStatusCode.OK, results, formatter, null, _controller );
+#else
+                var formatter = new SystemTextJsonOutputFormatter( new System.Text.Json.JsonSerializerOptions
+                {
+                    PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase,
+                    DictionaryKeyPolicy = System.Text.Json.JsonNamingPolicy.CamelCase
+                } );
+
+                return new OkObjectResult( results )
+                {
+                    Formatters = new FormatterCollection<IOutputFormatter> { formatter }
+                };
+#endif
             }
             catch ( System.Exception ex )
             {
@@ -1048,7 +1102,9 @@ namespace Rock.Rest
 
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
+#if NETFRAMEWORK
                 rockContext.Configuration.ProxyCreationEnabled = true;
+#endif
 
                 // Use a fresh copy so the parent authority and any related records load from the new
                 // foreign keys, not the ones already loaded on the tracked entity. This context is never saved.
@@ -1115,7 +1171,9 @@ namespace Rock.Rest
         {
             using ( var storedContext = RockApp.Current.CreateRockContext() )
             {
+#if NETFRAMEWORK
                 storedContext.Configuration.ProxyCreationEnabled = true;
+#endif
 
                 var storedService = ( Service<TEntity> ) Activator.CreateInstance( typeof( TService ), storedContext );
 
@@ -1136,10 +1194,16 @@ namespace Rock.Rest
         {
             using ( var newContext = RockApp.Current.CreateRockContext() )
             {
+#if NETFRAMEWORK
                 newContext.Configuration.ProxyCreationEnabled = true;
+#endif
 
                 var newService = ( Service<TEntity> ) Activator.CreateInstance( typeof( TService ), newContext );
+#if REVIEW_NETFRAMEWORK
                 var asNew = newContext.Set<TEntity>().Create();
+#else
+                var asNew = newContext.Set<TEntity>().CreateProxy();
+#endif
 
                 /*
                     10/27/2026 - MSE
@@ -1193,7 +1257,11 @@ namespace Rock.Rest
         /// <returns>The response object.</returns>
         private IActionResult NoContent()
         {
+#if REVIEW_NET
+            return new NoContentResult();
+#else
             return new StatusCodeResult( HttpStatusCode.NoContent, _controller );
+#endif
         }
 
         /// <summary>
@@ -1203,9 +1271,13 @@ namespace Rock.Rest
         /// <returns>The response object.</returns>
         private IActionResult NotFound( string errorMessage )
         {
+#if REVIEW_NET
+            return new NotFoundObjectResult( new { Message = errorMessage } );
+#else
             var error = new HttpError( errorMessage );
 
             return new NegotiatedContentResult<HttpError>( HttpStatusCode.NotFound, error, _controller );
+#endif
         }
 
         /// <summary>
@@ -1215,9 +1287,13 @@ namespace Rock.Rest
         /// <returns>The response object.</returns>
         private IActionResult Unauthorized( string errorMessage )
         {
+#if REVIEW_NET
+            return new UnauthorizedObjectResult( new { Message = errorMessage } );
+#else
             var error = new HttpError( errorMessage );
 
             return new NegotiatedContentResult<HttpError>( HttpStatusCode.Unauthorized, error, _controller );
+#endif
         }
 
         /// <summary>
@@ -1227,7 +1303,11 @@ namespace Rock.Rest
         /// <returns>The response object.</returns>
         private IActionResult BadRequest( string errorMessage )
         {
+#if REVIEW_NET
+            return new BadRequestObjectResult( errorMessage );
+#else
             return new BadRequestErrorMessageResult( errorMessage, _controller );
+#endif
         }
 
         /// <summary>
@@ -1237,9 +1317,16 @@ namespace Rock.Rest
         /// <returns>The response object.</returns>
         private IActionResult InternalServerError( string errorMessage )
         {
+#if REVIEW_NET
+            return new ObjectResult( new { Message = errorMessage } )
+            {
+                StatusCode = Microsoft.AspNetCore.Http.StatusCodes.Status500InternalServerError
+            };
+#else
             var error = new HttpError( errorMessage );
 
             return new NegotiatedContentResult<HttpError>( HttpStatusCode.InternalServerError, error, _controller );
+#endif
         }
 
         #endregion
