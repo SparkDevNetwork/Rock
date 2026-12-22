@@ -52,7 +52,7 @@ function build(isBoxTaken = false) {
         return tray;
     };
     const shell = ref({
-        state: { limits: { attachment_max_files: 10, attachment_max_bytes: 1000, attachment_types: ["application/pdf"] }, isComposerOpen: true },
+        state: { phase: "ready", limits: { attachment_max_files: 10, attachment_max_bytes: 1000, attachment_types: ["application/pdf"] }, isComposerOpen: true },
         trayOf: trayAt,
         drafts: {
             of: (place: string) => ({ text: drafts[place] ?? "", mentions: [], isAlsoSent: false }),
@@ -86,8 +86,21 @@ function build(isBoxTaken = false) {
         conversationQuoteKey: computed(() => activeChannelId.value ? quoteKey(activeChannelId.value) : null),
         threadQuoteKey: computed(() => quoteKey(drawnThread.value.channelId, drawnThread.value.rootId))
     });
-    return { composers, refuseFiles, added, drafts, typed, pending, sent, sender, trayAt, activeChannelId, drawnThread };
+    return { state: shell.value.state, composers, refuseFiles, added, drafts, typed, pending, sent, sender, trayAt, activeChannelId, drawnThread };
 }
+
+// Its place takes width from the editor, so a guess that turns out wrong makes the box a line taller
+// as chat signs in.
+test("the files' control is taken to be offered until chat has started, then as the platform says", () => {
+    const h = build();
+    h.state.limits = { ...h.state.limits, attachment_max_files: 0 };
+
+    h.state.phase = "starting";
+    expect(h.composers.isAttachOffered.value).toBe(true);
+
+    h.state.phase = "ready";
+    expect(h.composers.isAttachOffered.value).toBe(false);
+});
 
 test("a change in the conversation's box is kept as its draft and told as typing in the open conversation", () => {
     const h = build();

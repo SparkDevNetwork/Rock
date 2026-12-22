@@ -32,6 +32,7 @@ import { nextTick } from "vue";
 import PageVeil from "../../../../../src/Communication/Chat/ChatShell/components/pageVeil.partial.obs";
 import ChipEditor from "../../../../../src/Communication/Chat/ChatShell/ui/chipEditor.partial.obs";
 import Skeleton from "../../../../../src/Communication/Chat/ChatShell/ui/skeleton.partial.obs";
+import { providedSession } from "../sessionShapes";
 import { styleRules } from "../statusStore";
 import { reducedMotionTokens } from "../ui/partStyle";
 
@@ -167,9 +168,10 @@ describe("the page veil", () => {
 describe("the column's stand-in box", () => {
     const shell = resolve(__dirname, "../../../../../src/Communication/Chat/ChatShell");
 
-    function drawStandIn(props: Record<string, unknown>): VueWrapper {
+    function drawStandIn(props: Record<string, unknown>, isPhone = false): VueWrapper {
         wrapper = mount(PageVeil, {
             props: { region: "main", isRevealed: false, isMarksShown: true, kind: "channel", ...props },
+            global: { provide: providedSession({ isPhone }) },
             attachTo: document.body
         });
         return wrapper;
@@ -212,14 +214,18 @@ describe("the column's stand-in box", () => {
         expect(linesOf(draft)).toEqual([[undefined, "all hi"]]);
     });
 
+    const partsOf = (w: VueWrapper): (string | undefined)[] => Array.from(w.get(".chat-veil-composer").element.children).map(child => (child as HTMLElement).dataset.part);
+
     test("sets the editor between places for the box's controls, the files' place only where files can go", async () => {
         const w = drawStandIn({ draft: null, isAttachOffered: true });
-        const parts = (): (string | undefined)[] => Array.from(w.get(".chat-veil-composer").element.children).map(child => (child as HTMLElement).dataset.part);
-
-        expect(parts()).toEqual(["emoji", "attach", "draft", "format", "send"]);
+        expect(partsOf(w)).toEqual(["emoji", "attach", "draft", "format", "later", "send"]);
 
         await w.setProps({ isAttachOffered: false });
-        expect(parts()).toEqual(["emoji", "draft", "format", "send"]);
+        expect(partsOf(w)).toEqual(["emoji", "draft", "format", "later", "send"]);
+    });
+
+    test.each([true, false])("on a phone the plus has its place whether or not files can go, and holds the clock (%s)", isAttachOffered => {
+        expect(partsOf(drawStandIn({ draft: null, isAttachOffered }, true))).toEqual(["emoji", "add", "draft", "format", "send"]);
     });
 
     // A control added to the composer's box takes width from its editor, so the stand-in needs its
@@ -231,6 +237,8 @@ describe("the column's stand-in box", () => {
 
         // the files' control is the GIF and files menu or the paperclip, one place; its file input is never drawn
         expect(controls).toEqual(["emoji", "add", "attach", "file-input", "input", "format", "send"]);
+        // Send later's clock is a part of its own, between them
+        expect(form).toMatch(/composer-format"[\s\S]*<LaterMenu[\s\S]*composer-send"/);
     });
 
     test("draws the draft unseen, the real box's to show, and each place a control's width", () => {

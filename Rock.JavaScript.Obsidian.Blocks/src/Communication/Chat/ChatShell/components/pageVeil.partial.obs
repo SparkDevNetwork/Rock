@@ -69,13 +69,15 @@
                 <div class="chat-composer" :class="{ 'is-phone': isPhone }" aria-hidden="true">
                     <div class="chat-composer-box chat-veil-composer">
                         <span class="chat-veil-place" data-part="emoji"></span>
-                        <span v-if="isAttachOffered" class="chat-veil-place" data-part="attach"></span>
+                        <!-- A phone's plus is there whether or not files can go, since it holds Send later. -->
+                        <span v-if="isPhone || isAttachOffered" class="chat-veil-place" :data-part="isPhone ? 'add' : 'attach'"></span>
                         <div class="chat-ed-host chat-veil-draft" data-part="draft" data-testid="veil-draft">
                             <div class="chat-ed" :class="{ 'is-phone': isPhone }">
                                 <div v-for="(line, index) in draftLines" :key="index" :data-line="line.kind"><template v-for="(part, at) in line.parts" :key="at"><span v-if="part.isChip" class="chat-mn"><span class="chat-av chat-mn-av"></span>{{ part.text }}</span><template v-else>{{ part.text }}</template></template><br v-if="line.parts.length === 0" /></div>
                             </div>
                         </div>
                         <span class="chat-veil-place" data-part="format"></span>
+                        <span v-if="!isPhone" class="chat-veil-place" data-part="later"></span>
                         <span class="chat-veil-place" data-part="send"></span>
                     </div>
                     <div class="chat-composer-foot"></div>
@@ -224,8 +226,8 @@
         draft?: ComposerDraft | null;
 
         /**
-         * Whether the box draws the control for files, which takes a place from its editor. Known
-         * once chat has signed in; before that the draft is laid out without that place.
+         * Whether the box draws the control for files, which takes a place from its editor. A
+         * phone's box draws its plus either way.
          */
         isAttachOffered?: boolean;
     }>();

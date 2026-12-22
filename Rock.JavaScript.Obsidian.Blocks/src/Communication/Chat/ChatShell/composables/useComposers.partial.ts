@@ -104,8 +104,12 @@ export function useComposers(dependencies: ComposersDependencies) {
         return room ? shell.value.drafts.of(quoteKey(room)) : null;
     });
 
-    /** Whether the conversation's box draws the control for files, which takes its place from the editor. */
-    const isAttachOffered = computed((): boolean => canAttach(shell.value.state.limits));
+    /**
+     * Whether the conversation's box draws the control for files, which takes its place from the
+     * editor. What the platform takes is known once chat has started; until then it is taken to be
+     * offered, as nearly every church's is, so the stand-in keeps its height as the answer lands.
+     */
+    const isAttachOffered = computed((): boolean => shell.value.state.phase === "starting" || canAttach(shell.value.state.limits));
 
     /**
      * The sends whose failure the conversation's strip speaks for: those it draws, and a reply
