@@ -43,7 +43,7 @@ internal sealed partial class CommunityKnowledgeBaseSkill
     [Description( "Returns one topic's table of contents: its guidance plus its top-level articles, each with the key needed to retrieve it." )]
     [AgentPurpose( "Opens a topic so its articles can be read in order." )]
     [AgentUsage( "Use when a question is broad or the vocabulary is unfamiliar and searching would mean guessing at terms." )]
-    [AgentToolPrerequisite( "Take topicKey from the Topics list returned by GetKnowledgeBaseOverview. Never construct or edit a key." )]
+    [AgentToolPrerequisite( "Take topicKey from the Topics list returned by GetKnowledgeBaseOverview, or from another Rock tool's instructions that name it. Never construct or edit a key." )]
     [AgentToolReturnDescription( "The topic exactly as the knowledge service returns it, carrying its instructions text and its articles, each with a retrieval key and title. Pass a retrieval key to GetArticle unchanged." )]
     [AgentToolGuid( "F0179643-6979-416B-8D30-E45CBD96E49E" )]
     [AgentToolPreamble( "Reading Topic" )]

@@ -90,7 +90,7 @@ internal partial class CommunicationSkill
 
         if ( sanitizedBody.IsNullOrWhiteSpace() )
         {
-            return Error( "draftedBody contained only merge syntax. Compose the message as plain text with the real values." );
+            return Error( "draftedBody contained only merge syntax. Compose the message with the real values." );
         }
 
         using var rockContext = RockApp.Current.CreateRockContext();

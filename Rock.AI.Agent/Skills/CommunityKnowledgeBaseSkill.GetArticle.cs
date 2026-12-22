@@ -52,7 +52,7 @@ internal sealed partial class CommunityKnowledgeBaseSkill
     [Description( "Returns one article's full content along with the keys of its child articles." )]
     [AgentPurpose( "Reads a curated article and reveals what sits beneath it." )]
     [AgentUsage( "Read an article, then choose which of its child articles to open next. This is how a topic is explored a little at a time rather than all at once." )]
-    [AgentToolPrerequisite( "Take articleKey from GetTopic or from a parent article's child list. Never construct or edit a key." )]
+    [AgentToolPrerequisite( "Take articleKey from GetTopic, from a parent article's child list, or from another Rock tool's instructions that name it. Never construct or edit a key." )]
     [AgentToolReturnDescription( "The article exactly as the knowledge service returns it, including its content, summary, the topic it belongs to, its retrieval_key, and its child articles with their own keys." )]
     [AgentToolGuid( "BCE7AD22-3768-4DEE-A2E1-71BC324905EE" )]
     [AgentToolPreamble( "Reading Topic Article" )]
