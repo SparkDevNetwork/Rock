@@ -177,7 +177,7 @@
     const description = ref(props.bot?.description ?? "");
 
     /** What Rock is known to hold of each fact. Once sent, a fact is not known, as a save that was not answered may have been stored. */
-    const known: { name?: string, description?: string } = { name: props.bot?.name, description: props.bot?.description };
+    const known: { description?: string, name?: string } = { description: props.bot?.description, name: props.bot?.name };
 
     /** The face shown: the bot's own, a picked photo once read, or none. */
     const photoUrl = ref<string | null>(props.bot?.photoUrl ?? null);
