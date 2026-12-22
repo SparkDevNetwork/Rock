@@ -23,7 +23,7 @@
 
 import { nextTick, Ref } from "vue";
 import { FocusStop } from "../types.partial";
-import { focusQuietly, isDrawn } from "../ui/focusTrap.partial";
+import { focusQuietly, isDrawn, openSurfaces } from "../ui/focusTrap.partial";
 import { isHoverless } from "../ui/viewport.partial";
 
 // #region Types
@@ -90,7 +90,8 @@ export type FrameFocus = {
 
     /**
      * Gives focus back after an answer from the server has closed what held it. A person who has
-     * put it somewhere meanwhile, as a reply they went on to write, keeps it there.
+     * put it somewhere meanwhile, as a reply they went on to write, keeps it there, and one with a
+     * dialog, sheet or menu open is left to it.
      */
     returnFocus: (order: FocusTarget[], options?: FocusStopOptions) => Promise<void>;
 
@@ -236,7 +237,7 @@ export function useFrameFocus(dependencies: FrameFocusDependencies): FrameFocus 
 
     async function returnFocus(order: FocusTarget[], options?: FocusStopOptions): Promise<void> {
         await nextTick();
-        if (isFocusLost()) {
+        if (isFocusLost() && openSurfaces().length === 0) {
             await askFocus(order, options);
         }
     }

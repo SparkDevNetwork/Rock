@@ -41,7 +41,7 @@ import { linkedPlaceOf } from "../messageLink.partial";
 import { ChatShell } from "../shell.partial";
 import { FocusStop, PersonRow } from "../types.partial";
 import { tokenDuration, tokenLength } from "../ui/brand.partial";
-import { EscapeLayer, pullEscapeLayer, pushEscapeLayer } from "../ui/focusTrap.partial";
+import { EscapeLayer, openSurfaces, pullEscapeLayer, pushEscapeLayer } from "../ui/focusTrap.partial";
 import { memberFaces } from "../ui/face.partial";
 import { isMotionReduced } from "../ui/viewport.partial";
 import { firstDrawn, FocusTarget, FocusStopOptions, useFrameFocus } from "./useFrameFocus.partial";
@@ -1233,14 +1233,16 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
      * Notes where the person is as they ask for something whose answer opens a place. A late answer
      * may only open it while they are still here: they have gone nowhere else in chat, written
      * nothing, as the box keeps focus when its room changes and the rest of a sentence would go to
-     * somebody else, and asked for no other such place.
+     * somebody else, asked for no other such place, and have no dialog, sheet or menu open that was
+     * not open as they asked.
      *
      * @returns Whether they are still here, read as the answer lands.
      */
     function askedHere(): () => boolean {
         const asked = ++wentOnCount;
         const thread = threadOpenCount;
-        return () => asked === wentOnCount && thread === threadOpenCount;
+        const surfaces = openSurfaces();
+        return () => asked === wentOnCount && thread === threadOpenCount && openSurfaces().every(surface => surfaces.includes(surface));
     }
 
     function wentOn(): void {

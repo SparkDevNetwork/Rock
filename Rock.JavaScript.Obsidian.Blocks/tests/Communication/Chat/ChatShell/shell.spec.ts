@@ -11645,7 +11645,7 @@ describe("an answer that arrives after the person has gone on", () => {
         await flush(100);
     }
 
-    async function choose(kind: "replyInDm" | "edit" | "quote"): Promise<void> {
+    async function choose(kind: "replyInDm" | "edit" | "quote" | "report" | "forward"): Promise<void> {
         wrapper.getComponent(MessageFeed).vm.$emit("messageAction", { kind, message: original });
         await flush();
     }
@@ -11717,6 +11717,31 @@ describe("an answer that arrives after the person has gone on", () => {
         type("my sister");
         await enter();
         expect(sentBy(h)).toEqual([[room, "please pray for my sister", null]]);
+        expect(h.shell.messageActions.state.quotes).toEqual({});
+    });
+
+    test("Reply in direct message leaves a person searching where they are", async () => {
+        const { h, answer } = await replyingToTed();
+        const search = wrapper.get(`${target("frame-sidebar")} input`);
+        (search.element as HTMLElement).focus();
+        await search.setValue("Pray");
+
+        await answer();
+
+        expect(h.shell.state.activeChannelId).toBe(channelA);
+        expect(document.activeElement).toBe(search.element);
+    });
+
+    test.each([["report"], ["forward"]] as const)("Reply in direct message leaves a person in the dialog of %s they opened meanwhile", async kind => {
+        const { h, answer } = await replyingToTed();
+        await choose(kind);
+        const dialog = wrapper.get("[role='dialog']").element;
+        expect(dialog.contains(document.activeElement)).toBe(true);
+
+        await answer();
+
+        expect(h.shell.state.activeChannelId).toBe(channelA);
+        expect(dialog.contains(document.activeElement)).toBe(true);
         expect(h.shell.messageActions.state.quotes).toEqual({});
     });
 

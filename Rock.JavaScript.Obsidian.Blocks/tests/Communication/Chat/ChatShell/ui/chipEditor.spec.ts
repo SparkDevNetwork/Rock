@@ -1830,6 +1830,7 @@ test("tells the page of every change a person makes, as a plain field does, and 
     const ways: [string, () => unknown][] = [
         ["typing", () => typeText(editor(w), "a")],
         ["a paste", () => editor(w).dispatchEvent(clipboardEvent("paste", { "text/plain": " word" }))],
+        ["a new line", () => key(w, "Enter", { shiftKey: true })],
         ["an emoji", () => box.insertText("\u{1F44D}")],
         ["a mention", () => box.insertMention(`<@${lee}>`, "Lee Leader")],
         ["an undo", () => undo(EditorView.findFromDOM(editor(w))!)],
