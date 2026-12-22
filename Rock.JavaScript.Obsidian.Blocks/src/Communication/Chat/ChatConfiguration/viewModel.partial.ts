@@ -137,28 +137,25 @@ export function hasUnsavedChanges(form: ChatConfigurationFormModel, saved: ChatC
     return changedSettings(form, saved).length > 0;
 }
 
-/** The settings the church owns as the server takes them, and nothing else. */
-export function toBag(form: ChatConfigurationFormModel): Partial<ChatConfigurationBag> {
-    const { arePointsEnabled, ...settings } = form;
-
-    // A switch that could not be read has no value to send.
-    return arePointsEnabled === null ? settings : { ...settings, arePointsEnabled };
-}
-
 /**
  * Builds what the save action is sent: only the settings changed here, so a page opened earlier
  * never carries back one somebody else has saved since.
  *
  * @param form The form as it stands.
  * @param saved The form as it was when last saved or loaded.
+ * @param unanswered The names an earlier save sent and never had an answer to. Rock may have stored
+ * them, so they are sent again whatever they are now, back as they were included.
  *
- * @returns The changed settings and their names.
+ * @returns The settings to store and their names.
  */
-export function toSaveBox(form: ChatConfigurationFormModel, saved: ChatConfigurationFormModel): { bag: Partial<ChatConfigurationBag>, validProperties: string[] } {
-    const settings = toBag(form);
-    const validProperties = changedSettings(form, saved).filter(name => name in settings);
+export function toSaveBox(form: ChatConfigurationFormModel, saved: ChatConfigurationFormModel, unanswered: string[] = []): { bag: Partial<ChatConfigurationBag>, validProperties: string[] } {
+    const changed = changedSettings(form, saved);
 
-    return { bag: Object.fromEntries(validProperties.map(name => [name, settings[name]])), validProperties };
+    // A Chat Points switch that could not be read has no value to send.
+    const validProperties = (Object.keys(storedValues) as (keyof ChatConfigurationFormModel)[])
+        .filter(name => (changed.includes(name) || unanswered.includes(name)) && (name !== "arePointsEnabled" || form.arePointsEnabled !== null));
+
+    return { bag: Object.fromEntries(validProperties.map(name => [name, form[name]])), validProperties };
 }
 
 /**

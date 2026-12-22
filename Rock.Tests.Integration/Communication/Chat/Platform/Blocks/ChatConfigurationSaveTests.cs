@@ -105,6 +105,18 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 Assert.AreEqual( reopened.Heading, line.Heading, "the save's line is the one the screen would open with" );
                 Assert.AreEqual( reopened.Message, line.Message );
                 Assert.AreEqual( reopened.IsWarning, line.IsWarning );
+
+                // This platform confirms no change to Chat Points, which is not a refusal: the page
+                // must send the switch again.
+                using ( var rockContext = new RockContext() )
+                {
+                    var unconfirmed = CreateBlock( rockContext ).SaveConfiguration( new ValidPropertiesBox<ChatConfigurationBag>
+                    {
+                        Bag = new ChatConfigurationBag { ArePointsEnabled = true },
+                        ValidProperties = new List<string> { "arePointsEnabled" }
+                    } );
+                    Assert.AreEqual( HttpStatusCode.GatewayTimeout, unconfirmed.StatusCode );
+                }
             }
         }
 

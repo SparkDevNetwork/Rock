@@ -17,6 +17,7 @@
 using System;
 using System.ComponentModel;
 using System.Linq;
+using System.Net;
 using System.Threading;
 
 using Rock.Communication.Chat.Platform.Configuration;
@@ -151,7 +152,9 @@ namespace Rock.Blocks.Communication.Chat
 
             if ( result.ErrorMessage != null )
             {
-                return ActionBadRequest( result.ErrorMessage );
+                // Chat Points may have changed on the platform, so its own status: the page then sends
+                // the switch again and never takes this for a refusal.
+                return new BlockActionResult( HttpStatusCode.GatewayTimeout ) { Error = result.ErrorMessage };
             }
 
             if ( !result.IsSaved )
