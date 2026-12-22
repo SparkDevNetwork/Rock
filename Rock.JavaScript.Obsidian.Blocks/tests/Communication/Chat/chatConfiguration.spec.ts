@@ -91,6 +91,17 @@ function pointsCheckBox(wrapper: ReturnType<typeof draw>): ReturnType<typeof wra
     return control!.get("input");
 }
 
+it("calls a person's own settings by the name chat's window has", () => {
+    const wrapper = draw(true);
+    const missedEmails = wrapper.findAllComponents(CheckBox).find(box => box.props("label") === "Missed Message Emails Are Enabled");
+    const helps = [missedEmails?.vm.$attrs.help, wrapper.get("page-picker-stub").attributes("help")];
+    helps.forEach(help => {
+        expect(help).toContain("Settings in chat");
+        expect(help).not.toContain("Chat settings");
+    });
+    wrapper.unmount();
+});
+
 describe("a Rock on another database than chat was turned on for", () => {
     function drawPaused(isEditable: boolean): ReturnType<typeof mount> {
         Object.assign(mockConfig, { isEditable, isChatConfigured: false, isOnAnotherDatabase: true });

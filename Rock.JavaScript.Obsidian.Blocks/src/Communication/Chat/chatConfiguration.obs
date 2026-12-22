@@ -112,14 +112,14 @@
                     <div class="col-md-6">
                         <CheckBox v-model="form.isMissedEmailEnabled"
                                   label="Missed Message Emails Are Enabled"
-                                  help="Each person can still turn their own off in Chat settings. When this is off, their switch shows greyed and nothing is sent. A change reaches each person within about five minutes."
+                                  help="Each person can still turn their own off under Settings in chat. When this is off, their switch shows greyed and nothing is sent. A change reaches each person within about five minutes."
                                   :disabled="isSaving || !isEditable" />
                     </div>
 
                     <div class="col-md-6">
                         <PagePicker v-model="form.chatPage"
                                     label="Chat Page"
-                                    help="The page that holds the chat block. Every link in a missed message email opens it, at the message or at Chat settings."
+                                    help="The page that holds the chat block. Every link in a missed message email opens it, at the message or at Settings in chat."
                                     :disabled="isSaving || !isEditable" />
                     </div>
                 </div>
