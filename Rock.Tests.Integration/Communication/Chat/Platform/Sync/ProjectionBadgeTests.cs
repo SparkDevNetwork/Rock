@@ -114,7 +114,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
 
                 Assert.IsFalse( badgeKeys != null && badgeKeys.Any( k => string.Equals( ( string ) k, badgeGuid.ToString(), StringComparison.OrdinalIgnoreCase ) ),
                     "a person carries a badge because their id equals a group's id" );
-                Assert.AreEqual( "Badge 'Group badge' was skipped: its Data View does not list people.", payload.Result.BadgeWarning );
+                Assert.AreEqual( "Badge 'Group badge' was skipped: its Data View does not list people.", payload.Result.LeftOutWarning );
             }
         }
 
@@ -136,7 +136,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 var payload = fixture.Project();
 
                 Assert.IsNull( payload.Row( "badges", "badge_key", badgeGuid ), "a badge with no persisted holders was projected" );
-                Assert.AreEqual( "Badge 'Unpersisted badge' was skipped: its Data View is not persisted.", payload.Result.BadgeWarning );
+                Assert.AreEqual( "Badge 'Unpersisted badge' was skipped: its Data View is not persisted.", payload.Result.LeftOutWarning );
             }
         }
 
@@ -149,7 +149,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
 
                 var payload = fixture.Project();
 
-                Assert.AreEqual( "Badge '" + badgeGuid + "' was skipped: its Data View no longer exists.", payload.Result.BadgeWarning );
+                Assert.AreEqual( "Badge '" + badgeGuid + "' was skipped: its Data View no longer exists.", payload.Result.LeftOutWarning );
             }
         }
 
@@ -167,7 +167,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             var payload = fixture.Project();
 
             Assert.IsNotNull( payload.Row( "badges", "badge_key", badgeGuid ), "the badge was not projected" );
-            Assert.IsNull( payload.Result.BadgeWarning, "a badge that was sent was warned about" );
+            Assert.IsNull( payload.Result.LeftOutWarning, "a badge that was sent was warned about" );
 
             var badgeKeys = ( JArray ) payload.Value( "aliases", PrimaryRow( payload, personId ), "badge_keys" );
 

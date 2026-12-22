@@ -1058,8 +1058,8 @@ namespace Rock.Communication.Chat.Platform.Doors
 
             foreach ( var candidate in candidates )
             {
-                // Members come only from live channels, and a member who is not one of these people
-                // makes it a different conversation.
+                // Members come only from live channels, but for the people banned from a closed one,
+                // and a member who is not one of these people makes it a different conversation.
                 var inIt = projection.Members.Where( m => m.ChannelGuid == candidate.Guid ).ToList();
                 var isExact = projection.Channels.ContainsKey( candidate.Guid )
                     && inIt.All( m => m.PersonId.HasValue )

@@ -16,6 +16,8 @@
 //
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -40,6 +42,11 @@ namespace Rock.Communication.Chat.Platform.Sync
         private static readonly TimeSpan FirstResendDelay = TimeSpan.FromSeconds( 5 );
 
         private static readonly TimeSpan LongestResendDelay = TimeSpan.FromMinutes( 5 );
+
+        // The most keys small changes are sent together by. Small enough that chat takes a pack in
+        // well under a push's wait, and large enough that an outage does not end in a push for each
+        // save made during it. An estimate.
+        private const int OwedPackKeys = 100;
 
         private static OwedChanges _owed = new OwedChanges();
 
@@ -81,7 +88,8 @@ namespace Rock.Communication.Chat.Platform.Sync
             }
 
             /// <summary>
-            /// Sends what is owed after a wait, and again after a longer one while any is left.
+            /// Sends what is owed after a wait, and again while any is left: after a longer wait
+            /// each time nothing was taken, and after the first one again once something was.
             /// </summary>
             private async Task SendUntilTakenAsync()
             {
@@ -92,10 +100,10 @@ namespace Rock.Communication.Chat.Platform.Sync
                 {
                     await Task.Delay( delay ).ConfigureAwait( false );
 
-                    var isAnyLeft = await SendOnceAsync().ConfigureAwait( false );
-                    if ( isAnyLeft )
+                    var sent = await SendOnceAsync().ConfigureAwait( false );
+                    if ( sent.IsAnyLeft )
                     {
-                        delay = TimeSpan.FromTicks( Math.Min( delay.Ticks * 2, LongestResendDelay.Ticks ) );
+                        delay = sent.IsAnyTaken ? firstDelay : TimeSpan.FromTicks( Math.Min( delay.Ticks * 2, LongestResendDelay.Ticks ) );
                         continue;
                     }
 
@@ -112,49 +120,113 @@ namespace Rock.Communication.Chat.Platform.Sync
             }
 
             /// <summary>
-            /// Sends everything owed now, together, so a person changed ten times is read once.
+            /// Sends everything owed now, smallest first and small ones together. What the platform
+            /// does not take keeps nothing else back, so a removal never waits for a change that is
+            /// too slow to land, and a platform that is out of reach is asked once.
             /// </summary>
-            /// <returns>Whether the platform did not take some of it.</returns>
-            private async Task<bool> SendOnceAsync()
+            /// <returns>Whether some of it is still owed, and whether the platform took any.</returns>
+            private async Task<(bool IsAnyLeft, bool IsAnyTaken)> SendOnceAsync()
             {
-                var owed = new ImmediateChanges();
+                var owed = new List<ImmediateChanges>();
                 while ( _changes.TryDequeue( out var changes ) )
                 {
                     owed.Add( changes );
                 }
 
-                if ( _isForgotten || owed.IsEmpty )
-                {
-                    return false;
-                }
+                var packs = new Queue<List<ImmediateChanges>>( Packed( owed ) );
+                var isAnyLeft = false;
+                var isAnyTaken = false;
+                var isOutOfReach = false;
 
-                try
+                while ( !isOutOfReach && packs.Count > 0 && !_isForgotten )
                 {
-                    // Read each time, because what stopped the push may be a setting since mended.
-                    var configuration = ChatPlatformConfigurationService.Read();
+                    var pack = packs.Dequeue();
+                    var untaken = Joined( pack );
 
-                    // Nothing may be sent from here any more, and turning chat on again starts with
-                    // a full sync.
-                    if ( !configuration.IsConfigured )
+                    try
                     {
-                        return false;
+                        // Read each time, because what stopped the push may be a setting since mended.
+                        var configuration = ChatPlatformConfigurationService.Read();
+
+                        // Nothing may be sent from here any more, and turning chat on again starts with
+                        // a full sync.
+                        if ( !configuration.IsConfigured )
+                        {
+                            return (false, false);
+                        }
+
+                        var sent = await SendAsync( configuration, untaken ).ConfigureAwait( false );
+                        untaken = sent.Untaken;
+                        isOutOfReach = sent.IsOutOfReach;
+                    }
+                    catch ( Exception exception )
+                    {
+                        LogPushFailure( exception );
                     }
 
-                    owed = ( await SendAsync( configuration, owed ).ConfigureAwait( false ) ).Untaken;
+                    if ( untaken.IsEmpty )
+                    {
+                        isAnyTaken = true;
+                    }
+                    else
+                    {
+                        isAnyLeft = true;
+
+                        // Each stays a change of its own, so the next round sorts and packs them
+                        // afresh: owed as one pack, a removal would count as large as all it was
+                        // sent with. Sending again one that did land is harmless, since it is read
+                        // again. A change sent alone keeps only what is left of it.
+                        ( pack.Count == 1 ? new List<ImmediateChanges> { untaken } : pack ).ForEach( _changes.Enqueue );
+                    }
                 }
-                catch ( Exception exception )
+
+                if ( _isForgotten )
                 {
-                    LogPushFailure( exception );
+                    return (false, false);
                 }
 
-                if ( owed.IsEmpty )
+                packs.SelectMany( p => p ).ToList().ForEach( _changes.Enqueue );
+
+                return (isAnyLeft, isAnyTaken);
+            }
+
+            /// <summary>
+            /// The changes in the order to send them: smallest first, small ones in one pack, so a
+            /// person changed ten times is read once.
+            /// </summary>
+            /// <param name="owed">The changes owed.</param>
+            /// <returns>The packs, which together hold every change.</returns>
+            private static List<List<ImmediateChanges>> Packed( List<ImmediateChanges> owed )
+            {
+                var packs = new List<List<ImmediateChanges>>();
+                var joined = new ImmediateChanges();
+
+                foreach ( var changes in owed.Where( c => !c.IsEmpty ).OrderBy( c => c.KeyCount ) )
                 {
-                    return false;
+                    if ( packs.Count == 0 || joined.KeyCount + changes.KeyCount > OwedPackKeys )
+                    {
+                        packs.Add( new List<ImmediateChanges>() );
+                        joined = new ImmediateChanges();
+                    }
+
+                    packs.Last().Add( changes );
+                    joined.Add( changes );
                 }
 
-                _changes.Enqueue( owed );
+                return packs;
+            }
 
-                return true;
+            /// <summary>
+            /// The keys of a pack's changes, each once.
+            /// </summary>
+            /// <param name="pack">The changes sent together.</param>
+            /// <returns>Their keys.</returns>
+            private static ImmediateChanges Joined( List<ImmediateChanges> pack )
+            {
+                var joined = new ImmediateChanges();
+                pack.ForEach( joined.Add );
+
+                return joined;
             }
         }
 
