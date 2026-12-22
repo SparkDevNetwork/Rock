@@ -1410,18 +1410,6 @@ export function createChatShell(options: ShellOptions): ChatShell {
 
     const directMessages = createDirectMessages({
         drafts,
-        rows: {
-            holds: sender.holds,
-            discard: sender.discard,
-            putFailed: message => {
-                // Another tab's try may have posted it, and its copy may be here already.
-                if (timelines.state(message.channelId).messages.some(one => one.client_key === message.localId)) {
-                    drafts.dropFirst(message.localId);
-                    return;
-                }
-                sender.putFailed(message);
-            }
-        },
         search: searchPeople,
         findConversation: async personAliasGuids => {
             const result = await call("chat_find_dm", { p_person_alias_guids: personAliasGuids });
@@ -1455,21 +1443,16 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 return isSent;
             }
             catch (error) {
-                // New message handles rejected attempts itself, including its background retries.
+                // New message handles a rejected send itself.
                 console.error("Chat error sending a direct message", error);
                 throw error;
             }
         },
-        checkFailedSend: (channelId, localId, body) => {
-            if (sender.hasQueued(localId)) {
-                return false;
-            }
-            const text = "Your message couldn't be sent. It's back in that conversation's message box.";
-            if (returnWords(quoteKey(channelId), body, text)) {
-                report({ code: "door.first_message_failed", severity: "failed", text });
-            }
-            // A changed login also ends the attempt. Never keep its words for a later retry.
-            return true;
+        hasQueued: sender.hasQueued,
+        post: async (channelId, body, localId) => {
+            const result = await sender.sendPrepared(channelId, body, localId);
+            shellPush.noteSend();
+            return result;
         },
         retryDelay: () => ({ baseMs: session.settings().limits.reconnect_base_ms, capMs: session.settings().limits.reconnect_cap_ms }),
         limits: () => session.settings().limits,
@@ -1670,14 +1653,14 @@ export function createChatShell(options: ShellOptions): ChatShell {
     return {
         state,
         get hasUnsent() {
-            return sender.hasPending || directMessages.hasUnsent || drafts.hasWords || attachments.hasFiles
+            return sender.hasPending || drafts.hasWords || attachments.hasFiles
                 || messageActions.hasEdit || !!scheduled.queuedEdit.value || !!ai.message.state.opened && !ai.message.state.isGone;
         },
         reloadLoses: () => {
             const hasExtras = attachments.hasFiles || sender.hasFiles || messageActions.hasEdit || !!scheduled.queuedEdit.value
                 || Object.keys(messageActions.state.quotes).length > 0;
             if (!drafts.isKept) {
-                return hasExtras || sender.hasPending || directMessages.hasUnsent || drafts.hasWords ? "all" : null;
+                return hasExtras || sender.hasPending || drafts.hasWords ? "all" : null;
             }
             return hasExtras ? "extras" : null;
         },

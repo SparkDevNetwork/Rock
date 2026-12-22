@@ -519,12 +519,6 @@ export type Sender = {
     /** Whether a row ever took this send, even if it has since landed or been discarded. */
     hasQueued: (localId: string) => boolean;
 
-    /** Whether a row holds this send now: on its way, or failed and neither landed nor deleted since. */
-    holds: (localId: string) => boolean;
-
-    /** Puts up a direct message's first message that was not sent, once its conversation is known, to be tried again there under its own key. */
-    putFailed: (message: Pick<PendingMessage, "localId" | "channelId" | "body">) => void;
-
     /** The person's pending and failed rows in a channel, oldest first. */
     pending: (channelId: string) => PendingMessage[];
 
@@ -585,9 +579,8 @@ export function createSender(dependencies: SenderDependencies): Sender {
     // Every key this session sent under, kept for the session, so any copy of one of its messages settles its send.
     const sentKeys = new Set<string>();
     for (const saved of dependencies.drafts?.unsent() ?? []) {
-        const { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions, people } = saved;
+        const { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions } = saved;
         const row: PendingMessage = {
-            ...(people ? { isFirstMessage: true } : {}),
             localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions,
             status: "failed", errorCode: null
         };
@@ -891,6 +884,9 @@ export function createSender(dependencies: SenderDependencies): Sender {
     /** A copy of a message reached the page; one of this session's sends settles. */
     function landed(message: Pick<TimelineMessage, "id" | "client_key">): void {
         const key = sendKey(message.client_key);
+        if (key) {
+            dependencies.drafts?.landed(key);
+        }
         if (isStopped || !key || !sentKeys.has(key)) {
             return;
         }
@@ -909,13 +905,6 @@ export function createSender(dependencies: SenderDependencies): Sender {
         get hasPending() { return rows.length > 0; },
         get hasFiles() { return rows.some(row => !!row.attachments?.length); },
         hasQueued: localId => sentKeys.has(localId),
-        holds: localId => rows.some(row => row.localId === localId),
-        putFailed: ({ localId, channelId, body }) => {
-            if (!isStopped && !sentKeys.has(localId)) {
-                sentKeys.add(localId);
-                rows.push(reactive<PendingMessage>({ localId, channelId, body, isFirstMessage: true, status: "failed", errorCode: null }));
-            }
-        },
 
         pending: (channelId: string): PendingMessage[] => rows.filter(row => row.channelId === channelId),
 

@@ -524,8 +524,9 @@ describe("a send kept beside the draft", () => {
         d.flush();
         expect(d.isKept).toBe(false);
         if (to === "people") {
-            d.write(place, "");
-            d.holdFirst({ ...row, people });
+            // Memory is then the only place that knows it is on its way.
+            d.startAttempt(place, { key: row.localId, body: row.body, names: "Anna" });
+            expect(d.attempt(place)?.key).toBe(row.localId);
         }
         else {
             d.updateSend(row, "submit");
@@ -536,7 +537,7 @@ describe("a send kept beside the draft", () => {
         expect(d.isKept).toBe(false);
 
         if (to === "people") {
-            d.dropFirst(row.localId);
+            d.settle(place, row.localId);
         }
         else {
             d.updateSend(row, "remove");

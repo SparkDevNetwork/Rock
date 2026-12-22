@@ -19,7 +19,7 @@
 // the lookup of the conversation the chosen people already have. Nothing chosen asks the person
 // to choose; a slow lookup says it is looking; a conversation they have already says so and takes
 // what they send; new people get the start of their conversation, its first message drawn through
-// its phases on the pending message, a failed one with Try again and Delete, and a refusal in a
+// its phases on the pending message, and a refusal or a failure in a
 // strip that offers to take the refused person out, the text kept. The keys are the To field's:
 // Enter with text only ever picks someone, Enter on an empty field and Tab move to the message,
 // Backspace takes the last chip back, Escape closes the list and then the view.
@@ -182,7 +182,6 @@ function mountDirectMessages(dm: ReturnType<typeof createDirectMessages>, opened
             maxOthers: 8, chosen: dm.chosen, search: dm.search, lookup: dm.lookup, foundTitle: "Anna",
             draft: dm.draft, boxText: dm.boxText, error: dm.error, refused: dm.refused,
             onEdit: dm.edit, onSend: dm.sendFirst, onOpen: opened, onRetryLookup: dm.retryLookup,
-            onRetry: () => dm.sendFirst(dm.draft?.body ?? ""), onDiscard: dm.discardFailed,
             onChoose: dm.choose, onUnchoose: dm.unchoose
         })
     });
@@ -262,7 +261,7 @@ describe("changing the people in New message", () => {
 describe("the box after a first message", () => {
     async function start(overrides: Partial<DirectMessageDependencies> = {}) {
         const tries: { body: string, key?: string }[] = [];
-        const dm = createDirectMessages({
+        const dependencies: DirectMessageDependencies = {
             mask: platformMask,
             search: async () => ({ ok: true, people: [anna, caleb] }),
             findConversation: async () => ({ ok: true, channelId: null }),
@@ -272,97 +271,61 @@ describe("the box after a first message", () => {
                 tries.push({ body, key: attempt?.localId });
                 return false;
             },
+            post: async (channelId, body, localId) => await dependencies.send(channelId, body, { localId, isLast: false })
+                ? { ok: true }
+                : { ok: false, error: { code: "rpc.transport", severity: "failed" } },
             sleep: async () => undefined,
             limits: () => ({ dm_max_others: 8 }),
             ...overrides
-        });
+        };
+        const dm = createDirectMessages(dependencies);
         const w = mountDirectMessages(dm);
         dm.begin([anna]);
         await settle();
         await typeMessage(w, "Old words");
         await w.get("form").trigger("submit");
         await flushPromises();
-        if (dm.draft?.phase === "failed") {
-            expect(w.get(".chat-nd-bubble").text()).toBe("Old words");
-            expect(editor(w).textContent).toBe("");
-        }
         return { w, dm, tries };
     }
 
-    test.each(["new", "found"])("adding a person takes a failed message into the empty box for a %s conversation", async kind => {
+    test.each(["new", "found"])("adding a person takes the words that could not be sent along, for a %s conversation", async kind => {
         const { w, dm } = await start({
             findConversation: async people => ({ ok: true, channelId: people.length === 2 && kind === "found" ? existing : null })
         });
-        expect(dm.draft?.phase).toBe("failed");
+        expect(w.find("[data-testid='nd-pending']").exists()).toBe(false);
+        expect(editor(w).textContent).toBe("Old words");
         dm.choose(caleb);
         await settle();
         expect(dm.lookup.status).toBe(kind);
         expect(editor(w).textContent).toBe("Old words");
+
+        // No copy stays with the person they were for.
+        dm.begin([anna]);
+        await settle();
+        expect(editor(w).textContent).toBe("");
     });
 
-    test("Delete drops the failed message and leaves the new words in the box", async () => {
-        const { w } = await start();
-        await typeMessage(w, "New words");
-        await w.get("[data-testid='composer-failed-discard']").trigger("click");
-        expect(w.find("[data-testid='nd-pending']").exists()).toBe(false);
-        expect(editor(w).textContent).toBe("New words");
-    });
-
-    test("Try again sends only the failed words with their original key and keeps the new words", async () => {
-        const { w, tries } = await start();
-        await typeMessage(w, "New words");
-        const before = tries.length;
-        expect(tries[0].key).toBeTruthy();
-        await w.get("[data-testid='composer-failed-retry']").trigger("click");
-        await flushPromises();
-        expect(tries.slice(before)).toEqual([{ body: "Old words", key: tries[0].key }]);
-        expect(w.get(".chat-nd-bubble").text()).toBe("Old words");
-        expect(editor(w).textContent).toBe("New words");
-    });
-
-    test("the conversation that opens on retry receives the unsent words", async () => {
+    test.each([["Old words", true], ["Old words edited", false]])("Enter on '%s' sends what the box holds, under the first key: %s", async (text, isSame) => {
         const holdText = jest.fn();
         let ready = false;
-        const { w } = await start({ holdText, send: async () => ready, openChannel: () => ready });
-        await typeMessage(w, "New words");
-        ready = true;
-        await w.get("[data-testid='composer-failed-retry']").trigger("click");
-        await flushPromises();
-        expect(holdText).toHaveBeenCalledTimes(1);
-        expect(holdText).toHaveBeenCalledWith(existing, "New words");
-    });
-
-    test("submitting the same words again leaves no sent text in the room draft", async () => {
-        const holdText = jest.fn();
-        let ready = false;
-        const openChannel = jest.fn(() => ready);
-        const { w } = await start({ holdText, send: async () => ready, openChannel });
-        await typeMessage(w, "Old words");
+        const keys: (string | undefined)[] = [];
+        const bodies: string[] = [];
+        const { w } = await start({
+            holdText,
+            openChannel: () => ready,
+            send: async (_channelId, body, attempt) => {
+                keys.push(attempt.localId);
+                bodies.push(body);
+                return ready;
+            }
+        });
+        await typeMessage(w, text);
         ready = true;
         await w.get("form").trigger("submit");
         await flushPromises();
-        expect(openChannel).toHaveLastReturnedWith(true);
+        expect(bodies[bodies.length - 1]).toBe(text);
+        expect(keys[keys.length - 1] === keys[0]).toBe(isSame);
         expect(holdText).not.toHaveBeenCalled();
-    });
-
-    test.each(["Old words", "For both", "Old words edited"])("retry after changing people keeps only unsent text (%s)", async text => {
-        const holdText = jest.fn();
-        let ready = false;
-        const openChannel = jest.fn(() => ready);
-        const { w, dm } = await start({ holdText, send: async () => ready, openChannel });
-        dm.choose(caleb);
-        await settle();
-        await typeMessage(w, text);
-        dm.unchoose(caleb.person_alias_guid);
-        await settle();
-        expect(w.get(".chat-nd-bubble").text()).toBe("Old words");
-        const unsent = text === "Old words" ? "" : text;
-        expect(editor(w).textContent).toBe(unsent);
-        ready = true;
-        await w.get("[data-testid='composer-failed-retry']").trigger("click");
-        await flushPromises();
-        expect(openChannel).toHaveLastReturnedWith(true);
-        expect(holdText.mock.calls).toEqual(unsent ? [[existing, unsent]] : []);
     });
 
     test.each(["failed", "refused"])("returning to a %s message keeps both sets of words in order", async outcome => {
@@ -390,9 +353,6 @@ describe("the box after a first message", () => {
         const lines = outcome === "failed" ? ["For both"] : ["Old words", "", "For both"];
         expect(dm.boxText).toBe(lines.join("\n"));
         expect(w.findAll(".cm-line").map(line => line.text())).toEqual(lines);
-        if (outcome === "failed") {
-            expect(w.get(".chat-nd-bubble").text()).toBe("Old words");
-        }
         dm.choose(caleb);
         await settle();
         dm.unchoose(caleb.person_alias_guid);
@@ -955,15 +915,6 @@ describe("the first message", () => {
             expect(plain(w.get("[data-testid='nd-phase']").text())).toBe("Sending…");
             expect(said()).toBe("Sending…");
         });
-
-        test("a failure inside the quiet second shows at once", async () => {
-            const w = mountView({ chosen: [caleb], lookup: fresh, draft: draftFor([caleb], { body: "hello", status: "starting", phase: "trying", startedAt: Date.now() }) });
-            jest.advanceTimersByTime(200);
-            await w.setProps({ draft: draftFor([caleb], { body: "hello", status: "draft", phase: "failed" }) });
-            await settle();
-
-            expect(w.get("[data-testid='nd-phase']").text()).toBe("Not sent");
-        });
     });
 
     test("locks the To field and its chips while it is on its way, and says why", () => {
@@ -974,23 +925,13 @@ describe("the first message", () => {
         expect(w.get("[data-testid='nd-hint']").text()).toBe("You can send more once the conversation starts.");
     });
 
-    // As in a conversation: the message is marked where Sending… was, and the choices wait in the
-    // strip over the composer.
-    test("failed: Not sent under the message, with Try again and Delete over the composer", async () => {
-        const w = mountView({ chosen: [caleb], lookup: fresh, draft: draftFor([caleb], { body: "hello", status: "draft", phase: "failed" }) });
+    test("failed: the words are in the box again under the reason, with nothing marked Not sent", () => {
+        const w = mountView({ chosen: [caleb], lookup: fresh, draft: draftFor([caleb], { body: "hello" }), error: "The conversation is not ready yet." });
 
-        const pending = w.get("[data-testid='nd-pending']");
-        expect(pending.get("[data-testid='nd-phase']").text()).toBe("Not sent");
-        expect(pending.find("[data-testid='message-failed-actions']").exists()).toBe(true);
-        expect(pending.findAll("button")).toHaveLength(1);
-
-        const strip = w.get("[data-testid='composer-failed']");
-        expect(strip.get("[data-testid='composer-failed-lead']").text()).toBe("Your message wasn't sent");
-        await strip.get("[data-testid='composer-failed-retry']").trigger("click");
-        await strip.get("[data-testid='composer-failed-discard']").trigger("click");
-
-        expect(w.emitted("retry")).toHaveLength(1);
-        expect(w.emitted("discard")).toHaveLength(1);
+        expect(w.find("[data-testid='nd-pending']").exists()).toBe(false);
+        expect(w.find("[data-testid='composer-failed']").exists()).toBe(false);
+        expect(w.get("[data-testid='nd-refused']").text()).toBe("The conversation is not ready yet.");
+        expect(editor(w).textContent).toBe("hello");
         expect(field(w).disabled).toBe(false);
     });
 
@@ -1107,16 +1048,15 @@ describe("what a screen reader is told", () => {
     });
 });
 
-// A failure is said once, assertively, by the strip that offers its choices, as in a conversation;
-// the view's own polite line says nothing over it.
-test("a first message that fails is said by the composer's strip, not the view's line", async () => {
+// A failure is said once, assertively, by its strip; the view's own polite line says nothing over it.
+test("a first message that fails is said by its strip, not the view's line", async () => {
     const w = mountView({ chosen: [caleb], lookup: fresh, draft: draftFor([caleb], { body: "hello", status: "starting", phase: "trying" }) });
     await settle();
 
-    await w.setProps({ draft: draftFor([caleb], { body: "hello", status: "draft", phase: "failed" }) });
+    await w.setProps({ draft: draftFor([caleb], { body: "hello" }), error: "The conversation is not ready yet." });
     await settle();
 
-    expect(said("assertive")).toBe("Your message wasn't sent.");
+    expect(said("assertive")).toBe("The conversation is not ready yet.");
     expect(said()).toBe("");
 });
 
@@ -1267,26 +1207,6 @@ describe("a refused start", () => {
         await settle();
 
         expect(editor(w).textContent).toBe("Want to help Saturday?");
-    });
-});
-
-// The first message of a conversation being started is marked Not sent as any message is, and its
-// marker is the control for it: Try again and Delete, as the strip's are.
-describe("the first message's own choices", () => {
-    test("pressing Not sent offers Try again and Delete, which ask as the strip's do", async () => {
-        const w = mountView({ chosen: [caleb], lookup: fresh, draft: draftFor([caleb], { body: "hello", status: "draft", phase: "failed" }) });
-
-        await w.get("[data-testid='message-failed-actions']").trigger("click");
-        await nextTick();
-        expect(w.findAll("[role='menuitem']").map(item => item.text())).toEqual(["Try again", "Delete"]);
-
-        await w.findAll("[role='menuitem']")[0].trigger("click");
-        expect(w.emitted("retry")).toHaveLength(1);
-
-        await w.get("[data-testid='message-failed-actions']").trigger("click");
-        await nextTick();
-        await w.findAll("[role='menuitem']")[1].trigger("click");
-        expect(w.emitted("discard")).toHaveLength(1);
     });
 });
 

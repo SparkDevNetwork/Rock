@@ -109,10 +109,8 @@
                     <!-- The first message on its way, in the Conversational look its conversation will have. -->
                     <div v-if="pendingPhase" class="chat-nd-pend" data-testid="nd-pending">
                         <div class="chat-nd-bubble">{{ pendingText }}</div>
-                        <!-- Not sent where Sending… was; what to do about it waits over the composer. -->
-                        <div v-if="isPhaseShown" class="chat-nd-meta" :class="{ 'is-failed': pendingPhase === 'failed' }" data-testid="nd-phase">
-                            <FailedMarker v-if="pendingPhase === 'failed'" @retry="emit('retry')" @discard="emit('discard')" />
-                            <template v-else-if="pendingPhase === 'asking'"><span class="chat-spinner"></span>Starting your conversation…</template>
+                        <div v-if="isPhaseShown" class="chat-nd-meta" data-testid="nd-phase">
+                            <template v-if="pendingPhase === 'asking'"><span class="chat-spinner"></span>Starting your conversation…</template>
                             <template v-else-if="pendingPhase === 'waiting'"><Icon name="clock" size="xs" />Still setting it up…</template>
                             <template v-else><Icon name="clock" size="xs" />Sending…</template>
                         </div>
@@ -143,11 +141,7 @@
                           :isTextKeptOnSend="isTextKeptOnSend(draft)"
                           :emojiSource="emojiSource"
                           conversationKey="new-message"
-                          :sendFailure="pendingPhase === 'failed' ? draftFailure : null"
-                          :lastFailure="draftNews"
                           :busyPerson="busyPerson"
-                          @retryFailed="emit('retry')"
-                          @discardFailed="emit('discard')"
                           @vue:mounted="onComposerMounted"
                           @send="onSend"
                           @update:text="onText"
@@ -412,12 +406,6 @@
     color: var(--chat-muted);
 }
 
-.chat-nd-meta.is-failed {
-    gap: 4px;
-    font-weight: 700;
-    color: var(--chat-danger-ink);
-}
-
 .chat-nd-meta .chat-spinner {
     width: 10px;
     height: 10px;
@@ -465,10 +453,9 @@
     import InlineNotice from "../ui/inlineNotice.partial.obs";
     import Composer from "./composer.partial.obs";
     import { PickerSource } from "./emojiPicker.partial.obs";
-    import FailedMarker from "./failedMarker.partial.obs";
     import { DirectMessageDraft, DirectMessageLookup, DraftPhase, isTextKeptOnSend, PersonRow } from "../composables/useDirectMessage.partial";
     import { useLatestSearch } from "../composables/useLatestSearch.partial";
-    import { SendFailure, SendFailureNews, useSlowSend } from "../composables/useSend.partial";
+    import { useSlowSend } from "../composables/useSend.partial";
     import { isConnectionCause, peopleSearchFailed } from "../errors.partial";
     import { startedTitle } from "../stores/channelStore.partial";
     import { useSendKeys } from "../shortcuts.partial";
@@ -596,10 +583,6 @@
         (e: "send", body: string): void,
         (e: "edit", body: string): void,
         (e: "retryLookup"): void,
-        /** Send the failed first message again. */
-        (e: "retry"): void,
-        /** Drop the failed first message. */
-        (e: "discard"): void,
         (e: "emojiPickerOpen"): void,
         (e: "emojiChosen", code: string): void
     }>();
@@ -635,22 +618,13 @@
 
     /**
      * What each phase of the first message on its way says to a screen reader, as its line under
-     * the message reads. A failure is said by the composer's strip that offers its choices.
+     * the message reads. A failure is said by the refusal over the composer.
      */
-    const phaseWords: Record<Exclude<NonNullable<DraftPhase>, "failed">, string> = {
+    const phaseWords: Record<NonNullable<DraftPhase>, string> = {
         asking: "Starting your conversation…",
         waiting: "Still setting it up…",
         trying: "Sending…"
     };
-
-    /** The first message's one key to its strip, which has no row of the sender's. */
-    const draftKey = "first-message";
-
-    /** The first message failed with nothing more said: one message, which can be tried again. */
-    const draftFailure: SendFailure = { count: 1, reason: null, canRetry: true, localIds: [draftKey] };
-
-    /** How many times the first message has failed, so each failure is said as it happens. */
-    const failedCount = ref(0);
 
     // #endregion Values
 
@@ -686,9 +660,6 @@
     const isSearching = computed((): boolean => search.busy);
 
     const isLocked = computed((): boolean => props.draft?.status === "starting");
-
-    /** The first message's latest failure, the news its strip says aloud. */
-    const draftNews = computed((): SendFailureNews | null => failedCount.value > 0 ? { localId: draftKey, count: failedCount.value, reason: null, isRefused: false } : null);
 
     const isFound = computed((): boolean => props.lookup.status === "found");
 
@@ -746,9 +717,9 @@
 
     // The whole busy span of a first send (asking, waiting, trying) is quiet for its first second,
     // timed from the send's start the draft carries, as a conversation's Sending… is; after that
-    // whichever phase is current is drawn and told. A failure is shown at once.
-    const slowKeys = useSlowSend(() => [{ localId: "first-message", status: pendingPhase.value && pendingPhase.value !== "failed" ? "sending" : "failed", startedAt: props.draft?.startedAt }]);
-    const isPhaseShown = computed(() => pendingPhase.value === "failed" || (pendingPhase.value !== null && slowKeys.has("first-message")));
+    // whichever phase is current is drawn and told.
+    const slowKeys = useSlowSend(() => [{ localId: "first-message", status: pendingPhase.value ? "sending" : "failed", startedAt: props.draft?.startedAt }]);
+    const isPhaseShown = computed(() => pendingPhase.value !== null && slowKeys.has("first-message"));
 
     const pendingText = computed((): string => sentText.value ?? props.draft?.body ?? "");
 
@@ -885,14 +856,11 @@
         if (!phase) {
             sentText.value = null;
         }
-        else if (phase === "failed") {
-            failedCount.value++;
-        }
     });
 
     // Each phase it is drawn in is told, since it is drawn under a message the person is not
     // looking at; the same rule as the drawing, so sound and screen agree.
-    watch(() => isPhaseShown.value && pendingPhase.value !== "failed" ? pendingPhase.value : null, phase => {
+    watch(() => isPhaseShown.value ? pendingPhase.value : null, phase => {
         if (phase) {
             announce(phaseWords[phase]);
         }

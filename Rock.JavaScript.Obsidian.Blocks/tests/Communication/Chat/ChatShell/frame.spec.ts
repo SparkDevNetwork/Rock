@@ -7861,23 +7861,6 @@ describe("New message", () => {
         expect(directMessagesOf().sendFirst).toHaveBeenCalledWith("hello");
     });
 
-    test("a failed first message's Try again sends its text again, and Delete discards it", async () => {
-        const w = await mountBlock(1200);
-        await openNewMessage(w);
-        Object.assign(directMessagesOf(), {
-            chosen: [annaPerson],
-            lookup: { status: "new", channelId: null, isSlow: false },
-            draft: { people: [annaPerson], status: "draft", body: "hello", channelGuid: "c0000009-0000-4000-8000-000000000000", phase: "failed" }
-        });
-        await settle();
-
-        await w.get("[data-testid='composer-failed-retry']").trigger("click");
-        await w.get("[data-testid='composer-failed-discard']").trigger("click");
-
-        expect(directMessagesOf().sendFirst).toHaveBeenCalledWith("hello");
-        expect(directMessagesOf().discardFailed).toHaveBeenCalledTimes(1);
-    });
-
     /** Opening the first message chooses the newest messages in its room. */
     function openFirstConversation(channelId: string): void {
         Object.assign(mockShell!.state as Record<string, unknown>, {
