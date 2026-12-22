@@ -59,6 +59,11 @@ export type MemberSearchState = {
     error: ChatError | null;
 };
 
+/** A page of the room's people as the lists draw it, and whether more follow. */
+type RosterAnswer =
+    | { ok: true, members: RosterMember[], hasMore: boolean }
+    | { ok: false, error: ChatError };
+
 /** What the roster holds for the panel. */
 export type MembersState = {
     /** The room whose roster this is, or null while the panel is closed. */
@@ -381,6 +386,10 @@ export function createMembers(dependencies: MembersDependencies): Members {
     let rosterAsked = 0;
     let rosterLanded = 0;
 
+    // Everyone taken off the open roster, in order, so an answer asked before one of them went,
+    // which still lists them, leaves them out.
+    let taken: string[] = [];
+
     // The Add people dialog's count, which every open, close and stop moves on, so an add answered
     // after the dialog closed reaches nothing.
     let addGeneration = 0;
@@ -389,7 +398,7 @@ export function createMembers(dependencies: MembersDependencies): Members {
     // search through the chat's search while typing: its one pause, and only the newest query's
     // answer kept. Each one's ask still on its way, which Try again and Load more wait for.
     const asking: Record<RoomSearchKey | "add", Promise<unknown>> = { search: Promise.resolve(), successor: Promise.resolve(), add: Promise.resolve() };
-    const roomSearches: Record<RoomSearchKey, LatestSearch<CallResult>> = { search: roomSearch("search"), successor: roomSearch("successor") };
+    const roomSearches: Record<RoomSearchKey, LatestSearch<RosterAnswer>> = { search: roomSearch("search"), successor: roomSearch("successor") };
     const addSearch = useLatestSearch<CallResult>(query => track("add", dependencies.call("chat_search_people", {
         p_query: query,
         p_limit: dependencies.limits().people_search_size,
@@ -416,23 +425,28 @@ export function createMembers(dependencies: MembersDependencies): Members {
      * One page of the room's people after a person given, for a query or none. Its people are told
      * to the status store as it lands, before any caller holds the rows, so none draws before its
      * status; a page a newer read overtakes is told too, since the store keeps each person's newest.
+     * Whoever was taken off the roster since it was asked is left out of it.
      */
-    async function fetchPage(channelId: string, after: RosterMember | undefined, query: string | null): Promise<CallResult> {
+    async function fetchPage(channelId: string, after: RosterMember | undefined, query: string | null): Promise<RosterAnswer> {
+        const takenBefore = taken.length;
         const result = await dependencies.call("chat_list_members", {
             p_channel_id: channelId,
             p_after: after?.person_alias_guid ?? null,
             p_limit: pageSize(),
             p_query: query
         });
-        if (result.ok) {
-            dependencies.told?.(membersOf(result));
+        if (!result.ok) {
+            return { ok: false, error: result.error };
         }
-        return result;
-    }
 
-    /** The people a successful answer holds. */
-    function membersOf(result: CallResult & { ok: true }): RosterMember[] {
-        return (result.data as Partial<RosterPage> | null)?.members ?? [];
+        const members = (result.data as Partial<RosterPage> | null)?.members ?? [];
+        dependencies.told?.(members);
+        const takenSince = taken.slice(takenBefore);
+        return {
+            ok: true,
+            members: members.filter(member => !takenSince.includes(member.person_alias_guid)),
+            hasMore: members.length >= pageSize()
+        };
     }
 
     /** Reads the roster with nothing of it on screen, as it opens or is tried again. */
@@ -473,9 +487,8 @@ export function createMembers(dependencies: MembersDependencies): Members {
 
             // A person who joined between pages can shift the keyset by a row; never list them twice.
             const held = new Set(read.map(member => member.person_alias_guid));
-            const members = membersOf(result);
-            read.push(...members.filter(member => !held.has(member.person_alias_guid)));
-            hasMore = members.length >= pageSize();
+            read.push(...result.members.filter(member => !held.has(member.person_alias_guid)));
+            hasMore = result.hasMore;
             // a newer read reads the pages left
             if (hasMore && read.length < wanted && number !== rosterAsked) {
                 return;
@@ -572,7 +585,7 @@ export function createMembers(dependencies: MembersDependencies): Members {
     }
 
     /** Keeps a search's ask as the one on its way, for a caller that waits for its answer. */
-    function track(key: RoomSearchKey | "add", asked: Promise<CallResult>): Promise<CallResult> {
+    function track<T>(key: RoomSearchKey | "add", asked: Promise<T>): Promise<T> {
         asking[key] = asked;
         return asked;
     }
@@ -581,8 +594,8 @@ export function createMembers(dependencies: MembersDependencies): Members {
      * One of the room's searches. Its first page is drawn as searching from the moment it is asked;
      * a further page follows the search's own keyset, after its last row.
      */
-    function roomSearch(key: RoomSearchKey): LatestSearch<CallResult> {
-        return useLatestSearch<CallResult>((query, _signal, page) => {
+    function roomSearch(key: RoomSearchKey): LatestSearch<RosterAnswer> {
+        return useLatestSearch<RosterAnswer>((query, _signal, page) => {
             if (page === 1) {
                 state[key] = { query, rows: [], hasMore: false, isSearching: true, error: null };
             }
@@ -593,7 +606,7 @@ export function createMembers(dependencies: MembersDependencies): Members {
     }
 
     /** Draws the newest answer of one of the room's searches: its first page, or one more under the filter. */
-    function answerRoom(key: RoomSearchKey, result: CallResult, query: string, page: number): void {
+    function answerRoom(key: RoomSearchKey, result: RosterAnswer, query: string, page: number): void {
         if (page > 1) {
             state.isLoadingMore = false;
             if (!result.ok) {
@@ -601,8 +614,7 @@ export function createMembers(dependencies: MembersDependencies): Members {
                 return;
             }
 
-            const more = membersOf(result);
-            state.search = { ...state.search, rows: [...state.search.rows, ...more], hasMore: more.length >= pageSize() };
+            state.search = { ...state.search, rows: [...state.search.rows, ...result.members], hasMore: result.hasMore };
             return;
         }
 
@@ -611,8 +623,7 @@ export function createMembers(dependencies: MembersDependencies): Members {
             return;
         }
 
-        const members = membersOf(result);
-        state[key] = { query, rows: members, hasMore: members.length >= pageSize(), isSearching: false, error: null };
+        state[key] = { query, rows: result.members, hasMore: result.hasMore, isSearching: false, error: null };
     }
 
     /** Searches the room for the query just typed, or empties the search for a blank one. */
@@ -678,6 +689,7 @@ export function createMembers(dependencies: MembersDependencies): Members {
 
     /** Takes a person off the roster and any search showing them, as the door has taken them out of the room. */
     function dropRow(personAliasGuid: string): void {
+        taken.push(personAliasGuid);
         const isOther = (member: RosterMember): boolean => member.person_alias_guid !== personAliasGuid;
         state.rows = state.rows.filter(isOther);
         state.search = { ...state.search, rows: state.search.rows.filter(isOther) };
@@ -699,6 +711,7 @@ export function createMembers(dependencies: MembersDependencies): Members {
     function reset(): void {
         rosterGeneration++;
         addGeneration++;
+        taken = [];
         cancelSearches();
         Object.assign(state, emptyState(), { isChatAdministrator });
     }
@@ -767,9 +780,8 @@ export function createMembers(dependencies: MembersDependencies): Members {
 
             // A person who joined between pages can shift the keyset by a row; never list them twice.
             const held = new Set(state.rows.map(member => member.person_alias_guid));
-            const members = membersOf(result);
-            state.rows = [...state.rows, ...members.filter(member => !held.has(member.person_alias_guid))];
-            state.hasMore = members.length >= pageSize();
+            state.rows = [...state.rows, ...result.members.filter(member => !held.has(member.person_alias_guid))];
+            state.hasMore = result.hasMore;
         },
 
         retry: loadFirstPage,

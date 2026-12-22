@@ -992,6 +992,57 @@ describe("removing someone", () => {
         expect(notices).toEqual([{ code: "member.removed", text: "Removing Anna Reyes. It can take a few minutes to reach chat.", icon: "user-minus" }]);
     });
 
+    // A page asked before the removal was read while they were still in the room.
+    test.each(["the search", "the search's next page", "the list's next page", "the list read again"])("a person removed while %s is on its way is not brought back by its answer", async which => {
+        jest.useFakeTimers();
+        try {
+            const held = deferred<CallResult>();
+            const isSearch = which.startsWith("the search");
+            const { members } = doorHarness({
+                calls: [page(which === "the list's next page" ? [anna, ...fullPage(10).slice(1)] : [tom, anna]), ...(which === "the search's next page" ? [page([anna, ...fullPage(10).slice(1)])] : []), held]
+            });
+            await members.open(channel);
+            if (isSearch) {
+                members.setQuery("an");
+                jest.advanceTimersByTime(searchPause);
+                await settle();
+            }
+            if (which.endsWith("next page")) {
+                void members.loadMore();
+            }
+            else if (!isSearch) {
+                members.roomChanged(channel);
+            }
+            await settle();
+
+            members.askRemove(guid(2));
+            await members.remove();
+            held.resolve(page([anna, annie]));
+            await settle();
+
+            expect(names(shownMembers(members.state))).toContain("Annie");
+            expect(names(shownMembers(members.state))).not.toContain("Anna");
+        }
+        finally {
+            jest.useRealTimers();
+        }
+    });
+
+    test("a page as full as the platform makes them still has more to load once the person removed is left out of it", async () => {
+        const held = deferred<CallResult>();
+        const { members } = doorHarness({ calls: [page([tom, anna]), held] });
+        await members.open(channel);
+        members.roomChanged(channel);
+
+        members.askRemove(guid(2));
+        await members.remove();
+        held.resolve(page([anna, ...fullPage(10).slice(1)]));
+        await settle();
+
+        expect(members.state.rows).toHaveLength(memberPageSize - 1);
+        expect(members.state.hasMore).toBe(true);
+    });
+
     test("a person removed under a query leaves the search's rows as well", async () => {
         jest.useFakeTimers();
         try {
