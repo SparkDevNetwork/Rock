@@ -141,6 +141,10 @@
         {
           "column": "synced_at",
           "reason": "One value for the whole submission, the read time taken in Rock before the projection ran, carried once in the read-time header rather than on every row."
+        },
+        {
+          "column": "is_kept_out",
+          "reason": "Whether the church's own rules keep the person out of chat. Rock gives it as one whole list through chat_sync_kept_out and never on a row, so a restatement must not touch it."
         }
       ]
     },
