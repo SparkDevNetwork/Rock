@@ -1222,6 +1222,25 @@ describe("removing a leader", () => {
         expect(notices).toEqual([{ code: "member.leader", text: "Anna Reyes is now the leader of young-adults. Removing Tom Hale. It can take a few minutes to reach chat.", icon: "users" }]);
     });
 
+    test("a person removed while the roster is read again stays off it, though a page answered before had them", async () => {
+        const first = [anna, ...fullPage(10).slice(1)];
+        const second = deferred<CallResult>();
+        const { members, calls } = doorHarness({ calls: [page(first), page(fullPage(100)), page(first), second] });
+        await members.open(channel);
+        await members.loadMore();
+        members.roomChanged(channel);
+        await settle();
+        expect(calls).toHaveLength(4);
+
+        members.askRemove(guid(2));
+        await members.remove();
+        second.resolve(page(fullPage(100)));
+        await settle();
+
+        expect(names(members.state.rows)).not.toContain("Anna");
+        expect(members.state.rows).toHaveLength(2 * memberPageSize - 1);
+    });
+
     test("after a leader is removed for someone to lead next, the roster is read again, so its leaders are Rock's", async () => {
         const { members, calls } = doorHarness({ calls: [page([tom, anna, ben]), page([{ ...anna, is_leader: true }, { ...ben, is_leader: true }])], isChatAdministrator: true });
         await members.open(channel);

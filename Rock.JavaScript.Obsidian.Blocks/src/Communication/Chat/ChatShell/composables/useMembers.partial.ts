@@ -421,6 +421,12 @@ export function createMembers(dependencies: MembersDependencies): Members {
         return dependencies.limits().member_page_size;
     }
 
+    /** People an answer named, without whoever was taken off the roster since it was asked. */
+    function withoutTaken(members: RosterMember[], takenBefore: number): RosterMember[] {
+        const takenSince = taken.slice(takenBefore);
+        return members.filter(member => !takenSince.includes(member.person_alias_guid));
+    }
+
     /**
      * One page of the room's people after a person given, for a query or none. Its people are told
      * to the status store as it lands, before any caller holds the rows, so none draws before its
@@ -441,10 +447,9 @@ export function createMembers(dependencies: MembersDependencies): Members {
 
         const members = (result.data as Partial<RosterPage> | null)?.members ?? [];
         dependencies.told?.(members);
-        const takenSince = taken.slice(takenBefore);
         return {
             ok: true,
-            members: members.filter(member => !takenSince.includes(member.person_alias_guid)),
+            members: withoutTaken(members, takenBefore),
             hasMore: members.length >= pageSize()
         };
     }
@@ -469,6 +474,7 @@ export function createMembers(dependencies: MembersDependencies): Members {
     async function readRoster(channelId: string): Promise<void> {
         const generation = rosterGeneration;
         const number = ++rosterAsked;
+        const takenBefore = taken.length;
         const wanted = Math.max(state.rows.length, 1);
         const read: RosterMember[] = [];
         let hasMore = true;
@@ -496,7 +502,8 @@ export function createMembers(dependencies: MembersDependencies): Members {
         }
 
         rosterLanded = number;
-        state.rows = read;
+        // someone may have been taken off after the page that named them landed
+        state.rows = withoutTaken(read, takenBefore);
         state.hasMore = hasMore;
         // the roster read whole, so a first page that failed, as offline, is no longer the panel's to say
         state.error = null;
