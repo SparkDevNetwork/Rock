@@ -817,6 +817,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             timelines.onJoined(channelId, isRejoin).catch(error => report(classifyPlatformError(error)));
             if (isRejoin) {
                 search.rejoined(channelId);
+                pins.resync();
             }
         },
         onUnknownError: () => {
