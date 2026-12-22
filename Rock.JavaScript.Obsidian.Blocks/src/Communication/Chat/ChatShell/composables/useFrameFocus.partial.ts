@@ -54,6 +54,9 @@ export type FocusStopOptions = {
      * phone's keyboard rising is wanted and the composer is not skipped.
      */
     isTyping?: boolean;
+
+    /** Only while focus is nowhere: where something else has it as the change is drawn, it stays there. */
+    isOnlyLost?: boolean;
 };
 
 /** What the focus owner reads from the frame. */
@@ -272,14 +275,14 @@ export function useFrameFocus(dependencies: FrameFocusDependencies): FrameFocus 
                 return;
             }
         }
+        const isLost = !(active instanceof HTMLElement) || active === document.body || (!!rootElement.value?.contains(active) && !isDrawn(active));
         const asked = askedFocus;
         askedFocus = null;
-        if (asked && focusStop(asked.order, asked.options)) {
+        if (asked && (isLost || !asked.options.isOnlyLost) && focusStop(asked.order, asked.options)) {
             return;
         }
 
-        const isLost = !(active instanceof HTMLElement) || active === document.body || (!!rootElement.value?.contains(active) && !isDrawn(active));
-        if (!isLost || !focusRegion) {
+        if (!isLost || !focusRegion || isModalOpen()) {
             return;
         }
 

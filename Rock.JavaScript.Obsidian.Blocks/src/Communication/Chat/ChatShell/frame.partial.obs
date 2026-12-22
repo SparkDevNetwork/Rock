@@ -1192,7 +1192,7 @@
 </style>
 
 <script setup lang="ts">
-    import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch, watchEffect } from "vue";
+    import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch, watchEffect } from "vue";
     import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
     import { AlertType } from "@Obsidian/Enums/Controls/alertType";
     import { useConfigurationValues, useInvokeBlockAction } from "@Obsidian/Utility/block";
@@ -1651,17 +1651,12 @@
     const isRefused = computed((): boolean => shell.value.state.phase === "refused" || shell.value.state.phase === "failed");
 
     /**
-     * The guide finished or skipped: kept so it is not shown again, and since nothing opened it there
-     * is no control to give focus back to, so focus goes where opening a conversation puts it.
+     * The guide finished or skipped: kept so it is not shown again. What had focus before it came has
+     * it back; with nothing to give it back to, it goes where opening a conversation puts it.
      */
     function onWelcomeDone(): void {
         computer.setWelcomed();
-        void nextTick(() => {
-            const active = document.activeElement;
-            if (!active || active === document.body) {
-                void askFocus(["composer", "header"], { within: "main" });
-            }
-        });
+        void askFocus(["composer", "header"], { within: "main", isOnlyLost: true });
     }
 
     const refusal = computed((): string => refusalMessage(shell.value.state.phase, shell.value.state.gate));

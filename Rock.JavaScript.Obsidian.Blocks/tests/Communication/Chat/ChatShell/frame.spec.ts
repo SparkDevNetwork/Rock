@@ -10793,6 +10793,43 @@ describe("the welcome guide", () => {
         expect((document.activeElement as HTMLElement | null)?.closest("[data-focus-stop='composer']")).not.toBeNull();
     });
 
+    test("once it closes, focus the person has moved since stays where they put it", async () => {
+        standInApp();
+        const w = await mountWithGuide();
+        await openRow(w, team.channel_id);
+        document.querySelector<HTMLElement>("[data-testid='welcome-skip']")!.focus();
+
+        press("welcome-skip");
+        await nextTick();
+        const search = w.get("[data-testid='sidebar-search']").element as HTMLElement;
+        expect(search.closest("[inert]")).toBeNull();
+        search.focus();
+        for (let i = 0; i < 6; i++) {
+            await new Promise(resolve => setTimeout(resolve, 0));
+            await settle();
+        }
+
+        expect(focusedTestId()).toBe("sidebar-search");
+    });
+
+    test("once it closes, what had focus before it came has it again", async () => {
+        standInApp();
+        const w = await mountBlock(1200);
+        (mockShell!.state as { phase: string }).phase = "starting";
+        await settle();
+        const search = w.get("[data-testid='sidebar-search']").element as HTMLElement;
+        search.focus();
+        (mockShell!.state as { phase: string }).phase = "ready";
+        await settle();
+        expect(guide()!.contains(document.activeElement)).toBe(true);
+
+        press("welcome-skip");
+        await settle();
+        await settle();
+
+        expect(focusedTestId()).toBe("sidebar-search");
+    });
+
     test("a reload halfway starts again at the first step, with the choices made kept", async () => {
         standInApp();
         let w = await mountWithGuide();
