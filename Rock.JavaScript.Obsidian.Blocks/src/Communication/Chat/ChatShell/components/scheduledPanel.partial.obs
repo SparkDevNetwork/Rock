@@ -90,6 +90,7 @@
     import { Scheduled, ScheduledRow } from "../composables/useScheduled.partial";
     import { wallTimeOf } from "../sendLater.partial";
     import { cancelUnconfirmed, copyWords } from "../composables/useQueuedEdit.partial";
+    import { conversationTexts } from "../errors.partial";
     import { overlayHostOf } from "../ui/tooltip.partial";
     import { useAnnouncer } from "../ui/announcer.partial";
     import Avatar from "../ui/avatar.partial.obs";
@@ -148,6 +149,7 @@
             case "cannot_post": return row.channel
                 ? `You can no longer post in ${row.channel.name || props.roomTitles[row.channel.channel_id] || "this conversation"}.`
                 : "You can no longer post there.";
+            case "no_mention_all": return conversationTexts["authz.no_mention_all_right"];
             default: return null;
         }
     }
