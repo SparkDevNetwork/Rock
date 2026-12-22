@@ -448,7 +448,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
         }
 
         [TestMethod]
-        public void ARequestThatCannotBeUsedAsksThePersonToStartAgain()
+        public void BeginTakesOnlyALiveSealedRequestAndElseAsksToStartAgain()
         {
             var soon = DateTime.UtcNow.AddSeconds( 60 );
             var requests = new[]
@@ -462,7 +462,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
                 using var site = new Site( _browser );
                 site.Browser.QueryString["DesktopRequest"] = request;
 
-                // The form of address that carried the state is gone.
+                // Plain values beside it are ignored.
                 site.Browser.QueryString["DesktopState"] = _state;
                 site.Browser.QueryString["DesktopChallenge"] = _challenge;
                 ChatDesktopSignInHelper.Begin( site.Browser );
