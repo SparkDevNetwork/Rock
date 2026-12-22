@@ -609,6 +609,21 @@ SELECT COALESCE(
             return json.FromJsonOrNull<ChatPlatformConfiguration>() ?? new ChatPlatformConfiguration();
         }
 
+        /// <summary>
+        /// The minimum age as the database holds it, for a caller that acts on it for everyone at
+        /// once: this server's cached settings may be older than a save made on another.
+        /// </summary>
+        /// <param name="rockContext">The context read in.</param>
+        /// <returns>The minimum age, or null where the church has none.</returns>
+        /// <exception cref="InvalidOperationException">The settings are missing or unreadable, which is not the same as no minimum age.</exception>
+        internal static int? ReadSavedMinimumAge( RockContext rockContext )
+        {
+            var stored = new AttributeService( rockContext ).GetSystemSettingValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION )
+                .FromJsonOrNull<ChatPlatformConfiguration>();
+
+            return stored != null ? stored.MinimumAge : throw new InvalidOperationException( "The chat settings could not be read from the database." );
+        }
+
         private static void Write( ChatPlatformConfiguration stored )
         {
             SystemSettings.SetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION, stored.ToJson() );

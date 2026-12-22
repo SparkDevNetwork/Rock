@@ -101,11 +101,11 @@ namespace Rock.Communication.Chat.Platform.Sync
         private static readonly string OvertakenMessage = "The schedule started a sync at the same moment, and it submitted nothing because the chat platform asked for a backoff. Press Sync Now again.";
 
         // The longest a person's run can take, so the screen never gives up on one that will finish:
-        // the projection's timeout, every exchange and submission attempt and one status read at the
+        // the projection's timeout, every exchange, submission and kept-out list attempt and one status read at the
         // request timeout, the longest waits between busy answers, and the manual poll. An estimate
         // that leaves out the short retry waits.
         private static readonly int SyncNowBudgetMilliseconds = ( int ) ( TimeSpan.FromSeconds( ChatPlatformSync.ProjectionTimeoutSeconds )
-            + TimeSpan.FromTicks( PlatformClient.RequestTimeout.Ticks * ( ( 2 * PlatformClient.TransportAttempts ) + 1 ) )
+            + TimeSpan.FromTicks( PlatformClient.RequestTimeout.Ticks * ( ( 3 * PlatformClient.TransportAttempts ) + 1 ) )
             + TimeSpan.FromTicks( PlatformClient.BusyRetryCeiling.Ticks * ( PlatformClient.TransportAttempts - 1 ) )
             + PollBudget.Manual.Duration ).TotalMilliseconds;
 

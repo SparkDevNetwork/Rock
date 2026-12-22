@@ -161,6 +161,7 @@ namespace Rock.Blocks.Communication.Chat
             }
 
             ChatPlatformConfigurationService.SaveChurchSettings( result.Configuration, result.IsMissedEmailKept );
+            ChatPlatformSyncHelper.SendKeptOutInBackground();
 
             // The line depends on what was just saved (the switch, the chat page), so the screen is
             // given it fresh, read back from storage as the next opening of the screen would read it.

@@ -32,6 +32,7 @@ using Rock.Communication.Chat.Platform.Ai;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Contract;
 using Rock.Communication.Chat.Platform.Doors;
+using Rock.Communication.Chat.Platform.Session;
 using Rock.Data;
 using Rock.Logging;
 using Rock.Model;
@@ -1382,6 +1383,64 @@ namespace Rock.Communication.Chat.Platform.Sync
         private static bool IsUnchanged( IReadOnlyDictionary<string, object> original, string name, bool? current )
         {
             return !original.TryGetValue( name, out var value ) || ( value as bool? ) == current;
+        }
+
+        /// <summary>
+        /// Reads whom the minimum age keeps out and gives the platform the list. One that could not
+        /// be read is never sent, since an empty list would let everyone in again.
+        /// </summary>
+        /// <param name="client">A signed-in client.</param>
+        /// <param name="rockContext">The context read in.</param>
+        /// <returns>Why the platform does not hold this list, or null where it does.</returns>
+        internal static string SendKeptOut( PlatformClient client, RockContext rockContext )
+        {
+            try
+            {
+                var keptOut = ChatSessionHelper.ReadKeptOutByAge( rockContext );
+
+                return client.SendKeptOut( keptOut.ReadAtUtc, keptOut.PersonAliasGuids );
+            }
+            catch ( Exception exception )
+            {
+                ExceptionLogService.LogException( exception );
+
+                return "it could not be read, so none was sent";
+            }
+        }
+
+        /// <summary>
+        /// Tells the platform whom the minimum age keeps out after a save that may change it, without holding up the save.
+        /// Where it fails, the next full sync sends the list again.
+        /// </summary>
+        internal static void SendKeptOutInBackground()
+        {
+            var handler = Volatile.Read( ref _override )?.Handler;
+
+            Task.Run( () =>
+            {
+                try
+                {
+                    var configuration = ChatPlatformConfigurationService.Read();
+                    if ( !configuration.IsConfigured )
+                    {
+                        return;
+                    }
+
+                    using ( var rockContext = new RockContext() )
+                    using ( var client = new PlatformClient( configuration, handler ) )
+                    {
+                        var problem = client.SignIn( out var failure ) ? SendKeptOut( client, rockContext ) : failure;
+                        if ( problem != null )
+                        {
+                            ExceptionLogService.LogException( new Exception( "The list of people the minimum age keeps out of chat: " + problem ) );
+                        }
+                    }
+                }
+                catch ( Exception exception )
+                {
+                    ExceptionLogService.LogException( exception );
+                }
+            } );
         }
 
         /// <summary>
