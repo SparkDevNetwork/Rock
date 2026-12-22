@@ -7875,6 +7875,26 @@ describe("message search", () => {
         expect(w.getComponent(SearchPanelComponent).props("fromPeople")).toEqual([]);
     });
 
+    // Failures of one cause share its code, and the notices keep one for each code. While they wait
+    // unseen, neither may take the other's place: one sentence then stands for both.
+    test.each([["thumbs up, then Mark unread", false], ["Mark unread, then thumbs up", true]])("two different failures while chat is offline, %s, are told in one sentence for both", async (_order, isReversed) => {
+        const w = await mountBlock(1200);
+        const connection = (mockShell!.state as { connection: { cause: string } }).connection;
+        connection.cause = "offline";
+        await settle();
+        const words = ["Chat is having trouble right now. Try again in a moment.", "Couldn't mark unread. Try again in a moment."];
+        for (const text of isReversed ? words.reverse() : words) {
+            mockShellOptions!.notify!({ code: "rpc.transport", text, icon: "alert", tone: "failure", error: { code: "rpc.transport", severity: "failed" } });
+            await settle();
+        }
+        expect(w.findAll("[data-testid='error-toast'] .chat-notice.is-failure")).toHaveLength(0);
+
+        connection.cause = "ok";
+        await settle();
+
+        expect(w.findAll("[data-testid='error-toast'] .chat-notice.is-failure").map(pill => pill.text())).toEqual(["Something you did while chat was offline wasn't saved. Try it again."]);
+    });
+
     // While chat cannot reach its server the whole chat's one state says why, so Download and Mark
     // all as read wait in their places and raise no notice of their own beside it.
     test("while the connection state shows, Search's Download and Mark all as read wait, and the one state is all that speaks", async () => {

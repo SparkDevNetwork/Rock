@@ -1272,7 +1272,7 @@
     import { closedThreadSentence, lockedReason } from "./composables/useSend.partial";
     import { refusalMessage, startWaitMessage } from "./shellSession.partial";
     import { blockSentence } from "./composables/useBlocks.partial";
-    import { appSignOutFailed, placeSentence } from "./errors.partial";
+    import { appSignOutFailed, messageForError, placeSentence } from "./errors.partial";
     import { ChatCampusBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatCampusBag";
     import { applyChatTheme } from "./ui/brand.partial";
     import { provideChatSession } from "./chatSession.partial";
@@ -1280,6 +1280,7 @@
     import { useDesktopApp } from "./composables/useDesktopApp.partial";
     import { useMotionAttribute } from "./ui/viewport.partial";
     import { createBackStack } from "./composables/useBackStack.partial";
+    import { isHeldByConnection } from "./connection.partial";
     import { unlinkedAddressOf } from "./messageLink.partial";
     import { Announcer, provideAnnouncer } from "./ui/announcer.partial";
     import Dialog from "./ui/dialog.partial.obs";
@@ -2030,9 +2031,18 @@
         }
     });
 
-    /** Shows a toast, one per code, the newest kept, so a second copy or delete restarts its toast. */
+    /**
+     * Shows a toast, one per code, the newest kept, so a second copy or delete restarts its toast.
+     * A failure still waiting for chat to come back was never seen, so another under its code does
+     * not take its place in words of its own: the cause's words stand for both.
+     */
     function showNotice(notice: ToastNotice): void {
-        notices.value = [...notices.value.filter(n => n.code !== notice.code), notice];
+        const { connection } = shell.value.state;
+        const { error } = notice;
+        const waiting = notices.value.find(n => n.code === notice.code && isHeldByConnection(n.error, connection));
+        const isForBoth = !!error && !!waiting && waiting.text !== notice.text && isHeldByConnection(error, connection);
+        const shown = isForBoth ? { ...notice, text: messageForError({ code: error.code, severity: error.severity }), action: undefined } : notice;
+        notices.value = [...notices.value.filter(n => n.code !== notice.code), shown];
     }
 
     /** Try again on a refused sign-out of the desktop apps, as Settings has it. */
