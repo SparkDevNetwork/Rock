@@ -777,6 +777,12 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             if (event === "dm.preview" && preview !== null && typeof preview === "object" && "status" in preview) {
                 presence.status.carried(preview.sender?.person_alias_guid, preview.status);
             }
+            // Told with many others at once: this page's own read of the list waits its turn, which every
+            // other ask for it then takes. The new token below does not wait, as the words stop with it.
+            const isMany = (payload as { many?: unknown } | null)?.many === true;
+            if (isMany) {
+                reloadAfterRejoin();
+            }
             const receivedAt = event === "channel.unread" || event === "room.rang" ? new Date(presence.status.now()).toISOString() : undefined;
             channels.applyPersonalEvent(event, payload, false, receivedAt);
             mentions.applyPersonalEvent(event, payload);
@@ -784,28 +790,31 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
                 sidebarJournal?.push({ event, payload, receivedAt });
             }
 
-            const changed = (payload as Partial<Record<keyof ChannelUnreadEvent, unknown>> | null)?.channel_id;
+            // A recheck names no room, so the one on screen is the one it may have changed.
+            const isRecheck = event === "session.recheck";
+            const changed = isRecheck ? state.activeChannelId : (payload as Partial<Record<keyof ChannelUnreadEvent, unknown>> | null)?.channel_id;
 
             // A conversation Rock made before the platform had taken it may have arrived.
             if (event === "membership.changed") {
                 void directMessages.membershipChanged(typeof changed === "string" ? changed : null);
             }
             // A room's facts change with its members and with its own name, description or kind.
-            if (event === "membership.changed") {
+            if (event === "membership.changed" || isRecheck) {
                 rooms.roomChanged(typeof changed === "string" ? changed : null);
             }
             if (event === "channel.updated") {
                 rooms.channelUpdated(typeof changed === "string" ? changed : null);
             }
-            if (event === "membership.changed" || event === "channel.updated") {
+            if (event === "membership.changed" || event === "channel.updated" || isRecheck) {
                 members.roomChanged(typeof changed === "string" ? changed : null);
             }
             // Of the topics that carry a room, only the open one's can need a cut here: a bell the
             // person no longer may hear is left by the list read the membership change brings.
-            // Rock asks for a recheck when someone is banned, deactivated or merged. The
-            // good new token reads the list too, which shows what the person may still see.
-            if (event === "session.recheck") {
-                recheckThen(true);
+            // Rock asks for a recheck when someone is banned, deactivated or merged, or has lost
+            // several rooms. The good new token reads the list too, which shows what the person
+            // may still see.
+            if (isRecheck) {
+                recheckThen(!isMany);
             }
             else if (event === "membership.changed" && changed === state.activeChannelId) {
                 recheckThen(false);
@@ -813,7 +822,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         },
         onPersonalRejoined: isShown => reloadAfterRejoin(isShown),
         // A bell Realtime closed or revoked may mean the person left the room; the list says.
-        onBellLost: () => void loadSidebar().catch(() => undefined),
+        onBellLost: reloadSidebar,
         onJoined: (channelId, isRejoin) => {
             mark("chat:join");
             // a rejoin after a drop shows the room catching up until what was missed is in
@@ -848,7 +857,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             // list is loaded again without it.
             if (error?.code === "rt.read_revoked" && state.activeChannelId) {
                 readLost(state.activeChannelId);
-                void loadSidebar().catch(() => undefined);
+                reloadSidebar();
                 return;
             }
             // The live connection says nothing of whether chat reaches its server: the connection

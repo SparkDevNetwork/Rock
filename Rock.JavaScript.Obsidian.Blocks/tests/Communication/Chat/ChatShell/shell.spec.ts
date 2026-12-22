@@ -2178,6 +2178,50 @@ describe("the live cut", () => {
         expect(h.counts.bootstraps).toBe(before.bootstraps + 1);
     });
 
+    // More than a hundred people lost a room in one sync. The words must stop at once, so the token
+    // does not wait; the list would otherwise be read by every open page in the same second.
+    test.each([
+        ["the room on screen", "membership.changed", { channel_id: channelA, many: true }, 1],
+        ["another room", "membership.changed", { channel_id: channelB, many: true }, 0],
+        ["several rooms", "session.recheck", { many: true }, 1]
+    ])("told with many others that %s is lost, the page asks for its token at once and reads the list once, after a wait", async (_lost, event, payload, mints) => {
+        const h = await started();
+        jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+        jest.spyOn(Math, "random").mockReturnValue(0.5);
+        const before = { ...h.counts };
+
+        personal(h, event, payload);
+        await settle();
+        expect(h.counts.mints).toBe(before.mints + mints);
+        if (mints === 1) {
+            const open = topicOf(h, channelTopic(tenant, channelA));
+            open.listeners["system"]?.({ status: "error", message: "You do not have permissions to read from this Channel topic: x" });
+            open.status?.("CLOSED");
+            await settle();
+            expect(h.shell.state.activeChannelId).toBeNull();
+        }
+        jest.advanceTimersByTime(2_400);
+        await settle();
+        expect(h.counts.bootstraps).toBe(before.bootstraps);
+
+        jest.advanceTimersByTime(200);
+        await settle();
+        expect(h.counts.bootstraps).toBe(before.bootstraps + 1);
+        expect(h.counts.mints).toBe(before.mints + mints);
+    });
+
+    // One of the rooms lost may be a public one that is still on screen, where Join must come back.
+    test("a recheck reads the facts of the room on screen again", async () => {
+        const h = await started();
+        const before = h.shell.rooms.state.facts[channelA];
+        expect(before).toBeDefined();
+
+        personal(h, "session.recheck", {});
+        await settle();
+
+        expect(h.shell.rooms.state.facts[channelA]).not.toBe(before);
+    });
+
     test("a change to the channel on screen fetches a new token after a random wait of up to five seconds", async () => {
         const h = await started();
         jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
