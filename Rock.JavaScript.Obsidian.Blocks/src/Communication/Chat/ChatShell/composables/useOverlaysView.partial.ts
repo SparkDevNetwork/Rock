@@ -732,6 +732,7 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
 
     // The blocked people are read as Chat settings opens, so the list is never older than the dialog.
     watch(isSettingsOpen, isOpen => {
+        shell.value.blocks.state.isListShown = isOpen;
         if (isOpen) {
             void shell.value.blocks.load();
         }

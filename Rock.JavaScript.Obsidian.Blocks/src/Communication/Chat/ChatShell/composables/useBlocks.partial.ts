@@ -70,6 +70,9 @@ export type BlocksState = {
     /** The list Chat settings draws, once read. */
     people: ChatPerson[];
 
+    /** Whether Chat settings is open, which its view says. */
+    isListShown: boolean;
+
     /** Where the list has got to: not asked, on its way, read, or failed. */
     listState: "idle" | "loading" | "loaded" | "failed";
 
@@ -218,7 +221,7 @@ function withheldQuote(quoted: QuotedMessage): QuotedMessage {
  * @returns The blocks.
  */
 export function createBlocks(dependencies: BlocksDependencies): Blocks {
-    const state = reactive<BlocksState>({ aliases: [], people: [], listState: "idle", listError: null, confirming: null, busy: {}, notes: {} }) as BlocksState;
+    const state = reactive<BlocksState>({ aliases: [], people: [], isListShown: false, listState: "idle", listError: null, confirming: null, busy: {}, notes: {} }) as BlocksState;
     let set = new Set<string>();
     let isStopped = false;
 
@@ -549,8 +552,16 @@ export function createBlocks(dependencies: BlocksDependencies): Blocks {
 
     return {
         state,
-        // the sidebar's set carries no decision time
-        setAliases: aliases => takeSet(aliases, true, null),
+        // The sidebar's set carries no decision time, and no names: a set it changes, as by a block
+        // made elsewhere while disconnected, has the names on screen read again. A failed list is
+        // read by the resync the change asks for.
+        setAliases: (aliases): void => {
+            const before = setNumber;
+            takeSet(aliases, true, null);
+            if (setNumber !== before && state.isListShown && state.listState !== "failed") {
+                void load();
+            }
+        },
         isBlocked,
         mask,
 

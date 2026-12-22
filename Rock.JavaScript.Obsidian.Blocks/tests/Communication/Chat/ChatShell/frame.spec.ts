@@ -9228,6 +9228,18 @@ describe("settings", () => {
         }
     });
 
+    test("the blocks are told Chat settings shows their list from its open to its close", async () => {
+        const w = await mountBlock(1200);
+        const state = mockShell!.blocks.state as unknown as { isListShown?: boolean };
+
+        await openSettings(w);
+        expect(state.isListShown).toBe(true);
+
+        document.querySelector<HTMLElement>("[data-testid='settings-close']")!.click();
+        await fadeOut();
+        expect(state.isListShown).toBe(false);
+    });
+
     // Unblock asks in the row itself, on the Blocked people page, so only its yes reaches the shell;
     // no dialog of the frame's is drawn for it.
     test("Chat settings reads the people blocked as it opens, and Unblock on a row reaches the shell only after the row's yes", async () => {

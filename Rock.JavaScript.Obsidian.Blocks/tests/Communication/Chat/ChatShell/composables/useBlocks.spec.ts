@@ -626,6 +626,36 @@ describe("block and unblock", () => {
         expect(changes.count).toBe(1);
     });
 
+    // A change made elsewhere while disconnected is never heard; the sidebar's set is the first to say so.
+    test("a set the sidebar changes reads the names again while Chat settings shows them, and an unchanged one does not", async () => {
+        const { blocks, calls } = build([{ ok: true, data: { people: [], blocked_aliases: [] } }, { ok: true, data: { people: [samPerson], blocked_aliases: [sam] } }]);
+        blocks.setAliases([]);
+        blocks.state.isListShown = true;
+        await blocks.load();
+
+        blocks.setAliases([]);
+        expect(calls).toHaveLength(1);
+
+        blocks.setAliases([sam]);
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(calls.map(c => c.name)).toEqual(["chat_list_blocks", "chat_list_blocks"]);
+        expect(blocks.state.people).toEqual([samPerson]);
+
+        blocks.setAliases([sam]);
+        expect(calls).toHaveLength(2);
+    });
+
+    test("a set the sidebar changes reads no names while Chat settings is closed", async () => {
+        const { blocks, calls } = build();
+        blocks.setAliases([]);
+        await blocks.load();
+
+        blocks.setAliases([sam]);
+
+        expect(calls).toHaveLength(1);
+    });
+
     test("once stopped, a list, block or unblock answering late changes nothing and tells nothing", async () => {
         const list = deferred<CallResult>();
         const blocked = deferred<CallResult>();
