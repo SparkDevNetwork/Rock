@@ -137,6 +137,7 @@ function build(options: {
     removeMember?: ShellOptions["removeMember"],
     isChatAdministrator?: boolean,
     aiState?: string,
+    canStartDm?: boolean;
     savePersonSetting?: ShellOptions["savePersonSetting"],
     endDesktopSignIns?: ShellOptions["endDesktopSignIns"],
     areSharedChannelsFilteredByCampus?: boolean,
@@ -374,7 +375,7 @@ function build(options: {
     };
 
     const shell = createChatShell({
-        session: { gate: options.gate ?? "ok", projectUrl: "http://platform", publishableKey: "k", tenantId: tenant, personAliasGuid: options.personAliasGuid ?? person, isChatAdministrator: options.isChatAdministrator, aiState: options.aiState },
+        session: { gate: options.gate ?? "ok", projectUrl: "http://platform", publishableKey: "k", tenantId: tenant, personAliasGuid: options.personAliasGuid ?? person, isChatAdministrator: options.isChatAdministrator, aiState: options.aiState, canStartDm: options.canStartDm },
         linkedChannelId: options.linkedChannelId === undefined ? channelA : options.linkedChannelId,
         mintChurchToken: async () => {
             await heldMint.value?.promise;
@@ -11867,5 +11868,67 @@ describe("an answer that arrives after the person has gone on", () => {
             await enter();
             expect(h.sent.at(-1)).toMatchObject({ body: "I will ask my doctor", args: { p_parent_id: 10 } });
         }
+    });
+
+    /** Chat with Leave pressed in Team and the details closed, its answer held. */
+    async function leavingTeam(): Promise<{ h: ReturnType<typeof build>, answer: () => Promise<void> }> {
+        const door = deferred<DoorResult>();
+        const h = await mountChat({ canStartDm: true, leaveChannel: () => door.promise }, undefined, ted, 1);
+        void h.shell.rooms.leave(channelA);
+        await flush();
+        return {
+            h,
+            answer: async () => {
+                door.resolve({ code: "ok", channelGuid: null, isPending: false, message: null, personAliasGuid: null });
+                await flush();
+                answerHistory(h, channelB, 20);
+                await flush(300);
+                expect(h.shell.state.activeChannelId).toBe(channelB);
+            }
+        };
+    }
+
+    test.each([["conversation"], ["thread"]])("the room a leave opens never takes the caret of a person writing in the %s of the one left", async place => {
+        const { h, answer } = await leavingTeam();
+        const words = place === "thread" ? await openThread(h) : box();
+        words.focus();
+        type("please keep this between us, ");
+
+        await answer();
+
+        expect(document.activeElement).toBe(wrapper.get(`${target("frame-main")} [data-focus-stop='header']`).element);
+        await enter();
+        expect(h.sent).toEqual([]);
+        const drafts = [channelA, channelB].map(id => h.shell.drafts.of(quoteKey(id)).text);
+        expect(drafts).toEqual([place === "thread" ? "" : "please keep this between us, ", ""]);
+    });
+
+    test("the room a leave opens leaves a person where they are in New message", async () => {
+        const { answer } = await leavingTeam();
+        await wrapper.get("[data-focus-stop='new-message']").trigger("click");
+        await flush(300);
+        const field = wrapper.get("[data-testid='frame-main'] [data-autofocus]").element as HTMLElement;
+        field.focus();
+
+        await answer();
+
+        expect(document.activeElement).toBe(field);
+    });
+
+    test("a room the person chose while writing in another takes the caret in its box", async () => {
+        const h = await mountChat();
+        box().focus();
+        type("please pray for ");
+
+        void h.shell.selectChannel(channelB);
+        await flush();
+        answerHistory(h, channelB, 20);
+        await flush(300);
+
+        expect(document.activeElement).toBe(box());
+        type("my sister");
+        await flush();
+        await enter();
+        expect(sentBy(h)).toEqual([[channelB, "my sister", null]]);
     });
 });

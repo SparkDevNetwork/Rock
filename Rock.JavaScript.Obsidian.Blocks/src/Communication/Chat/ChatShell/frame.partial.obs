@@ -2172,9 +2172,19 @@
     // Read before the screen changes, while what had focus is still there. A leave's own sync can
     // close the room before its door answers and opens the next, so focus that went with the
     // closing is owed to the next conversation that opens, unless the person has put it somewhere.
-    watch([activeChannelId, () => shell.value.state.conversationChoice], ([now]) => {
+    // A conversation nobody chose, as the next one a leave's answer opens, finds the person perhaps
+    // in the middle of a sentence to the one before: it never has the caret, or the rest would go
+    // to these people. Its title has focus instead, and a full view in front keeps its own.
+    watch([activeChannelId, () => shell.value.state.conversationChoice], ([now, choice], [, previous]) => {
         const active = document.activeElement;
         const root = rootElement.value;
+        if (now && choice === previous && mainElement.value?.contains(active)) {
+            if (!mainView.value) {
+                void askFocus(["header"], { within: "main" });
+            }
+            return;
+        }
+
         const isFocusGoing = !!active && !!root?.contains(active) && isInViewOrDetails(active);
         if (!now) {
             isFocusOwed = isFocusOwed || isFocusGoing;
