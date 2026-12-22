@@ -20,7 +20,7 @@
 // by itself; only a press on the line does.
 import { computed, nextTick, onScopeDispose, Ref, ref, watch } from "vue";
 import type { AiMessage } from "../aiCalls.partial";
-import { goneSentence } from "../aiWords.partial";
+import { goneSentence, wordsOnly } from "../aiWords.partial";
 import type { ChatShell } from "../shell.partial";
 import type { SidebarRow } from "../types.partial";
 import type { AiMessageState } from "./useAiMessage.partial";
@@ -60,6 +60,7 @@ export type AiBoxValues = Pick<AiMessageState, "text" | "refusal" | "isGone" | "
     onEdit: (text: string) => void;
     onSend: (body: string) => void;
     onDiscard: () => void;
+    onFilesRefused: () => void;
 };
 
 /** What the frame draws of it. */
@@ -78,6 +79,9 @@ export type AiView = {
 
     /** The line was pressed. */
     onLine: () => Promise<void>;
+
+    /** A file was dropped where the message stands. */
+    refuseFiles: () => void;
 };
 
 /**
@@ -151,7 +155,8 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
             onEngage: () => held.value.engage(),
             onEdit: (text: string) => held.value.edit(text),
             onSend: (body: string) => void send(body),
-            onDiscard: () => void discard()
+            onDiscard: () => void discard(),
+            onFilesRefused: refuseFiles
         };
     });
 
@@ -177,6 +182,10 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
         const from = place.value;
         await held.value.discard();
         focusBox(from);
+    }
+
+    function refuseFiles(): void {
+        dependencies.showNotice({ code: "ai-words-only", text: wordsOnly, icon: "alert" });
     }
 
     /** Puts the open message's place on screen. */
@@ -247,5 +256,5 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
     }, { immediate: true });
     onScopeDispose(() => clearInterval(age));
 
-    return { line, place, box, now, onLine };
+    return { line, place, box, now, onLine, refuseFiles };
 }

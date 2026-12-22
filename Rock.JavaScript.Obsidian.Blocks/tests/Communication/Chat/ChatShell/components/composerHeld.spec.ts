@@ -48,6 +48,36 @@ afterEach(() => {
     document.body.innerHTML = "";
 });
 
+/** Drags a file over a part and drops it, and answers whether each was kept from the browser. */
+function dropFile(target: Element, types = ["Files"]): boolean[] {
+    return ["dragover", "drop"].map(name => {
+        const event = new Event(name, { bubbles: true, cancelable: true });
+        const files = types.includes("Files") ? [new File(["hello"], "note.txt")] : [];
+        Object.defineProperty(event, "dataTransfer", { value: { types, files: name === "drop" ? files : [] } });
+        target.dispatchEvent(event);
+        return event.defaultPrevented;
+    });
+}
+
+// Only words go with this message, so a file dropped on it is refused, never left for the browser to open.
+describe("a file dropped on the box", () => {
+    test("is kept from the browser and refused once, on the strip and on the words", () => {
+        const w = mountBox();
+
+        expect(dropFile(w.get("[data-testid='your-ai-strip']").element)).toEqual([true, true]);
+        expect(w.emitted("filesRefused")).toHaveLength(1);
+        dropFile(w.get("[data-testid='composer-send']").element);
+        expect(w.emitted("filesRefused")).toHaveLength(2);
+    });
+
+    test("words dragged over the strip are left alone", () => {
+        const w = mountBox();
+
+        expect(dropFile(w.get("[data-testid='your-ai-strip']").element, ["text/plain"])).toEqual([false, false]);
+        expect(w.emitted("filesRefused")).toBeUndefined();
+    });
+});
+
 describe("the held box", () => {
     test("Enter and Send send nothing while it is held", async () => {
         const w = mountBox();

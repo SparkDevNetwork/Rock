@@ -49,6 +49,9 @@ export type ComposersDependencies = {
     /** Whether the conversation's box holds words that no file of the person's goes with. */
     isBoxTaken: () => boolean;
 
+    /** Says why no file goes with the words that box holds. */
+    refuseFiles: () => void;
+
     /** The thread the drawer draws, whose composer sends the reply. */
     drawnThread: Readonly<Ref<OpenThreadState | null>>;
 
@@ -197,16 +200,29 @@ export function useComposers(dependencies: ComposersDependencies) {
         }
     }
 
-    /** A drag carrying files may be dropped anywhere on the conversation, where its composer takes files. */
+    /**
+     * A drag carrying files may be dropped anywhere on the conversation, where its composer takes
+     * files, or holds words no file goes with, which says so rather than leave the browser to open it.
+     */
     function onConversationDragOver(event: DragEvent): void {
-        if (conversationTray.value && isConversationOpenToFiles() && event.dataTransfer?.types?.includes("Files")) {
+        if ((dependencies.isBoxTaken() || (conversationTray.value && isConversationOpenToFiles())) && event.dataTransfer?.types?.includes("Files")) {
             event.preventDefault();
         }
     }
 
     function onConversationDrop(event: DragEvent): void {
         const files = event.dataTransfer?.files;
-        if (event.defaultPrevented || !conversationTray.value || !isConversationOpenToFiles() || !files?.length) {
+        if (event.defaultPrevented || !files?.length) {
+            return;
+        }
+
+        if (dependencies.isBoxTaken()) {
+            event.preventDefault();
+            dependencies.refuseFiles();
+            return;
+        }
+
+        if (!conversationTray.value || !isConversationOpenToFiles()) {
             return;
         }
 
@@ -252,7 +268,7 @@ export function useComposers(dependencies: ComposersDependencies) {
     }
 
     function isConversationOpenToFiles(): boolean {
-        return !dependencies.isBoxTaken() && shell.value.state.isComposerOpen && !lockedReason(activeRow.value, shell.value.state.service);
+        return shell.value.state.isComposerOpen && !lockedReason(activeRow.value, shell.value.state.service);
     }
 
     /** What a composer's @ picker lists: the people found for the newest query, and @all where offered; with no room, none. */

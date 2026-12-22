@@ -1491,7 +1491,7 @@
         onPinOpen, onPinUnpin
     } = frame;
 
-    const { line: aiLine, place: aiPlace, box: aiBox, now: aiNow, onLine: onAiLine } = useAiView({ shell, activeChannelId, drawnThread, mainView, askFocus, openMainView, openPlace, onSelect, showNotice });
+    const { line: aiLine, place: aiPlace, box: aiBox, now: aiNow, onLine: onAiLine, refuseFiles: refuseAiFiles } = useAiView({ shell, activeChannelId, drawnThread, mainView, askFocus, openMainView, openPlace, onSelect, showNotice });
 
     /** One box for each message, so another one opened begins held, with its own words. */
     const aiKey = computed((): string => shell.value.ai.message.state.opened?.id ?? "");
@@ -1718,7 +1718,7 @@
         conversationTray, threadTray, conversationDraft, threadDraft, openingDraft, isAttachOffered, conversationSends, conversationFailure, threadSends, threadFailure, threadComposerKey, conversationTyping, threadTyping,
         onMentionQuery, onComposerFocus, onDraftText, onDraftAlsoSent, onDraftMention, onConversationDragOver, onConversationDrop,
         onSendReply, onEmojiPickerOpen, onEmojiChosen, onRetry, onRetryFailed, onDiscardFailed, mentionSourceFor
-    } = useComposers({ shell, activeChannelId, activeRow, isJoinBarShown, isBoxTaken: () => aiPlace.value === "conversation", drawnThread, panelKind, isPanelHidden, conversationQuoteKey, threadQuoteKey });
+    } = useComposers({ shell, activeChannelId, activeRow, isJoinBarShown, isBoxTaken: () => aiPlace.value === "conversation", refuseFiles: refuseAiFiles, drawnThread, panelKind, isPanelHidden, conversationQuoteKey, threadQuoteKey });
 
     // What the whole session shares, read by any part however deep: whether the chat is at a
     // phone's width, who is signed in (replaced when a birthdate answer lets a new session in), the

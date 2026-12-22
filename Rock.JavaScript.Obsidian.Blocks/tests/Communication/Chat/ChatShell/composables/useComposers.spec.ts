@@ -31,7 +31,7 @@ import type { PendingMessage } from "../../../../../src/Communication/Chat/ChatS
 const group = "c000000a-0000-4000-8000-000000000000";
 const otherRoom = "c000000b-0000-4000-8000-000000000000";
 
-function build() {
+function build(isBoxTaken = false) {
     const drafts: Record<string, string> = {};
     const typed: Array<[string, number | null, string]> = [];
     // the person's sends of the drawer's room, and the replies sent from its composer
@@ -42,11 +42,13 @@ function build() {
         [group]: { typists: [{ alias: "anna", person: null }], names: "Anna", sentence: "Anna is typing…" },
         [quoteKey(otherRoom, 40)]: { typists: [{ alias: "sam", person: null }], names: "Sam", sentence: "Sam is typing…" }
     };
+    const refuseFiles = jest.fn();
+    const added = jest.fn();
     // each place's tray, as the shell keeps one per place for the page
-    const trays: Record<string, { notice: string | null, endNotice: () => void }> = {};
-    const trayAt = (channelId: string, rootId?: number): { notice: string | null, endNotice: () => void } => {
+    const trays: Record<string, { notice: string | null, endNotice: () => void, add: jest.Mock }> = {};
+    const trayAt = (channelId: string, rootId?: number): { notice: string | null, endNotice: () => void, add: jest.Mock } => {
         const place = quoteKey(channelId, rootId);
-        const tray = trays[place] ?? (trays[place] = { notice: null, endNotice: () => tray.notice = null });
+        const tray = trays[place] ?? (trays[place] = { notice: null, endNotice: () => tray.notice = null, add: added });
         return tray;
     };
     const shell = ref({
@@ -58,6 +60,7 @@ function build() {
                 drafts[place] = text;
             }
         },
+        scheduled: { choice: () => ({ at: null }) },
         presence: {
             typed: (channelId: string, rootId: number | null, text: string) => typed.push([channelId, rootId, text]),
             typingIn: (place: string | null) => (place ? typing[place] : null) ?? null
@@ -75,14 +78,15 @@ function build() {
         activeChannelId,
         activeRow: ref(null),
         isJoinBarShown: ref(false),
-        isBoxTaken: () => false,
+        isBoxTaken: () => isBoxTaken,
+        refuseFiles,
         drawnThread,
         panelKind: ref("thread"),
         isPanelHidden: ref(false),
         conversationQuoteKey: computed(() => activeChannelId.value ? quoteKey(activeChannelId.value) : null),
         threadQuoteKey: computed(() => quoteKey(drawnThread.value.channelId, drawnThread.value.rootId))
     });
-    return { composers, drafts, typed, pending, sent, sender, trayAt, activeChannelId, drawnThread };
+    return { composers, refuseFiles, added, drafts, typed, pending, sent, sender, trayAt, activeChannelId, drawnThread };
 }
 
 test("a change in the conversation's box is kept as its draft and told as typing in the open conversation", () => {
@@ -110,6 +114,41 @@ test("a box handing back the text its draft already holds, as a send that keeps 
     h.composers.onDraftText(quoteKey(group), "Kept");
 
     expect(h.typed).toEqual([]);
+});
+
+// The whole conversation is where a file may be dropped, whichever box stands under it.
+describe("a file dropped on the conversation", () => {
+    function drop(h: ReturnType<typeof build>, types = ["Files"]): boolean[] {
+        const event = (files: File[]): DragEvent => Object.defineProperty(new Event("drop", { cancelable: true }), "dataTransfer", { value: { types, files } }) as DragEvent;
+        const over = event([]);
+        const dropped = event(types.includes("Files") ? [new File(["hello"], "note.txt")] : []);
+        h.composers.onConversationDragOver(over);
+        h.composers.onConversationDrop(dropped);
+        return [over.defaultPrevented, dropped.defaultPrevented];
+    }
+
+    test("goes in the box's tray", () => {
+        const h = build();
+
+        expect(drop(h)).toEqual([true, true]);
+        expect(h.added).toHaveBeenCalledTimes(1);
+        expect(h.refuseFiles).not.toHaveBeenCalled();
+    });
+
+    test("is refused in words where the box takes only words, and never left for the browser to open", () => {
+        const h = build(true);
+
+        expect(drop(h)).toEqual([true, true]);
+        expect(h.refuseFiles).toHaveBeenCalledTimes(1);
+        expect(h.added).not.toHaveBeenCalled();
+    });
+
+    test("words dragged there are left alone in either", () => {
+        for (const h of [build(), build(true)]) {
+            expect(drop(h, ["text/plain"])).toEqual([false, false]);
+            expect(h.refuseFiles).not.toHaveBeenCalled();
+        }
+    });
 });
 
 // A tray's notice speaks of the box's last act, so the box ends it as the person changes its text

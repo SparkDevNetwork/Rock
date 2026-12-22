@@ -18,6 +18,8 @@
               :attachUnavailable="wordsOnly"
               :later="later"
               @click="onClick"
+              @dragover="onDragOver"
+              @drop="onDrop"
               @update:text="emit('edit', $event)"
               @send="emit('send', $event)"
               @sendHeld="announce(checkFirst)"
@@ -78,7 +80,7 @@
     // tells anyone they are typing.
     import { computed, onMounted, PropType, ref, watch } from "vue";
     import { AiMessage } from "../aiCalls.partial";
-    import { agoWords, audienceWords, readyTitle } from "../aiWords.partial";
+    import { agoWords, audienceWords, readyTitle, wordsOnly } from "../aiWords.partial";
     import { useChatSession } from "../chatSession.partial";
     import { ComposerLater, wallTimeOf } from "../sendLater.partial";
     import { useSendKeys } from "../shortcuts.partial";
@@ -181,6 +183,8 @@
         /** Discard, or Close on one that is gone. */
         (e: "discard"): void;
         (e: "overLimit", maxLength: number): void;
+        /** A file was dropped on the box, which takes only words. */
+        (e: "filesRefused"): void;
         (e: "emojiPickerOpen"): void;
         (e: "emojiChosen", code: string): void;
     }>();
@@ -192,10 +196,7 @@
     const { announce } = useAnnouncer();
     const sendKeys = useSendKeys();
 
-    /** Why the paperclip and the clock are greyed. */
-    const wordsOnly = "Only words can go with this message.";
-
-    /** The clock, greyed: this message goes when the person sends it. */
+    /** The clock, greyed as the paperclip is: this message goes when the person sends it. */
     const later: ComposerLater = { label: "Send later", lead: "", at: null, now: () => wallTimeOf(new Date()), inAddMenu: true, unavailable: wordsOnly };
 
     /** What Enter and Send say while they are held. */
@@ -224,6 +225,20 @@
     function onClick(event: MouseEvent): void {
         if (composer.value?.editorElement?.contains(event.target as Node | null)) {
             emit("engage");
+        }
+    }
+
+    /** A dragged file is claimed, or the browser would open it in the chat's place. */
+    function onDragOver(event: DragEvent): void {
+        if (event.dataTransfer?.types?.includes("Files")) {
+            event.preventDefault();
+        }
+    }
+
+    function onDrop(event: DragEvent): void {
+        if (event.dataTransfer?.files?.length) {
+            event.preventDefault();
+            emit("filesRefused");
         }
     }
 

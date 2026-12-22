@@ -28,6 +28,9 @@ const plural = (count: number, one: string): string => `${count.toLocaleString()
 /** Said where a message that can no longer be sent has no strip to say it in. */
 export const goneSentence = "This message is no longer available. Ask your AI to prepare it again.";
 
+/** Why no file and no time goes with one: its greyed controls say it, and a file dropped on it. */
+export const wordsOnly = "Only words can go with this message.";
+
 /**
  * How long ago something was, as it reads inside a sentence.
  *
