@@ -332,7 +332,36 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
 
         private bool MayRun( AIAgentCache agent, RockRequestContext request )
         {
-            return ChatAiAccess.MayRunAgent( agent, request, () => _configuration, _rockContext );
+            return ChatAiAccess.RefuseAgent( agent, request, () => _configuration, _rockContext ) == null;
+        }
+
+        [TestMethod]
+        public void APage_TellsThePersonThemselvesWhyTheAssistantDoesNotRun()
+        {
+            var assistant = SeedAgent( AssistantGuid );
+
+            string Reason( PersonSessionCreationSource source )
+            {
+                return ChatAiAccess.RefuseAgent( assistant, PageRequest( source ), () => _configuration, _rockContext )?.Message;
+            }
+
+            _configuration.IsAiConnectionAllowed = false;
+            Assert.AreEqual( "Your church does not let AI use chat.", Reason( PersonSessionCreationSource.Component ) );
+
+            _configuration.IsAiConnectionAllowed = true;
+            _person.BirthYear = RockDateTime.Now.Year - 17;
+            Assert.AreEqual( "AI in chat is for people 18 and over.", Reason( PersonSessionCreationSource.Component ) );
+            var asMinor = Reason( PersonSessionCreationSource.Impersonation );
+
+            _person.BirthYear = null;
+            _person.BirthMonth = null;
+            _person.BirthDay = null;
+            Assert.AreEqual( "Rock needs your birth date before AI can use your chat.", Reason( PersonSessionCreationSource.Component ) );
+            var asUnknown = Reason( PersonSessionCreationSource.Impersonation );
+
+            // Somebody who acts as the person learns nothing of their age.
+            Assert.AreEqual( "This sign-in cannot be used for chat.", asMinor );
+            Assert.AreEqual( asMinor, asUnknown );
         }
 
         private AIAgentCache SeedAgent( Guid guid )

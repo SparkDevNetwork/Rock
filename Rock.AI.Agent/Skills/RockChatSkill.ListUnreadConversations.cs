@@ -38,6 +38,11 @@ internal sealed partial class RockChatSkill
     /// </summary>
     private const int MaxConversations = 100;
 
+    /// <summary>
+    /// How many of the threads the person follows are looked at for new replies, the newest first.
+    /// </summary>
+    private const int MaxFollowedThreads = 50;
+
     #endregion
 
     #region Tool(s)
@@ -46,10 +51,11 @@ internal sealed partial class RockChatSkill
     /// Lists the conversations that hold words the person has not read.
     /// </summary>
     /// <param name="mentionsOnly">Whether to list only those where somebody mentioned the person.</param>
-    /// <returns>The conversations: direct messages first, then mentions, then the rest.</returns>
-    [Description( "Lists the current person's chat conversations with unread messages: direct messages first, then those that mention them, then the rest." )]
+    /// <returns>The conversations: direct messages first, then mentions, then the rest. The threads with new replies beside them.</returns>
+    [Description( "Lists the current person's chat conversations with unread messages: direct messages first, then those that mention them, then the rest. Also lists the threads they follow that have new replies." )]
     [AgentPurpose( "Finds what the person has not read in chat. It does not mark anything as read." )]
-    [AgentUsage( "Read a conversation with ListMessages, which marks the messages the person has not read." )]
+    [AgentUsage( "Read a conversation with ListMessages, which marks the messages the person has not read. Read a thread with its threadMessageId." )]
+    [AgentUsage( "A new reply in a thread does not make its conversation unread, so tell of threads as well as of conversations." )]
     [AgentToolGuid( "cea6ad46-7c6e-4d36-a3a5-212eade0972c" )]
     public Task<AgentToolResult> ListUnreadConversations( [Description( "True to list only conversations where somebody mentioned the person." )] bool mentionsOnly = false )
     {
@@ -76,7 +82,13 @@ internal sealed partial class RockChatSkill
                 } )
                 .ToList();
 
-            return ListOf( conversations, null, "Only the first " + MaxConversations + " are listed. Ask for mentions only to see fewer." );
+            var threads = await ReadUnreadThreadsAsync( reading, known, mentionsOnly );
+            var nothingFound = mentionsOnly
+                ? "No unread mention was found in what AI may see. That does not mean that there is none."
+                : "Nothing unread was found in what AI may see. That does not mean that nothing is unread.";
+            var result = ListOf( conversations, threads, null, nothingFound, "Only the first " + MaxConversations + " are listed. Ask for mentions only to see fewer." );
+
+            return reading.IsCutShort ? result.WithInstructions( "Threads could not be looked at in time. Do not say that there are no new replies." ) : result;
         } );
     }
 
@@ -149,14 +161,63 @@ internal sealed partial class RockChatSkill
     }
 
     /// <summary>
-    /// The answer of a tool that lists conversations. One too long says so.
+    /// The threads the person follows with a reply they have not read, which chat counts apart from
+    /// the conversations. Each is named for a reply the AI may be given.
     /// </summary>
-    private AgentToolResult ListOf( List<ChatConversationResult> conversations, List<ChatPersonResult> people, string tooMany )
+    /// <param name="reading">The call.</param>
+    /// <param name="known">The person's conversations the AI may be told of.</param>
+    /// <param name="mentionsOnly">Whether to give only those where a new reply mentions the person.</param>
+    /// <returns>The threads, the one replied to last first.</returns>
+    private static async Task<List<ChatThreadResult>> ReadUnreadThreadsAsync( ChatReading reading, List<ChatAiConversation> known, bool mentionsOnly )
     {
+        var rooms = known.ToDictionary( c => c.ChannelGuid );
+        List<long> ids;
+
+        try
+        {
+            var answer = await reading.CallAsync( "chat_list_threads", new JObject { ["p_limit"] = MaxFollowedThreads } );
+
+            ids = Rows( answer["threads"] )
+                .Where( r => ( bool? ) r["has_unread"] == true && r["root"] is JObject && rooms.ContainsKey( ReadGuid( r["channel_id"] ) ?? Guid.Empty ) )
+                .Select( r => ( long ) r["root"]["id"] )
+                .ToList();
+            await ReadThreadsAsync( reading, ids );
+        }
+        catch ( OperationCanceledException )
+        {
+            reading.IsCutShort = true;
+            return new List<ChatThreadResult>();
+        }
+
+        return ids
+            .Select( id => reading.Threads[id] )
+            .Where( t => t != null )
+            .Select( t => new { Thread = t, New = t.Replies.Where( t.IsUnread ).ToList() } )
+            .Where( t => t.New.Any( r => r.IsCallerMentioned || !mentionsOnly ) )
+            .Select( t => new ChatThreadResult
+            {
+                Conversation = ChatConversationResult.From( t.Thread.First.Conversation ),
+                ThreadMessageId = t.Thread.First.MessageId,
+                StartedBy = t.Thread.First.Sender.Name,
+                NewRepliesFrom = t.New.Select( r => r.Sender.Name ).Distinct().ToList(),
+                MentionsYou = t.New.Any( r => r.IsCallerMentioned )
+            } )
+            .ToList();
+    }
+
+    /// <summary>
+    /// The answer of a tool that lists conversations. One too long says so, and an empty one says
+    /// what was looked at.
+    /// </summary>
+    private AgentToolResult ListOf( List<ChatConversationResult> conversations, List<ChatThreadResult> threads, List<ChatPersonResult> people, string nothingFound, string tooMany )
+    {
+        var isEmpty = conversations.Count == 0 && !( threads?.Count > 0 ) && !( people?.Count > 0 );
         var result = Success( new ChatConversationListResult
         {
             Conversations = conversations.Take( MaxConversations ).ToList(),
+            Threads = threads?.Count > 0 ? threads : null,
             People = people,
+            NothingFound = isEmpty ? nothingFound : null,
             Notice = ChatAiFilter.WithheldNotice
         } );
 

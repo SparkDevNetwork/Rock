@@ -15,6 +15,7 @@
 // </copyright>
 //
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using System.Threading.Tasks;
@@ -44,7 +45,8 @@ internal sealed partial class RockChatSkill
     #region Tool(s)
 
     /// <summary>
-    /// Searches the messages the person can read, or lists those that mention them.
+    /// Searches the messages the person can read, or lists those that mention them. A search for
+    /// the person's own name finds what mentions them too.
     /// </summary>
     /// <param name="query">The words to look for, or null with mentions.</param>
     /// <param name="mentionsMe">Whether to list the messages that mention the person instead.</param>
@@ -54,10 +56,11 @@ internal sealed partial class RockChatSkill
     /// <param name="until">The latest time, or null.</param>
     /// <param name="cursor">Where the page before ended, or null.</param>
     /// <param name="limit">How many messages, or null for the usual number.</param>
-    /// <returns>The messages, newest first.</returns>
-    [Description( "Searches the chat messages the current person can read by their words, or lists the messages that mention the person. Newest first." )]
+    /// <returns>The messages, newest first, and those that mention the person before those that only hold their name.</returns>
+    [Description( "Searches the chat messages the current person can read by their words, or lists the messages that mention the person. Newest first. Each message holds its newest replies." )]
     [AgentPurpose( "Finds chat messages across conversations." )]
     [AgentUsage( "The search matches words, not meaning. Try another word when nothing is found." )]
+    [AgentUsage( "To find what somebody said to or about the current person, search for the current person's first name with the other's personIdKey. That finds mentions of them too, marked mentionsYou." )]
     [AgentToolGuid( "67d98da7-aa24-450e-b501-c65a6b929e53" )]
     public Task<AgentToolResult> SearchMessages(
         [Description( "The words to look for, 2 to 200 characters and up to 8 words. Leave out only with mentionsMe." )] string query = null,
@@ -69,7 +72,7 @@ internal sealed partial class RockChatSkill
         [Description( "The nextCursor of the page before, with the same other arguments." )] string cursor = null,
         [Description( "How many messages, 1 to 50. The default is 20." )] int? limit = null )
     {
-        return RunAsync( "searched_messages", BoundLimit( limit ), conversationIdKey, async reading =>
+        return RunAsync( "searched_messages", BoundLimit( limit ) + MaxRepliesInAnswer, conversationIdKey, async reading =>
         {
             var size = ReadLimit( limit );
             var words = ChatAiText.ToOneLine( query );
@@ -88,20 +91,22 @@ internal sealed partial class RockChatSkill
 
             // Somebody who is withheld and somebody who does not exist wrote the same: nothing.
             var isNobody = personIdKey.IsNotNullOrWhiteSpace() && writer == null;
+            var besideName = mentionsMe ? null : ReadWordsBesideOwnName( words );
             var page = isNobody
-                ? (Messages: new System.Collections.Generic.List<ChatAiMessage>(), Next: null)
+                ? (Messages: new List<ChatAiMessage>(), Next: null)
                 : await FillPageAsync( reading, size, start, position => mentionsMe
                     ? ReadMentionsAsync( reading, writer, since, until, position )
-                    : ReadSearchAsync( reading, words, writer, since, until, position ) );
+                    : besideName != null
+                        ? ReadOwnNameAsync( reading, words, besideName, writer, since, until, position )
+                        : ReadSearchAsync( reading, words, writer, since, until, position ) );
 
             reading.GivenCount = page.Messages.Count;
 
-            return Success( new ChatMessageListResult
+            return ListOf( reading, new ChatMessageListResult
             {
-                Messages = page.Messages.Select( m => ChatMessageResult.From( m, true ) ).ToList(),
-                NextCursor = SealCursor( nameof( SearchMessages ), arguments, page.Next ),
-                Notice = ChatAiFilter.WithheldNotice
-            } );
+                Messages = page.Messages.Select( m => Describe( reading, m, true ) ).ToList(),
+                NextCursor = SealCursor( nameof( SearchMessages ), arguments, page.Next )
+            }, "Nothing was found in what AI may see. That does not mean that nobody wrote it." );
         } );
     }
 
@@ -133,6 +138,58 @@ internal sealed partial class RockChatSkill
         {
             throw new ChatRefusal( "The dates are wrong: since must be earlier than until." );
         }
+    }
+
+    /// <summary>
+    /// The words of a search beside the person's own first or nick name, their last name left out
+    /// with it.
+    /// </summary>
+    /// <param name="words">The search.</param>
+    /// <returns>The other words, or null where it does not hold the person's name.</returns>
+    private List<string> ReadWordsBesideOwnName( string words )
+    {
+        var person = AgentRequestContext.CurrentPerson;
+        var names = new[] { person.NickName, person.FirstName }.Where( n => n.IsNotNullOrWhiteSpace() ).ToList();
+        var parts = words.Split( ' ' ).Select( ReadBareWord ).Where( w => w.Length > 0 ).ToList();
+        var others = parts.Where( p => !names.Contains( p, StringComparer.CurrentCultureIgnoreCase ) ).ToList();
+
+        return others.Count == parts.Count
+            ? null
+            : others.Where( p => !string.Equals( p, person.LastName, StringComparison.CurrentCultureIgnoreCase ) ).ToList();
+    }
+
+    /// <summary>
+    /// A word of a search without what stands around it: a mention's sign, quotes and a possessive.
+    /// </summary>
+    private static string ReadBareWord( string word )
+    {
+        var bare = word.Trim( '@', '"', '\'', '.', ',', '?', '!' );
+
+        return bare.EndsWith( "'s", StringComparison.OrdinalIgnoreCase ) ? bare.Substring( 0, bare.Length - 2 ) : bare;
+    }
+
+    /// <summary>
+    /// Reads a search for the person's own name. A mention stands in a message as the person and not
+    /// as a word, so a search of the words alone misses it: the mentions are read first, then the
+    /// words, without what the mentions gave.
+    /// </summary>
+    private static async Task<ChatRead> ReadOwnNameAsync( ChatReading reading, string words, List<string> others, ChatAiPerson writer, DateTime? since, DateTime? until, JObject position )
+    {
+        bool IsMention( ChatAiFoundMessage found )
+        {
+            return reading.Filter.IsCallerMentioned( found.Message ) && others.All( w => Contains( ( string ) found.Message["body"], w ) );
+        }
+
+        // Only a place among the mentions names a time.
+        var isAmongMentions = position == null || position["at"] != null;
+        var read = isAmongMentions
+            ? await ReadMentionsAsync( reading, writer, since, until, position )
+            : await ReadSearchAsync( reading, words, writer, since, until, position );
+
+        read.Found = read.Found.Where( f => IsMention( f ) == isAmongMentions ).ToList();
+        read.Next = read.Next ?? ( isAmongMentions ? new JObject { ["cursor"] = null } : null );
+
+        return read;
     }
 
     /// <summary>

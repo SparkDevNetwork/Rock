@@ -305,19 +305,27 @@ namespace Rock.Communication.Chat.Platform.Ai
         }
 
         /// <summary>
-        /// Whether a page may run an agent for the person asking. Chat's own assistant runs only for
+        /// Why a page may not run an agent for the person asking. Chat's own assistant runs only for
         /// somebody whose AI the gate would let in, so that nobody else gets a general AI from it.
         /// Every other agent is its page's own matter.
         /// </summary>
+        /// <remarks>
+        /// The reason can be the person's age, so only their own sign-in is told it. Any other, one
+        /// of somebody who acts as them among them, is told that it cannot be used.
+        /// </remarks>
         /// <param name="agent">The agent.</param>
         /// <param name="request">The request.</param>
         /// <param name="readConfiguration">Reads the church's chat settings, asked for only where the agent is chat's own.</param>
         /// <param name="rockContext">The context the person's place in chat is read in.</param>
-        /// <returns><c>true</c> where the page may run it.</returns>
-        internal static bool MayRunAgent( AIAgentCache agent, RockRequestContext request, Func<ChatPlatformConfiguration> readConfiguration, RockContext rockContext )
+        /// <returns>The refusal, with the sentence the page shows, or null where it may run the agent.</returns>
+        internal static ChatAiAccessResult RefuseAgent( AIAgentCache agent, RockRequestContext request, Func<ChatPlatformConfiguration> readConfiguration, RockContext rockContext )
         {
-            return agent.Guid != ChatAssistantSessionHelper.AgentGuid.AsGuid()
-                || ( ChatSessionHelper.MayUseChat( request ) && RefusePerson( request.CurrentPerson, readConfiguration(), rockContext ) == null );
+            if ( agent.Guid != ChatAssistantSessionHelper.AgentGuid.AsGuid() )
+            {
+                return null;
+            }
+
+            return ChatSessionHelper.MayUseChat( request ) ? RefusePerson( request.CurrentPerson, readConfiguration(), rockContext ) : RefuseUnknownSignIn();
         }
 
         /// <summary>

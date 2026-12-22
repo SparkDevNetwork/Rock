@@ -31,7 +31,12 @@ internal class ChatPreparedMessageResult
     public string Status { get; set; }
 
     /// <summary>
-    /// Gets or sets the conversation or the person it is for.
+    /// Gets or sets a value indicating whether it was sent, which is never so.
+    /// </summary>
+    public bool IsSent { get; set; }
+
+    /// <summary>
+    /// Gets or sets where it goes when the person sends it, in the words to tell them.
     /// </summary>
     public string For { get; set; }
 

@@ -38,6 +38,8 @@ internal sealed partial class RockChatSkill
 
     private const int MaxNameLength = 100;
 
+    private const string NoConversationFound = "Nothing of that name was found in what AI may see. That does not mean that there is none.";
+
     #endregion
 
     #region Tool(s)
@@ -81,7 +83,7 @@ internal sealed partial class RockChatSkill
 
             if ( name.Length == 0 )
             {
-                return ListOf( conversations, null, $"Only the first {MaxConversations} are listed. Search with part of a name to see others." );
+                return ListOf( conversations, null, null, "No conversation was found in what AI may see. That does not mean that there is none.", $"Only the first {MaxConversations} are listed. Search with part of a name to see others." );
             }
 
             var found = await reading.CallAsync( "chat_search_people", new JObject { ["p_query"] = name, ["p_limit"] = MaxPeople } );
@@ -94,7 +96,7 @@ internal sealed partial class RockChatSkill
                 .Select( p => new ChatPersonResult { Id = p.PersonId, Name = p.Name, Campus = campuses[p.AliasGuid].HasValue ? CampusCache.Get( campuses[p.AliasGuid].Value, reading.RockContext )?.Name : null } )
                 .ToList();
 
-            return ListOf( conversations, people, $"Only the first {MaxConversations} are listed. Search with more of the name to see others." )
+            return ListOf( conversations, null, people, NoConversationFound, $"Only the first {MaxConversations} are listed. Search with more of the name to see others." )
                 .WithInstructions( $"At most {MaxPeople} people are looked up. Search with a full name when the person is not among them." );
         } );
     }

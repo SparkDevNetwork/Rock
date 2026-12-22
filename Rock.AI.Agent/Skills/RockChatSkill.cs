@@ -27,6 +27,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 using Rock.AI.Agent.Annotations;
+using Rock.AI.Agent.Classes.Skills.RockChatSkill;
 using Rock.Communication.Chat.Platform.Ai;
 using Rock.Configuration;
 using Rock.Data;
@@ -85,6 +86,12 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
     private const int ReadSize = 50;
 
     private const int MaxReads = 6;
+
+    // How many replies stand with the message they answer, and how many in all may be given beside
+    // the messages asked for. The person's hourly limit counts them as the messages they are.
+    private const int MaxRepliesShown = 3;
+
+    private const int MaxRepliesInAnswer = 30;
 
     // The most conversations the platform tells the past people of at once.
     private const int MaxPastPeopleConversations = 500;
@@ -315,22 +322,21 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
     {
         var page = await ReadPageAsync( reading, limit, position, readAsync );
 
+        try
+        {
+            await ReadThreadsAsync( reading, page.Messages.Where( m => m.ThreadMessageId.HasValue || m.IsAnswered ).Select( m => m.ThreadMessageId ?? m.MessageId ) );
+        }
+        catch ( OperationCanceledException )
+        {
+            // The words are read and still given, and the answer says that the replies were not.
+            reading.IsCutShort = true;
+        }
+
         // A reply names its thread only where the thread's first message may be given too. The id
         // alone would tell that somebody withheld wrote there.
         foreach ( var message in page.Messages.Where( m => m.ThreadMessageId.HasValue ) )
         {
-            var isGiven = false;
-
-            try
-            {
-                isGiven = await IsThreadGivenAsync( reading, message.Conversation.ChannelGuid, message.ThreadMessageId.Value );
-            }
-            catch ( OperationCanceledException )
-            {
-                // The words are read and still given. One that could not be asked about names no thread.
-            }
-
-            message.ThreadMessageId = isGiven ? message.ThreadMessageId : null;
+            message.ThreadMessageId = FindThread( reading, message.Conversation.ChannelGuid, message.ThreadMessageId.Value ) != null ? message.ThreadMessageId : null;
         }
 
         return page;
@@ -383,29 +389,103 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
     }
 
     /// <summary>
-    /// Whether the first message of a thread is in the room and may be given.
+    /// Reads threads by their first messages, those not read by this call yet, in one question.
     /// </summary>
     /// <param name="reading">The call.</param>
-    /// <param name="channelGuid">The room.</param>
-    /// <param name="threadMessageId">The first message.</param>
-    /// <returns><c>true</c> where it may.</returns>
-    private static async Task<bool> IsThreadGivenAsync( ChatReading reading, Guid channelGuid, long threadMessageId )
+    /// <param name="threadMessageIds">The first messages.</param>
+    private static async Task ReadThreadsAsync( ChatReading reading, IEnumerable<long> threadMessageIds )
     {
-        if ( reading.Threads.TryGetValue( threadMessageId, out var isGiven ) )
+        var asked = threadMessageIds.Where( id => !reading.Threads.ContainsKey( id ) ).Distinct().ToList();
+        if ( asked.Count == 0 )
         {
-            return isGiven;
+            return;
         }
 
-        if ( threadMessageId > 0 && threadMessageId < long.MaxValue )
-        {
-            var paging = new JObject { ["p_channel_id"] = channelGuid.ToString(), ["p_before_id"] = threadMessageId + 1, ["p_limit"] = 1 };
-            var answer = await reading.CallAsync( "chat_get_history", paging, ConversationNotFound );
-            var first = Rows( answer["messages"] ).Where( m => ( long? ) m["id"] == threadMessageId ).Select( m => new ChatAiFoundMessage { ChannelGuid = channelGuid, Message = m } );
+        var answer = await reading.CallAsync( "chat_ai_get_threads", new JObject { ["p_root_ids"] = new JArray( asked ) }, ThreadNotFound );
+        var rows = Rows( answer["threads"] ).Where( r => r["root"] is JObject ).ToDictionary( r => ( long ) r["root_id"] );
+        var allowed = ( await reading.Filter.FilterMessagesAsync( rows.Values.SelectMany( r => Rows( r["messages"] ).Prepend( ( JObject ) r["root"] ).Select( m => new ChatAiFoundMessage { ChannelGuid = ReadGuid( r["channel_id"] ) ?? Guid.Empty, Message = m } ) ) ) )
+            .ToDictionary( m => m.MessageId );
 
-            isGiven = ( await reading.Filter.FilterMessagesAsync( first ) ).Count > 0;
+        foreach ( var id in asked )
+        {
+            // One whose first message may not be given is kept as one that does not exist.
+            reading.Threads[id] = rows.TryGetValue( id, out var row ) && allowed.TryGetValue( id, out var first )
+                ? new ChatThread
+                {
+                    First = first,
+                    ReadUpTo = ( long? ) row["read_cursor"] ?? 0,
+                    Replies = Rows( row["messages"] ).Select( m => allowed.TryGetValue( ( long ) m["id"], out var reply ) ? reply : null ).Where( r => r != null ).ToList()
+                }
+                : null;
+        }
+    }
+
+    /// <summary>
+    /// A thread this call has read, where it is in the room and its first message may be given.
+    /// </summary>
+    private static ChatThread FindThread( ChatReading reading, Guid channelGuid, long threadMessageId )
+    {
+        return reading.Threads.TryGetValue( threadMessageId, out var thread ) && thread?.First.Conversation.ChannelGuid == channelGuid ? thread : null;
+    }
+
+    /// <summary>
+    /// Describes a message with the newest replies to it, as many as the call may still give. A model
+    /// that is only told of replies answers as if there were none.
+    /// </summary>
+    /// <param name="reading">The call.</param>
+    /// <param name="message">The message.</param>
+    /// <param name="isConversationNamed">Whether to say which conversation it is in.</param>
+    /// <returns>The result.</returns>
+    private static ChatMessageResult Describe( ChatReading reading, ChatAiMessage message, bool isConversationNamed )
+    {
+        var result = ChatMessageResult.From( message, isConversationNamed );
+        var thread = message.ThreadMessageId.HasValue ? null : FindThread( reading, message.Conversation.ChannelGuid, message.MessageId );
+
+        if ( thread?.Replies.Count > 0 )
+        {
+            var shown = thread.Replies.Take( Math.Min( MaxRepliesShown, reading.Access.MaxMessages - reading.GivenCount ) ).Reverse().ToList();
+
+            result.HasReplies = true;
+            result.HasMoreReplies = thread.Replies.Count > shown.Count;
+            result.Replies = shown.Count == 0 ? null : shown.Select( r =>
+            {
+                var reply = ChatMessageResult.From( r, false );
+                reply.IsUnread = thread.IsUnread( r );
+                return reply;
+            } ).ToList();
+            reading.GivenCount += shown.Count;
         }
 
-        return reading.Threads[threadMessageId] = isGiven;
+        return result;
+    }
+
+    /// <summary>
+    /// The answer of a tool that gives messages. What it leaves unread it says, so that a part is
+    /// not told as the whole.
+    /// </summary>
+    private AgentToolResult ListOf( ChatReading reading, ChatMessageListResult list, string nothingFound )
+    {
+        list.Notice = ChatAiFilter.WithheldNotice;
+        list.NothingFound = list.Messages.Count == 0 && list.EarlierThreads == null && list.NextCursor == null ? nothingFound : null;
+
+        var result = Success( list );
+
+        if ( list.NextCursor != null )
+        {
+            result.WithInstructions( "There is more. Read on with nextCursor before saying that there is nothing else." );
+        }
+
+        if ( list.EarlierThreads != null || list.Messages.Any( m => m.HasReplies ) )
+        {
+            result.WithInstructions( "Only the newest replies are given. ListMessages with the messageId they answer as threadMessageId reads all of them." );
+        }
+
+        if ( reading.IsCutShort )
+        {
+            result.WithInstructions( "Replies could not be read in time. Ask for fewer messages before saying that nobody replied." );
+        }
+
+        return result;
     }
 
     /// <summary>
@@ -504,9 +584,14 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
         public bool HasPrepared { get; set; }
 
         /// <summary>
-        /// Gets the first messages of threads already asked about, with whether each may be given.
+        /// Gets or sets a value indicating whether the time was up before the replies were read.
         /// </summary>
-        public Dictionary<long, bool> Threads { get; } = new Dictionary<long, bool>();
+        public bool IsCutShort { get; set; }
+
+        /// <summary>
+        /// Gets the threads already read by their first messages, null for one that may not be given.
+        /// </summary>
+        public Dictionary<long, ChatThread> Threads { get; } = new Dictionary<long, ChatThread>();
 
         public ChatReading( RockChatSkill skill, ChatAiCall call, ChatAiAccessResult access, RockContext rockContext, CancellationToken readTime )
         {
@@ -601,6 +686,36 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
             }
 
             return known;
+        }
+    }
+
+    /// <summary>
+    /// One thread as far as it was read.
+    /// </summary>
+    private sealed class ChatThread
+    {
+        /// <summary>
+        /// Gets or sets the message it starts with.
+        /// </summary>
+        public ChatAiMessage First { get; set; }
+
+        /// <summary>
+        /// Gets or sets the last reply the person read, or 0 where they never opened it.
+        /// </summary>
+        public long ReadUpTo { get; set; }
+
+        /// <summary>
+        /// Gets or sets its newest replies that may be given, newest first.
+        /// </summary>
+        public List<ChatAiMessage> Replies { get; set; }
+
+        /// <summary>
+        /// Whether the person has not read a reply. Their own is never unread, and all of a thread
+        /// they never opened is.
+        /// </summary>
+        public bool IsUnread( ChatAiMessage reply )
+        {
+            return !reply.IsOwn && reply.MessageId > ReadUpTo;
         }
     }
 
