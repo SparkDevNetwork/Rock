@@ -230,6 +230,7 @@ export class MessageRevisions {
         if (!newer) {
             return;
         }
+        const heardAt = this.sequence;
         const accepted = { ...fields, ...newer };
         const withdrawn = !!accepted.deleted_at || (accepted.visibility !== undefined && accepted.visibility !== "visible");
         let animated = !animate;
@@ -253,7 +254,7 @@ export class MessageRevisions {
                 this.quotedBy.get(id)?.forEach((room, rowId) => {
                     show(room, rowId, message => {
                         if (message?.quoted?.id === id) {
-                            message.quoted = layOnQuote(this.ledger, message.quoted);
+                            message.quoted = layOnQuote(this.ledger, message.quoted, null, heardAt - 1);
                             maskHeld([message], mask);
                         }
                     });

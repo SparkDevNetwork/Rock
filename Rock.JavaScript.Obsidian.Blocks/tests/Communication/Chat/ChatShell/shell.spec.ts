@@ -5803,6 +5803,35 @@ describe("the live sidebar", () => {
             await h.shell.stop();
         });
 
+        test("New message's look asked before its conversation was lost does not land after", async () => {
+            const h = await startedLive();
+            h.foundDm.value = channelB;
+            h.shell.directMessages.begin([{ person_alias_guid: "ben-okafor", nick_name: "Ben", last_name: "Okafor", avatar_url: null, campus_id: null } as unknown as PersonRow]);
+            await settle();
+            const look = h.history[channelB].shift()!;
+            loseRoom(h, channelB);
+            personal(h, "membership.changed", { channel_id: channelB });
+            await settle();
+            look.resolve(fakeResponse(200, { ...page(20), rev: 10 }));
+            await settle();
+            expect(h.shell.directMessages.recent ?? []).toEqual([]);
+            await h.shell.stop();
+        });
+
+        test("a quote read as hidden stays so when an older edit of its original is heard late", async () => {
+            const h = await startedLive();
+            await readRoomAgain(h, page(40).messages, 1);
+            inRoomA(h, "message.visibility", { id: 10, state: "hidden", notice: "Under review", rev: 2 });
+            inRoomA(h, "message.visibility", { id: 10, state: "visible", notice: null, body: "m10", rev: 3 });
+            const quoted = { ...page(10).messages[0], body: null, visibility: "hidden" };
+            personal(h, "resync", {});
+            await readRoomAgain(h, [page(40).messages[0], { ...page(41).messages[0], quoted_message_id: 10, quoted }], 6);
+            inRoomA(h, "message.edited", { id: 10, body: "withheld words", pieces: null, edited_at: "2026-10-19T09:30:00Z", rev: 4 });
+            const row = h.shell.timelines.state(channelA).messages.find(message => message.id === 41);
+            expect(row?.quoted).toMatchObject({ body: null, visibility: "hidden" });
+            await h.shell.stop();
+        });
+
         test("a refusal reaches the room though a newer question about it was asked meanwhile", async () => {
             const h = await startedLive();
             const toB = h.shell.selectChannel(channelB);

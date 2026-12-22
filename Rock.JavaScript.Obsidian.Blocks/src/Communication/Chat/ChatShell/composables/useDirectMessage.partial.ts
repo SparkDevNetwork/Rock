@@ -690,6 +690,7 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
     },
     (channelId, isRefused) => {
         if (isRefused && state.lookup.channelId === channelId) {
+            lookupGeneration++;
             state.recent = null;
         }
     });
