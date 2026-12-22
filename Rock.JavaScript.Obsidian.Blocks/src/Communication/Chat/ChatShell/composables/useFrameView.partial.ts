@@ -1364,9 +1364,12 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         threadChannelId = channelId;
         panelKind.value = "thread";
         shownPanel.value = "thread";
+        const opened = shell.value.threads.openThread(channelId, rootId);
+        // Asked once the thread has changed, since one opened over another changes nothing else, and
+        // focus put before that is drawn would go to the reply box of the thread going away.
         // A phone skips the composer, whose keyboard would cover the thread, for the back chevron.
         void askFocus(["composer", "panel-back"], { within: "panel", preventScroll: true });
-        await shell.value.threads.openThread(channelId, rootId);
+        await opened;
     }
 
     /** Lets go of the open thread, which saves where the reader got to, without moving focus. */

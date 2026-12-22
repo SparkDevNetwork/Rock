@@ -4612,6 +4612,26 @@ describe("the thread drawer", () => {
             expect(document.activeElement).toBe(w.get("[data-testid='frame-panel'] [data-testid='composer-input']").element);
         });
 
+        // The drawer crossfades from one thread to the next, so the one going is still drawn, with
+        // its own reply box, when focus is placed.
+        test("goes to the reply composer of a second thread opened over the first", async () => {
+            const w = await mountBlock(1200, true);
+            await openWithRoot(w, [storedMessage(50, { reply_count: 1, last_reply_at: new Date().toISOString(), repliers: [] } as Partial<TimelineMessage>)]);
+            const pills = w.findAll("[data-testid='frame-main'] [data-testid='thread-summary']");
+            for (const pill of pills) {
+                // the press gives the pill focus, and what that draws is over before the click
+                (pill.element as HTMLElement).focus();
+                await settle();
+                await pill.trigger("click");
+                await afterOpen();
+            }
+
+            const boxes = w.findAll("[data-testid='frame-panel'] [data-testid='composer-input']").filter(box => !box.element.closest("[inert]"));
+            expect(threadsOf().openThread).toHaveBeenLastCalledWith(team.channel_id, 50);
+            expect(boxes).toHaveLength(1);
+            expect(document.activeElement === boxes[0].element).toBe(true);
+        });
+
         test("goes to the back chevron on a phone, never the composer, and the phone has no X", async () => {
             const w = await mountBlock(390);
             await openWithRoot(w);
