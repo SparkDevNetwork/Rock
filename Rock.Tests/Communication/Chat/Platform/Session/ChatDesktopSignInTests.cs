@@ -505,6 +505,40 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
             return Encryption.EncryptStringForPurpose( grant.ToString(), "Rock.Chat.Desktop." + purpose );
         }
 
+        /// <summary>
+        /// The app's own step, the last. The server that answers it may be ahead of the one that
+        /// issued the code, but a code that is truly too late signs nobody in.
+        /// </summary>
+        [TestMethod]
+        [DataRow( -30, true, DisplayName = "in time" )]
+        [DataRow( 30, true, DisplayName = "late only by the other server's clock" )]
+        [DataRow( 61, false, DisplayName = "too late by any clock allowed for" )]
+        public async Task ACodeSignsTheAppInUntilTheAllowanceForClocksHasPassed( int secondsPastItsEnd, bool isSignedIn )
+        {
+            // RFC 7636, Appendix B.
+            const string verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+            const string challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+
+            using var site = new Site( _browser );
+            _browser.PersonAlias.Id = _browser.PersonAliasId = 5;
+            var context = RockApp.Current.CreateRockContext();
+            context.Set<PersonAlias>().Add( _browser.PersonAlias );
+            context.Set<PersonSession>().Add( _browser );
+            context.SaveChanges();
+
+            await site.Press( await site.Approve() );
+            site.KeepCookies();
+            var grant = Peek( Code( await site.Launch() ), "Code" );
+            grant["Challenge"] = challenge;
+            grant["Expires"] = DateTime.UtcNow.AddSeconds( -secondsPastItsEnd );
+            var code = Encryption.EncryptStringForPurpose( grant.ToString(), "Rock.Chat.Desktop.Code" );
+
+            Assert.AreEqual( isSignedIn, ChatDesktopSignInHelper.SignIn( site.Browser, context, code, verifier ) );
+
+            var id = grant["Id"].ToObject<Guid>();
+            Assert.AreEqual( isSignedIn, context.Set<PersonSession>().Any( s => s.Guid == id && s.AdditionalSettingsJson == "{\"IsChatDesktop\":true}" ) );
+        }
+
         [TestMethod]
         public async Task AStartedRequestStandsInForNothingElse()
         {
