@@ -265,6 +265,9 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
     /** The sends it would not take, by key, until each has gone or been deleted. */
     const unkeptSends = new Set<string>();
 
+    /** The sends that ended while a full device would not take their removal, so its older record brings none back here. */
+    const ended = new Set<string>();
+
     let writeTimer: ReturnType<typeof setTimeout> | null = null;
 
     function checkOwner(): void {
@@ -483,7 +486,10 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         }
 
         const kept = storedDrafts();
-        for (const place of change ? [change.place] : Array.from(waiting)) {
+        let isRoomMade = false;
+        // Emptied places go last: words taken from one place to another are at the new one before the old lets go.
+        const isEmptied = (place: string): number => drafts.get(place)?.text.trim() ? 0 : 1;
+        for (const place of change ? [change.place] : Array.from(waiting).sort((a, b) => isEmptied(a) - isEmptied(b))) {
             const key = personPrefix + place;
             const stored = kept.get(key);
             const draft = waiting.has(place) ? drafts.get(place) : undefined;
@@ -494,6 +500,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             unkept.delete(place);
             if (change) {
                 unkeptSends.delete(change.row.localId);
+                ended.delete(change.row.localId);
             }
             const value: StoredDraft = draft
                 ? { text: draft.text, mentions: mentionsIn(draft), later: draft.later, attempt: draft.attempt, unsent: stored?.unsent, at: now() }
@@ -515,7 +522,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             }
             if (!value.text.trim() && !value.unsent?.length) {
                 remove(key);
-                kept.delete(key);
+                isRoomMade = kept.delete(key) || isRoomMade;
                 continue;
             }
 
@@ -536,11 +543,16 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             }
         }
 
-        // The oldest go first once there are too many.
-        const byAge = Array.from(kept.entries()).sort((a, b) => a[1].at - b[1].at);
-        for (const [key] of byAge.slice(0, Math.max(0, byAge.length - keptAtMost))) {
+        // The oldest go first once there are too many, but never one with a message that was not sent.
+        const byAge = Array.from(kept.entries()).filter(([, draft]) => !draft.unsent?.length).sort((a, b) => a[1].at - b[1].at);
+        for (const [key] of byAge.slice(0, Math.max(0, kept.size - keptAtMost))) {
             remove(key);
             kept.delete(key);
+        }
+
+        // What did not fit may, now that a place is gone.
+        if (isRoomMade && unkept.size > 0) {
+            persist();
         }
     }
 
@@ -558,6 +570,8 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
     /**
      * A send that began or ended on a full device. Its record there still offers the words as they
      * were before, so what is left takes its place, or it goes; what does not fit lasts for the page.
+     * A record holding another message that was not sent stays as it is: words offered twice can be
+     * deleted, and words gone cannot be had back.
      */
     function storeWithout({ place, row, action }: { place: string, row: PendingMessage, action: SendAction }, value: StoredDraft, key: string, kept: Map<string, StoredDraft>): void {
         if (action !== "remove") {
@@ -573,6 +587,14 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             kept.set(key, rest);
             return;
         }
+        if (rest.unsent?.length) {
+            if (action === "remove") {
+                ended.add(row.localId);
+            }
+            waiting.add(place);
+            unkept.add(place);
+            return;
+        }
         remove(key);
         kept.delete(key);
         if (isEmpty) {
@@ -585,7 +607,6 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         }
         waiting.add(place);
         unkept.add(place);
-        rest.unsent?.forEach(send => unkeptSends.add(send.localId));
     }
 
     /**
@@ -608,7 +629,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
                 remove(key);
             }
             else {
-                value.unsent = value.unsent?.filter(row => key === personPrefix + quoteKey(row.channelId, row.parentId));
+                value.unsent = value.unsent?.filter(row => !ended.has(row.localId) && key === personPrefix + quoteKey(row.channelId, row.parentId));
                 stored.set(key, value);
             }
         }

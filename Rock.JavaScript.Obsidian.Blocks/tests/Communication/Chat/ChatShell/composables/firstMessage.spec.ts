@@ -408,3 +408,47 @@ test("nothing more is sent to the same people until the first is over, and what 
     expect(w.posted.map(post => post.body)).toEqual([words]);
     expect(await heldBy(w, [ann], changed)).toBe(1);
 });
+
+test.each(["another person is added", "their conversation opens"])("words just edited are on the device after every write as %s", async move => {
+    const w = world({ rock: "ok", post: "ok" });
+    const tab = w.tab();
+    await write(tab, [ann]);
+    tab.dm.edit(words);
+    tab.drafts.flush();
+    tab.dm.edit(changed);
+    const before = w.instants.length;
+    if (move === "another person is added") {
+        tab.dm.choose(bob);
+    }
+    else {
+        tab.dm.handOver(w.idOf([ann.person_alias_guid]), [ann]);
+    }
+    tab.drafts.flush();
+    const texts = w.instants.slice(before).map(instant => Object.values(instant.stored).join());
+    expect(texts.length).toBeGreaterThan(1);
+    texts.forEach(text => expect(text).toContain(changed));
+    expect(texts[texts.length - 1].split(changed)).toHaveLength(2);
+});
+
+test("a late retry to one person leaves the same words typed to another", async () => {
+    const w = world({ rock: "lost", post: "ok" });
+    w.asking.open();
+    const tab = w.tab();
+    await write(tab, [ann]);
+    await tab.dm.sendFirst(words);
+    expect(tab.dm.boxText).toBe(words);
+    const retry = tab.dm.sendFirst(words);
+    await settle();
+    expect(postedTo(w, [ann], words)).toBe(1);
+    await write(tab, [bob]);
+    tab.dm.edit(words);
+    tab.drafts.flush();
+    w.posting.open();
+    await retry;
+    await settle();
+    expect(tab.dm.draft?.people).toEqual([bob]);
+    expect(tab.dm.boxText).toBe(words);
+    expect(w.posted).toHaveLength(1);
+    expect(await heldBy(w, [bob], words)).toBe(1);
+    expect(await heldBy(w, [ann], words)).toBe(0);
+});

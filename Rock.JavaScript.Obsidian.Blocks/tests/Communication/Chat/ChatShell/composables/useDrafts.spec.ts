@@ -561,6 +561,62 @@ describe("a send kept beside the draft", () => {
         expect(d.isKept).toBe(false);
     });
 
+    test.each(["submit", "remove"] as const)("a device that takes nothing more keeps an earlier failed send through another's %s", action => {
+        const storage = memoryStorage();
+        const d = drafts(storage);
+        d.updateSend({ ...row, localId: "332485ea-bbed-4784-9aaf-a3ce8bcc23d4", body: "Earlier" }, "submit");
+        if (action === "remove") {
+            d.updateSend(row, "submit");
+        }
+        const write = storage.setItem;
+        storage.setItem = () => { throw new Error("Full"); };
+        d.updateSend(row, action);
+        expect(drafts(storage).unsent().map(send => send.body)).toContain("Earlier");
+        expect(d.isKept).toBe(false);
+
+        // One that ended meanwhile does not come back with it.
+        d.updateSend(row, "remove");
+        expect(d.unsent().map(send => send.body)).toEqual(["Earlier"]);
+        storage.setItem = write;
+        d.write(team, "Next");
+        d.flush();
+        expect(drafts(storage).unsent().map(send => send.body)).toEqual(["Earlier"]);
+        expect(d.isKept).toBe(true);
+    });
+
+    test("fifty newer drafts take the room of an older draft, never of a failed send", () => {
+        const storage = memoryStorage();
+        const d = drafts(storage);
+        d.updateSend(row, "submit");
+        for (let i = 0; i < 51; i++) {
+            now++;
+            d.write(`room-${i}`, `draft ${i}`);
+            d.flush();
+        }
+        expect(drafts(storage).unsent().map(send => send.body)).toEqual([row.body]);
+        expect(storage.items.has(storedKey("room-0"))).toBe(false);
+        expect(storage.items.size).toBe(50);
+    });
+
+    test("words moved on a device with no room for both copies are kept once the first is gone", () => {
+        const storage = memoryStorage();
+        const d = drafts(storage);
+        d.write(team, "A".repeat(200));
+        d.flush();
+        const write = storage.setItem;
+        storage.setItem = (key, value) => {
+            const others = Array.from(storage.items).filter(([other]) => other !== key).reduce((sum, [, kept]) => sum + kept.length, 0);
+            if (others + value.length > 350) {
+                throw new Error("Full");
+            }
+            write(key, value);
+        };
+        d.move(team, youth);
+        expect(drafts(storage).of(youth).text).toBe("A".repeat(200));
+        expect(drafts(storage).of(team).text).toBe("");
+        expect(d.isKept).toBe(true);
+    });
+
     test("a confirmation removes just its key, leaving another tab's new draft", () => {
         const storage = memoryStorage();
         const first = drafts(storage);

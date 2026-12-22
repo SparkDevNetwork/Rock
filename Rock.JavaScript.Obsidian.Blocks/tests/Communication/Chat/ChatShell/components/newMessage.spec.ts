@@ -915,6 +915,18 @@ describe("the first message", () => {
             expect(plain(w.get("[data-testid='nd-phase']").text())).toBe("Sending…");
             expect(said()).toBe("Sending…");
         });
+
+        test("a failure inside the quiet second shows at once, over the words", async () => {
+            const w = mountView({ chosen: [caleb], lookup: fresh, draft: draftFor([caleb], { body: "hello", status: "starting", phase: "trying", startedAt: Date.now() }) });
+            jest.advanceTimersByTime(200);
+            await w.setProps({ draft: draftFor([caleb], { body: "hello" }), boxText: "hello", error: "The conversation is not ready yet." });
+            await settle();
+
+            const reason = w.get("[data-testid='nd-refused']");
+            expect(reason.text()).toBe("The conversation is not ready yet.");
+            expect(reason.element.closest(".sr-only, [aria-hidden='true']")).toBeNull();
+            expect(editor(w).textContent).toBe("hello");
+        });
     });
 
     test("locks the To field and its chips while it is on its way, and says why", () => {
