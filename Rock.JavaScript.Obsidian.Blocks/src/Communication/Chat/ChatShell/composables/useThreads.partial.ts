@@ -61,7 +61,7 @@ import { heldRevision, layNewer, revOf } from "../revisions.partial";
 import { createReadTracker, PageEventTargets } from "./useMarkRead.partial";
 import { PlatformLimits } from "./useSession.partial";
 import { createSaveRule, SaveOutcome } from "./saveRule.partial";
-import { failureWords, isConnectionCause } from "../errors.partial";
+import { failureWords, isConnectionCause, isRefusedForGood } from "../errors.partial";
 
 /** A place in a thread: its root, and the reply to land on, or null to open it as it opens. */
 export type ThreadPlace = { rootId: number, messageId: number | null };
@@ -136,6 +136,9 @@ export type OpenThreadState = {
 
     /** Why the last page of older replies failed, cleared by the next that answers. */
     olderError: ChatError | null;
+
+    /** Why the newest reread failed, so replies may be missing; cleared by the next that answers. */
+    refreshError: ChatError | null;
 };
 
 /** What the threads hold for the screen. */
@@ -155,7 +158,7 @@ export type ThreadsDependencies = {
     call: (name: string, args: Record<string, unknown>, options?: { keepalive?: boolean }) => Promise<CallResult>;
 
     /** The channel timelines, whose roots a thread's changes move, in a window far back too. */
-    timelines: Pick<Timelines, "state" | "keepThreadRead" | "revisions" | "applyEvent" | "copies" | "recordHelped">;
+    timelines: Pick<Timelines, "state" | "keepThreadRead" | "revisions" | "applyEvent" | "copies" | "recordHelped" | "markThread">;
 
     /** The reader, so their own reply does not mark a thread unread. */
     personAliasGuid: string;
@@ -250,8 +253,14 @@ export type Threads = {
      */
     resync: () => void;
 
-    /** The room missed a live change: its open thread, if any, reads its newest page again. */
-    repair: (channelId: string) => void;
+    /**
+     * The room is at this revision: its open thread, if any, is read again when the room moved and
+     * the thread's newest page was read at another, or when the last reread failed and may pass.
+     */
+    repair: (channelId: string, rev?: number | null, isMoved?: boolean) => Promise<void>;
+
+    /** Reads the open thread again, as Try again beside a failed reread asks. */
+    refreshThread: () => void;
 
     /** The people blocked gained someone: the open thread and the list's roots are masked again, in place. */
     remask: () => void;
@@ -376,6 +385,9 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
     // rereads out at once only the newest asked lands.
     let threadRead = 0;
 
+    // The room's revision the open thread's newest page was last read at, null while unknown.
+    let threadRev: number | null = null;
+
     // Changes to the open thread's messages made while its page is on its way, run once it lands.
     let whileLoading: Array<() => void> = [];
 
@@ -388,13 +400,13 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
     }
 
     /**
-     * The roots a follow change moves in a timeline: on the All tab a row's conversation is not the
-     * one the list was opened from, so they are looked up where the row says it lives.
+     * The conversation a follow change is in: on the All tab a row's conversation is not the one
+     * the list was opened from, so it is the one the row says.
      */
-    function followedRoots(rootId: number): TimelineMessage[] {
+    function channelOf(rootId: number): string {
         const thread = state.thread;
         const rowChannelId = state.list.rows.find(r => r.root.id === rootId)?.channel_id;
-        return timelineRoots(thread?.rootId === rootId ? thread.channelId : rowChannelId ?? state.list.channelId ?? "", rootId);
+        return thread?.rootId === rootId ? thread.channelId : rowChannelId ?? state.list.channelId ?? "";
     }
 
     /**
@@ -411,9 +423,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
             state.thread.following = following;
         }
 
-        for (const root of followedRoots(rootId)) {
-            root.thread_following = following;
-        }
+        dependencies.timelines.markThread(channelOf(rootId), rootId, { thread_following: following });
     }
 
     /**
@@ -426,7 +436,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
             return read;
         }
 
-        return state.list.rows.find(r => r.root.id === rootId)?.following ?? followedRoots(rootId)[0]?.thread_following ?? read;
+        return state.list.rows.find(r => r.root.id === rootId)?.following ?? timelineRoots(channelOf(rootId), rootId)[0]?.thread_following ?? read;
     }
 
     /** Drops a thread's unread marks, which no longer apply once it is unfollowed. */
@@ -435,9 +445,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
             markRow(row, { isFollowing: row.following, isUnread: false });
         }
 
-        for (const root of followedRoots(rootId)) {
-            root.thread_unread = false;
-        }
+        dependencies.timelines.markThread(channelOf(rootId), rootId, { thread_unread: false });
     }
 
     /**
@@ -457,10 +465,11 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
 
         const thisOpen = ++threadOpen;
         threadRead++;
-        state.thread = { channelId, rootId, root: null, replies: [], following: false, readCursor: null, hasMore: false, isLoading: true, error: null, olderError: null };
+        state.thread = { channelId, rootId, root: null, replies: [], following: false, readCursor: null, hasMore: false, isLoading: true, error: null, olderError: null, refreshError: null };
         // tracked from the moment it is drawn: a live reply can be on screen before the page lands
         readKey = { channelId, rootId };
         reader.show(readKey);
+        threadRev = null;
         pendingRootUpdate = null;
         helpChanges.clear();
         whileLoading = [];
@@ -469,11 +478,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         // at once rather than at the next save, and stays gone from a conversation whose
         // history arrives after it, as one opened from the All tab does.
         dependencies.timelines.keepThreadRead(rootId);
-        for (const held of timelineRoots(channelId, rootId)) {
-            if (held.thread_unread) {
-                held.thread_unread = false;
-            }
-        }
+        dependencies.timelines.markThread(channelId, rootId, { thread_unread: false });
         for (const row of state.list.rows.filter(r => r.root.id === rootId)) {
             markRow(row, { isFollowing: row.following, isUnread: false });
         }
@@ -497,6 +502,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
 
         const page = body<ThreadPage>(result);
         const pageRev = revOf(page);
+        threadRev = pageRev;
         const pageRoot = page.root ? revisions.read(channelId, page.root, pageRev, asked) : null;
         // counts that arrived while the page was out move its root, unless the page was read after them
         const pendingRev = revOf(pendingRootUpdate);
@@ -571,8 +577,12 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
             const result: CallResult = await dependencies.call("chat_get_thread_history", beforeId === null
                 ? { p_root_id: open.rootId, p_limit: dependencies.limits().history_page_size }
                 : { p_root_id: open.rootId, p_before_id: beforeId, p_limit: pageSize });
-            if (isStopped || thisRead !== threadRead || state.thread !== open || !result.ok) {
-                // a failed read keeps what is on screen, as a failed resync of the conversation does
+            if (isStopped || thisRead !== threadRead || state.thread !== open) {
+                return;
+            }
+            if (!result.ok) {
+                // a failed read keeps what is on screen, and says beside it that replies may be missing
+                open.refreshError = result.error;
                 return;
             }
 
@@ -608,6 +618,8 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         }), ...live]
             .sort((a, b) => a.id - b.id);
         open.hasMore = hasMore;
+        open.refreshError = null;
+        threadRev = revOf(pages[0]);
         reportLanded(read);
         tellTyping(open.channelId, open.rootId, read, typing, askedAt);
     }
@@ -678,9 +690,8 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         // Rows hold their place while their times change, so the platform can list a thread held
         // above the cursor again below it; the row held stays.
         const held = new Set(mode === "more" ? list.rows.map(rowKey) : []);
-        const landed = revisions.readable(rows, asked).filter(row => !held.has(rowKey(row)))
-            .map(row => landRow(row, asked))
-            .filter(isListed);
+        const listed = (row: ThreadListRow): TimelineMessage => ({ ...row.root, reply_count: row.reply_count, last_reply_at: row.last_reply_at, participant_count: row.participant_count });
+        const landed = revisions.readRows(rows.filter(row => !held.has(rowKey(row))), asked, listed, landRow).filter(isListed);
         list.error = null;
         list.rows = mode === "more" ? [...list.rows, ...landed] : landed;
         list.hasMore = page.has_more === true;
@@ -703,15 +714,14 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
      * Takes a row as a page lists it, read at a revision: masked, its follow as the person last
      * chose it, and the counts heard since laid over it with the marks they make.
      */
-    function landRow(row: ThreadListRow, asked: number): ThreadListRow {
-        const read = { ...row.root, reply_count: row.reply_count, last_reply_at: row.last_reply_at, participant_count: row.participant_count };
-        const root = holdMessage(undefined, revisions.read(row.channel_id, read, revOf(row), asked), mask);
+    function landRow(row: ThreadListRow, read: TimelineMessage): ThreadListRow {
+        const root = holdMessage(undefined, read, mask);
         const counts = countsOf(root);
         const held = { count: row.reply_count, isFollowing: landedFollowing(root.id, row.following), isUnread: row.has_unread };
         const marks = marksAfter(counts, held, isReading(row.channel_id, root.id));
         row.root = root;
         setRowCounts(row, counts);
-        markRow(row, marks);
+        markRow(row, { ...held, ...marks });
         return row;
     }
 
@@ -724,11 +734,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
             return;
         }
 
-        for (const root of timelineRoots(channelId, rootId)) {
-            if (root.thread_following === true) {
-                root.thread_unread = isUnread;
-            }
-        }
+        dependencies.timelines.markThread(channelId, rootId, { thread_unread: isUnread });
         for (const row of state.list.rows.filter(r => r.channel_id === channelId && r.root.id === rootId && r.following)) {
             markRow(row, { isFollowing: true, isUnread });
         }
@@ -751,41 +757,43 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
     }
 
     /**
-     * What a thread's new counts make of one held copy's marks, the one rule for every copy: the
+     * Which marks a thread's new counts decide for one held copy, the one rule for every copy: the
      * reader's own reply makes them follow, someone else's, not blocked, makes a thread they follow
-     * and are not reading unread, and a thread with no live reply left is read.
+     * and are not reading unread, and a thread with no live reply left is read. Any other stays.
      */
-    function marksAfter(counts: ThreadCounts, held: ThreadMarks & { count: number }, isOpen: boolean): ThreadMarks {
+    function marksAfter(counts: ThreadCounts, held: ThreadMarks & { count: number }, isOpen: boolean): Partial<ThreadMarks> {
         const newest = counts.repliers?.[0]?.person_alias_guid?.toLowerCase() ?? null;
         const isNewReply = counts.reply_count > held.count;
 
         if (isNewReply && newest === me) {
             // the platform makes whoever replies follow the thread
-            return { isFollowing: true, isUnread: held.isUnread };
+            return { isFollowing: true };
         }
         if (isNewReply && held.isFollowing && !isOpen && !dependencies.isBlocked(newest)) {
             // a reply by someone the reader blocked is not news, as the platform's bold reads it
-            return { isFollowing: held.isFollowing, isUnread: true };
+            return { isUnread: true };
         }
-        return { isFollowing: held.isFollowing, isUnread: held.isUnread && counts.reply_count > 0 };
+        return counts.reply_count > 0 ? {} : { isUnread: false };
     }
 
-    /** Moves one held copy of a root by a thread's new counts: its counts and faces, and its marks by the one rule. */
-    function moveRoot(root: TimelineMessage, counts: ThreadCounts, isOpen: boolean): void {
+    /** Moves one held copy of a root by a thread's new counts: its counts and faces, and the marks they decide, which it returns. */
+    function moveRoot(root: TimelineMessage, counts: ThreadCounts, isOpen: boolean): Pick<TimelineMessage, "thread_following" | "thread_unread"> {
         // History leaves following unset until the first reply. The platform then follows the
         // author unless they chose otherwise. An explicit Follow or Unfollow takes precedence.
         const count = root.reply_count ?? 0;
         const isFollowing = root.thread_following ?? (count === 0 && counts.reply_count > 0 && isOwnMessage(root, me));
-        const marks = marksAfter(counts, { count, isFollowing, isUnread: root.thread_unread === true }, isOpen);
-        Object.assign(root, countsOf(counts));
+        const decided = marksAfter(counts, { count, isFollowing, isUnread: root.thread_unread === true }, isOpen);
+        const marks: ReturnType<typeof moveRoot> = {};
 
         // a mark the root does not carry stays unset until it changes
-        if (marks.isFollowing && root.thread_following !== true) {
-            root.thread_following = true;
+        if (decided.isFollowing || (isFollowing && root.thread_following !== true)) {
+            marks.thread_following = true;
         }
-        if (marks.isUnread !== (root.thread_unread === true)) {
-            root.thread_unread = marks.isUnread;
+        if (decided.isUnread || (decided.isUnread === false && root.thread_unread !== undefined)) {
+            marks.thread_unread = decided.isUnread;
         }
+        Object.assign(root, countsOf(counts), marks);
+        return marks;
     }
 
     /** Puts a thread's counts and faces on its row and the row's root, which the panel draws between them. */
@@ -823,9 +831,10 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
             return;
         }
 
-        const marks = marksAfter(now, { count: row.reply_count, isFollowing: row.following, isUnread: row.has_unread }, isOpen);
+        const held = { count: row.reply_count, isFollowing: row.following, isUnread: row.has_unread };
+        const marks = marksAfter(now, held, isOpen);
         setRowCounts(row, now);
-        markRow(row, marks);
+        markRow(row, { ...held, ...marks });
         if (!isListed(row)) {
             list.rows = list.rows.filter(r => r !== row);
         }
@@ -890,7 +899,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
             // the message's, recorded once for whichever copy the feed draws
             const isStarting = (roots[0].reply_count ?? 0) === 0 && update.reply_count > 0;
             for (const held of roots) {
-                moveRoot(held, update, isOpen);
+                dependencies.timelines.markThread(channelId, update.root_id, moveRoot(held, update, isOpen));
             }
             if (isStarting) {
                 dependencies.motion.threadStarted(roots[0]);
@@ -903,7 +912,6 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         else if (isOpen) {
             pendingRootUpdate = update;
         }
-        // Record the counts together with the marks chosen above.
         dependencies.timelines.applyEvent(channelId, "thread.updated", update);
 
         // a reply that arrived before this, from someone nothing held named, is named now
@@ -1016,6 +1024,14 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         }
         if (isListShown) {
             update(state.list.rows.find(row => row.channel_id === channelId && row.root.id === id)?.root);
+        }
+    },
+    // The open thread is of the conversation on screen, and closes with it.
+    (channelId, isRefused) => {
+        const { rows, isLoading, isRefreshing } = state.list;
+        state.list.rows = rows.filter(row => row.channel_id !== channelId);
+        if (isListShown && !isRefused && (state.list.rows.length < rows.length || isLoading || isRefreshing)) {
+            void fetchList(state.list.rows.length > 0 ? "refresh" : "fresh");
         }
     });
 
@@ -1292,9 +1308,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
                 row.following = true;
                 row.root.thread_following = true;
             }
-            for (const held of timelineRoots(channelId, rootId)) {
-                held.thread_following = true;
-            }
+            dependencies.timelines.markThread(channelId, rootId, { thread_following: true });
 
             if (thread) {
                 insertReply(message);
@@ -1330,11 +1344,17 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
             }
         },
 
-        repair: (channelId: string): void => {
-            if (!isStopped && state.thread?.channelId === channelId) {
-                void rereadThread();
+        repair: async (channelId: string, rev: number | null = null, isMoved: boolean = true): Promise<void> => {
+            // a first page still out may be read at this very revision
+            await threadLoad;
+            const open = state.thread;
+            const isBehind = isMoved && (rev === null || rev !== threadRev);
+            if (open?.channelId === channelId && (isBehind || (open.refreshError && !isRefusedForGood(open.refreshError)))) {
+                await rereadThread();
             }
         },
+
+        refreshThread: () => void rereadThread(),
 
         remask: (): void => {
             const thread = state.thread;

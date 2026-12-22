@@ -53,7 +53,7 @@ export type OverlaysViewDependencies = {
 
     /** The frame, whose panes and views the overlays open and close, and whose helper places focus. */
     frame: Pick<Frame, "panelKind" | "mainView" | "panelElement" | "mainElement" | "isPhone" | "drawnThread" | "rooms"
-        | "closePanel" | "notePersonOpener" | "openPersonPanel" | "openFromMainView" | "openMainView" | "onListPanel" | "focusStop">;
+        | "closePanel" | "notePersonOpener" | "openPersonPanel" | "openFromMainView" | "openMainView" | "onListPanel" | "focusStop" | "returnFocus" | "askedHere">;
 
     /** Opens the reaction picker in the column that asked, for a message, under what asked. */
     openReactionPicker: (column: ColumnKind, channelId: string, message: TimelineMessage, opener: HTMLElement) => void;
@@ -78,7 +78,7 @@ export type OverlaysView = ReturnType<typeof useOverlaysView>;
  */
 export function useOverlaysView(dependencies: OverlaysViewDependencies) {
     const { shell, activeChannelId, personAliasGuid, rootElement, frame, closeReactionPicker } = dependencies;
-    const { panelKind, mainView, panelElement, mainElement, isPhone, drawnThread, closePanel, notePersonOpener, openPersonPanel, openFromMainView, openMainView, onListPanel, focusStop } = frame;
+    const { panelKind, mainView, panelElement, mainElement, isPhone, drawnThread, closePanel, notePersonOpener, openPersonPanel, openFromMainView, openMainView, onListPanel, focusStop, returnFocus, askedHere } = frame;
     const { roomTitles, roomKinds } = frame.rooms;
 
     // #region Values
@@ -327,26 +327,27 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
         }
 
         const generation = ++memberMessageGeneration;
+        const isHere = askedHere();
         const result = await askedShell.profile.readPerson(personAliasGuid, channelId);
         // A slow answer must not replace another conversation or a newer member's Message.
         if (generation !== memberMessageGeneration || shell.value !== askedShell || activeChannelId.value !== channelId || panelKind.value !== "members") {
             return;
         }
 
+        // Told to a person writing in the room beside the panel too, since nothing opens.
         if (!result.ok) {
             dependencies.showNotice({ code: "member-message", text: placeSentence(result.error, failedWords("Couldn't open the conversation.").alone), icon: "alert", tone: "failure", error: result.error });
             return;
         }
 
-        // Nor may it cover the conversation the person has gone back to writing in.
-        if (mainElement.value?.contains(document.activeElement)) {
+        // It opens only for a person still where they asked, nor may it cover the conversation
+        // they have gone back to writing in.
+        if (!result.person.can_message || !isHere() || mainElement.value?.contains(document.activeElement)) {
             return;
         }
 
         // The row's button goes with the panel, so focus is lost, and moved, only if it is still there.
-        if (result.person.can_message) {
-            onCardMessage(result.person, { isOnlyLost: true });
-        }
+        onCardMessage(result.person, { isOnlyLost: true });
     }
 
     /**
@@ -425,11 +426,12 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
                 break;
 
             // A closed editor hands focus back to the composer it was opened beside, so typing
-            // carries on there; a refused save keeps the editor and its focus.
+            // carries on there, unless they are typing elsewhere by the time the save is answered; a
+            // refused save keeps the editor and its focus.
             case "saveEdit":
                 void actions.saveEdit(request.body, rootId, request.message.pieces).then(isSaved => {
                     if (isSaved) {
-                        focusComposerIn(rootId);
+                        void returnFocus(["composer"], { within: rootId === null ? "main" : "panel", isTyping: true });
                     }
                 });
                 break;
@@ -508,7 +510,11 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
 
             // the author's direct message opens with the message quoted, and its box takes focus
             case "replyInDm":
-                void shell.value.replyInDm(channelId, request.message).then(() => focusComposerIn(null));
+                void shell.value.replyInDm(channelId, request.message, askedHere()).then(isOpening => {
+                    if (isOpening) {
+                        focusComposerIn(null);
+                    }
+                });
                 break;
 
             case "server":

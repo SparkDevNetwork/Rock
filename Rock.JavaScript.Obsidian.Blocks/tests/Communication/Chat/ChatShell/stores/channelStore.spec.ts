@@ -131,7 +131,7 @@ describe("createChannelStore", () => {
     ] as const)("a new %s moves its channel ahead of older activity without fetching", (event, signal) => {
         const { store: s, reloads } = store();
 
-        s.applyPersonalEvent(event, signal, false, "2026-09-23T10:01:00Z");
+        s.applyPersonalEvent(event, signal, "2026-09-23T10:01:00Z");
 
         expect(s.listed.map(r => r.channel_id)).toEqual([two, one]);
         expect(reloads()).toBe(0);
@@ -997,23 +997,125 @@ describe("a read position marked unread", () => {
     });
 });
 
-// A sidebar reload in flight keeps every personal event that arrived meanwhile and replays them
-// over its answer. Each states a value except channel.mention, which adds one: replayed, it adds
-// only for a message above the answer's own pointer for that row, which the answer did not count.
-describe("a replayed channel.mention", () => {
-    test("adds only above the answer's own pointer, even after a replayed signal has moved the row's", () => {
+// The platform's signals can arrive late, out of order or not at all, so one that came while a save
+// was out may be older or newer than its answer. Where the two agree the answer adds nothing; where
+// a mark unread and a read disagree, the page keeps its own person's act and reads the sidebar.
+describe("a save's answer after a signal that came while it was out", () => {
+    const marked = { channel_id: one, read_cursor: 8, last_message_id: 10, is_marked_unread: true, first_unread_id: 9, unread_count: 2, mention_count: 1, all_mention_count: 0 };
+    const read = { read_cursor: 10, last_message_id: 10, is_marked_unread: false };
+    const mention = (s: ReturnType<typeof createChannelStore>, id: number): void => s.applyPersonalEvent("channel.mention", { channel_id: one, message_id: id, parent_id: null, in_channel: true, all: false });
+
+    test.each([
+        ["a mark, after a read's signal", marked, { channel_id: one, ...read }],
+        ["a read, after a mark's signal", read, marked],
+        ["a mark, after another mark's signal", marked, { ...marked, read_cursor: 6, first_unread_id: 7 }]
+    ])("%s, shows what was done here and reads the sidebar once", (_case, answer, signal) => {
+        const { store: s, reloads } = store();
+        s.setSidebar([row(one, { read_cursor: 8, last_message_id: 10, is_unread: true, mention_count: 1 })]);
+        const sentAt = s.saveSent();
+
+        s.applyPersonalEvent("channel.read", signal);
+        expect(reloads()).toBe(0);
+        s.applyMarkRead(one, answer, sentAt);
+
+        expect(s.rowOf(one)).toEqual(expect.objectContaining({ read_cursor: answer.read_cursor, is_marked_unread: answer.is_marked_unread, is_unread: answer.is_marked_unread }));
+        expect(reloads()).toBe(1);
+    });
+
+    test("an ordinary read never reads the sidebar, whatever read's signal comes before its answer", () => {
+        const { store: s, reloads } = store();
+        s.setSidebar([row(one, { read_cursor: 6, last_message_id: 10, is_unread: true })]);
+
+        for (const heard of [8, 10]) {
+            const sentAt = s.saveSent();
+            s.applyPersonalEvent("channel.read", { channel_id: one, read_cursor: 10 });
+            s.applyPersonalEvent("channel.read", { channel_id: one, ...read, read_cursor: heard });
+            s.applyMarkRead(one, read, sentAt);
+        }
+
+        expect(s.rowOf(one)).toEqual(expect.objectContaining({ read_cursor: 10, is_unread: false }));
+        expect(reloads()).toBe(0);
+    });
+
+    test("a signal from before the save set out is no question", () => {
+        const { store: s, reloads } = store();
+
+        s.applyPersonalEvent("channel.read", marked);
+        s.applyMarkRead(one, read, s.saveSent());
+
+        expect(s.rowOf(one)).toEqual(expect.objectContaining({ read_cursor: 10, is_unread: false, is_marked_unread: false }));
+        expect(reloads()).toBe(0);
+    });
+
+    // A mention of a message newer than the mark knew of is not in its count; one it knew of may be.
+    test.each([[11, 0], [10, 1]])("a mark's answer keeps a mention of message %i counted since its signal, and reads the sidebar %i times", (id, times) => {
+        const { store: s, reloads } = store();
+        const sentAt = s.saveSent();
+
+        s.applyPersonalEvent("channel.read", marked);
+        mention(s, id);
+        s.applyMarkRead(one, marked, sentAt);
+
+        expect(s.rowOf(one)?.mention_count).toBe(2);
+        expect(reloads()).toBe(times);
+    });
+
+    test("a read's answer still walks the row back from a deleted message, and drops the mention it held", () => {
         const { store: s } = store();
-        s.setSidebar([row(two, { last_message_id: 10, read_cursor: 8, is_unread: true, mention_count: 1 })]);
+        s.setSidebar([row(one, { read_cursor: 8, last_message_id: 10, is_unread: true })]);
+        s.applyPersonalEvent("channel.unread", { channel_id: one, message_id: 11 });
+        mention(s, 11);
+        const sentAt = s.saveSent();
+
+        s.applyPersonalEvent("channel.read", { channel_id: one, ...read });
+        s.applyMarkRead(one, read, sentAt);
+
+        expect(s.rowOf(one)).toEqual(expect.objectContaining({ last_message_id: 10, is_unread: false, mention_count: 0 }));
+    });
+});
+
+// A sidebar reload in flight keeps every personal event that arrived meanwhile and replays them
+// over its answer. Each states a value except channel.mention, which adds one: it adds only for a
+// message the answer does not list among the unread mentions it counted, replayed or live.
+describe("a channel.mention over a sidebar's answer", () => {
+    test("adds only what the answer does not list, wherever a replayed signal has moved the row", () => {
+        const { store: s } = store();
+        s.setSidebar([row(two, { last_message_id: 10, read_cursor: 8, is_unread: true, mention_count: 1 })], [{ message_id: 9 }]);
 
         // counted by the answer already
-        s.applyPersonalEvent("channel.mention", { channel_id: two, message_id: 9, parent_id: null, in_channel: true, all: false, id: "5e000005-0000-4000-8000-000000000000" }, true);
+        s.applyPersonalEvent("channel.mention", { channel_id: two, message_id: 9, parent_id: null, in_channel: true, all: false, id: "5e000005-0000-4000-8000-000000000000" });
         expect(s.rows[0].mention_count).toBe(1);
 
         // after the answer was read: the unread signal moves the row's pointer to it, and its
         // mention still counts
-        s.applyPersonalEvent("channel.unread", { channel_id: two, message_id: 11, id: "5e000006-0000-4000-8000-000000000000" }, true);
-        s.applyPersonalEvent("channel.mention", { channel_id: two, message_id: 11, parent_id: null, in_channel: true, all: false, id: "5e000007-0000-4000-8000-000000000000" }, true);
+        s.applyPersonalEvent("channel.unread", { channel_id: two, message_id: 11, id: "5e000006-0000-4000-8000-000000000000" });
+        s.applyPersonalEvent("channel.mention", { channel_id: two, message_id: 11, parent_id: null, in_channel: true, all: false, id: "5e000007-0000-4000-8000-000000000000" });
         expect(s.rows[0].mention_count).toBe(2);
+    });
+
+    // The answer lists its 20 newest unread mentions, so one below the oldest may be counted unlisted.
+    test("takes one older than a full list as counted, and one between those listed as not", () => {
+        const { store: s } = store();
+        const listed = Array.from({ length: 20 }, (_, n) => ({ message_id: 60 - 2 * n }));
+        s.setSidebar([row(two, { last_message_id: 60, read_cursor: 8, is_unread: true, mention_count: 21 })], listed);
+
+        s.applyPersonalEvent("channel.mention", { channel_id: two, message_id: 21, parent_id: null, in_channel: true, all: false });
+        expect(s.rows[0].mention_count).toBe(21);
+
+        s.applyPersonalEvent("channel.mention", { channel_id: two, message_id: 41, parent_id: null, in_channel: true, all: false });
+        expect(s.rows[0].mention_count).toBe(22);
+    });
+
+    // A full list says nothing of a room the answer counted no mention in.
+    test("counts one older than a full list in a room the answer counted none in", () => {
+        const { store: s } = store();
+        const listed = Array.from({ length: 20 }, (_, n) => ({ message_id: 100 - n }));
+        s.setSidebar([row(one, { last_message_id: 100, is_unread: true, mention_count: 20 }), row(two, { last_message_id: 12, read_cursor: 10, is_unread: true })], listed);
+
+        s.applyPersonalEvent("channel.mention", { channel_id: two, message_id: 11, parent_id: null, in_channel: true, all: false });
+        s.applyPersonalEvent("channel.mention", { channel_id: two, message_id: 12, parent_id: null, in_channel: true, all: false });
+
+        expect(s.rowOf(two)?.mention_count).toBe(2);
     });
 
     test("a live mention, not replayed, still counts below the row's pointer when past the reader's place", () => {
@@ -1088,7 +1190,7 @@ describe("the person's own preferences", () => {
         s.setActive(two);
         s.applyPrefs(two, { hidden: true });
 
-        s.applyPersonalEvent("channel.unread", { channel_id: two, message_id: 99 }, false, "2026-09-23T10:01:00Z");
+        s.applyPersonalEvent("channel.unread", { channel_id: two, message_id: 99 }, "2026-09-23T10:01:00Z");
         s.setActive(one);
 
         expect(s.rows.map(r => r.channel_id)).toEqual([two, one]);
@@ -1237,7 +1339,7 @@ describe("Unread on top", () => {
         const s = threeRooms();
         s.setUnreadFirst(true);
 
-        s.applyPersonalEvent("channel.unread", { channel_id: two, message_id: 11 }, false, "2026-12-09T10:04:00Z");
+        s.applyPersonalEvent("channel.unread", { channel_id: two, message_id: 11 }, "2026-12-09T10:04:00Z");
         expect(order(s)).toEqual([two, three, one]);
 
         s.applyPersonalEvent("channel.read", { channel_id: two, read_cursor: 11, last_message_id: 11, id: "5e0000a1-0000-4000-8000-000000000000" });
@@ -1247,14 +1349,14 @@ describe("Unread on top", () => {
     test("a channel signal moves the room by time with Unread on top off, behind favorites", () => {
         const s = threeRooms();
         s.applyPrefs(three, { is_favorite: true });
-        s.applyPersonalEvent("channel.unread", { channel_id: two, message_id: 11 }, false, "2026-12-09T10:04:00Z");
+        s.applyPersonalEvent("channel.unread", { channel_id: two, message_id: 11 }, "2026-12-09T10:04:00Z");
 
         expect(order(s)).toEqual([three, two, one]);
     });
 
     test("a duplicate, older signal or late copy cannot replace the newest known time", () => {
         const s = threeRooms();
-        s.applyPersonalEvent("channel.unread", { channel_id: two, message_id: 15 }, false, "2026-12-09T10:06:00Z");
+        s.applyPersonalEvent("channel.unread", { channel_id: two, message_id: 15 }, "2026-12-09T10:06:00Z");
         expect(order(s)).toEqual([two, one, three]);
         s.applyChannelLast(two, { id: 15, at: "2026-12-09T10:02:30Z", isOwn: false });
         s.applyPersonalEvent("room.rang", { channel_id: two, newest_message_id: 15, writers: [] });
@@ -1272,8 +1374,8 @@ describe("Unread on top", () => {
         let sorts = 0;
         const stop = watch(() => s.rows, () => sorts++, { flush: "sync" });
         s.batchRows(() => {
-            s.applyPersonalEvent("channel.unread", { channel_id: two, message_id: 13 }, true, "2026-12-09T10:03:00Z");
-            s.applyPersonalEvent("room.rang", { channel_id: "2", newest_message_id: 15, writers: [] }, true, "2026-12-09T10:04:00Z");
+            s.applyPersonalEvent("channel.unread", { channel_id: two, message_id: 13 }, "2026-12-09T10:03:00Z");
+            s.applyPersonalEvent("room.rang", { channel_id: "2", newest_message_id: 15, writers: [] }, "2026-12-09T10:04:00Z");
             s.applyMarkRead(two, { read_cursor: 13, last_message_id: 13 });
         });
         stop();
@@ -1421,10 +1523,10 @@ describe("room.rang", () => {
         const { store: s } = ringStore([row(two, { last_message_at: "2026-09-23T10:01:00Z" }), row(one)]);
         const writers = [{ alias: other, message_id: 11 }, { alias: blockedAlias, message_id: 12 }];
 
-        s.applyPersonalEvent("room.rang", ring({ writers }), false, "2026-09-23T10:02:00Z");
+        s.applyPersonalEvent("room.rang", ring({ writers }), "2026-09-23T10:02:00Z");
 
         expect(s.listed[0]).toMatchObject({ channel_id: one, last_message_id: 11, last_message_at: "2026-09-23T10:02:00Z", is_unread: true });
-        s.applyPersonalEvent("room.rang", ring({ writers }), false, "2026-09-23T10:03:00Z");
+        s.applyPersonalEvent("room.rang", ring({ writers }), "2026-09-23T10:03:00Z");
         expect(s.rowOf(one)?.last_message_at).toBe("2026-09-23T10:02:00Z");
     });
 
@@ -1472,12 +1574,21 @@ describe("room.rang", () => {
         expect(s.rowOf(one)?.mention_count).toBe(0);
     });
 
-    test("@all never counts at or below the read position or the pointer the latest sidebar counted to", () => {
-        const { store: s } = ringStore([row(one, { read_cursor: 8 }), row(two)]);
+    test("@all never counts at or below the read position, or again when the latest sidebar lists it as counted", () => {
+        const { store: s } = ringStore();
+        s.setSidebar([row(one, { read_cursor: 8 }), row(two)], [{ message_id: 9 }]);
 
         s.applyPersonalEvent("room.rang", ring({ all_ids: [all(8), all(9)] }));
 
         expect(s.rowOf(one)?.all_mention_count).toBe(0);
+    });
+
+    test("@all an edit added to a message the latest sidebar holds counts, since its list does not name it", () => {
+        const { store: s } = ringStore([row(one, { read_cursor: 8, last_message_id: 10 }), row(two)]);
+
+        s.applyPersonalEvent("room.rang", ring({ all_ids: [all(9)] }));
+
+        expect(s.rowOf(one)?.all_mention_count).toBe(1);
     });
 
     // A workflow posts "@all Doors open at 9" in Pastor Ann's name: the post is news to her and

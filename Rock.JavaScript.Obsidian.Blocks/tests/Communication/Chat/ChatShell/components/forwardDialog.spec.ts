@@ -39,6 +39,8 @@ import { defineComponent, h, nextTick, shallowRef } from "vue";
 import { createForwards, Forwards } from "../../../../../src/Communication/Chat/ChatShell/composables/useForward.partial";
 import ForwardDialog from "../../../../../src/Communication/Chat/ChatShell/components/forwardDialog.partial.obs";
 import PeoplePicker from "../../../../../src/Communication/Chat/ChatShell/ui/peoplePicker.partial.obs";
+import { MessageRevisions } from "../../../../../src/Communication/Chat/ChatShell/revisions.partial";
+import { platformMask } from "../../../../../src/Communication/Chat/ChatShell/heldMessage.partial";
 import { PersonRow, RoomPick, SidebarRow, TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 import { providedSession } from "../sessionShapes";
 
@@ -416,6 +418,8 @@ describe("messages landing while a name is typed", () => {
         const rows = shallowRef(first);
         const asks: ((people: PersonRow[]) => void)[] = [];
         const forwards = createForwards({
+            mask: platformMask,
+            revisions: new MessageRevisions(),
             searchPeople: () => new Promise(resolve => asks.push(people => resolve({ ok: true, people }))),
             rooms: () => rows.value,
             reach: async () => ({ ok: true, channelId: staff.channel_id }),

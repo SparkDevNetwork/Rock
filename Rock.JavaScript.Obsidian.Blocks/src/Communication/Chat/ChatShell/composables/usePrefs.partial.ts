@@ -45,7 +45,7 @@ import { reactive } from "vue";
 import { failureWords, finalWords, isDoorUndecided } from "../errors.partial";
 import { ConnectionState, isHeldByConnection } from "../connection.partial";
 import { ChannelStore, RowPrefs } from "../stores/channelStore.partial";
-import { ChatError, FailureWords, SidebarRow } from "../types.partial";
+import { ChatError, FailureWords, SidebarRow, UnreadMention } from "../types.partial";
 import type { Politeness } from "../ui/announcer.partial";
 import { Note } from "../ui/inlineNotice.partial.obs";
 import { ActionNotice } from "./useMessageActions.partial";
@@ -246,8 +246,8 @@ export type Prefs = {
     /** The bootstrap's me, read at every sidebar load. */
     setMe: (me: Partial<MeSettings> | null | undefined, asked?: number) => void;
 
-    /** The bootstrap's rooms, read at every sidebar load, into the sidebar. */
-    setRooms: (rows: SidebarRow[], asked?: number) => void;
+    /** The bootstrap's rooms, read at every sidebar load, into the sidebar with the unread mentions their counts hold. */
+    setRooms: (rows: SidebarRow[], asked?: number, mentions?: UnreadMention[]) => void;
 
     /** A room's place, idle when it has saved nothing. */
     roomOf: (channelId: string) => RoomPrefs;
@@ -576,7 +576,7 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
             state.isMeRead = true;
         },
 
-        setRooms: (rows, asked = rule.savedThrough()) => {
+        setRooms: (rows, asked = rule.savedThrough(), mentions) => {
             // What the person chose in each room whose save is out, as the rows show it now.
             const chosen = new Map<string, RowPrefs>();
             for (const row of dependencies.channels.rows) {
@@ -593,7 +593,7 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
                 }
             }
 
-            dependencies.channels.setSidebar(rows);
+            dependencies.channels.setSidebar(rows, mentions);
             chosen.forEach((kept, channelId) => dependencies.channels.applyPrefs(channelId, kept));
         },
 

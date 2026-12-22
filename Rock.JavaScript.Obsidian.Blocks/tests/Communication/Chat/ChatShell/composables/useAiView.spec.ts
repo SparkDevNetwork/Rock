@@ -38,6 +38,7 @@ function build(channelId: string | null = null, rootId: number | null = null) {
         drafts: { of: () => ({ text: "" }) },
         reloadChannel: jest.fn(async () => "refused")
     };
+    const isHere = ref(true);
     const dependencies = {
         shell: shallowRef(shell),
         activeChannelId: ref<string | null>(null),
@@ -45,14 +46,15 @@ function build(channelId: string | null = null, rootId: number | null = null) {
         mainView: ref<string | null>(null),
         isConversationHidden: ref(false),
         isPanelHidden: ref(true),
-        askFocus: jest.fn(),
+        returnFocus: jest.fn(),
+        askedHere: () => () => isHere.value,
         openMainView: jest.fn(async () => undefined),
         openPlace: jest.fn(),
         onSelect: jest.fn(),
         showNotice: jest.fn()
     };
     const view = scope.run(() => useAiView(dependencies as unknown as AiViewDependencies)) as ReturnType<typeof useAiView>;
-    return { ...dependencies, ai, directMessages, view };
+    return { ...dependencies, isHere, ai, directMessages, view };
 }
 
 afterAll(() => scope.stop());
@@ -81,6 +83,23 @@ describe("a direct message to a person with no conversation yet", () => {
 
         expect(h.openMainView).toHaveBeenCalledWith("newdm", [person(ben)], { isOnlyLost: true });
     });
+});
+
+test("the line opens nothing for a person who went on while the message or its person was read", async () => {
+    const h = build();
+    h.ai.personOf.mockImplementation(async () => {
+        h.isHere.value = false;
+        return person(ben);
+    });
+    await h.view.onLine();
+    expect(h.openMainView).not.toHaveBeenCalled();
+
+    const room = build("c0000001-0000-4000-8000-000000000000");
+    room.isHere.value = false;
+    await room.view.onLine();
+    expect(room.onSelect).not.toHaveBeenCalled();
+    // still offered, so nothing is lost
+    expect(room.view.line.value).not.toBeNull();
 });
 
 test("a room closed to the person takes the words with it, and says so once", async () => {

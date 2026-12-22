@@ -30,7 +30,7 @@ import type { RealtimeHubDependencies } from "./composables/useRealtimeHub.parti
 import type { BlocksChange } from "./composables/useBlocks.partial";
 import type { MeSettings } from "./composables/usePrefs.partial";
 import type { ChatShell, ShellState } from "./shell.partial";
-import { ChannelUnreadEvent, ChatBadge, ChatError, MarkReadResult, MessageCreatedEvent, ReactionFavorite, SidebarRow, TimelineMessage, UnreadMention } from "./types.partial";
+import { ChannelUnreadEvent, ChatBadge, ChatError, MarkReadResult, MessageCreatedEvent, ReactionFavorite, RoomRangEvent, SidebarRow, TimelineMessage, UnreadMention } from "./types.partial";
 
 /**
  * The longest a viewer waits before fetching a new token when the channel on screen changed, or
@@ -97,6 +97,9 @@ export type ShellLiveDependencies = {
     /** The longest the list goes unread, the platform's limit, read each time the mend clock is set. */
     mendMs: () => number;
 
+    /** The wait before asking again what failed this many times in a row. */
+    backoff: (attempt: number) => number;
+
     /** The person's alias, which tells their own messages from the rest. */
     personAliasGuid: string;
 
@@ -136,6 +139,9 @@ export type ShellLive = {
 
     readLost: (channelId: string) => void;
 
+    /** Whether the room was closed because nobody could say it is still readable, and is being asked again. */
+    isReadInDoubt: (channelId: string) => boolean;
+
     /** Reads the sidebar again, unless a rejoin's wait is pending, whose read this then is. */
     reloadSidebar: () => void;
 
@@ -151,7 +157,7 @@ export type ShellLive = {
     /** The server confirmed a post, possibly before the room's own copy arrived. */
     notePost: (channelId: string, last: ChannelLast) => void;
 
-    /** Keeps a save that landed while a sidebar read is out, to replay over its answer. */
+    /** Keeps a save that landed while a sidebar read is out, to replay over its answer, and tells the room on screen the newest message the save names. */
     noteSave: (channelId: string, result: MarkReadResult, sentAt: number | undefined) => void;
 
     /** The people blocked changed: what was released is let go and what is on screen read again. */
@@ -270,10 +276,22 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             && timelines.state(channelId).messages.some(message => message.id === id)) {
             noteTimeline(channelId, id);
         }
-    });
+    },
+    // the sidebar holds no words, and its own read is what tells it a room went
+    () => { });
+
+    /** The rooms closed until it is known whether the person may still read them. */
+    const inDoubt = new Set<string>();
 
     /** The wait before a rejoin's sidebar read, pending; null when none is. */
     let sidebarWait: ReturnType<typeof setTimeout> | null = null;
+
+    /** Tells the room on screen of its newest message as named outside its topic, so it can tell a lost copy. */
+    function noteNamed(channelId: unknown, messageId: unknown): void {
+        if (channelId === state.activeChannelId && typeof channelId === "string" && typeof messageId === "number") {
+            timelines.noteNamed(channelId, messageId);
+        }
+    }
 
     /**
      * Whether a sidebar read that asked for the two-person rows' online status has been applied.
@@ -486,25 +504,23 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
                 .filter(([, status]) => typeof (status as { state?: unknown } | null)?.state === "string")
                 .map(([alias, status]) => ({ person_alias_guid: alias, status })));
         }
-        // A missing membership may just be hidden. Only the room's own read can revoke it.
+        // A missing membership may just be hidden, so only the room's own read can close it.
         const listed = new Set(rows.map(row => row.channel_id));
         // Back in the list after it was gone, a room can be read again. One the list never stopped
         // naming tells nothing of why it closed.
         endLostReads(state.errors, channelId => listed.has(channelId) && !channels.rowOf(channelId));
-        for (const row of channels.rows) {
-            if (row.is_member && !row.hidden && !listed.has(row.channel_id)) {
-                void rooms.channelOpened(row.channel_id).then(error => {
-                    if (error?.code === "authz.not_readable") {
-                        readLost(row.channel_id);
-                    }
-                });
+        for (const { channel_id: channelId, is_member: isMember, hidden } of channels.rows) {
+            if (isMember && !hidden && !listed.has(channelId)) {
+                timelines.revisions.lose(channelId);
+                void askIfLost(channelId);
             }
         }
         channels.batchRows(() => {
             // through the settings, which keep any room setting whose save is still out
-            prefs.setRooms(rows, saved);
+            const unreadMentions = answer?.me?.unread_mentions ?? [];
+            prefs.setRooms(rows, saved, unreadMentions);
             // every load restates the unread mentions, so one read elsewhere stops lighting the dot
-            mentions.setUnread(answer?.me?.unread_mentions ?? []);
+            mentions.setUnread(unreadMentions);
             // the person's own switches, as another device may have changed them since
             prefs.setMe(answer?.me, saved);
             // Only the sidebar call names whom they blocked: chat_set_prefs answers its own part of me
@@ -520,7 +536,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             // answer already counted is not counted again.
             for (const change of journal) {
                 if ("event" in change) {
-                    channels.applyPersonalEvent(change.event, change.payload, true, change.receivedAt);
+                    channels.applyPersonalEvent(change.event, change.payload, change.receivedAt);
                     mentions.applyPersonalEvent(change.event, change.payload);
                 }
                 else if ("last" in change) {
@@ -611,7 +627,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             .catch(() => undefined)
             .then(() => {
                 if (channelId && !isUnopened && state.activeChannelId === channelId) {
-                    rooms.roomChanged(channelId);
+                    void rooms.roomChanged(channelId);
                 }
             });
         mentions.resync();
@@ -648,24 +664,53 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         search.remask();
         directMessages.remask();
         messageActions.remask();
+        sender.remask();
         pins.remask();
         presence.remask();
         // a face holding someone now blocked draws nothing from the block's decision time
         presence.status.blockChanged(added, asOf);
     }
 
-    function readLost(channelId: string): void {
-        if (state.activeChannelId === channelId) {
+    /**
+     * Asks a room the sidebar does not list whether the person may still read it. While it cannot say,
+     * nothing of it is held; one on screen is asked again, and returns if the person chose no other.
+     */
+    async function askIfLost(channelId: string, wasOpen = false, attempt = 0): Promise<void> {
+        const error = await rooms.channelOpened(channelId);
+        if (wasOpen) {
+            inDoubt.delete(channelId);
+        }
+        const isOpen = state.activeChannelId === channelId;
+        if (error?.code === "authz.not_readable") {
+            readLost(channelId, wasOpen);
+        }
+        else if (error) {
+            if (isOpen && !wasOpen) {
+                closeActive();
+            }
+            if (!wasOpen) {
+                timelines.forget(channelId);
+            }
+            if ((isOpen || wasOpen) && !isStopped()) {
+                inDoubt.add(channelId);
+                setTimeout(() => void askIfLost(channelId, true, attempt + 1), dependencies.backoff(attempt));
+            }
+        }
+        else if (wasOpen && state.activeChannelId === null && !isStopped()) {
+            dependencies.reopen(channelId);
+        }
+    }
+
+    function readLost(channelId: string, wasOpen = false): void {
+        const isOpen = state.activeChannelId === channelId;
+        if (isOpen || wasOpen) {
             const kind = roomKindOf(channelId);
-            closeActive();
+            if (isOpen) {
+                closeActive();
+            }
             rooms.readLost(channelId, () => report(inRoomKind({ code: "rt.read_revoked", severity: "permission", channelId }, kind)));
         }
-        const { revisions } = timelines;
-        const held = revisions.sequence;
-        revisions.lostAt.set(channelId, ++revisions.sequence);
-        mentions.state.inbox.rows = revisions.readable(mentions.state.inbox.rows, held);
-        threads.state.list.rows = revisions.readable(threads.state.list.rows, held);
-        timelines.forget(channelId);
+        timelines.revisions.lose(channelId, true);
         delete rooms.state.facts[channelId];
     }
 
@@ -778,21 +823,33 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
                 presence.status.carried(preview.sender?.person_alias_guid, preview.status);
             }
             const receivedAt = event === "channel.unread" || event === "room.rang" ? new Date(presence.status.now()).toISOString() : undefined;
-            channels.applyPersonalEvent(event, payload, false, receivedAt);
+            channels.applyPersonalEvent(event, payload, receivedAt);
             mentions.applyPersonalEvent(event, payload);
             if (replayedEvents.has(event)) {
                 sidebarJournal?.push({ event, payload, receivedAt });
             }
 
             const changed = (payload as Partial<Record<keyof ChannelUnreadEvent, unknown>> | null)?.channel_id;
+            if (event === "dm.preview" || event === "channel.unread") {
+                noteNamed(changed, (payload as Partial<ChannelUnreadEvent> | null)?.message_id);
+            }
+            else if (event === "room.rang") {
+                noteNamed(changed, (payload as Partial<RoomRangEvent> | null)?.newest_message_id);
+            }
 
             // A conversation Rock made before the platform had taken it may have arrived.
             if (event === "membership.changed") {
                 void directMessages.membershipChanged(typeof changed === "string" ? changed : null);
             }
             // A room's facts change with its members and with its own name, description or kind.
-            if (event === "membership.changed") {
-                rooms.roomChanged(typeof changed === "string" ? changed : null);
+            if (event === "membership.changed" && typeof changed === "string") {
+                // the sidebar tells of a loss only for a room it lists
+                const isUnlisted = (channels.rowOf(changed) ?? { hidden: true }).hidden === true;
+                if (isUnlisted) {
+                    timelines.revisions.lose(changed);
+                }
+                void (isUnlisted && timelines.state(changed).isLoaded ? askIfLost(changed)
+                    : rooms.roomChanged(changed).then(error => error?.code === "authz.not_readable" && readLost(changed)));
             }
             if (event === "channel.updated") {
                 rooms.channelUpdated(typeof changed === "string" ? changed : null);
@@ -866,12 +923,14 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
     return {
         loadSidebar,
         readLost,
+        isReadInDoubt: channelId => inDoubt.has(channelId),
         reloadSidebar,
         mendIfDue,
         notePost,
         noteTimeline,
         noteSave: (channelId, result, sentAt) => {
             sidebarJournal?.push({ channelId, result, sentAt });
+            noteNamed(channelId, result.last_message_id);
         },
         // A change named by a sidebar answer comes in the newest sidebar there is, so that read is
         // the resync's sidebar step rather than another.

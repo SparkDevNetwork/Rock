@@ -183,7 +183,8 @@ function fakeShell(calls: Calls): { shell: ChatShell, state: { activeChannelId: 
             state: () => ({ messages: [{ id: 1 }, { id: 2 }, { id: 3 }], hasMore: false, isLoaded: true }),
             windowOf: () => null,
             windowCount: () => 0,
-            closeWindow: jest.fn()
+            closeWindow: jest.fn(),
+            stopOpening: jest.fn()
         },
         loadOlder: jest.fn(async () => undefined),
         directMessages: {
@@ -215,7 +216,7 @@ type Mounted = {
  * header's buttons and title, the full view's first control, and the conversation's join bar or
  * composer.
  */
-function mountFrame(): Mounted {
+function mountFrame(linkedReply: { channelId: string, rootId: number, messageId: number | null } | null = null): Mounted {
     const calls: Calls = [];
     const { shell, state } = fakeShell(calls);
     const hasJoinBar = ref(false);
@@ -230,7 +231,7 @@ function mountFrame(): Mounted {
                 shell: shallowRef(shell),
                 activeChannelId: computed(() => state.activeChannelId),
                 rootElement,
-                linkedReply: null,
+                linkedReply,
                 campuses: [],
                 showNotice: () => undefined
             });
@@ -284,6 +285,63 @@ afterEach(() => {
     mounted?.wrapper.unmount();
     mounted = null;
     jest.useRealTimers();
+});
+
+describe("where the person asked for something", () => {
+    const goOn: Array<[string, (mounted: Mounted) => unknown]> = [
+        ["another room", ({ state }) => state.activeChannelId = volunteers],
+        ["a room left and come back to", ({ state }) => {
+            state.activeChannelId = volunteers;
+            state.activeChannelId = team;
+        }],
+        ["a full view", ({ frame }) => frame.openMainView("newdm")],
+        ["a panel", ({ frame }) => frame.onListPanel("activity")],
+        ["a thread", ({ frame }) => frame.openThreadDrawer(team, 7, null)],
+        ["words written", ({ frame }) => frame.wentOn()],
+        ["another such ask", ({ frame }) => frame.askedHere()]
+    ];
+
+    test.each(goOn)("is left by %s, and by nothing else", async (_what, move) => {
+        mounted = mountFrame();
+        mounted.state.activeChannelId = team;
+        await settle();
+        const isHere = mounted.frame.askedHere();
+        await settle();
+        expect(isHere()).toBe(true);
+
+        move(mounted);
+
+        expect(isHere()).toBe(false);
+    });
+
+    test.each([[false], [true]])("a link's reply opens its thread once its room has, unless New message was opened meanwhile (%s)", async hasGone => {
+        mounted = mountFrame({ channelId: team, rootId: 7, messageId: null });
+        const { frame, shell, state } = mounted;
+        let opened!: (outcome: "opened") => void;
+        (shell.selectChannel as jest.Mock).mockReturnValue(new Promise(resolve => { opened = resolve; }));
+        state.activeChannelId = team;
+        await settle();
+        if (hasGone) {
+            await frame.openMainView("newdm");
+        }
+
+        opened("opened");
+        await settle();
+
+        expect(shell.threads.openThread).toHaveBeenCalledTimes(hasGone ? 0 : 1);
+    });
+
+    test("is left as a phone goes back to its list", async () => {
+        mounted = mountFrame();
+        resize(mounted.frame, 390);
+        mounted.state.activeChannelId = team;
+        await settle();
+        const isHere = mounted.frame.askedHere();
+
+        mounted.frame.stepBack();
+
+        expect(isHere()).toBe(false);
+    });
 });
 
 describe("the panel column", () => {

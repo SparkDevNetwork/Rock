@@ -40,6 +40,7 @@ import { CallResult } from "../platformCall.partial";
 import { CardPlace, ChatError, DisplayPiece, MarkUnreadAnswer, MessageAction, MessageMetadata, MessagePinnedEvent, RoomKind, TimelineMessage } from "../types.partial";
 import { Timelines } from "./useHistory.partial";
 import { maskHeld, MessageMask } from "../heldMessage.partial";
+import { layNewer, layOnQuote } from "../revisions.partial";
 import { messageLinkOf } from "../messageLink.partial";
 import { Threads, ThreadPlace, threadPlaceOf } from "./useThreads.partial";
 import type { NoticeAction, NoticeTone } from "../ui/notices.partial";
@@ -98,6 +99,12 @@ export type MessageActionsDependencies = {
     /** Where an answer is laid over the message it changed, and whether a live change outran it. */
     timelines: Pick<Timelines, "state" | "applyEvent" | "heldRev" | "revisions">;
 
+    /**
+     * Whether a message of the person's is still on its way to a conversation or, with its root,
+     * a thread. It is their newest there and cannot be edited yet, so Up opens none before it.
+     */
+    isSending: (channelId: string, rootId: number | null) => boolean;
+
     /** The session's alias, for the own check of a live copy, which carries no is_own. */
     personAliasGuid: string;
 
@@ -137,11 +144,12 @@ export type MessageActionsDependencies = {
     /**
      * The open visit's read position, which Mark unread moves back. The mark shows at once (the
      * line, the bold) and the visit holds it; the promise settles once any save of the visit still
-     * in flight has, with what puts it all back for a refused mark. The answer is then laid on.
+     * in flight has, with what puts it all back for a refused mark and the moment the mark sets out,
+     * which goes back with its answer.
      */
     unread?: {
-        mark: (channelId: string, message: TimelineMessage) => Promise<() => void>;
-        answered: (channelId: string, answer: MarkUnreadAnswer) => void;
+        mark: (channelId: string, message: TimelineMessage) => Promise<{ undo: () => void, sentAt: number }>;
+        answered: (channelId: string, answer: MarkUnreadAnswer, sentAt: number) => void;
     };
 };
 
@@ -178,7 +186,7 @@ export type MessageActions = {
 
     /**
      * Opens the editor on the newest message the person could edit, in the conversation or, with
-     * its root, in the open thread; false when there is none.
+     * its root, in the open thread; false when there is none, or while a newer one is on its way.
      */
     startEditNewest: (channelId: string, rootId?: number | null) => boolean;
 
@@ -700,6 +708,21 @@ export function messageText(message: Pick<TimelineMessage, "body" | "pieces">): 
 export function createMessageActions(dependencies: MessageActionsDependencies): MessageActions {
     const state = reactive<MessageActionsState>({ editing: null, confirmingDelete: null, quotes: {}, crossings: {} }) as MessageActionsState;
     const mask = dependencies.mask;
+    const { revisions } = dependencies.timelines;
+
+    revisions.register(mask, (_channelId, id, update) => {
+        for (const [key, message] of Object.entries(state.quotes)) {
+            if (message.id === id) {
+                update(message);
+                const crossing = state.crossings[key];
+                if (crossing) {
+                    crossing.quoted = layOnQuote(revisions.ledger, crossing.quoted);
+                }
+            }
+        }
+    },
+    // a quote waits in its own conversation's box, which goes from the screen with that conversation
+    () => { });
 
     let isStopped = false;
 
@@ -784,7 +807,7 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
         startEdit,
 
         startEditNewest: (channelId: string, rootId?: number | null): boolean => {
-            if (isStopped) {
+            if (isStopped || dependencies.isSending(channelId, rootId ?? null)) {
                 return false;
             }
 
@@ -841,10 +864,17 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
                 return false;
             }
 
-            // Overtaken, the saved words are only let go if no editor since has changed them.
+            // Overtaken, the saved words are only let go if no editor since has changed them. A
+            // refusal has no editor left to stand under, so a notice tells it while the words are
+            // still held for Edit; an edit cancelled meanwhile holds none. Its error is not passed
+            // on, since the connection's state would hide it and says nothing of a lost edit.
             if (turn !== editTurn) {
                 if (result.ok && editTexts.get(editing.messageId) === body) {
                     dropEditText(editing.messageId);
+                }
+                if (!result.ok && editTexts.has(editing.messageId)) {
+                    const reason = messageForError(inRoomKind(result.error, dependencies.roomKind?.(editing.channelId)));
+                    dependencies.notify({ code: "edit-not-saved", text: `Your edit wasn't saved. ${reason}`, icon: "alert", tone: "failure" });
                 }
                 return false;
             }
@@ -1038,7 +1068,7 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
                 return false;
             }
 
-            const undo = await dependencies.unread.mark(channelId, message);
+            const { undo, sentAt } = await dependencies.unread.mark(channelId, message);
             const result = await dependencies.call("chat_mark_unread", { p_channel_id: channelId, p_message_id: message.id });
             if (isStopped) {
                 return false;
@@ -1050,7 +1080,7 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
                 return false;
             }
 
-            dependencies.unread.answered(channelId, result.data as MarkUnreadAnswer);
+            dependencies.unread.answered(channelId, result.data as MarkUnreadAnswer, sentAt);
             return true;
         },
 
@@ -1065,8 +1095,9 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
 
         startQuote: (key: string, message: TimelineMessage, crossing?: QuoteCrossing): void => {
             if (!isStopped) {
-                // the message may be one kept since the people blocked changed, as a quote an expired GIF gives back
-                state.quotes[key] = mask(message);
+                // the message may be one kept a while, as a quote a refused send gives back: it takes
+                // what was heard of it since, and the people blocked as they now stand
+                state.quotes[key] = mask(layNewer(revisions.ledger, message, null));
                 // a quote started in place of one that crossed rooms crosses nothing
                 if (crossing) {
                     state.crossings[key] = crossing;

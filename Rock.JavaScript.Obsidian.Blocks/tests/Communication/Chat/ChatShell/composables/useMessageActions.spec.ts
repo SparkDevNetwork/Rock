@@ -156,6 +156,7 @@ async function setup(messages: TimelineMessage[], answers: Array<CallResult | De
             return "promise" in answer ? answer.promise : Promise.resolve(answer);
         },
         timelines,
+        isSending: () => false,
         personAliasGuid: me,
         notify: notices,
         mask: platformMask,
@@ -378,6 +379,38 @@ describe("the text of an unfinished edit", () => {
         expect(await actions.saveEdit("changed")).toBe(false);
 
         expect(actions.keptEditText(42)).toBe("changed");
+    });
+
+    test.each([
+        ["another conversation", (actions: ReturnType<typeof createMessageActions>) => actions.switchConversation(otherChannel)],
+        ["another edit", (actions: ReturnType<typeof createMessageActions>) => actions.startEdit(channel, 43)]
+    ])("is kept, and its refusal told, when the save is refused after the person went on to %s", async (_where, goOn) => {
+        const answer = deferred<CallResult>();
+        const { actions, notices } = await setup([own(42), own(43)], [answer]);
+
+        actions.startEdit(channel, 42);
+        actions.keepEditText(42, "changed");
+        const saving = actions.saveEdit("changed");
+        goOn(actions);
+        answer.resolve(refused("rpc.not_editable", "This message can't be edited."));
+        await saving;
+
+        expect(noticeTexts(notices)).toEqual(["Your edit wasn't saved. This message can't be edited."]);
+        expect(actions.keptEditText(42)).toBe("changed");
+    });
+
+    test("tells no refusal of an edit cancelled while it was being saved", async () => {
+        const answer = deferred<CallResult>();
+        const { actions, notices } = await setup([own(42)], [answer]);
+
+        actions.startEdit(channel, 42);
+        actions.keepEditText(42, "never mind");
+        const saving = actions.saveEdit("never mind");
+        actions.cancelEdit();
+        answer.resolve(refused("rpc.not_editable", "This message can't be edited."));
+        await saving;
+
+        expect(notices).not.toHaveBeenCalled();
     });
 
     test("is forgotten once the edit is cancelled", async () => {
@@ -771,6 +804,15 @@ describe("a reply in the open thread", () => {
         expect(actions.startEditNewest(channel, root)).toBe(true);
 
         expect(actions.state.editing).toEqual(expect.objectContaining({ channelId: channel, messageId: 42 }));
+    });
+
+    test("a reply on its way holds Up in its thread's composer alone", async () => {
+        const threads = fakeThreads([reply(41)]);
+        const { actions } = await setup([own(10)], [], { threads, isSending: (_: string, rootId: number | null) => rootId === root });
+
+        expect(actions.startEditNewest(channel, root)).toBe(false);
+        expect(actions.state.editing).toBeNull();
+        expect(actions.startEditNewest(channel)).toBe(true);
     });
 
     test("Up in the thread's composer opens nothing for another thread than the one open", async () => {
@@ -1335,7 +1377,7 @@ describe("marking a message unread", () => {
                     if (settles) {
                         await settles.promise;
                     }
-                    return () => log.push("undo");
+                    return { undo: () => log.push("undo"), sentAt: 7 };
                 }),
                 answered: jest.fn((_channelId: string, given: { unread_count: number }) => log.push(`answered ${given.unread_count}`))
             }
@@ -1357,7 +1399,7 @@ describe("marking a message unread", () => {
         expect(await marking).toBe(true);
 
         expect(calls).toEqual([{ name: "chat_mark_unread", args: { p_channel_id: channel, p_message_id: 42 } }]);
-        expect(unread.answered).toHaveBeenCalledWith(channel, answer);
+        expect(unread.answered).toHaveBeenCalledWith(channel, answer, 7);
         expect(log).toEqual(["mark 42", "answered 9"]);
         expect(notices).not.toHaveBeenCalled();
     });

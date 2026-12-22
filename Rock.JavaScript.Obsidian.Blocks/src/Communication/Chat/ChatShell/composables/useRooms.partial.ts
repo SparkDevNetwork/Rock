@@ -208,6 +208,9 @@ export type RoomsDependencies = {
     /** The conversation on screen now, or null. */
     activeChannelId: () => string | null;
 
+    /** Whether the room was closed because nobody could say it is still readable, and is being asked again. */
+    isReadInDoubt: (channelId: string) => boolean;
+
     /** Whether the church shows each person only their own campus's rooms. */
     isCampusLimited: boolean;
 
@@ -303,7 +306,7 @@ export type Rooms = {
      * A membership, or the room's own name, description or kind, changed on the person's topic:
      * the facts held for that room are read again.
      */
-    roomChanged: (channelId: string | null) => void;
+    roomChanged: (channelId: string | null) => Promise<ChatError | void>;
 
     /**
      * The room's own name, description or kind changed on the platform: a name this person saved
@@ -448,7 +451,7 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
     let lastAsk: Promise<unknown> = Promise.resolve();
 
     // Each room's newest facts read, so an older read answering last is dropped.
-    const factsGeneration = new Map<string, number>();
+    const newestFacts = new Map<string, Promise<ChannelFactsResult>>();
 
     // A name the person saved, by room, kept on the screen until the platform says the room
     // changed: Rock pushes a name on after its door answers, so until then a sidebar load or a
@@ -567,16 +570,23 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
 
     // #region Facts and the preview
 
-    /** Reads a room's facts, keeping the newest read, and shows a room on screen with no row as previewed. */
+    /**
+     * Reads a room's facts and shows a room on screen with no row as previewed. A read a newer one
+     * overtook answers as the newest does, so no asker misses a refusal.
+     */
     async function readFacts(channelId: string): Promise<ChatError | void> {
         if (isStopped) {
             return;
         }
 
-        const generation = (factsGeneration.get(channelId) ?? 0) + 1;
-        factsGeneration.set(channelId, generation);
-        const result = await dependencies.getChannel(channelId);
-        if (isStopped || factsGeneration.get(channelId) !== generation) {
+        let read = dependencies.getChannel(channelId);
+        newestFacts.set(channelId, read);
+        let result = await read;
+        for (let newest = newestFacts.get(channelId); newest && newest !== read; newest = newestFacts.get(channelId)) {
+            read = newest;
+            result = await read;
+        }
+        if (isStopped) {
             return;
         }
         if (!result.ok) {
@@ -652,6 +662,11 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
         const name = nameOf(channelId);
         // The notice is said as it is drawn, by the notices' host, so nothing is said beside it.
         dependencies.notify({ code: "room.joined", text: `Joined ${name}`, icon: "check" });
+    }
+
+    /** A room on screen, or in doubt since, has yet to lose its read, which a leave answers for until it does. */
+    function isReadHeld(channelId: string): boolean {
+        return dependencies.activeChannelId() === channelId || dependencies.isReadInDoubt(channelId);
     }
 
     /** Leave did not leave the room, so one lost meanwhile was taken away, and is told. */
@@ -762,12 +777,10 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
     // #endregion Leave and Rename
 
     /** A room changed on the person's topic: its facts are read again, if held. */
-    function readChangedRoom(channelId: string | null): void {
+    async function readChangedRoom(channelId: string | null): Promise<ChatError | void> {
         // Only a room this session has asked about is held, its first read perhaps still on its
         // way; any other is read when it opens.
-        if (channelId && factsGeneration.has(channelId)) {
-            void readFacts(channelId);
-        }
+        return channelId && newestFacts.has(channelId) ? readFacts(channelId) : undefined;
     }
 
     return {
@@ -939,11 +952,15 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
             }
 
             // Pending is left as well: Rock has removed the membership, and the platform's
-            // signal takes the room out of the sidebar when it follows.
+            // signal takes the room out of the sidebar when it follows. Otherwise the platform has
+            // taken it, and the sidebar is read again rather than left to a signal that can be lost.
             const leave = state.leaves[channelId];
-            Object.assign(leave, { kind: absent.has(leave) && dependencies.activeChannelId() !== channelId ? "idle" : "left" });
+            Object.assign(leave, { kind: absent.has(leave) && !isReadHeld(channelId) ? "idle" : "left" });
             untoldLosses.delete(channelId);
             endMembership(channelId);
+            if (!answer.isPending && channels.rowOf(channelId)?.is_member) {
+                dependencies.reloadSidebar();
+            }
             dependencies.notify({ code: "room.left", text: `You left ${title}`, icon: "door" });
 
             // Unless the person has gone to another conversation meanwhile.
@@ -1070,7 +1087,7 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
             if (channelId) {
                 savedNames.delete(channelId);
             }
-            readChangedRoom(channelId);
+            void readChangedRoom(channelId);
         },
 
         roomChanged: readChangedRoom,
@@ -1086,8 +1103,7 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
                 }
 
                 const isListed = channels.rowOf(id)?.is_member === true;
-                // A room still on screen has yet to lose its read, which a leave answers for until it does.
-                if (leave.kind === "left" && (isListed ? absent.has(leave) : dependencies.activeChannelId() !== id)) {
+                if (leave.kind === "left" && (isListed ? absent.has(leave) : !isReadHeld(id))) {
                     delete state.leaves[id];
                 }
                 else if (!isListed) {

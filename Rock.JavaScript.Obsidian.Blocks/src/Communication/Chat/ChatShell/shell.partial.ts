@@ -40,7 +40,7 @@ import { StatusChannel, StatusLocks } from "./composables/statusTabs.partial";
 import { Blocks, createBlocks } from "./composables/useBlocks.partial";
 import { createForwards, crossingOf, Forwards } from "./composables/useForward.partial";
 import { createReports, Reports } from "./composables/useReports.partial";
-import { canMakeSendKey, createSender, isComposerOpen, JoinResult, mediaArgs, newLocalId, noKeySentence, ReplyTarget, Sender } from "./composables/useSend.partial";
+import { canMakeSendKey, createSender, isComposerOpen, isInConversation, JoinResult, mediaArgs, newLocalId, noKeySentence, ReplyTarget, Sender } from "./composables/useSend.partial";
 import { ChatSettings, readSettings, serviceBanner } from "./composables/useSession.partial";
 import { createThreads, Threads, ThreadsDependencies } from "./composables/useThreads.partial";
 import { createDrafts, DraftStorage, Drafts, DraftsDependencies } from "./composables/useDrafts.partial";
@@ -60,6 +60,7 @@ import { createPresence, Presence } from "./composables/usePresence.partial";
 import { createPageReveal, createRoomOpener, forgetRememberedRooms, OpenOutcome, PageReveal, readRememberedChannel, readRememberedDensity, readRememberedKind, readRememberedStatus, readRememberedStatusShown, rememberedChannelKey, writeRememberedDensity, writeRememberedStatus, writeRememberedStatusShown } from "./pageLoad.partial";
 import { ChannelStore, createChannelStore, ReadSave } from "./stores/channelStore.partial";
 import { AppSignOut, ChannelFacts, ChatError, DirectoryPage, DisplayPiece, FindDmAnswer, HistoryPage, MarkReadResult, PeopleSearchAnswer, PersonProfile, PersonRow, ReactionFavorite, RoomKind, SendAnswer, TimelineMessage } from "./types.partial";
+import { revOf } from "./revisions.partial";
 import { AiSession, createShellAi, ShellAi } from "./shellAi.partial";
 import type { Politeness } from "./ui/announcer.partial";
 import { createShellLive } from "./shellLive.partial";
@@ -349,8 +350,10 @@ export type ChatShell = {
     /**
      * Reply in direct message: opens the reader's direct message with a channel message's author,
      * started if there is none, with the message quoted in its box, its room named while public.
+     * Reaching it can take a while, so nothing opens for a reader no longer here. Answers whether
+     * it is opening.
      */
-    replyInDm: (channelId: string, message: TimelineMessage) => Promise<void>;
+    replyInDm: (channelId: string, message: TimelineMessage, isHere: () => boolean) => Promise<boolean>;
 
     /**
      * Whether a reload would lose, or leave waiting, something the person has not sent, in any
@@ -795,8 +798,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
         }),
         // counted, and sent as the page is hidden or left with how many since the last send
         onGap: () => problems.tally("live", "gap"),
-        // the open thread of a room being repaired reads its newest page again; made below
-        onRepair: channelId => threads.repair(channelId),
+        // the open thread may miss what the room missed; made below
+        onCaughtUp: (...args) => void threads.repair(...args),
         ...heldTogether,
         // A reaction moves the conversation's copy of its message when the timeline lets it
         // through, held like any other change until the channel's first page is in; the open
@@ -866,8 +869,9 @@ export function createChatShell(options: ShellOptions): ChatShell {
         },
         onSaved: (channelId, result) => {
             const sentAt = savesSentAt.get(result);
-            applySave(channelId, result, sentAt);
+            // noted first, so a sidebar the answer asks for is not then told the answer again
             live.noteSave(channelId, result, sentAt);
+            applySave(channelId, result, sentAt);
         },
         // The newest message on the person's screen, told once a turn: the one word that a message
         // was read here. The other tabs take it, and so does this tab's sidebar, by the same route
@@ -895,10 +899,10 @@ export function createChatShell(options: ShellOptions): ChatShell {
         max: () => session.settings().limits.mark_all_max,
         call,
         saved: (saves, sentAt) => {
-            applySaves(saves, sentAt);
             for (const save of saves) {
                 live.noteSave(save.channelId, save.result, sentAt);
             }
+            applySaves(saves, sentAt);
         },
         reload: () => live.reloadSidebar(),
         release: () => tracker.release(),
@@ -966,6 +970,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
         timelines,
         threads,
         pins,
+        isSending: (channelId, rootId) => sender.pending(channelId).some(row => row.status === "sending"
+            && (rootId === null ? isInConversation(row) : row.parentId === rootId)),
         personAliasGuid,
         roomKind: roomKindOf,
         notify: notice => options.notify?.(notice),
@@ -980,15 +986,18 @@ export function createChatShell(options: ShellOptions): ChatShell {
             mark: async (channelId, message) => {
                 const undoLine = timelines.markUnread(channelId, message.id, message.id - 1);
                 const undoHold = await tracker.hold(channelId, message.id - 1);
-                return () => {
-                    undoHold();
-                    undoLine();
+                return {
+                    undo: () => {
+                        undoHold();
+                        undoLine();
+                    },
+                    sentAt: channels.saveSent()
                 };
             },
             // The answer is a save's, laid on the row as one; the open room's strip takes its count.
-            answered: (channelId, answer) => {
-                applySave(channelId, answer, undefined);
-                live.noteSave(channelId, answer, undefined);
+            answered: (channelId, answer, sentAt) => {
+                live.noteSave(channelId, answer, sentAt);
+                applySave(channelId, answer, sentAt);
                 if (channelId === state.activeChannelId && answer.first_unread_id !== null && answer.read_cursor !== null) {
                     timelines.markUnread(channelId, answer.first_unread_id, answer.read_cursor, answer.unread_count, answer.last_message_id);
                 }
@@ -1139,6 +1148,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         reloadSidebar: () => live.reloadSidebar(),
         limits: () => session.settings().limits,
         activeChannelId: () => state.activeChannelId,
+        isReadInDoubt: channelId => live.isReadInDoubt(channelId),
         isCampusLimited: options.areSharedChannelsFilteredByCampus ?? false,
         notify: notice => options.notify?.(notice),
         announce: (text, politeness) => options.announce?.(text, politeness)
@@ -1248,9 +1258,6 @@ export function createChatShell(options: ShellOptions): ChatShell {
         isEnabled: () => session.settings().flags.gifs
     });
 
-    /** The quote each place's latest send used up, which a hand-back puts back. */
-    const takenQuotes = new Map<string, TimelineMessage>();
-
     const drafts = createDrafts({
         storage: options.storage,
         tenantId,
@@ -1299,6 +1306,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         },
         reupload: (channelId, files) => attachments.reupload(channelId, files),
         timelines,
+        mask: message => blocks.mask(message),
         threadCopy: (channelId, id) => {
             const thread = threads.state.thread;
             return thread?.channelId !== channelId ? undefined : thread.root?.id === id ? thread.root : thread.replies.find(reply => reply.id === id);
@@ -1338,9 +1346,9 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 attachments.restore(place, row.attachments);
             }
             drafts.setAlsoSent(place, row.isShownInChannel === true);
-            const quote = takenQuotes.get(place);
-            if (quote && quote.id === row.quotedMessageId) {
-                messageActions.startQuote(place, quote, row.quoteKind && row.quoted ? { kind: row.quoteKind, quoted: row.quoted } : undefined);
+            // a quote chosen since stays, as a GIF does
+            if (row.quotedMessage && !messageActions.state.quotes[place]) {
+                messageActions.startQuote(place, row.quotedMessage, row.quoteKind && row.quoted ? { kind: row.quoteKind, quoted: row.quoted } : undefined);
             }
             if (row.errorCode !== "authz.leaders_only") {
                 attachments.trayFor(place, row.channelId).notice = notice;
@@ -1380,13 +1388,6 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 }
                 drafts.setAlsoSent(place, false);
                 messageActions.cancelQuote(place);
-                // Keep the original for a refusal that returns the message to the box.
-                if (quote) {
-                    takenQuotes.set(place, quote);
-                }
-                else {
-                    takenQuotes.delete(place);
-                }
             });
         }
         finally {
@@ -1419,11 +1420,13 @@ export function createChatShell(options: ShellOptions): ChatShell {
         },
         // New message shows the conversation found as a read-only look at its newest messages.
         recentMessages: async channelId => {
+            const asked = timelines.revisions.sequence;
             const result = await call("chat_get_history", { p_channel_id: channelId, p_limit: foundHistoryLimit, p_before_id: null, p_after_id: null });
             if (!result.ok) {
                 throw thrown(result);
             }
-            return [...((result.data as Partial<HistoryPage> | null)?.messages ?? [])].sort((a, b) => a.id - b.id);
+            const messages = (result.data as Partial<HistoryPage> | null)?.messages ?? [];
+            return messages.map(message => timelines.revisions.read(channelId, message, revOf(result.data), asked)).sort((a, b) => a.id - b.id);
         },
         startConversation: async personAliasGuids => startDirectMessage
             ? startDirectMessage(personAliasGuids)
@@ -1458,7 +1461,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
         limits: () => session.settings().limits,
         report,
         holdText: (channelId, text) => drafts.append(quoteKey(channelId), text),
-        mask: message => blocks.mask(message)
+        mask: message => blocks.mask(message),
+        revisions: timelines.revisions
     });
 
     // From the shell's creation, which is the block's mount: the skeleton is drawn and the ceiling runs
@@ -1548,6 +1552,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         },
         recheck,
         mendMs: () => session.settings().limits.list_mend_ms,
+        backoff: session.backoff,
         personAliasGuid,
         closeActive: () => opener.closeActive(),
         listed: () => opener.listed(),
@@ -1631,6 +1636,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
         },
         discard: key => sender.discard(key),
         notify: notice => options.notify?.(notice),
+        mask: message => blocks.mask(message),
+        revisions: timelines.revisions,
         noteLimit: () => session.settings().limits.body_max_length,
         isConnectionDown: () => state.connection.cause !== "ok"
     });
@@ -1660,7 +1667,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 || messageActions.hasEdit || !!scheduled.queuedEdit.value || !!ai.message.state.opened && !ai.message.state.isGone;
         },
         reloadLoses: () => {
-            const hasExtras = attachments.hasFiles || sender.hasFiles || messageActions.hasEdit || !!scheduled.queuedEdit.value
+            const hasExtras = attachments.hasFiles || sender.hasFiles || messageActions.hasEdit || !!scheduled.queuedEdit.value || ai.message.isChanged
                 || Object.keys(messageActions.state.quotes).length > 0;
             if (!drafts.isKept) {
                 return hasExtras || sender.hasPending || drafts.hasWords ? "all" : null;
@@ -1855,7 +1862,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             }
         },
 
-        replyInDm: async (channelId: string, message: TimelineMessage): Promise<void> => {
+        replyInDm: async (channelId: string, message: TimelineMessage, isHere: () => boolean): Promise<boolean> => {
             const author: PersonRow = {
                 person_alias_guid: message.person_alias_guid ?? "",
                 nick_name: message.sender_nick_name ?? null,
@@ -1864,18 +1871,22 @@ export function createChatShell(options: ShellOptions): ChatShell {
             } as PersonRow;
             const reached = await directMessages.reach(author);
             if (isStopped) {
-                return;
+                return false;
             }
             if (!reached.ok) {
                 // its failure goes with it, so one the whole chat's connection state explains is left to the state
                 options.notify?.({ code: "reply-in-dm-refused", text: reached.text, icon: "alert", tone: "failure", error: reached.error });
-                return;
+                return false;
+            }
+            if (!isHere()) {
+                return false;
             }
 
             // The quote waits in the direct message's box before it opens, so the box opens with it.
             messageActions.startQuote(quoteKey(reached.channelId), message, crossingOf("reply", channels.rows, channelId, message));
             rooms.conversationStarted(reached.channelId, [author]);
-            await opener.open(reached.channelId);
+            void opener.open(reached.channelId);
+            return true;
         },
 
         listenForAlerts: shellPush.listen,
