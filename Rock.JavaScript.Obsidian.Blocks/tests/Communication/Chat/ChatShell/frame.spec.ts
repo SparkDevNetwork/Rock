@@ -8992,6 +8992,44 @@ describe("the members panel", () => {
         expect(w.get("[data-testid='chat-frame']").attributes("data-panel-open")).toBe("false");
     });
 
+    // The press asked for the conversation, and a slow answer still opens it, but the person who has
+    // gone on to type somewhere else keeps their place there.
+    test.each([["New message", null], ["their conversation", dmAnna.channel_id]])("a member's Message answered late opens %s and leaves focus where the person put it since", async (_, conversationId) => {
+        const w = await mountBlock(1200);
+        await openTeam(w);
+        await openMembers(w);
+        membersOf().state.rows = [annaMember];
+        let resolvePerson!: (person: unknown) => void;
+        profileOf().readPerson.mockReturnValue(new Promise(resolve => { resolvePerson = resolve; }));
+        await settle();
+
+        await w.get("[data-testid='member-message']").trigger("click");
+        w.get<HTMLElement>("[data-testid='sidebar-search']").element.focus();
+        resolvePerson({ ...annaMember, is_self: false, dm_channel_id: conversationId });
+        await settle();
+
+        expect(w.get("[data-testid='chat-frame']").attributes("data-panel-open")).toBe("false");
+        expect(focusedTestId()).toBe("sidebar-search");
+    });
+
+    test("a member's Message drops a profile answer after the person went back to writing in the conversation", async () => {
+        const w = await mountBlock(1200);
+        await openTeam(w);
+        await openMembers(w);
+        membersOf().state.rows = [annaMember];
+        let resolvePerson!: (person: unknown) => void;
+        profileOf().readPerson.mockReturnValue(new Promise(resolve => { resolvePerson = resolve; }));
+        await settle();
+
+        await w.get("[data-testid='member-message']").trigger("click");
+        w.get<HTMLElement>("[data-testid='frame-main'] [data-testid='composer-input']").element.focus();
+        resolvePerson({ ...annaMember, is_self: false, dm_channel_id: null });
+        await settle();
+
+        expect(directMessagesOf().begin).not.toHaveBeenCalled();
+        expect(focusedTestId()).toBe("composer-input");
+    });
+
     test("a member's Message drops a profile answer after another conversation was selected", async () => {
         const w = await mountBlock(1200);
         await openTeam(w);

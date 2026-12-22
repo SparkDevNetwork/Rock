@@ -780,9 +780,9 @@
         if (isEditorFocusOwed) {
             isEditorFocusOwed = false;
             // A phone's keyboard would cover the start block the person has not read yet, and a
-            // person already typing in the To field keeps their place there.
+            // person who has gone on to type in the To field or outside the view keeps their place.
             nextTick(() => {
-                if (!isPhone.value && !pickerElement.value?.hasFocus()) {
+                if (!isPhone.value && !pickerElement.value?.hasFocus() && !isFocusOutside()) {
                     focusEditor();
                 }
             });
@@ -837,6 +837,12 @@
 
     function editorElement(): HTMLElement | null {
         return viewElement.value?.querySelector<HTMLElement>("[data-focus-stop='composer']") ?? null;
+    }
+
+    /** Whether the person has put focus somewhere outside this view, which it never takes back. */
+    function isFocusOutside(): boolean {
+        const active = document.activeElement;
+        return !!active && active !== document.body && !viewElement.value?.contains(active);
     }
 
     function focusEditor(): void {
@@ -904,8 +910,7 @@
     // carry on typing; the cap reached moves it on to the message, now or once the composer is
     // drawn. Focus somewhere else is left where it is.
     watch(() => props.chosen.length, async (count, before) => {
-        const active = document.activeElement;
-        if (isLocked.value || (active && active !== document.body && !viewElement.value?.contains(active))) {
+        if (isLocked.value || isFocusOutside()) {
             return;
         }
 

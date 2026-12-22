@@ -92,7 +92,7 @@ export type FrameFocus = {
     askFocus: (order: FocusTarget[], options?: FocusStopOptions) => Promise<void>;
 
     /** A conversation chosen for itself, without a message or reply to land on. */
-    focusConversation: (channelId: string) => Promise<void>;
+    focusConversation: (channelId: string, options?: FocusStopOptions) => Promise<void>;
 
     /** Settles focus after the next draw, once however many changes ask before it. */
     scheduleSettle: () => Promise<void>;
@@ -241,11 +241,11 @@ export function useFrameFocus(dependencies: FrameFocusDependencies): FrameFocus 
         return scheduleSettle();
     }
 
-    function focusConversation(channelId: string): Promise<void> {
+    function focusConversation(channelId: string, options: FocusStopOptions = {}): Promise<void> {
         // A preview offers Join in place of the box. Keep a sliding pane from scrolling
         // the frame, and let the title introduce a conversation on touch screens.
         const locked = isPhone.value || isHoverless() ? null : "composer-locked";
-        return askFocus(["join", "composer", locked, "header"], { within: "main", preventScroll: true }, channelId);
+        return askFocus(["join", "composer", locked, "header"], { within: "main", preventScroll: true, ...options }, channelId);
     }
 
     /** Settles focus after the next draw, once however many changes ask before it. */

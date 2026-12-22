@@ -676,6 +676,25 @@ describe("the keys in the To field", () => {
         expect(document.activeElement).toBe(editor(w));
     });
 
+    // Opened with a person chosen, the message takes focus once the lookup answers. A person who has
+    // gone on to type somewhere else by then keeps their place, or their words go into the message.
+    test("a slow lookup gives focus to the message, unless the person has put it somewhere else since", async () => {
+        const answered = { lookup: fresh, draft: draftFor([anna]) };
+        const w = mountView({ chosen: [anna], lookup: waiting });
+        await w.setProps(answered);
+        await settle();
+        expect(document.activeElement === editor(w)).toBe(true);
+        w.unmount();
+
+        const outside = document.body.appendChild(document.createElement("input"));
+        const left = mountView({ chosen: [anna], lookup: waiting });
+        outside.focus();
+        await left.setProps(answered);
+        await settle();
+        expect(document.activeElement === outside).toBe(true);
+        outside.remove();
+    });
+
     test("Tab moves to the message editor, past the emoji button", async () => {
         const w = mountView({ chosen: [anna], lookup: fresh, draft: draftFor([anna]) });
         field(w).focus();

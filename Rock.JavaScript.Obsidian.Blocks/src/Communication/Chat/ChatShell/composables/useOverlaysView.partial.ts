@@ -36,6 +36,7 @@ import { ReportSubject } from "./useReports.partial";
 import { shownMembers } from "./useMembers.partial";
 import { RoomChoice } from "./usePrefs.partial";
 import { Frame } from "./useFrameView.partial";
+import { FocusStopOptions } from "./useFrameFocus.partial";
 
 /** What the overlays read from the block: the shell and the open room, and the frame's panes, views and focus helper. */
 export type OverlaysViewDependencies = {
@@ -181,16 +182,19 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
     /**
      * The card's Message: the conversation the two already have, else New message with the person
      * chosen. The card goes first, so it never stands over what opens.
+     *
+     * @param person Who to write to.
+     * @param focus How focus moves, where the opening comes some time after its press.
      */
-    function onCardMessage(person: PersonProfile): void {
+    function onCardMessage(person: PersonProfile, focus?: FocusStopOptions): void {
         shell.value.profile.closeCard();
         closePanel();
         if (person.dm_channel_id) {
-            void openFromMainView(person.dm_channel_id);
+            void openFromMainView(person.dm_channel_id, undefined, focus);
             return;
         }
 
-        void openMainView("newdm", [{ person_alias_guid: person.person_alias_guid, nick_name: person.nick_name, last_name: person.last_name, avatar_url: person.avatar_url }]);
+        void openMainView("newdm", [{ person_alias_guid: person.person_alias_guid, nick_name: person.nick_name, last_name: person.last_name, avatar_url: person.avatar_url }], focus);
     }
 
     function onLeave(): void {
@@ -326,8 +330,14 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
             return;
         }
 
+        // Nor may it cover the conversation the person has gone back to writing in.
+        if (mainElement.value?.contains(document.activeElement)) {
+            return;
+        }
+
+        // The row's button goes with the panel, so focus is lost, and moved, only if it is still there.
         if (person?.can_message) {
-            onCardMessage(person);
+            onCardMessage(person, { isOnlyLost: true });
         }
     }
 

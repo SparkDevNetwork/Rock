@@ -323,14 +323,15 @@ export type Frame = MembersPanelViews & ThreadsPanelWiring & PinsPanelWiring & S
     /**
      * Opens a full view in the conversation's place, or brings the one open back to the front.
      * New message begins with the people given, as a profile card's Message chooses its person.
+     * Its focus options are for an opening that comes some time after its press.
      */
-    openMainView: (kind: MainViewKind, people?: PersonRow[]) => Promise<void>;
+    openMainView: (kind: MainViewKind, people?: PersonRow[], focus?: FocusStopOptions) => Promise<void>;
 
     /** Closes the full view: its X or Escape. The conversation underneath comes back. */
     closeMainView: () => void;
 
     /** A room chosen in the full view: previewed if it has no sidebar row, opened, and the view closed. */
-    openFromMainView: (channelId: string, text?: string) => Promise<void>;
+    openFromMainView: (channelId: string, text?: string, focus?: FocusStopOptions) => Promise<void>;
 
     /**
      * Whether New message waits under the full view on screen with people chosen or words typed,
@@ -909,7 +910,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
      * since its field would raise the keyboard over the channels; New message keeps its To field
      * there, since choosing people is all there is to do.
      */
-    async function openMainView(kind: MainViewKind, people?: PersonRow[]): Promise<void> {
+    async function openMainView(kind: MainViewKind, people?: PersonRow[], focus: FocusStopOptions = {}): Promise<void> {
         const wasOpen = !!mainView.value;
         if (mainView.value !== kind) {
             // One full view taking another's place returns, when it closes, to what opened the first.
@@ -954,7 +955,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
         // The view is still rising in, and on a phone its pane still sliding from the right, so
         // the focus leaves what holds it unscrolled; the first field is at the view's top.
-        await askFocus([isPhone.value && kind === "directory" ? "view-back" : "view-start"], { preventScroll: true, isQuiet: true });
+        await askFocus([isPhone.value && kind === "directory" ? "view-back" : "view-start"], { preventScroll: true, isQuiet: true, ...focus });
     }
 
     /**
@@ -989,7 +990,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
      * one already underneath. Focus lands on Join, the preview's one action, else on the composer,
      * or on a phone the title, since a focused composer would raise the keyboard.
      */
-    async function openFromMainView(channelId: string, text?: string): Promise<void> {
+    async function openFromMainView(channelId: string, text?: string, focus: FocusStopOptions = {}): Promise<void> {
         // Open takes the words in New message along as a draft, after any already in the box.
         if (text?.trim()) {
             shell.value.directMessages.handOver(channelId);
@@ -1006,7 +1007,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
             onPreview(null);
         }
 
-        await focusConversation(channelId);
+        await focusConversation(channelId, focus);
     }
 
     /**
