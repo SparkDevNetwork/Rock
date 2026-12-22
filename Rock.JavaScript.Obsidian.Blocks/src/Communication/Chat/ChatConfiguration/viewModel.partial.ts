@@ -34,6 +34,9 @@ export const anotherDatabaseSentences = [
     "If you moved Rock here and the old one is turned off, press the button to turn chat back on."
 ];
 
+/** What someone is asked before the button turns chat back on, since on a copy it does harm. */
+export const rockMovedQuestion = "Continue only if you moved Rock here: if this is a copy, whatever it changes from now on also changes your live church's chat.";
+
 /** What the screen says when it has no settings to show. */
 export type ChatConfigurationEmptyState = {
     message: string;

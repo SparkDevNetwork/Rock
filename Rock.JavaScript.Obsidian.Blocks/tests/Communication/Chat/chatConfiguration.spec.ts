@@ -18,13 +18,18 @@ import { flushPromises, mount, shallowMount } from "@vue/test-utils";
 import ChatConfiguration from "../../../src/Communication/Chat/chatConfiguration.obs";
 import CheckBox from "@Obsidian/Controls/checkBox.obs";
 import { credentialUnreadableSentence as cardSentence } from "../../../src/Administration/SparkConnectedServices/chatViewModel.partial";
-import { anotherDatabaseSentences, credentialUnreadableSentence, hasUnsavedChanges, toBag, toEmptyState, toFormModel } from "../../../src/Communication/Chat/ChatConfiguration/viewModel.partial";
+import { anotherDatabaseSentences, credentialUnreadableSentence, hasUnsavedChanges, rockMovedQuestion, toBag, toEmptyState, toFormModel } from "../../../src/Communication/Chat/ChatConfiguration/viewModel.partial";
 
 const mockConfig: Record<string, unknown> = { isChatConfigured: true };
 const mockInvoke = jest.fn();
 jest.mock("@Obsidian/Utility/block", () => ({
     useConfigurationValues: () => mockConfig,
     useInvokeBlockAction: () => mockInvoke
+}));
+
+const mockConfirm = jest.fn();
+jest.mock("@Obsidian/Utility/dialogs", () => ({
+    confirm: (message: string) => mockConfirm(message)
 }));
 
 describe("chat configuration access", () => {
@@ -101,10 +106,22 @@ describe("a Rock on another database than chat was turned on for", () => {
         const wrapper = drawPaused(true);
         mockInvoke.mockClear();
         mockInvoke.mockResolvedValueOnce({ isSuccess: false, errorMessage: "Not now." });
+        mockConfirm.mockResolvedValueOnce(true);
         await wrapper.get("button").trigger("click");
         await flushPromises();
         expect(mockInvoke).toHaveBeenCalledWith("ConfirmRockMoved");
         expect(wrapper.text()).toContain("Not now.");
+        wrapper.unmount();
+    });
+
+    it("asks first, and does nothing when the answer is no", async () => {
+        const wrapper = drawPaused(true);
+        mockInvoke.mockClear();
+        mockConfirm.mockResolvedValueOnce(false);
+        await wrapper.get("button").trigger("click");
+        await flushPromises();
+        expect(mockConfirm).toHaveBeenCalledWith(rockMovedQuestion);
+        expect(mockInvoke).not.toHaveBeenCalled();
         wrapper.unmount();
     });
 

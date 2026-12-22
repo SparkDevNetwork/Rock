@@ -172,7 +172,7 @@
 
 <script setup lang="ts">
     import { computed, ref } from "vue";
-    import { anotherDatabaseSentences, hasUnsavedChanges, toBag, toEmptyState, toFormModel } from "./ChatConfiguration/viewModel.partial";
+    import { anotherDatabaseSentences, hasUnsavedChanges, rockMovedQuestion, toBag, toEmptyState, toFormModel } from "./ChatConfiguration/viewModel.partial";
     import CheckBox from "@Obsidian/Controls/checkBox.obs";
     import ChatSyncNowButton from "@Obsidian/Controls/Internal/chatSyncNowButton.obs";
     import DataViewPicker from "@Obsidian/Controls/dataViewPicker.obs";
@@ -189,6 +189,7 @@
     import { BtnType } from "@Obsidian/Enums/Controls/btnType";
     import { EntityType } from "@Obsidian/SystemGuids/entityType";
     import { useConfigurationValues, useInvokeBlockAction } from "@Obsidian/Utility/block";
+    import { confirm } from "@Obsidian/Utility/dialogs";
     import { makeUrlRedirectSafe } from "@Obsidian/Utility/url";
     import { ChatConfigurationInitializationBox } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationInitializationBox";
     import { ChatMissedEmailStatusBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatMissedEmailStatusBag";
@@ -273,6 +274,10 @@
 
     /** Turns chat on again for a Rock that moved, and opens the settings that were hidden until then. */
     async function onRockMoved(): Promise<void> {
+        if (!await confirm(rockMovedQuestion)) {
+            return;
+        }
+
         isSaving.value = true;
         message.value = "";
 
