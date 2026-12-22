@@ -637,7 +637,7 @@ describe("the Chat Bots page, posting later", () => {
             expect(isEditing("7")).toBe(true);
         });
 
-        test("says a refusal of a change on coming back to the bot it was for, and never on another", async () => {
+        test("says a refusal of a change by its bot's name while another is open, and still on coming back", async () => {
             let release: (value: unknown) => void = () => undefined;
             answers.EditScheduledPost = () => new Promise(resolve => release = resolve);
             await draw();
@@ -646,7 +646,7 @@ describe("the Chat Bots page, posting later", () => {
             await choose(1);
             release(refused("It has a word that isn't allowed in chat."));
             await flushPromises();
-            expect(wrapper.find("[data-testid='bots-error']").exists()).toBe(false);
+            expect(wrapper.get("[data-testid='bots-error']").text()).toBe("Chip: It has a word that isn't allowed in chat.");
 
             await choose(0);
             expect(wrapper.get("[data-testid='bots-error']").text()).toBe("It has a word that isn't allowed in chat.");
@@ -717,6 +717,7 @@ describe("the Chat Bots page, posting later", () => {
             expect(row("7").text()).toContain("Somebody else's words");
 
             await cancel("7");
+            expect(wrapper.find("[data-testid='bots-error']").exists()).toBe(false);
             expect(callsOf("CancelScheduledPost").map(call => call.revision)).toEqual([1, 2]);
             expect(rowIds()).toEqual([]);
         });
@@ -745,7 +746,7 @@ describe("the Chat Bots page, posting later", () => {
         });
 
         // Unsaid, the person would leave sure that a post was canceled which then goes out.
-        test("says a late refusal on coming back to the bot it was for, and never on another", async () => {
+        test("says a late refusal by its bot's name while another is open, until it is closed", async () => {
             let release: (value: unknown) => void = () => undefined;
             answers.CancelScheduledPost = () => new Promise(resolve => release = resolve);
             await draw();
@@ -753,13 +754,14 @@ describe("the Chat Bots page, posting later", () => {
             await choose(1);
             release(refused("Chat could not be reached."));
             await flushPromises();
-            expect(wrapper.find("[data-testid='bots-error']").exists()).toBe(false);
+            expect(wrapper.get("[data-testid='bots-error']").text()).toBe("Chip: Chat could not be reached.");
 
             await choose(0);
             expect(wrapper.get("[data-testid='bots-error']").text()).toBe("Chat could not be reached.");
 
             await choose(1);
             await choose(0);
+            await wrapper.get("[data-testid='bots-error'] [aria-label='Dismiss']").trigger("click");
             expect(wrapper.find("[data-testid='bots-error']").exists()).toBe(false);
         });
 

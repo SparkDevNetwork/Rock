@@ -118,8 +118,9 @@
 </template>
 
 <style scoped>
-/* The feed's column: it scrolls, its newest post at the foot by the box, as a conversation's does. */
+/* The feed's column: it scrolls, its newest post at the foot by the box, as a conversation's does. Its content is placed from it, which is how the newest end is read. */
 .chat-bots-feed {
+    position: relative;
     flex: 1;
     min-height: 0;
     padding-bottom: 12px;
@@ -262,6 +263,9 @@
             type: Boolean,
             default: false
         },
+
+        /** The posts with an edit or a delete out, which offer neither until it is answered. */
+        changing: Object as PropType<Set<number>>,
 
         /** What is scheduled as the bot, in the order it is shown. */
         comingUp: {
@@ -421,10 +425,11 @@
     /**
      * Whether a post offers Edit and Delete: to someone who may post as the bot, on a post that
      * is still itself (not deleted, nor hidden or removed by a moderator), and not while it is
-     * open in the editor. The server asks every right again; this only keeps dead ends off screen.
+     * open in the editor or a change of it is out. The server asks every right again; this only
+     * keeps dead ends off screen.
      */
     function isToolOffered(post: BotPost): boolean {
-        return props.canPost && post.message.id !== props.editingId && messageDisplay(post.message).kind === "message";
+        return props.canPost && post.message.id !== props.editingId && !props.changing?.has(post.message.id) && messageDisplay(post.message).kind === "message";
     }
 
     /** A tool chosen from the sheet asks for it on the sheet's post, and the sheet closes. */

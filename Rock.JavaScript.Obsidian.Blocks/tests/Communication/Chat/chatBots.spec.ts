@@ -25,7 +25,8 @@ import BotBox from "../../../src/Communication/Chat/ChatBots/botBox.partial.obs"
 import Composer from "../../../src/Communication/Chat/ChatShell/components/composer.partial.obs";
 import EmojiPicker from "../../../src/Communication/Chat/ChatShell/components/emojiPicker.partial.obs";
 import Icon from "../../../src/Communication/Chat/ChatShell/ui/icon.partial.obs";
-import { bot, detail, ok, post, prayer, refused } from "./ChatBots/botShapes";
+import { bot, detail, ok, post, prayer, queued, refused } from "./ChatBots/botShapes";
+import { BotPost, QueuedPost } from "../../../src/Communication/Chat/ChatBots/types.partial";
 import { chatSheet, styleRules } from "./ChatShell/statusStore";
 import { readFileSync } from "fs";
 import { join } from "path";
@@ -843,7 +844,7 @@ describe("the Chat Bots page", () => {
         expect(wrapper.find("[data-testid='bot-to-option']").exists()).toBe(false);
     });
 
-    test("says a late refusal to turn a bot on or off only on that bot", async () => {
+    test("says a late refusal to turn a bot on or off by that bot's name while another is open", async () => {
         const chip = bot("b1", "Chip");
         const github = bot("b2", "GitHub");
         let release: (value: unknown) => void = () => undefined;
@@ -857,10 +858,310 @@ describe("the Chat Bots page", () => {
         await wrapper.get("[data-testid='switch-bot-on'] [role='switch']").trigger("click");
         await wrapper.findAll("[data-testid='bot-row']")[1].trigger("click");
         await flushPromises();
-        release({ isSuccess: false, data: null, errorMessage: "Chip could not be turned off." });
+        release({ isSuccess: false, data: null, errorMessage: "It could not be turned off." });
         await flushPromises();
 
-        expect(wrapper.find("[data-testid='bots-error']").exists()).toBe(false);
+        expect(wrapper.get("[data-testid='bots-error']").text()).toBe("Chip: It could not be turned off.");
+    });
+
+    // A change's answer is its bot's, wherever the reader is by the time it comes.
+    describe("a change answered after the reader has moved on", () => {
+        const chip = bot("b1", "Chip");
+        const refusal = "This post can't be changed now.";
+        let posts = [post(1, "Serve Day is Saturday"), post(2, "Doors open at 6")];
+        let release: Array<(value: unknown) => void> = [];
+        let githubOpens: () => unknown;
+
+        const open = async (wrapper: VueWrapper, index: number): Promise<void> => {
+            await wrapper.findAll("[data-testid='bot-row']")[index].trigger("click");
+            await flushPromises();
+        };
+        const press = async (wrapper: VueWrapper, label: string, index = 0): Promise<void> => {
+            await wrapper.findAll("[data-testid='bot-post']")[index].get(`[aria-label='${label}']`).trigger("click");
+        };
+        const saveEdit = async (wrapper: VueWrapper, words: string, index = 0): Promise<void> => {
+            await press(wrapper, "Edit post", index);
+            await typeEdit(wrapper, words);
+            await wrapper.get("[data-testid='edit-save']").trigger("click");
+        };
+        const confirmDelete = async (wrapper: VueWrapper, index = 0): Promise<void> => {
+            await press(wrapper, "Delete post", index);
+            await wrapper.get("[data-testid='dialog-confirm']").trigger("click");
+        };
+        const settle = async (value: unknown): Promise<void> => {
+            release.shift()?.(value);
+            await flushPromises();
+        };
+        const said = (wrapper: VueWrapper): string | null => wrapper.find("[data-testid='bots-error']").exists() ? wrapper.get("[data-testid='bots-error']").text() : null;
+        const words = (wrapper: VueWrapper): string[] => wrapper.findAll("[data-testid='bot-feed'] [data-testid='message-body']").map(body => body.text());
+
+        async function drawTwo(): Promise<VueWrapper> {
+            const held = (): Promise<unknown> => new Promise(resolve => release.push(resolve));
+            answer({
+                OpenBot: payload => payload.botIdKey === "b1" ? ok(detail(chip, posts)) : githubOpens(),
+                GetChannels: () => ok([prayer]),
+                EditPost: held,
+                RemovePost: held,
+                SetActive: held
+            });
+            return await draw({ bots: [{ ...chip, lastPostPreview: "Doors open at 6" }, bot("b2", "GitHub")] });
+        }
+
+        beforeEach(() => {
+            posts = [post(1, "Serve Day is Saturday"), post(2, "Doors open at 6")];
+            release = [];
+            githubOpens = () => ok(detail(bot("b2", "GitHub"), [post(9, "Build passed")]));
+        });
+
+        test.each([
+            ["edit", (wrapper: VueWrapper) => saveEdit(wrapper, "Serve Day is Sunday")],
+            ["delete", (wrapper: VueWrapper) => confirmDelete(wrapper)],
+            ["turn off", (wrapper: VueWrapper) => wrapper.get("[data-testid='switch-bot-on'] [role='switch']").trigger("click")]
+        ])("a refused %s is said by its bot's name while another is open, and stays until it is closed", async (_name, change) => {
+            const wrapper = await drawTwo();
+            await change(wrapper);
+            await open(wrapper, 1);
+            await settle(refused(refusal));
+            expect(said(wrapper)).toBe(`Chip: ${refusal}`);
+
+            await open(wrapper, 0);
+            expect(said(wrapper)).toBe(refusal);
+            expect(words(wrapper)).toEqual(["Serve Day is Saturday", "Doors open at 6"]);
+
+            await open(wrapper, 1);
+            await open(wrapper, 0);
+            expect(said(wrapper)).toBe(refusal);
+
+            await wrapper.get("[data-testid='bots-error'] [aria-label='Dismiss']").trigger("click");
+            expect(said(wrapper)).toBeNull();
+        });
+
+        test("a refusal that lands while another bot is still opening is kept as the reader picks again", async () => {
+            const wrapper = await drawTwo();
+            let openGitHub: (value: unknown) => void = () => undefined;
+            githubOpens = () => new Promise(resolve => openGitHub = resolve);
+            await saveEdit(wrapper, "Serve Day is Sunday");
+            await open(wrapper, 1);
+            await settle(refused(refusal));
+            await open(wrapper, 1);
+            openGitHub(ok(detail(bot("b2", "GitHub"))));
+            await flushPromises();
+            expect(said(wrapper)).toBe(`Chip: ${refusal}`);
+
+            await open(wrapper, 0);
+            expect(said(wrapper)).toContain(refusal);
+        });
+
+        test("an edit made shows its words with another post open in the editor, whose own words stay", async () => {
+            const wrapper = await drawTwo();
+            await saveEdit(wrapper, "Serve Day is Sunday");
+            await press(wrapper, "Edit post", 1);
+            await typeEdit(wrapper, "Doors open at 7");
+            await settle(ok(post(1, "Serve Day is Sunday")));
+
+            expect(words(wrapper)).toContain("Serve Day is Sunday");
+            expect(wrapper.get("[data-testid='edit-input']").element.textContent).toContain("Doors open at 7");
+        });
+
+        test("an edit refused with another post open in the editor is said over the feed, not in that editor", async () => {
+            const wrapper = await drawTwo();
+            await saveEdit(wrapper, "Serve Day is Sunday");
+            await press(wrapper, "Edit post", 1);
+            await settle(refused(refusal));
+
+            expect(said(wrapper)).toContain(refusal);
+            expect(wrapper.find("[data-testid='edit-error']").exists()).toBe(false);
+
+            await typeEdit(wrapper, "Doors open at 7");
+            await wrapper.get("[data-testid='edit-save']").trigger("click");
+            expect(said(wrapper)).toBe(refusal);
+        });
+
+        const offers = (wrapper: VueWrapper, index = 0): boolean => wrapper.findAll("[data-testid='bot-post']")[index].find("[data-testid='bot-post-tools']").exists();
+        const rowStates = (wrapper: VueWrapper): Array<string | undefined> => wrapper.findAll("[data-testid='bot-feed'] [data-testid='message-row']").map(row => row.attributes("data-state"));
+
+        // One change of a post at a time, so no answer can undo a later one's.
+        test("a post can't be deleted until its edit is answered, so the edit never brings it back", async () => {
+            const wrapper = await drawTwo();
+            await saveEdit(wrapper, "Doors open at 7", 1);
+            await press(wrapper, "Edit post", 0);
+            expect(offers(wrapper, 1)).toBe(false);
+
+            await settle(ok(post(2, "Doors open at 7")));
+            await confirmDelete(wrapper, 1);
+            await settle(ok(null));
+            expect(rowStates(wrapper)).toEqual(["message", "deleted"]);
+            expect(wrapper.findAll("[data-testid='bot-row']")[0].text()).toContain("Serve Day is Saturday");
+        });
+
+        test("a post can't be edited again until its edit is answered, so the newer words stay", async () => {
+            const wrapper = await drawTwo();
+            await saveEdit(wrapper, "Doors open at 7", 1);
+            await press(wrapper, "Edit post", 0);
+            expect(offers(wrapper, 1)).toBe(false);
+
+            await settle(ok(post(2, "Doors open at 7")));
+            await saveEdit(wrapper, "Doors open at 8", 1);
+            await settle(ok(post(2, "Doors open at 8")));
+            expect(words(wrapper)).toEqual(["Serve Day is Saturday", "Doors open at 8"]);
+            expect(wrapper.findAll("[data-testid='bot-row']")[0].text()).toContain("Doors open at 8");
+        });
+
+        test("a post still waits for its edit's answer when its bot is opened again", async () => {
+            const wrapper = await drawTwo();
+            await saveEdit(wrapper, "Serve Day is Sunday");
+            await open(wrapper, 1);
+            await open(wrapper, 0);
+            expect([offers(wrapper, 0), offers(wrapper, 1)]).toEqual([false, true]);
+
+            await settle(ok(post(1, "Serve Day is Sunday")));
+            expect(offers(wrapper, 0)).toBe(true);
+            expect(words(wrapper)).toEqual(["Serve Day is Sunday", "Doors open at 6"]);
+        });
+
+        test("a post being deleted can't be opened in the editor, and can again once the delete is refused", async () => {
+            const wrapper = await drawTwo();
+            await confirmDelete(wrapper);
+            await flushPromises();
+            expect(offers(wrapper)).toBe(false);
+
+            await settle(refused(refusal));
+            await press(wrapper, "Edit post");
+            expect(wrapper.get("[data-testid='edit-input']").element.textContent).toContain("Serve Day is Saturday");
+        });
+
+        test("two refusals are both said, neither hiding the other", async () => {
+            const wrapper = await drawTwo();
+            await saveEdit(wrapper, "Serve Day is Sunday");
+            await confirmDelete(wrapper, 1);
+            await open(wrapper, 1);
+            await settle(refused("The edit was refused."));
+            await settle(refused("The delete was refused."));
+            const all = (): string[] => wrapper.findAll("[data-testid='bots-error']").map(notice => notice.text());
+            expect(all()).toEqual(["Chip: The edit was refused.", "Chip: The delete was refused."]);
+
+            await open(wrapper, 0);
+            expect(all()).toEqual(["The edit was refused.", "The delete was refused."]);
+            await wrapper.get("[data-testid='bots-error'] [aria-label='Dismiss']").trigger("click");
+            expect(all()).toEqual(["The delete was refused."]);
+        });
+
+        // One line for each thing asked: what became of it last, and nothing once it went through.
+        test.each([
+            ["edit", async (wrapper: VueWrapper) => {
+                await saveEdit(wrapper, "Serve Day is Sunday");
+                await wrapper.findAll("[data-testid='bot-row']")[1].trigger("click");
+            }, ok(post(1, "Serve Day is Sunday"))],
+            ["delete", (wrapper: VueWrapper) => confirmDelete(wrapper), ok(null)],
+            ["turn off", (wrapper: VueWrapper) => wrapper.get("[data-testid='switch-bot-on'] [role='switch']").trigger("click"), ok({ ...chip, isActive: false })]
+        ])("the same %s refused again replaces its refusal, and once it goes through takes it away, another's left", async (_name, change, made) => {
+            const wrapper = await drawTwo();
+            const all = (): string[] => wrapper.findAll("[data-testid='bots-error']").map(notice => notice.text().replace("Chip: ", ""));
+            await confirmDelete(wrapper, 1);
+            await settle(refused("Another post's refusal."));
+
+            for (const sentence of ["Refused once.", "Refused twice."]) {
+                await change(wrapper);
+                await settle(refused(sentence));
+                expect(all()).toEqual(["Another post's refusal.", sentence]);
+                await open(wrapper, 0);
+            }
+
+            await change(wrapper);
+            await settle(made);
+            expect(all()).toEqual(["Another post's refusal."]);
+        });
+
+        test("an edit refused in its editor in view leaves no older refusal of it over the page", async () => {
+            const wrapper = await drawTwo();
+            await saveEdit(wrapper, "Serve Day is Sunday");
+            await open(wrapper, 1);
+            await settle(refused("Refused once."));
+            await open(wrapper, 0);
+            await saveEdit(wrapper, "Serve Day is Monday");
+            await settle(refused("Refused twice."));
+            expect(wrapper.get("[data-testid='edit-error']").text()).toBe("Refused twice.");
+            expect(said(wrapper)).toBeNull();
+        });
+
+        const gone = (one: BotPost): BotPost => ({ ...one, message: { ...one.message, deleted_at: "2026-12-22T00:00:00Z" } });
+        const refresh = async (): Promise<void> => {
+            document.dispatchEvent(new Event("visibilitychange"));
+            await flushPromises();
+        };
+        const comeBack = async (wrapper: VueWrapper): Promise<void> => {
+            await open(wrapper, 1);
+            await open(wrapper, 0);
+        };
+
+        // A second tab can change the post while this one waits, and the feed read again since then knows better.
+        test.each([
+            ["deleted, by a reader who left and came back", comeBack, gone(post(2, "Doors open at 6")), "deleted", "Serve Day is Saturday"],
+            ["edited again, by a reader who left and came back", comeBack, post(2, "Doors open at 8"), "message", "Doors open at 8"],
+            ["deleted, by a reader back on the tab", refresh, gone(post(2, "Doors open at 6")), "deleted", "Serve Day is Saturday"],
+            ["edited again, by a reader back on the tab", refresh, post(2, "Doors open at 8"), "message", "Doors open at 8"]
+        ])("an edit's late answer never replaces a post since seen %s", async (_name, readAgain, now, state, line) => {
+            const wrapper = await drawTwo();
+            await saveEdit(wrapper, "Doors open at 7", 1);
+            posts = [posts[0], now];
+            await readAgain(wrapper);
+            await settle(ok(post(2, "Doors open at 7")));
+
+            expect(rowStates(wrapper)).toEqual(["message", state]);
+            expect(wrapper.get("[data-testid='bot-feed']").text()).not.toContain("Doors open at 7");
+            expect(wrapper.findAll("[data-testid='bot-row']")[0].text()).toContain(line);
+            expect(wrapper.find("[data-testid='edit-input']").exists()).toBe(false);
+        });
+
+        test.each([["gone", []], ["deleted", [gone(post(2, "Doors open at 6"))]]])("a refused edit is said over the page when a reading shows its post %s, and its editor with it", async (_name, left) => {
+            const wrapper = await drawTwo();
+            await saveEdit(wrapper, "Doors open at 7", 1);
+            posts = [posts[0], ...left];
+            await refresh();
+            expect(wrapper.find("[data-testid='edit-input']").exists()).toBe(false);
+
+            await settle(refused(refusal));
+            expect(said(wrapper)).toBe(refusal);
+        });
+
+        test("an edit of a post on an older page shows its words with another post open in the editor", async () => {
+            const wrapper = await drawTwo();
+            posts = [post(1, "Serve Day is Saturday"), post(2, "Doors open at 6")];
+            await saveEdit(wrapper, "Serve Day is Sunday");
+            await press(wrapper, "Edit post", 1);
+            // the newest page no longer reaches the edited post
+            answer({ OpenBot: () => ok(detail(chip, [posts[1]], { nextCursor: 2 })) });
+            await settle(ok(post(1, "Serve Day is Sunday")));
+            expect(words(wrapper)).toContain("Serve Day is Sunday");
+        });
+
+        // The Delete button goes with the post's tools, so what opened the question can't take focus back.
+        test.each([["refused", refused(refusal), "message"], ["made", ok(null), "deleted"]])("focus rests on the post's row once its delete is confirmed, and after it is %s", async (_name, answered, state) => {
+            const wrapper = await drawTwo();
+            wrapper.findAll("[data-testid='bot-post']")[0].get<HTMLElement>("[aria-label='Delete post']").element.focus();
+            await confirmDelete(wrapper);
+            await flushPromises();
+            const row = wrapper.findAll("[data-testid='bot-feed'] [data-testid='message-row']")[0];
+            expect(document.activeElement).toBe(row.element);
+
+            await settle(answered);
+            expect(wrapper.findAll("[data-testid='bot-feed'] [data-testid='message-row']")[0].attributes("data-state")).toBe(state);
+            expect(document.activeElement).toBe(wrapper.findAll("[data-testid='bot-feed'] [data-testid='message-row']")[0].element);
+        });
+
+        test.each([
+            ["edit", (wrapper: VueWrapper) => saveEdit(wrapper, "Doors open at 7", 1), ok(post(2, "Doors open at 7")), [post(1, "Serve Day is Saturday"), post(2, "Doors open at 7")], "Doors open at 7"],
+            ["delete", (wrapper: VueWrapper) => confirmDelete(wrapper, 1), ok(null), [post(1, "Serve Day is Saturday")], "Serve Day is Saturday"]
+        ])("the %s is made: its own bot's line in the list moves, and the open bot's feed stays", async (_name, change, made, after, line) => {
+            const wrapper = await drawTwo();
+            await change(wrapper);
+            await open(wrapper, 1);
+            posts = after;
+            await settle(made);
+
+            expect(wrapper.findAll("[data-testid='bot-row']")[0].text()).toContain(line);
+            expect(words(wrapper)).toEqual(["Build passed"]);
+        });
     });
 
     // Words typed for one bot are that bot's, as chat keeps a draft for each conversation: they
@@ -1192,6 +1493,120 @@ describe("the Chat Bots page on a phone", () => {
 
         await wrapper.get("[data-testid='header-back']").trigger("click");
         expect(page(wrapper).attributes("data-pane")).toBe("list");
+    });
+
+    describe("a refusal is in view on whichever pane is shown", () => {
+        let release: Array<(value: unknown) => void> = [];
+        let comingUp: QueuedPost[] = [];
+        const press = async (wrapper: VueWrapper, selector: string): Promise<void> => {
+            await wrapper.get(selector).trigger("click");
+            await flushPromises();
+        };
+        const pick = async (wrapper: VueWrapper, index: number): Promise<void> => {
+            await wrapper.findAll("[data-testid='bot-row']")[index].trigger("click");
+            await flushPromises();
+        };
+        const settle = async (value: unknown): Promise<void> => {
+            release.shift()?.(value);
+            await flushPromises();
+        };
+        const said = (wrapper: VueWrapper): string[] => wrapper.findAll("[data-testid='bots-error']").map(notice => notice.text());
+
+        /** Whether the notice stands outside every pane, as a phone hides or covers all but one. */
+        const isAbovePanes = (wrapper: VueWrapper): boolean => !wrapper.get("[data-testid='bots-error']").element.closest(".chat-bots-side-col, .chat-bots-main, .chat-bots-panel-col");
+        const chooseFromSheet = async (wrapper: VueWrapper, label: string): Promise<void> => {
+            await wrapper.get("[data-testid='bot-feed'] [data-testid='message-row']").trigger("keydown", { key: "Enter" });
+            await wrapper.findAll(".chat-sheet-item").find(item => item.text() === label)?.trigger("click");
+            await flushPromises();
+        };
+
+        async function drawChip(): Promise<VueWrapper> {
+            const wrapper = await drawAt(375);
+            release = [];
+            comingUp = [queued("7", "2099-12-18T09:00")];
+            const held = (): Promise<unknown> => new Promise(resolve => release.push(resolve));
+            answer({
+                OpenBot: payload => ok(payload.botIdKey === "b1" ? detail(bot("b1", "Chip"), [post(1, "Serve Day is this Saturday!")], { comingUp }) : detail(bot("b2", "GitHub"))),
+                GetChannels: () => ok([prayer]),
+                EditPost: held,
+                EditScheduledPost: held,
+                RemovePost: held,
+                SetActive: held
+            });
+            await pick(wrapper, 0);
+            return wrapper;
+        }
+
+        test.each([["the same bot", [0]], ["another bot first", [1, 0]]])("an edit refused behind the list is said there, and still after opening %s", async (_name, picks) => {
+            const wrapper = await drawChip();
+            await chooseFromSheet(wrapper, "Edit post");
+            await typeEdit(wrapper, "Serve Day moved");
+            await press(wrapper, "[data-testid='edit-save']");
+            await press(wrapper, "[data-testid='header-back']");
+            await settle(refused("The edit was refused."));
+            expect(said(wrapper)).toEqual(["Chip: The edit was refused."]);
+            expect(isAbovePanes(wrapper)).toBe(true);
+
+            for (const index of picks) {
+                await pick(wrapper, index);
+            }
+            expect(said(wrapper)).toEqual(["The edit was refused."]);
+        });
+
+        test("a scheduled post's edit refused behind the list is said there too", async () => {
+            const wrapper = await drawChip();
+            await wrapper.get("[data-testid='bot-queued']").trigger("keydown", { key: "Enter" });
+            await wrapper.findAll(".chat-sheet-item").find(item => item.text() === "Edit post")?.trigger("click");
+            await flushPromises();
+            await typeEdit(wrapper, "Other words");
+            await press(wrapper, "[data-testid='edit-save']");
+            await press(wrapper, "[data-testid='header-back']");
+            await settle(refused("The change was refused."));
+            expect(said(wrapper)).toEqual(["Chip: The change was refused."]);
+        });
+
+        test("a scheduled post's edit whose answer was lost, and that a reading shows was made, is not said to have failed", async () => {
+            const wrapper = await drawChip();
+            await wrapper.get("[data-testid='bot-queued']").trigger("keydown", { key: "Enter" });
+            await wrapper.findAll(".chat-sheet-item").find(item => item.text() === "Edit post")?.trigger("click");
+            await flushPromises();
+            await typeEdit(wrapper, "Other words");
+            await press(wrapper, "[data-testid='edit-save']");
+            await press(wrapper, "[data-testid='header-back']");
+            comingUp = [queued("7", "2099-12-18T09:00", { body: "Other words", revision: 2 })];
+            await settle(refused(null, 500));
+            expect(said(wrapper)).toEqual([]);
+        });
+
+        test("a delete refused behind the panel is said there, and turning the bot off never clears it", async () => {
+            const wrapper = await drawChip();
+            await chooseFromSheet(wrapper, "Delete post");
+            await press(wrapper, "[data-testid='dialog-confirm']");
+            await press(wrapper, "[data-testid='header-about']");
+            await settle(refused("The delete was refused."));
+            expect(said(wrapper)).toEqual(["The delete was refused."]);
+            expect(isAbovePanes(wrapper)).toBe(true);
+
+            await press(wrapper, "[data-testid='switch-bot-on'] [role='switch']");
+            await settle(ok(bot("b1", "Chip", { isActive: false })));
+            await press(wrapper, "[data-testid='panel-back']");
+            expect(said(wrapper)).toEqual(["The delete was refused."]);
+        });
+
+        test.each([["the same bot", [0]], ["another bot first", [1, 0]]])("a turn off refused behind the list is said there, and still after opening %s", async (_name, picks) => {
+            const wrapper = await drawChip();
+            await press(wrapper, "[data-testid='header-about']");
+            await press(wrapper, "[data-testid='switch-bot-on'] [role='switch']");
+            await press(wrapper, "[data-testid='panel-back']");
+            await press(wrapper, "[data-testid='header-back']");
+            await settle(refused("It could not be turned off."));
+            expect(said(wrapper)).toEqual(["Chip: It could not be turned off."]);
+
+            for (const index of picks) {
+                await pick(wrapper, index);
+            }
+            expect(said(wrapper)).toEqual(["It could not be turned off."]);
+        });
     });
 
     test("opens the side panel as its own pane over the feed, the panel's Back returning to the feed", async () => {

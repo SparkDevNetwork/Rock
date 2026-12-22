@@ -35,11 +35,14 @@ export type BotQueueOptions = {
     /** Whether the bot is the one on screen. */
     isOpen: (botIdKey: string) => boolean;
 
+    /** Whether the bot's feed, and an editor in it, is in view. */
+    isFeedShown: (botIdKey: string) => boolean;
+
     /** Reads the bot's newest page and shows it where the bot is open; whether it could be read. */
     readNewest: (botIdKey: string) => Promise<boolean>;
 
-    /** Says a sentence over the bot's feed, now or once the bot is opened again. */
-    say: (botIdKey: string, sentence: string) => void;
+    /** Says over the page what became of a thing asked of the bot; null where nothing is left to say. */
+    say: (botIdKey: string, asked: string, sentence: string | null) => void;
 
     /** Brings a scheduled post into view. */
     reveal: (scheduledId: string) => void;
@@ -87,7 +90,7 @@ const changedUnreadMessage = "Your change was saved. Reload the page to see it."
  *
  * @returns The queue.
  */
-export function useBotQueue({ data, reading, isOpen, readNewest, say, reveal }: BotQueueOptions): BotQueue {
+export function useBotQueue({ data, reading, isOpen, isFeedShown, readNewest, say, reveal }: BotQueueOptions): BotQueue {
     const { detail } = reading;
     const { comingUp, queuedEdit, edit, closeEdit, beginSave, beginCancel, cancels } = useQueuedEdit(
         () => detail.value?.comingUp ?? [], post => post.notPostedReason ? null : post.at,
@@ -115,9 +118,9 @@ export function useBotQueue({ data, reading, isOpen, readNewest, say, reveal }: 
     }
 
     /**
-     * A refusal belongs to this editor, or to the bot if the person has moved on. Where the post has
-     * changed since the revision named and now holds exactly what was saved, an earlier save whose
-     * answer was lost had worked, so the editor closes as for one that was answered.
+     * A refusal belongs to this editor, and to the page where it is gone or out of view. Where the
+     * post has changed since the revision named and now holds exactly what was saved, an earlier save
+     * whose answer was lost had worked, so the editor closes as for one that was answered.
      */
     async function saveEdit(post: QueuedPost, body: string, at?: WallTime): Promise<void> {
         const botIdKey = detail.value?.bot.idKey;
@@ -127,15 +130,17 @@ export function useBotQueue({ data, reading, isOpen, readNewest, say, reveal }: 
         }
 
         const { asked, finish } = save;
+        const change = `change ${post.id}`;
         const answer = await reading.write(botIdKey, data.editScheduled(botIdKey, post.id, save.post.revision, asked.body, asked.at));
         const isShown = await readNewest(botIdKey) && isOpen(botIdKey);
         if (answer.isOk) {
             finish(null);
+            say(botIdKey, change, null);
             if (isShown) {
                 reveal(post.id);
             }
             else if (isOpen(botIdKey)) {
-                say(botIdKey, changedUnreadMessage);
+                say(botIdKey, change, changedUnreadMessage);
             }
             return;
         }
@@ -146,9 +151,9 @@ export function useBotQueue({ data, reading, isOpen, readNewest, say, reveal }: 
         if (answer.isChanged && fresh) {
             error.code = "rpc.message_changed";
         }
-        if (!finish(error, fresh, answer.isUnsure)) {
-            say(botIdKey, answer.reason);
-        }
+        // An editor that took the answer and closed found the change made after all.
+        const isSettled = finish(error, fresh, answer.isUnsure) && (isFeedShown(botIdKey) || !queuedEdit.value);
+        say(botIdKey, change, isSettled ? null : answer.reason);
     }
 
     /** Cancels the post asked about; a refusal, or an answer that was lost, is said beside what the server then has. */
@@ -160,14 +165,15 @@ export function useBotQueue({ data, reading, isOpen, readNewest, say, reveal }: 
             return;
         }
 
-        say(botIdKey, "");
+        const cancel = `cancel ${post.id}`;
         const answer = await reading.write(botIdKey, data.cancelScheduled(botIdKey, post.id, post.revision)).finally(() => cancels.delete(post.id));
         if (!answer.isOk) {
             await readNewest(botIdKey);
-            say(botIdKey, answer.isUnsure ? cancelUnconfirmed : answer.reason);
+            say(botIdKey, cancel, answer.isUnsure ? cancelUnconfirmed : answer.reason);
             return;
         }
 
+        say(botIdKey, cancel, null);
         if (isOpen(botIdKey) && detail.value) {
             detail.value = { ...detail.value, comingUp: detail.value.comingUp?.filter(one => one.id !== post.id) };
         }

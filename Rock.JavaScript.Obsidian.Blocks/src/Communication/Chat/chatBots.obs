@@ -12,6 +12,16 @@
          :data-phone="isPhone ? 'true' : 'false'"
          :data-pane="isPhone ? pane : undefined"
          data-testid="chat-bots">
+        <!-- Over every pane, as a phone shows one at a time, so what was refused is in view wherever the reader went. -->
+        <div class="chat-bots-errors">
+            <InlineNotice v-for="[asked, refusal] in refusals" :key="asked" :note="{ kind: 'error', text: refusal.text }" data-testid="bots-error">
+                <b v-if="!isOpen(refusal.idKey) || (isPhone && pane === 'list')">{{ nameOf(refusal.idKey) }}: </b>{{ refusal.text }}
+                <template #end>
+                    <IconButton icon="x" size="sm" label="Dismiss" @click="refusals.delete(asked)" />
+                </template>
+            </InlineNotice>
+        </div>
+
         <div class="chat-bots-side-col">
             <BotList :bots="bots" :selectedIdKey="selectedIdKey" :canCreate="!!config.canCreate" :isCreating="isDialogOpen && !opening.detail" @select="onSelect" @create="openDialog(null)" />
         </div>
@@ -39,13 +49,13 @@
                             @back="pane = 'list'" />
                 <EmptyState v-if="!detail" tone="error" :title="loadError" data-testid="bots-load-error" />
                 <template v-else>
-                    <InlineNotice v-if="pageError" class="chat-bots-error" :note="{ kind: 'error', text: pageError }" data-testid="bots-error" />
                     <BotFeed :posts="detail.posts"
                              :botName="detail.bot.name"
                              :canPost="detail.bot.canPost"
                              :editingId="editing?.id ?? null"
                              :editError="editing?.error ?? null"
-                             :isEditSaving="!!editing?.isSaving"
+                             :isEditSaving="!!editing && changing.has(editing.id)"
+                             :changing="changing"
                              :comingUp="comingUp"
                              :botPhotoUrl="detail.bot.photoUrl"
                              :isBotOff="!detail.bot.isActive"
@@ -143,11 +153,12 @@
 <style scoped>
 /*
     The page's frame: the bots, the open bot's feed and box, and the panel about it, in chat's own
-    columns and widths. Its height and place are the sheet's page frame, chat's own.
+    columns and widths, under what was refused. Its height and place are the sheet's page frame,
+    chat's own.
 */
 .chat-bots {
     display: grid;
-    grid-template-rows: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
     grid-template-columns: var(--chat-w-side) minmax(0, 1fr);
     background: var(--chat-surface);
 }
@@ -175,8 +186,12 @@
     margin: auto;
 }
 
-.chat-bots-error {
-    margin: 8px 20px 0;
+.chat-bots-errors {
+    grid-column: 1 / -1;
+}
+
+.chat-bots-errors > * {
+    margin: 8px 20px;
 }
 
 /* The panel's column reaches the window's foot and keeps its content above the admin footer's room, as chat's panel does. */
@@ -200,7 +215,7 @@
 .chat-bots[data-phone="true"] > .chat-bots-side-col,
 .chat-bots[data-phone="true"] > .chat-bots-main,
 .chat-bots[data-phone="true"] > .chat-bots-panel-col {
-    grid-area: 1 / 1;
+    grid-area: 2 / 1;
 }
 
 .chat-bots[data-phone="true"]:not([data-pane="list"]) > .chat-bots-side-col,
@@ -216,7 +231,7 @@
 </style>
 
 <script setup lang="ts">
-    import { computed, ComponentPublicInstance, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
+    import { computed, ComponentPublicInstance, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch } from "vue";
     import { useConfigurationValues, useInvokeBlockAction } from "@Obsidian/Utility/block";
     import { showSecurity } from "@Obsidian/Utility/dialogs";
     import { newGuid } from "@Obsidian/Utility/guid";
@@ -248,6 +263,7 @@
     import Button from "./ChatShell/ui/button.partial.obs";
     import Dialog from "./ChatShell/ui/dialog.partial.obs";
     import EmptyState from "./ChatShell/ui/emptyState.partial.obs";
+    import IconButton from "./ChatShell/ui/iconButton.partial.obs";
     import InlineNotice from "./ChatShell/ui/inlineNotice.partial.obs";
 
     /** A phone's panes, as the chat's own: the list, the open bot, and its panel over it. */
@@ -269,8 +285,8 @@
     /** The line under a bot's name in the sidebar: its last post's time and words. */
     type BotLine = Pick<ChatBot, "lastPostAt" | "lastPostPreview">;
 
-    /** The post open in chat's editor: its message, whether its save is out, and the refusal the last save met. */
-    type EditState = { id: number, isSaving: boolean, error: ChatError | null };
+    /** The post open in chat's editor: its message, and the refusal the last save met. */
+    type EditState = { id: number, error: ChatError | null };
 
     const noMention: MentionState = { people: [], isAwaiting: false, hasAnswered: false };
 
@@ -355,16 +371,23 @@
     const postingIdKeys = ref<string[]>([]);
 
     /**
-     * What is said over each bot's feed: a change the server refused that has no place of its own,
-     * such as turning the bot off. One that lands while another bot is open waits for its own.
+     * What the server refused or could not show, for each change with no place of its own in view,
+     * such as turning a bot off, and the bot it was for: the latest answer to each thing asked, by
+     * its name, until it goes through or the reader closes it.
      */
-    const pageErrors = ref<Record<string, string>>({});
+    const refusals = reactive(new Map<string, { idKey: string, text: string }>());
 
     /** Why the last older page of the open bot's posts was refused, beside the feed's Try again. */
     const olderError = ref<string | null>(null);
 
     /** The one post open in the editor, if any. */
     const editing = ref<EditState | null>(null);
+
+    /**
+     * The posts with an edit or a delete out. Such a post offers neither until it is answered, so
+     * a post has one change under way at a time and no answer can undo what a later one did.
+     */
+    const changing = reactive(new Set<number>());
 
     /** The post whose delete is being asked about. */
     const deleting = ref<BotPost | null>(null);
@@ -373,7 +396,7 @@
     const reveal = ref<FeedReveal | null>(null);
 
     /** What is scheduled as the open bot, and the changing and canceling of it. */
-    const queue = useBotQueue({ data, reading, isOpen, readNewest, say, reveal: id => reveal.value = { kind: "queued", id } });
+    const queue = useBotQueue({ data, reading, isOpen, isFeedShown, readNewest, say, reveal: id => reveal.value = { kind: "queued", id } });
     const { comingUp, queuedEdit, canceling } = queue;
 
     const isPanelClosed = ref(false);
@@ -442,9 +465,6 @@
     /** The church's clock as a scheduled post's row reads it, and its editor changes the time with it. */
     const rowLater = computed((): SendLater => ({ label: "Post later", at: null, now: scheduleNow, zoneNote: detail.value?.churchZoneNote || undefined }));
 
-    /** What is said over the open bot's feed, if anything. */
-    const pageError = computed((): string => detail.value ? pageErrors.value[detail.value.bot.idKey] ?? "" : "");
-
     /** Whether the open bot's post is out, which locks its box. */
     const isPosting = computed((): boolean => !!detail.value && postingIdKeys.value.includes(detail.value.bot.idKey));
 
@@ -496,9 +516,21 @@
         return selectedIdKey.value === idKey && detail.value?.bot.idKey === idKey;
     }
 
-    /** Says a sentence over a bot's feed, now or once it is opened again; an empty one clears it. */
-    function say(idKey: string, sentence: string): void {
-        pageErrors.value = { ...pageErrors.value, [idKey]: sentence };
+    /** Whether the bot's feed is in view, not behind a phone's list or panel. */
+    function isFeedShown(idKey: string): boolean {
+        return isOpen(idKey) && !(isPhone.value && pane.value !== "bot");
+    }
+
+    /** Says over the page what became of a thing asked of a bot, in the place of what was said of it before; null where nothing is left to say. */
+    function say(idKey: string, asked: string, text: string | null): void {
+        refusals.delete(asked);
+        if (text) {
+            refusals.set(asked, { idKey, text });
+        }
+    }
+
+    function nameOf(idKey: string): string {
+        return bots.value.find(one => one.idKey === idKey)?.name ?? "";
     }
 
     function writeDraft(idKey: string, change: Partial<BotDraft>): void {
@@ -530,11 +562,6 @@
      * who may post as it, the channels To offers. Neither request makes the reader a chat person.
      */
     async function openBot(idKey: string): Promise<void> {
-        // What was said over the bot on screen has been read; what waits over one not yet shown has not.
-        if (detail.value) {
-            say(detail.value.bot.idKey, "");
-        }
-
         selectedIdKey.value = idKey;
         reading.close();
         queue.close();
@@ -580,19 +607,21 @@
     }
 
     /**
-     * Puts the server's newer copy of a post in its place in the open bot's feed, and gives the
+     * Puts the server's newer copy of a post in its place in its bot's feed, and gives the
      * sidebar the bot's newest post still live, as the server picks it on load: an edit's new
-     * words, or after a delete the post before it, or no line.
+     * words, or after a delete the post before it, or no line. With another bot shown by now,
+     * the post's own is read again for its line.
      */
-    function keepPost(changed: BotPost): void {
+    async function keepPost(idKey: string, changed: BotPost): Promise<void> {
         const opened = detail.value;
-        if (!opened) {
+        if (opened?.bot.idKey !== idKey) {
+            await readNewest(idKey);
             return;
         }
 
         const posts = opened.posts.map(one => one.message.id === changed.message.id ? changed : one);
         detail.value = { ...opened, posts };
-        keepLine(opened.bot.idKey, newestLine(posts));
+        keepLine(idKey, newestLine(posts));
     }
 
     /** The sidebar's line from the newest of these posts still live, or no line. */
@@ -641,9 +670,9 @@
     }
 
     /** Reads the newest page to show a post or an edit Rock made and could not read back. */
-    async function showUnread(idKey: string): Promise<void> {
+    async function showUnread(idKey: string, asked: string): Promise<void> {
         if (!await readNewest(idKey) && isOpen(idKey)) {
-            say(idKey, madeUnreadMessage);
+            say(idKey, asked, madeUnreadMessage);
         }
     }
 
@@ -778,7 +807,7 @@
 
         const { idKey, value: made } = sent;
         if (!made) {
-            await showUnread(idKey);
+            await showUnread(idKey, `post ${idKey}`);
         }
         else {
             keepLine(idKey, lineOf(made));
@@ -816,7 +845,7 @@
             reveal.value = { kind: "queued", id: sent.value };
         }
         else {
-            say(sent.idKey, scheduledUnreadMessage);
+            say(sent.idKey, `schedule ${asked.id}`, scheduledUnreadMessage);
         }
     }
 
@@ -859,7 +888,7 @@
             return;
         }
         queue.closeEdit();
-        editing.value = { id: post.message.id, isSaving: false, error: null };
+        editing.value = { id: post.message.id, error: null };
     }
 
     function onEditQueued(post: QueuedPost): void {
@@ -867,53 +896,33 @@
         queue.edit(post);
     }
 
-    /**
-     * Saves an edit; a refusal stays in the editor with the server's reason, the words kept. An
-     * edit Rock made but could not read back closes the editor and reads the newest page again.
-     */
-    async function onSaveEdit(post: BotPost, body: string): Promise<void> {
-        const opened = detail.value;
-        if (!opened || editing.value?.id !== post.message.id) {
-            return;
-        }
-
-        editing.value = { ...editing.value, isSaving: true, error: null };
-        const answer = await reading.write(opened.bot.idKey, data.editPost(opened.bot.idKey, post.message.id, body));
-        if (detail.value?.bot.idKey !== opened.bot.idKey || editing.value?.id !== post.message.id) {
-            return;
-        }
-
-        if (!answer.isOk) {
-            editing.value = { ...editing.value, isSaving: false, error: editorRefusal(answer.reason) };
-            return;
-        }
-
-        editing.value = null;
-        if (answer.value) {
-            keepPost(answer.value);
-        }
-        else {
-            await showUnread(opened.bot.idKey);
-        }
+    /** Waits for a change of a bot's post, which is the only one of that post until it is answered. */
+    async function changePost<T>(idKey: string, id: number, request: Promise<BotAnswer<T>>): Promise<BotAnswer<T>> {
+        changing.add(id);
+        return await reading.write(idKey, request).finally(() => changing.delete(id));
     }
 
-    /** Deletes the post asked about; the feed then shows chat's deleted mask in its place, a refusal the red notice. */
-    async function onConfirmDelete(): Promise<void> {
-        const opened = detail.value;
-        const post = deleting.value;
-        deleting.value = null;
-        if (!opened || !post) {
+    /**
+     * Saves an edit. The answer is the bot's wherever the reader is now: a refusal stays in the
+     * editor with the server's reason, the words kept, and is said over the page where that editor
+     * is gone or out of view. An edit Rock made but could not read back reads the newest page again.
+     */
+    async function onSaveEdit(post: BotPost, body: string): Promise<void> {
+        const idKey = detail.value?.bot.idKey;
+        if (!idKey || editing.value?.id !== post.message.id) {
             return;
         }
 
-        say(opened.bot.idKey, "");
-        const answer = await reading.write(opened.bot.idKey, data.removePost(opened.bot.idKey, post.message.id));
-        if (detail.value?.bot.idKey !== opened.bot.idKey) {
-            return;
-        }
-
+        editing.value = { id: post.message.id, error: null };
+        const answer = await changePost(idKey, post.message.id, data.editPost(idKey, post.message.id, body));
+        const isEditorOpen = editing.value?.id === post.message.id
+            && !!detail.value?.posts.some(one => one.message.id === post.message.id && messageDisplay(one.message).kind === "message");
+        const asked = `edit ${post.message.id}`;
+        say(idKey, asked, answer.isOk || (isEditorOpen && isFeedShown(idKey)) ? null : answer.reason);
         if (!answer.isOk) {
-            say(opened.bot.idKey, answer.reason);
+            if (isEditorOpen) {
+                editing.value = { id: post.message.id, error: editorRefusal(answer.reason) };
+            }
             return;
         }
 
@@ -921,7 +930,28 @@
             editing.value = null;
         }
 
-        keepPost({ ...post, message: { ...post.message, deleted_at: new Date().toISOString() } });
+        // A feed read again since may hold a later change of the post, so the answer's copy only replaces the very one edited.
+        await (answer.value && detail.value?.posts.includes(post) ? keepPost(idKey, answer.value) : showUnread(idKey, asked));
+    }
+
+    /** Deletes the post asked about; its bot's feed then shows chat's deleted mask in its place, a refusal the page's red notice. */
+    async function onConfirmDelete(): Promise<void> {
+        const idKey = detail.value?.bot.idKey;
+        const post = deleting.value;
+        deleting.value = null;
+        if (!idKey || !post) {
+            return;
+        }
+
+        // The Delete button that opened the question goes with the post's tools, so focus rests on its row.
+        void focusOnceDrawn(() => rootElement?.querySelector<HTMLElement>(`[data-bot-post-id='${post.message.id}'] [data-message-id]`));
+        const answer = await changePost(idKey, post.message.id, data.removePost(idKey, post.message.id));
+        say(idKey, `delete ${post.message.id}`, answer.isOk ? null : answer.reason);
+        if (!answer.isOk) {
+            return;
+        }
+
+        await keepPost(idKey, { ...post, message: { ...post.message, deleted_at: new Date().toISOString() } });
     }
 
     /** Reads the church's emoji for the picker that opened, once; the open bot's key carries the reader's rights. */
@@ -964,8 +994,9 @@
     }
 
     /**
-     * Turns the open bot on or off. The answer moves the bot in the list wherever the reader is;
-     * its refusal, and the channels a bot turned on offers, are only for that bot while it is open.
+     * Turns the open bot on or off. The answer moves the bot in the list wherever the reader is,
+     * its refusal is said over the page, and the channels a bot turned on offers are only
+     * for that bot while it is open.
      */
     async function onSetActive(isActive: boolean): Promise<void> {
         const opened = detail.value;
@@ -973,22 +1004,14 @@
             return;
         }
 
-        say(opened.bot.idKey, "");
         const answer = await reading.write(opened.bot.idKey, data.setActive(opened.bot.idKey, isActive));
-        if (answer.isOk) {
-            keepBot(answer.value);
-        }
-
-        if (detail.value?.bot.idKey !== opened.bot.idKey) {
-            return;
-        }
-
+        say(opened.bot.idKey, `switch ${opened.bot.idKey}`, answer.isOk ? null : answer.reason);
         if (!answer.isOk) {
-            say(opened.bot.idKey, answer.reason);
             return;
         }
 
-        if (channels.value.length === 0) {
+        keepBot(answer.value);
+        if (detail.value?.bot.idKey === opened.bot.idKey && channels.value.length === 0) {
             await offerChannels(answer.value);
         }
     }
@@ -1044,7 +1067,7 @@
         }
         else if (!edited && secured) {
             // Made, but the right to its security went while the dialog was open.
-            say(secured.bot.idKey, "The bot was created, but you no longer have permission to change who can post as it.");
+            say(secured.bot.idKey, `security ${secured.bot.idKey}`, "The bot was created, but you no longer have permission to change who can post as it.");
         }
     }
 
