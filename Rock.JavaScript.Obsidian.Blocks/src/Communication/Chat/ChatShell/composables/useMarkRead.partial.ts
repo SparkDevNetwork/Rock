@@ -151,13 +151,14 @@ export function createReadTracker<K = string, A = MarkReadResult>(dependencies: 
     const held = shallowRef<{ key: K, turn: number } | null>(null);
     let holdTurn = 0;
 
-    // Each save on its way, by key, so a hold waits for the one of its room.
+    // The end of every save on its way, by key, so a hold waits for all of its room's: each blur
+    // can send one, and an older one may reach the platform after a newer one was answered.
     const inFlight = new Map<K, Promise<unknown>>();
 
-    /** Sends a save, kept as the one in flight for its key until it settles. */
+    /** Sends a save, kept as in flight for its key, with those before it, until all have settled. */
     function send(key: K, messageId: number): Promise<A | null> {
         const saving = dependencies.save(key, messageId);
-        const settled = saving.then(() => undefined, () => undefined);
+        const settled = Promise.all([inFlight.get(key), saving.catch(() => undefined)]);
         inFlight.set(key, settled);
         void settled.then(() => {
             if (inFlight.get(key) === settled) {

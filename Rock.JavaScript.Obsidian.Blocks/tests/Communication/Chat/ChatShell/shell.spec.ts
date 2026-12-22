@@ -438,9 +438,10 @@ function build(options: {
             const listCall = Object.keys(listAnswers).find(name => url.endsWith(`/rest/v1/rpc/${name}`));
             if (listCall) {
                 listCalls.push({ name: listCall, body });
-                // an answer a test gives as a function is asked of it, and may wait for the test
+                // an answer a test gives as a function is asked of it, and may wait for the test or be a refusal
                 const answer = listAnswers[listCall];
-                return fakeResponse(200, typeof answer === "function" ? await answer(body) : answer);
+                const given = typeof answer === "function" ? await answer(body) : answer;
+                return given && typeof given === "object" && "status" in given && "json" in given ? given as Response : fakeResponse(200, given);
             }
             if (url.endsWith("/functions/v1/chat-typing")) {
                 typingCalls.push({ body, headers: init.headers as Record<string, string> });
@@ -11532,5 +11533,144 @@ describe("the heartbeat's worker", () => {
         expect(h.realtimeOptions).toHaveLength(1);
         expect(h.realtimeOptions[0].worker).toBe(isWorker);
         expect(typeof h.realtimeOptions[0].reconnectAfterMs).toBe("function");
+    });
+});
+
+// A dropped live connection loses the replies sent meanwhile, and a reply is in no page of its
+// room. So whatever tells the room it moved, the rejoin or the poll before it, reads the thread left
+// open too, and a room that did not move asks for nothing more.
+describe("a reply sent while the live connection was down, in the thread left open", () => {
+    const rootId = 10;
+    const replyRow = (id: number): Record<string, unknown> => ({ id, parent_id: rootId, person_alias_guid: "a0000003-0000-4000-8000-000000000000", message_type: "text", body: `r${id}`, created_at: "2026-09-23T10:01:00Z" });
+
+    beforeEach(() => {
+        jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+        jest.spyOn(Math, "random").mockReturnValue(0.5);
+    });
+
+    afterEach(() => {
+        jest.restoreAllMocks();
+        jest.useRealTimers();
+    });
+
+    async function pass(milliseconds: number): Promise<void> {
+        await jest.advanceTimersByTimeAsync(milliseconds);
+        await settle();
+    }
+
+    /** Starts at revision 5 with the thread open on one reply; `read` answers each history call out, at a revision. */
+    async function inThread(): Promise<{ h: ReturnType<typeof build>, read: (rev: number) => Promise<void>, threadReads: () => number, replies: () => number[] | undefined, live: LiveTopic }> {
+        const h = build();
+        const read = async (rev: number): Promise<void> => {
+            for (let call = h.history[channelA]?.shift(); call; call = h.history[channelA].shift()) {
+                call.resolve(fakeResponse(200, { ...page(rootId), rev }));
+                await settle();
+            }
+        };
+        h.listAnswers["chat_get_thread_history"] = { root: page(rootId).messages[0], messages: [replyRow(11)], has_more: false, following: true, read_cursor: null, rev: 5 };
+        const starting = h.shell.start();
+        await settle();
+        await read(5);
+        await starting;
+        const live = topicOf(h, channelTopic(tenant, channelA));
+        live.status?.("SUBSCRIBED");
+        await settle();
+        await read(5);
+        await h.shell.threads.openThread(channelA, rootId);
+        return {
+            h, read, live,
+            threadReads: () => h.listCalls.filter(c => c.name === "chat_get_thread_history").length,
+            replies: () => h.shell.threads.state.thread?.replies.map(r => r.id)
+        };
+    }
+
+    const missed = { root: page(rootId).messages[0], messages: [replyRow(12), replyRow(11)], has_more: false, following: true, read_cursor: null, rev: 7 };
+
+    test("is there after the rejoin, by one more read", async () => {
+        const { h, read, threadReads, replies, live } = await inThread();
+        live.status?.("CHANNEL_ERROR", new Error("channel error: connection lost"));
+        h.listAnswers["chat_get_thread_history"] = missed;
+        live.status?.("SUBSCRIBED");
+        await settle();
+        await read(7);
+
+        expect(replies()).toEqual([11, 12]);
+        expect(threadReads()).toBe(2);
+        expect(h.shell.timelines.state(channelA)).toMatchObject({ rev: 7, isBehind: false });
+    });
+
+    test("is there after a poll, and the rejoin that follows reads the thread no more", async () => {
+        const { h, read, threadReads, replies, live } = await inThread();
+        live.status?.("CHANNEL_ERROR", new Error("channel error: connection lost"));
+        h.listAnswers["chat_get_thread_history"] = missed;
+        await pass(27_500);
+        await read(7);
+        expect(replies()).toEqual([11, 12]);
+
+        live.status?.("SUBSCRIBED");
+        await settle();
+        await read(7);
+        expect(threadReads()).toBe(2);
+    });
+
+    /** The next thread reads fail with this status, until the thread answers again. */
+    function failWith(h: ReturnType<typeof build>, status: number): void {
+        h.listAnswers["chat_get_thread_history"] = () => fakeResponse(status, { message: "Request timed out" });
+    }
+
+    test.each([408, 429, 503])("a read answered %i leaves the conversation current and says so in the thread, and Try again brings it", async status => {
+        const { h, read, replies, live } = await inThread();
+        live.status?.("CHANNEL_ERROR", new Error("channel error: connection lost"));
+        failWith(h, status);
+        live.status?.("SUBSCRIBED");
+        await settle();
+        await read(7);
+        expect(replies()).toEqual([11]);
+        expect(h.shell.threads.state.thread?.refreshError).not.toBeNull();
+        expect(h.shell.timelines.state(channelA)).toMatchObject({ rev: 7, isBehind: false });
+
+        h.listAnswers["chat_get_thread_history"] = missed;
+        h.shell.threads.refreshThread();
+        await settle();
+        expect(replies()).toEqual([11, 12]);
+        expect(h.shell.threads.state.thread?.refreshError).toBeNull();
+    });
+
+    test("a read that failed is asked again by the next rejoin, though the conversation has not moved since", async () => {
+        const { h, read, replies, live } = await inThread();
+        failWith(h, 408);
+        for (const answer of [null, missed]) {
+            if (answer) {
+                h.listAnswers["chat_get_thread_history"] = answer;
+            }
+            live.status?.("CHANNEL_ERROR", new Error("channel error: connection lost"));
+            live.status?.("SUBSCRIBED");
+            await settle();
+            await read(7);
+        }
+
+        expect(replies()).toEqual([11, 12]);
+        expect(h.shell.threads.state.thread?.refreshError).toBeNull();
+    });
+
+    test("a rejoin that missed nothing reads the thread no more", async () => {
+        const { read, threadReads, live } = await inThread();
+        live.status?.("CHANNEL_ERROR", new Error("channel error: connection lost"));
+        live.status?.("SUBSCRIBED");
+        await settle();
+        await read(5);
+
+        expect(threadReads()).toBe(1);
+    });
+
+    test("a resync of everything reads the thread once", async () => {
+        const { h, read, threadReads, replies, live } = await inThread();
+        h.listAnswers["chat_get_thread_history"] = missed;
+        live.listeners["broadcast"]?.({ event: "resync", payload: { channel_id: channelA, rev: 7 } });
+        await settle();
+        await read(7);
+
+        expect(replies()).toEqual([11, 12]);
+        expect(threadReads()).toBe(2);
     });
 });

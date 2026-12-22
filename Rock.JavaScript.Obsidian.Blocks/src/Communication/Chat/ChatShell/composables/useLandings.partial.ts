@@ -178,10 +178,14 @@ export function useLandings(dependencies: LandingDependencies): Landings {
 
     /**
      * Numbers a new landing and records the conversation it belongs to, before anything it awaits,
-     * so the open it asks for is not a leave. The message an earlier landing named goes, since
-     * only the newest lands.
+     * so the open it asks for is not a leave. The message an earlier landing named goes, and so
+     * does a window still opening for it, since only the newest lands: this one may need no window
+     * of its own, and the older one's would then replace what it landed in.
      */
     function beginLanding(channelId: string | null): number {
+        if (landingChannelId !== null) {
+            shell.value.timelines.stopOpening(landingChannelId);
+        }
         landingChannelId = channelId;
         landingMessageId.value = null;
         isLandingUnread.value = false;
