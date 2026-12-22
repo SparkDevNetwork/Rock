@@ -246,7 +246,7 @@ namespace Rock.Blocks.Communication.Chat
         {
             var page = PageCache.Get( Rock.SystemGuid.Page.CHAT_REPORTS.AsGuid() );
 
-            if ( page == null || !ChatSessionHelper.MayOpenStaffPage( page, RequestContext.CurrentPerson, RockContext ) )
+            if ( page == null || !ChatSessionHelper.MayOpenStaffPage( page, RequestContext, RockContext ) )
             {
                 return null;
             }
