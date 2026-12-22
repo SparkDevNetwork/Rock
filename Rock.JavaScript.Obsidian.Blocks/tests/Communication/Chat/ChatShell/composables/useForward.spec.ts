@@ -20,6 +20,8 @@
 import { createForwards, ForwardDependencies, forwardMax } from "../../../../../src/Communication/Chat/ChatShell/composables/useForward.partial";
 import { ActionNotice } from "../../../../../src/Communication/Chat/ChatShell/composables/useMessageActions.partial";
 import { QuoteCrossing } from "../../../../../src/Communication/Chat/ChatShell/composables/useSend.partial";
+import { MessageRevisions } from "../../../../../src/Communication/Chat/ChatShell/revisions.partial";
+import { platformMask } from "../../../../../src/Communication/Chat/ChatShell/heldMessage.partial";
 import { PersonRow, RoomPick, SidebarRow, TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 
 const prayer = "c0000001-0000-4000-8000-000000000000";
@@ -87,6 +89,8 @@ function setup(overrides: Partial<ForwardDependencies> = {}): { forwards: Return
     const notices: ActionNotice[] = [];
     const calls: string[] = [];
     const forwards = createForwards({
+        mask: platformMask,
+        revisions: new MessageRevisions(),
         searchPeople: async query => {
             calls.push(`search ${query}`);
             return { ok: true, people: [peggy, ted] };

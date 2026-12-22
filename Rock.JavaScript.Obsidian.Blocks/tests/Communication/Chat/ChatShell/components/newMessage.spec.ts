@@ -33,6 +33,7 @@ import Composer from "../../../../../src/Communication/Chat/ChatShell/components
 import NewMessage from "../../../../../src/Communication/Chat/ChatShell/components/newMessage.partial.obs";
 import { createDirectMessages, DirectMessageDependencies, DirectMessageDraft, DirectMessageLookup, PersonRow } from "../../../../../src/Communication/Chat/ChatShell/composables/useDirectMessage.partial";
 import { platformMask } from "../../../../../src/Communication/Chat/ChatShell/heldMessage.partial";
+import { MessageRevisions } from "../../../../../src/Communication/Chat/ChatShell/revisions.partial";
 import { TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 import Avatar from "../../../../../src/Communication/Chat/ChatShell/ui/avatar.partial.obs";
 import EmptyState from "../../../../../src/Communication/Chat/ChatShell/ui/emptyState.partial.obs";
@@ -197,6 +198,7 @@ describe("changing the people in New message", () => {
         let failNext = false;
         const dm = createDirectMessages({
             mask: platformMask,
+            revisions: new MessageRevisions(),
             search: async () => ({ ok: true, people: [anna, caleb] }),
             findConversation: async people => {
                 if (failNext) {
@@ -263,6 +265,7 @@ describe("the box after a first message", () => {
         const tries: { body: string, key?: string }[] = [];
         const dependencies: DirectMessageDependencies = {
             mask: platformMask,
+            revisions: new MessageRevisions(),
             search: async () => ({ ok: true, people: [anna, caleb] }),
             findConversation: async () => ({ ok: true, channelId: null }),
             startConversation: async () => ({ code: "ok", channelGuid: existing, isPending: false, message: null, personAliasGuid: null }),
@@ -1196,6 +1199,7 @@ describe("a refused start", () => {
         const answer = new Promise<void>(resolve => refuse = resolve);
         const dm = createDirectMessages({
             mask: platformMask,
+            revisions: new MessageRevisions(),
             search: async () => ({ ok: true, people: [] }),
             findConversation: async () => ({ ok: true, channelId: null }),
             startConversation: async () => {

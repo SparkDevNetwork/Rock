@@ -26,7 +26,7 @@ import { rememberedChannelKey, revealCeilingMs } from "../../../../src/Communica
 import { computed, defineComponent, h as vueH, nextTick, ref, shallowRef, toRaw, watch, watchEffect } from "vue";
 import { mount, VueWrapper } from "@vue/test-utils";
 import { Frame, useFrameView } from "../../../../src/Communication/Chat/ChatShell/composables/useFrameView.partial";
-import { HistoryPage, MentionRow, RoomPick, SidebarRow, TimelineMessage, UnreadMention } from "../../../../src/Communication/Chat/ChatShell/types.partial";
+import { HistoryPage, MentionRow, PersonRow, RoomPick, SidebarRow, TimelineMessage, UnreadMention } from "../../../../src/Communication/Chat/ChatShell/types.partial";
 import { DoorResult } from "../../../../src/Communication/Chat/ChatShell/composables/useDirectMessage.partial";
 import type { StatusChannel } from "../../../../src/Communication/Chat/ChatShell/composables/statusTabs.partial";
 import { lockedReason, noKeySentence } from "../../../../src/Communication/Chat/ChatShell/composables/useSend.partial";
@@ -5599,6 +5599,455 @@ describe("the live sidebar", () => {
             await settle();
             expect(h.shell.state.activeChannelId).toBe(channelA);
             expect(h.shell.timelines.state(channelA).messages.map(m => m.body)).toContain("m45");
+            await h.shell.stop();
+        });
+
+        // Mentions, threads and search span rooms, and each lets go of a lost room by itself.
+        type Tab = "mentions" | "threads" | "search";
+        const tabs: Tab[] = ["mentions", "threads", "search"];
+        const calls = { mentions: "chat_list_mentions", threads: "chat_list_threads", search: "chat_search_messages" };
+
+        const across = (tab: Tab, id: number): unknown => ({
+            [tab === "search" ? "results" : tab]: [channelB, channelA].map((channel_id, i) => {
+                const message = page(id + i).messages[0];
+                return tab !== "threads" ? { channel_id, message, parent_id: null, highlights: ["m"] }
+                    : { channel_id, root: message, reply_count: 1, last_reply_id: 90, last_reply_at: message.created_at, participant_count: 2, following: true, has_unread: false, mention_count: 0 };
+            }),
+            has_more: false
+        });
+
+        function openTab(h: ReturnType<typeof build>, tab: Tab): Promise<unknown> {
+            return tab === "mentions" ? h.shell.mentions.openInbox()
+                : tab === "threads" ? h.shell.threads.openList(channelA, "all")
+                    : h.shell.search.begin({ scope: "all", channelId: null, query: "orchard" });
+        }
+
+        const wordsOf = (h: ReturnType<typeof build>, tab: Tab): Array<string | null | undefined> => tab === "mentions" ? h.shell.mentions.state.inbox.rows.map(row => row.message.body)
+            : tab === "threads" ? h.shell.threads.state.list.rows.map(row => row.root.body)
+                : h.shell.search.state.rows.map(row => row.message.body);
+
+        /** Channel B leaves the sidebar, each question about it kept for the test to answer. */
+        function askedAboutB(h: ReturnType<typeof build>): Deferred<Response>[] {
+            const asked: Deferred<Response>[] = [];
+            h.bootstrap.value = { ...snapshot(), channels: snapshot().channels.filter(row => row.channel_id !== channelB) };
+            h.heldFacts[channelB] = {
+                get promise() {
+                    const question = deferred<Response>();
+                    asked.push(question);
+                    return question.promise;
+                }
+            } as unknown as Deferred<Response>;
+            personal(h, "membership.changed", { channel_id: channelB });
+            return asked;
+        }
+
+        /** Answers every read of channel A still out, and those it brings, with these messages. */
+        async function readRoomAgain(h: ReturnType<typeof build>, messages: unknown[], rev: number): Promise<void> {
+            await settle();
+            while (h.history[channelA].length > 0) {
+                h.history[channelA].shift()!.resolve(fakeResponse(200, { ...page(10), messages, rev }));
+                await settle();
+            }
+        }
+
+        const inRoomA = (h: ReturnType<typeof build>, event: string, payload: unknown): void => topicOf(h, channelTopic(tenant, channelA)).listeners["broadcast"]?.({ event, payload });
+
+        const nobodyKnows = () => fakeResponse(503, { code: "PT503", message: "rpc.unavailable" });
+
+        /** Answers every question about channel B still out, the oldest first. */
+        async function answerAll(asked: Deferred<Response>[], answer: () => Response): Promise<void> {
+            for (const question of asked.splice(0)) {
+                question.resolve(answer());
+                await settle();
+            }
+        }
+
+        /** Lets time pass until the page asks about channel B again by itself. */
+        async function askedAgain(asked: Deferred<Response>[]): Promise<void> {
+            for (let i = 0; i < 60 && asked.length === 0; i++) {
+                await jest.advanceTimersByTimeAsync(500);
+            }
+            expect(asked.length).toBeGreaterThan(0);
+        }
+
+        const isLoadingOf = (h: ReturnType<typeof build>, tab: Tab): boolean => tab === "mentions" ? h.shell.mentions.state.inbox.isLoading
+            : tab === "threads" ? h.shell.threads.state.list.isLoading : h.shell.search.state.isLoading;
+        const errorOf = (h: ReturnType<typeof build>, tab: Tab): ChatError | null => tab === "mentions" ? h.shell.mentions.state.inbox.error
+            : tab === "threads" ? h.shell.threads.state.list.error : h.shell.search.state.error;
+
+        test.each(tabs)("%s lets a room go as it leaves the sidebar and is read again once, whose answer decides though nobody can say whether the room is readable", async tab => {
+            for (const isReadable of [true, false]) {
+                const h = await startedLive();
+                const onlyB = (id: number): unknown => {
+                    const answer = across(tab, id) as Record<string, unknown[]>;
+                    const key = tab === "search" ? "results" : tab;
+                    return { ...answer, [key]: answer[key].slice(0, 1) };
+                };
+                h.listAnswers[calls[tab]] = () => onlyB(20);
+                await openTab(h, tab);
+                expect(wordsOf(h, tab)).toEqual(["m20"]);
+
+                const again = deferred<unknown>();
+                h.listAnswers[calls[tab]] = () => again.promise;
+                const asked = askedAboutB(h);
+                await settle();
+                // empty, but not said to be: the answer is on its way
+                expect([wordsOf(h, tab), isLoadingOf(h, tab)]).toEqual([[], true]);
+                await answerAll(asked, nobodyKnows);
+                personal(h, "membership.changed", { channel_id: channelB });
+                await settle();
+                again.resolve(isReadable ? onlyB(30) : { [tab === "search" ? "results" : tab]: [], has_more: false });
+                await settle();
+                expect([wordsOf(h, tab), isLoadingOf(h, tab)]).toEqual([isReadable ? ["m30"] : [], false]);
+                await h.shell.stop();
+            }
+        });
+
+        test.each(tabs)("%s says its read failed when it cannot be read again after a room left, and holds none of the room's rows", async tab => {
+            const h = await startedLive();
+            h.listAnswers[calls[tab]] = () => across(tab, 20);
+            await openTab(h, tab);
+            h.listAnswers[calls[tab]] = () => {
+                throw new TypeError("Failed to fetch");
+            };
+            const reads = h.listCalls.filter(call => call.name === calls[tab]).length;
+            const asked = askedAboutB(h);
+            await settle();
+            await answerAll(asked, denied);
+            expect(errorOf(h, tab)?.code).toBe("rpc.transport");
+            expect(wordsOf(h, tab)).toEqual(["m21"]);
+            expect(h.listCalls.filter(call => call.name === calls[tab])).toHaveLength(reads + 1);
+            await h.shell.stop();
+        });
+
+        test.each(tabs)("%s asked before a room was lost does not bring its rows in late", async tab => {
+            const h = await startedLive();
+            const held = deferred<unknown>();
+            h.listAnswers[calls[tab]] = () => held.promise;
+            const opening = openTab(h, tab);
+            await settle();
+            loseRoom(h, channelB);
+            personal(h, "membership.changed", { channel_id: channelB });
+            await settle();
+            held.resolve(across(tab, 20));
+            await opening;
+            await settle();
+            expect(wordsOf(h, tab)).toEqual(["m21"]);
+            await h.shell.stop();
+        });
+
+        test.each(tabs)("%s is read again when the room that left the sidebar is still readable, a first answer still out included", async tab => {
+            for (const isOut of [false, true]) {
+                const h = await startedLive();
+                const held = deferred<unknown>();
+                h.listAnswers[calls[tab]] = () => isOut ? held.promise : across(tab, 20);
+                const opening = openTab(h, tab);
+                await settle();
+                h.listAnswers[calls[tab]] = () => across(tab, 30);
+                const asked = askedAboutB(h);
+                await settle();
+                asked.forEach(question => question.resolve(fakeResponse(200, memberFacts(channelB, { is_member: false }))));
+                await settle();
+                held.resolve(across(tab, 20));
+                await opening;
+                await settle();
+                expect(wordsOf(h, tab)).toEqual(["m30", "m31"]);
+                expect([h.shell.mentions.state.inbox.isLoading, h.shell.threads.state.list.isLoading, h.shell.search.state.isLoading]).toEqual([false, false, false]);
+                await h.shell.stop();
+            }
+        });
+
+        test.each(["not known", "refused, then not known"])("the room on screen goes when whether it is readable is %s, comes back once it is, and closes for good when it is not", async how => {
+            for (const isReadable of [true, false]) {
+                jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+                try {
+                    const h = await startedLive();
+                    const toB = h.shell.selectChannel(channelB);
+                    await settle();
+                    answerHistory(h, channelB, 20);
+                    await toB;
+                    const asked = askedAboutB(h);
+                    await settle();
+                    if (how.startsWith("refused")) {
+                        personal(h, "membership.changed", { channel_id: channelB });
+                        await settle();
+                        expect(asked.length).toBeGreaterThan(1);
+                        asked.shift()!.resolve(denied());
+                    }
+                    await answerAll(asked, nobodyKnows);
+                    expect(h.shell.state.activeChannelId).toBeNull();
+                    expect(h.shell.timelines.state(channelB).messages).toEqual([]);
+                    expect(h.shell.state.errors.map(error => error.code)).not.toContain("rt.read_revoked");
+
+                    await askedAgain(asked);
+                    h.history[channelB].splice(0);
+                    await answerAll(asked, () => isReadable ? fakeResponse(200, memberFacts(channelB, { is_member: false })) : denied());
+                    if (isReadable) {
+                        answerHistory(h, channelB, 21);
+                        await settle();
+                    }
+                    expect(h.shell.state.activeChannelId).toBe(isReadable ? channelB : null);
+                    expect(h.shell.timelines.state(channelB).messages.map(m => m.body)).toEqual(isReadable ? ["m21"] : []);
+                    expect(h.shell.state.errors.filter(error => error.code === "rt.read_revoked")).toHaveLength(isReadable ? 0 : 1);
+                    await h.shell.stop();
+                }
+                finally {
+                    jest.useRealTimers();
+                }
+            }
+        });
+
+        test.each(["refused", "not known"])("a room the person hid and then lost leaves search and its own held messages, the answer %s", async how => {
+            const h = await startedLive();
+            const toB = h.shell.selectChannel(channelB);
+            await settle();
+            answerHistory(h, channelB, 20);
+            await toB;
+            const back = h.shell.selectChannel(channelA);
+            await readRoomAgain(h, page(10).messages, 1);
+            await back;
+            h.shell.channels.setSidebar(snapshot().channels.filter(row => row.channel_id !== channelB));
+            h.listAnswers.chat_search_messages = () => across("search", 20);
+            await openTab(h, "search");
+            expect(wordsOf(h, "search")).toEqual(["m20", "m21"]);
+
+            // the platform's own search holds only what the person may read
+            h.listAnswers.chat_search_messages = () => ({ results: [{ channel_id: channelA, message: page(21).messages[0], parent_id: null, highlights: ["m"] }], has_more: false });
+            const asked = askedAboutB(h);
+            await settle();
+            await answerAll(asked, how === "refused" ? denied : nobodyKnows);
+            expect(wordsOf(h, "search")).toEqual(["m21"]);
+            expect(h.shell.timelines.state(channelB).messages).toEqual([]);
+            await h.shell.stop();
+        });
+
+        test("New message's look asked before its conversation was lost does not land after", async () => {
+            const h = await startedLive();
+            h.foundDm.value = channelB;
+            h.shell.directMessages.begin([{ person_alias_guid: "ben-okafor", nick_name: "Ben", last_name: "Okafor", avatar_url: null, campus_id: null } as unknown as PersonRow]);
+            await settle();
+            const look = h.history[channelB].shift()!;
+            loseRoom(h, channelB);
+            personal(h, "membership.changed", { channel_id: channelB });
+            await settle();
+            look.resolve(fakeResponse(200, { ...page(20), rev: 10 }));
+            await settle();
+            expect(h.shell.directMessages.recent ?? []).toEqual([]);
+            await h.shell.stop();
+        });
+
+        test("a quote read as hidden stays so when an older edit of its original is heard late", async () => {
+            const h = await startedLive();
+            await readRoomAgain(h, page(40).messages, 1);
+            inRoomA(h, "message.visibility", { id: 10, state: "hidden", notice: "Under review", rev: 2 });
+            inRoomA(h, "message.visibility", { id: 10, state: "visible", notice: null, body: "m10", rev: 3 });
+            const quoted = { ...page(10).messages[0], body: null, visibility: "hidden" };
+            personal(h, "resync", {});
+            await readRoomAgain(h, [page(40).messages[0], { ...page(41).messages[0], quoted_message_id: 10, quoted }], 6);
+            inRoomA(h, "message.edited", { id: 10, body: "withheld words", pieces: null, edited_at: "2026-10-19T09:30:00Z", rev: 4 });
+            const row = h.shell.timelines.state(channelA).messages.find(message => message.id === 41);
+            expect(row?.quoted).toMatchObject({ body: null, visibility: "hidden" });
+            await h.shell.stop();
+        });
+
+        test.each([
+            // the reader's marks as held, the thread as the page read before the event says it, the event's reply count, and the marks after
+            ["a missed reply stays unread though an older one is deleted", 1, false, { count: 2, isUnread: true }, 1, true],
+            ["a new reply stays unread though it was read elsewhere just before", 1, true, { count: 1, isUnread: false }, 2, true],
+            ["a thread with no reply left is read", 1, false, { count: 2, isUnread: true }, 0, false]
+        ])("%s, the event heard while the room is read again", async (_what, heldCount, isHeldUnread, read, count, isUnread) => {
+            const h = await startedLive();
+            const root = (replies: number, isRootUnread: boolean): unknown => ({
+                ...page(10).messages[0], reply_count: replies, thread_following: true, thread_unread: isRootUnread, participant_count: 1, last_reply_at: "2026-09-23T10:01:00Z", repliers: []
+            });
+            await readRoomAgain(h, page(10).messages, 3);
+            personal(h, "resync", {});
+            await readRoomAgain(h, [root(heldCount, isHeldUnread)], 3);
+            // the rejoin reads ahead, then the held messages again, which the event finds still out
+            topicOf(h, channelTopic(tenant, channelA)).status?.("SUBSCRIBED");
+            await settle();
+            h.history[channelA].shift()!.resolve(fakeResponse(200, { ...page(10), messages: [], rev: 5 }));
+            await settle();
+            expect(h.history[channelA]).toHaveLength(1);
+            inRoomA(h, "thread.updated", {
+                channel_id: channelA, root_id: 10, reply_count: count, participant_count: 1, last_reply_at: "2026-09-23T10:02:00Z", rev: 6,
+                repliers: [{ person_alias_guid: "a0000003-0000-4000-8000-000000000000", nick_name: "Ben", last_name: "Test", avatar_url: null }]
+            });
+            h.history[channelA].shift()!.resolve(fakeResponse(200, { ...page(10), messages: [root(read.count, read.isUnread)], rev: 5 }));
+            await settle();
+            expect(h.shell.timelines.state(channelA).messages.find(message => message.id === 10)).toMatchObject({ reply_count: count, thread_unread: isUnread });
+            await h.shell.stop();
+        });
+
+        test("a refusal reaches the room though a newer question about it was asked meanwhile", async () => {
+            const h = await startedLive();
+            const toB = h.shell.selectChannel(channelB);
+            await settle();
+            answerHistory(h, channelB, 20);
+            await toB;
+            const back = h.shell.selectChannel(channelA);
+            await readRoomAgain(h, page(10).messages, 1);
+            await back;
+            expect(h.shell.timelines.state(channelB).messages).toHaveLength(1);
+
+            const asked = askedAboutB(h);
+            await settle();
+            const first = asked.length;
+            personal(h, "membership.changed", { channel_id: channelB });
+            await settle();
+            expect(asked.length).toBeGreaterThan(first);
+            for (const question of asked) {
+                question.resolve(denied());
+                await settle();
+            }
+            expect(h.shell.timelines.state(channelB).messages).toEqual([]);
+            await h.shell.stop();
+        });
+
+        test.each(["late", "lost"])("a message shown again and hidden again leaves search though only a page of its room says so, the live events %s", async fate => {
+            const h = await startedLive();
+            const hiddenOne = page(10).messages[0];
+            const hide = (rev: number): void => inRoomA(h, "message.visibility", { id: 10, state: "hidden", notice: "Under review", rev });
+            h.listAnswers.chat_search_messages = () => ({ results: [{ channel_id: channelA, message: { ...hiddenOne }, parent_id: null, highlights: ["m"] }], has_more: false });
+            await openTab(h, "search");
+            hide(11);
+            expect(wordsOf(h, "search")).toEqual([null]);
+            // shown again by the moderator, and searched for again: the answer holds the words rightly
+            await h.shell.search.run();
+            expect(wordsOf(h, "search")).toEqual(["m10"]);
+
+            personal(h, "resync", {});
+            await readRoomAgain(h, [{ ...hiddenOne, body: null, visibility: "hidden", visibility_notice: "Under review" }], 13);
+            if (fate === "late") {
+                inRoomA(h, "message.visibility", { id: 10, state: "visible", notice: null, body: "m10", rev: 12 });
+                hide(13);
+            }
+            expect(wordsOf(h, "search")).toEqual([null]);
+            expect(h.shell.search.state.rows[0].highlights).toEqual([]);
+            await h.shell.stop();
+        });
+
+        const quoteCarriers: Array<[string, (h: ReturnType<typeof build>, original: TimelineMessage) => Promise<() => unknown>]> = [
+            ["a message still sending", async (h, original) => {
+                h.heldSends.value = [];
+                h.shell.messageActions.startQuote(quoteKey(channelA), original);
+                void h.shell.send("my answer");
+                await settle();
+                return () => h.shell.sender.pending(channelA)[0].quoted;
+            }],
+            ["a message not sent", async (h, original) => {
+                h.sendRefusals.value = [{ status: 500, body: { code: "XX000", message: "boom" } }];
+                h.shell.messageActions.startQuote(quoteKey(channelA), original);
+                void h.shell.send("my answer");
+                await settle();
+                expect(h.shell.sender.pending(channelA)[0].status).toBe("failed");
+                return () => h.shell.sender.pending(channelA)[0].quoted;
+            }],
+            ["a forward not sent", async (h, original) => {
+                h.sendRefusals.value = [{ status: 500, body: { code: "XX000", message: "boom" } }];
+                const { forwards } = h.shell;
+                forwards.ask(channelA, original);
+                forwards.chooseRoom({ channel_id: channelB, name: "Facilities", is_public: true, icon_url: null } as Parameters<typeof forwards.chooseRoom>[0]);
+                await forwards.confirm();
+                await settle();
+                return () => h.shell.sender.pending(channelB)[0].quoted;
+            }],
+            ["Forward's open dialog", async (h, original) => {
+                h.shell.forwards.ask(channelA, original);
+                return () => h.shell.forwards.state.message;
+            }],
+            ["the message box", async (h, original) => {
+                h.shell.messageActions.startQuote(quoteKey(channelA), original);
+                return () => h.shell.messageActions.state.quotes[quoteKey(channelA)];
+            }]
+        ];
+
+        test.each(quoteCarriers)("the quote in %s loses its words when the original goes after its room was read again", async (_where, carry) => {
+            const h = await startedLive();
+            await readRoomAgain(h, page(10).messages, 10);
+            const original = h.shell.timelines.state(channelA).messages[0];
+            const quoted = await carry(h, original);
+            expect(quoted()).toMatchObject({ id: 10, body: "m10" });
+
+            personal(h, "resync", {});
+            await readRoomAgain(h, [{ ...page(10).messages[0], reply_count: 1 }], 11);
+            inRoomA(h, "message.deleted", { id: 10, deleted_at: "2026-10-19T10:00:00Z", rev: 12 });
+
+            expect(quoted()).toMatchObject({ id: 10, body: null, deleted_at: "2026-10-19T10:00:00Z" });
+            await h.shell.stop();
+        });
+
+        test("a quote put back in the box by a refused send comes back without the words withdrawn meanwhile", async () => {
+            const h = await startedLive();
+            await readRoomAgain(h, page(10).messages, 10);
+            const original = JSON.parse(JSON.stringify(h.shell.timelines.state(channelA).messages[0]));
+            inRoomA(h, "message.deleted", { id: 10, deleted_at: "2026-10-19T10:00:00Z", rev: 12 });
+
+            h.shell.messageActions.startQuote(quoteKey(channelA), original);
+
+            expect(h.shell.messageActions.state.quotes[quoteKey(channelA)]).toMatchObject({ id: 10, body: null, deleted_at: "2026-10-19T10:00:00Z" });
+            await h.shell.stop();
+        });
+
+        test("a forward's frozen words take no edit, and go when the original does", async () => {
+            const h = await startedLive();
+            await readRoomAgain(h, page(10).messages, 10);
+            const quoted = await quoteCarriers[2][1](h, h.shell.timelines.state(channelA).messages[0]);
+
+            inRoomA(h, "message.edited", { id: 10, body: "other words", pieces: null, edited_at: "2026-10-19T09:30:00Z", rev: 11 });
+            expect(quoted()).toMatchObject({ body: "m10", kind: "forward" });
+            inRoomA(h, "message.visibility", { id: 10, state: "hidden", notice: "Under review", rev: 12 });
+            expect(quoted()).toMatchObject({ body: null, visibility: "hidden", kind: "forward" });
+            await h.shell.stop();
+        });
+
+        test("New message's look at a found conversation follows a delete heard while its read was out, and one heard after", async () => {
+            const h = await startedLive();
+            h.foundDm.value = channelA;
+            await readRoomAgain(h, page(10).messages, 10);
+            h.shell.directMessages.begin([{ person_alias_guid: "ben-okafor", nick_name: "Ben", last_name: "Okafor", avatar_url: null, campus_id: null } as PersonRow]);
+            await settle();
+            inRoomA(h, "message.deleted", { id: 10, deleted_at: "2026-10-19T10:00:00Z", rev: 11 });
+            h.history[channelA].shift()!.resolve(fakeResponse(200, { ...page(10), messages: [page(10).messages[0], page(9).messages[0]], rev: 10 }));
+            await settle();
+            expect(h.shell.directMessages.recent?.map(m => m.body)).toEqual(["m9", null]);
+
+            inRoomA(h, "message.deleted", { id: 9, deleted_at: "2026-10-19T10:01:00Z", rev: 12 });
+            expect(h.shell.directMessages.recent?.map(m => m.body)).toEqual([null, null]);
+            await h.shell.stop();
+        });
+
+        // The reader's own marks on a thread carry no revision, so a page read before them must not undo them.
+        type Marks = { thread_following: boolean, thread_unread: boolean };
+        const ownMarks: Array<[string, Marks, (h: ReturnType<typeof build>) => Promise<unknown>, Marks]> = [
+            ["reading a thread and closing it", { thread_following: true, thread_unread: true }, async h => {
+                h.shell.threads.seen(23);
+                await h.shell.threads.closeThread();
+            }, { thread_following: true, thread_unread: false }],
+            ["unfollowing a thread", { thread_following: true, thread_unread: true }, h => h.shell.threads.follow(10, false), { thread_following: false, thread_unread: false }],
+            ["following a thread", { thread_following: false, thread_unread: false }, h => h.shell.threads.follow(10, true), { thread_following: true, thread_unread: false }],
+            ["replying in a thread", { thread_following: false, thread_unread: false }, async h => h.shell.threads.upsertReply(channelA, { ...page(24).messages[0], parent_id: 10 }), { thread_following: true, thread_unread: false }]
+        ];
+
+        test.each(ownMarks)("%s stands though a page of the room read before it lands after it", async (_what, before, act, after) => {
+            const h = await startedLive();
+            const root = (marks: Marks): TimelineMessage => ({ ...page(10).messages[0], reply_count: 3, ...marks });
+            await readRoomAgain(h, [root(before)], 10);
+            h.listAnswers.chat_get_thread_history = () => ({ root: root(before), messages: [{ ...page(23).messages[0], parent_id: 10 }], following: before.thread_following, read_cursor: 22, has_more: false, rev: 10 });
+            h.listAnswers.chat_mark_thread_read = { read_cursor: 23, last_reply_id: 23, thread_unread: false };
+            h.listAnswers.chat_follow_thread = (body: { p_follow: boolean }) => ({ following: body.p_follow, read_cursor: null });
+
+            personal(h, "resync", {});
+            await settle();
+            const early = h.history[channelA].shift()!;
+            await h.shell.threads.openThread(channelA, 10);
+            await act(h);
+            await h.shell.threads.closeThread();
+            await settle();
+            early.resolve(fakeResponse(200, { ...page(10), messages: [root(before)], rev: 10 }));
+            await settle();
+
+            expect(h.shell.timelines.state(channelA).messages[0]).toMatchObject(after);
             await h.shell.stop();
         });
     });

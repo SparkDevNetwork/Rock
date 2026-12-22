@@ -22,6 +22,8 @@
 import { createSender } from "../../../../src/Communication/Chat/ChatShell/composables/useSend.partial";
 import { TimelineMessage } from "../../../../src/Communication/Chat/ChatShell/types.partial";
 import { createMessageMotion } from "../../../../src/Communication/Chat/ChatShell/messageMotion.partial";
+import { MessageRevisions } from "../../../../src/Communication/Chat/ChatShell/revisions.partial";
+import { platformMask } from "../../../../src/Communication/Chat/ChatShell/heldMessage.partial";
 
 export const channelId = "c0000001-0000-4000-8000-000000000000";
 export const me = "a0000001-0000-4000-8000-000000000000";
@@ -53,7 +55,8 @@ export async function sendAnswer(facts: Facts): Promise<TimelineMessage> {
     const sender = createSender({
         motion: createMessageMotion(),
         send: async () => ({ ok: true, id: facts.id, createdAt: facts.createdAt ?? nine, notice: null, pieces: null, blocks: null }),
-        timelines: { upsert: capture },
+        timelines: { upsert: capture, copies: () => [], revisions: new MessageRevisions() },
+        mask: platformMask,
         onReplyConfirmed: capture,
         personAliasGuid: facts.sender ?? me,
         newLocalId: () => facts.key ?? "k-answer"
