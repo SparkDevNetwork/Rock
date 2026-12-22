@@ -28,6 +28,7 @@ using Newtonsoft.Json.Linq;
 using Rock.AI.Agent.Mcp;
 using Rock.Communication.Chat.Platform.Ai;
 using Rock.Communication.Chat.Platform.Configuration;
+using Rock.Communication.Chat.Platform.Session;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Enums.AI.Agent;
@@ -650,6 +651,19 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
 
             SeedAgent( AssistantGuid );
             StringAssert.EndsWith( ChatAiAccess.ReadAssistantUrl( _person, rockContext ), "/page/" + page.Id );
+        }
+
+        [TestMethod]
+        public void AssistantUrl_IsEmpty_WhereTheAssistantHasNoPage()
+        {
+            var rockContext = _scope.App.CreateRockContext();
+            SeedAgent( AssistantGuid );
+            Assert.IsNotNull( AIAgentCache.Get( AssistantGuid, rockContext ) );
+
+            var url = ChatAiAccess.ReadAssistantUrl( _person, rockContext );
+
+            Assert.IsNull( url );
+            Assert.IsNull( ChatSessionHelper.ToPublicUrl( "https://church.example/", url ), "in the phone app" );
         }
 
         #endregion Where to find it
