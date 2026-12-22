@@ -286,12 +286,10 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
      * after it this way.
      */
     function shown(rows: MentionRow[], asked: number): MentionRow[] {
-        return revisions.readable(rows, asked)
-            .map(row => {
-                const message = mask(revisions.read(row.channel_id, row.message, null, asked));
-                return message === row.message ? row : { ...row, message };
-            })
-            .filter(row => !row.message.blocked);
+        return revisions.readRows(rows, asked, row => row.message, (row, read) => {
+            const message = mask(read);
+            return message === row.message ? row : { ...row, message };
+        }).filter(row => !row.message.blocked);
     }
 
     let isStopped = false;
@@ -301,6 +299,15 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
     revisions.register(dependencies.mask, (channelId, id, update) => {
         if (isInboxShown) {
             update(state.inbox.rows.find(row => row.channel_id === channelId && row.message.id === id)?.message);
+        }
+    },
+    (channelId, isRefused) => {
+        const { inbox } = state;
+        const held = inbox.rows.length;
+        inbox.rows = inbox.rows.filter(row => row.channel_id !== channelId);
+        if (isInboxShown && !isRefused && (inbox.rows.length < held || inbox.isLoading || inbox.isRefreshing)) {
+            inbox.isLoading = inbox.rows.length === 0;
+            void refreshInbox();
         }
     });
 
@@ -540,6 +547,8 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
         state.inbox.isLoadingOlder = false;
         const error = await loadFirstPage(generation);
         if (generation === inboxGeneration && !isStopped) {
+            // it may have replaced the opening's own read, whose loading it then ends
+            state.inbox.isLoading = false;
             state.inbox.isRefreshing = false;
             state.inbox.error = error;
         }

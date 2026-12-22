@@ -40,6 +40,7 @@ import { CallResult } from "../platformCall.partial";
 import { CardPlace, ChatError, DisplayPiece, MarkUnreadAnswer, MessageAction, MessageMetadata, MessagePinnedEvent, RoomKind, TimelineMessage } from "../types.partial";
 import { Timelines } from "./useHistory.partial";
 import { maskHeld, MessageMask } from "../heldMessage.partial";
+import { layNewer, layOnQuote } from "../revisions.partial";
 import { messageLinkOf } from "../messageLink.partial";
 import { Threads, ThreadPlace, threadPlaceOf } from "./useThreads.partial";
 import type { NoticeAction, NoticeTone } from "../ui/notices.partial";
@@ -700,6 +701,21 @@ export function messageText(message: Pick<TimelineMessage, "body" | "pieces">): 
 export function createMessageActions(dependencies: MessageActionsDependencies): MessageActions {
     const state = reactive<MessageActionsState>({ editing: null, confirmingDelete: null, quotes: {}, crossings: {} }) as MessageActionsState;
     const mask = dependencies.mask;
+    const { revisions } = dependencies.timelines;
+
+    revisions.register(mask, (_channelId, id, update) => {
+        for (const [key, message] of Object.entries(state.quotes)) {
+            if (message.id === id) {
+                update(message);
+                const crossing = state.crossings[key];
+                if (crossing) {
+                    crossing.quoted = layOnQuote(revisions.ledger, crossing.quoted);
+                }
+            }
+        }
+    },
+    // a quote waits in its own conversation's box, which goes from the screen with that conversation
+    () => { });
 
     let isStopped = false;
 
@@ -1072,8 +1088,9 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
 
         startQuote: (key: string, message: TimelineMessage, crossing?: QuoteCrossing): void => {
             if (!isStopped) {
-                // the message may be one kept since the people blocked changed, as a quote an expired GIF gives back
-                state.quotes[key] = mask(message);
+                // the message may be one kept a while, as a quote a refused send gives back: it takes
+                // what was heard of it since, and the people blocked as they now stand
+                state.quotes[key] = mask(layNewer(revisions.ledger, message, null));
                 // a quote started in place of one that crossed rooms crosses nothing
                 if (crossing) {
                     state.crossings[key] = crossing;

@@ -29,7 +29,7 @@ import {
     platformMask
 } from "../../../../../src/Communication/Chat/ChatShell/heldMessage.partial";
 import { createBlocks } from "../../../../../src/Communication/Chat/ChatShell/composables/useBlocks.partial";
-import { AttachmentItem, HistoryPage, TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
+import { AttachmentItem, HistoryPage, Reaction, TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 import { anna, channelId as shapesChannel, liveCreated, pageRow, sendAnswer } from "../messageShapes";
 import { createThreads } from "../../../../../src/Communication/Chat/ChatShell/composables/useThreads.partial";
 import { createMessageMotion } from "../../../../../src/Communication/Chat/ChatShell/messageMotion.partial";
@@ -325,9 +325,9 @@ describe("createTimelines", () => {
         await timelines.onJoined(channel);
 
         // a rejoin reads the root again; Ben replies while that page is on its way, and the
-        // threads have marked the followed root unread before the timeline records the counts
+        // threads record the followed root unread before the timeline records the counts
         const rejoining = timelines.onJoined(channel);
-        timelines.state(channel).messages[0].thread_unread = true;
+        timelines.markThread(channel, 10, { thread_unread: true });
         timelines.applyEvent(channel, "thread.updated", {
             channel_id: channel, root_id: 10, reply_count: 2, last_reply_at: "2026-09-23T10:05:00Z", participant_count: 2, repliers: [ben, anna], rev: 2
         });
@@ -1964,6 +1964,92 @@ describe("a block, as what is held is masked where it is written", () => {
         expect(h.timelines.state(channel).hasMore).toBe(true);
     });
 
+    test("what no revision orders is judged each by its own time: a reaction heard during a read keeps an older read mark from hiding a new reply, and the other way round", async () => {
+        const chip = (emoji: string): Reaction => ({ emoji, count: 1, mine: false } as unknown as Reaction);
+        const answers: Array<Deferred<HistoryPage>> = [];
+        const { timelines } = masked(() => {
+            answers.push(deferred<HistoryPage>());
+            return answers[answers.length - 1].promise;
+        });
+        const row = (id: number, reactions: Reaction[]): TimelineMessage => ({ ...message(id), reply_count: 2, thread_following: true, thread_unread: true, reactions });
+        const read = async (during: () => void, rows: TimelineMessage[]): Promise<void> => {
+            const loading = timelines.loadNewest(channel);
+            during();
+            answers.pop()!.resolve({ messages: rows, read_cursor: null, unread_count: 0, first_unread_id: null, has_more: false });
+            await loading;
+        };
+        await read(() => undefined, [row(1, []), row(2, [])]);
+
+        timelines.markThread(channel, 1, { thread_unread: false });
+        timelines.recordReactions(2, [chip("old")]);
+        await read(() => {
+            timelines.recordReactions(1, [chip("new")]);
+            timelines.markThread(channel, 2, { thread_unread: false });
+        }, [row(1, []), row(2, [chip("page")])]);
+
+        const [first, second] = timelines.state(channel).messages;
+        expect(first).toMatchObject({ thread_unread: true, reactions: [{ emoji: "new" }] });
+        expect(second).toMatchObject({ thread_unread: false, reactions: [{ emoji: "page" }] });
+    });
+
+    /**
+     * The open room scrolled back to its first message, rows 1 to count, answered at the revision it
+     * stands at. The catch-up's page is 2 and its bound 3, so its reread leaves the older rows out.
+     */
+    async function scrolledBack(count: number): Promise<{ timelines: ReturnType<typeof createTimelines>, fetches: Array<{ limit: number, beforeId?: number, afterId?: number }>, room: { rev: number, deleted: number[], newest: number }, bodies: () => Array<string | null | undefined> }> {
+        const fetches: Array<{ limit: number, beforeId?: number, afterId?: number }> = [];
+        const room = { rev: 10, deleted: [] as number[], newest: count };
+        const { timelines } = masked(async (_c, options) => {
+            fetches.push(options);
+            const all = Array.from({ length: room.newest }, (_, i) => room.deleted.includes(i + 1) ? { ...message(i + 1), body: null, deleted_at: "t" } : message(i + 1));
+            const run = options.afterId !== undefined ? all.filter(m => m.id > (options.afterId as number)).slice(0, options.limit)
+                : options.beforeId !== undefined ? all.filter(m => m.id < (options.beforeId as number)).slice(-options.limit) : all;
+            return { messages: run, rev: room.rev, read_cursor: null, unread_count: 0, first_unread_id: null, has_more: options.afterId !== undefined ? run.length > 0 && run[run.length - 1].id < room.newest : run.length > 0 && run[0].id > 1 };
+        }, { page: 2, max: 3 });
+        await timelines.loadNewest(channel);
+        await timelines.onJoined(channel);
+        fetches.length = 0;
+        return { timelines, fetches, room, bodies: () => timelines.state(channel).messages.map(m => m.body) };
+    }
+
+    test.each(["the connection dropped", "the room was left and opened again"])("words deleted further back than the catch-up rereads go too, the reader's place kept, after %s", async what => {
+        const h = await scrolledBack(6);
+        if (what.startsWith("the room")) {
+            h.timelines.leave(channel);
+        }
+        Object.assign(h.room, { rev: 13, deleted: [1, 5], newest: 7 });
+
+        await h.timelines.onJoined(channel);
+        await settle();
+
+        expect(h.bodies()).toEqual([null, "m2", "m3", "m4", null, "m6", "m7"]);
+        // the newest first, then what is older, newest first
+        expect(readsBefore(h.fetches)).toEqual([4, 2]);
+        expect(h.timelines.state(channel).hasMore).toBe(false);
+        expect(h.timelines.state(channel).rev).toBe(13);
+    });
+
+    test("a reader further back than two bounds lets go of what neither read, and scrolls to it again", async () => {
+        const h = await scrolledBack(12);
+        Object.assign(h.room, { rev: 13, deleted: [1] });
+
+        await h.timelines.onJoined(channel);
+        await settle();
+
+        expect(ids(h.timelines.state(channel).messages)).toEqual([6, 7, 8, 9, 10, 11, 12]);
+        expect(h.timelines.state(channel).hasMore).toBe(true);
+    });
+
+    test("a reconnect in a room that has not moved asks nothing more of a reader scrolled back", async () => {
+        const h = await scrolledBack(12);
+
+        await h.timelines.onJoined(channel);
+        await settle();
+
+        expect(h.fetches).toEqual([{ limit: 2, afterId: 12 }]);
+        expect(ids(h.timelines.state(channel).messages)).toHaveLength(12);
+    });
+
     test("an unblock in the open room reads only the pages that hold one of his rows, skipping those between", async () => {
         const h = await heldPastBound(12, id => id === 2 || id === 9);
 
@@ -2658,7 +2744,7 @@ describe("the room's revision", () => {
      * and the random draw in the test's hands. The rules are the cells' own, so no cell moves when
      * a default does.
      */
-    function setup(answers: Array<HistoryPage | Deferred<HistoryPage>>, options: { max?: number, page?: number, now?: () => number, random?: () => number, onGap?: (channelId: string) => void } = {}): {
+    function setup(answers: Array<HistoryPage | Deferred<HistoryPage>>, options: { max?: number, page?: number, now?: () => number, random?: () => number, onGap?: (channelId: string) => void, onCaughtUp?: Parameters<typeof createTimelines>[0]["onCaughtUp"] } = {}): {
         timelines: ReturnType<typeof createTimelines>,
         fetches: Fetch[],
         clock: ReturnType<typeof timers>,
@@ -2677,6 +2763,7 @@ describe("the room's revision", () => {
             now: options.now ?? (() => 0),
             random: options.random ?? (() => 0.5),
             onGap: options.onGap,
+            onCaughtUp: options.onCaughtUp,
             applyReaction: (_c, event, payload) => reactions.push({ event, payload }),
             fetchPage: (_c, asked) => {
                 fetches.push(asked);
@@ -3013,6 +3100,37 @@ describe("the room's revision", () => {
         expect(timelines.state(channel).rev).toBe(6);
     });
 
+    // A reply moves the room's revision and is in none of the room's pages, so its open thread is
+    // told what the room was caught up to, whoever asked for the pass, and the room waits for nothing.
+    test.each([["a rejoin", true], ["a poll while the topic is down", false]])("%s tells what it caught up to, once the room holds it, and whether it moved", async (_name, isRejoin) => {
+        const told: unknown[] = [];
+        const { timelines } = setup([revPage([1, 2, 3], 5), revPage([], 5), revPage([4], 7), revPage([1, 2, 3, 4], 7), revPage([], 7)], {
+            onCaughtUp: (_c, rev, isMoved) => told.push([rev, isMoved, timelines.state(channel).rev, timelines.state(channel).isBehind])
+        });
+        await timelines.loadNewest(channel);
+        await timelines.onJoined(channel);
+        told.length = 0;
+
+        await timelines.onJoined(channel, isRejoin);
+        await timelines.onJoined(channel, isRejoin);
+
+        expect(told).toEqual([[7, true, 7, false], [7, false, 7, false]]);
+    });
+
+    test("a page far ahead that replaced what the room held is told as a move", async () => {
+        const onCaughtUp = jest.fn();
+        const { timelines, clock } = setup([revPage([1, 2, 3], 5), revPage([40, 41], 30, { has_more: true }), revPage([], 30)], { max: 10, onCaughtUp });
+        await timelines.loadNewest(channel);
+        onCaughtUp.mockClear();
+
+        deliver(timelines, "message.edited", edited(41, "far ahead", 30));
+        clock.fire(500);
+        clock.fire(2500);
+        await settle();
+
+        expect(onCaughtUp.mock.calls[0]).toEqual([channel, 30, true]);
+    });
+
     test("a reopen of a visited room reads the held run again even when its revision has not moved", async () => {
         const { timelines, fetches } = setup([revPage([1, 2, 3], 5), revPage([], 5), revPage([1, 2, 3], 5), revPage([1, 2, 3], 5)]);
         await timelines.loadNewest(channel);
@@ -3243,8 +3361,8 @@ describe("the room's revision", () => {
 
         const rejoining = timelines.onJoined(channel);
         await settle();
-        // the threads mark the root unread before the timeline records the counts
-        timelines.state(channel).messages[0].thread_unread = true;
+        // the threads record the mark their rule decides before the timeline records the counts
+        timelines.markThread(channel, 10, { thread_unread: true });
         deliver(timelines, "thread.updated", { channel_id: channel, root_id: 10, reply_count: 2, participant_count: 2, last_reply_at: "2026-09-23T10:05:00Z", repliers: [], rev: 6 });
         // a page read at the counts' revision, but before the threads' mark was recorded
         rejoin.resolve(rootPage(2, 6));

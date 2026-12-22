@@ -96,6 +96,13 @@ describe("the list panel", () => {
         expect(w.emitted("emptyAction")).toHaveLength(1);
     });
 
+    test("an empty list whose read failed says only that, never that there is nothing", () => {
+        const w = draw({ isEmpty: true, error: unreached, failedText: "Couldn't refresh." });
+
+        expect(w.get("[data-testid='mentions-error']").text()).toContain("Couldn't refresh.");
+        expect(w.find("[data-testid='mentions-empty']").exists()).toBe(false);
+    });
+
     test("an empty list's state draws the list's own mark in its tile", () => {
         const w = draw({ isEmpty: true, emptyIcon: "at" });
 

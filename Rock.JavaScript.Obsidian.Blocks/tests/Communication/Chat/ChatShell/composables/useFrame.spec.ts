@@ -183,7 +183,8 @@ function fakeShell(calls: Calls): { shell: ChatShell, state: { activeChannelId: 
             state: () => ({ messages: [{ id: 1 }, { id: 2 }, { id: 3 }], hasMore: false, isLoaded: true }),
             windowOf: () => null,
             windowCount: () => 0,
-            closeWindow: jest.fn()
+            closeWindow: jest.fn(),
+            stopOpening: jest.fn()
         },
         loadOlder: jest.fn(async () => undefined),
         directMessages: {

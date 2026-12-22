@@ -60,6 +60,7 @@ import { createPresence, Presence } from "./composables/usePresence.partial";
 import { createPageReveal, createRoomOpener, forgetRememberedRooms, OpenOutcome, PageReveal, readRememberedChannel, readRememberedDensity, readRememberedKind, readRememberedStatus, readRememberedStatusShown, rememberedChannelKey, writeRememberedDensity, writeRememberedStatus, writeRememberedStatusShown } from "./pageLoad.partial";
 import { ChannelStore, createChannelStore, ReadSave } from "./stores/channelStore.partial";
 import { AppSignOut, ChannelFacts, ChatError, DirectoryPage, DisplayPiece, FindDmAnswer, HistoryPage, MarkReadResult, PeopleSearchAnswer, PersonProfile, PersonRow, ReactionFavorite, RoomKind, SendAnswer, TimelineMessage } from "./types.partial";
+import { revOf } from "./revisions.partial";
 import { AiSession, createShellAi, ShellAi } from "./shellAi.partial";
 import type { Politeness } from "./ui/announcer.partial";
 import { createShellLive } from "./shellLive.partial";
@@ -797,8 +798,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
         }),
         // counted, and sent as the page is hidden or left with how many since the last send
         onGap: () => problems.tally("live", "gap"),
-        // the open thread of a room being repaired reads its newest page again; made below
-        onRepair: channelId => threads.repair(channelId),
+        // the open thread may miss what the room missed; made below
+        onCaughtUp: (...args) => void threads.repair(...args),
         ...heldTogether,
         // A reaction moves the conversation's copy of its message when the timeline lets it
         // through, held like any other change until the channel's first page is in; the open
@@ -1298,6 +1299,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         },
         reupload: (channelId, files) => attachments.reupload(channelId, files),
         timelines,
+        mask: message => blocks.mask(message),
         threadCopy: (channelId, id) => {
             const thread = threads.state.thread;
             return thread?.channelId !== channelId ? undefined : thread.root?.id === id ? thread.root : thread.replies.find(reply => reply.id === id);
@@ -1411,11 +1413,13 @@ export function createChatShell(options: ShellOptions): ChatShell {
         },
         // New message shows the conversation found as a read-only look at its newest messages.
         recentMessages: async channelId => {
+            const asked = timelines.revisions.sequence;
             const result = await call("chat_get_history", { p_channel_id: channelId, p_limit: foundHistoryLimit, p_before_id: null, p_after_id: null });
             if (!result.ok) {
                 throw thrown(result);
             }
-            return [...((result.data as Partial<HistoryPage> | null)?.messages ?? [])].sort((a, b) => a.id - b.id);
+            const messages = (result.data as Partial<HistoryPage> | null)?.messages ?? [];
+            return messages.map(message => timelines.revisions.read(channelId, message, revOf(result.data), asked)).sort((a, b) => a.id - b.id);
         },
         startConversation: async personAliasGuids => startDirectMessage
             ? startDirectMessage(personAliasGuids)
@@ -1450,7 +1454,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
         limits: () => session.settings().limits,
         report,
         holdText: (channelId, text) => drafts.append(quoteKey(channelId), text),
-        mask: message => blocks.mask(message)
+        mask: message => blocks.mask(message),
+        revisions: timelines.revisions
     });
 
     // From the shell's creation, which is the block's mount: the skeleton is drawn and the ceiling runs
@@ -1540,6 +1545,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         },
         recheck,
         mendMs: () => session.settings().limits.list_mend_ms,
+        backoff: session.backoff,
         personAliasGuid,
         closeActive: () => opener.closeActive(),
         listed: () => opener.listed(),
@@ -1620,6 +1626,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
         },
         discard: key => sender.discard(key),
         notify: notice => options.notify?.(notice),
+        mask: message => blocks.mask(message),
+        revisions: timelines.revisions,
         noteLimit: () => session.settings().limits.body_max_length,
         isConnectionDown: () => state.connection.cause !== "ok"
     });

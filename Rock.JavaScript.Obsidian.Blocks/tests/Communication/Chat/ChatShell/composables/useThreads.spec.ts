@@ -2119,6 +2119,101 @@ describe("the room's revision, as the open thread holds it", () => {
         expect(h.threads.state.thread?.replies.map(r => r.id)).toEqual([2, 3]);
     });
 
+    describe("told the revision its room is at", () => {
+        const at = (rev: number | undefined, ...newestFirst: number[]): CallResult => threadAnswer(root(1), newestFirst.map(id => reply(id, 1)), rev === undefined ? {} : { rev });
+        const failed = (status: number, code: string, severity: "failed" | "permission" = "failed"): CallResult => ({ ok: false, status, error: { code, severity, text: null }, retryAfterSeconds: null });
+        const held = (h: Awaited<ReturnType<typeof setup>>): number[] | undefined => h.threads.state.thread?.replies.map(r => r.id);
+        const reads = (h: Awaited<ReturnType<typeof setup>>): number => h.callsTo("chat_get_thread_history").length;
+
+        async function openedAt5(...answers: Array<CallResult | Deferred<CallResult>>): Promise<Awaited<ReturnType<typeof setup>>> {
+            const h = await setup();
+            h.answers["chat_get_thread_history"] = [at(5, 2), ...answers];
+            await h.threads.openThread(channel, 1);
+            return h;
+        }
+
+        test("an open thread read at another revision is read again, one read at that one or in a room that did not move is not", async () => {
+            const h = await openedAt5(at(7, 3, 2));
+            await h.threads.repair(channel, 5, true);
+            await h.threads.repair(channel, 7, false);
+            expect(reads(h)).toBe(1);
+
+            await h.threads.repair(channel, 7, true);
+            await h.threads.repair(channel, 7, true);
+            expect(held(h)).toEqual([2, 3]);
+            expect(reads(h)).toBe(2);
+        });
+
+        test("a page without a revision never stands for the room's", async () => {
+            const h = await setup();
+            h.answers["chat_get_thread_history"] = [at(undefined, 2), at(undefined, 3, 2)];
+            await h.threads.openThread(channel, 1);
+            await h.threads.repair(channel, null, true);
+            expect(held(h)).toEqual([2, 3]);
+        });
+
+        test("a first page still out serves when it was read there", async () => {
+            const h = await setup();
+            const first = deferred<CallResult>();
+            h.answers["chat_get_thread_history"] = [first];
+            void h.threads.openThread(channel, 1);
+            const told = h.threads.repair(channel, 5, true);
+            first.resolve(at(5, 2));
+            await told;
+            expect(reads(h)).toBe(1);
+        });
+
+        test.each([[408, "rpc.timeout"], [429, "rpc.rate_limited"], [503, "rpc.unavailable"]])("a read answered %i keeps the replies, says why, and is asked again at the same revision", async (status, code) => {
+            const h = await openedAt5(failed(status, code), at(7, 3, 2));
+            await h.threads.repair(channel, 7, true);
+            expect(held(h)).toEqual([2]);
+            expect(h.threads.state.thread?.refreshError).toMatchObject({ code });
+
+            await h.threads.repair(channel, 7, false);
+            expect(held(h)).toEqual([2, 3]);
+            expect(h.threads.state.thread?.refreshError).toBeNull();
+        });
+
+        test("a refusal is said, and asked again only once the room moves", async () => {
+            const h = await openedAt5(failed(403, "authz.not_readable", "permission"), at(9, 2));
+            await h.threads.repair(channel, 7, true);
+            await h.threads.repair(channel, 7, false);
+            expect(h.threads.state.thread?.refreshError).toMatchObject({ code: "authz.not_readable" });
+            expect(reads(h)).toBe(2);
+
+            await h.threads.repair(channel, 9, true);
+            expect(h.threads.state.thread?.refreshError).toBeNull();
+        });
+
+        test("an answer to an earlier visit neither lands in the thread opened again nor clears what it is owed", async () => {
+            const late = deferred<CallResult>();
+            const h = await openedAt5(late, at(7, 3, 2), failed(503, "rpc.unavailable"), at(9, 4, 3, 2));
+            const earlier = h.threads.repair(channel, 7, true);
+            await settle();
+            await h.threads.closeThread();
+            await h.threads.openThread(channel, 1);
+            await h.threads.repair(channel, 9, true);
+            late.resolve(at(7, 3, 2));
+            await earlier;
+            expect(h.threads.state.thread?.refreshError).not.toBeNull();
+
+            await h.threads.repair(channel, 9, false);
+            expect(held(h)).toEqual([2, 3, 4]);
+        });
+
+        test("a failed read a newer one overtook says nothing", async () => {
+            const older = deferred<CallResult>();
+            const h = await openedAt5(older, at(9, 3, 2));
+            const first = h.threads.repair(channel, 7, true);
+            await settle();
+            await h.threads.repair(channel, 9, true);
+            older.resolve(failed(503, "rpc.unavailable"));
+            await first;
+            expect(held(h)).toEqual([2, 3]);
+            expect(h.threads.state.thread?.refreshError).toBeNull();
+        });
+    });
+
     test("a page read before a change above its revision does not undo it, and one read after it wins", async () => {
         const h = await setup();
         h.answers["chat_get_thread_history"] = [threadAnswer(root(1), [reply(2, 1, { body: "old" })], { rev: 5 })];
