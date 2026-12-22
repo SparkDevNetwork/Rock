@@ -1556,10 +1556,10 @@
     const backStack = createBackStack(() => isPhone.value);
     backStack.screens(frame.screenCount, frame.backScreens);
 
-    // The frame holds the link now, so the address lets it go at once: a reload opens chat as the
-    // person left it rather than landing again. At once, before a phone's first step of Back is
+    // The frame holds the link now, a message's or Settings', so the address lets it go at once: a
+    // reload opens chat as the person left it rather than landing or opening Settings again. At once, before a phone's first step of Back is
     // pushed over the page's own entry, so no entry Back returns to still names the link.
-    const unlinkedAddress = linkedReply || linkedMessage ? unlinkedAddressOf(window.location.href) : null;
+    const unlinkedAddress = linkedReply || linkedMessage || settingsSection.value ? unlinkedAddressOf(window.location.href) : null;
     if (unlinkedAddress) {
         backStack.rewriteAddress(unlinkedAddress);
     }

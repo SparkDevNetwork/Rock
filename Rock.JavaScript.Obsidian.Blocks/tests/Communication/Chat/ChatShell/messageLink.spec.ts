@@ -87,10 +87,15 @@ describe("reading a link pressed in chat", () => {
 // than landing on the message again or saying again that it isn't available. This works out the
 // address without the link; the back stack, the one owner of history, writes it in place.
 describe("letting go of the link a page opened at", () => {
-    test("drops the conversation, the root and the message, whatever their case, keeping the page's own parameters and its hash", () => {
+    test("drops the conversation, the root, the message and Settings, whatever their case, keeping the page's own parameters and its hash", () => {
         const opened = "https://church.example.org/Default.aspx?PageId=412&channelguid=c0000009-0000-4000-8000-000000000000&ThreadRoot=7&MESSAGE=8&ChatSettings=notifications#top";
 
-        expect(unlinkedAddressOf(opened)).toBe("https://church.example.org/Default.aspx?PageId=412&ChatSettings=notifications#top");
+        expect(unlinkedAddressOf(opened)).toBe("https://church.example.org/Default.aspx?PageId=412#top");
+    });
+
+    // The missed-message email's link names Settings and nothing else.
+    test("drops Settings where the link named it alone", () => {
+        expect(unlinkedAddressOf(`${page}?PageId=412&ChatSettings=notifications`)).toBe(`${page}?PageId=412`);
     });
 
     test("leaves an address that names no link as it is", () => {

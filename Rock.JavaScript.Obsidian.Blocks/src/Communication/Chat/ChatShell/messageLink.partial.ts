@@ -36,11 +36,8 @@ export type LinkedPlace = {
     messageId: number | null;
 };
 
-/** The page parameters the chat reads from its address, which a link it writes replaces. */
+/** The page parameters the chat reads from its address: a link it writes replaces them, and a page opened at a link lets go of them. */
 const chatParameters = ["channelguid", "threadroot", "message", "chatsettings"];
-
-/** The parameters that name a place in chat, which a page opened at a link lets go of. */
-const placeParameters = ["channelguid", "threadroot", "message"];
 
 /** A conversation's id as a link spells it: a guid, in any case. */
 const channelPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -123,10 +120,11 @@ export function linkedPlaceOf(href: string, pageHref: string): LinkedPlace | nul
 
 /**
  * The page's address without the place it was opened at, once the page has read it: the
- * conversation, the root and the message go, the page's own parameters and its hash stay. The back
- * stack writes it over the entry in place, so a reload, or a phone's tab the browser discarded and
- * restores, opens chat as the person left it rather than landing on the message again or saying
- * again that it isn't available, and Back still leaves the page in one step.
+ * conversation, the root, the message and Settings go, the page's own parameters and its hash stay.
+ * The back stack writes it over the entry in place, so a reload, or a phone's tab the browser
+ * discarded and restores, opens chat as the person left it rather than landing on the message
+ * again, saying again that it isn't available or opening Settings again, and Back still leaves the
+ * page in one step.
  *
  * @param href The page's address.
  *
@@ -134,7 +132,7 @@ export function linkedPlaceOf(href: string, pageHref: string): LinkedPlace | nul
  */
 export function unlinkedAddressOf(href: string): string | null {
     const url = new URL(href);
-    const named = Array.from(url.searchParams.keys()).filter(name => placeParameters.includes(name.toLowerCase()));
+    const named = Array.from(url.searchParams.keys()).filter(name => chatParameters.includes(name.toLowerCase()));
     if (named.length === 0) {
         return null;
     }

@@ -5826,6 +5826,24 @@ describe("a missed-message email's links", () => {
         expect(document.querySelector("[data-testid='switch-missed_email']")).not.toBeNull();
     });
 
+    // As a message's link is let go: closed, Settings stays closed when the page is loaded again.
+    test("a page opened at Settings' Notifications lets Settings go from its address, keeping the page's own parameters", async () => {
+        const before = window.location.href;
+        window.history.replaceState({ kept: true }, "", `${window.location.pathname}?person=ada&ChatSettings=notifications`);
+        try {
+            Object.assign(mockConfig, { chatSettingsSection: "notifications" });
+            await mountBlock(1200);
+            await settle();
+
+            expect(window.location.search).toBe("?person=ada");
+            expect((window.history.state as { kept?: boolean } | null)?.kept).toBe(true);
+            expect(shownSection()).toBe("notifications");
+        }
+        finally {
+            window.history.replaceState(null, "", before);
+        }
+    });
+
     test("any other settings part a link carries opens nothing", async () => {
         Object.assign(mockConfig, { chatSettingsSection: "sounds" });
         await mountBlock(1200);
