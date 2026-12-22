@@ -26,6 +26,7 @@ using Rock.Configuration;
 using Rock.Constants;
 using Rock.Data;
 using Rock.Model;
+using Rock.Utility;
 using Rock.ViewModels.Blocks;
 using Rock.ViewModels.Blocks.Cms.LayoutDetail;
 using Rock.ViewModels.Utility;
@@ -95,22 +96,36 @@ namespace Rock.Blocks.Cms
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
                 var key = pageReference.GetPageParameter( PageParameterKey.LayoutId );
+                var siteKey = pageReference.GetPageParameter( PageParameterKey.SiteId );
                 var pageParameters = new Dictionary<string, string>();
+                var additionalParameters = new Dictionary<string, string>();
 
-                var name = new LayoutService( rockContext )
-                    .GetSelect( key, l => l.Name );
+                var data = new LayoutService( rockContext )
+                    .GetSelect( key, l => new
+                    {
+                        l.Name,
+                        l.SiteId
+                    } );
 
-                if ( name != null )
+                if ( data != null )
                 {
                     pageParameters.Add( PageParameterKey.LayoutId, key );
+                    siteKey = IdHasher.Instance.GetHash( data.SiteId );
+                }
+
+                // The parent page needs to know which site to link to.
+                if ( siteKey.IsNotNullOrWhiteSpace() )
+                {
+                    additionalParameters.Add( PageParameterKey.SiteId, siteKey );
                 }
 
                 var breadCrumbPageRef = new PageReference( pageReference.PageId, 0, pageParameters );
-                var breadCrumb = new BreadCrumbLink( name ?? "New Layout", breadCrumbPageRef );
+                var breadCrumb = new BreadCrumbLink( data?.Name ?? "New Layout", breadCrumbPageRef );
 
                 return new BreadCrumbResult
                 {
-                    BreadCrumbs = new List<IBreadCrumb> { breadCrumb }
+                    BreadCrumbs = new List<IBreadCrumb> { breadCrumb },
+                    AdditionalParameters = additionalParameters
                 };
             }
         }

@@ -87,6 +87,7 @@ namespace Rock.Blocks.Cms
         {
             public const string ContentItemId = "ContentItemId";
             public const string ContentChannelId = "ContentChannelId";
+            public const string ContentChannelGuid = "ContentChannelGuid";
             public const string ReturnUrl = "returnUrl";
             public const string Hierarchy = "Hierarchy";
             public const string EventItemOccurrenceId = "EventItemOccurrenceId";
@@ -537,21 +538,17 @@ namespace Rock.Blocks.Cms
                 resolvedItems.Add( currentItem );
             }
 
+            // Channel from the first resolved item, else the ContentChannelId
+            // parameter.
+            var channel = resolvedItems.FirstOrDefault()?.ContentChannel
+                ?? new ContentChannelService( RockContext ).Get( pageReference.GetPageParameter( PageParameterKey.ContentChannelId ), allowIntegerIds );
+
             // Optional ReturnUrl channel crumb, with the same relative-only
-            // guard as the return URL. Channel name from the first resolved
-            // item, else the ContentChannelId parameter.
+            // guard as the return URL.
             var returnUrl = GetSafeRelativeUrl( pageReference.GetPageParameter( PageParameterKey.ReturnUrl ) );
             if ( returnUrl.IsNotNullOrWhiteSpace() )
             {
-                var channelName = resolvedItems.FirstOrDefault()?.ContentChannel?.Name;
-
-                if ( channelName.IsNullOrWhiteSpace() )
-                {
-                    var channelParam = pageReference.GetPageParameter( PageParameterKey.ContentChannelId );
-                    channelName = new ContentChannelService( RockContext ).Get( channelParam, allowIntegerIds )?.Name;
-                }
-
-                breadCrumbs.Add( new BreadCrumbLink( channelName, returnUrl ) );
+                breadCrumbs.Add( new BreadCrumbLink( channel?.Name, returnUrl ) );
             }
 
             // One crumb per ancestor, with the accumulating IdKey trail.
@@ -572,9 +569,18 @@ namespace Rock.Blocks.Cms
                 breadCrumbs.Add( new BreadCrumbLink( "New Content Item", pageReference ) );
             }
 
+            // The parent page needs to know which channel to link to.
+            var additionalParameters = new Dictionary<string, string>();
+
+            if ( channel != null )
+            {
+                additionalParameters.Add( PageParameterKey.ContentChannelGuid, channel.Guid.ToString() );
+            }
+
             return new BreadCrumbResult
             {
-                BreadCrumbs = breadCrumbs
+                BreadCrumbs = breadCrumbs,
+                AdditionalParameters = additionalParameters
             };
         }
 

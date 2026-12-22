@@ -32,6 +32,7 @@ using Rock.ViewModels.Blocks;
 using Rock.ViewModels.Blocks.Rsvp.RsvpDetail;
 using Rock.ViewModels.Core.Grid;
 using Rock.ViewModels.Utility;
+using Rock.Web;
 using Rock.Web.Cache;
 
 namespace Rock.Blocks.Rsvp
@@ -56,7 +57,7 @@ namespace Rock.Blocks.Rsvp
     [Rock.SystemGuid.EntityTypeGuid( "0BB9EC61-395F-4FF3-9F2A-3BEB6B5443CC" )]
     // was [Rock.SystemGuid.BlockTypeGuid( "0B382E97-6619-4DD0-B010-CCC6652DC516" )]
     [Rock.SystemGuid.BlockTypeGuid( Rock.SystemGuid.BlockType.RSVP_DETAIL )]
-    public class RsvpDetail : RockBlockType
+    public class RsvpDetail : RockBlockType, IBreadCrumbBlock
     {
         #region Keys
 
@@ -86,6 +87,27 @@ namespace Rock.Blocks.Rsvp
         #endregion Keys
 
         #region Methods
+
+        /// <inheritdoc/>
+        public BreadCrumbResult GetBreadCrumbs( PageReference pageReference )
+        {
+            var groupKey = pageReference.GetPageParameter( PageParameterKey.GroupId );
+
+            if ( groupKey.IsNullOrWhiteSpace() )
+            {
+                return new BreadCrumbResult();
+            }
+
+            // The page name is already the breadcrumb. The parent page needs
+            // to know which group to link to.
+            return new BreadCrumbResult
+            {
+                AdditionalParameters = new Dictionary<string, string>
+                {
+                    [PageParameterKey.GroupId] = groupKey
+                }
+            };
+        }
 
         /// <inheritdoc/>
         public override object GetObsidianBlockInitialization()

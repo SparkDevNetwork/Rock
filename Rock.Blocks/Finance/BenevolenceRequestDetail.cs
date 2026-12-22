@@ -33,6 +33,7 @@ using Rock.ViewModels.Blocks.Finance.BenevolenceRequestDetail;
 using Rock.ViewModels.Controls;
 using Rock.ViewModels.Core.Grid;
 using Rock.ViewModels.Utility;
+using Rock.Web;
 using Rock.Web.Cache;
 
 namespace Rock.Blocks.Finance
@@ -130,7 +131,7 @@ namespace Rock.Blocks.Finance
     [Rock.SystemGuid.EntityTypeGuid( "9B1BE948-F14A-4889-981D-75B86E6D458D" )]
     // was [Rock.SystemGuid.BlockTypeGuid( "5CA8DF26-D85C-4D70-822A-15D4B1021FBC" )]
     [Rock.SystemGuid.BlockTypeGuid( "34275D0E-BC7E-4A9C-913E-623D086159A1" )]
-    public class BenevolenceRequestDetail : RockEntityDetailBlockType<BenevolenceRequest, BenevolenceRequestBag>
+    public class BenevolenceRequestDetail : RockEntityDetailBlockType<BenevolenceRequest, BenevolenceRequestBag>, IBreadCrumbBlock
     {
         #region Fields
 
@@ -236,6 +237,27 @@ namespace Rock.Blocks.Finance
         #endregion Keys
 
         #region Methods
+
+        /// <inheritdoc/>
+        public BreadCrumbResult GetBreadCrumbs( PageReference pageReference )
+        {
+            var personKey = pageReference.GetPageParameter( PageParameterKey.PersonId );
+
+            if ( personKey.IsNullOrWhiteSpace() )
+            {
+                return new BreadCrumbResult();
+            }
+
+            // The page name is already the breadcrumb. The parent page needs
+            // to know which person to link to.
+            return new BreadCrumbResult
+            {
+                AdditionalParameters = new Dictionary<string, string>
+                {
+                    [PageParameterKey.PersonId] = personKey
+                }
+            };
+        }
 
         /// <inheritdoc/>
         public override object GetObsidianBlockInitialization()

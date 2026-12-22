@@ -31,6 +31,7 @@ using Rock.ViewModels.Blocks;
 using Rock.ViewModels.Blocks.Group.GroupHistory;
 using Rock.ViewModels.Blocks.Group.GroupMemberHistory;
 using Rock.ViewModels.Core.Grid;
+using Rock.Web;
 using Rock.Web.Cache;
 
 namespace Rock.Blocks.Group
@@ -61,7 +62,7 @@ namespace Rock.Blocks.Group
     // was [Rock.SystemGuid.BlockTypeGuid( "37DF2ED7-CE63-4457-A09D-AFE0FA43019C" )]
     [Rock.SystemGuid.BlockTypeGuid( "EA6EA2E7-6504-41FE-AB55-0B1E7D04B226" )]
     [CustomizedGrid]
-    public class GroupMemberHistory : RockBlockType
+    public class GroupMemberHistory : RockBlockType, IBreadCrumbBlock
     {
         #region Keys
 
@@ -101,6 +102,36 @@ namespace Rock.Blocks.Group
         #endregion Constants
 
         #region Methods
+
+        /// <inheritdoc/>
+        public BreadCrumbResult GetBreadCrumbs( PageReference pageReference )
+        {
+            var groupKey = pageReference.GetPageParameter( PageParameterKey.GroupId );
+
+            if ( groupKey.IsNullOrWhiteSpace() )
+            {
+                // The page can be opened with only a group member.
+                var groupId = new GroupMemberService( RockContext )
+                    .GetSelect( pageReference.GetPageParameter( PageParameterKey.GroupMemberId ), gm => ( int? ) gm.GroupId, !PageCache.Layout.Site.DisablePredictableIds );
+
+                groupKey = groupId.HasValue ? IdHasher.Instance.GetHash( groupId.Value ) : null;
+            }
+
+            if ( groupKey.IsNullOrWhiteSpace() )
+            {
+                return new BreadCrumbResult();
+            }
+
+            // The page name is already the breadcrumb. The parent page needs
+            // to know which group to link to.
+            return new BreadCrumbResult
+            {
+                AdditionalParameters = new Dictionary<string, string>
+                {
+                    [PageParameterKey.GroupId] = groupKey
+                }
+            };
+        }
 
         /// <inheritdoc/>
         public override object GetObsidianBlockInitialization()

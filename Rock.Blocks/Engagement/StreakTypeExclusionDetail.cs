@@ -24,6 +24,7 @@ using Rock.Constants;
 using Rock.Data;
 using Rock.Model;
 using Rock.Security;
+using Rock.Utility;
 using Rock.ViewModels.Blocks;
 using Rock.ViewModels.Blocks.Engagement.StreakTypeExclusionDetail;
 using Rock.ViewModels.Utility;
@@ -347,12 +348,31 @@ namespace Rock.Blocks.Engagement
             var breadCrumbText = isExistingExclusion ? ( exclusionLocationName ?? "Unspecified Location" ) : "New Exclusion";
             var breadCrumb = new BreadCrumbLink( breadCrumbText, breadCrumbPageRef );
 
+            // The parent page needs to know which streak type to link to.
+            var additionalParameters = new Dictionary<string, string>();
+            var streakTypeKey = pageReference.GetPageParameter( PageParameterKey.StreakTypeId );
+
+            if ( streakTypeKey.IsNullOrWhiteSpace() )
+            {
+                // The page can be opened with only an exclusion.
+                var streakTypeId = new StreakTypeExclusionService( RockContext )
+                    .GetSelect( exclusionId, exclusion => ( int? ) exclusion.StreakTypeId );
+
+                streakTypeKey = streakTypeId.HasValue ? IdHasher.Instance.GetHash( streakTypeId.Value ) : null;
+            }
+
+            if ( streakTypeKey.IsNotNullOrWhiteSpace() )
+            {
+                additionalParameters.Add( PageParameterKey.StreakTypeId, streakTypeKey );
+            }
+
             return new BreadCrumbResult
             {
                 BreadCrumbs = new List<IBreadCrumb>
                 {
                     breadCrumb
-                }
+                },
+                AdditionalParameters = additionalParameters
             };
         }
 

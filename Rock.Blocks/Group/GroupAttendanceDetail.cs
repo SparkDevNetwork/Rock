@@ -34,6 +34,7 @@ using Rock.Security;
 using Rock.Utility;
 using Rock.ViewModels.Blocks.Group.GroupAttendanceDetail;
 using Rock.ViewModels.Utility;
+using Rock.Web;
 using Rock.Web.Cache;
 using Rock.Web.UI.Controls;
 
@@ -226,7 +227,7 @@ namespace Rock.Blocks.Group
     [Rock.SystemGuid.EntityTypeGuid( "64ECB2E0-218F-4EB4-8691-7DC94A767037" )]
     // Original Obsidian was [Rock.SystemGuid.BlockTypeGuid( "308DBA32-F656-418E-A019-9D18235027C1" )]
     [Rock.SystemGuid.BlockTypeGuid( Rock.SystemGuid.BlockType.GROUP_ATTENDANCE_DETAIL )]
-    public class GroupAttendanceDetail : RockBlockType
+    public class GroupAttendanceDetail : RockBlockType, IBreadCrumbBlock
     {
         #region Attribute Values
 
@@ -555,6 +556,40 @@ namespace Rock.Blocks.Group
 
                 return GetInitializationBox( rockContext, occurrenceData );
             }
+        }
+
+        #endregion
+
+        #region IBreadCrumbBlock Implementation
+
+        /// <inheritdoc/>
+        public BreadCrumbResult GetBreadCrumbs( PageReference pageReference )
+        {
+            var groupKey = pageReference.GetPageParameter( PageParameterKey.GroupId );
+
+            if ( groupKey.IsNullOrWhiteSpace() )
+            {
+                // The page can be opened with only an occurrence.
+                var groupId = new AttendanceOccurrenceService( RockContext )
+                    .GetSelect( pageReference.GetPageParameter( PageParameterKey.OccurrenceId ), o => o.GroupId );
+
+                groupKey = groupId.HasValue ? IdHasher.Instance.GetHash( groupId.Value ) : null;
+            }
+
+            if ( groupKey.IsNullOrWhiteSpace() )
+            {
+                return new BreadCrumbResult();
+            }
+
+            // The page name is already the breadcrumb. The parent page needs
+            // to know which group to link to.
+            return new BreadCrumbResult
+            {
+                AdditionalParameters = new Dictionary<string, string>
+                {
+                    [PageParameterKey.GroupId] = groupKey
+                }
+            };
         }
 
         #endregion

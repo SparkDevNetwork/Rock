@@ -22,9 +22,11 @@ using System.Data.Entity;
 using System.Linq;
 
 using Rock.Model;
+using Rock.Utility;
 using Rock.ViewModels.Blocks;
 using Rock.ViewModels.Blocks.Core.ExceptionDetail;
 using Rock.ViewModels.Utility;
+using Rock.Web;
 using Rock.Web.Cache;
 
 namespace Rock.Blocks.Core
@@ -36,7 +38,7 @@ namespace Rock.Blocks.Core
     [Rock.SystemGuid.EntityTypeGuid( "C14DCEF9-7C83-4D26-B203-74F03ECDAA33" )]
     // was [Rock.SystemGuid.BlockTypeGuid( "EEBEF78B-1252-41E1-A5A0-0600E5C8DDCD" )]
     [Rock.SystemGuid.BlockTypeGuid( "B9E704E8-2097-491D-A216-8011012AA84E" )]
-    public class ExceptionDetail : RockBlockType
+    public class ExceptionDetail : RockBlockType, IBreadCrumbBlock
     {
         #region Keys
 
@@ -54,11 +56,38 @@ namespace Rock.Blocks.Core
         #region Methods
 
         /// <inheritdoc/>
+        public BreadCrumbResult GetBreadCrumbs( PageReference pageReference )
+        {
+            var exceptionId = ResolveExceptionId(
+                pageReference.GetPageParameter( PageParameterKey.ExceptionId ),
+                pageReference.GetPageParameter( PageParameterKey.ExceptionGuid ) );
+
+            // The parent page lists the occurrences of an outermost exception,
+            // but this page can be viewing an inner one.
+            var rootId = exceptionId != 0
+                ? GetOutermostExceptionId( new ExceptionLogService( RockContext ), exceptionId )
+                : 0;
+
+            if ( rootId == 0 )
+            {
+                return new BreadCrumbResult();
+            }
+
+            return new BreadCrumbResult
+            {
+                AdditionalParameters = new Dictionary<string, string>
+                {
+                    [PageParameterKey.ExceptionId] = IdHasher.Instance.GetHash( rootId )
+                }
+            };
+        }
+
+        /// <inheritdoc/>
         public override object GetObsidianBlockInitialization()
         {
             var box = new CustomBlockBox<ExceptionDetailBag, ExceptionDetailOptionsBag>();
 
-            var exceptionId = ResolveExceptionId();
+            var exceptionId = ResolveExceptionId( PageParameter( PageParameterKey.ExceptionId ), PageParameter( PageParameterKey.ExceptionGuid ) );
 
             if ( exceptionId == 0 )
             {
@@ -80,11 +109,12 @@ namespace Rock.Blocks.Core
         /// Resolves the exception identifier from page parameters.
         /// Supports ExceptionId as an IdKey, int, or Guid, and also the ExceptionGuid parameter.
         /// </summary>
+        /// <param name="exceptionIdKey">The value of the ExceptionId page parameter.</param>
+        /// <param name="exceptionGuidKey">The value of the ExceptionGuid page parameter.</param>
         /// <returns>The resolved exception ID, or 0 if not found.</returns>
-        private int ResolveExceptionId()
+        private int ResolveExceptionId( string exceptionIdKey, string exceptionGuidKey )
         {
             var exceptionService = new ExceptionLogService( RockContext );
-            var exceptionIdKey = PageParameter( PageParameterKey.ExceptionId );
 
             if ( exceptionIdKey.IsNotNullOrWhiteSpace() )
             {
@@ -97,7 +127,7 @@ namespace Rock.Blocks.Core
                 }
             }
 
-            var exceptionGuid = PageParameter( PageParameterKey.ExceptionGuid ).AsGuidOrNull();
+            var exceptionGuid = exceptionGuidKey.AsGuidOrNull();
 
             if ( exceptionGuid.HasValue )
             {

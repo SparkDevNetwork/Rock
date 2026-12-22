@@ -31,6 +31,7 @@ using Rock.ViewModels.Blocks;
 using Rock.ViewModels.Blocks.Crm.PersonDetail.EditPerson;
 using Rock.ViewModels.Controls;
 using Rock.ViewModels.Utility;
+using Rock.Web;
 using Rock.Web.Cache;
 
 namespace Rock.Blocks.Crm.PersonDetail
@@ -118,7 +119,7 @@ namespace Rock.Blocks.Crm.PersonDetail
     [Rock.SystemGuid.EntityTypeGuid( "E295AD66-880C-4FB8-954B-36D11B8C2E92" )]
     // WAS [Rock.SystemGuid.BlockTypeGuid( "3A036FB2-366E-4F8A-AF7F-2044230CAADA" )]
     [Rock.SystemGuid.BlockTypeGuid( "0A15F28C-4828-4B38-AF66-58AC5BDE48E0" )]
-    public class EditPerson : RockEntityDetailBlockType<Person, EditPersonBag>
+    public class EditPerson : RockEntityDetailBlockType<Person, EditPersonBag>, IBreadCrumbBlock
     {
         #region Keys
 
@@ -187,6 +188,27 @@ namespace Rock.Blocks.Crm.PersonDetail
         #endregion Attribute List Sources
 
         #region Methods
+
+        /// <inheritdoc/>
+        public BreadCrumbResult GetBreadCrumbs( PageReference pageReference )
+        {
+            var personKey = pageReference.GetPageParameter( PageParameterKey.PersonId );
+
+            if ( personKey.IsNullOrWhiteSpace() )
+            {
+                return new BreadCrumbResult();
+            }
+
+            // The page name is already the breadcrumb. The parent page needs
+            // to know which person to link to.
+            return new BreadCrumbResult
+            {
+                AdditionalParameters = new Dictionary<string, string>
+                {
+                    [PageParameterKey.PersonId] = personKey
+                }
+            };
+        }
 
         /// <inheritdoc/>
         public override object GetObsidianBlockInitialization()

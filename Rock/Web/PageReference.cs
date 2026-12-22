@@ -912,6 +912,9 @@ namespace Rock.Web
                 }
             }
 
+            // The parameters that blocks have provided for the parent pages.
+            var additionalPageParameters = new Dictionary<string, string>( StringComparer.OrdinalIgnoreCase );
+
             var currentParentPages = initialPage.GetPageHierarchy();
             using ( var scope = RockApp.Current.CreateScope() )
             {
@@ -920,6 +923,10 @@ namespace Rock.Web
                 foreach ( PageCache page in currentParentPages )
                 {
                     var pageBlocks = page.Blocks.Where( b => b.BlockLocation == BlockLocation.Page );
+
+                    // Get these before checking the blocks on this page, because the parameters
+                    // they provide are only meant for the pages above this one.
+                    var providedPageParameters = GetProvidedPageParameters( page, additionalPageParameters );
 
                     BreadCrumb pageBreadCrumb = null;
                     var blockBreadCrumbs = new List<BreadCrumb>();
@@ -986,6 +993,7 @@ namespace Rock.Web
                             foreach ( var ap in crumbResult.AdditionalParameters )
                             {
                                 trackedPageParameters.AddOrReplace( ap.Key, ap.Value );
+                                additionalPageParameters.AddOrReplace( ap.Key, ap.Value );
                             }
                         }
                     }
@@ -1015,7 +1023,7 @@ namespace Rock.Web
                         }
                         else
                         {
-                            var blockPageReference = page.Id == initialPage.Id ? new PageReference( initialPageReference ) : new PageReference( page.Id );
+                            var blockPageReference = page.Id == initialPage.Id ? new PageReference( initialPageReference ) : new PageReference( page.Id, 0, providedPageParameters );
 
                             // Check the legacy blocks for custom breadcrumbs.
                             foreach ( var block in pageBlocks.Where( b => b.BlockType.Path.IsNotNullOrWhiteSpace() ) )
@@ -1049,7 +1057,19 @@ namespace Rock.Web
                                 pageBreadCrumb = new BreadCrumb( page.BreadCrumbText, blockPageReference.BuildUrl() );
                             }
 
-                            newPageReferenceHistory.Add( page.Id, (pageBreadCrumb, blockPageReference.BreadCrumbs) );
+                            /*
+                                12/22/2026 - CLAUDE
+
+                                Breadcrumbs built from provided parameters are not saved. They belong to the
+                                record being viewed right now and are built again on every request. If they
+                                were saved, the next child page would show the link of the previous record.
+
+                                Reason: Saved breadcrumbs must not point at the wrong record.
+                            */
+                            if ( providedPageParameters.Count == 0 )
+                            {
+                                newPageReferenceHistory.Add( page.Id, (pageBreadCrumb, blockPageReference.BreadCrumbs) );
+                            }
                         }
                     }
                     else
@@ -1058,7 +1078,7 @@ namespace Rock.Web
                         {
                             var pageRef = page.Id == initialPage.Id
                                 ? new PageReference( initialPageReference )
-                                : new PageReference( page.Id );
+                                : new PageReference( page.Id, 0, providedPageParameters );
 
                             pageBreadCrumb = new BreadCrumb( page.BreadCrumbText, pageRef.BuildUrl() );
                         }
@@ -1087,6 +1107,38 @@ namespace Rock.Web
             return pageReferences;
         }
 #endif
+
+        /// <summary>
+        /// Gets the parameters that blocks on child pages have provided for the
+        /// routes of <paramref name="page"/>. A route is only considered when all
+        /// of its parameters have been provided.
+        /// </summary>
+        /// <param name="page">The page whose breadcrumb link is being built.</param>
+        /// <param name="additionalParameters">The <see cref="BreadCrumbResult.AdditionalParameters"/> from the blocks on all the pages below <paramref name="page"/>, with case-insensitive keys.</param>
+        /// <returns>A new dictionary of the parameters to use in the link to the page. The keys match the casing used by the route.</returns>
+        private static Dictionary<string, string> GetProvidedPageParameters( PageCache page, Dictionary<string, string> additionalParameters )
+        {
+            /*
+                12/22/2026 - CLAUDE
+
+                The provided parameters are passed along to every page above the block, all the
+                way to the home page. Only those that complete one of the page's routes are used
+                so that unrelated pages do not end up with links such as "/Admin?GroupId=2".
+
+                Reason: Keep provided parameters off of pages that do not use them.
+            */
+            var parameters = new Dictionary<string, string>( StringComparer.OrdinalIgnoreCase );
+
+            var completeRoutes = page.PageRoutes
+                .Where( r => r.Parameters.All( name => additionalParameters.TryGetValue( name, out var value ) && value.IsNotNullOrWhiteSpace() ) );
+
+            foreach ( var name in completeRoutes.SelectMany( r => r.Parameters ) )
+            {
+                parameters.TryAdd( name, additionalParameters[name] );
+            }
+
+            return parameters;
+        }
 
         /// <summary>
         /// Empties the saved breadcrumb history when it was saved for a different person.

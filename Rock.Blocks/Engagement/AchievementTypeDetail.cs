@@ -55,6 +55,7 @@ namespace Rock.Blocks.Engagement
         private static class PageParameterKey
         {
             public const string AchievementTypeId = "AchievementTypeId";
+            public const string StreakTypeId = "StreakTypeId";
         }
 
         private static class NavigationUrlKey
@@ -90,9 +91,20 @@ namespace Rock.Blocks.Engagement
             var breadCrumbPageRef = new PageReference( pageReference.PageId, 0, pageReference.Parameters );
             breadCrumbs.Add( new BreadCrumbLink( achievementType?.Name ?? "New Achievement Type", breadCrumbPageRef ) );
 
+            // The list of achievements can be opened from a streak type. Only link
+            // back to that streak type when that is where the person came from.
+            var additionalParameters = new Dictionary<string, string>();
+            var streakTypeKey = pageReference.GetPageParameter( PageParameterKey.StreakTypeId );
+
+            if ( streakTypeKey.IsNotNullOrWhiteSpace() )
+            {
+                additionalParameters.Add( PageParameterKey.StreakTypeId, streakTypeKey );
+            }
+
             return new BreadCrumbResult
             {
-                BreadCrumbs = breadCrumbs
+                BreadCrumbs = breadCrumbs,
+                AdditionalParameters = additionalParameters
             };
         }
 
