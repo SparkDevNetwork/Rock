@@ -376,8 +376,10 @@ export function createMembers(dependencies: MembersDependencies): Members {
     // room since left is dropped.
     let rosterGeneration = 0;
 
-    // Each read in place moves this on, so of two quick changes the older read never lands last.
-    let refreshGeneration = 0;
+    // Each read of the roster has a number, and an answer counts unless one asked later has landed,
+    // so an older read never lands last and a newer one that fails costs nothing already asked.
+    let rosterAsked = 0;
+    let rosterLanded = 0;
 
     // The Add people dialog's count, which every open, close and stop moves on, so an add answered
     // after the dialog closed reaches nothing.
@@ -433,46 +435,39 @@ export function createMembers(dependencies: MembersDependencies): Members {
         return (result.data as Partial<RosterPage> | null)?.members ?? [];
     }
 
-    /** Fetches the first page into the roster, unless the room was left meanwhile. */
+    /** Reads the roster with nothing of it on screen, as it opens or is tried again. */
     async function loadFirstPage(): Promise<void> {
         const channelId = state.channelId;
         if (isStopped || !channelId) {
             return;
         }
 
-        const generation = rosterGeneration;
         state.isLoading = true;
         state.error = null;
-        const result = await fetchPage(channelId, undefined, null);
-        if (isStopped || generation !== rosterGeneration) {
-            return;
-        }
-
-        state.isLoading = false;
-        if (!result.ok) {
-            state.error = result.error;
-            return;
-        }
-
-        const members = membersOf(result);
-        state.rows = members;
-        state.hasMore = members.length >= pageSize();
+        await readRoster(channelId);
     }
 
     /**
-     * Reads the roster again in place, with no loading state, as many people as are loaded, page
-     * by page, so the list keeps its length and the row focus is on stays drawn while that person
-     * is still there. Only the newest read lands, and a failure keeps what is shown.
+     * Reads the roster, as many people as are loaded and at least a page, page by page, so a list
+     * read again in place keeps its length and the row focus is on stays drawn while that person
+     * is still there. A failure keeps what is shown; with nothing shown, the newest read's is said.
      */
-    async function refreshRoster(channelId: string): Promise<void> {
+    async function readRoster(channelId: string): Promise<void> {
         const generation = rosterGeneration;
-        const refresh = ++refreshGeneration;
+        const number = ++rosterAsked;
         const wanted = Math.max(state.rows.length, 1);
         const read: RosterMember[] = [];
         let hasMore = true;
         while (hasMore && read.length < wanted) {
             const result = await fetchPage(channelId, read[read.length - 1], null);
-            if (isStopped || generation !== rosterGeneration || refresh !== refreshGeneration || !result.ok) {
+            if (isStopped || generation !== rosterGeneration || number < rosterLanded) {
+                return;
+            }
+            if (!result.ok) {
+                if (state.isLoading && number === rosterAsked) {
+                    state.isLoading = false;
+                    state.error = result.error;
+                }
                 return;
             }
 
@@ -481,8 +476,13 @@ export function createMembers(dependencies: MembersDependencies): Members {
             const members = membersOf(result);
             read.push(...members.filter(member => !held.has(member.person_alias_guid)));
             hasMore = members.length >= pageSize();
+            // a newer read reads the pages left
+            if (hasMore && read.length < wanted && number !== rosterAsked) {
+                return;
+            }
         }
 
+        rosterLanded = number;
         state.rows = read;
         state.hasMore = hasMore;
         // the roster read whole, so a first page that failed, as offline, is no longer the panel's to say
@@ -563,7 +563,7 @@ export function createMembers(dependencies: MembersDependencies): Members {
      * until the answers come, as after the panel's own add or remove.
      */
     function rereadOpen(channelId: string): Promise<unknown> {
-        return Promise.all([refreshRoster(channelId), readRights(channelId, false)]);
+        return Promise.all([readRoster(channelId), readRights(channelId, false)]);
     }
 
     /** The query typed for one of the room's searches. */
@@ -1078,7 +1078,7 @@ export function createMembers(dependencies: MembersDependencies): Members {
             const text = people.length === 1 ? `Added ${fullNameOf(people[0])}` : `Added ${joinNames(people.map(person => person.nick_name || fullNameOf(person)), 0)}`;
             notify({ code: "member.added", text, icon: "user-plus" });
             dependencies.refreshFacts?.(channelId);
-            await refreshRoster(channelId);
+            await readRoster(channelId);
         }
     };
 }

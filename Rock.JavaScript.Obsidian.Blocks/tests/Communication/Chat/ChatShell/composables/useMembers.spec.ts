@@ -1452,6 +1452,52 @@ describe("a room changed elsewhere", () => {
         expect(names(members.state.rows)).toEqual(["Tom", "Anna", "Ben"]);
     });
 
+    test("the first read answering after a newer one never takes it back", async () => {
+        const first = deferred<CallResult>();
+        const { members } = doorHarness({ calls: [first, page([tom, anna, ben])] });
+        const opening = members.open(channel);
+
+        members.rejoined();
+        await settle();
+        expect(names(members.state.rows)).toEqual(["Tom", "Anna", "Ben"]);
+        first.resolve(page([tom, anna]));
+        await opening;
+
+        expect(names(members.state.rows)).toEqual(["Tom", "Anna", "Ben"]);
+        expect(members.state.isLoading).toBe(false);
+    });
+
+    test("a newer read that fails does not cost the first read's answer", async () => {
+        const first = deferred<CallResult>();
+        const { members } = doorHarness({ calls: [first, offline] });
+        const opening = members.open(channel);
+
+        members.rejoined();
+        await settle();
+        first.resolve(page([tom, anna]));
+        await opening;
+
+        expect(names(members.state.rows)).toEqual(["Tom", "Anna"]);
+        expect(members.state.error).toBeNull();
+        expect(members.state.isLoading).toBe(false);
+    });
+
+    test("the first read failing while a newer one is out says nothing, and the newer one shows", async () => {
+        const newer = deferred<CallResult>();
+        const { members } = doorHarness({ calls: [offline, newer] });
+        const opening = members.open(channel);
+        members.rejoined();
+        await opening;
+
+        expect(members.state.error).toBeNull();
+        expect(members.state.isLoading).toBe(true);
+        newer.resolve(page([tom]));
+        await settle();
+
+        expect(names(members.state.rows)).toEqual(["Tom"]);
+        expect(members.state.isLoading).toBe(false);
+    });
+
     test("reads again as many people as were loaded, page by page, so a list loaded further never shrinks", async () => {
         const first = fullPage(10);
         const second = fullPage(100);
