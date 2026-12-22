@@ -1104,7 +1104,7 @@ namespace Rock.Communication.Chat.Platform.Session
         }
 
         /// <summary>
-        /// Everyone enrolled in chat whom the age gate refuses now, by primary alias. The platform
+        /// Everyone chat holds whom the age gate refuses now, by primary alias. The platform
         /// asks this list where it acts for a person with no sign-in, as for a scheduled message.
         /// </summary>
         /// <remarks>
@@ -1126,15 +1126,21 @@ namespace Rock.Communication.Chat.Platform.Session
                 return (readAtUtc, new List<Guid>());
             }
 
-            // Archived and deceased too: the full sync never withdraws an enrolment.
-            var chatPeopleGuid = Guid.Parse( Rock.SystemGuid.Group.GROUP_CHAT_PEOPLE );
+            // Whoever the full copy holds, by its own rule (#Enrolled in spChat_SyncProjection), since
+            // being in a room is enough to be in chat. The marker counts even archived, because an
+            // enrolment is never withdrawn, and the mark says that chat was told of the room.
+            var chatPeopleGuid = Rock.SystemGuid.Group.GROUP_CHAT_PEOPLE.AsGuid();
+            var staffListGuids = new List<Guid> { Rock.SystemGuid.Group.GROUP_CHAT_BAN_LIST.AsGuid(), Rock.SystemGuid.Group.GROUP_CHAT_ADMINISTRATORS.AsGuid() };
             var people = new GroupMemberService( rockContext ).Queryable( true, true )
-                .Where( m => m.Group.Guid == chatPeopleGuid && m.Person.PrimaryAliasGuid.HasValue )
+                .Where( m => m.Person.PrimaryAliasGuid.HasValue
+                    && ( m.Group.Guid == chatPeopleGuid
+                        || ( m.GroupMemberStatus == GroupMemberStatus.Active && !m.IsArchived
+                            && ( m.Group.ChatChannelFirstEnabledDateTime.HasValue || staffListGuids.Contains( m.Group.Guid ) ) ) ) )
                 .Select( m => new { m.Person.PrimaryAliasGuid, m.Person.Age } )
+                .Distinct()
                 .ToList()
                 .Where( p => EvaluateAge( p.Age, minimumAge ) != ChatMintGate.Ok )
                 .Select( p => p.PrimaryAliasGuid.Value )
-                .Distinct()
                 .ToList();
 
             return (readAtUtc, people);
