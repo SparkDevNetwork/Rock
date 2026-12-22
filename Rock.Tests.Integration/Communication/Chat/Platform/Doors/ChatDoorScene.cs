@@ -58,6 +58,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
 
         internal const string FindConversationPath = "/rest/v1/rpc/chat_find_dm";
 
+        internal const string RoomPath = "/rest/v1/rpc/chat_get_channel";
+
         internal const string BotCallPrefix = "/rest/v1/rpc/chat_bot_";
 
         internal static readonly TimeSpan PushWait = TimeSpan.FromSeconds( 30 );
@@ -569,6 +571,12 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         public bool IsPushFailing { get; set; }
 
         /// <summary>
+        /// Whether every push is passed over for a newer reading, as after the database's clock went
+        /// back: answered as taken, with nothing changed.
+        /// </summary>
+        public bool IsPushPassedOver { get; set; }
+
+        /// <summary>
         /// What the bot's timeline carries as coming up, as the platform writes it; null for none.
         /// </summary>
         public Newtonsoft.Json.Linq.JArray ComingUp { get; set; }
@@ -612,6 +620,17 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         /// The people each such question named, in order.
         /// </summary>
         public List<List<Guid>> FindCalls { get; } = new List<List<Guid>>();
+
+        /// <summary>
+        /// Why the platform lets the person asking write nothing in a room, as its code and
+        /// sentence, or null where they may.
+        /// </summary>
+        public (string Code, string Sentence)? PostingRefusal { get; set; }
+
+        /// <summary>
+        /// Whether the platform gives no answer about a room.
+        /// </summary>
+        public bool IsRoomFailing { get; set; }
 
         /// <summary>
         /// Each whole list of people kept out of chat that Rock has sent, in order.
@@ -732,6 +751,23 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                     : Answer( new Newtonsoft.Json.Linq.JObject { ["channel_id"] = _isFoundConversationSet ? _foundConversation : ConversationHolding( people.Concat( new[] { Guid.Parse( request.Headers.Authorization.Parameter ) } ) ) }.ToString( Newtonsoft.Json.Formatting.None ) );
             }
 
+            if ( path == ChatDoorScene.RoomPath )
+            {
+                var room = ( Guid ) Newtonsoft.Json.Linq.JObject.Parse( await request.Content.ReadAsStringAsync() )["p_channel_id"];
+                var reader = Guid.Parse( request.Headers.Authorization.Parameter );
+
+                return IsRoomFailing
+                    ? new HttpResponseMessage( HttpStatusCode.ServiceUnavailable ) { Content = new StringContent( string.Empty ) }
+                    : Answer( new Newtonsoft.Json.Linq.JObject
+                    {
+                        ["channel_id"] = room,
+                        ["can_post"] = !PostingRefusal.HasValue,
+                        ["can_post_code"] = PostingRefusal?.Code,
+                        ["can_post_reason"] = PostingRefusal?.Sentence,
+                        ["people"] = new Newtonsoft.Json.Linq.JArray( HeldIn( room ).Where( g => g != reader ).Select( g => new Newtonsoft.Json.Linq.JObject { ["person_alias_guid"] = g } ) )
+                    }.ToString( Newtonsoft.Json.Formatting.None ) );
+            }
+
             if ( path.StartsWith( ChatDoorScene.BotCallPrefix ) )
             {
                 var call = Newtonsoft.Json.Linq.JObject.Parse( await request.Content.ReadAsStringAsync() );
@@ -788,9 +824,13 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 return new HttpResponseMessage( HttpStatusCode.ServiceUnavailable ) { Content = new StringContent( string.Empty ) };
             }
 
-            Hold( body );
+            var isPassedOver = IsPushPassedOver;
+            if ( !isPassedOver )
+            {
+                Hold( body );
+            }
 
-            var counters = "{\"inserted\":0,\"updated\":0,\"suppressed\":0,\"skipped_stale\":0,\"absent\":0}";
+            var counters = "{\"inserted\":0,\"updated\":0,\"suppressed\":0,\"skipped_stale\":" + ( isPassedOver ? 1 : 0 ) + ",\"absent\":0}";
 
             return Answer( "{\"aliases\":" + counters + ",\"channels\":" + counters + ",\"members\":" + counters + "}" );
         }

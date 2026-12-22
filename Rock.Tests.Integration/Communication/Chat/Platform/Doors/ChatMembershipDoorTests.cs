@@ -27,6 +27,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Communication.Chat.Platform.Doors;
 using Rock.Communication.Chat.Platform.Session;
+using Rock.Communication.Chat.Platform.Sync;
 using Rock.Data;
 using Rock.Model;
 using Rock.Tests.Integration.Communication.Chat.Platform.Sync;
@@ -1930,6 +1931,255 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 CollectionAssert.AreEquivalent( new[] { ada, bo, cy }, scene.ActiveMembers( group ) );
                 Assert.AreEqual( "Trip", scene.Group( group ).Name );
             }
+        }
+
+        /// <summary>
+        /// The others write as if somebody has gone once the room says so, so the line waits until
+        /// chat has taken them out.
+        /// </summary>
+        [TestMethod]
+        [DataRow( "leaves" )]
+        [DataRow( "is removed" )]
+        public void TheLineThatSomebodyHasGoneWaitsUntilChatHasTakenItAndIsPostedOnce( string how )
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                scene.Override.ResendDelay = TimeSpan.FromMilliseconds( 200 );
+                var ada = scene.AddChatPerson( "Ada", isOpenDmAllowed: true );
+                var bo = scene.AddChatPerson( "Bo", isOpenDmAllowed: true );
+                var cy = scene.AddChatPerson( "Cy", isOpenDmAllowed: true );
+                var dee = scene.AddChatPerson( "Dee", isOpenDmAllowed: true );
+                var group = scene.Start( ada, scene.Alias( bo ), scene.Alias( cy ), scene.Alias( dee ) ).ChannelGuid.Value;
+                scene.WaitForPushes();
+                var line = how == "leaves" ? scene.Name( cy ) + " left the conversation." : scene.Name( ada ) + " removed " + scene.Name( cy ) + ".";
+
+                scene.Platform.IsPushFailing = true;
+                var gone = how == "leaves" ? scene.Leave( cy, group ) : scene.Remove( ada, group, scene.Alias( cy ) );
+                Assert.AreEqual( "ok", gone.Code, gone.Message );
+                Assert.IsTrue( gone.IsPending, "the person is told what they were told before" );
+                Thread.Sleep( 1000 );
+                CollectionAssert.Contains( scene.Platform.HeldIn( group ), scene.Alias( cy ), "chat still lets them read" );
+                Assert.AreEqual( 0, scene.Platform.Lines.Count, "so the room does not say that they have gone" );
+
+                scene.Platform.IsPushFailing = false;
+                Assert.IsTrue( SpinWait.SpinUntil( () => scene.Platform.Lines.Any(), ChatDoorScene.PushWait ), "it does once chat has taken it" );
+                CollectionAssert.DoesNotContain( scene.Platform.HeldIn( group ), scene.Alias( cy ) );
+
+                // Another change of the room and another resend say nothing more of it.
+                scene.Platform.IsPushFailing = true;
+                Assert.AreEqual( "ok", scene.Rename( ada, group, "Trip" ).Code );
+                scene.Platform.IsPushFailing = false;
+                Thread.Sleep( 2000 );
+                Assert.AreEqual( line, scene.Platform.Lines.Single( l => l.SystemKind != "renamed" ).Body, "once" );
+                Assert.AreEqual( how == "leaves" ? "left" : "removed", scene.Platform.Lines.First().SystemKind );
+            }
+        }
+
+        [TestMethod]
+        [DataRow( "is refused" )]
+        [DataRow( "is slow" )]
+        public void NoLineSaysThatSomebodyHasGoneWhoWasBackBeforeChatTookIt( string push )
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                scene.Override.ResendDelay = TimeSpan.FromMilliseconds( 200 );
+                var ada = scene.AddChatPerson( "Ada", isOpenDmAllowed: true );
+                var bo = scene.AddChatPerson( "Bo", isOpenDmAllowed: true );
+                var cy = scene.AddChatPerson( "Cy", isOpenDmAllowed: true );
+                var dee = scene.AddChatPerson( "Dee", isOpenDmAllowed: true );
+                var group = scene.Start( ada, scene.Alias( bo ), scene.Alias( cy ), scene.Alias( dee ) ).ChannelGuid.Value;
+                scene.WaitForPushes();
+
+                scene.Platform.IsPushFailing = push == "is refused";
+                scene.Platform.PushDelay = push == "is slow" ? TimeSpan.FromSeconds( 6 ) : TimeSpan.Zero;
+                Assert.AreEqual( "ok", scene.Leave( cy, group ).Code );
+                scene.Platform.PushDelay = TimeSpan.Zero;
+                Assert.AreEqual( "ok", scene.Add( ada, group, scene.Alias( cy ) ).Code );
+
+                scene.Platform.IsPushFailing = false;
+                scene.WaitForPushes();
+                Thread.Sleep( 3000 );
+                Assert.IsFalse( scene.Platform.Lines.Any( l => l.SystemKind == "left" ), "the room never says that somebody who is in it has gone" );
+            }
+        }
+
+        [TestMethod]
+        public void NoLineSaysThatSomebodyHasGoneWhoWasBackWhenTheSlowAnswerCame()
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var group = ConversationOfFour( scene, out var ada, out var cy );
+
+                scene.Platform.PushDelay = TimeSpan.FromSeconds( 1.8 );
+                var before = scene.Platform.Pushes.Count;
+                var leaving = Task.Run( () => scene.Leave( cy, group ) );
+                Assert.IsTrue( SpinWait.SpinUntil( () => scene.Platform.Pushes.Count > before, ChatDoorScene.PushWait ), "the removal is on its way" );
+                scene.Platform.PushDelay = TimeSpan.Zero;
+                Assert.AreEqual( "ok", scene.Add( ada, group, scene.Alias( cy ) ).Code );
+
+                var left = leaving.GetAwaiter().GetResult();
+                Assert.AreEqual( "ok", left.Code );
+                Assert.IsFalse( left.IsPending, "the answer came while the door waited" );
+                AssertNobodyIsSaidToHaveLeft( scene );
+            }
+        }
+
+        [TestMethod]
+        public void NoLineSaysThatSomebodyHasGoneByAPushThatStatedThemInTheRoom()
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                scene.Override.ResendDelay = TimeSpan.FromMilliseconds( 200 );
+                var group = ConversationOfFour( scene, out var ada, out var cy );
+
+                scene.Platform.IsPushFailing = true;
+                Assert.AreEqual( "ok", scene.Leave( cy, group ).Code );
+                Assert.AreEqual( "ok", scene.Add( ada, group, scene.Alias( cy ) ).Code );
+
+                // They leave again while the resend that has them in the room is on its way, and the
+                // push of that is held.
+                var before = scene.Platform.Pushes.Count;
+                scene.Platform.PushDelay = TimeSpan.FromSeconds( 1.5 );
+                scene.Platform.IsPushFailing = false;
+                Assert.IsTrue( SpinWait.SpinUntil( () => scene.Platform.Pushes.Skip( before ).Any( p => p.Members.Any( m => ( Guid ) m[1] == scene.Alias( cy ) ) ), ChatDoorScene.PushWait ), "the resend is on its way" );
+                scene.Platform.PushDelay = TimeSpan.FromMinutes( 1 );
+                Assert.IsTrue( scene.Leave( cy, group ).IsPending );
+
+                Thread.Sleep( 1500 );
+                CollectionAssert.Contains( scene.Platform.HeldIn( group ), scene.Alias( cy ), "chat lets them read" );
+                AssertNobodyIsSaidToHaveLeft( scene );
+            }
+        }
+
+        [TestMethod]
+        public void NoLineSaysThatSomebodyHasGoneWhoseOtherRecordIsInTheRoom()
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                scene.Override.ResendDelay = TimeSpan.FromMilliseconds( 200 );
+                var group = ConversationOfFour( scene, out var ada, out var cy );
+                var other = scene.AddChatPerson( "Cyrus", isOpenDmAllowed: true );
+                Assert.AreEqual( "ok", scene.Add( ada, group, scene.Alias( other ) ).Code );
+                scene.WaitForPushes();
+
+                scene.Platform.IsPushFailing = true;
+                Assert.AreEqual( "ok", scene.Leave( cy, group ).Code );
+                using ( ChatSyncProjectionFixture.InsideRequest() )
+                using ( var rockContext = new RockContext() )
+                {
+                    rockContext.WrapTransaction( () =>
+                    {
+                        rockContext.Database.ExecuteSqlCommand( "EXEC dbo.spCrm_PersonMerge @p0, @p1", cy, other );
+                        ChatPlatformSyncHelper.RecordPersonMerge( rockContext, other );
+                    } );
+                }
+
+                scene.WaitForPushes();
+                scene.Platform.IsPushFailing = false;
+                Thread.Sleep( 3000 );
+                CollectionAssert.Contains( scene.Platform.HeldIn( group ), scene.Alias( other ) );
+                AssertNobodyIsSaidToHaveLeft( scene );
+            }
+        }
+
+        [TestMethod]
+        public void NoLineSaysThatSomebodyHasGoneWhereChatPassedTheRemovalOver()
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var group = ConversationOfFour( scene, out _, out var cy );
+
+                scene.Platform.IsPushPassedOver = true;
+                Assert.AreEqual( "ok", scene.Leave( cy, group ).Code );
+                CollectionAssert.Contains( scene.Platform.HeldIn( group ), scene.Alias( cy ), "chat still lets them read" );
+                AssertNobodyIsSaidToHaveLeft( scene );
+            }
+        }
+
+        [TestMethod]
+        public void OneLineThatCannotBeCheckedKeepsNoOtherBack()
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                // Long enough that both are owed before the first resend, which then sends them in one
+                // batch, the one that cannot be checked first.
+                scene.Override.ResendDelay = TimeSpan.FromSeconds( 4 );
+                var bad = ConversationOfFour( scene, out var ada, out var cy );
+                var bo = scene.AddChatPerson( "Bob", isOpenDmAllowed: true );
+                var eve = scene.AddChatPerson( "Eve", isOpenDmAllowed: true );
+                var good = scene.Start( ada, scene.Alias( bo ), scene.Alias( eve ) ).ChannelGuid.Value;
+                scene.WaitForPushes();
+
+                scene.Platform.IsPushFailing = true;
+                var before = scene.Platform.Pushes.Count;
+                Assert.AreEqual( "ok", scene.Leave( cy, bad ).Code );
+                Assert.AreEqual( "ok", scene.Leave( eve, good ).Code );
+                scene.WaitForPushes();
+                Assert.AreEqual( before + 2, scene.Platform.Pushes.Count, "nothing is sent again yet" );
+
+                using ( var failing = new FailingMembershipRead( bad ) )
+                {
+                    scene.Platform.IsPushFailing = false;
+                    Assert.IsTrue( SpinWait.SpinUntil( () => scene.Platform.Lines.Any( l => l.ChannelGuid == good && l.SystemKind == "left" ), TimeSpan.FromSeconds( 10 ) ), "the other room's line goes out" );
+                    Assert.AreEqual( 1, failing.Count, "the check of the first did fail" );
+                    Assert.IsFalse( scene.Platform.Lines.Any( l => l.ChannelGuid == bad && l.SystemKind == "left" ), "and the one that could not be checked does not" );
+                }
+            }
+        }
+
+        /// <summary>
+        /// Fails each read of one room's memberships, as a database error on one person's check would.
+        /// </summary>
+        private sealed class FailingMembershipRead : DbCommandInterceptor, IDisposable
+        {
+            private readonly Guid _groupGuid;
+
+            private int _count;
+
+            /// <summary>
+            /// How many reads were failed.
+            /// </summary>
+            public int Count => Volatile.Read( ref _count );
+
+            public FailingMembershipRead( Guid groupGuid )
+            {
+                _groupGuid = groupGuid;
+                DbInterception.Add( this );
+            }
+
+            public override void ReaderExecuting( DbCommand command, DbCommandInterceptionContext<DbDataReader> interceptionContext )
+            {
+                if ( command.CommandText.Contains( "[GroupMember]" ) && command.Parameters.Cast<DbParameter>().Any( p => p.Value is Guid guid && guid == _groupGuid ) )
+                {
+                    Interlocked.Increment( ref _count );
+                    throw new InvalidOperationException( "The test fails this read." );
+                }
+            }
+
+            public void Dispose()
+            {
+                DbInterception.Remove( this );
+            }
+        }
+
+        /// <summary>
+        /// A conversation of four that chat holds.
+        /// </summary>
+        private static Guid ConversationOfFour( ChatDoorScene scene, out int ada, out int cy )
+        {
+            ada = scene.AddChatPerson( "Ada", isOpenDmAllowed: true );
+            var bo = scene.AddChatPerson( "Bo", isOpenDmAllowed: true );
+            cy = scene.AddChatPerson( "Cy", isOpenDmAllowed: true );
+            var dee = scene.AddChatPerson( "Dee", isOpenDmAllowed: true );
+            var group = scene.Start( ada, scene.Alias( bo ), scene.Alias( cy ), scene.Alias( dee ) ).ChannelGuid.Value;
+            scene.WaitForPushes();
+
+            return group;
+        }
+
+        private static void AssertNobodyIsSaidToHaveLeft( ChatDoorScene scene )
+        {
+            Assert.IsFalse( scene.Platform.Lines.Any( l => l.SystemKind == "left" ), "the room never says that somebody who is in it has gone" );
         }
 
         [TestMethod]
