@@ -836,6 +836,15 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
         drafts.write(box.value, "");
     }
 
+    /** Says why over the box a message came back to. False where New message is not open on its people. */
+    function sayReturned({ people, text }: ReturnedMessage): boolean {
+        if (peoplePlace(people) !== box.value) {
+            return false;
+        }
+        state.error = `${text} What you send now goes only to ${joinNames(people.map(person => person.nick_name || person.last_name), 0)}.`;
+        return true;
+    }
+
     return Object.assign(state, {
         retryLookup: lookUp,
 
@@ -846,7 +855,9 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
         },
 
         giveBack: (message: ReturnedMessage): void => {
-            state.returned = message;
+            if (!sayReturned(message)) {
+                state.returned = message;
+            }
         },
 
         tellReturned: (): void => {
@@ -869,8 +880,8 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
             if (state.chosen.length > 0) {
                 lookUp();
             }
-            if (returned && peoplePlace(returned.people) === box.value) {
-                state.error = `${returned.text} What you send now goes only to ${joinNames(returned.people.map(person => person.nick_name || person.last_name), 0)}.`;
+            if (returned) {
+                sayReturned(returned);
             }
         },
 

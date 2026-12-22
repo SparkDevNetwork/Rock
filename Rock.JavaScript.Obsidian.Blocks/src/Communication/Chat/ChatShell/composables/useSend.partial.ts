@@ -741,11 +741,11 @@ export function createSender(dependencies: SenderDependencies): Sender {
 
     /** The ordinary send of a row. */
     function sendRow(row: PendingMessage): Promise<SendResult> {
-        if (row.people) {
-            return dependencies.send(row.channelId, row.body, row.localId, undefined, undefined, undefined, undefined, row.people);
-        }
         // read off the row, so a retry sends the same reply the first try did
         const reply = typeof row.parentId === "number" ? { parentId: row.parentId, isShownInChannel: row.isShownInChannel === true } : undefined;
+        if (row.people) {
+            return dependencies.send(row.channelId, row.body, row.localId, reply, row.quotedMessageId, row.attachments, row.quoteKind, row.people);
+        }
         if (row.quoteKind) {
             return dependencies.send(row.channelId, row.body, row.localId, reply, row.quotedMessageId, row.attachments, row.quoteKind);
         }
@@ -852,6 +852,18 @@ export function createSender(dependencies: SenderDependencies): Sender {
         }
     }
 
+    /** Has what is sent next in these conversations wait for a delivery under way. */
+    async function holdTurn(channelIds: Iterable<string>, turn: Promise<boolean>): Promise<boolean> {
+        const held = Array.from(channelIds);
+        held.forEach(channelId => retrying.set(channelId, turn));
+        try {
+            return await turn;
+        }
+        finally {
+            held.filter(channelId => retrying.get(channelId) === turn).forEach(channelId => retrying.delete(channelId));
+        }
+    }
+
     /** Tell the strip once the row has its failure words. */
     function tellFailure(row: PendingMessage): void {
         failures.last = { localId: row.localId, count: (failures.last?.count ?? 0) + 1, reason: row.reason?.alone ?? null, isRefused: !!row.refusal };
@@ -907,7 +919,9 @@ export function createSender(dependencies: SenderDependencies): Sender {
                 dependencies.onRoomRefused?.(row.channelId, inRoomKind(result.error, dependencies.roomKind?.(row.channelId)));
             }
             // The forward dialog owns its note and keeps it on refusal.
-            const notice = dependencies.onHandBack && row.quoteKind !== "forward" ? handBackNotice(result.error) : null;
+            // New message takes words alone, so a file, a quote or a reply for people since joined stays a row.
+            const isKept = row.quoteKind === "forward" || result.error.code === peopleChangedCode && (!!row.attachments?.length || row.parentId !== undefined || row.quotedMessageId !== undefined);
+            const notice = dependencies.onHandBack && !isKept ? handBackNotice(result.error) : null;
             if (notice !== null) {
                 dependencies.onHandBack?.(row, notice);
                 return false;
@@ -1060,6 +1074,9 @@ export function createSender(dependencies: SenderDependencies): Sender {
             const quoted = preview && layOnQuote(revisions.ledger, preview);
             const mentions = dependencies.mentionsTyped?.(channelId, reply?.parentId) ?? [];
 
+            // While a row that names its people is unsent, those written after it are for the same people.
+            const people = attempt?.people ?? rows.find(r => r.channelId === channelId && r.people && !r.refusal)?.people;
+
             rows.push(reactive({
                 localId,
                 channelId,
@@ -1070,7 +1087,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
                 ...(quoted ? { quoted } : {}),
                 ...(taken ? { quotedMessage: taken } : {}),
                 // A forward supplies its own key even on the first try.
-                ...(attempt?.people ? { people: attempt.people } : {}),
+                ...(people ? { people } : {}),
                 ...(attempt && !attempt.opening && crossing?.kind !== "forward" ? { isFirstMessage: true } : {}),
                 ...(reply ? { parentId: reply.parentId, isShownInChannel: reply.isShownInChannel } : {}),
                 ...(typeof quotedMessageId === "number" ? { quotedMessageId } : {}),
@@ -1097,10 +1114,14 @@ export function createSender(dependencies: SenderDependencies): Sender {
                 console.error("Chat error clearing the message box", error);
             }
             const ahead = retrying.get(channelId);
-            if (ahead) {
-                await ahead;
-            }
-            return deliver(row, attempt?.isLast, attempt?.opening);
+            const turn = (async (): Promise<boolean> => {
+                if (ahead) {
+                    await ahead;
+                }
+                return deliver(row, attempt?.isLast, attempt?.opening);
+            })();
+            // Rows naming their people go one at a time, so words refused come back in order.
+            return people ? holdTurn([channelId], turn) : turn;
         },
 
         sendForward: async (channelId, note, originalId, crossing, key) => {
@@ -1177,6 +1198,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
             // Each waiting row keeps its last reason until its own try clears it.
             queue.forEach(markSending);
             const drain = (async (): Promise<boolean> => {
+                let isAllSent = true;
                 for (let index = 0; index < queue.length; index++) {
                     const row = queue[index];
 
@@ -1189,26 +1211,20 @@ export function createSender(dependencies: SenderDependencies): Sender {
                         if (isStopped) {
                             return false;
                         }
+                        // the people changed for each row on its own, so the rest are still to be asked
+                        if (row.errorCode === peopleChangedCode) {
+                            isAllSent = false;
+                            continue;
+                        }
                         queue.slice(index + 1).filter(r => rows.includes(r)).forEach(r => r.status = "failed");
                         return false;
                     }
                 }
 
-                return true;
+                return isAllSent;
             })();
 
-            const channelIds = new Set(queue.map(row => row.channelId));
-            channelIds.forEach(channelId => retrying.set(channelId, drain));
-            try {
-                return await drain;
-            }
-            finally {
-                channelIds.forEach(channelId => {
-                    if (retrying.get(channelId) === drain) {
-                        retrying.delete(channelId);
-                    }
-                });
-            }
+            return holdTurn(new Set(queue.map(row => row.channelId)), drain);
         },
 
         lastFailure: (): SendFailureNews | null => failures.last,

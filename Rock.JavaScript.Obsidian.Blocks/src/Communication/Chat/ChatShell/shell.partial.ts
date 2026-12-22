@@ -1333,7 +1333,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 ...(typeof quotedMessageId === "number" ? { p_quoted_message_id: quotedMessageId } : {}),
                 // only a quote that crosses rooms names its kind, so every other send is as before
                 ...(quoteKind ? { p_quote_kind: quoteKind } : {}),
-                // only New message's send to a conversation it found names whom it is for
+                // New message's send to a conversation it found, and those waiting behind it, name whom they are for
                 ...(people ? { p_people: people.map(person => person.person_alias_guid) } : {}),
                 ...mediaArgs(files),
                 ...(client !== null ? { p_client: client } : {})
@@ -1387,7 +1387,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 const place = peoplePlace(row.people);
                 const isBack = drafts.of(place).text.includes(row.body) && !drafts.unsent().some(send => send.localId === row.localId);
                 // New message, or the toast in its place, says why
-                if (returnWords(place, isBack ? "" : row.body, null)) {
+                if (returnWords(place, isBack ? "" : row.body, null, row.mentions)) {
                     directMessages.giveBack({ channelId: row.channelId, people: row.people, text: notice });
                 }
                 sender.discard(row.localId);

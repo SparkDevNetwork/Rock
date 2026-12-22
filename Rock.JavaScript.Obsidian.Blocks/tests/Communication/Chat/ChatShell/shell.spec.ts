@@ -4166,6 +4166,55 @@ describe("a direct message's first message", () => {
         await fresh.shell.stop();
     });
 
+    // With no connection both lines wait. Somebody is added before they go.
+    test.each([false, true])("two lines that waited come back to New message together, a reload between: %s", async isReloaded => {
+        const signInMark = () => ({ owner: person, kept: true });
+        let h = await started({ signInMark });
+        h.foundDm.value = channelB;
+        h.shell.directMessages.begin([other]);
+        await settle();
+        answerHistory(h, channelB, 20);
+        await settle();
+        const lost = { status: 503, body: { code: "PT503", message: "rpc.unavailable" } };
+        h.sendRefusals.value = [lost, lost];
+        const sending = h.shell.directMessages.sendFirst("Only for you");
+        await settle();
+        answerHistory(h, channelB, 20);
+        await sending;
+        // as the frame does once the conversation has opened
+        h.shell.directMessages.close();
+        await h.shell.send("And this");
+        if (isReloaded) {
+            await h.shell.stop();
+            h = await started({ signInMark, stored: h.stored });
+        }
+        const { host, frame } = mountFrame(h);
+        if (isReloaded) {
+            const opening = h.shell.selectChannel(channelB);
+            await settle();
+            answerHistory(h, channelB, 20);
+            await opening;
+        }
+        await settle();
+        h.sent.length = 0;
+        h.foundDm.value = null;
+        const changed = { status: 409, body: { code: "PT409", message: "rpc.people_changed", hint: "Changed." } };
+        h.sendRefusals.value = [changed, changed];
+
+        await h.shell.sender.retryAll(h.shell.sender.pending(channelB).map(row => row.localId));
+        await settle();
+
+        expect(h.sent.map(send => [send.body, send.args.p_people])).toEqual([["Only for you", [other.person_alias_guid]], ["And this", [other.person_alias_guid]]]);
+        expect(h.shell.sender.pending(channelB)).toEqual([]);
+        expect(frame.mainView.value).toBe("newdm");
+        expect(h.shell.directMessages.boxText).toBe("Only for you\n\nAnd this");
+        expect(h.shell.directMessages.error).toContain("Changed.");
+        expect(h.shell.directMessages.returned).toBeNull();
+        expect(h.toasts.map(toast => toast.text).join()).not.toContain("was not sent");
+        host.unmount();
+        await h.shell.stop();
+    });
+
     // Two tabs hold the one row that failed, and both try it again.
     test("words given back by another tab are not given back a second time", async () => {
         const signInMark = () => ({ owner: person, kept: true });
