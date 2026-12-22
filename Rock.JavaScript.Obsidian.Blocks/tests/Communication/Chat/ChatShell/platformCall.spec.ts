@@ -438,10 +438,11 @@ describe("a call's time limit", () => {
         expect(answer).toEqual({ ok: false, status: 0, error: { code: "rpc.timeout", severity: "failed" }, retryAfterSeconds: null });
     });
 
-    test("the send and the platform's own functions have 15 seconds", async () => {
+    test("the sends and the platform's own functions have 15 seconds", async () => {
         const { call } = hanging();
         const answers: unknown[] = [];
         void call.call("chat_send_message", { p_body: "hi" }).then(result => answers.push(result));
+        void call.call("chat_ai_send_message", { p_body: "hi" }).then(result => answers.push(result));
         void call.callFunction("gif-search", { q: "x" }).then(result => answers.push(result));
 
         await jest.advanceTimersByTimeAsync(10_000);
@@ -449,6 +450,7 @@ describe("a call's time limit", () => {
         await jest.advanceTimersByTimeAsync(5_000);
 
         expect(answers).toEqual([
+            { ok: false, status: 0, error: { code: "rpc.timeout", severity: "failed" }, retryAfterSeconds: null },
             { ok: false, status: 0, error: { code: "rpc.timeout", severity: "failed" }, retryAfterSeconds: null },
             { ok: false, status: 0, error: { code: "rpc.timeout", severity: "failed" }, retryAfterSeconds: null }
         ]);

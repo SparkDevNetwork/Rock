@@ -20,12 +20,13 @@
 // by itself; only a press on the line does.
 import { computed, onScopeDispose, Ref, ref, watch } from "vue";
 import type { AiMessage } from "../aiCalls.partial";
-import { goneSentence, wordsOnly } from "../aiWords.partial";
+import { closedWords, EndedWords, endedSentence, goneWords, readyTitle, sentWords, wordsOnly } from "../aiWords.partial";
 import type { ChatShell } from "../shell.partial";
-import type { SidebarRow } from "../types.partial";
+import type { ChannelFacts, SidebarRow } from "../types.partial";
 import type { AiMessageState } from "./useAiMessage.partial";
 import type { Frame } from "./useFrameView.partial";
 import { ActionNotice, quoteKey } from "./useMessageActions.partial";
+import { lockedReason } from "./useSend.partial";
 import type { OpenThreadState } from "./useThreads.partial";
 
 /** How often the words for its age are drawn again while one is on screen, in ms. */
@@ -49,8 +50,11 @@ export type AiViewDependencies = Pick<Frame, "returnFocus" | "askedHere" | "open
 export type AiPlace = "conversation" | "thread" | "new";
 
 /** What the box takes wherever it stands; its place adds what the place alone knows. */
-export type AiBoxValues = Pick<AiMessageState, "text" | "refusal" | "isGone" | "isHeld" | "isSending"> & {
+export type AiBoxValues = Pick<AiMessageState, "text" | "refusal" | "isHeld" | "isSending"> & {
     message: AiMessage;
+
+    /** Why it can't be sent any more, or null. */
+    ended: EndedWords | null;
     isDraftKept: boolean;
     firstName: string | null;
     now: number;
@@ -67,6 +71,9 @@ export type AiBoxValues = Pick<AiMessageState, "text" | "refusal" | "isGone" | "
 export type AiView = {
     /** The message the line over the list names, or null for no line. */
     line: Readonly<Ref<AiMessage | null>>;
+
+    /** What the line is headed. */
+    lineTitle: Readonly<Ref<string>>;
 
     /** The box it is drawn in now, or null while its place is not on screen. */
     place: Readonly<Ref<AiPlace | null>>;
@@ -111,11 +118,17 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
     /** Whether the person is still where they last pressed the line. */
     let isHere = (): boolean => false;
 
+    /** Kept words of a reply, whose thread may be gone, and the conversation they were shown over instead. */
+    const stray = ref<{ id: string, channelId: string | null } | null>(null);
+
     const place = computed((): AiPlace | null => {
         const message = opened.value;
         // On its way to a conversation it is a row there, as any message being sent is.
         if (!message || message.id === askedId.value || state.value.isSending && message.channelId) {
             return null;
+        }
+        if (stray.value?.id === message.id && stray.value.channelId === activeChannelId.value) {
+            return "conversation";
         }
         if (!message.channelId) {
             const chosen = shell.value.directMessages.chosen;
@@ -133,13 +146,37 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
 
     /** One already open is gone back to before a newer one can be opened, so it has the line first. */
     const line = computed((): AiMessage | null => {
-        if (opened.value && !isInView.value && !state.value.isGone && !state.value.isSending) {
+        if (opened.value && !isInView.value && (!state.value.ended || held.value.isChanged) && !state.value.isSending) {
             return opened.value;
         }
         return state.value.waiting;
     });
 
     const row = computed((): SidebarRow | null => opened.value?.channelId ? shell.value.channels.rowOf(opened.value.channelId) ?? null : null);
+
+    /** Who may post there: by the sidebar's row, else by the room's facts, which one just left still has. */
+    const posting = computed((): SidebarRow | ChannelFacts | null => row.value ?? (opened.value?.channelId ? shell.value.rooms.factsOf(opened.value.channelId) : null));
+
+    /**
+     * Whether a block, a leave, a ban or a room now for its leaders closes the conversation to the
+     * person. One that only refuses for now, as while the church is read only, keeps the message
+     * behind its locked bar.
+     */
+    const isClosed = computed((): boolean => posting.value?.can_post === false && !passingCodes.includes(posting.value.can_post_code ?? ""));
+
+    /** Why the open message can't be sent any more, or null. A closed conversation's own reason is the truest. */
+    const ended = computed((): EndedWords | null => {
+        if (state.value.ended === "sent") {
+            return sentWords;
+        }
+        const reason = isClosed.value ? lockedReason(posting.value) : null;
+        return reason ? closedWords(reason) : state.value.ended || isClosed.value ? goneWords : null;
+    });
+
+    const lineTitle = computed((): string => {
+        const message = line.value;
+        return !message ? "" : message.id === opened.value?.id && ended.value ? ended.value.title : readyTitle(message);
+    });
 
     const firstName = computed((): string | null => {
         const people = place.value === "new" ? shell.value.directMessages.chosen : row.value?.dm_people;
@@ -156,8 +193,8 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
             message,
             text: state.value.text,
             refusal: state.value.refusal,
-            isGone: state.value.isGone,
-            isHeld: state.value.isHeld,
+            ended: ended.value,
+            isHeld: state.value.isHeld || !!ended.value,
             isSending: state.value.isSending || state.value.isDiscarding,
             isDraftKept: draft.trim() !== "",
             firstName: firstName.value,
@@ -177,7 +214,15 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
         void dependencies.returnFocus(["composer", "header"], { within: within === "thread" ? "panel" : "main" });
     }
 
+    /** Says that the message can't be sent any more where no strip is on screen to say it. */
+    function tellEnded(): void {
+        dependencies.showNotice({ code: "ai-message-ended", text: endedSentence(ended.value ?? goneWords), icon: "alert" });
+    }
+
     async function send(body: string): Promise<void> {
+        if (ended.value) {
+            return;
+        }
         const from = place.value;
         const sending = held.value.send(body, dependencies.askedHere());
         // the box went with the press, and what is written next is the person's own
@@ -185,6 +230,10 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
             focusBox(from);
         }
         await sending;
+        // sent from here, then left: its strip is in a place that is not on screen
+        if (state.value.ended && !isInView.value) {
+            tellEnded();
+        }
         if (from === "new" || opened.value) {
             focusBox(place.value ?? "conversation");
         }
@@ -192,6 +241,9 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
 
     async function discard(): Promise<void> {
         const from = place.value;
+        if (ended.value) {
+            held.value.lose();
+        }
         await held.value.discard();
         focusBox(from);
     }
@@ -215,19 +267,32 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
             return;
         }
 
-        if (message.rootId === null) {
+        // The thread of one that has ended may be gone with it, so its words are shown over the conversation.
+        const isOverConversation = message.rootId !== null && !!state.value.ended;
+        if (message.rootId === null || isOverConversation) {
             void dependencies.onSelect(message.channelId);
         }
         else {
             dependencies.openPlace(message.channelId, message.rootId, null);
         }
 
-        // Shares the open just asked for. A conversation closed to the person leaves nowhere to say
-        // that the message went with it, so a notice does.
-        if (await from.reloadChannel(message.channelId) === "refused" && opened.value?.id === message.id) {
+        // Shares the open just asked for.
+        const isRefused = await from.reloadChannel(message.channelId) === "refused";
+        if (opened.value?.id !== message.id) {
+            return;
+        }
+        if (isRefused) {
+            // The room is out of reach, and its strip with it. Words the person changed wait as any
+            // unsent draft of theirs there does, should the room come back.
             from.ai.message.lose();
+            if (from.ai.message.isChanged) {
+                from.drafts.append(quoteKey(message.channelId, message.rootId ?? undefined), state.value.text);
+            }
+            tellEnded();
             await from.ai.message.discard();
-            dependencies.showNotice({ code: "ai-message-gone", text: goneSentence, icon: "alert" });
+        }
+        else if (isOverConversation) {
+            stray.value = { id: message.id, channelId: message.channelId };
         }
     }
 
@@ -243,8 +308,13 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
             return;
         }
         askedId.value = message.id;
-        const target = isOpened ? message : await held.value.open();
+        // words kept in one that has ended are gone back to, since nothing takes their box
+        const target = isOpened ? message : await held.value.open() ?? (state.value.ended ? opened.value : null);
         if (target && !isHere()) {
+            // no line leads to one with no words
+            if (state.value.ended && !held.value.isChanged) {
+                tellEnded();
+            }
             return;
         }
         askedId.value = null;
@@ -253,18 +323,10 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
         }
     }
 
-    // A block, a leave or a ban since closes the conversation to the person: the words go. One that
-    // only refuses for now, as while the church is read only, keeps them behind its locked bar.
-    watch(() => {
-        const at = row.value;
-        return !!opened.value && at?.can_post === false && !passingCodes.includes(at.can_post_code ?? "");
-    }, isClosed => {
-        if (!isClosed || state.value.isGone) {
-            return;
-        }
-        const isShown = place.value !== null;
-        held.value.lose();
-        if (!isShown) {
+    // Closed out of sight, a message with none of the person's own words goes: nothing is lost that
+    // they wrote, and there is no strip to say why.
+    watch(() => !!opened.value && isClosed.value, isLost => {
+        if (isLost && !isInView.value && !state.value.isSending && !held.value.isChanged) {
             void held.value.discard();
         }
     });
@@ -280,5 +342,5 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
     }, { immediate: true });
     onScopeDispose(() => clearInterval(age));
 
-    return { line, place, box, now, onLine, refuseFiles };
+    return { line, lineTitle, place, box, now, onLine, refuseFiles };
 }

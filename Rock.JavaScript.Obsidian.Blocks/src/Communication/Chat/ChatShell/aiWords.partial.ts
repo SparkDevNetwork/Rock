@@ -25,8 +25,36 @@ const hourMs = 60 * minuteMs;
 
 const plural = (count: number, one: string): string => `${count.toLocaleString()} ${count === 1 ? one : `${one}s`}`;
 
-/** Said where a message that can no longer be sent has no strip to say it in. */
-export const goneSentence = "This message is no longer available. Ask your AI to prepare it again.";
+/** Why a message can't be sent any more: its strip's heading, and the line under it. */
+export type EndedWords = { title: string, detail: string };
+
+/** The platform holds it no more: discarded, run out, or its switch turned off. */
+export const goneWords: EndedWords = { title: "This message is no longer available", detail: "Ask your AI to prepare it again." };
+
+/** Another window sent it, or a try whose answer was lost, and the words here are others. */
+export const sentWords: EndedWords = { title: "This message was already sent", detail: "Your last changes didn't go with it." };
+
+/**
+ * Its conversation takes no messages from the person.
+ *
+ * @param reason The conversation's own sentence for why.
+ *
+ * @returns The words.
+ */
+export function closedWords(reason: string): EndedWords {
+    return { title: "This message can't be sent", detail: reason };
+}
+
+/**
+ * The same said where there is no strip on screen to say it.
+ *
+ * @param words The strip's words.
+ *
+ * @returns The sentences.
+ */
+export function endedSentence(words: EndedWords): string {
+    return `${words.title}. ${words.detail}`;
+}
 
 /** Why no file and no time goes with one: its greyed controls say it, and a file dropped on it. */
 export const wordsOnly = "Only words can go with this message.";
