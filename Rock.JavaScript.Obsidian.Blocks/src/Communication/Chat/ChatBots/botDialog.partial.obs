@@ -237,7 +237,12 @@
         isPhotoChanged.value = true;
     }
 
-    /** The facts as typed, or null while they cannot be saved: something is still out, or the name is missing, which the field then says. */
+    /** What was typed for a fact, or null where it is the bot's own still, which somebody else may have changed since. */
+    function changed(typed: string, own: string | undefined): string | null {
+        return typed.trim() === own?.trim() ? null : typed.trim();
+    }
+
+    /** The facts to save, or null while they cannot be: something is still out, or the name is missing, which the field then says. */
     function readFacts(): BotFacts | null {
         if (isHeld.value) {
             return null;
@@ -248,7 +253,7 @@
             return null;
         }
 
-        return { description: description.value.trim(), name: name.value.trim(), isPhotoChanged: isPhotoChanged.value, photoFileGuid: photoFileGuid.value };
+        return { description: changed(description.value, props.bot?.description), name: changed(name.value, props.bot?.name), isPhotoChanged: isPhotoChanged.value, photoFileGuid: photoFileGuid.value };
     }
 
     function onConfirm(): void {
