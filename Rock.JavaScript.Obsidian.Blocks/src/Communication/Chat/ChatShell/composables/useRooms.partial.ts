@@ -297,7 +297,7 @@ export type Rooms = {
      * A membership, or the room's own name, description or kind, changed on the person's topic:
      * the facts held for that room are read again.
      */
-    roomChanged: (channelId: string | null) => void;
+    roomChanged: (channelId: string | null) => Promise<ChatError | void>;
 
     /**
      * The room's own name, description or kind changed on the platform: a name this person saved
@@ -439,8 +439,7 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
     let lastAsk: Promise<unknown> = Promise.resolve();
 
     // Each room's newest facts read, so an older read answering last is dropped.
-    const factsGeneration = new Map<string, number>();
-    const newestFacts = new Map<string, Promise<ChatError | void>>();
+    const newestFacts = new Map<string, Promise<ChannelFactsResult>>();
 
     // A name the person saved, by room, kept on the screen until the platform says the room
     // changed: Rock pushes a name on after its door answers, so until then a sidebar load or a
@@ -559,27 +558,24 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
 
     // #region Facts and the preview
 
-    /** Reads a room's facts. A read a newer one overtook answers as the newest does, so no asker misses a refusal. */
-    function readFacts(channelId: string): Promise<ChatError | void> {
-        const read = askFacts(channelId);
+    /**
+     * Reads a room's facts and shows a room on screen with no row as previewed. A read a newer one
+     * overtook answers as the newest does, so no asker misses a refusal.
+     */
+    async function readFacts(channelId: string): Promise<ChatError | void> {
+        if (isStopped) {
+            return;
+        }
+
+        let read = dependencies.getChannel(channelId);
         newestFacts.set(channelId, read);
-        return read;
-    }
-
-    /** Asks a room's facts, keeping the newest answer, and shows a room on screen with no row as previewed. */
-    async function askFacts(channelId: string): Promise<ChatError | void> {
+        let result = await read;
+        for (let newest = newestFacts.get(channelId); newest && newest !== read; newest = newestFacts.get(channelId)) {
+            read = newest;
+            result = await read;
+        }
         if (isStopped) {
             return;
-        }
-
-        const generation = (factsGeneration.get(channelId) ?? 0) + 1;
-        factsGeneration.set(channelId, generation);
-        const result = await dependencies.getChannel(channelId);
-        if (isStopped) {
-            return;
-        }
-        if (factsGeneration.get(channelId) !== generation) {
-            return newestFacts.get(channelId);
         }
         if (!result.ok) {
             return result.error;
@@ -757,12 +753,10 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
     // #endregion Leave and Rename
 
     /** A room changed on the person's topic: its facts are read again, if held. */
-    function readChangedRoom(channelId: string | null): void {
+    async function readChangedRoom(channelId: string | null): Promise<ChatError | void> {
         // Only a room this session has asked about is held, its first read perhaps still on its
         // way; any other is read when it opens.
-        if (channelId && factsGeneration.has(channelId)) {
-            void readFacts(channelId);
-        }
+        return channelId && newestFacts.has(channelId) ? readFacts(channelId) : undefined;
     }
 
     return {
@@ -1054,7 +1048,7 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
             if (channelId) {
                 savedNames.delete(channelId);
             }
-            readChangedRoom(channelId);
+            void readChangedRoom(channelId);
         },
 
         roomChanged: readChangedRoom,

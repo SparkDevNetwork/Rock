@@ -5634,22 +5634,71 @@ describe("the live sidebar", () => {
 
         const inRoomA = (h: ReturnType<typeof build>, event: string, payload: unknown): void => topicOf(h, channelTopic(tenant, channelA)).listeners["broadcast"]?.({ event, payload });
 
-        test.each(tabs)("%s lets a room go as it leaves the sidebar, before anyone says whether it is readable, and keeps it away when nobody can", async tab => {
+        const nobodyKnows = () => fakeResponse(503, { code: "PT503", message: "rpc.unavailable" });
+
+        /** Answers every question about channel B still out, the oldest first. */
+        async function answerAll(asked: Deferred<Response>[], answer: () => Response): Promise<void> {
+            for (const question of asked.splice(0)) {
+                question.resolve(answer());
+                await settle();
+            }
+        }
+
+        /** Lets time pass until the page asks about channel B again by itself. */
+        async function askedAgain(asked: Deferred<Response>[]): Promise<void> {
+            for (let i = 0; i < 60 && asked.length === 0; i++) {
+                await jest.advanceTimersByTimeAsync(500);
+            }
+            expect(asked.length).toBeGreaterThan(0);
+        }
+
+        const isLoadingOf = (h: ReturnType<typeof build>, tab: Tab): boolean => tab === "mentions" ? h.shell.mentions.state.inbox.isLoading
+            : tab === "threads" ? h.shell.threads.state.list.isLoading : h.shell.search.state.isLoading;
+        const errorOf = (h: ReturnType<typeof build>, tab: Tab): ChatError | null => tab === "mentions" ? h.shell.mentions.state.inbox.error
+            : tab === "threads" ? h.shell.threads.state.list.error : h.shell.search.state.error;
+
+        test.each(tabs)("%s lets a room go as it leaves the sidebar and is read again once, whose answer decides though nobody can say whether the room is readable", async tab => {
+            for (const isReadable of [true, false]) {
+                const h = await startedLive();
+                const onlyB = (id: number): unknown => {
+                    const answer = across(tab, id) as Record<string, unknown[]>;
+                    const key = tab === "search" ? "results" : tab;
+                    return { ...answer, [key]: answer[key].slice(0, 1) };
+                };
+                h.listAnswers[calls[tab]] = () => onlyB(20);
+                await openTab(h, tab);
+                expect(wordsOf(h, tab)).toEqual(["m20"]);
+
+                const again = deferred<unknown>();
+                h.listAnswers[calls[tab]] = () => again.promise;
+                const asked = askedAboutB(h);
+                await settle();
+                // empty, but not said to be: the answer is on its way
+                expect([wordsOf(h, tab), isLoadingOf(h, tab)]).toEqual([[], true]);
+                await answerAll(asked, nobodyKnows);
+                personal(h, "membership.changed", { channel_id: channelB });
+                await settle();
+                again.resolve(isReadable ? onlyB(30) : { [tab === "search" ? "results" : tab]: [], has_more: false });
+                await settle();
+                expect([wordsOf(h, tab), isLoadingOf(h, tab)]).toEqual([isReadable ? ["m30"] : [], false]);
+                await h.shell.stop();
+            }
+        });
+
+        test.each(tabs)("%s says its read failed when it cannot be read again after a room left, and holds none of the room's rows", async tab => {
             const h = await startedLive();
             h.listAnswers[calls[tab]] = () => across(tab, 20);
             await openTab(h, tab);
-            expect(wordsOf(h, tab)).toEqual(["m20", "m21"]);
-
+            h.listAnswers[calls[tab]] = () => {
+                throw new TypeError("Failed to fetch");
+            };
+            const reads = h.listCalls.filter(call => call.name === calls[tab]).length;
             const asked = askedAboutB(h);
             await settle();
-            expect(asked.length).toBeGreaterThan(0);
+            await answerAll(asked, denied);
+            expect(errorOf(h, tab)?.code).toBe("rpc.transport");
             expect(wordsOf(h, tab)).toEqual(["m21"]);
-
-            for (let i = 0; i < asked.length; i++) {
-                asked[i].resolve(fakeResponse(503, { code: "PT503", message: "rpc.unavailable" }));
-                await settle();
-            }
-            expect(wordsOf(h, tab)).toEqual(["m21"]);
+            expect(h.listCalls.filter(call => call.name === calls[tab])).toHaveLength(reads + 1);
             await h.shell.stop();
         });
 
@@ -5676,9 +5725,9 @@ describe("the live sidebar", () => {
                 h.listAnswers[calls[tab]] = () => isOut ? held.promise : across(tab, 20);
                 const opening = openTab(h, tab);
                 await settle();
+                h.listAnswers[calls[tab]] = () => across(tab, 30);
                 const asked = askedAboutB(h);
                 await settle();
-                h.listAnswers[calls[tab]] = () => across(tab, 30);
                 asked.forEach(question => question.resolve(fakeResponse(200, memberFacts(channelB, { is_member: false }))));
                 await settle();
                 held.resolve(across(tab, 20));
@@ -5688,6 +5737,70 @@ describe("the live sidebar", () => {
                 expect([h.shell.mentions.state.inbox.isLoading, h.shell.threads.state.list.isLoading, h.shell.search.state.isLoading]).toEqual([false, false, false]);
                 await h.shell.stop();
             }
+        });
+
+        test.each(["not known", "refused, then not known"])("the room on screen goes when whether it is readable is %s, comes back once it is, and closes for good when it is not", async how => {
+            for (const isReadable of [true, false]) {
+                jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+                try {
+                    const h = await startedLive();
+                    const toB = h.shell.selectChannel(channelB);
+                    await settle();
+                    answerHistory(h, channelB, 20);
+                    await toB;
+                    const asked = askedAboutB(h);
+                    await settle();
+                    if (how.startsWith("refused")) {
+                        personal(h, "membership.changed", { channel_id: channelB });
+                        await settle();
+                        expect(asked.length).toBeGreaterThan(1);
+                        asked.shift()!.resolve(denied());
+                    }
+                    await answerAll(asked, nobodyKnows);
+                    expect(h.shell.state.activeChannelId).toBeNull();
+                    expect(h.shell.timelines.state(channelB).messages).toEqual([]);
+                    expect(h.shell.state.errors.map(error => error.code)).not.toContain("rt.read_revoked");
+
+                    await askedAgain(asked);
+                    h.history[channelB].splice(0);
+                    await answerAll(asked, () => isReadable ? fakeResponse(200, memberFacts(channelB, { is_member: false })) : denied());
+                    if (isReadable) {
+                        answerHistory(h, channelB, 21);
+                        await settle();
+                    }
+                    expect(h.shell.state.activeChannelId).toBe(isReadable ? channelB : null);
+                    expect(h.shell.timelines.state(channelB).messages.map(m => m.body)).toEqual(isReadable ? ["m21"] : []);
+                    expect(h.shell.state.errors.filter(error => error.code === "rt.read_revoked")).toHaveLength(isReadable ? 0 : 1);
+                    await h.shell.stop();
+                }
+                finally {
+                    jest.useRealTimers();
+                }
+            }
+        });
+
+        test.each(["refused", "not known"])("a room the person hid and then lost leaves search and its own held messages, the answer %s", async how => {
+            const h = await startedLive();
+            const toB = h.shell.selectChannel(channelB);
+            await settle();
+            answerHistory(h, channelB, 20);
+            await toB;
+            const back = h.shell.selectChannel(channelA);
+            await readRoomAgain(h, page(10).messages, 1);
+            await back;
+            h.shell.channels.setSidebar(snapshot().channels.filter(row => row.channel_id !== channelB));
+            h.listAnswers.chat_search_messages = () => across("search", 20);
+            await openTab(h, "search");
+            expect(wordsOf(h, "search")).toEqual(["m20", "m21"]);
+
+            // the platform's own search holds only what the person may read
+            h.listAnswers.chat_search_messages = () => ({ results: [{ channel_id: channelA, message: page(21).messages[0], parent_id: null, highlights: ["m"] }], has_more: false });
+            const asked = askedAboutB(h);
+            await settle();
+            await answerAll(asked, how === "refused" ? denied : nobodyKnows);
+            expect(wordsOf(h, "search")).toEqual(["m21"]);
+            expect(h.shell.timelines.state(channelB).messages).toEqual([]);
+            await h.shell.stop();
         });
 
         test("a refusal reaches the room though a newer question about it was asked meanwhile", async () => {

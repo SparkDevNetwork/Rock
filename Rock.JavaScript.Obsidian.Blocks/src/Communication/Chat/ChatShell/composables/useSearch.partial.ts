@@ -385,6 +385,7 @@ export function createSearch(dependencies: SearchDependencies): Search {
 
     /** Every ask and every close moves this on, so only the newest ask's answer is written. */
     let generation = 0;
+    let isShown = false;
     let isStopped = false;
 
     /**
@@ -772,17 +773,20 @@ export function createSearch(dependencies: SearchDependencies): Search {
         }
     },
     // Files lists the conversation on screen alone, and goes with it as it closes.
-    channelId => {
+    (channelId, isRefused) => {
         const kept = state.rows.filter(row => row.channel_id !== channelId);
         const isShort = kept.length < state.rows.length || state.isLoading || state.isLoadingMore;
         state.rows = kept;
-        return isShort ? () => state.ranQuery !== null && runQuery(state.ranQuery) : undefined;
+        if (isShown && isShort && !isRefused && state.ranQuery !== null) {
+            void runQuery(state.ranQuery);
+        }
     });
 
     return {
         state,
 
         begin: (options): Promise<void> => {
+            isShown = true;
             generation++;
             shownAsk = null;
             typing.cancel();
@@ -927,6 +931,7 @@ export function createSearch(dependencies: SearchDependencies): Search {
         },
 
         close: (): void => {
+            isShown = false;
             generation++;
             state.isLoading = false;
             state.isLoadingMore = false;

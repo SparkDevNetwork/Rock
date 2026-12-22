@@ -146,9 +146,9 @@ export function layOnQuote(ledger: RevisionLedger, quote: QuotedMessage, rev: nu
 
 type Holder = (channelId: string, id: number, update: (message?: TimelineMessage, feed?: boolean) => void, withdrawn?: boolean) => void;
 
-/** A room was lost. A list across rooms lets its rows go at once and answers how to read them again,
- * should the room prove readable; a view of that room alone waits until it refuses. */
-type Loss = (channelId: string, isRefused: boolean) => (() => unknown) | void | false;
+/** A room left the reader's list, or refused them. A list across rooms lets its rows go, and reads itself
+ * again unless refused: the platform answers only what they may read. Other views wait for a refusal. */
+type Loss = (channelId: string, isRefused: boolean) => unknown;
 
 /** One per shell. Holders look up their current rows only after the ledger accepts the change.
  * No row references survive a close, replacement or room switch. */
@@ -176,11 +176,10 @@ export class MessageRevisions {
         this.keepers.push({ mask, show, lost });
     }
 
-    /** A room left the reader's list, or refused them. Returns how to read again what was let go. */
-    lose(channelId: string, isRefused = false): () => void {
+    /** A room left the reader's list, or refused them. */
+    lose(channelId: string, isRefused = false): void {
         this.lostAt.set(channelId, ++this.sequence);
-        const reads = this.keepers.map(keeper => keeper.lost(channelId, isRefused));
-        return () => reads.forEach(read => read && read());
+        this.keepers.forEach(keeper => keeper.lost(channelId, isRefused));
     }
 
     /** A file row names its message but has none of its visibility fields. */

@@ -1005,9 +1005,13 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         }
     },
     // The open thread is of the conversation on screen, and closes with it.
-    channelId => {
-        state.list.rows = state.list.rows.filter(row => row.channel_id !== channelId);
-        return () => isListShown && fetchList("refresh");
+    (channelId, isRefused) => {
+        const { list } = state;
+        const held = list.rows.length;
+        list.rows = list.rows.filter(row => row.channel_id !== channelId);
+        if (isListShown && !isRefused && (list.rows.length < held || list.isLoading || list.isRefreshing)) {
+            void fetchList(list.rows.length > 0 ? "refresh" : "fresh");
+        }
     });
 
     return {

@@ -301,9 +301,14 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
             update(state.inbox.rows.find(row => row.channel_id === channelId && row.message.id === id)?.message);
         }
     },
-    channelId => {
-        state.inbox.rows = state.inbox.rows.filter(row => row.channel_id !== channelId);
-        return () => isInboxShown && refreshInbox();
+    (channelId, isRefused) => {
+        const { inbox } = state;
+        const held = inbox.rows.length;
+        inbox.rows = inbox.rows.filter(row => row.channel_id !== channelId);
+        if (isInboxShown && !isRefused && (inbox.rows.length < held || inbox.isLoading || inbox.isRefreshing)) {
+            inbox.isLoading = inbox.rows.length === 0;
+            void refreshInbox();
+        }
     });
 
     // Each conversation's latest bare-@ answer and when it was asked, the one used longest ago

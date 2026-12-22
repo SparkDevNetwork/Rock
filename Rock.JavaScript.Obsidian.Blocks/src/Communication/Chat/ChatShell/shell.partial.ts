@@ -1553,6 +1553,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         },
         recheck,
         mendMs: () => session.settings().limits.list_mend_ms,
+        backoff: session.backoff,
         personAliasGuid,
         closeActive: () => opener.closeActive(),
         listed: () => opener.listed(),

@@ -97,6 +97,9 @@ export type ShellLiveDependencies = {
     /** The longest the list goes unread, the platform's limit, read each time the mend clock is set. */
     mendMs: () => number;
 
+    /** The wait before asking again what failed this many times in a row. */
+    backoff: (attempt: number) => number;
+
     /** The person's alias, which tells their own messages from the rest. */
     personAliasGuid: string;
 
@@ -488,20 +491,12 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
                 .filter(([, status]) => typeof (status as { state?: unknown } | null)?.state === "string")
                 .map(([alias, status]) => ({ person_alias_guid: alias, status })));
         }
-        // A missing membership may just be hidden, so only the room's own read can revoke it. Until
-        // that answers, the lists across rooms hold none of its rows.
+        // A missing membership may just be hidden, so only the room's own read can close it.
         const listed = new Set(rows.map(row => row.channel_id));
         for (const { channel_id: channelId, is_member: isMember, hidden } of channels.rows) {
             if (isMember && !hidden && !listed.has(channelId)) {
-                const readAgain = timelines.revisions.lose(channelId);
-                void rooms.channelOpened(channelId).then(error => {
-                    if (!error) {
-                        readAgain();
-                    }
-                    else if (error.code === "authz.not_readable") {
-                        readLost(channelId);
-                    }
-                });
+                timelines.revisions.lose(channelId);
+                void askIfLost(channelId);
             }
         }
         channels.batchRows(() => {
@@ -615,7 +610,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             .catch(() => undefined)
             .then(() => {
                 if (channelId && !isUnopened && state.activeChannelId === channelId) {
-                    rooms.roomChanged(channelId);
+                    void rooms.roomChanged(channelId);
                 }
             });
         mentions.resync();
@@ -659,10 +654,39 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         presence.status.blockChanged(added, asOf);
     }
 
-    function readLost(channelId: string): void {
-        if (state.activeChannelId === channelId) {
+    /**
+     * Asks a room the sidebar does not list whether the person may still read it. While it cannot say,
+     * nothing of it is held; one on screen is asked again, and returns if the person chose no other.
+     */
+    async function askIfLost(channelId: string, wasOpen = false, attempt = 0): Promise<void> {
+        const error = await rooms.channelOpened(channelId);
+        const isOpen = state.activeChannelId === channelId;
+        if (error?.code === "authz.not_readable") {
+            readLost(channelId, wasOpen);
+        }
+        else if (error) {
+            if (isOpen && !wasOpen) {
+                closeActive();
+            }
+            if (!wasOpen) {
+                timelines.forget(channelId);
+            }
+            if ((isOpen || wasOpen) && !isStopped()) {
+                setTimeout(() => void askIfLost(channelId, true, attempt + 1), dependencies.backoff(attempt));
+            }
+        }
+        else if (wasOpen && state.activeChannelId === null && !isStopped()) {
+            dependencies.reopen(channelId);
+        }
+    }
+
+    function readLost(channelId: string, wasOpen = false): void {
+        const isOpen = state.activeChannelId === channelId;
+        if (isOpen || wasOpen) {
             const kind = roomKindOf(channelId);
-            closeActive();
+            if (isOpen) {
+                closeActive();
+            }
             report(inRoomKind({ code: "rt.read_revoked", severity: "permission" }, kind));
         }
         timelines.revisions.lose(channelId, true);
@@ -791,8 +815,14 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
                 void directMessages.membershipChanged(typeof changed === "string" ? changed : null);
             }
             // A room's facts change with its members and with its own name, description or kind.
-            if (event === "membership.changed") {
-                rooms.roomChanged(typeof changed === "string" ? changed : null);
+            if (event === "membership.changed" && typeof changed === "string") {
+                // the sidebar tells of a loss only for a room it lists
+                const isUnlisted = (channels.rowOf(changed) ?? { hidden: true }).hidden === true;
+                if (isUnlisted) {
+                    timelines.revisions.lose(changed);
+                }
+                void (isUnlisted && timelines.state(changed).isLoaded ? askIfLost(changed)
+                    : rooms.roomChanged(changed).then(error => error?.code === "authz.not_readable" && readLost(changed)));
             }
             if (event === "channel.updated") {
                 rooms.channelUpdated(typeof changed === "string" ? changed : null);
