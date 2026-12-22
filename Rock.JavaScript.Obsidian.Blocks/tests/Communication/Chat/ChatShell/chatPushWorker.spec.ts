@@ -229,6 +229,29 @@ describe("the Rock page completing a sign-out", () => {
         expect(landing.document.cookie).toBe("rock_chat_signed_in=next.kept");
     });
 
+    test("a page whose sign-out another tab finished takes no turn, so a sign-out during the wait keeps its marker for the next page", async () => {
+        const unsubscribe = jest.fn(async () => true);
+        const getRegistration = jest.fn().mockResolvedValue({ scope, active: null, pushManager: pushManager(unsubscribe) });
+        const turns: Array<() => Promise<void>> = [];
+        const request = (_name: string, work: () => Promise<void>): Promise<void> => {
+            turns.push(work);
+            return Promise.resolve();
+        };
+        const landing = page("rock_chat_signed_in=ann.kept", { getRegistration }, { request });
+        landing.load();
+        await settle();
+
+        landing.document.cookie = "rock_chat_dismiss=1";
+        await Promise.all(turns.splice(0).map(turn => turn()));
+        expect(landing.document.cookie).toBe("rock_chat_dismiss=1");
+
+        landing.load();
+        await settle();
+        await Promise.all(turns.map(turn => turn()));
+        expect(unsubscribe).toHaveBeenCalledTimes(1);
+        expect(landing.document.cookie).toMatch(/max-age=0/i);
+    });
+
     // The next person must not register the installation the last one's late release still names.
     test("the desktop app's installation is forgotten with the marker, though the app has no worker", async () => {
         localStorage.setItem("rock-chat:desktop-device", "the last person's");

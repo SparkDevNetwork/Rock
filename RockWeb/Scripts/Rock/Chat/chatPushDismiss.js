@@ -28,8 +28,13 @@
         return /(?:^|;\s*)rock_chat_dismiss=1(?:;|$)/.test(document.cookie);
     };
 
+    // Without a turn, since a sign-out during the wait leaves a marker whose address nobody looked up.
+    if (!isMarked()) {
+        return;
+    }
+
     try {
-        var found = isMarked() && navigator.serviceWorker && await navigator.serviceWorker.getRegistration(scope);
+        var found = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(scope);
         var finish = async function () {
             if (!isMarked()) {
                 return;
