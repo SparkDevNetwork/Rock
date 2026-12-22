@@ -11619,7 +11619,7 @@ describe("an answer that arrives after the person has gone on", () => {
     }
 
     /** Mounts chat with Team open on one message, "Meet at 8", and Prayer beside it. */
-    async function mountChat(options: Parameters<typeof build>[0] = {}, setUp?: (h: ReturnType<typeof build>) => void, sender = ted): Promise<ReturnType<typeof build>> {
+    async function mountChat(options: Parameters<typeof build>[0] = {}, setUp?: (h: ReturnType<typeof build>) => void, sender = ted, replies = 0): Promise<ReturnType<typeof build>> {
         const h = mockChat = build({ aiState: "allowed", ...options });
         const rooms = [[channelA, "Team"], [channelB, "Prayer"]].map(([channel_id, name]) =>
             ({ channel_id, name, title: name, channel_type: "shared", is_public: false, room_kind: "channel", is_member: true, can_post: true, unread_count: 0 }));
@@ -11629,7 +11629,7 @@ describe("an answer that arrives after the person has gone on", () => {
         const chat = (await import("../../../../src/Communication/Chat/chatShell.obs")).default;
         wrapper = mount(chat, { attachTo: document.body });
         await flush();
-        original = { ...page(10).messages[0], sender_nick_name: "Ted", body: "Meet at 8", person_alias_guid: sender, created_at: new Date().toISOString() };
+        original = { ...page(10).messages[0], sender_nick_name: "Ted", body: "Meet at 8", person_alias_guid: sender, reply_count: replies, created_at: new Date().toISOString() };
         h.history[channelA].shift()!.resolve(fakeResponse(200, { ...page(10), messages: [original] }));
         await flush(100);
         return h;
@@ -11812,5 +11812,60 @@ describe("an answer that arrives after the person has gone on", () => {
         expect(h.shell.ai.message.state.text).toBe(words);
         expect(document.body.textContent!.includes("Reload chat?")).toBe(isAsked);
         expect(reload).toHaveBeenCalledTimes(isAsked ? 0 : 1);
+    });
+
+    /** Opens the thread on "Meet at 8" beside the conversation. */
+    async function openThread(h: ReturnType<typeof build>): Promise<HTMLElement> {
+        h.listAnswers.chat_get_thread_history = { root: original, messages: [{ ...page(11).messages[0], parent_id: 10 }], has_more: false, following: false, read_cursor: null };
+        await wrapper.get(`${target("frame-main")} ${target("thread-summary")}`).trigger("click");
+        await flush(300);
+        return wrapper.get(`${target("frame-panel")} ${target("composer-input")}`).element as HTMLElement;
+    }
+
+    test.each([
+        ["edit", false], ["AI discard", false], ["AI send", false],
+        ["edit", true], ["AI discard", true], ["AI send", true]
+    ])("once an %s is answered, the caret goes back to the room's box only when nothing else has it (writing in a thread: %s)", async (action, isInThread) => {
+        const held = deferred<unknown>();
+        const h = await mountChat({}, h => {
+            prepare(h, forTeam);
+            h.listAnswers.chat_edit_message = () => held.promise;
+            h.listAnswers.chat_ai_discard_message = () => held.promise;
+        }, person, 1);
+        const thread = await openThread(h);
+        const main = target("frame-main");
+        if (action === "edit") {
+            await choose("edit");
+            const editor = wrapper.get(`${main} ${target("edit-input")}`).element as HTMLElement;
+            editor.focus();
+            typeOver(editor, "Meet at 9");
+            await enter();
+        }
+        else {
+            await openPrepared();
+            h.heldSends.value = [];
+            const button = wrapper.get(`${main} ${target(action === "AI send" ? "composer-send" : "your-ai-discard")}`);
+            (button.element as HTMLElement).focus();
+            await button.trigger("click");
+            await flush();
+        }
+        if (isInThread) {
+            thread.focus();
+            type("I will ask ");
+        }
+
+        held.resolve(action === "edit" ? { edited_at: new Date().toISOString() } : { is_on: true, opened: null, waiting: null });
+        h.heldSends.value?.[0]?.resolve();
+        h.heldSends.value = null;
+        await flush(200);
+
+        expect(wrapper.find(`${main} ${target("edit-input")}`).exists()).toBe(false);
+        expect(wrapper.find(".chat-ai-box").exists()).toBe(false);
+        expect(document.activeElement).toBe(isInThread ? thread : wrapper.get(`${main} ${target("composer-input")}`).element);
+        if (isInThread) {
+            type("my doctor");
+            await enter();
+            expect(h.sent.at(-1)).toMatchObject({ body: "I will ask my doctor", args: { p_parent_id: 10 } });
+        }
     });
 });

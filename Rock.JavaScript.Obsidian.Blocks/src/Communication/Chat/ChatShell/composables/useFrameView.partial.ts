@@ -135,6 +135,9 @@ export type Frame = MembersPanelViews & ThreadsPanelWiring & PinsPanelWiring & S
     /** Asks for focus at the first drawn place of an order, put there by the frame's one settle once the change is drawn. */
     askFocus: (order: FocusTarget[], options?: FocusStopOptions) => Promise<void>;
 
+    /** Gives focus back after an answer has closed what held it, unless the person has put it somewhere meanwhile. */
+    returnFocus: (order: FocusTarget[], options?: FocusStopOptions) => Promise<void>;
+
     /** Notes where the person is as they ask for something, and answers whether they are still there once it is found. */
     askedHere: () => () => boolean;
 
@@ -482,7 +485,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     const isMainRevealed = computed(() => shell.value.reveal.state.isMainRevealed);
 
     // Made from the columns above and the open conversation's row below, which is hoisted.
-    const { askFocus, focusConversation, scheduleSettle, focusStop, stopElement, onFocusIn, onFocusOut } = useFrameFocus({
+    const { askFocus, returnFocus, focusConversation, scheduleSettle, focusStop, stopElement, onFocusIn, onFocusOut } = useFrameFocus({
         rootElement, sidebarElement, mainElement, mainViewElement, panelElement, isPhone, activeRow, activeChannelId, isMainRevealed
     });
 
@@ -1824,6 +1827,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         backScreens,
         stepBack,
         askFocus,
+        returnFocus,
         askedHere,
         wentOn,
         isSidebarHidden,

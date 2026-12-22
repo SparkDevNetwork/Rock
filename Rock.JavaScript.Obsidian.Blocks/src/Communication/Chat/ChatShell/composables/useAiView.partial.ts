@@ -18,7 +18,7 @@
 // while it is open somewhere else, and one box in the place it would be sent, the conversation, its
 // thread, or New message for a person with no conversation yet. It never changes what is on screen
 // by itself; only a press on the line does.
-import { computed, nextTick, onScopeDispose, Ref, ref, watch } from "vue";
+import { computed, onScopeDispose, Ref, ref, watch } from "vue";
 import type { AiMessage } from "../aiCalls.partial";
 import { goneSentence } from "../aiWords.partial";
 import type { ChatShell } from "../shell.partial";
@@ -35,7 +35,7 @@ const ageEveryMs = 30_000;
 const passingCodes = ["rpc.read_only", "rpc.maintenance"];
 
 /** What the prepared message's view reads from the frame. */
-export type AiViewDependencies = Pick<Frame, "askFocus" | "askedHere" | "openMainView" | "openPlace" | "onSelect" | "mainView"> & {
+export type AiViewDependencies = Pick<Frame, "returnFocus" | "askedHere" | "openMainView" | "openPlace" | "onSelect" | "mainView"> & {
     shell: Readonly<Ref<ChatShell>>;
     activeChannelId: Readonly<Ref<string | null>>;
 
@@ -157,7 +157,7 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
 
     /** Where the keyboard goes once the box is the person's own again, or their message's. */
     function focusBox(within: AiPlace | null): void {
-        void nextTick(() => dependencies.askFocus(["composer", "header"], { within: within === "thread" ? "panel" : "main" }));
+        void dependencies.returnFocus(["composer", "header"], { within: within === "thread" ? "panel" : "main" });
     }
 
     async function send(body: string): Promise<void> {

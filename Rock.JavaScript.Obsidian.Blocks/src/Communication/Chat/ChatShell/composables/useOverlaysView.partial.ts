@@ -51,7 +51,7 @@ export type OverlaysViewDependencies = {
 
     /** The frame, whose panes and views the overlays open and close, and whose helper places focus. */
     frame: Pick<Frame, "panelKind" | "mainView" | "panelElement" | "mainElement" | "isPhone" | "drawnThread" | "rooms"
-        | "closePanel" | "notePersonOpener" | "openPersonPanel" | "openFromMainView" | "openMainView" | "onListPanel" | "focusStop" | "askedHere">;
+        | "closePanel" | "notePersonOpener" | "openPersonPanel" | "openFromMainView" | "openMainView" | "onListPanel" | "focusStop" | "returnFocus" | "askedHere">;
 
     /** Opens the reaction picker in the column that asked, for a message, under what asked. */
     openReactionPicker: (column: ColumnKind, channelId: string, message: TimelineMessage, opener: HTMLElement) => void;
@@ -74,7 +74,7 @@ export type OverlaysView = ReturnType<typeof useOverlaysView>;
  */
 export function useOverlaysView(dependencies: OverlaysViewDependencies) {
     const { shell, activeChannelId, personAliasGuid, rootElement, frame, closeReactionPicker } = dependencies;
-    const { panelKind, mainView, panelElement, mainElement, isPhone, drawnThread, closePanel, notePersonOpener, openPersonPanel, openFromMainView, openMainView, onListPanel, focusStop, askedHere } = frame;
+    const { panelKind, mainView, panelElement, mainElement, isPhone, drawnThread, closePanel, notePersonOpener, openPersonPanel, openFromMainView, openMainView, onListPanel, focusStop, returnFocus, askedHere } = frame;
     const { roomTitles, roomKinds } = frame.rooms;
 
     // #region Values
@@ -399,11 +399,12 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
                 break;
 
             // A closed editor hands focus back to the composer it was opened beside, so typing
-            // carries on there; a refused save keeps the editor and its focus.
+            // carries on there, unless they are typing elsewhere by the time the save is answered; a
+            // refused save keeps the editor and its focus.
             case "saveEdit":
                 void actions.saveEdit(request.body, rootId, request.message.pieces).then(isSaved => {
                     if (isSaved) {
-                        focusComposerIn(rootId);
+                        void returnFocus(["composer"], { within: rootId === null ? "main" : "panel", isTyping: true });
                     }
                 });
                 break;

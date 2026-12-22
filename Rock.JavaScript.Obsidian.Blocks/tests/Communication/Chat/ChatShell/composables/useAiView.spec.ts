@@ -44,7 +44,7 @@ function build(channelId: string | null = null) {
         activeChannelId: ref(null),
         drawnThread: ref(null),
         mainView: ref<string | null>(null),
-        askFocus: jest.fn(),
+        returnFocus: jest.fn(),
         askedHere: () => () => isHere.value,
         openMainView: jest.fn(async () => undefined),
         openPlace: jest.fn(),
