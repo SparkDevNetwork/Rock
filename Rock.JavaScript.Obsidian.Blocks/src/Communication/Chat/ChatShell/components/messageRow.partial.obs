@@ -773,6 +773,7 @@ img.chat-sheet-glyph {
         isInThread: props.isInThread,
         isJoined: true,
         isPostingLocked: session.isPostingLocked?.(props.isInThread),
+        isClosedToAnswers: session.isPostingLocked?.(props.isInThread) || (props.isInThread && session.isThreadClosed?.value),
         canPin: canPin.value,
         isModerator: isModerator.value,
         canDirectMessage: session.canDirectMessage?.value ?? false,
@@ -857,7 +858,7 @@ img.chat-sheet-glyph {
             list.push({ key: "savePhoto", label: "Save photo", icon: "download" });
         }
 
-        if (!menuContext.value.isPostingLocked) {
+        if (!menuContext.value.isClosedToAnswers) {
             if (!props.isInThread) {
                 list.push({ key: "reply", label: "Reply in thread", icon: "thread" });
             }

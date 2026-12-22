@@ -26,7 +26,7 @@ import type { ChannelFacts, SidebarRow } from "../types.partial";
 import type { AiMessageState } from "./useAiMessage.partial";
 import type { Frame } from "./useFrameView.partial";
 import { ActionNotice, quoteKey } from "./useMessageActions.partial";
-import { lockedReason } from "./useSend.partial";
+import { closedThreadSentence, lockedReason } from "./useSend.partial";
 import type { OpenThreadState } from "./useThreads.partial";
 
 /** How often the words for its age are drawn again while one is on screen, in ms. */
@@ -154,19 +154,25 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
     /** Who may post there: by the sidebar's row, else by the room's facts, which one just left still has. */
     const posting = computed((): SidebarRow | ChannelFacts | null => row.value ?? (opened.value?.channelId ? shell.value.rooms.factsOf(opened.value.channelId) : null));
 
+    /** Whether it answers the open thread, whose first message was deleted. */
+    const isThreadClosed = computed((): boolean => {
+        const thread = drawnThread.value;
+        return !!thread?.root?.deleted_at && thread.channelId === opened.value?.channelId && thread.rootId === opened.value.rootId;
+    });
+
     /**
      * Whether a block, a leave, a ban or a room now for its leaders closes the conversation to the
-     * person. One that only refuses for now, as while the church is read only, keeps the message
-     * behind its locked bar.
+     * person, or its first message's deletion closes the thread. One that
+     * only refuses for now, as while the church is read only, keeps the message behind its locked bar.
      */
-    const isClosed = computed((): boolean => posting.value?.can_post === false && !passingCodes.includes(posting.value.can_post_code ?? ""));
+    const isClosed = computed((): boolean => isThreadClosed.value || posting.value?.can_post === false && !passingCodes.includes(posting.value.can_post_code ?? ""));
 
     /** Why the open message can't be sent any more, or null. A closed conversation's own reason is the truest. */
     const ended = computed((): EndedWords | null => {
         if (state.value.ended === "sent") {
             return sentWords;
         }
-        const reason = isClosed.value ? lockedReason(posting.value) : null;
+        const reason = isThreadClosed.value ? closedThreadSentence : isClosed.value ? lockedReason(posting.value) : null;
         return reason ? closedWords(reason) : state.value.ended || isClosed.value ? goneWords : null;
     });
 

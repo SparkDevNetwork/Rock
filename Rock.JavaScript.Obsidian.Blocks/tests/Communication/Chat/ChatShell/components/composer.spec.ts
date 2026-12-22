@@ -1403,6 +1403,36 @@ describe("the composer's files", () => {
         await settle();
     }
 
+    test.each([
+        ["a room now for its leaders", { isLeadersOnly: true, lockedReason: "Only leaders and chat admins can post here." }],
+        ["a closed thread", { isThread: true, isThreadClosed: true, lockedReason: "The first message was deleted, so this thread takes no more replies." }]
+    ])("stand over the line of %s, to be taken out, with no upload begun again", async (_, closed) => {
+        const { wrapper, tray } = trayed();
+        await pick(wrapper, [new File(["a"], "a.pdf", { type: "application/pdf" })]);
+        Object.assign(tray.files[0], { status: "failed", failure: { text: "Couldn't upload.", canRetry: true } });
+        await wrapper.setProps(closed);
+
+        const locked = wrapper.get("[data-testid='composer-locked']").element;
+        const file = wrapper.get("[data-testid='attachment-tray-file']");
+        expect(file.element.compareDocumentPosition(locked) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(file.find("[data-testid='attachment-tray-retry']").exists()).toBe(false);
+        await file.get("[data-testid='attachment-tray-remove']").trigger("click");
+        expect(tray.files).toEqual([]);
+        expect(wrapper.find("[data-testid='attachment-tray-file']").exists()).toBe(false);
+    });
+
+    test("a GIF stands over the line of a closed thread, to be taken out", async () => {
+        const { wrapper, tray } = trayed({ isThread: true });
+        tray.stageGif({ slug: "wave", title: "Wave", url: "https://gif.test/wave.mp4", still: "https://gif.test/wave.jpg", width: 200, height: 100, token: "t" } as Parameters<AttachmentTray["stageGif"]>[0]);
+        await wrapper.setProps({ isThreadClosed: true, lockedReason: "The first message was deleted, so this thread takes no more replies." });
+
+        const locked = wrapper.get("[data-testid='composer-locked']").element;
+        expect(wrapper.get("[data-testid='composer-gif']").element.compareDocumentPosition(locked) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        await wrapper.get("[data-testid='composer-gif-remove']").trigger("click");
+        expect(tray.gif).toBeNull();
+        expect(wrapper.find("[data-testid='composer-gif']").exists()).toBe(false);
+    });
+
     test("offers Attach files only where files can go", () => {
         expect(mountComposer().find("[data-testid='composer-attach']").exists()).toBe(false);
 

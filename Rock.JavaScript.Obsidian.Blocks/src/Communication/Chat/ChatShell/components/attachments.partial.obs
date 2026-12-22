@@ -23,7 +23,7 @@
                                   data-testid="attachment-tray-failure"
                                   @mouseenter="onWordsEnter($event, failureText(file))"
                                   @mouseleave="wordsTip.hideTip">{{ failureText(file) }}</span>
-                            <Button v-if="file.failure?.canRetry"
+                            <Button v-if="file.failure?.canRetry && !isLocked"
                                     kind="ghost"
                                     size="sm"
                                     class="chat-attach-chip-retry"
@@ -599,6 +599,12 @@ a.chat-attach-file:focus-visible {
         tray: {
             type: Object as PropType<AttachmentTray | null>,
             default: null
+        },
+
+        /** Whether the box they wait in is locked, so one that failed is not offered again. */
+        isLocked: {
+            type: Boolean,
+            default: false
         },
 
         /** Whether the message is the reader's own, which lines its files up at the column's end. */

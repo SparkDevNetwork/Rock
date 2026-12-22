@@ -461,6 +461,9 @@ export type MessageMenuContext = {
     isJoined: boolean;
     isPostingLocked?: boolean;
 
+    /** No box here takes an answer to a message: posting is locked, or the thread it is drawn in is closed. */
+    isClosedToAnswers?: boolean;
+
     /** The reader may pin in the room, by canPinIn. */
     canPin: boolean;
 

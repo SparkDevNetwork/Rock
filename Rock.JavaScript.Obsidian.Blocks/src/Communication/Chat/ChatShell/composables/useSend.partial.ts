@@ -288,6 +288,9 @@ export function lockedReason(row: Pick<SidebarRow, "can_post" | "can_post_code" 
     return service?.state === "read_only" ? service.banner?.trim() || readOnlySentence : null;
 }
 
+/** What stands in the reply box's place in a thread whose first message was deleted, which the platform takes no reply to. */
+export const closedThreadSentence = "The first message was deleted, so this thread takes no more replies.";
+
 /**
  * What the composer's box holds after it hands its text over. A failed ordinary send keeps its
  * text on its own row with a retry, so the box empties; a draft's first message has no row in a

@@ -585,8 +585,9 @@
                                           isThread
                                           :title="roomTitles[drawnThread.channelId] ?? ''"
                                           :isChannel="threadKind === 'channel'"
-                                          v-bind="composerAccess"
+                                          v-bind="threadAccess"
                                           :isLeadersOnly="threadRow?.is_read_only || isPostingLocked(true)"
+                                          :isThreadClosed="isThreadClosed"
                                           :maxLength="threadRow?.max_length ?? 0"
                                           :text="threadDraft?.text ?? ''"
                                           :mentions="threadDraft?.mentions ?? []"
@@ -1263,7 +1264,7 @@
     import { usePushPage } from "./composables/usePushPage.partial";
     import { useOverlaysView } from "./composables/useOverlaysView.partial";
     import type { ThreadPlace } from "./composables/useThreads.partial";
-    import { lockedReason } from "./composables/useSend.partial";
+    import { closedThreadSentence, lockedReason } from "./composables/useSend.partial";
     import { refusalMessage, startWaitMessage } from "./shellSession.partial";
     import { blockSentence } from "./composables/useBlocks.partial";
     import { appSignOutFailed, placeSentence } from "./errors.partial";
@@ -1798,10 +1799,20 @@
         return (isInThread ? threadRow : activeRow).value?.can_post_code === "authz.leaders_only";
     }
 
+    /** The open thread's first message was deleted: its replies stay to read, and it takes no more. */
+    const isThreadClosed = computed((): boolean => !!drawnThread.value?.root?.deleted_at);
+
     // Either box can close independently while a storage write is still waiting.
-    watch([() => isPostingLocked(false), () => isPostingLocked(true)], ([channel, thread]) => {
-        if (channel || thread) {
+    watch([() => isPostingLocked(false), () => isPostingLocked(true), isThreadClosed], locks => {
+        if (locks.some(isLocked => isLocked)) {
             shell.value.drafts.flush();
+        }
+    });
+
+    // Deleted while the person types there, the box goes from under them: focus goes to what says why.
+    watch([isThreadClosed, () => drawnThread.value?.rootId], ([isClosed, rootId], [, was]) => {
+        if (isClosed && rootId === was && panelElement.value?.contains(document.activeElement)) {
+            void askFocus(["composer-locked", "composer", "panel-start"], { within: "panel", isOnlyLost: true });
         }
     });
 
@@ -1829,6 +1840,7 @@
         openQuestion: computed(() => drawnThread.value?.root ?? null),
         setHelped: (id, helped) => shell.value.threads.setHelped(id, helped),
         isPostingLocked,
+        isThreadClosed,
         isScheduling: computed(() => !!scheduleChoice.value.at),
         isPhone,
         // the header's fold into More, a tablet's width or narrower
@@ -2140,6 +2152,9 @@
         isLocked: !shell.value.state.isComposerOpen,
         lockedReason: lockedReason(posting.value, shell.value.state.service)
     }));
+
+    /** The open thread's box: closed for good with its first message, whatever its room allows. */
+    const threadAccess = computed(() => isThreadClosed.value ? { ...composerAccess.value, lockedReason: closedThreadSentence } : composerAccess.value);
     const roomBar = computed(() => isJoinBarShown.value && activeChannelId.value ? {
         name: activeTitle.value,
         state: shell.value.rooms.joinOf(activeChannelId.value),
