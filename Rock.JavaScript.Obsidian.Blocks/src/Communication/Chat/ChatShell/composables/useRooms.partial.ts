@@ -925,7 +925,7 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
             // Pending is left as well: Rock has removed the membership, and the platform's
             // signal takes the room out of the sidebar when it follows.
             const leave = state.leaves[channelId];
-            Object.assign(leave, { kind: absent.has(leave) ? "idle" : "left" });
+            Object.assign(leave, { kind: absent.has(leave) && dependencies.activeChannelId() !== channelId ? "idle" : "left" });
             endMembership(channelId);
             dependencies.notify({ code: "room.left", text: `You left ${title}`, icon: "door" });
 
@@ -1054,11 +1054,17 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
             }
 
             for (const [id, leave] of Object.entries(leaves)) {
-                if (leave === state.leaves[id] && !channels.rowOf(id)?.is_member) {
+                if (leave !== state.leaves[id]) {
+                    continue;
+                }
+
+                const isListed = channels.rowOf(id)?.is_member === true;
+                // A room still on screen has yet to lose its read, which a leave answers for until it does.
+                if (leave.kind === "left" && (isListed ? absent.has(leave) : dependencies.activeChannelId() !== id)) {
+                    delete state.leaves[id];
+                }
+                else if (!isListed) {
                     absent.add(leave);
-                    if (leave.kind === "left") {
-                        delete state.leaves[id];
-                    }
                 }
             }
             for (const [channelId, join] of Object.entries(state.joins)) {

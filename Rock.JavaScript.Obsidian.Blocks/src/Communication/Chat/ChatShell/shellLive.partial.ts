@@ -658,7 +658,11 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         if (state.activeChannelId === channelId) {
             const kind = roomKindOf(channelId);
             closeActive();
-            report(inRoomKind({ code: "rt.read_revoked", severity: "permission", channelId }, kind));
+            // a room the person is leaving is no loss, and Leave says itself that they left
+            const leave = rooms.leaveOf(channelId).kind;
+            if (leave !== "leaving" && leave !== "left") {
+                report(inRoomKind({ code: "rt.read_revoked", severity: "permission", channelId }, kind));
+            }
         }
         const { revisions } = timelines;
         const held = revisions.sequence;

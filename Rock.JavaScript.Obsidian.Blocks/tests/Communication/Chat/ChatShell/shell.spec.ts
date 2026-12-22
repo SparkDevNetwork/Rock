@@ -7046,6 +7046,39 @@ describe("the live sidebar", () => {
             expect(h.history[channelB]).toHaveLength(1);
         });
 
+        // Chat takes the room away while Rock is still answering, or after: the person asked for it
+        // either way, so it is never told as an access they lost.
+        test.each(["before Rock answers", "after Rock answers and the list is read, with no other room to go to"])("a room left loses its read without a word when that comes %s", async when => {
+            let answer!: () => void;
+            const h = await startedLive({ leaveChannel: () => new Promise(done => answer = () => done({ code: "ok", message: null, isPending: false } as never)) });
+            const loseRead = async (): Promise<void> => {
+                topicOf(h, channelTopic(tenant, channelA)).listeners["system"]?.({ status: "error", message: "You do not have permissions to read from this Channel topic: x" });
+                await settle();
+            };
+            topicOf(h, channelTopic(tenant, channelA)).status?.("SUBSCRIBED");
+            const isAfter = when.startsWith("after");
+            if (isAfter) {
+                h.shell.channels.setSidebar(h.shell.channels.rows.filter(row => row.channel_id === channelA));
+                h.bootstrap.value = { ...snapshot(), channels: [] };
+            }
+
+            const leaving = h.shell.rooms.leave(channelA);
+            await settle();
+            if (isAfter) {
+                answer();
+                await leaving;
+                personal(h, "membership.changed", { channel_id: channelA });
+                await settle();
+            }
+            await loseRead();
+            answer();
+            await leaving;
+            await settle();
+
+            expect(h.shell.state.errors).toEqual([]);
+            expect(h.shell.state.activeChannelId).toBe(isAfter ? null : channelB);
+        });
+
         test("leaving from Browse replaces the room behind it without choosing a conversation", async () => {
             const h = await startedLive({ leaveChannel: async () => ({ code: "ok", isPending: false }) });
             h.shell.rooms.openDirectory();
