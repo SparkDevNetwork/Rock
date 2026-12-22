@@ -11650,11 +11650,15 @@ describe("an answer that arrives after the person has gone on", () => {
         await flush();
     }
 
-    /** Types in the box that has focus, telling the page as a browser does. */
+    /** Types in the box that has focus. */
     function type(text: string): void {
-        const active = document.activeElement as HTMLElement;
-        typeText(active, text);
-        active.dispatchEvent(new Event("input", { bubbles: true }));
+        typeText(document.activeElement!, text);
+    }
+
+    /** Pastes in the box that has focus, which takes the words in itself. */
+    function paste(text: string): void {
+        const pasted = new Event("paste", { bubbles: true, cancelable: true });
+        document.activeElement!.dispatchEvent(Object.assign(pasted, { clipboardData: { files: [], types: ["text/plain"], getData: () => text } }));
     }
 
     async function enter(): Promise<void> {
@@ -11694,13 +11698,17 @@ describe("an answer that arrives after the person has gone on", () => {
         expect(document.activeElement).toBe(box());
     });
 
-    test.each([["another room", channelB], ["the room they asked in", channelA]])("Reply in direct message leaves a person writing in %s there, and their words go there", async (_where, room) => {
+    test.each([
+        ["writing in another room", channelB, type],
+        ["writing in the room they asked in", channelA, type],
+        ["who pasted in the room they asked in", channelA, paste]
+    ])("Reply in direct message leaves a person %s there, and their words go there", async (_where, room, write) => {
         const { h, answer } = await replyingToTed();
         if (room !== channelA) {
             await go(room);
         }
         box().focus();
-        type("please pray for ");
+        write("please pray for ");
 
         await answer();
 

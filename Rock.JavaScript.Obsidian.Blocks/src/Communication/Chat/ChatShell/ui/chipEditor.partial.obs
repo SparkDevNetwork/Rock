@@ -1055,6 +1055,9 @@
         if (text !== published) {
             publish(text);
             emit("update:text", text);
+            // A plain field tells the page of every change a person makes. Most made here, as a paste,
+            // an emoji or an undo, never reach the browser as one, so the box tells of them itself.
+            host.value?.dispatchEvent(new Event("input", { bubbles: true }));
         }
         reportFormats();
         emit("mentionQuery", mentionQuery());
