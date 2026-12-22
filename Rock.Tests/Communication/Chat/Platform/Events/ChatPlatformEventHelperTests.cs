@@ -352,6 +352,36 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
         }
 
         [TestMethod]
+        [DataRow( 13, 10, 0 )]
+        [DataRow( 13, null, 0 )]
+        [DataRow( 13, 13, 1 )]
+        [DataRow( null, 10, 1 )]
+        public void Run_EmailsOnlySomeoneOldEnoughToOpenChat( int? minimumAge, int? age, int emails )
+        {
+            var world = new World { MinimumAge = minimumAge };
+            world.Cindy.SetBirthDate( age.HasValue ? RockDateTime.Today.AddYears( -age.Value ) : ( DateTime? ) null );
+            world.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), Payload( Pair( messages: 1 ) ) ) ) );
+
+            world.Run();
+
+            Assert.AreEqual( emails, world.Sent.Count );
+        }
+
+        [TestMethod]
+        [DataRow( true )]
+        [DataRow( false )]
+        public void Run_PendingOrMissingRecordStatus_AllowsEmail( bool pending )
+        {
+            var world = new World();
+            world.Cindy.RecordStatusValueId = pending ? 2 : ( int? ) null;
+            world.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), Payload( Pair( messages: 1 ) ) ) ) );
+
+            world.Run();
+
+            Assert.AreEqual( 1, world.Sent.Count );
+        }
+
+        [TestMethod]
         [DataRow( "no email" )]
         [DataRow( "inactive email" )]
         [DataRow( "do not email" )]
@@ -1465,6 +1495,8 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
             /// </summary>
             public Func<string> ReadChatPageUrl { get; set; } = () => ChatPage;
 
+            public int? MinimumAge { get; set; }
+
             public string OrganizationEmail { get; set; } = "office@church.example.org";
 
             public List<string> SafeSenderDomains { get; } = new List<string> { "church.example.org" };
@@ -1493,6 +1525,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
                         ReadCasePageUrl = caseId => "https://church.example.org/communications/chat-reports/" + caseId,
                         MayReadCases = MayReadCases,
                         TimeZone = Phoenix,
+                        MinimumAge = MinimumAge,
                         OrganizationEmail = OrganizationEmail,
                         SafeSenderDomains = SafeSenderDomains,
                         Clock = Clock,

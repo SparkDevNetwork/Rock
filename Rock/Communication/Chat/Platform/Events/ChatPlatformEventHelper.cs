@@ -178,6 +178,12 @@ namespace Rock.Communication.Chat.Platform.Events
             public TimeZoneInfo TimeZone { get; set; } = RockDateTime.OrgTimeZoneInfo;
 
             /// <summary>
+            /// The youngest age the church lets into chat, or null for any. A person chat would refuse
+            /// at its door is not emailed a link to it.
+            /// </summary>
+            public int? MinimumAge { get; set; }
+
+            /// <summary>
             /// The organization's email address, whose domain a no-reply sender is made at where the
             /// template names no sender.
             /// </summary>
@@ -1078,7 +1084,8 @@ namespace Rock.Communication.Chat.Platform.Events
 
             var recipient = ReadPeople( rockContext, new[] { payload.Person } ).TryGetValue( payload.Person, out var person ) ? person : null;
 
-            var refusal = WhyNotSent( rockContext, recipient );
+            var refusal = WhyNotSent( rockContext, recipient )
+                ?? ( ChatSessionHelper.EvaluateAge( recipient, options.MinimumAge ) == ChatMintGate.Ok ? null : "chat is not open to someone of the person's age" );
             if ( refusal != null )
             {
                 options.Logger.LogInformation( "A missed chat email was not sent: {Reason}. {EventId}", refusal, platformEvent.EventId );

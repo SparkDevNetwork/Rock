@@ -72,6 +72,7 @@ namespace Rock.Jobs
                     new ChatPlatformEventHelper.DeliveryOptions
                     {
                         LastResentPointsAttributeGuid = configuration.LastResentPointsAttributeGuid,
+                        MinimumAge = configuration.MinimumAge,
                         OrganizationEmail = GlobalAttributesCache.Get().GetValue( "OrganizationEmail" ),
                         SafeSenderDomains = SafeSenderDomains()
                     } );
