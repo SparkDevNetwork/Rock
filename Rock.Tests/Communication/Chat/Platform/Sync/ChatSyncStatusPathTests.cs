@@ -113,24 +113,43 @@ namespace Rock.Tests.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
-        /// This run's own status decides whether it failed. The previous submission's failure is
-        /// named, but a good run is not turned red by the one before it.
+        /// A submission can fail long after its own run ended, so the next run is the first to know.
+        /// If it stayed green, a church's sync could fail every hour and nobody would hear.
         /// </summary>
         [TestMethod]
-        public void WhenThePreviousSubmissionFailed_TheRunDoesNotFailButSaysWhichSubmissionItIsTalkingAbout()
+        [DataRow( "sync.apply_failed", true )]
+        [DataRow( null, true )]
+        [DataRow( "sync.superseded", false )]
+        public void WhenThePreviousSubmissionFailed_TheRunFailsUnlessItWasReplaced( string errorCode, bool isFailure )
         {
             var submissionId = Guid.NewGuid();
             var previous = PreviousOutcome( SubmissionStatus.Failed );
-            previous.ErrorCode = "sync.apply_failed";
+            previous.ErrorCode = errorCode;
 
             var result = ChatPlatformSyncHelper.Resolve(
                 AcceptedAck( submissionId, previous ),
                 Polled( submissionId, SubmissionStatus.Accepted ) );
 
-            Assert.IsFalse( result.IsFailure, "an accepted run was failed because of the submission before it" );
+            Assert.AreEqual( isFailure, result.IsFailure, result.Message );
             StringAssert.Contains( result.Message, "previous" );
             StringAssert.Contains( result.Message, previous.SubmissionId.ToString() );
-            StringAssert.Contains( result.Message, "sync.apply_failed" );
+            StringAssert.Contains( result.Message, errorCode ?? "failed" );
+        }
+
+        /// <summary>
+        /// This restatement carries everything the failed one would have, so once it is seen to land
+        /// there is nothing left to mend.
+        /// </summary>
+        [TestMethod]
+        public void WhenThePreviousSubmissionFailedAndThisOneIsApplied_TheRunIsGreen()
+        {
+            var submissionId = Guid.NewGuid();
+
+            var result = ChatPlatformSyncHelper.Resolve(
+                AcceptedAck( submissionId, PreviousOutcome( SubmissionStatus.Failed ) ),
+                Polled( submissionId, SubmissionStatus.Applied ) );
+
+            Assert.IsFalse( result.IsFailure, result.Message );
         }
 
         /// <summary>

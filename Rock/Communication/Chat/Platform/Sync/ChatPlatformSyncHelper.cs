@@ -368,7 +368,9 @@ namespace Rock.Communication.Chat.Platform.Sync
         /// <returns>Whether the run failed, and a sentence saying why or what happened.</returns>
         /// <remarks>
         /// "Not yet applied" is not a failure: the queue often has not reached a submission when its
-        /// run ends, and a run red on most cycles teaches an administrator to stop reading it.
+        /// run ends, and a run red on most cycles teaches an administrator to stop reading it. The
+        /// next run learns what became of it, so a previous submission that failed fails that run:
+        /// nobody would hear of it otherwise.
         /// </remarks>
         internal static (bool IsFailure, string Message) Resolve( Acknowledgement acknowledgement, Outcome polled )
         {
@@ -417,9 +419,9 @@ namespace Rock.Communication.Chat.Platform.Sync
                     "this restatement was " + WireValueFor( polled.Status.Value ) + Reason( polled.ErrorCode ));
             }
 
-            // Named, so the previous cycle's result is never read as this one's, and information
-            // only: this run was accepted. A previous one still at accepted was replaced by a newer
-            // submission before the queue reached it, or is still waiting, so it has no result.
+            // Named, so the previous cycle's result is never read as this one's. A previous one still
+            // at accepted was replaced by a newer submission before the queue reached it, or is still
+            // waiting, so it has no result.
             var previous = acknowledgement.PreviousOutcome;
             if ( previous != null && previous.Status.HasValue )
             {
@@ -433,7 +435,9 @@ namespace Rock.Communication.Chat.Platform.Sync
                     previousResult = "replaced by a newer submission";
                 }
 
-                return (false,
+                var isPreviousFailure = !IsJobSuccess( previous.Status.Value ) && previous.ErrorCode != SupersededCode;
+
+                return (isPreviousFailure,
                     "this restatement was submitted, not yet applied. The previous submission, "
                         + previous.SubmissionId + ", was " + previousResult
                         + Reason( previous.ErrorCode ));
