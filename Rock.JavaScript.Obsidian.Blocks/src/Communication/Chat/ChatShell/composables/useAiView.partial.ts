@@ -35,7 +35,7 @@ const ageEveryMs = 30_000;
 const passingCodes = ["rpc.read_only", "rpc.maintenance"];
 
 /** What the prepared message's view reads from the frame. */
-export type AiViewDependencies = Pick<Frame, "askFocus" | "openMainView" | "openPlace" | "onSelect" | "mainView"> & {
+export type AiViewDependencies = Pick<Frame, "askFocus" | "askedHere" | "openMainView" | "openPlace" | "onSelect" | "mainView"> & {
     shell: Readonly<Ref<ChatShell>>;
     activeChannelId: Readonly<Ref<string | null>>;
 
@@ -162,7 +162,7 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
 
     async function send(body: string): Promise<void> {
         const from = place.value;
-        const sending = held.value.send(body);
+        const sending = held.value.send(body, dependencies.askedHere());
         // the box went with the press, and what is written next is the person's own
         if (from !== "new") {
             focusBox(from);
@@ -179,12 +179,12 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
         focusBox(from);
     }
 
-    /** Puts the open message's place on screen. */
-    async function show(message: AiMessage): Promise<void> {
+    /** Puts the open message's place on screen, while the person is still where they pressed the line. */
+    async function show(message: AiMessage, isHere: () => boolean): Promise<void> {
         const from = shell.value;
         if (!message.channelId) {
             const person = await from.ai.personOf(message);
-            if (person && from === shell.value && opened.value?.id === message.id) {
+            if (person && isHere() && opened.value?.id === message.id) {
                 // A message the person is already writing to them is gone back to as it is, not looked up again.
                 const { chosen } = from.directMessages;
                 const isWriting = chosen.length === 1 && chosen[0].person_alias_guid.toLowerCase() === message.recipientId;
@@ -214,9 +214,11 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
         if (!message) {
             return;
         }
+        const isHere = dependencies.askedHere();
         const target = message.id === opened.value?.id ? message : await held.value.open();
-        if (target) {
-            await show(target);
+        // gone on meanwhile, the line still offers it
+        if (target && isHere()) {
+            await show(target, isHere);
         }
     }
 

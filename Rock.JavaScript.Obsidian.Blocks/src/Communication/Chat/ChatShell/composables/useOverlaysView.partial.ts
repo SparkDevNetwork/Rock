@@ -26,7 +26,7 @@
 // place each part sits in, the conversation or the open thread, and moves focus as each one ends,
 // so it needs the block's frame and elements, which the shell's half never sees.
 
-import { computed, getCurrentScope, nextTick, onBeforeUnmount, provide, ref, Ref, shallowRef, watch, WatchStopHandle } from "vue";
+import { computed, getCurrentScope, nextTick, provide, ref, Ref, shallowRef, watch, WatchStopHandle } from "vue";
 import { isOwnMessage } from "../feedLayout.partial";
 import type { ChatShell } from "../shell.partial";
 import { CardPlace, ChatError, ChatPerson, ColumnKind, PersonProfile, TimelineMessage } from "../types.partial";
@@ -51,7 +51,7 @@ export type OverlaysViewDependencies = {
 
     /** The frame, whose panes and views the overlays open and close, and whose helper places focus. */
     frame: Pick<Frame, "panelKind" | "mainView" | "panelElement" | "mainElement" | "isPhone" | "drawnThread" | "rooms"
-        | "closePanel" | "notePersonOpener" | "openPersonPanel" | "openFromMainView" | "openMainView" | "onListPanel" | "focusStop">;
+        | "closePanel" | "notePersonOpener" | "openPersonPanel" | "openFromMainView" | "openMainView" | "onListPanel" | "focusStop" | "askedHere">;
 
     /** Opens the reaction picker in the column that asked, for a message, under what asked. */
     openReactionPicker: (column: ColumnKind, channelId: string, message: TimelineMessage, opener: HTMLElement) => void;
@@ -74,7 +74,7 @@ export type OverlaysView = ReturnType<typeof useOverlaysView>;
  */
 export function useOverlaysView(dependencies: OverlaysViewDependencies) {
     const { shell, activeChannelId, personAliasGuid, rootElement, frame, closeReactionPicker } = dependencies;
-    const { panelKind, mainView, panelElement, mainElement, isPhone, drawnThread, closePanel, notePersonOpener, openPersonPanel, openFromMainView, openMainView, onListPanel, focusStop } = frame;
+    const { panelKind, mainView, panelElement, mainElement, isPhone, drawnThread, closePanel, notePersonOpener, openPersonPanel, openFromMainView, openMainView, onListPanel, focusStop, askedHere } = frame;
     const { roomTitles, roomKinds } = frame.rooms;
 
     // #region Values
@@ -97,9 +97,6 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
 
     /** The face of a Members row the card was opened from, which the card's own face lines up with; null from anywhere else. */
     const cardFace = shallowRef<HTMLElement | null>(null);
-
-    /** Moved on by every change a member row's Message may not outlive; see the sync watcher below. */
-    let memberMessageGeneration = 0;
 
     /**
      * What the block confirmation open now was asked from: the card's opener, the message it sits
@@ -319,14 +316,9 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
             return;
         }
 
-        const generation = ++memberMessageGeneration;
+        const isHere = askedHere();
         const person = await askedShell.profile.readPerson(personAliasGuid, channelId);
-        // A slow answer must not replace another conversation or a newer member's Message.
-        if (generation !== memberMessageGeneration || shell.value !== askedShell || activeChannelId.value !== channelId || panelKind.value !== "members") {
-            return;
-        }
-
-        if (person?.can_message) {
+        if (person?.can_message && isHere()) {
             onCardMessage(person);
         }
     }
@@ -490,7 +482,11 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
 
             // the author's direct message opens with the message quoted, and its box takes focus
             case "replyInDm":
-                void shell.value.replyInDm(channelId, request.message).then(() => focusComposerIn(null));
+                void shell.value.replyInDm(channelId, request.message, askedHere()).then(isOpening => {
+                    if (isOpening) {
+                        focusComposerIn(null);
+                    }
+                });
                 break;
 
             case "server":
@@ -737,12 +733,6 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
         }
     });
 
-    // A Message belongs to this opening of Members, even if the same room's panel is closed and
-    // reopened before Vue's next render, so it is invalidated at each change, not after batching.
-    watch([shell, activeChannelId, panelKind], () => {
-        memberMessageGeneration++;
-    }, { flush: "sync" });
-
     // A picker or a card belongs to a message on screen, so another conversation or a full view
     // over it closes them, and the frame closes a profile in the panel column with its card; so
     // are the details, which belong to the conversation.
@@ -770,10 +760,6 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
     });
 
     // #endregion Watchers
-
-    onBeforeUnmount(() => {
-        memberMessageGeneration++;
-    });
 
     return {
         isDetailsOpen, isSettingsOpen, cardAnchor, cardPlace, cardFace, cardOpenCount, onCardMessage, onLeave, onRename, openDetails, detailsReturnTarget, closeDetails, onRoomChoice,

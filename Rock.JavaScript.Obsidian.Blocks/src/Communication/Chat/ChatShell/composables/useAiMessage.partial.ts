@@ -57,8 +57,8 @@ export type AiMessageDependencies = {
     /** The platform's time in epoch ms, which its expiry is on. */
     now: () => number;
 
-    /** Starts the conversation with the one person the message is for, and puts it on screen. */
-    reach: (message: AiMessage) => Promise<{ ok: true, channelId: string } | { ok: false, error: ChatError }>;
+    /** Starts the conversation with the one person the message is for, and puts it on screen while the sender is still here. */
+    reach: (message: AiMessage, isHere: () => boolean) => Promise<{ ok: true, channelId: string } | { ok: false, error: ChatError }>;
 
     /** The ordinary send of these words to a conversation, under the message's id. */
     send: (channelId: string, message: AiMessage, body: string) => Promise<PreparedSendResult>;
@@ -110,8 +110,8 @@ export type AiMessageHolder = {
     /** The person went into the box themselves, by a click or by Tab. */
     engage: () => void;
 
-    /** Sends the words in the box, unless they are held. */
-    send: (body: string) => Promise<void>;
+    /** Sends the words in the box, unless they are held. A conversation started for them opens only while the person is still here. */
+    send: (body: string, isHere: () => boolean) => Promise<void>;
 
     /** Drops the open message, or closes one that is gone. */
     discard: () => Promise<void>;
@@ -296,10 +296,10 @@ export function createAiMessage(dependencies: AiMessageDependencies): AiMessageH
     }
 
     /** Sends the words to the message's conversation, starting one first where there is none. */
-    async function deliver(message: AiMessage, body: string): Promise<PreparedSendResult> {
+    async function deliver(message: AiMessage, body: string, isHere: () => boolean): Promise<PreparedSendResult> {
         try {
             if (!message.channelId) {
-                const reached = await dependencies.reach(message);
+                const reached = await dependencies.reach(message, isHere);
                 if (!reached.ok) {
                     return reached;
                 }
@@ -314,7 +314,7 @@ export function createAiMessage(dependencies: AiMessageDependencies): AiMessageH
         }
     }
 
-    async function send(body: string): Promise<void> {
+    async function send(body: string, isHere: () => boolean): Promise<void> {
         const message = state.opened;
         if (!message || state.isHeld || state.isGone || state.isSending || state.isDiscarding || !body.trim()) {
             return;
@@ -323,7 +323,7 @@ export function createAiMessage(dependencies: AiMessageDependencies): AiMessageH
         state.isSending = true;
         state.text = body;
         state.refusal = null;
-        const result = await deliver(message, body);
+        const result = await deliver(message, body, isHere);
         state.isSending = false;
         if (isStopped) {
             return;

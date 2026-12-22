@@ -32,10 +32,27 @@ import type { StatusChannel } from "../../../../src/Communication/Chat/ChatShell
 import { lockedReason, noKeySentence } from "../../../../src/Communication/Chat/ChatShell/composables/useSend.partial";
 import { ActionNotice, quoteKey } from "../../../../src/Communication/Chat/ChatShell/composables/useMessageActions.partial";
 import { messageForError } from "../../../../src/Communication/Chat/ChatShell/errors.partial";
+import { typeOver, typeText } from "../messageBox";
+import MessageFeed from "../../../../src/Communication/Chat/ChatShell/components/messageFeed.partial.obs";
 import ErrorToast from "../../../../src/Communication/Chat/ChatShell/components/errorToast.partial.obs";
 import { FakeRequest, limits as attachmentLimits, nextUpload } from "./attachmentFakes";
 import { providedSession } from "./sessionShapes";
 import { asOf, away, busy, createChannelFake, createLockFake, dmPreview, nothing, online, pgTime, readerPerson, serverNow, statusSaveFailures, typingRow } from "./statusShapes";
+
+/** The shell a whole block is mounted over, and the block's own way to show a notice; see mountChat. */
+let mockChat: ReturnType<typeof build> | null = null;
+let mockNotify: ((notice: ActionNotice) => void) | null = null;
+
+jest.mock("@Obsidian/Utility/block", () => ({
+    useConfigurationValues: () => ({ session: { personAliasGuid: "a0000007-0000-4000-8000-000000000000", personNickName: "Anna", aiState: "allowed", gate: "ok" } }),
+    useInvokeBlockAction: () => jest.fn()
+}));
+jest.mock("../../../../src/Communication/Chat/ChatShell/browserShell.partial", () => ({
+    createBrowserShellBuilder: (options: { notify: (notice: ActionNotice) => void }) => {
+        mockNotify = options.notify;
+        return () => mockChat!.shell;
+    }
+}));
 
 const tenant = "10000000-0000-4000-8000-000000000001";
 const person = "a0000007-0000-4000-8000-000000000000";
@@ -313,7 +330,7 @@ function build(options: {
     const windowListeners: Record<string, Array<(event?: unknown) => void>> = {};
     const documentListeners: Record<string, Array<() => void>> = {};
     const pageDocument = {
-        visibilityState: "visible",
+        visibilityState: "visible", hasFocus: () => true,
         // Rock's own title for the page, which the shell counts what waits in while hidden
         title: "Chat | Rock",
         addEventListener: (type: string, listener: () => void) => (documentListeners[type] ??= []).push(listener),
@@ -590,6 +607,7 @@ function build(options: {
         notify: notice => {
             toasts.push({ code: notice.code, text: notice.text, tone: (notice as { tone?: string }).tone });
             notices.push(notice);
+            mockNotify?.(notice);
         },
         reloadPage: () => {
             reloads.count++;
@@ -3454,7 +3472,7 @@ describe("a direct message's first message", () => {
         await settle();
         (h.shell.ai.message.state as { isHeld: boolean }).isHeld = false;
 
-        const sending = h.shell.ai.message.send("From my AI");
+        const sending = h.shell.ai.message.send("From my AI", frame.askedHere());
         await settle();
         if (isAnotherBegun) {
             // while the conversation still loads, the person goes on to somebody else
@@ -4497,7 +4515,7 @@ describe("a send that carries a message across rooms", () => {
             state: { note: string },
             confirm: () => Promise<void>
         },
-        replyInDm: (channelId: string, message: TimelineMessage) => Promise<void>
+        replyInDm: (channelId: string, message: TimelineMessage, isHere: () => boolean) => Promise<boolean>
     };
 
     test("searching To reads no details for groups with more people than faces", async () => {
@@ -4695,7 +4713,7 @@ describe("a send that carries a message across rooms", () => {
         const shell = h.shell as unknown as CrossingShell;
         h.foundDm.value = channelB;
 
-        const replying = shell.replyInDm(channelA, page(10).messages[0]);
+        const replying = shell.replyInDm(channelA, page(10).messages[0], () => true);
         await settle();
         answerHistory(h, channelB, 20);
         await replying;
@@ -4718,7 +4736,7 @@ describe("a send that carries a message across rooms", () => {
         });
         const shell = h.shell as unknown as CrossingShell;
 
-        await shell.replyInDm(channelA, page(10).messages[0]);
+        await shell.replyInDm(channelA, page(10).messages[0], () => true);
         await settle();
 
         expect(h.shell.state.activeChannelId).toBe(channelA);
@@ -4745,7 +4763,7 @@ describe("a send that carries a message across rooms", () => {
         h.foundDm.value = new TypeError("Failed to fetch");
         h.bootstrap.value = new TypeError("Failed to fetch");
 
-        await shell.replyInDm(channelA, page(10).messages[0]);
+        await shell.replyInDm(channelA, page(10).messages[0], () => true);
         await settle();
 
         expect(h.shell.state.connection.cause).toBe("offline");
@@ -4766,7 +4784,7 @@ describe("a send that carries a message across rooms", () => {
         });
         const shell = h.shell as unknown as CrossingShell;
 
-        await shell.replyInDm(channelA, page(10).messages[0]);
+        await shell.replyInDm(channelA, page(10).messages[0], () => true);
         await settle();
         h.bootstrap.value = new TypeError("Failed to fetch");
         h.fireOffline();
@@ -11515,5 +11533,205 @@ describe("the heartbeat's worker", () => {
         expect(h.realtimeOptions).toHaveLength(1);
         expect(h.realtimeOptions[0].worker).toBe(isWorker);
         expect(typeof h.realtimeOptions[0].reconnectAfterMs).toBe("function");
+    });
+});
+
+// The whole block over the real shell, with only the platform's answers held: what a person who
+// has gone on, or begun to write, meets when an answer they no longer wait for arrives.
+describe("an answer that arrives after the person has gone on", () => {
+    const ted = "a0000001-0000-4000-8000-000000000000";
+    const bo = "a0000002-0000-4000-8000-000000000000";
+    let wrapper: VueWrapper;
+    let original: TimelineMessage;
+
+    const target = (name: string): string => `[data-testid='${name}']`;
+    const box = (): HTMLElement => wrapper.get(target("composer-input")).element as HTMLElement;
+
+    beforeAll(() => {
+        // jsdom computes no sizes: the block is a desktop's width, and nothing scrolls into view
+        window.ResizeObserver = class {
+            constructor(private readonly callback: ResizeObserverCallback) { }
+            observe(element: Element): void {
+                this.callback([{ target: element, contentRect: { width: 1200, height: 800 } } as unknown as ResizeObserverEntry], this);
+            }
+            unobserve(): void { /* It reports once. */ }
+            disconnect(): void { /* As above. */ }
+        };
+        window.IntersectionObserver ??= class {
+            observe(): void { /* jsdom computes no intersections. */ }
+            unobserve(): void { /* As above. */ }
+            disconnect(): void { /* As above. */ }
+            takeRecords(): IntersectionObserverEntry[] {
+                return [];
+            }
+        } as unknown as typeof IntersectionObserver;
+    });
+
+    beforeEach(() => jest.useFakeTimers());
+
+    afterEach(async () => {
+        wrapper.unmount();
+        await settle();
+        mockChat = null;
+        mockNotify = null;
+        jest.useRealTimers();
+        jest.restoreAllMocks();
+        document.body.replaceChildren();
+        localStorage.clear();
+    });
+
+    async function flush(ms = 0): Promise<void> {
+        await settle();
+        await jest.advanceTimersByTimeAsync(ms);
+        await settle();
+    }
+
+    /** Mounts chat with Team open on one message, "Meet at 8", and Prayer beside it. */
+    async function mountChat(options: Parameters<typeof build>[0] = {}, setUp?: (h: ReturnType<typeof build>) => void, sender = ted): Promise<ReturnType<typeof build>> {
+        const h = mockChat = build({ aiState: "allowed", ...options });
+        const rooms = [[channelA, "Team"], [channelB, "Prayer"]].map(([channel_id, name]) =>
+            ({ channel_id, name, title: name, channel_type: "shared", is_public: false, room_kind: "channel", is_member: true, can_post: true, unread_count: 0 }));
+        h.bootstrap.value = { channels: rooms };
+        rooms.forEach(row => h.channelFacts[row.channel_id] = memberFacts(row.channel_id, row));
+        setUp?.(h);
+        const chat = (await import("../../../../src/Communication/Chat/chatShell.obs")).default;
+        wrapper = mount(chat, { attachTo: document.body });
+        await flush();
+        original = { ...page(10).messages[0], sender_nick_name: "Ted", body: "Meet at 8", person_alias_guid: sender, created_at: new Date().toISOString() };
+        h.history[channelA].shift()!.resolve(fakeResponse(200, { ...page(10), messages: [original] }));
+        await flush(100);
+        return h;
+    }
+
+    async function go(channelId: string): Promise<void> {
+        await wrapper.get(`${target("channel-row")}[data-channel-id='${channelId}']`).trigger("click");
+        await flush();
+        if (mockChat!.history[channelId]?.length) {
+            answerHistory(mockChat!, channelId, 20);
+        }
+        await flush(100);
+    }
+
+    async function choose(kind: "replyInDm" | "edit" | "quote"): Promise<void> {
+        wrapper.getComponent(MessageFeed).vm.$emit("messageAction", { kind, message: original });
+        await flush();
+    }
+
+    /** Types in the box that has focus, telling the page as a browser does. */
+    function type(text: string): void {
+        const active = document.activeElement as HTMLElement;
+        typeText(active, text);
+        active.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+
+    async function enter(): Promise<void> {
+        document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true }));
+        await flush(100);
+    }
+
+    const sentBy = (h: ReturnType<typeof build>): unknown[] => h.sent.map(sent => [sent.channelId, sent.body, sent.args.p_quoted_message_id ?? null]);
+
+    /** Chat with Reply in direct message to Ted chosen in Team, its lookup held. */
+    async function replyingToTed(): Promise<{ h: ReturnType<typeof build>, answer: () => Promise<void> }> {
+        const held = deferred<unknown>();
+        const h = await mountChat({}, h => {
+            const people = [{ person_alias_guid: ted, nick_name: "Ted", last_name: "King" }];
+            h.listAnswers.chat_find_dm = () => held.promise;
+            (h.bootstrap.value as { channels: unknown[] }).channels.push({ channel_id: channelC, name: null, title: "Ted King", channel_type: "dm", is_public: false, is_member: true, can_post: true, room_kind: "person", dm_other_count: 1, dm_people: people });
+            h.channelFacts[channelC] = memberFacts(channelC, { name: "Ted", channel_type: "dm", people });
+        });
+        await choose("replyInDm");
+        return {
+            h,
+            answer: async () => {
+                held.resolve({ channel_id: channelC });
+                await flush(200);
+            }
+        };
+    }
+
+    test("Reply in direct message opens it with the quote and the caret in its box, before its history is read, for a person who waited", async () => {
+        const { h, answer } = await replyingToTed();
+
+        await answer();
+
+        expect(h.shell.state.activeChannelId).toBe(channelC);
+        expect(h.history[channelC]).toHaveLength(1);
+        expect(wrapper.get(target("composer-quote")).text()).toContain("Meet at 8");
+        expect(document.activeElement).toBe(box());
+    });
+
+    test.each([["another room", channelB], ["the room they asked in", channelA]])("Reply in direct message leaves a person writing in %s there, and their words go there", async (_where, room) => {
+        const { h, answer } = await replyingToTed();
+        if (room !== channelA) {
+            await go(room);
+        }
+        box().focus();
+        type("please pray for ");
+
+        await answer();
+
+        expect(h.shell.state.activeChannelId).toBe(room);
+        expect(document.activeElement).toBe(box());
+        type("my sister");
+        await enter();
+        expect(sentBy(h)).toEqual([[room, "please pray for my sister", null]]);
+        expect(h.shell.messageActions.state.quotes).toEqual({});
+    });
+
+    const prepared = { id: "a1000001-0000-4000-8000-000000000001", app_name: "Claude Code", prepared_at: new Date().toISOString(), expires_at: null, body: "From my AI" };
+    const forBo = { ...prepared, name: "Bo", person_alias_guid: bo, audience: { kind: "person" } };
+    const forTeam = { ...prepared, name: "Team", channel_id: channelA, audience: { kind: "public" } };
+
+    /** What the platform holds of a message an AI prepared, waiting until it is opened. */
+    function prepare(h: ReturnType<typeof build>, message: Record<string, unknown>): void {
+        const opened = { is_on: true, opened: message, waiting: null };
+        h.listAnswers.chat_ai_get_message = { is_on: true, opened: null, waiting: { ...message, body: null } };
+        h.listAnswers.chat_ai_open_message = () => {
+            h.listAnswers.chat_ai_get_message = opened;
+            return opened;
+        };
+        h.listAnswers.chat_ai_mark_sent = { is_on: true, opened: null, waiting: null };
+    }
+
+    /** Opens the prepared message from the line over the list and goes into its box. */
+    async function openPrepared(): Promise<void> {
+        await wrapper.get(target("your-ai-waiting")).trigger("click");
+        await flush(2100);
+        const editor = wrapper.get(`.chat-ai-box ${target("composer-input")}`).element as HTMLElement;
+        editor.focus();
+        editor.click();
+        await flush();
+    }
+
+    test.each([[false], [true]])("an AI's message to somebody new is sent to them, and opens their conversation only for a person who waited (went on: %s)", async hasGone => {
+        const door = deferred<DoorResult>();
+        const h = await mountChat({ startDirectMessage: () => door.promise }, h => {
+            prepare(h, forBo);
+            h.channelFacts[channelC] = memberFacts(channelC, { channel_type: "dm", name: "Bo", people: [{ person_alias_guid: bo, nick_name: "Bo" }] });
+        });
+        await openPrepared();
+        await wrapper.get(`.chat-ai-box ${target("composer-send")}`).trigger("click");
+        await flush();
+        if (hasGone) {
+            await go(channelB);
+            box().focus();
+            type("please pray for ");
+        }
+
+        door.resolve({ code: "ok", channelGuid: channelC, isPending: false, message: null, personAliasGuid: null });
+        await flush();
+        if (h.history[channelC]?.length) {
+            answerHistory(h, channelC, 30);
+        }
+        await flush(200);
+
+        expect(sentBy(h)).toEqual([[channelC, "From my AI", null]]);
+        expect(h.shell.state.activeChannelId).toBe(hasGone ? channelB : channelC);
+        if (hasGone) {
+            type("my sister");
+            await enter();
+            expect(sentBy(h)[1]).toEqual([channelB, "please pray for my sister", null]);
+        }
     });
 });

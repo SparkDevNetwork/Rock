@@ -135,6 +135,12 @@ export type Frame = MembersPanelViews & ThreadsPanelWiring & PinsPanelWiring & S
     /** Asks for focus at the first drawn place of an order, put there by the frame's one settle once the change is drawn. */
     askFocus: (order: FocusTarget[], options?: FocusStopOptions) => Promise<void>;
 
+    /** Notes where the person is as they ask for something, and answers whether they are still there once it is found. */
+    askedHere: () => () => boolean;
+
+    /** The person has gone on from what they asked for last, as typing does. */
+    wentOn: () => void;
+
     isSidebarHidden: ComputedRef<boolean>;
 
     /** Whether the sidebar is out of reach: hidden, or still in its column under the panel laid over the conversation. */
@@ -522,6 +528,9 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
      * tell the drawer it started in is gone and stop.
      */
     let threadOpenCount = 0;
+
+    /** Counts each time the person went on to something else in chat, as askedHere tells an answer. */
+    let wentOnCount = 0;
 
     /**
      * The reply a link to this page named, or a push's tap made before sign-in, until the first
@@ -1193,7 +1202,9 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
      * closes again as the page falls back to another room.
      */
     async function landOnLinkedReply(reply: ReplyLanding): Promise<void> {
-        if (await isLinkedRoomOpen(reply.channelId)) {
+        const opening = isLinkedRoomOpen(reply.channelId);
+        const isHere = askedHere();
+        if (await opening && isHere()) {
             await sayIfTooFarBack(landOnReply(reply));
         }
     }
@@ -1213,6 +1224,24 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         isSidebarOver.value = false;
         leaveThread();
         closeList(kind ? listOf(kind) : null);
+    }
+
+    /**
+     * Notes where the person is as they ask for something whose answer opens a place. A late answer
+     * may only open it while they are still here: they have gone nowhere else in chat, written
+     * nothing, as the box keeps focus when its room changes and the rest of a sentence would go to
+     * somebody else, and asked for no other such place.
+     *
+     * @returns Whether they are still here, read as the answer lands.
+     */
+    function askedHere(): () => boolean {
+        const asked = ++wentOnCount;
+        const thread = threadOpenCount;
+        return () => asked === wentOnCount && thread === threadOpenCount;
+    }
+
+    function wentOn(): void {
+        wentOnCount++;
     }
 
     /** The width under which the block shows one pane at a time: the sidebar and the conversation's least width, as the sheet names them. */
@@ -1560,6 +1589,9 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
     // #region Watchers
 
+    // At each change rather than after a draw, so a place left and come back to is still a move.
+    watch([shell, activeChannelId, () => shell.value.state.conversationChoice, mainView, previewId, panelKind, paneOrder], wentOn, { flush: "sync" });
+
     // A pane coming into view is reachable at once; one leaving is hidden after it has slid away.
     watch([isSidebarHidden, isConversationHidden, isPanelHidden], () => {
         window.clearTimeout(paneGoneTimer);
@@ -1776,6 +1808,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     // #endregion Watchers
 
     onBeforeUnmount(() => {
+        wentOn();
         window.clearTimeout(paneGoneTimer);
         window.clearTimeout(panelClearTimer);
         pullEscapeLayer(sidebarLayer);
@@ -1791,6 +1824,8 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         backScreens,
         stepBack,
         askFocus,
+        askedHere,
+        wentOn,
         isSidebarHidden,
         isSidebarInert,
         isMainInert,

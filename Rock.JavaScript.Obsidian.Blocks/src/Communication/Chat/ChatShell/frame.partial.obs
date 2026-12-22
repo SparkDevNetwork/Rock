@@ -40,6 +40,7 @@
              :data-panel-over="isPanelOver ? 'true' : undefined"
              @focusin="onFrameFocusIn"
              @focusout="onFrameFocusOut"
+             @input="wentOn"
              @click="onFrameClick">
             <div ref="sidebarElement"
                  class="chat-frame-side"
@@ -1479,7 +1480,7 @@
     });
 
     const {
-        isPhone, isCompact, paneOrder, paneMove, pane, stepBack, askFocus, isSidebarInert, isMainInert, isPanelHidden, isPanelInert, isSidebarGone, isConversationGone, isPanelGone, goneStyle, visits,
+        isPhone, isCompact, paneOrder, paneMove, pane, stepBack, askFocus, askedHere, wentOn, isSidebarInert, isMainInert, isPanelHidden, isPanelInert, isSidebarGone, isConversationGone, isPanelGone, goneStyle, visits,
         panelKind, shownPanel, shownList, isActivitySearch, activityTab, sidebarFold, isPanelOver, threadMaxWidth, isShadeShown, onShade, isMembersOffered, panelElement, sidebarElement, mainElement, mainViewElement, drawnThread, threadOrigin, personOrigin,
         onResize, onFocusIn, onFocusOut, onSelect, onListPanel, openScheduled, onActivityTab, onPanelLeave, onSidebarOver, onSidebarAway, onThreadsTab, openThreadFromList, onOpenThread, onThreadBack, onPersonBack, onMentionOpen,
         openThreadFromMentions, openPlace, onFrameClick, closeThreadDrawer, closePanel, closePersonPanel,
@@ -1491,7 +1492,7 @@
         onPinOpen, onPinUnpin
     } = frame;
 
-    const { line: aiLine, place: aiPlace, box: aiBox, now: aiNow, onLine: onAiLine } = useAiView({ shell, activeChannelId, drawnThread, mainView, askFocus, openMainView, openPlace, onSelect, showNotice });
+    const { line: aiLine, place: aiPlace, box: aiBox, now: aiNow, onLine: onAiLine } = useAiView({ shell, activeChannelId, drawnThread, mainView, askFocus, askedHere, openMainView, openPlace, onSelect, showNotice });
 
     /** One box for each message, so another one opened begins held, with its own words. */
     const aiKey = computed((): string => shell.value.ai.message.state.opened?.id ?? "");
