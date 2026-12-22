@@ -104,6 +104,9 @@ export function useRoomsView(dependencies: RoomsViewDependencies) {
      */
     const activePeople = computed((): ChatPerson[] => activeRow.value ? rowPeople(activeRow.value) : activeFacts.value?.people ?? []);
 
+    /** Whom the open conversation's title names, whose words then go without a name; null until its people are read. */
+    const activeTitlePerson = computed((): string | null => activeRow.value || activeFacts.value ? titlePersonOf(activePeople.value) : null);
+
     /** The other person of the open two-person conversation, whose Busy its composer says; null in a group or a channel. */
     const activePair = computed((): ChatPerson | null => pairOf(activeRow.value));
 
@@ -202,6 +205,10 @@ export function useRoomsView(dependencies: RoomsViewDependencies) {
     /** The other person of the open thread's two-person conversation, whose Busy the reply box says too. */
     const threadPair = computed((): ChatPerson | null => pairOf(threadRow.value));
 
+    /** Whom the open thread's conversation is titled by, as the feed reads it. */
+    const threadTitlePerson = computed((): string | null => threadRow.value ? titlePersonOf(rowPeople(threadRow.value))
+        : drawnThread.value?.channelId === activeChannelId.value ? activeTitlePerson.value : null);
+
     /** New message's found conversation by the sidebar's title, or by the people chosen when it is not listed. */
     const foundTitle = computed((): string | null => {
         const { lookup, chosen } = shell.value.directMessages;
@@ -218,6 +225,9 @@ export function useRoomsView(dependencies: RoomsViewDependencies) {
         return channelId ? shell.value.channels.rowOf(channelId) ?? null : null;
     });
 
+    /** Whom the found conversation is titled by: its row's person, or the one chosen. */
+    const foundTitlePerson = computed((): string => titlePersonOf(foundRow.value ? rowPeople(foundRow.value) : shell.value.directMessages.chosen));
+
     /** The found conversation's last few messages as a feed draws a timeline: all of it read, nothing unread. */
     const foundTimeline = computed((): TimelineState | null => {
         const messages = shell.value.directMessages.recent;
@@ -229,9 +239,20 @@ export function useRoomsView(dependencies: RoomsViewDependencies) {
     });
 
     return {
-        activeRow, activeFacts, activeKind, isJoinBarShown, isActiveDirectMessage, activePeople, activePair, activeTitle, look, activeSubtitle, isActiveBehind,
-        roomTitles, roomKinds, publicRooms, threadRow, threadKind, threadPair, foundTitle, foundRow, foundTimeline, posting
+        activeRow, activeFacts, activeKind, isJoinBarShown, isActiveDirectMessage, activeTitlePerson, activePeople, activePair, activeTitle, look, activeSubtitle, isActiveBehind,
+        roomTitles, roomKinds, publicRooms, threadRow, threadKind, threadPair, threadTitlePerson, foundTitle, foundRow, foundTitlePerson, foundTimeline, posting
     };
+}
+
+/**
+ * The person a conversation of two is titled by.
+ *
+ * @param people Its other people, as its row or its facts list them.
+ *
+ * @returns Their alias, or empty when there is nobody to title it by.
+ */
+function titlePersonOf(people: readonly Pick<ChatPerson, "person_alias_guid">[]): string {
+    return people[0]?.person_alias_guid ?? "";
 }
 
 /**

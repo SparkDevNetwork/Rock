@@ -8279,6 +8279,25 @@ describe("New message", () => {
     });
 });
 
+// Sam wrote while the group held three; now it holds two and its title is Anna's name alone.
+describe("a group that became a conversation of two", () => {
+    test("names the words of a person who left, in the conversation and in a thread, and not those of the person in its title", async () => {
+        const w = await mountBlock(1200);
+        const sam = { person_alias_guid: "sam-silent", sender_nick_name: "Sam", sender_last_name: "Silent" };
+        const anna = { person_alias_guid: "anna-kim", sender_nick_name: "Anna", sender_last_name: "Kim" };
+        await openRow(w, dmAnna.channel_id);
+        timelineOf(dmAnna.channel_id).messages.push(storedMessage(40, { ...sam, reply_count: 1 }), storedMessage(41, anna));
+        await settle();
+        const names = (part: string): string[] => w.findAll(`[data-testid='${part}'] [data-testid='sender-name']`).map(name => name.text());
+
+        expect(names("frame-main")).toEqual(["Sam Silent"]);
+
+        await w.get("[data-testid='frame-main'] [data-testid='thread-summary']").trigger("click");
+        await settle();
+        expect(w.findComponent(ThreadDrawerComponent).props("titlePerson")).toBe("anna-kim");
+    });
+});
+
 // A message's author or a person's chip asks for that person's card, in the room it was opened
 // from; the card is drawn once the shell's profile has read the person, and its Message opens the
 // conversation the two already have, or New message with that person chosen.

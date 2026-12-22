@@ -176,6 +176,7 @@
                                  :isReadHeld="shell.isReadHeld(activeChannelId)"
                                  :isChannel="look === 'community'"
                                  :isDirectMessage="isActiveDirectMessage"
+                                 :titlePerson="activeTitlePerson"
                                  :isEntering="isFeedEntering"
                                  :isCovered="!!mainView"
                                  :isHidden="shell.state.hiddenPanes.conversation"
@@ -366,6 +367,7 @@
                                          :readCursor="foundRow?.read_cursor ?? null"
                                          :pending="[]"
                                          :isDirectMessage="foundRow ? foundRow.room_kind === 'person' : shell.directMessages.chosen.length === 1"
+                                         :titlePerson="foundTitlePerson"
                                          isPreviewing
                                          areThreadLinksHidden
                                          isTopOpen />
@@ -548,6 +550,7 @@
                                       :conversationTitle="roomTitles[drawnThread.channelId] ?? ''"
                                       :isChannel="threadKind === 'channel'"
                                       :isDirectMessage="threadKind === 'person'"
+                                      :titlePerson="threadTitlePerson"
                                       :isFromList="threadOrigin !== null"
                                       :listTitle="threadOrigin === 'search' || (threadOrigin === 'activity' && isActivitySearch) ? 'Search' : threadOrigin === 'activity' ? 'Activity' : 'Threads'"
                                       :hasMore="drawnThread.hasMore"
@@ -1574,8 +1577,8 @@
 
     // One computed per fact of the open room, handed to every composable below that reads it.
     const {
-        activeRow, activeFacts, activeKind, isJoinBarShown, isActiveDirectMessage, activePeople, activePair, activeTitle, look, activeSubtitle, isActiveBehind,
-        roomTitles, roomKinds, publicRooms, threadRow, threadKind, threadPair, foundTitle, foundRow, foundTimeline, posting
+        activeRow, activeFacts, activeKind, isJoinBarShown, isActiveDirectMessage, activeTitlePerson, activePeople, activePair, activeTitle, look, activeSubtitle, isActiveBehind,
+        roomTitles, roomKinds, publicRooms, threadRow, threadKind, threadPair, threadTitlePerson, foundTitle, foundRow, foundTitlePerson, foundTimeline, posting
     } = frame.rooms;
 
     /**

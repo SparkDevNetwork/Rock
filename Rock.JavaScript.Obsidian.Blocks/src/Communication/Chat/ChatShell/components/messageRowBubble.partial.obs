@@ -586,10 +586,16 @@
             required: true
         },
 
-        /** A direct message names nobody over a bubble: the header already says who it is with. */
+        /** The conversation is with one other person, whose name its title carries. */
         isDirectMessage: {
             type: Boolean,
             default: false
+        },
+
+        /** That person, by primary alias; empty when the title names nobody, null until it is known. */
+        titlePerson: {
+            type: String as PropType<string | null>,
+            default: null
         },
 
         /** The row's place in its group. */
@@ -618,8 +624,15 @@
 
     const isLastOfGroup = computed((): boolean => props.position === "last" || props.position === "single");
 
-    /** Bubbles name another person's group once, over its first message, and never in a direct message. */
-    const isNameShown = computed((): boolean => !props.view.isOwn && !props.isDirectMessage && props.view.isHead);
+    /**
+     * Whether the title over the conversation already names this writer. Only their words may go
+     * without a name: a conversation of two can hold others' words, from when it held more people.
+     */
+    const isNamedByTitle = computed((): boolean => props.isDirectMessage
+        && (props.titlePerson === null || props.titlePerson.toLowerCase() === (props.view.message?.person_alias_guid ?? "").toLowerCase()));
+
+    /** Bubbles name another person's group once, over its first message, unless the title does. */
+    const isNameShown = computed((): boolean => !props.view.isOwn && props.view.isHead && !isNamedByTitle.value);
 
     /** The time sits under a group's last message, and under any send that says Sending… or failed. */
     const isMetaShown = computed((): boolean => isLastOfGroup.value || props.isTypingNext || props.view.state === "failed" || props.view.isSendingShown);

@@ -112,6 +112,7 @@ type RowProps = {
     isChannel?: boolean;
     position?: "single" | "first" | "middle" | "last";
     isDirectMessage?: boolean;
+    titlePerson?: string | null;
     isSendingSlow?: boolean;
     isJustSent?: boolean;
     senderNames?: ReadonlyMap<string, string>;
@@ -465,6 +466,21 @@ describe("the group's furniture, in Conversational", () => {
     test("the name line is hidden in a direct message and on the reader's own messages", () => {
         expect(draw({ message: message(), position: "first", isDirectMessage: true }).find("[data-testid='sender-name']").exists()).toBe(false);
         expect(draw({ message: ownConfirmed(), isOwn: true, position: "first" }).find("[data-testid='sender-name']").exists()).toBe(false);
+    });
+
+    // A conversation of two can hold the words of someone who was in it when it held more people.
+    test("in a direct message only the words of the person its title names go without their name", () => {
+        const nameOver = (titlePerson: string | null): string | null => {
+            const name = draw({ message: message(), position: "first", isDirectMessage: true, titlePerson }).find("[data-testid='sender-name']");
+            return name.exists() ? name.text() : null;
+        };
+
+        expect(nameOver(message().person_alias_guid!.toUpperCase())).toBeNull();
+        expect(nameOver("a0000009-0000-4000-8000-000000000000")).toBe("Anna Reyes");
+        // everyone else has gone from it, so its title names nobody
+        expect(nameOver("")).toBe("Anna Reyes");
+        // until its people are read, nothing is drawn that their arrival would take away
+        expect(nameOver(null)).toBeNull();
     });
 
     test("the 34px avatar sits at another person's group's last message only", () => {

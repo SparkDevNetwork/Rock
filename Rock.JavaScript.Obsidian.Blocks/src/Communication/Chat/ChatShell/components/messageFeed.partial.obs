@@ -124,6 +124,7 @@
                                             :position="row.position"
                                             :isTypingNext="row.isTypingNext"
                                             :isDirectMessage="isDirectMessage"
+                                            :titlePerson="titlePerson"
                                             :isJustSent="!!row.message?.client_key && justSentKeys.has(row.message.client_key)"
                                             :isSendingSlow="!!row.pending && slowSendKeys.has(row.pending.localId)"
                                             :isFlashing="!!row.message && row.message.id === flashingId"
@@ -722,9 +723,16 @@
             default: false
         },
 
+        /** The conversation is with one other person, whose name its title carries. */
         isDirectMessage: {
             type: Boolean,
             default: false
+        },
+
+        /** That person, by primary alias; empty when the title names nobody, null until it is known. */
+        titlePerson: {
+            type: String as PropType<string | null>,
+            default: null
         },
 
         /** Whether this conversation was opened in place of another, so its feed rises into view. Read once. */

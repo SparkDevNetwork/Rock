@@ -59,7 +59,7 @@
         </MessageRowCommunity>
 
         <!-- Conversational: bubbles, the name over another person's group, their face at its last. -->
-        <MessageRowBubble v-else :view="view" :on="on" :isDirectMessage="isDirectMessage" :position="position" :isTypingNext="isTypingNext" :groupKey="groupKey" />
+        <MessageRowBubble v-else :view="view" :on="on" :isDirectMessage="isDirectMessage" :titlePerson="titlePerson" :position="position" :isTypingNext="isTypingNext" :groupKey="groupKey" />
 
         <!--
             A touch screen's actions, from a long press on the message: the bar's and the menu's
@@ -533,10 +533,16 @@ img.chat-sheet-glyph {
             default: ""
         },
 
-        /** A direct message names nobody over a bubble: the header already says who it is with. */
+        /** The conversation is with one other person, whose name its title carries. */
         isDirectMessage: {
             type: Boolean,
             default: false
+        },
+
+        /** That person, by primary alias; empty when the title names nobody, null until it is known. */
+        titlePerson: {
+            type: String as PropType<string | null>,
+            default: null
         },
 
         /** The person's own send was just confirmed, so "Sent" shows for a moment. */

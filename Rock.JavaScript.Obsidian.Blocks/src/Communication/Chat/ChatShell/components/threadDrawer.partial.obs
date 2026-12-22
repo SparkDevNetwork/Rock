@@ -119,6 +119,7 @@
                                 :position="row.position"
                                 :isTypingNext="row.isTypingNext"
                                 :isDirectMessage="isDirectMessage"
+                                :titlePerson="titlePerson"
                                 :isJustSent="!!row.message?.client_key && justSentKeys.has(row.message.client_key)"
                                 :isSendingSlow="!!row.pending && slowSendKeys.has(row.pending.localId)"
                                 :senderNames="senderNames"
@@ -329,10 +330,16 @@
             default: false
         },
 
-        /** A two-person direct message names nobody over a bubble. */
+        /** The conversation is with one other person, whose name its title carries. */
         isDirectMessage: {
             type: Boolean,
             default: false
+        },
+
+        /** That person, by primary alias; empty when the title names nobody, null until it is known. */
+        titlePerson: {
+            type: String as PropType<string | null>,
+            default: null
         },
 
         /** Opened from a list, the threads list or the mentions inbox, so Escape and the chevron go back to it. */
