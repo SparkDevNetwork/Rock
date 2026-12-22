@@ -4366,6 +4366,42 @@ describe("unsent messages on this device", () => {
 // order. The live copy carries the send's key, so it goes straight into the timeline, takes the
 // place of the row still sending and settles the send at once, the answer merging into it later.
 describe("the person's own live copy while their send is out", () => {
+    test("Up opens no message before the one on its way, and opens that one once it has gone", async () => {
+        const h = await started();
+        const own = { ...page(11).messages[0], person_alias_guid: person, is_own: true };
+        h.shell.timelines.upsert(channelA, own);
+        const { messageActions } = h.shell;
+        h.heldSends.value = [];
+        const sending = h.shell.send("second");
+        await settle();
+        expect(messageActions.startEditNewest(channelA)).toBe(false);
+        expect(messageActions.state.editing).toBeNull();
+
+        h.heldSends.value.shift()!.resolve();
+        await sending;
+        expect(messageActions.startEditNewest(channelA)).toBe(true);
+        expect(messageActions.state.editing?.messageId).toBe(901);
+        messageActions.cancelEdit();
+
+        const replying = h.shell.sendReply(10, "only in the thread", false);
+        await settle();
+        expect(messageActions.startEditNewest(channelA)).toBe(true);
+        expect(messageActions.state.editing?.messageId).toBe(901);
+        messageActions.cancelEdit();
+        h.heldSends.value.shift()!.resolve();
+        await replying;
+
+        const showing = h.shell.sendReply(10, "in both", true);
+        await settle();
+        expect(messageActions.startEditNewest(channelA)).toBe(false);
+        h.heldSends.value.shift()!.reject(new TypeError("Failed to fetch"));
+        await showing;
+        // A send that failed waits on its own row, so it keeps Up from nothing.
+        expect(messageActions.startEditNewest(channelA)).toBe(true);
+        expect(messageActions.state.editing?.messageId).toBe(901);
+        await h.shell.stop();
+    });
+
     test("settles the send before its answer, and the answer then merges into the one message", async () => {
         const h = await started();
         h.heldSends.value = [];

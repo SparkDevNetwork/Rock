@@ -156,6 +156,7 @@ async function setup(messages: TimelineMessage[], answers: Array<CallResult | De
             return "promise" in answer ? answer.promise : Promise.resolve(answer);
         },
         timelines,
+        isSending: () => false,
         personAliasGuid: me,
         notify: notices,
         mask: platformMask,
@@ -803,6 +804,15 @@ describe("a reply in the open thread", () => {
         expect(actions.startEditNewest(channel, root)).toBe(true);
 
         expect(actions.state.editing).toEqual(expect.objectContaining({ channelId: channel, messageId: 42 }));
+    });
+
+    test("a reply on its way holds Up in its thread's composer alone", async () => {
+        const threads = fakeThreads([reply(41)]);
+        const { actions } = await setup([own(10)], [], { threads, isSending: (_: string, rootId: number | null) => rootId === root });
+
+        expect(actions.startEditNewest(channel, root)).toBe(false);
+        expect(actions.state.editing).toBeNull();
+        expect(actions.startEditNewest(channel)).toBe(true);
     });
 
     test("Up in the thread's composer opens nothing for another thread than the one open", async () => {

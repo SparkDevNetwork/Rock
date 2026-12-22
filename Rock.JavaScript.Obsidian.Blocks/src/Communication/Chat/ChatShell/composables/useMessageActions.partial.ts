@@ -99,6 +99,12 @@ export type MessageActionsDependencies = {
     /** Where an answer is laid over the message it changed, and whether a live change outran it. */
     timelines: Pick<Timelines, "state" | "applyEvent" | "heldRev" | "revisions">;
 
+    /**
+     * Whether a message of the person's is still on its way to a conversation or, with its root,
+     * a thread. It is their newest there and cannot be edited yet, so Up opens none before it.
+     */
+    isSending: (channelId: string, rootId: number | null) => boolean;
+
     /** The session's alias, for the own check of a live copy, which carries no is_own. */
     personAliasGuid: string;
 
@@ -180,7 +186,7 @@ export type MessageActions = {
 
     /**
      * Opens the editor on the newest message the person could edit, in the conversation or, with
-     * its root, in the open thread; false when there is none.
+     * its root, in the open thread; false when there is none, or while a newer one is on its way.
      */
     startEditNewest: (channelId: string, rootId?: number | null) => boolean;
 
@@ -801,7 +807,7 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
         startEdit,
 
         startEditNewest: (channelId: string, rootId?: number | null): boolean => {
-            if (isStopped) {
+            if (isStopped || dependencies.isSending(channelId, rootId ?? null)) {
                 return false;
             }
 

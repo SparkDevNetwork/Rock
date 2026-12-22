@@ -40,7 +40,7 @@ import { StatusChannel, StatusLocks } from "./composables/statusTabs.partial";
 import { Blocks, createBlocks } from "./composables/useBlocks.partial";
 import { createForwards, crossingOf, Forwards } from "./composables/useForward.partial";
 import { createReports, Reports } from "./composables/useReports.partial";
-import { canMakeSendKey, createSender, isComposerOpen, JoinResult, mediaArgs, newLocalId, noKeySentence, ReplyTarget, Sender } from "./composables/useSend.partial";
+import { canMakeSendKey, createSender, isComposerOpen, isInConversation, JoinResult, mediaArgs, newLocalId, noKeySentence, ReplyTarget, Sender } from "./composables/useSend.partial";
 import { ChatSettings, readSettings, serviceBanner } from "./composables/useSession.partial";
 import { createThreads, Threads, ThreadsDependencies } from "./composables/useThreads.partial";
 import { createDrafts, DraftStorage, Drafts, DraftsDependencies } from "./composables/useDrafts.partial";
@@ -970,6 +970,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
         timelines,
         threads,
         pins,
+        isSending: (channelId, rootId) => sender.pending(channelId).some(row => row.status === "sending"
+            && (rootId === null ? isInConversation(row) : row.parentId === rootId)),
         personAliasGuid,
         roomKind: roomKindOf,
         notify: notice => options.notify?.(notice),
