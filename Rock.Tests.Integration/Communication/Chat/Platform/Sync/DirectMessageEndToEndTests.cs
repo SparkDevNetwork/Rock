@@ -19,10 +19,16 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
+using Newtonsoft.Json.Linq;
+
+using Rock.Communication.Chat.Platform.Ai;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Doors;
 using Rock.Communication.Chat.Platform.Session;
@@ -94,6 +100,57 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                         Assert.IsNotNull( member, "every person in it is a member there, person " + personId );
                     }
                 }
+            }
+        }
+
+        /// <summary>
+        /// Somebody who has left a conversation in Rock still reads it until chat has taken that in,
+        /// so nobody's words go there meanwhile. By the steps the page takes: chat is asked for the
+        /// conversation, then Rock's door, and the words go where the door says.
+        /// </summary>
+        [TestMethod]
+        [DataRow( "every push is refused" )]
+        [DataRow( "only the leave is slow" )]
+        public void ANewMessageIsNeverReadBySomebodyWhoHasJustLeftTheConversation( string platform )
+        {
+            using ( var scene = new Scene() )
+            {
+                scene.Platform.AddSystemAuthor( scene.TenantId );
+                var ann = scene.AddChatPerson( "Ann" );
+                var ben = scene.AddChatPerson( "Ben" );
+                var cara = scene.AddChatPerson( "Cara" );
+                var room = scene.Start( ann, ben, cara );
+                CollectionAssert.AreEquivalent( new[] { ann, ben, cara }, scene.HeldIn( room ), "chat holds all three to begin with" );
+
+                scene.Pushes.Hold( platform == "only the leave is slow" );
+                Assert.AreEqual( "ok", scene.Leave( cara, room ).Code );
+
+                var held = scene.NewMessage( ann, ben, "For Ben alone" );
+                var inRock = scene.ActiveIn( room );
+                var inChat = scene.HeldIn( room );
+                var isReadByCara = scene.Read( cara, room ).Contains( "For Ben alone" );
+                TestContext.WriteLine( "[held] " + platform
+                    + ": Rock holds " + string.Join( ", ", inRock.Select( scene.Name ) )
+                    + "; chat holds " + string.Join( ", ", inChat.Select( scene.Name ) )
+                    + "; chat named " + ( held.Named.HasValue ? "a conversation" : "none" )
+                    + "; the door answered " + held.Door?.Code + " '" + held.Door?.Message + "', the old conversation: " + ( held.Door?.ChannelGuid == room ) + ", pending: " + held.Door?.IsPending
+                    + "; posted: " + held.IsPosted
+                    + "; Cara reads it: " + isReadByCara );
+
+                CollectionAssert.AreEquivalent( new[] { ann, ben }, inRock, "Rock has taken Cara out" );
+                CollectionAssert.AreEquivalent( new[] { ann, ben, cara }, inChat, "and chat has not yet" );
+                Assert.IsFalse( isReadByCara, "somebody who has left read words meant for Ben alone" );
+                Assert.IsFalse( held.IsPosted, "nothing was sent anywhere" );
+                Assert.IsNull( held.Door.ChannelGuid, "the door names no conversation the page could send to" );
+                Assert.IsFalse( string.IsNullOrWhiteSpace( held.Door.Message ), "and says why" );
+
+                scene.Pushes.Release();
+                Assert.IsTrue( SpinWait.SpinUntil( () => scene.HeldIn( room ).Count == 2, TimeSpan.FromSeconds( 30 ) ), "chat takes Cara out in the end" );
+
+                var sent = scene.NewMessage( ann, ben, "For Ben alone" );
+                Assert.IsTrue( sent.IsPosted, "the next try is sent" );
+                StringAssert.Contains( scene.Read( ben, room ), "For Ben alone", "in the same conversation, where Ben reads it" );
+                Assert.IsFalse( scene.Read( cara, room ).Contains( "For Ben alone" ), "and Cara does not" );
             }
         }
 
@@ -529,7 +586,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 Configuration = Platform.ProvisionChurch();
                 Fixture.StoreConfiguration( Configuration );
                 Fixture.EnsureChatPeopleGroup();
-                _override = ChatPlatformSyncHelper.OverrideImmediateSync( new HttpClientHandler() );
+                _override = ChatPlatformSyncHelper.OverrideImmediateSync( Pushes );
                 _lobby = Fixture.AddChannel( Fixture.SharedGroupTypeId, "Lobby" );
             }
 
@@ -540,6 +597,84 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             public ChatPlatformConfiguration Configuration { get; }
 
             public Guid TenantId => Configuration.TenantId.Value;
+
+            /// <summary>
+            /// The way to the platform, on which Rock's pushes can be held back.
+            /// </summary>
+            public HeldPushes Pushes { get; } = new HeldPushes();
+
+            /// <summary>
+            /// The people Rock has in a group now.
+            /// </summary>
+            public List<int> ActiveIn( Guid groupGuid )
+            {
+                using ( var rockContext = new RockContext() )
+                {
+                    return new GroupMemberService( rockContext ).Queryable()
+                        .Where( m => m.Group.Guid == groupGuid && m.GroupMemberStatus == GroupMemberStatus.Active )
+                        .Select( m => m.PersonId )
+                        .ToList();
+                }
+            }
+
+            /// <summary>
+            /// The people the platform has in a room now.
+            /// </summary>
+            public List<int> HeldIn( Guid channelGuid )
+            {
+                var aliases = Platform.LiveMembers( TenantId, channelGuid );
+
+                using ( var rockContext = new RockContext() )
+                {
+                    return new PersonAliasService( rockContext ).Queryable()
+                        .Where( a => aliases.Contains( a.Guid ) )
+                        .Select( a => a.PersonId )
+                        .ToList();
+                }
+            }
+
+            /// <summary>
+            /// Writes to one person as the page's New message does: in the conversation the platform
+            /// names, or else in the one Rock's door answers with.
+            /// </summary>
+            public (Guid? Named, ChatDirectMessageResultBag Door, bool IsPosted) NewMessage( int callerId, int otherId, string body )
+            {
+                var other = Fixture.PrimaryAliasGuid( otherId );
+                var found = Call( callerId, "chat_find_dm", new JObject { ["p_person_alias_guids"] = new JArray( other.ToString() ) } );
+                Assert.IsTrue( found.IsOk, "the platform did not answer which conversation: " + found.Code );
+
+                var named = ( ( string ) found.Value["channel_id"] ).AsGuidOrNull();
+                var door = named.HasValue
+                    ? null
+                    : AsCaller( callerId, ( caller, context, rockContext ) => ChatDoorHelper.StartDirectMessageAsync( caller, new[] { other }, context, rockContext ) );
+                Made( door?.ChannelGuid );
+
+                var channelGuid = named ?? door.ChannelGuid;
+                var isPosted = channelGuid.HasValue
+                    && Call( callerId, "chat_send_message", new JObject { ["p_channel_id"] = channelGuid.ToString(), ["p_body"] = body } ).IsOk;
+
+                return (named, door, isPosted);
+            }
+
+            /// <summary>
+            /// What the platform answers a person who opens a room: its messages, or its refusal.
+            /// </summary>
+            public string Read( int personId, Guid channelGuid )
+            {
+                var answer = Call( personId, "chat_get_history", new JObject { ["p_channel_id"] = channelGuid.ToString() } );
+
+                return answer.IsOk ? answer.Value.ToString() : answer.Code;
+            }
+
+            private ChatPersonAnswer Call( int personId, string name, JObject arguments )
+            {
+                using ( var rockContext = new RockContext() )
+                {
+                    var person = new PersonService( rockContext ).Get( personId );
+
+                    return ChatPlatformSyncHelper.PersonClient().CallAsync( person, name, arguments, CancellationToken.None, false ).GetAwaiter().GetResult();
+                }
+            }
 
             /// <summary>
             /// A person enrolled in chat through the lobby, with Open DM on so any of them can be
@@ -678,6 +813,56 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 }
 
                 Fixture.Dispose();
+            }
+        }
+
+        /// <summary>
+        /// Sends every request on to the real platform, but for the pushes held back: every one
+        /// refused as by a platform out of reach, or the next one alone kept waiting while others pass.
+        /// </summary>
+        private sealed class HeldPushes : DelegatingHandler
+        {
+            private TaskCompletionSource<bool> _release;
+
+            private bool _isOnlyTheNext;
+
+            private int _held;
+
+            public HeldPushes()
+                : base( new HttpClientHandler() )
+            {
+            }
+
+            public void Hold( bool isOnlyTheNext )
+            {
+                _isOnlyTheNext = isOnlyTheNext;
+                _held = 0;
+                Volatile.Write( ref _release, new TaskCompletionSource<bool>() );
+            }
+
+            public void Release()
+            {
+                Interlocked.Exchange( ref _release, null )?.TrySetResult( true );
+            }
+
+            protected override async Task<HttpResponseMessage> SendAsync( HttpRequestMessage request, CancellationToken cancellationToken )
+            {
+                var release = Volatile.Read( ref _release );
+                if ( release != null && request.RequestUri.AbsolutePath == "/rest/v1/rpc/sync_push" )
+                {
+                    if ( !_isOnlyTheNext )
+                    {
+                        return new HttpResponseMessage( HttpStatusCode.ServiceUnavailable ) { Content = new StringContent( string.Empty ) };
+                    }
+
+                    if ( Interlocked.Increment( ref _held ) == 1 )
+                    {
+                        await Task.WhenAny( release.Task, Task.Delay( Timeout.Infinite, cancellationToken ) );
+                        cancellationToken.ThrowIfCancellationRequested();
+                    }
+                }
+
+                return await base.SendAsync( request, cancellationToken );
             }
         }
 
