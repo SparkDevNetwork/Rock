@@ -5944,6 +5944,84 @@ describe("the live sidebar", () => {
                 expect(h.shell.sender.pending(channelA)).toMatchObject([{ body: "Bring the key", status: "failed" }]);
             });
 
+            // The person asked to go, so only their words are told of; a Leave that failed is told as the loss it was.
+            test.each([
+                ["ok", { code: "ok", message: null, isPending: false }, []],
+                ["refused", { code: "membership.refused", message: "You cannot leave this group.", isPending: false }, ["rt.read_revoked"]]
+            ])("a room lost to the person's own Leave, answered %s, gives back a message and an edit in one notice", async (_kind, reply, told) => {
+                let answer!: () => void;
+                const h = await startedLive({ leaveChannel: () => new Promise(done => answer = () => done(reply as never)) });
+                h.sendRefusals.value = [refused];
+                await h.shell.send("Bring the key");
+                h.shell.messageActions.startEdit(channelA, 10);
+                h.shell.messageActions.keepEditText(10, "New plan");
+                const leaving = h.shell.rooms.leave(channelA);
+                await settle();
+                tellLost(h);
+                await settle();
+                expect(h.shell.state.errors).toEqual([]);
+                answer();
+                await leaving;
+                await settle();
+
+                expect(h.shell.state.errors.map(error => error.code)).toEqual(told);
+                expect(h.shell.wordsBack.sentence).toBe("Your message “Bring the key” wasn't sent. Your edit “New plan” wasn't saved.");
+                await h.shell.wordsBack.copy();
+                expect(writeText).toHaveBeenCalledWith("Bring the key\n\nNew plan");
+                expect(h.shell.wordsBack.sentence).toBeNull();
+            });
+
+            test.each(["lost", "readable"])("while chat cannot say whether a room is lost nothing is told of them, and it is asked once at a time: %s", async outcome => {
+                jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+                try {
+                    const h = await startedLive();
+                    h.sendRefusals.value = [refused];
+                    await h.shell.send("Bring the key");
+                    loseRoom(h, channelA);
+                    h.heldFacts[channelA] = deferred<Response>();
+                    h.heldFacts[channelA].resolve(fakeResponse(500, {}));
+                    const signal = (): void => topicOf(h, personalTopic(tenant, person)).listeners.broadcast({ event: "membership.changed", payload: { channel_id: channelB } });
+                    signal();
+                    await jest.advanceTimersByTimeAsync(0);
+                    expect(h.shell.state.activeChannelId).toBeNull();
+                    expect(h.shell.wordsBack.sentence).toBeNull();
+                    const asked = h.channelReads.filter(id => id === channelA).length;
+                    signal();
+                    await jest.advanceTimersByTimeAsync(0);
+                    expect(h.channelReads.filter(id => id === channelA)).toHaveLength(asked);
+
+                    h.heldFacts[channelA] = deferred<Response>();
+                    h.heldFacts[channelA].resolve(outcome === "lost" ? denied() : fakeResponse(200, memberFacts(channelA)));
+                    await jest.advanceTimersByTimeAsync(60_000);
+
+                    expect(h.shell.state.errors.filter(error => error.code === "rt.read_revoked")).toHaveLength(outcome === "lost" ? 1 : 0);
+                    expect(h.shell.wordsBack.sentence).toBe(outcome === "lost" ? "Your message “Bring the key” wasn't sent." : null);
+                    expect(h.shell.sender.pending(channelA)).toMatchObject([{ body: "Bring the key", status: "failed" }]);
+                    await h.shell.stop();
+                }
+                finally {
+                    jest.useRealTimers();
+                }
+            });
+
+            // Refused, its words are still in the AI message's own box, which says so itself.
+            test.each([["refused", []], ["stored", ["Your message “From my AI” was sent."]]])("a message the person's AI prepared, %s after its room is lost, is never among them", async (answer, told) => {
+                const h = await startedLive();
+                h.heldSends.value = [];
+                h.sendRefusals.value = answer === "refused" ? [refused] : [];
+                const sending = h.shell.sender.sendPrepared(channelA, "From my AI", "a1000001-0000-4000-8000-000000000001");
+                await settle();
+                tellLost(h);
+                await settle();
+                h.heldSends.value[0].resolve();
+
+                expect((await sending).ok).toBe(answer === "stored");
+                await settle();
+                expect(h.toasts.map(toast => toast.text).filter(text => text.includes("From my AI"))).toEqual(told);
+                expect(h.shell.wordsBack.sentence).toBeNull();
+                expect(h.shell.sender.pending(channelA)).toEqual([]);
+            });
+
             test("nothing of them stays after a sign-out, and another person signed in gets none", async () => {
                 const h = await lostWith(["Bring the key"], "refused", { signInMark: mark, endDesktopSignIns: async () => ({ code: "ok" }) as never });
                 expect(JSON.stringify(h.stored)).not.toContain("Bring the key");
