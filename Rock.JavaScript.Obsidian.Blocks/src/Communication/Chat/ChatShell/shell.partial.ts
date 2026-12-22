@@ -1143,7 +1143,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         notify: notice => options.notify?.(notice),
         announce: (text, politeness) => options.announce?.(text, politeness)
     });
-    const profile = createProfile({ getPerson, getProfileDetails: options.getProfileDetails });
+    const profile = createProfile({ getPerson, getProfileDetails: options.getProfileDetails, notify: notice => options.notify?.(notice) });
     const nameBadges = createNameBadges(tenantId, () => state.activeChannelId, () => channels.badges, call, profile.invalidateDetails);
     const members = createMembers({
         call,

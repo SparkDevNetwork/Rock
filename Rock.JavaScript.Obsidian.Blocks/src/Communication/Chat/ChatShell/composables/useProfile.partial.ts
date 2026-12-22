@@ -23,7 +23,9 @@
 // its way reaches the screen.
 import { reactive } from "vue";
 import { ChatProfileDetailsBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatProfileDetailsBag";
+import { failedWords, placeSentence } from "../errors.partial";
 import { ChatError, DisplayPiece, PersonProfile, ThreadUpdatedEvent } from "../types.partial";
+import { ActionNotice } from "./useMessageActions.partial";
 
 /** The profile card's person, or the refusal; a person the platform does not list is a refusal. */
 export type PersonProfileResult = { ok: true, person: PersonProfile } | { ok: false, error: ChatError };
@@ -64,6 +66,9 @@ export type ProfileDependencies = {
 
     /** Rock's half of a profile card, or null when Rock gave no answer; without it, the card has none. */
     getProfileDetails?: (personAliasGuid: string) => Promise<ChatProfileDetailsBag | null>;
+
+    /** Shows a toast, for a card that could not be opened. */
+    notify: (notice: ActionNotice) => void;
 };
 
 /** The profile a shell holds. */
@@ -73,8 +78,8 @@ export type Profile = {
     /** Opens the profile card for a person, read for the room it was opened from, or for none. */
     openCard: (personAliasGuid: string, channelId: string | null) => void;
 
-    /** Reads a person's current profile and the conversation they already share with the reader. */
-    readPerson: (personAliasGuid: string, channelId: string | null) => Promise<PersonProfile | null>;
+    /** Reads a person's current profile and the conversation they already share with the reader; who asks says a failure. */
+    readPerson: (personAliasGuid: string, channelId: string | null) => Promise<PersonProfileResult>;
 
     /** Closes the profile card; an answer still on its way is dropped. */
     closeCard: () => void;
@@ -142,14 +147,15 @@ export function createProfile(dependencies: ProfileDependencies): Profile {
     let rockAsk = 0;
 
     /** The card and a member's Message share the platform's current profile and messaging rights. */
-    async function readPerson(personAliasGuid: string, channelId: string | null): Promise<PersonProfile | null> {
+    async function readPerson(personAliasGuid: string, channelId: string | null): Promise<PersonProfileResult> {
+        const stopped: PersonProfileResult = { ok: false, error: { code: "rpc.given_up", severity: "failed" } };
         if (isStopped) {
-            return null;
+            return stopped;
         }
 
         const result = await dependencies.getPerson(personAliasGuid, channelId)
             .catch((): PersonProfileResult => ({ ok: false, error: { code: "rpc.transport", severity: "failed" } }));
-        return !isStopped && result.ok ? result.person : null;
+        return isStopped ? stopped : result;
     }
 
     /** Reads the open card's person again, in place: the card stays as it is until the answer, and through a failed one. */
@@ -164,13 +170,13 @@ export function createProfile(dependencies: ProfileDependencies): Profile {
         if (card.detailsCheck) {
             card.detailsCheck = "checking";
         }
-        void readPerson(card.personAliasGuid, card.channelId).then(person => {
+        void readPerson(card.personAliasGuid, card.channelId).then(result => {
             if (isStopped || generation !== cardGeneration || read !== personRead || !state.card) {
                 return;
             }
 
-            if (person) {
-                state.card = { ...state.card, person, detailsCheck: undefined };
+            if (result.ok) {
+                state.card = { ...state.card, person: result.person, detailsCheck: undefined };
             }
             else if (state.card.detailsCheck) {
                 state.card.detailsCheck = "failed";
@@ -238,7 +244,7 @@ export function createProfile(dependencies: ProfileDependencies): Profile {
             };
             state.card = card;
 
-            let read: PersonProfile | null | undefined;
+            let read: PersonProfileResult | undefined;
             let isWaitOver = false;
 
             /**
@@ -251,20 +257,23 @@ export function createProfile(dependencies: ProfileDependencies): Profile {
                 }
 
                 // A person the platform does not list, or a read that failed, draws no card: the
-                // opener stays as it was with nothing to show.
-                if (!read) {
+                // opener stays as it was, and a notice answers the press.
+                if (!read.ok) {
                     cancelCardWait();
                     state.card = null;
+                    dependencies.notify({ code: "profile", text: placeSentence(read.error, failedWords("Couldn't open this profile.").alone), icon: "alert", tone: "failure", error: read.error });
                     return;
                 }
 
+                const { person } = read;
+
                 const current = state.card as ProfileCardState;
-                if (current.rock.kind === "loading" && !read.is_inactive && read.details !== null && !isWaitOver) {
+                if (current.rock.kind === "loading" && !person.is_inactive && person.details !== null && !isWaitOver) {
                     return;
                 }
 
                 cancelCardWait();
-                state.card = { ...current, person: current.detailsCheck ? { ...read, details: null } : read };
+                state.card = { ...current, person: current.detailsCheck ? { ...person, details: null } : person };
                 read = undefined;
                 if (isChangedWhileOpening) {
                     rereadCard();
@@ -288,8 +297,8 @@ export function createProfile(dependencies: ProfileDependencies): Profile {
                 });
             }
 
-            void readPerson(personAliasGuid, channelId).then(person => {
-                read = person;
+            void readPerson(personAliasGuid, channelId).then(result => {
+                read = result;
                 draw();
             });
         },

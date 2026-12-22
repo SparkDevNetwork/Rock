@@ -27,11 +27,12 @@
 // so it needs the block's frame and elements, which the shell's half never sees.
 
 import { computed, getCurrentScope, nextTick, onBeforeUnmount, provide, ref, Ref, shallowRef, watch, WatchStopHandle } from "vue";
+import { failedWords, placeSentence } from "../errors.partial";
 import { isOwnMessage } from "../feedLayout.partial";
 import type { ChatShell } from "../shell.partial";
 import { CardPlace, ChatError, ChatPerson, ColumnKind, PersonProfile, TimelineMessage } from "../types.partial";
 import { personName } from "../ui/face.partial";
-import { editTextsKey, MessageActionRequest, MessageActionsState, quoteKey, removedNotice } from "./useMessageActions.partial";
+import { ActionNotice, editTextsKey, MessageActionRequest, MessageActionsState, quoteKey, removedNotice } from "./useMessageActions.partial";
 import { ReportSubject } from "./useReports.partial";
 import { shownMembers } from "./useMembers.partial";
 import { RoomChoice } from "./usePrefs.partial";
@@ -58,6 +59,8 @@ export type OverlaysViewDependencies = {
     openReactionPicker: (column: ColumnKind, channelId: string, message: TimelineMessage, opener: HTMLElement) => void;
 
     closeReactionPicker: () => void;
+
+    showNotice: (notice: ActionNotice) => void;
 };
 
 /** Where a dialog asked from a card or a message was asked: the card's opener, the message, and whether it is in the thread drawer. */
@@ -324,9 +327,14 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
         }
 
         const generation = ++memberMessageGeneration;
-        const person = await askedShell.profile.readPerson(personAliasGuid, channelId);
+        const result = await askedShell.profile.readPerson(personAliasGuid, channelId);
         // A slow answer must not replace another conversation or a newer member's Message.
         if (generation !== memberMessageGeneration || shell.value !== askedShell || activeChannelId.value !== channelId || panelKind.value !== "members") {
+            return;
+        }
+
+        if (!result.ok) {
+            dependencies.showNotice({ code: "member-message", text: placeSentence(result.error, failedWords("Couldn't open the conversation.").alone), icon: "alert", tone: "failure", error: result.error });
             return;
         }
 
@@ -336,8 +344,8 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
         }
 
         // The row's button goes with the panel, so focus is lost, and moved, only if it is still there.
-        if (person?.can_message) {
-            onCardMessage(person, { isOnlyLost: true });
+        if (result.person.can_message) {
+            onCardMessage(result.person, { isOnlyLost: true });
         }
     }
 

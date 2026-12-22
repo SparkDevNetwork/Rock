@@ -637,7 +637,7 @@ function fakeProfile(): Record<string, unknown> {
     return {
         state,
         openCard: jest.fn(),
-        readPerson: jest.fn(async () => null),
+        readPerson: jest.fn(async () => ({ ok: false, error: { code: "rpc.person_not_found", severity: "failed" } })),
         closeCard: jest.fn(() => {
             state.card = null;
         }),
@@ -8990,7 +8990,7 @@ describe("the members panel", () => {
         await openTeam(w);
         await openMembers(w);
         membersOf().state.rows = [annaMember];
-        profileOf().readPerson.mockResolvedValue({ ...annaMember, is_self: false, dm_channel_id: null });
+        profileOf().readPerson.mockResolvedValue({ ok: true, person: { ...annaMember, is_self: false, dm_channel_id: null } });
         await settle();
 
         await w.get("[data-testid='member-message']").trigger("click");
@@ -9011,7 +9011,7 @@ describe("the members panel", () => {
         await openTeam(w);
         await openMembers(w);
         membersOf().state.rows = [annaMember];
-        profileOf().readPerson.mockResolvedValue({ ...annaMember, is_self: false, dm_channel_id: dmAnna.channel_id });
+        profileOf().readPerson.mockResolvedValue({ ok: true, person: { ...annaMember, is_self: false, dm_channel_id: dmAnna.channel_id } });
         await settle();
 
         await w.get("[data-testid='member-message']").trigger("click");
@@ -9022,6 +9022,43 @@ describe("the members panel", () => {
         expect(directMessagesOf().begin).not.toHaveBeenCalled();
         expect(w.find("[data-testid='main-view']").exists()).toBe(false);
         expect(w.get("[data-testid='chat-frame']").attributes("data-panel-open")).toBe("false");
+    });
+
+    // Nothing opens after a failed lookup, so the press is answered in a notice. A person who has
+    // chosen another conversation since asked for something else, and is told nothing.
+    test.each([
+        ["the server's words", { code: "rpc.person_not_found", severity: "failed", text: "This person isn't available." }, "This person isn't available."],
+        ["its own words", { code: "rpc.unavailable", severity: "failed" }, "Couldn't open the conversation. Try again in a moment."]
+    ])("a member's Message whose lookup fails says so in %s", async (_, error, words) => {
+        const w = await mountBlock(1200);
+        await openTeam(w);
+        await openMembers(w);
+        membersOf().state.rows = [annaMember];
+        profileOf().readPerson.mockResolvedValue({ ok: false, error });
+        await settle();
+
+        await w.get("[data-testid='member-message']").trigger("click");
+        await settle();
+
+        expect(w.findAll(".chat-notice.is-failure .chat-notice-words").map(n => n.text())).toEqual([words]);
+        expect(w.get("[data-testid='chat-frame']").attributes("data-panel-open")).toBe("true");
+    });
+
+    test("a member's Message that fails after another conversation was selected says nothing", async () => {
+        const w = await mountBlock(1200);
+        await openTeam(w);
+        await openMembers(w);
+        membersOf().state.rows = [annaMember];
+        let resolvePerson!: (person: unknown) => void;
+        profileOf().readPerson.mockReturnValue(new Promise(resolve => { resolvePerson = resolve; }));
+        await settle();
+
+        await w.get("[data-testid='member-message']").trigger("click");
+        await openRow(w, dmAnna.channel_id);
+        resolvePerson({ ok: false, error: { code: "rpc.unavailable", severity: "failed" } });
+        await settle();
+
+        expect(w.findAll(".chat-notice")).toHaveLength(0);
     });
 
     // The press asked for the conversation, and a slow answer still opens it, but the person who has
@@ -9037,7 +9074,7 @@ describe("the members panel", () => {
 
         await w.get("[data-testid='member-message']").trigger("click");
         w.get<HTMLElement>("[data-testid='sidebar-search']").element.focus();
-        resolvePerson({ ...annaMember, is_self: false, dm_channel_id: conversationId });
+        resolvePerson({ ok: true, person: { ...annaMember, is_self: false, dm_channel_id: conversationId } });
         await settle();
 
         expect(w.get("[data-testid='chat-frame']").attributes("data-panel-open")).toBe("false");
@@ -9055,7 +9092,7 @@ describe("the members panel", () => {
 
         await w.get("[data-testid='member-message']").trigger("click");
         w.get<HTMLElement>("[data-testid='frame-main'] [data-testid='composer-input']").element.focus();
-        resolvePerson({ ...annaMember, is_self: false, dm_channel_id: null });
+        resolvePerson({ ok: true, person: { ...annaMember, is_self: false, dm_channel_id: null } });
         await settle();
 
         expect(directMessagesOf().begin).not.toHaveBeenCalled();
@@ -9073,7 +9110,7 @@ describe("the members panel", () => {
 
         await w.get("[data-testid='member-message']").trigger("click");
         await openRow(w, dmAnna.channel_id);
-        resolvePerson({ ...annaMember, is_self: false, dm_channel_id: "c0000009-0000-4000-8000-000000000000" });
+        resolvePerson({ ok: true, person: { ...annaMember, is_self: false, dm_channel_id: "c0000009-0000-4000-8000-000000000000" } });
         await settle();
 
         expect(mockShell!.selectChannel).toHaveBeenLastCalledWith(dmAnna.channel_id);
@@ -9093,7 +9130,7 @@ describe("the members panel", () => {
         await w.get("[data-testid='panel-close']").trigger("click");
         await settle();
         await openMembers(w);
-        resolvePerson({ ...annaMember, is_self: false, dm_channel_id: dmAnna.channel_id });
+        resolvePerson({ ok: true, person: { ...annaMember, is_self: false, dm_channel_id: dmAnna.channel_id } });
         await settle();
 
         expect(mockShell!.selectChannel).toHaveBeenLastCalledWith(team.channel_id);

@@ -1708,7 +1708,7 @@
         blockTitle, blockReturnTarget, onCancelBlock, onConfirmBlock,
         canReportAlsoBlock, reportReturnTarget, onCancelReport, onConfirmReport,
         forwardReturnTarget
-    } = useOverlaysView({ shell, activeChannelId, personAliasGuid, rootElement, frame, openReactionPicker, closeReactionPicker });
+    } = useOverlaysView({ shell, activeChannelId, personAliasGuid, rootElement, frame, openReactionPicker, closeReactionPicker, showNotice });
 
     const {
         conversationTray, threadTray, conversationDraft, threadDraft, openingDraft, isAttachOffered, conversationSends, conversationFailure, threadSends, threadFailure, threadComposerKey, conversationTyping, threadTyping,

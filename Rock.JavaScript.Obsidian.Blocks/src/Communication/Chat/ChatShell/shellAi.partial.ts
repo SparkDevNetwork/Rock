@@ -108,7 +108,8 @@ export function createShellAi(dependencies: ShellAiDependencies): ShellAi {
             return known;
         }
 
-        const read = await modules.profile.readPerson(alias, null);
+        const result = await modules.profile.readPerson(alias, null);
+        const read = result.ok ? result.person : null;
         const person: PersonRow = {
             person_alias_guid: alias,
             // unread, they still have the name the platform gave with the message
