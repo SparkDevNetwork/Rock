@@ -795,8 +795,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
         }),
         // counted, and sent as the page is hidden or left with how many since the last send
         onGap: () => problems.tally("live", "gap"),
-        // the open thread of a room being repaired reads its newest page again; made below
-        onRepair: channelId => threads.repair(channelId),
+        // the open thread may miss what the room missed; made below
+        onCaughtUp: (...args) => void threads.repair(...args),
         ...heldTogether,
         // A reaction moves the conversation's copy of its message when the timeline lets it
         // through, held like any other change until the channel's first page is in; the open

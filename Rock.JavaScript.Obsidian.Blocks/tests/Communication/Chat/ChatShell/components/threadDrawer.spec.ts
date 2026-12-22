@@ -872,6 +872,32 @@ describe("the Follow toggle", () => {
         expect(document.activeElement).toBe(w.get("[data-testid='thread-follow']").element);
     });
 
+    // A failed reread keeps the replies held, so only the note says some may be missing: over the
+    // box, where it shows however far up the thread is scrolled.
+    test("a reread that failed is said over the box at once, with Try again, and focus goes to the newest reply", async () => {
+        const w = draw({ root: rootWith(3), replies: replies(3), isLoading: false });
+        await w.setProps({ refreshError: { code: "rpc.timeout", severity: "failed", text: null } });
+
+        const note = w.get("[data-testid='thread-refresh-error']");
+        expect(plain(note.text())).toBe("Couldn't load new replies. Try again");
+        expect(document.querySelector("[data-testid='announcer-assertive']")?.textContent).toBe("Couldn't load new replies.");
+        expect(w.findAll("[data-reply-id]")).toHaveLength(3);
+
+        await note.get("[data-testid='note-retry']").trigger("click");
+        expect(w.emitted("refresh")).toHaveLength(1);
+        expect(document.activeElement).toBe(w.findAll("[data-reply-id]")[2].element);
+    });
+
+    test("a reread refused for good says why with no Try again, and one the connection state explains says nothing", async () => {
+        const refused = draw({ root: rootWith(3), replies: replies(3), isLoading: false, refreshError: { code: "authz.not_readable", severity: "permission", text: null } });
+        expect(refused.get("[data-testid='thread-refresh-error']").text()).not.toBe("");
+        expect(refused.find("[data-testid='thread-refresh-error'] [data-testid='note-retry']").exists()).toBe(false);
+        refused.unmount();
+
+        const held = draw({ root: rootWith(3), replies: replies(3), isLoading: false, refreshError: { code: "rpc.transport", severity: "failed" } }, false, undefined, providedSession({ connection: "offline" }));
+        expect(held.find("[data-testid='thread-refresh-error']").exists()).toBe(false);
+    });
+
     // The whole chat's state was announced as it showed, and it explains a change the connection
     // may have failed, so nothing more is said beside it, as the note under the header is held.
     test("a change the connection state explains is not said aloud beside the strip", async () => {

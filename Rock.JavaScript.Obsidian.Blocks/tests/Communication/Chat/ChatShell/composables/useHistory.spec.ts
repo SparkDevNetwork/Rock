@@ -2658,7 +2658,7 @@ describe("the room's revision", () => {
      * and the random draw in the test's hands. The rules are the cells' own, so no cell moves when
      * a default does.
      */
-    function setup(answers: Array<HistoryPage | Deferred<HistoryPage>>, options: { max?: number, page?: number, now?: () => number, random?: () => number, onGap?: (channelId: string) => void } = {}): {
+    function setup(answers: Array<HistoryPage | Deferred<HistoryPage>>, options: { max?: number, page?: number, now?: () => number, random?: () => number, onGap?: (channelId: string) => void, onCaughtUp?: Parameters<typeof createTimelines>[0]["onCaughtUp"] } = {}): {
         timelines: ReturnType<typeof createTimelines>,
         fetches: Fetch[],
         clock: ReturnType<typeof timers>,
@@ -2677,6 +2677,7 @@ describe("the room's revision", () => {
             now: options.now ?? (() => 0),
             random: options.random ?? (() => 0.5),
             onGap: options.onGap,
+            onCaughtUp: options.onCaughtUp,
             applyReaction: (_c, event, payload) => reactions.push({ event, payload }),
             fetchPage: (_c, asked) => {
                 fetches.push(asked);
@@ -3011,6 +3012,37 @@ describe("the room's revision", () => {
 
         expect(fetches).toEqual([{ limit: firstPageSize }, { limit: 100, afterId: 3 }, { limit: 100, afterId: 3 }, { limit: 100, afterId: 0 }]);
         expect(timelines.state(channel).rev).toBe(6);
+    });
+
+    // A reply moves the room's revision and is in none of the room's pages, so its open thread is
+    // told what the room was caught up to, whoever asked for the pass, and the room waits for nothing.
+    test.each([["a rejoin", true], ["a poll while the topic is down", false]])("%s tells what it caught up to, once the room holds it, and whether it moved", async (_name, isRejoin) => {
+        const told: unknown[] = [];
+        const { timelines } = setup([revPage([1, 2, 3], 5), revPage([], 5), revPage([4], 7), revPage([1, 2, 3, 4], 7), revPage([], 7)], {
+            onCaughtUp: (_c, rev, isMoved) => told.push([rev, isMoved, timelines.state(channel).rev, timelines.state(channel).isBehind])
+        });
+        await timelines.loadNewest(channel);
+        await timelines.onJoined(channel);
+        told.length = 0;
+
+        await timelines.onJoined(channel, isRejoin);
+        await timelines.onJoined(channel, isRejoin);
+
+        expect(told).toEqual([[7, true, 7, false], [7, false, 7, false]]);
+    });
+
+    test("a page far ahead that replaced what the room held is told as a move", async () => {
+        const onCaughtUp = jest.fn();
+        const { timelines, clock } = setup([revPage([1, 2, 3], 5), revPage([40, 41], 30, { has_more: true }), revPage([], 30)], { max: 10, onCaughtUp });
+        await timelines.loadNewest(channel);
+        onCaughtUp.mockClear();
+
+        deliver(timelines, "message.edited", edited(41, "far ahead", 30));
+        clock.fire(500);
+        clock.fire(2500);
+        await settle();
+
+        expect(onCaughtUp.mock.calls[0]).toEqual([channel, 30, true]);
     });
 
     test("a reopen of a visited room reads the held run again even when its revision has not moved", async () => {

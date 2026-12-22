@@ -228,8 +228,11 @@ export type TimelineDependencies = {
     /** Told of each gap, a revision skipped and not filled within the reorder wait. */
     onGap?: (channelId: string) => void;
 
-    /** Told as a room's repair starts, so the open thread of that room reads its newest page again. */
-    onRepair?: (channelId: string) => void;
+    /**
+     * Told the revision a room is at once a pass caught it up or a page replaced it, and whether it
+     * moved: its open thread may miss a reply, which moves the revision and is in none of the room's pages.
+     */
+    onCaughtUp?: (channelId: string, rev: number | null, isMoved: boolean) => void;
 };
 
 /** The timelines a shell holds. */
@@ -823,6 +826,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
             channelSync.epoch++;
             timeline.verifiedThrough = null;
             countFrom(channelId, revOf(page), isReload ? readAt : null);
+            dependencies.onCaughtUp?.(channelId, timeline.rev, true);
         }
 
         timeline.verifiedThrough = Math.max(timeline.verifiedThrough ?? 0, range?.newest ?? 0);
@@ -1019,6 +1023,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
             if (!answer.page.has_more || !range) {
                 timeline.isBehind = false;
                 caughtUp(channelId, isReread ? rereadRev : null);
+                dependencies.onCaughtUp?.(channelId, timeline.rev, isReread);
                 dependencies.onNewest?.(channelId);
                 // inside the pass, so the run owns it and a join confirmed meanwhile gets a pass after it
                 await rereadReleased(channelId, isOwner);
@@ -1153,9 +1158,9 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
     }
 
     /**
-     * Repairs a room that missed a change: the open thread reads its newest page again, and the
-     * timeline reads its held run again by the catch-up it already has, a room far behind its newest
-     * page first. A catch-up already going is the room's read, so the repair waits for it and asks
+     * Repairs a room that missed a change: the timeline reads its held run again by the catch-up it
+     * already has, a room far behind its newest page first. A catch-up already going is the room's
+     * read, so the repair waits for it and asks
      * for one only if the room is still behind after it. A leave, a stop or a replace meanwhile ends
      * the repair, since the room it was for is gone and a hole still open is found again. A refusal
      * is not told: the join, the hub and the next open each tell the person of a room they lost.
@@ -1171,7 +1176,6 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
         if (isStopped || channelSync.epoch !== epoch || (isCurrent && !channelSync.isReloadDue)) {
             return;
         }
-        dependencies.onRepair?.(channelId);
         channelSync.isNewestDue = isFarBehind(channelId);
         channelSync.isRereadDue = true;
         // the one await is the run's own, which a leave or a stop ends; a refusal, as above, is not told

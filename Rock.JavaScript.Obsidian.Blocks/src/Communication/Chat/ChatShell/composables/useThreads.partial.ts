@@ -61,7 +61,7 @@ import { heldRevision, layNewer, revOf } from "../revisions.partial";
 import { createReadTracker, PageEventTargets } from "./useMarkRead.partial";
 import { PlatformLimits } from "./useSession.partial";
 import { createSaveRule, SaveOutcome } from "./saveRule.partial";
-import { failureWords, isConnectionCause } from "../errors.partial";
+import { failureWords, isConnectionCause, isRefusedForGood } from "../errors.partial";
 
 /** A place in a thread: its root, and the reply to land on, or null to open it as it opens. */
 export type ThreadPlace = { rootId: number, messageId: number | null };
@@ -136,6 +136,9 @@ export type OpenThreadState = {
 
     /** Why the last page of older replies failed, cleared by the next that answers. */
     olderError: ChatError | null;
+
+    /** Why the newest reread failed, so replies may be missing; cleared by the next that answers. */
+    refreshError: ChatError | null;
 };
 
 /** What the threads hold for the screen. */
@@ -250,8 +253,14 @@ export type Threads = {
      */
     resync: () => void;
 
-    /** The room missed a live change: its open thread, if any, reads its newest page again. */
-    repair: (channelId: string) => void;
+    /**
+     * The room is at this revision: its open thread, if any, is read again when the room moved and
+     * the thread's newest page was read at another, or when the last reread failed and may pass.
+     */
+    repair: (channelId: string, rev?: number | null, isMoved?: boolean) => Promise<void>;
+
+    /** Reads the open thread again, as Try again beside a failed reread asks. */
+    refreshThread: () => void;
 
     /** The people blocked gained someone: the open thread and the list's roots are masked again, in place. */
     remask: () => void;
@@ -376,6 +385,9 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
     // rereads out at once only the newest asked lands.
     let threadRead = 0;
 
+    // The room's revision the open thread's newest page was last read at, null while unknown.
+    let threadRev: number | null = null;
+
     // Changes to the open thread's messages made while its page is on its way, run once it lands.
     let whileLoading: Array<() => void> = [];
 
@@ -457,10 +469,11 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
 
         const thisOpen = ++threadOpen;
         threadRead++;
-        state.thread = { channelId, rootId, root: null, replies: [], following: false, readCursor: null, hasMore: false, isLoading: true, error: null, olderError: null };
+        state.thread = { channelId, rootId, root: null, replies: [], following: false, readCursor: null, hasMore: false, isLoading: true, error: null, olderError: null, refreshError: null };
         // tracked from the moment it is drawn: a live reply can be on screen before the page lands
         readKey = { channelId, rootId };
         reader.show(readKey);
+        threadRev = null;
         pendingRootUpdate = null;
         helpChanges.clear();
         whileLoading = [];
@@ -497,6 +510,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
 
         const page = body<ThreadPage>(result);
         const pageRev = revOf(page);
+        threadRev = pageRev;
         const pageRoot = page.root ? revisions.read(channelId, page.root, pageRev, asked) : null;
         // counts that arrived while the page was out move its root, unless the page was read after them
         const pendingRev = revOf(pendingRootUpdate);
@@ -571,8 +585,12 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
             const result: CallResult = await dependencies.call("chat_get_thread_history", beforeId === null
                 ? { p_root_id: open.rootId, p_limit: dependencies.limits().history_page_size }
                 : { p_root_id: open.rootId, p_before_id: beforeId, p_limit: pageSize });
-            if (isStopped || thisRead !== threadRead || state.thread !== open || !result.ok) {
-                // a failed read keeps what is on screen, as a failed resync of the conversation does
+            if (isStopped || thisRead !== threadRead || state.thread !== open) {
+                return;
+            }
+            if (!result.ok) {
+                // a failed read keeps what is on screen, and says beside it that replies may be missing
+                open.refreshError = result.error;
                 return;
             }
 
@@ -608,6 +626,8 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         }), ...live]
             .sort((a, b) => a.id - b.id);
         open.hasMore = hasMore;
+        open.refreshError = null;
+        threadRev = revOf(pages[0]);
         reportLanded(read);
         tellTyping(open.channelId, open.rootId, read, typing, askedAt);
     }
@@ -1330,11 +1350,17 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
             }
         },
 
-        repair: (channelId: string): void => {
-            if (!isStopped && state.thread?.channelId === channelId) {
-                void rereadThread();
+        repair: async (channelId: string, rev: number | null = null, isMoved: boolean = true): Promise<void> => {
+            // a first page still out may be read at this very revision
+            await threadLoad;
+            const open = state.thread;
+            const isBehind = isMoved && (rev === null || rev !== threadRev);
+            if (open?.channelId === channelId && (isBehind || (open.refreshError && !isRefusedForGood(open.refreshError)))) {
+                await rereadThread();
             }
         },
+
+        refreshThread: () => void rereadThread(),
 
         remask: (): void => {
             const thread = state.thread;
