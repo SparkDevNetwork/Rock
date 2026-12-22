@@ -7,7 +7,7 @@
                 <div class="chat-source-card-words">
                     <div class="chat-source-card-site" data-testid="link-preview-site"><span class="chat-link-card-host" data-testid="link-preview-host">{{ link.host }}</span><template v-if="link.site">{{ " " }}<bdi class="chat-link-card-name">{{ `· ${link.site}` }}</bdi></template></div>
                     <div class="chat-link-card-title" dir="auto">
-                        <a class="chat-source-card-cover" :href="link.href" target="_blank" rel="noopener noreferrer nofollow" data-testid="link-preview-title">{{ link.title }}</a>
+                        <a class="chat-source-card-cover" :href="link.href" target="_blank" rel="noopener noreferrer nofollow" :aria-label="`${link.title} (${link.host})`" data-testid="link-preview-title">{{ link.title }}</a>
                     </div>
                     <div v-if="link.description" class="chat-link-card-description" dir="auto" data-testid="link-preview-description">{{ link.description }}</div>
                     <div v-if="picture && !picture.isThumb"

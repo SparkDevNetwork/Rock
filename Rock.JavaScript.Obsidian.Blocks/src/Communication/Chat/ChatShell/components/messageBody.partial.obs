@@ -24,10 +24,11 @@
                               :href="piece.url"
                               target="_blank"
                               rel="noopener noreferrer nofollow"
+                              :aria-label="piece.host ? `${piece.text} (${piece.host})` : undefined"
                               @mouseenter="onLinkEnter($event, piece)"
                               @mouseleave="bodyTip.onPointerLeave"
                               @focus="onLinkFocus($event, piece)"
-                              @blur="bodyTip.onBlur">{{ piece.text }}</a><span v-if="piece.host" class="chat-lnk-host" data-testid="link-host">({{ piece.host }})</span></span><mark v-else-if="piece.kind === 'highlight'" class="chat-hl" :class="{ 'is-reached': isMarkable }" data-testid="piece-highlight">{{ piece.text }}</mark><code v-else-if="piece.isCode" class="chat-code">{{ piece.text }}</code><template v-else>{{ piece.text }}</template></piece-wrap>
+                              @blur="bodyTip.onBlur">{{ piece.text }}</a><span v-if="piece.host" class="chat-lnk-host" data-testid="link-host" aria-hidden="true">({{ piece.host }})</span></span><mark v-else-if="piece.kind === 'highlight'" class="chat-hl" :class="{ 'is-reached': isMarkable }" data-testid="piece-highlight">{{ piece.text }}</mark><code v-else-if="piece.isCode" class="chat-code">{{ piece.text }}</code><template v-else>{{ piece.text }}</template></piece-wrap>
                         <span v-else-if="piece.kind === 'mention'" :class="{ 'chat-mn-wrap': !!piece.trail }"><component
                               :is="isOpenable(piece) ? 'button' : 'span'"
                               :type="isOpenable(piece) ? 'button' : undefined"

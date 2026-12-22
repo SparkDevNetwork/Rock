@@ -61,6 +61,13 @@ describe("the card", () => {
         expect(wrapper.get("[data-testid='link-preview-description']").text()).toBe("Three days of worship, rest and time together.");
     });
 
+    test("its link's own name says the host it opens, after the title", () => {
+        const title = draw({ preview: preview({ url: "https://evil.example/login", title: "Sign in", site: "PayPal" }) }).get("[data-testid='link-preview-title']");
+
+        expect(title.attributes("aria-label")).toBe("Sign in (evil.example)");
+        expect(title.text()).toBe("Sign in");
+    });
+
     test("names the host the address opens whatever the page or the stored host say it is", () => {
         const wrapper = draw({ preview: preview({ url: "https://evil.example/login", host: "paypal.com", site: "PayPal" }) });
 

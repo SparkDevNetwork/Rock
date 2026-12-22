@@ -929,6 +929,16 @@ describe("a labelled link's host", () => {
         expect(bold.get(".chat-lnk-host").element.closest("strong")).not.toBeNull();
     });
 
+    // Beside the link is not in it, so without this a screen reader names the link by its label alone.
+    test("is in the link's own name, and read once", () => {
+        const body = draw({ text: "raw", pieces: [{ type: "link", text: "the plan", url: "https://example.org/plan" }, { type: "text", text: " or " }, { type: "link", text: "https://x.org", url: "https://x.org" }] });
+
+        const [labelled, bare] = body.findAll("a");
+        expect(labelled.attributes("aria-label")).toBe("the plan (example.org)");
+        expect(body.get(".chat-lnk-host").attributes("aria-hidden")).toBe("true");
+        expect(bare.attributes("aria-label")).toBeUndefined();
+    });
+
     test("is not drawn where the label already reads as its host", () => {
         const body = draw({
             text: "raw",
