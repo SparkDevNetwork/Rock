@@ -69,6 +69,13 @@ internal sealed partial class RockChatSkill
             var size = ReadLimit( limit );
             var arguments = string.Join( "|", conversationIdKey, threadMessageId, WriteTime( since ) );
             var start = OpenCursor( nameof( ListMessages ), arguments, cursor );
+
+            // One sealed before a place held its time says nowhere to look for earlier threads from.
+            if ( start != null && ( start["before"]?.Type != JTokenType.Integer || start["at"]?.Type != JTokenType.String ) )
+            {
+                throw new ChatRefusal( CursorRefused );
+            }
+
             var conversation = await reading.RequireConversationAsync();
 
             if ( threadMessageId.HasValue )

@@ -99,6 +99,9 @@ public partial class RockChatSkillTests
     // Who the platform says was ever in a direct message, where it is not who Rock has in it.
     private Dictionary<Guid, JObject> _pastPeople;
 
+    // Whom the person blocked, whom the platform leaves out of its own search.
+    private readonly List<Person> _blocked = new List<Person>();
+
     // The threads the person follows, by their first message, each with the last reply they read.
     private readonly Dictionary<long, long> _threadsReadTo = new Dictionary<long, long>();
 
@@ -576,7 +579,7 @@ public partial class RockChatSkillTests
             .On( "chat_get_bootstrap", _ => new JObject
             {
                 ["channels"] = new JArray( _sidebar ),
-                ["me"] = new JObject { ["unread_mentions"] = new JArray( All( m => ( bool ) m["mentions_me"] ).Select( f => new JObject { ["channel_id"] = f.Room.ToString(), ["message_id"] = f.Message["id"] } ) ) }
+                ["me"] = new JObject { ["unread_mentions"] = new JArray( All( m => ( bool ) m["mentions_me"] ).Select( f => new JObject { ["channel_id"] = f.Room.ToString(), ["message_id"] = f.Message["id"] } ) ), ["blocked_aliases"] = new JArray( _blocked.Select( p => p.PrimaryAliasGuid.ToString() ) ) }
             } )
             .On( "chat_get_history", a => Page( Readable( a )[ReadRoom( a["p_channel_id"] )].Where( m => m["parent_id"].Type == JTokenType.Null ), a ) )
             .On( "chat_get_thread_history", a =>

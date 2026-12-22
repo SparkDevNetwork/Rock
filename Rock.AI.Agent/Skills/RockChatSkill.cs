@@ -483,16 +483,21 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
     /// The answer of a tool that gives messages. What it leaves unread it says, so that a part is
     /// not told as the whole.
     /// </summary>
-    private AgentToolResult ListOf( ChatReading reading, ChatMessageListResult list, string nothingFound )
+    /// <param name="reading">The call.</param>
+    /// <param name="list">The messages.</param>
+    /// <param name="nothingFound">What an empty answer means where all was looked at.</param>
+    /// <param name="readOn">How to see the rest where there is more and no cursor for it, or null.</param>
+    private AgentToolResult ListOf( ChatReading reading, ChatMessageListResult list, string nothingFound, string readOn = null )
     {
+        readOn = list.NextCursor != null ? "Read on with nextCursor" : readOn;
         list.Notice = ChatAiFilter.WithheldNotice;
-        list.NothingFound = list.Messages.Count == 0 && list.EarlierThreads == null && list.NextCursor == null ? nothingFound : null;
+        list.NothingFound = list.Messages.Count == 0 && list.EarlierThreads == null && readOn == null ? nothingFound : null;
 
         var result = Success( list );
 
-        if ( list.NextCursor != null )
+        if ( readOn != null )
         {
-            result.WithInstructions( "There is more. Read on with nextCursor before saying that there is nothing else." );
+            result.WithInstructions( $"There is more. {readOn} before saying that there is nothing else." );
         }
 
         if ( list.EarlierThreads != null || list.Messages.Any( m => m.HasReplies ) )

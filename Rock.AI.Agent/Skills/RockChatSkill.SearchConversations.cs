@@ -39,8 +39,11 @@ internal sealed partial class RockChatSkill
 
     private const int MaxNameLength = 100;
 
+    // How many words of a search the platform asks of a name. It leaves out the rest.
+    private const int MaxNameWords = 4;
+
     // What to do where more than one person has the name. Fixed words, since a name is written by other people.
-    private const string TakeTheFirst = "Take the first person listed, the only one of them the person has a direct or group message with, and say whom you took.";
+    private const string TakeTheFirst = "To read, take the first person listed, the only one of them the person has a direct or group message with that AI may see, and say whom you took. Before you prepare a message, ask first, in one question that names them in full: do you mean this one, whom you message?";
 
     private const string AskWhich = "Where more than one still fits, ask which one is meant, naming each with what sets them apart: the campus, or when they last wrote with each other. Prepare a message only when that is settled, never for a guess.";
 
@@ -112,33 +115,38 @@ internal sealed partial class RockChatSkill
                 .GroupBy( p => ReadGuid( p["person_alias_guid"] ).Value )
                 .ToDictionary( g => g.Key, g => ReadGuid( g.First()["campus_id"] ) );
 
-            // Those the person talks with, out of the conversations already read, the last talked with
-            // first. The platform looks up only a few people, by the alphabet, and may leave them out.
-            var talks = known.Where( c => lastMessages.ContainsKey( c.ChannelGuid ) )
-                .OrderByDescending( c => lastMessages[c.ChannelGuid] ?? DateTimeOffset.MinValue )
-                .SelectMany( c => c.PersonAliasGuids.Select( g => new { AliasGuid = g, Conversation = c } ) )
-                .GroupBy( t => t.AliasGuid )
-                .ToDictionary( g => g.Key, g => g.First().Conversation );
-            var talkedWith = reading.Filter.FilterPeople( talks.Keys ).Where( p => Contains( p.Name, name ) ).ToList();
-            var people = talkedWith
-                .Concat( reading.Filter.FilterPeople( campuses.Keys ) )
+            // Those the person talks with, out of the conversations already read, each with the one last
+            // used. The platform leaves somebody the person blocked out of its search, so they are here too.
+            var blocked = new HashSet<Guid?>( ( sidebar["me"]?["blocked_aliases"] as JArray )?.Select( ReadGuid ) ?? Enumerable.Empty<Guid?>() );
+            var directs = known.Where( c => lastMessages.ContainsKey( c.ChannelGuid ) ).OrderByDescending( c => lastMessages[c.ChannelGuid] ?? DateTimeOffset.MinValue ).ToList();
+            var directPeople = reading.Filter.FilterPeople( directs.SelectMany( c => c.PersonAliasGuids ).Distinct().Where( g => !blocked.Contains( g ) ) ).ToDictionary( p => p.AliasGuid );
+            var talks = directs
+                .SelectMany( c => c.PersonAliasGuids.Where( directPeople.ContainsKey ).Select( g => new { Person = directPeople[g], Conversation = c } ) )
+                .GroupBy( t => t.Person.PersonId )
+                .ToDictionary( g => g.Key, g => g.First() );
+
+            // The platform looks up only a few people, by the alphabet, and may leave out one the person
+            // talks with. Whoever found them, the order says what the instruction does: who is talked with.
+            var people = reading.Filter.FilterPeople( campuses.Keys )
+                .Concat( talks.Values.Select( t => t.Person ).Where( p => HasNameStarting( p.Name, name ) ) )
                 .Where( p => p.PersonId != AgentRequestContext.CurrentPerson.Id )
                 .GroupBy( p => p.PersonId )
-                .Select( g => g.First() )
-                .Select( p =>
+                .Select( g =>
                 {
-                    var campusGuid = campuses.TryGetValue( p.AliasGuid, out var campus ) ? campus : null;
-                    var talk = talks.TryGetValue( p.AliasGuid, out var conversation ) ? conversation : null;
+                    var campusGuid = g.Select( p => campuses.TryGetValue( p.AliasGuid, out var campus ) ? campus : null ).FirstOrDefault( c => c.HasValue );
+                    var talk = talks.TryGetValue( g.Key, out var found ) ? found.Conversation : null;
 
                     return new ChatPersonResult
                     {
-                        Id = p.PersonId,
-                        Name = p.Name,
+                        Id = g.Key,
+                        Name = g.First().Name,
                         Campus = campusGuid.HasValue ? CampusCache.Get( campusGuid.Value, reading.RockContext )?.Name : null,
                         TalksIn = talk?.Kind,
                         LastMessageDateTime = talk == null ? null : lastMessages[talk.ChannelGuid]
                     };
                 } )
+                .OrderBy( p => p.TalksIn == null )
+                .ThenByDescending( p => p.LastMessageDateTime )
                 .ToList();
 
             var result = ListOf( conversations, null, people, NoConversationFound, $"Only the first {MaxConversations} are listed. Search with more of the name to see others." )
@@ -171,6 +179,18 @@ internal sealed partial class RockChatSkill
 
         return known.Where( c => c.PersonAliasGuids != null && rows.ContainsKey( c.ChannelGuid ) )
             .ToDictionary( c => c.ChannelGuid, c => rows[c.ChannelGuid]?.Type == JTokenType.String ? TimeZoneInfo.ConvertTime( ReadTime( rows[c.ChannelGuid] ), RockDateTime.OrgTimeZoneInfo ) : ( DateTimeOffset? ) null );
+    }
+
+    /// <summary>
+    /// Whether every word of a search begins a word of a name, as the platform's own people search
+    /// matches them.
+    /// </summary>
+    private static bool HasNameStarting( string fullName, string search )
+    {
+        var names = fullName.Split( ' ' );
+
+        return search.Split( ' ' ).Distinct( StringComparer.OrdinalIgnoreCase ).Take( MaxNameWords )
+            .All( w => names.Any( n => n.StartsWith( w, StringComparison.OrdinalIgnoreCase ) ) );
     }
 
     private static bool Contains( string text, string part )

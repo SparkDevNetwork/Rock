@@ -459,6 +459,23 @@ public partial class RockChatSkillTests
 
     #endregion
 
+    #region A cursor
+
+    [TestMethod]
+    [DataRow( "at" )]
+    [DataRow( "before" )]
+    public async Task ACursorOfAConversation_WithoutItsTimeOrItsMessage_IsRefusedAsAnyOther( string missing )
+    {
+        Say( Commons, _anna, "One" );
+        Say( Commons, _anna, "Two" );
+        var place = JObject.Parse( Rock.Security.Encryption.DecryptStringForPurpose( ( string ) Read( await Skill().ListMessages( Key( Commons ), limit: 1 ) )["nextCursor"], "Rock.Chat.Ai.Cursor" ) );
+        ( ( JObject ) place["position"] ).Remove( missing );
+
+        AssertRefused( "That cursor does not belong to this request. Ask again without one.", await Skill().ListMessages( Key( Commons ), cursor: Rock.Security.Encryption.EncryptStringForPurpose( place.ToString(), "Rock.Chat.Ai.Cursor" ), limit: 1 ) );
+    }
+
+    #endregion
+
     #region What mentions the person
 
     [TestMethod]
@@ -568,7 +585,7 @@ public partial class RockChatSkillTests
 
     #region Who is meant
 
-    private const string TakeTheFirst = "Take the first person listed";
+    private const string TakeTheFirst = "take the first person listed";
 
     private const string AskWhich = "ask which one is meant";
 
@@ -644,6 +661,78 @@ public partial class RockChatSkillTests
     }
 
     [TestMethod]
+    [DataRow( "Sar Sm" )]
+    [DataRow( "smi  SAR" )]
+    [DataRow( "Sarah" )]
+    [DataRow( "arah" )]
+    public async Task TheFirstPerson_IsTheOneThePersonTalksWith_WhereTheAnswerSaysToTakeThem( string query )
+    {
+        var known = SeedNamesake( "Sarah", 9, new DateTimeOffset( 2026, 12, 20, 12, 0, 0, TimeSpan.Zero ) );
+        var stranger = SeedPerson( "Sarah", 40 );
+        known.LastName = "Smith";
+        stranger.LastName = "Smart";
+        FindPeople( stranger, known );
+
+        var answer = Read( await Skill().SearchConversations( query ) );
+
+        StringAssert.Contains( Instructions( answer ), TakeTheFirst );
+        CollectionAssert.AreEqual( new[] { Key( known ), Key( stranger ) }, answer["people"].Select( p => ( string ) p["idKey"] ).ToList() );
+        Assert.IsNotNull( answer["people"][0]["talksIn"] );
+    }
+
+    [TestMethod]
+    public async Task SomebodyThePersonTalksWith_IsFoundByTheStartOfEachName_WhereThePlatformsFewLeaveThemOut()
+    {
+        var known = SeedNamesake( "Sarah", 9, new DateTimeOffset( 2026, 12, 20, 12, 0, 0, TimeSpan.Zero ) );
+        known.LastName = "Smith";
+        var stranger = SeedPerson( "Sarah", 40 );
+        FindPeople( stranger );
+
+        CollectionAssert.AreEqual( new[] { Key( known ), Key( stranger ) }, Read( await Skill().SearchConversations( "Sar Sm" ) )["people"].Select( p => ( string ) p["idKey"] ).ToList() );
+
+        // Every word begins one of the name's, as in the platform's own search.
+        CollectionAssert.AreEqual( new[] { Key( stranger ) }, Read( await Skill().SearchConversations( "Sar Jones" ) )["people"].Select( p => ( string ) p["idKey"] ).ToList() );
+    }
+
+    [TestMethod]
+    public async Task ToTakeTheFirst_IsForReading_AndAMessageIsPreparedOnlyAfterAsking()
+    {
+        FindPeople( SeedPerson( "Sarah", 40 ), SeedNamesake( "Sarah", 9, new DateTimeOffset( 2026, 12, 20, 12, 0, 0, TimeSpan.Zero ) ) );
+
+        var instructions = Instructions( Read( await Skill().SearchConversations( "sarah" ) ) );
+
+        StringAssert.Contains( instructions, "To read, take the first person listed" );
+        StringAssert.Contains( instructions, "that AI may see" );
+        StringAssert.Contains( instructions, "Before you prepare a message, ask first" );
+    }
+
+    [TestMethod]
+    [DataRow( true )]
+    [DataRow( false )]
+    public async Task SomebodyWhoLeftAGroupMessage_OrIsBlockedInIt_IsNotAPersonTalkedWith( bool isBlocked )
+    {
+        var stranger = SeedPerson( "Sarah", 40 );
+        var other = SeedNamesake( "Sarah", 9, new DateTimeOffset( 2026, 12, 20, 12, 0, 0, TimeSpan.Zero ), _anna );
+        FindPeople( stranger );
+        StringAssert.Contains( Instructions( Read( await Skill().SearchConversations( "sarah" ) ) ), TakeTheFirst );
+
+        if ( isBlocked )
+        {
+            _blocked.Add( other );
+        }
+        else
+        {
+            _rockContext.Set<GroupMember>().Single( m => m.PersonId == other.Id ).GroupMemberStatus = GroupMemberStatus.Inactive;
+        }
+
+        var answer = Read( await Skill().SearchConversations( "sarah" ) );
+
+        Assert.AreEqual( Key( stranger ), ( string ) answer["people"].Single()["idKey"] );
+        Assert.IsNull( answer["people"][0]["talksIn"] );
+        Assert.IsNull( answer["instructions"]?.FirstOrDefault( i => ( ( string ) i ).Contains( TakeTheFirst ) ) );
+    }
+
+    [TestMethod]
     [DataRow( "closed" )]
     [DataRow( "blocked" )]
     [DataRow( "private off" )]
@@ -680,6 +769,8 @@ public partial class RockChatSkillTests
 
     #region Other words
 
+    private const string MoreNear = "There is more. Search for one of the words alone, or in one conversation or a shorter time, before saying that there is nothing else.";
+
     private const string TryOtherWords = "People often write it in other words.";
 
     [TestMethod]
@@ -713,7 +804,38 @@ public partial class RockChatSkillTests
 
         Assert.AreEqual( 10, answer["messages"].Count() );
         Assert.IsNull( answer["nextCursor"] );
+        StringAssert.Contains( Instructions( answer ), MoreNear );
         Assert.AreEqual( 10, ( int ) _platform.CallsOf( "chat_ai_finish_call" ).Last()["p_message_count"] );
+    }
+
+    [TestMethod]
+    [DataRow( false )]
+    [DataRow( true )]
+    public async Task ASecondLook_ThatDidNotEnd_SaysSo_AndHowToGoOn( bool isOneFound )
+    {
+        Say( Commons, _anna, "Two chairs are missing" );
+        for ( var i = 0; i < 310; i++ )
+        {
+            Say( Commons, _noah, "chairs " + i );
+        }
+
+        if ( isOneFound )
+        {
+            Say( Commons, _anna, "More chairs" );
+        }
+
+        var answer = Read( await Skill().SearchMessages( "bring chairs" ) );
+
+        CollectionAssert.AreEqual( isOneFound ? new[] { "More chairs" } : new string[0], Words( answer["messages"] ) );
+        Assert.IsNull( answer["nothingFound"] );
+        Assert.IsNull( answer["nextCursor"] );
+        StringAssert.Contains( Instructions( answer ), MoreNear );
+        Assert.IsFalse( Instructions( answer ).Contains( TryOtherWords ) );
+
+        // The way it names does find the older one.
+        var single = Read( await Skill().SearchMessages( "chairs" ) );
+        StringAssert.Contains( Instructions( single ), MoreToRead );
+        CollectionAssert.AreEqual( new[] { "Two chairs are missing" }, Words( Read( await Skill().SearchMessages( "chairs", cursor: ( string ) single["nextCursor"] ) )["messages"] ) );
     }
 
     [TestMethod]

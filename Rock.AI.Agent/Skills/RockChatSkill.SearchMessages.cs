@@ -110,11 +110,13 @@ internal sealed partial class RockChatSkill
                         : ReadSearchAsync( reading, words, writer, since, until, position ) );
 
             // Looked for here and not left to the AI, which would need one more step for it.
+            string readOn = null;
             var nearWords = !isNobody && !mentionsMe && start == null && page.Messages.Count == 0 && page.Next == null ? ReadNearWords( words ) : null;
             if ( nearWords != null )
             {
                 var near = await FillPageAsync( reading, Math.Min( size, MaxNearMessages ), null, position => ReadSearchAsync( reading, nearWords, writer, since, until, position ) );
                 page = (near.Messages, null);
+                readOn = near.Next == null ? null : "Search for one of the words alone, or in one conversation or a shorter time,";
             }
 
             reading.GivenCount = page.Messages.Count;
@@ -123,14 +125,14 @@ internal sealed partial class RockChatSkill
             {
                 Messages = page.Messages.Select( m => Describe( reading, m, true, page.Messages ) ).ToList(),
                 NextCursor = SealCursor( nameof( SearchMessages ), arguments, page.Next )
-            }, "Nothing was found in what AI may see. That does not mean that nobody wrote it." );
+            }, "Nothing was found in what AI may see. That does not mean that nobody wrote it.", readOn );
 
             if ( nearWords != null && page.Messages.Count > 0 )
             {
                 return answer.WithInstructions( "No message holds all that was searched for. These hold only some of the words, the newest first, and may be about something else. Read what was written around the one that fits before you answer." );
             }
 
-            return page.Messages.Count == 0 && page.Next == null && !mentionsMe
+            return page.Messages.Count == 0 && page.Next == null && readOn == null && !mentionsMe
                 ? answer.WithInstructions( "People often write it in other words. Unless you did already, search once with other words joined by or, then read the conversation or direct message where it would be with ListMessages. Only then say that you found nothing. Say what you looked at." )
                 : answer;
         } );
