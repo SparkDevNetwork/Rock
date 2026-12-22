@@ -299,25 +299,29 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 var watch = System.Diagnostics.Stopwatch.StartNew();
                 var sent = scene.SendWorkflowDirectMessage( ada, bo, "Hello" );
                 Assert.AreEqual( code, sent.Code );
-                StringAssert.Contains( sent.Message, "more than one conversation" );
+                StringAssert.Contains( sent.Message, "Nothing was sent" );
                 Assert.IsTrue( watch.Elapsed < TimeSpan.FromSeconds( 8 ), "the question never takes the whole of a workflow's wait: " + watch.Elapsed );
                 Assert.AreEqual( 0, scene.Platform.Posts, "nothing was written anywhere" );
             }
         }
 
         [TestMethod]
-        public void ChatIsNotAskedWhichConversationWherePeopleHaveOneOrNone()
+        public void ChatIsAskedWhichConversationOnlyWhereSomebodyMayStillReadOrTwoExist()
         {
             using ( var scene = new ChatDoorScene() )
             {
                 var ada = scene.AddChatPerson( "Ada" );
                 var bo = scene.AddChatPerson( "Bo", isOpenDmAllowed: true );
 
-                Assert.AreEqual( "ok", scene.Start( ada, scene.Alias( bo ) ).Code );
-                Assert.AreEqual( "ok", scene.Start( ada, scene.Alias( bo ) ).Code );
-                Assert.AreEqual( "ok", scene.SendWorkflowDirectMessage( ada, bo, "Hello" ).Code );
+                var cy = scene.AddChatPerson( "Cy" );
 
-                Assert.AreEqual( 0, scene.Platform.FindCalls.Count );
+                Assert.AreEqual( "ok", scene.Start( ada, scene.Alias( bo ) ).Code );
+                Assert.AreEqual( "ok", scene.Start( ada, scene.Alias( bo ) ).Code );
+                Assert.AreEqual( "ok", scene.SendWorkflowDirectMessage( ada, cy, "Hello" ).Code );
+                Assert.AreEqual( 0, scene.Platform.FindCalls.Count, "a person opening their one conversation, and a workflow making a new one" );
+
+                Assert.AreEqual( "ok", scene.SendWorkflowDirectMessage( ada, bo, "Hello" ).Code );
+                Assert.AreEqual( 1, scene.Platform.FindCalls.Count, "a workflow writing into one that was there, whose people may have changed" );
             }
         }
 
@@ -920,6 +924,72 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 Assert.AreEqual( ChatDoorHelper.DirectMessageGuid( scene.TenantId, new[] { sender, recipient } ), outcome.ChannelGuid );
                 CollectionAssert.AreEquivalent( new[] { sender, recipient }, scene.ActiveMembers( outcome.ChannelGuid.Value ) );
                 Assert.AreEqual( 1, scene.Platform.Posts, "and the message was posted" );
+            }
+        }
+
+        [TestMethod]
+        [DataRow( "every push is refused", "rpc.unavailable" )]
+        [DataRow( "every push is slow", "rpc.unavailable" )]
+        [DataRow( "only the leave is slow", "door.not_allowed" )]
+        public void AWorkflowsMessageWaitsUntilChatHasTakenOutSomebodyWhoLeft( string platform, string code )
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                scene.Override.ResendDelay = TimeSpan.FromMilliseconds( 200 );
+                var ann = scene.AddChatPerson( "Ann", isOpenDmAllowed: true );
+                var ben = scene.AddChatPerson( "Ben", isOpenDmAllowed: true );
+                var cara = scene.AddChatPerson( "Cara", isOpenDmAllowed: true );
+                var room = scene.Start( ann, scene.Alias( ben ), scene.Alias( cara ) ).ChannelGuid.Value;
+                scene.WaitForPushes();
+                Assert.AreEqual( 3, scene.Platform.HeldIn( room ).Count, "chat holds all three to begin with" );
+
+                scene.Platform.IsPushFailing = platform == "every push is refused";
+                scene.Platform.PushDelay = platform == "every push is slow" ? TimeSpan.FromMinutes( 1 )
+                    : platform == "only the leave is slow" ? TimeSpan.FromSeconds( 8 ) : TimeSpan.Zero;
+                Assert.AreEqual( "ok", scene.Leave( cara, room ).Code );
+                CollectionAssert.AreEquivalent( new[] { ann, ben }, scene.ActiveMembers( room ), "Rock has taken Cara out" );
+                if ( platform == "only the leave is slow" )
+                {
+                    scene.Platform.PushDelay = TimeSpan.Zero;
+                }
+
+                var held = scene.SendWorkflowDirectMessage( ann, ben, "For Ben alone" );
+                CollectionAssert.Contains( scene.Platform.HeldIn( room ), scene.Alias( cara ), "chat still holds Cara, so the message would have reached them" );
+                Assert.AreEqual( 0, scene.Platform.Lines.Count( l => l.Body == "For Ben alone" ), "nothing was posted" );
+                Assert.AreEqual( code, held.Code, held.Message );
+                StringAssert.Contains( held.Message, "Nothing was sent" );
+                StringAssert.Contains( held.Message, "try again" );
+
+                scene.Platform.IsPushFailing = false;
+                scene.Platform.PushDelay = TimeSpan.Zero;
+                Assert.IsTrue( SpinWait.SpinUntil( () => scene.Platform.HeldIn( room ).Count == 2, ChatDoorScene.PushWait ), "chat takes Cara out in the end" );
+
+                var sent = scene.SendWorkflowDirectMessage( ann, ben, "For Ben alone" );
+                Assert.AreEqual( "ok", sent.Code, sent.Message );
+                Assert.AreEqual( room, sent.ChannelGuid );
+                Assert.AreEqual( 1, scene.Platform.Lines.Count( l => l.Body == "For Ben alone" ), "the next try posts it, once" );
+            }
+        }
+
+        [TestMethod]
+        public void AWorkflowsMessageIsNotPostedWhereItsNewConversationHasNotReachedChat()
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                scene.Override.ResendDelay = TimeSpan.FromMilliseconds( 200 );
+                var ann = scene.AddChatPerson( "Ann" );
+                var ben = scene.AddChatPerson( "Ben" );
+
+                scene.Platform.IsPushFailing = true;
+                var held = scene.SendWorkflowDirectMessage( ann, ben, "Hello" );
+                Assert.AreEqual( "rpc.unavailable", held.Code, held.Message );
+                Assert.AreEqual( 0, scene.Platform.Posts );
+
+                scene.Platform.IsPushFailing = false;
+                var sent = scene.SendWorkflowDirectMessage( ann, ben, "Hello" );
+                Assert.AreEqual( "ok", sent.Code, sent.Message );
+                Assert.AreEqual( 1, scene.DirectMessagesWithExactly( ann, ben ).Count, "the next try uses the conversation the first one made" );
+                Assert.AreEqual( 1, scene.Platform.Posts );
             }
         }
 
