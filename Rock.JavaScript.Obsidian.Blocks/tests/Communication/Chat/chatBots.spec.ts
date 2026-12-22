@@ -1713,6 +1713,27 @@ describe("the Chat Bots page on a phone", () => {
         expect(page(wrapper).attributes("data-pane")).toBe("list");
     });
 
+    test("keeps Back in reach when the bot being opened fails behind the last one's panel", async () => {
+        let fail: () => void = () => undefined;
+        const bots = [bot("b1", "Chip"), bot("b2", "Blue")];
+        answer({ OpenBot: payload => payload.botIdKey === "b1" ? ok(detail(bots[0])) : new Promise(resolve => fail = () => resolve(refused("Chat could not be reached."))), GetChannels: () => ok([prayer]) });
+        const wrapper = await draw({ bots });
+        widths.forEach(told => told([{ contentRect: { width: 375 } }]));
+        await flushPromises();
+
+        await wrapper.findAll("[data-testid='bot-row']")[1].trigger("click");
+        await wrapper.get("[data-testid='header-about']").trigger("click");
+        expect(wrapper.get(".chat-bots-main").attributes("inert")).toBeDefined();
+
+        fail();
+        await flushPromises();
+        expect(wrapper.get("[data-testid='bots-load-error']").text()).toContain("Chat could not be reached.");
+        expect(wrapper.get(".chat-bots-main").attributes("inert")).toBeUndefined();
+
+        await wrapper.get("[data-testid='header-back']").trigger("click");
+        expect(page(wrapper).attributes("data-pane")).toBe("list");
+    });
+
     test("opened at an address naming a bot, shows that bot's feed first, its Back returning to the list", async () => {
         const github = bot("b2", "GitHub");
         answer({ OpenBot: () => ok(detail(github)), GetChannels: () => ok([prayer]) });

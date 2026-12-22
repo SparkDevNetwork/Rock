@@ -26,7 +26,7 @@
             <BotList :bots="bots" :selectedIdKey="selectedIdKey" :canCreate="!!config.canCreate" :isCreating="isDialogOpen && !opening.detail" @select="onSelect" @create="openDialog(null)" />
         </div>
 
-        <div class="chat-bots-main" :inert="(isPhone && pane === 'panel') || undefined">
+        <div class="chat-bots-main" :inert="(isPhone && isPanelShown) || undefined">
             <EmptyState v-if="bots.length === 0"
                         class="chat-bots-empty"
                         icon="robot"
