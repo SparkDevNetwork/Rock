@@ -1061,6 +1061,18 @@ describe("a channel.mention over a sidebar's answer", () => {
         expect(s.rows[0].mention_count).toBe(22);
     });
 
+    // A full list says nothing of a room the answer counted no mention in.
+    test("counts one older than a full list in a room the answer counted none in", () => {
+        const { store: s } = store();
+        const listed = Array.from({ length: 20 }, (_, n) => ({ message_id: 100 - n }));
+        s.setSidebar([row(one, { last_message_id: 100, is_unread: true, mention_count: 20 }), row(two, { last_message_id: 12, read_cursor: 10, is_unread: true })], listed);
+
+        s.applyPersonalEvent("channel.mention", { channel_id: two, message_id: 11, parent_id: null, in_channel: true, all: false });
+        s.applyPersonalEvent("channel.mention", { channel_id: two, message_id: 12, parent_id: null, in_channel: true, all: false });
+
+        expect(s.rowOf(two)?.mention_count).toBe(2);
+    });
+
     test("a live mention, not replayed, still counts below the row's pointer when past the reader's place", () => {
         const { store: s } = store();
         s.setSidebar([row(two, { last_message_id: 10, read_cursor: 8, is_unread: true, mention_count: 1 })]);

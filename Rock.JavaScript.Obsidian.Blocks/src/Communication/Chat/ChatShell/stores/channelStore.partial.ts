@@ -399,13 +399,15 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
     // The messages whose mentions the latest sidebar answer counted, as it lists them. An answer that
     // holds a message may not hold its mention, which an edit can add, and one that counted a mention
     // may land before the mention's own signal, so only the list tells. A full list leaves out older
-    // mentions, so one below its oldest is taken as counted. A plain set, since nothing draws it.
+    // mentions, so one below its oldest is taken as counted, in a room the answer counted any in. Plain
+    // sets, since nothing draws them.
     let answerMentions = new Set<number>();
     let answerMentionsFrom = 0;
+    let answerMentionRooms = new Set<string>();
 
     /** Whether the latest sidebar answer's counts already hold a message's mention. */
-    function isInAnswer(messageId: number): boolean {
-        return answerMentions.has(messageId) || messageId < answerMentionsFrom;
+    function isInAnswer(channelId: string, messageId: number): boolean {
+        return answerMentions.has(messageId) || (messageId < answerMentionsFrom && answerMentionRooms.has(channelId));
     }
 
     // When each row's pointer was last moved by a signal or a fresh sidebar, as a count of those
@@ -609,7 +611,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         const counted = liveMentions.get(row.channel_id) ?? [];
         for (const entry of Array.isArray(ring.all_ids) ? ring.all_ids as Array<Partial<RoomRangEvent["all_ids"][number]>> : []) {
             const id = entry?.message_id;
-            if (typeof id !== "number" || (row.read_cursor !== null && id <= row.read_cursor) || isInAnswer(id)
+            if (typeof id !== "number" || (row.read_cursor !== null && id <= row.read_cursor) || isInAnswer(row.channel_id, id)
                 || counted.some(m => m.id === id) || dependencies.isWithdrawn?.(id) || isReader(entry.alias) || dependencies.isBlocked?.(entry.alias ?? "") === true) {
                 continue;
             }
@@ -645,7 +647,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
             return;
         }
 
-        if (typeof signal.message_id === "number" && isInAnswer(signal.message_id)) {
+        if (typeof signal.message_id === "number" && isInAnswer(row.channel_id, signal.message_id)) {
             return;
         }
 
@@ -914,6 +916,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
             answerLandings(store.rows);
             answerMentions = new Set(mentions.map(mention => mention.message_id));
             answerMentionsFrom = mentions.length >= listedMentionsMax ? Math.min(...answerMentions) : 0;
+            answerMentionRooms = new Set(rows.filter(row => row.mention_count + row.all_mention_count > 0).map(row => row.channel_id));
             // the fresh counts are the platform's, which name no message
             liveMentions = new Map();
             const at = ++moves;
