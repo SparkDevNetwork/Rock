@@ -138,11 +138,12 @@ export type MessageActionsDependencies = {
     /**
      * The open visit's read position, which Mark unread moves back. The mark shows at once (the
      * line, the bold) and the visit holds it; the promise settles once any save of the visit still
-     * in flight has, with what puts it all back for a refused mark. The answer is then laid on.
+     * in flight has, with what puts it all back for a refused mark and the moment the mark sets out,
+     * which goes back with its answer.
      */
     unread?: {
-        mark: (channelId: string, message: TimelineMessage) => Promise<() => void>;
-        answered: (channelId: string, answer: MarkUnreadAnswer) => void;
+        mark: (channelId: string, message: TimelineMessage) => Promise<{ undo: () => void, sentAt: number }>;
+        answered: (channelId: string, answer: MarkUnreadAnswer, sentAt: number) => void;
     };
 };
 
@@ -1061,7 +1062,7 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
                 return false;
             }
 
-            const undo = await dependencies.unread.mark(channelId, message);
+            const { undo, sentAt } = await dependencies.unread.mark(channelId, message);
             const result = await dependencies.call("chat_mark_unread", { p_channel_id: channelId, p_message_id: message.id });
             if (isStopped) {
                 return false;
@@ -1073,7 +1074,7 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
                 return false;
             }
 
-            dependencies.unread.answered(channelId, result.data as MarkUnreadAnswer);
+            dependencies.unread.answered(channelId, result.data as MarkUnreadAnswer, sentAt);
             return true;
         },
 

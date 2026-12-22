@@ -52,7 +52,10 @@
 // one opened while unread is held among them, read, until another opens.
 import { computed, reactive } from "vue";
 import { personName } from "../ui/face.partial";
-import { ChannelMentionEvent, ChannelReadEvent, ChannelUnreadEvent, ChatBadge, ChatPerson, DmPreviewEvent, MarkReadResult, RoomKind, RoomRangEvent, SidebarRow } from "../types.partial";
+import { ChannelMentionEvent, ChannelReadEvent, ChannelUnreadEvent, ChatBadge, ChatPerson, DmPreviewEvent, MarkReadResult, RoomKind, RoomRangEvent, SidebarRow, UnreadMention } from "../types.partial";
+
+/** The most unread mentions a sidebar answer lists, the newest first, as the platform's chat_unread_mentions caps them. */
+const listedMentionsMax = 20;
 
 /** What the store reaches outside itself. */
 export type ChannelStoreDependencies = {
@@ -143,9 +146,10 @@ export type ChannelStore = {
 
     /**
      * Replaces every row with a fresh sidebar. A previewed room's row is kept after them, unless
-     * the fresh sidebar holds the room itself, which ends the preview.
+     * the fresh sidebar holds the room itself, which ends the preview. The unread mentions the same
+     * answer lists say which messages its counts already hold.
      */
-    setSidebar: (rows: SidebarRow[]) => void;
+    setSidebar: (rows: SidebarRow[], mentions?: Pick<UnreadMention, "message_id">[]) => void;
 
     /**
      * Shows a room the person is previewing as a row after the others, or takes the row away with
@@ -175,10 +179,10 @@ export type ChannelStore = {
     setActive: (channelId: string | null) => void;
 
     /**
-     * An event on the person's own topic; replayed when a sidebar reload that was in flight as it
-     * arrived has since landed.
+     * An event on the person's own topic; applied again when a sidebar reload that was in flight as
+     * it arrived has since landed.
      */
-    applyPersonalEvent: (event: string, payload: unknown, isReplay?: boolean, receivedAt?: string) => void;
+    applyPersonalEvent: (event: string, payload: unknown, receivedAt?: string) => void;
 
     /** A confirmed post or the known predecessor of a withdrawn post. */
     applyChannelLast: (channelId: string, last: ChannelLast | null, withdrawnId?: number) => void;
@@ -188,7 +192,8 @@ export type ChannelStore = {
 
     /**
      * A save of the read position came back. `sentAt` is what `saveSent` answered as the save set
-     * out; without it, a newer pointer the row holds is always kept.
+     * out: an answer that disagrees with a signal which came since then has the sidebar read again.
+     * Without it, a newer pointer the row holds is always kept.
      */
     applyMarkRead: (channelId: string, result: MarkReadResult, sentAt?: number) => void;
 
@@ -391,16 +396,28 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         store.rows = [...others, row];
     }
 
-    // Each row's last message as the latest sidebar answer read it. A mention replayed over that
-    // answer was already counted in it when its message is at or below this, wherever the row's
-    // pointer has moved since; a plain map, since nothing draws it.
-    let answerPointers = new Map<string, number | null>();
+    // The messages whose mentions the latest sidebar answer counted, as it lists them. An answer that
+    // holds a message may not hold its mention, which an edit can add, and one that counted a mention
+    // may land before the mention's own signal, so only the list tells. A full list leaves out older
+    // mentions, so one below its oldest is taken as counted, in a room the answer counted any in. Plain
+    // sets, since nothing draws them.
+    let answerMentions = new Set<number>();
+    let answerMentionsFrom = 0;
+    let answerMentionRooms = new Set<string>();
+
+    /** Whether the latest sidebar answer's counts already hold a message's mention. */
+    function isInAnswer(channelId: string, messageId: number): boolean {
+        return answerMentions.has(messageId) || (messageId < answerMentionsFrom && answerMentionRooms.has(channelId));
+    }
 
     // When each row's pointer was last moved by a signal or a fresh sidebar, as a count of those
     // moves, so a save's answer can tell a message that reached the row after the save set out
     // from one it was sent knowing of; a plain map, since nothing draws it.
     let moves = 0;
     const movedAt = new Map<string, number>();
+    // What the platform's latest signal said of each room's read state, and when by the same count,
+    // so a save's answer can tell whether one that came while it was out agrees with it.
+    const stated = new Map<string, { at: number, cursor: number | null, isMark: boolean }>();
 
     // The mentions each row counted live since its last fresh sidebar or mark, by message, so a
     // read short of the newest drops those it passed; the platform's own counts name no message,
@@ -558,7 +575,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
      * when its newest is at or below the read position. Bold when it covers news: more writers than
      * it lists, or a writer above the read position who is not the reader typing (a post Rock made
      * in their name is news, as a small room's signal holds) and not someone they blocked. Each
-     * @all above the position and the latest answer's pointer counts once, unless its own author is
+     * @all above the position that the latest answer did not count counts once, unless its own author is
      * the reader, typing or in a post Rock made in her name, or someone she blocked: a small room's
      * per-person @all, the sidebar reload and the mentions inbox all leave those out.
      */
@@ -591,11 +608,10 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
             }
         }
 
-        const answered = answerPointers.get(row.channel_id);
         const counted = liveMentions.get(row.channel_id) ?? [];
         for (const entry of Array.isArray(ring.all_ids) ? ring.all_ids as Array<Partial<RoomRangEvent["all_ids"][number]>> : []) {
             const id = entry?.message_id;
-            if (typeof id !== "number" || (row.read_cursor !== null && id <= row.read_cursor) || (typeof answered === "number" && id <= answered)
+            if (typeof id !== "number" || (row.read_cursor !== null && id <= row.read_cursor) || isInAnswer(row.channel_id, id)
                 || counted.some(m => m.id === id) || dependencies.isWithdrawn?.(id) || isReader(entry.alias) || dependencies.isBlocked?.(entry.alias ?? "") === true) {
                 continue;
             }
@@ -609,8 +625,8 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         liveMentions.set(row.channel_id, counted);
     }
 
-    /** A message named the person, by name or with @all; replayed, only one the answer missed counts. */
-    function applyMention(payload: unknown, isReplay: boolean): void {
+    /** A message named the person, by name or with @all; one the latest sidebar answer counted is not counted again. */
+    function applyMention(payload: unknown): void {
         const signal = payload as Partial<Record<keyof ChannelMentionEvent, unknown>> | null;
         // The sidebar counts what the conversation shows; a reply kept to its thread counts in
         // the thread. The conversation on screen counts too, until what names the person is seen.
@@ -631,8 +647,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
             return;
         }
 
-        const answered = answerPointers.get(row.channel_id);
-        if (isReplay && typeof signal.message_id === "number" && typeof answered === "number" && signal.message_id <= answered) {
+        if (typeof signal.message_id === "number" && isInAnswer(row.channel_id, signal.message_id)) {
             return;
         }
 
@@ -784,10 +799,18 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
             return;
         }
 
+        // A signal that came while the save was out may be from before it or after. One that says the
+        // same has been applied, so the answer gives neither position, mark nor counts again. Where
+        // a mark is one of two that differ, neither is known to be the later: the person's act here
+        // stands until the sidebar, read again, tells. Two reads need no telling: the furthest wins.
+        const signal = stated.get(channelId);
+        const heard = signal && sentAt !== undefined && signal.at > sentAt ? signal : undefined;
+        const isRepeat = heard?.isMark === (result.is_marked_unread === true) && heard.cursor === result.read_cursor;
+        let isUnsettled = !!heard && !isRepeat && (heard.isMark || result.is_marked_unread === true);
         // The flag says whether the room is marked unread now; a word without it, as another
         // tab's, changes nothing of it.
-        const isMark = result.is_marked_unread === true;
-        if (typeof result.is_marked_unread === "boolean") {
+        const isMark = result.is_marked_unread === true && !isRepeat;
+        if (typeof result.is_marked_unread === "boolean" && !isRepeat) {
             row.is_marked_unread = result.is_marked_unread;
         }
 
@@ -812,7 +835,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         // A read position only ever moves forward, so one behind what the row holds, from a tab
         // that saw less or an answer overtaken on its way, takes nothing back. A mark unread moves
         // it back on purpose, and is taken as stated.
-        if (row.read_cursor === null || (result.read_cursor !== null && (isMark || result.read_cursor > row.read_cursor))) {
+        if (!isRepeat && (row.read_cursor === null || (result.read_cursor !== null && (isMark || result.read_cursor > row.read_cursor)))) {
             row.read_cursor = result.read_cursor;
         }
         const saved: MarkReadResult = { read_cursor: row.read_cursor, last_message_id: row.last_message_id };
@@ -824,7 +847,12 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         // A mark's counts are the platform's, worked out from the new position. A save that
         // reached the newest message read every mention in it; one behind read those it passed
         // that were counted here, and the next save to the newest settles the rest.
-        if (typeof result.mention_count === "number" && typeof result.all_mention_count === "number") {
+        if (isRepeat && typeof result.mention_count === "number" && typeof result.all_mention_count === "number") {
+            // Mentions counted since the signal stay. One of a message the mark knew of may be in its count already.
+            const newer = (liveMentions.get(channelId) ?? []).filter(m => m.id > (result.last_message_id ?? 0)).length;
+            isUnsettled = row.mention_count + row.all_mention_count !== result.mention_count + result.all_mention_count + newer;
+        }
+        else if (typeof result.mention_count === "number" && typeof result.all_mention_count === "number") {
             row.mention_count = result.mention_count;
             row.all_mention_count = result.all_mention_count;
             liveMentions.delete(channelId);
@@ -846,6 +874,9 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         // A room held but not open here takes the platform's line now; one open keeps its visit.
         if (isMark && channelId !== store.activeChannelId && typeof result.first_unread_id === "number" && result.read_cursor !== null) {
             dependencies.markHeldTimeline?.(channelId, result.first_unread_id, result.read_cursor, result.unread_count ?? 0, result.last_message_id);
+        }
+        if (isUnsettled) {
+            dependencies.reloadSidebar();
         }
     }
 
@@ -870,6 +901,10 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
             mention_count: counted(signal.mention_count),
             all_mention_count: counted(signal.all_mention_count)
         });
+        // a tab's own word names a position the platform has not stored yet, and no pointer
+        if ("last_message_id" in signal) {
+            stated.set(signal.channel_id, { at: ++moves, cursor: typeof signal.read_cursor === "number" ? signal.read_cursor : null, isMark: signal.is_marked_unread === true });
+        }
     }
 
     return Object.assign(store, {
@@ -877,7 +912,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
 
         roomKindOf: (channelId: string): RoomKind | null => find(channelId)?.room_kind ?? dependencies.factsKindOf?.(channelId) ?? null,
 
-        setSidebar: (rows: SidebarRow[]): void => {
+        setSidebar: (rows: SidebarRow[], mentions: Pick<UnreadMention, "message_id">[] = []): void => {
             const preview = store.rows.find(row => row.channel_id === store.previewChannelId);
             // A room hidden from the screen it is open on is still the person's to look at, though
             // the fresh rows leave it out.
@@ -892,7 +927,9 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
             store.loadState = "loaded";
             store.hasLanded = true;
             answerLandings(store.rows);
-            answerPointers = new Map(rows.map(row => [row.channel_id, row.last_message_id]));
+            answerMentions = new Set(mentions.map(mention => mention.message_id));
+            answerMentionsFrom = mentions.length >= listedMentionsMax ? Math.min(...answerMentions) : 0;
+            answerMentionRooms = new Set(rows.filter(row => row.mention_count + row.all_mention_count > 0).map(row => row.channel_id));
             // the fresh counts are the platform's, which name no message
             liveMentions = new Map();
             const at = ++moves;
@@ -932,7 +969,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
             // The room held among the unread goes back to its place now, and the one opening is
             // held there if it is unread as it opens; its read, which follows, moves nothing.
             if (channelId !== store.activeChannelId) {
-                openRoomAll.forEach(id => applyMention({ channel_id: store.activeChannelId, message_id: id, in_channel: true, all: true }, true));
+                openRoomAll.forEach(id => applyMention({ channel_id: store.activeChannelId, message_id: id, in_channel: true, all: true }));
                 openRoomAll.clear();
             }
             const opening = channelId ? find(channelId) : undefined;
@@ -979,12 +1016,12 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
             }
         },
 
-        applyPersonalEvent: (event: string, payload: unknown, isReplay?: boolean, receivedAt?: string): void => {
+        applyPersonalEvent: (event: string, payload: unknown, receivedAt?: string): void => {
             if (event === "channel.unread") {
                 applyUnread(payload, receivedAt);
             }
             else if (event === "channel.mention") {
-                applyMention(payload, isReplay === true);
+                applyMention(payload);
             }
             else if (event === "dm.preview") {
                 applyDmPreview(payload);

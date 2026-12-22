@@ -511,9 +511,10 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         }
         channels.batchRows(() => {
             // through the settings, which keep any room setting whose save is still out
-            prefs.setRooms(rows, saved);
+            const unreadMentions = answer?.me?.unread_mentions ?? [];
+            prefs.setRooms(rows, saved, unreadMentions);
             // every load restates the unread mentions, so one read elsewhere stops lighting the dot
-            mentions.setUnread(answer?.me?.unread_mentions ?? []);
+            mentions.setUnread(unreadMentions);
             // the person's own switches, as another device may have changed them since
             prefs.setMe(answer?.me, saved);
             // Only the sidebar call names whom they blocked: chat_set_prefs answers its own part of me
@@ -529,7 +530,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             // answer already counted is not counted again.
             for (const change of journal) {
                 if ("event" in change) {
-                    channels.applyPersonalEvent(change.event, change.payload, true, change.receivedAt);
+                    channels.applyPersonalEvent(change.event, change.payload, change.receivedAt);
                     mentions.applyPersonalEvent(change.event, change.payload);
                 }
                 else if ("last" in change) {
@@ -812,7 +813,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
                 presence.status.carried(preview.sender?.person_alias_guid, preview.status);
             }
             const receivedAt = event === "channel.unread" || event === "room.rang" ? new Date(presence.status.now()).toISOString() : undefined;
-            channels.applyPersonalEvent(event, payload, false, receivedAt);
+            channels.applyPersonalEvent(event, payload, receivedAt);
             mentions.applyPersonalEvent(event, payload);
             if (replayedEvents.has(event)) {
                 sidebarJournal?.push({ event, payload, receivedAt });
