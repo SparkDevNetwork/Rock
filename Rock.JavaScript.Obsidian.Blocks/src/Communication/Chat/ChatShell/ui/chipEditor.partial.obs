@@ -113,7 +113,7 @@
     import { onBeforeUnmount, onMounted, onUpdated, PropType, ref, useAttrs, watch } from "vue";
     import { Annotation, Compartment, Decoration, DecorationSet, EditorState, EditorView, Extension, history, invertedEffects, isolateHistory, KeyBinding, keymap, Prec, Range, RangeSet, redo, runScopeHandlers, StateEffect, StateField, Transaction, TransactionSpec, undo, ViewUpdate } from "@Obsidian/Libs/codemirror";
     import { useChatSession, useUnsentWords } from "../chatSession.partial";
-    import { isApple, useIsEnterSending } from "../shortcuts.partial";
+    import { isAndroid, isApple, useIsEnterSending } from "../shortcuts.partial";
     import { DisplayPiece, MentionPerson } from "../types.partial";
     import { bareHost, FormatDoc, formatPieces, labelledLink, labelHost, parseFormat, pieceCap } from "../formatGrammar.partial";
     import { MentionChip } from "./mentionChip.partial";
@@ -902,20 +902,21 @@
     /**
      * Android's Enter and Backspace, run the moment they come. CodeMirror holds both for a frame, in
      * case the keyboard is still changing the page, then drops them if anything else changed and
-     * forgets a held Shift. A keyboard with its own copy of the words never changes the page, so
-     * there is nothing to wait for. A Backspace CodeMirror makes up is a letter taken from the word
-     * being made, and left to it.
+     * forgets a held Shift. An Enter marked as one CodeMirror makes itself is not held: it reads what
+     * the page holds so far and goes on to the box's keys. A Backspace is run here only for a keyboard
+     * with its own copy of the words, which never changes the page. One CodeMirror makes up is a letter
+     * taken from the word being made, and left to it.
      */
-    function onKeydown(event: KeyboardEvent): void {
+    function onKeydown(event: KeyboardEvent & { synthetic?: boolean }): void {
         isEnterDown = event.keyCode === 13;
         // A key the editor makes, to run one a moment late, never says that it was held.
-        if (!(event as KeyboardEvent & { synthetic?: boolean }).synthetic) {
+        if (!event.synthetic) {
             isEnterHeld = event.key === "Enter" && event.repeat;
         }
-        if (event.defaultPrevented || !keyboardCopy()) {
-            return;
+        if (event.key === "Enter") {
+            event.synthetic ||= isAndroid();
         }
-        if (event.key === "Enter" ? enter(event) : event.keyCode === 8 && event.isTrusted && runKey(event)) {
+        else if (!event.defaultPrevented && keyboardCopy() && event.keyCode === 8 && event.isTrusted && runKey(event)) {
             event.preventDefault();
         }
     }
