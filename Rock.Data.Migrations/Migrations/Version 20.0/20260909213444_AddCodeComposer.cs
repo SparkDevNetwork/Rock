@@ -17,6 +17,7 @@
 using System;
 using System.Linq;
 
+using Rock.Model;
 using Rock.Security;
 
 namespace Rock.Data.Migrations;
@@ -610,7 +611,7 @@ END" );
                 Authorization.VIEW,
                 true,
                 SystemGuid.Group.GROUP_ADMINISTRATORS,
-                ( int ) Model.SpecialRole.None,
+                ( int ) SpecialRole.None,
                 "7FB09F45-4FB1-45FE-A994-E130F6543078" );
 
             RockMigrationHelper.AddSecurityAuthForAIAgent(
@@ -619,7 +620,7 @@ END" );
                 Authorization.VIEW,
                 false,
                 null,
-                ( int ) Model.SpecialRole.AllUsers,
+                ( int ) SpecialRole.AllUsers,
                 "4D692452-3031-4854-A6AF-61A900C3D8A2" );
         }
 
@@ -676,7 +677,7 @@ END" );
             Authorization.VIEW,
             true,
             SystemGuid.Group.GROUP_ADMINISTRATORS,
-            ( int ) Model.SpecialRole.None,
+            ( int ) SpecialRole.None,
             "555E5B64-1F3F-4117-B108-20ADB95F8A04" );
 
         RockMigrationHelper.AddSecurityAuthForAIAgent(
@@ -685,7 +686,7 @@ END" );
             Authorization.VIEW,
             false,
             null,
-            ( int ) Model.SpecialRole.AllUsers,
+            ( int ) SpecialRole.AllUsers,
             "0CCA182B-7827-4FE7-BA69-B63C79BDE4D3" );
     }
 
@@ -835,7 +836,7 @@ END" );
             Authorization.VIEW,
             true,
             SystemGuid.Group.GROUP_ADMINISTRATORS,
-            ( int ) Model.SpecialRole.None,
+            ( int ) SpecialRole.None,
             allowAuthGuid );
 
         RockMigrationHelper.AddSecurityAuthForAISkill(
@@ -844,7 +845,7 @@ END" );
             Authorization.VIEW,
             false,
             null,
-            ( int ) Model.SpecialRole.AllUsers,
+            ( int ) SpecialRole.AllUsers,
             denyAuthGuid );
     }
 

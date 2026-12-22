@@ -114,7 +114,7 @@ namespace Rock.Configuration
             var sc = new ServiceCollection();
 
             sc.AddSingleton<IConnectionStringProvider, WebFormsConnectionStringProvider>();
-            sc.AddSingleton<IInitializationSettings, WebFormsInitializationSettings>();
+            sc.AddSingleton<IInitializationSettings>( provider => new WebFormsInitializationSettings( provider.GetRequiredService<IConnectionStringProvider>(), true ) );
             sc.AddSingleton<IDatabaseConfiguration, DatabaseConfiguration>();
             sc.AddSingleton<IHostingSettings, HostingSettings>();
             sc.AddSingleton<IChatProvider, StreamChatProvider>();

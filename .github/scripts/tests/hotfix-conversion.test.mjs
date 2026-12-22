@@ -226,6 +226,34 @@ test("#region lines are kept, and their text isn't read as code", () => {
     assert.match(result.content, /^ {8}#region Add the 'Legacy' name$/m);
 });
 
+test("Enums that aren't in Rock.Model on .NET lose their qualifier and get the using", () => {
+    const result = convertTest(hotFix({
+        head: "using System;\n\nusing Rock.Security;\n",
+        up: "            // Model.SpecialRole.None stays in a comment.\n"
+            + "            Sql( $\"SELECT 'Model.SpecialRole' WHERE [SpecialRole] = {( int ) Model.SpecialRole.AllUsers}\" );\n"
+            + "            Sql( $\"SELECT {( int ) Rock.Model.ConnectionWorkflowTriggerType.Manual}\" );"
+    }));
+
+    assert.equal(result.ok, true, result.reason);
+    assert.ok(result.content.includes("using System;\n\nusing Rock.Model;\nusing Rock.Security;\n\nnamespace"));
+    assert.ok(result.content.includes("// Model.SpecialRole.None stays in a comment."));
+    assert.ok(result.content.includes("$\"SELECT 'Model.SpecialRole' WHERE [SpecialRole] = {( int ) SpecialRole.AllUsers}\""));
+    assert.ok(result.content.includes("{( int ) ConnectionWorkflowTriggerType.Manual}"));
+});
+
+for (const [what, head, expected] of [
+    ["no usings", "", "//\nusing Rock.Model;\n\nnamespace"],
+    ["only System usings", "using System.Linq;\n", "//\nusing System.Linq;\n\nusing Rock.Model;\n\nnamespace"],
+    ["the using already", "using Rock.Model;\n", "//\nusing Rock.Model;\n\nnamespace"]
+]) {
+    test(`The Rock.Model using goes in the right place with ${what}`, () => {
+        const result = convertTest(hotFix({ head, up: "            Sql( $\"SELECT {( int ) Model.SpecialRole.None}\" );" }));
+
+        assert.equal(result.ok, true, result.reason);
+        assert.ok(result.content.includes(expected), result.content);
+    });
+}
+
 // #endregion The shell
 
 // #region Failing closed

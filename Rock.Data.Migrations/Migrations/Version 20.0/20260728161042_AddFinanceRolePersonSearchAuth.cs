@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+using Rock.Model;
 using Rock.Security;
 
 namespace Rock.Data.Migrations;
@@ -41,7 +42,7 @@ internal class AddFinanceRolePersonSearchAuth : Migration
             Authorization.EXECUTE_READ,
             true,
             SystemGuid.Group.GROUP_FINANCE_ADMINISTRATORS,
-            Model.SpecialRole.None,
+            SpecialRole.None,
             "C9CB61F3-7D33-4420-BCA5-B7CFBB206122" );
 
         // RSR - Finance Worker (a.k.a. Finance Users)
@@ -51,7 +52,7 @@ internal class AddFinanceRolePersonSearchAuth : Migration
             Authorization.EXECUTE_READ,
             true,
             SystemGuid.Group.GROUP_FINANCE_USERS,
-            Model.SpecialRole.None,
+            SpecialRole.None,
             "3B0A8963-171D-4C28-BBCE-5ABBEB652D12" );
     }
 }

@@ -52,7 +52,9 @@
 //     [SqlMigration( {id}, "{x.y}", ReplacesHotFixNumber = {n} )], one level
 //     less indentation (never inside a multi-line string), Down() removed.
 //   - Everything else (copyright header, usings, comments, engineering notes,
-//     the Up() body and helper methods) is kept as it is.
+//     the Up() body and helper methods) is kept as it is, except that
+//     Model.SpecialRole and Model.ConnectionWorkflowTriggerType lose their
+//     "Model." (see QUALIFIED_ENUM) and "using Rock.Model;" is added.
 //   - A HotFix develop already converted (a migration with the same
 //     ReplacesHotFixNumber) is dropped instead, but only when the code of that
 //     migration is the same as this conversion's, comments aside.
@@ -443,6 +445,18 @@ const ALLOWED_CONSTANTS = [
     /^(Rock\.)?Enums\.AI\.Agent\.ToolType\.\w+/
 ];
 
+/*
+    12/22/26 - CLAUDE
+
+    These enums are in Rock.Model on .NET Framework but in Rock.Enums.[Domain]
+    on .NET, where Rock.Data.Migrations finds them through global usings. The
+    short name with "using Rock.Model;" compiles on both. "Model.SpecialRole"
+    fails the .NET build.
+
+    Reason: A converted migration must compile on .NET Framework and .NET.
+*/
+const QUALIFIED_ENUM = /(?<![\w.])(?:Rock\s*\.\s*)?Model\s*\.\s*(?=(?:SpecialRole|ConnectionWorkflowTriggerType)\b)/g;
+
 // A Rock job's type, only as typeof( Rock.Jobs.X ).FullName.
 const ALLOWED_TYPEOF = /^Rock\.Jobs\.\w+$/;
 
@@ -707,6 +721,43 @@ function findMember(body, declaration, description) {
 }
 
 /**
+ * Removes the "Model." qualifier from the enums that aren't in Rock.Model on
+ * .NET. Strings and comments aren't changed.
+ * @param {{ text: string, code: string }} line The line, as text and code only.
+ * @returns {string} The line's text without the qualifiers.
+ */
+function unqualifyEnums(line) {
+    let result = "";
+    let from = 0;
+    for (const match of line.code.matchAll(QUALIFIED_ENUM)) {
+        result += line.text.slice(from, match.index);
+        from = match.index + match[0].length;
+    }
+    return result + line.text.slice(from);
+}
+
+/**
+ * Adds "using Rock.Model;" to the header lines when it isn't there, before
+ * "using Rock.Security;" and in its own group after the System usings.
+ * @param {string[]} headerLines The lines before the namespace, with no blank lines at the end.
+ * @param {string} eol The file's line ending.
+ */
+function addModelUsing(headerLines, eol) {
+    if (headerLines.some(line => /^\s*using\s+Rock\.Model\s*;/.test(line))) {
+        return;
+    }
+    const securityIndex = headerLines.findIndex(line => /^\s*using\s+Rock\.Security\s*;/.test(line));
+    if (securityIndex >= 0) {
+        headerLines.splice(securityIndex, 0, `using Rock.Model;${eol}`);
+        return;
+    }
+    if (headerLines.length > 0 && /^\s*using\b/.test(headerLines[headerLines.length - 1])) {
+        headerLines.push(eol);
+    }
+    headerLines.push(`using Rock.Model;${eol}`);
+}
+
+/**
  * Converts one HotFix into develop's SQL migration format.
  * @param {string} source The HotFix file's content.
  * @param {object} options What the conversion needs.
@@ -931,6 +982,11 @@ function convert(source, options) {
     while (headerLines.length > 0 && bare(headerLines[headerLines.length - 1]).trim() === "") {
         headerLines.pop();
     }
+    const bodyText = body.map(line => line.text).join("");
+    const convertedBody = body.map(unqualifyEnums).join("");
+    if (convertedBody !== bodyText) {
+        addModelUsing(headerLines, eol);
+    }
     const endsWithUsing = headerLines.length > 0 && /^\s*using\b/.test(headerLines[headerLines.length - 1]);
     const header = headerLines.join("") + (endsWithUsing ? eol : "");
     const content = (hasBom ? BOM : "")
@@ -941,7 +997,7 @@ function convert(source, options) {
         + `[SqlMigration( ${options.id}, "${version}", ReplacesHotFixNumber = ${number} )]${eol}`
         + `internal class ${className} : Migration${eol}`
         + `{${eol}`
-        + body.map(line => line.text).join("")
+        + convertedBody
         + `}${eol}`;
 
     return {

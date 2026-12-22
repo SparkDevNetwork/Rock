@@ -26,11 +26,13 @@ using System.Net;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
+#if NETFRAMEWORK
 using System.Web;
 using System.Web.Caching;
 using System.Web.Http;
 using System.Web.Optimization;
 using System.Web.Routing;
+#endif
 
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
@@ -112,7 +114,9 @@ namespace Rock.WebStartup
 
             AppDomain.CurrentDomain.AssemblyResolve += AppDomain_AssemblyResolve;
 
+#if NETFRAMEWORK
             InitializeRockApp();
+#endif
             Rock.JsonExtensions.ReferenceEqualityComparer = new Rock.Utility.EntityReferenceEqualityComparer();
 
             // Indicate to always log to file during initialization.
@@ -350,11 +354,23 @@ namespace Rock.WebStartup
             ShowDebugTimingMessage( $"Initialize Lava Engine ({LavaService.CurrentEngineName})" );
 
             // setup and launch the jobs infrastructure if running under IIS
-            bool runJobsInContext = Convert.ToBoolean( ConfigurationManager.AppSettings["RunJobsInIISContext"] );
-            if ( runJobsInContext )
+            if ( RockApp.Current.InitializationSettings.IsRunScheduledJobsEnabled )
             {
                 LogStartupMessage( "Initializing Job Scheduler" );
+#if REVIEW_NET
+                /*
+                    11/16/26 - CLAUDE
+
+                    On .NET this returns a Task. Wait for it, like the message
+                    bus start above, so the scheduler exists before stage 2
+                    starts it and any error surfaces here instead of being lost.
+
+                    Reason: Avoid a race where the scheduler silently never starts.
+                */
+                ServiceJobService.InitializeJobScheduler().Wait();
+#else
                 ServiceJobService.InitializeJobScheduler();
+#endif
                 ShowDebugTimingMessage( "Job Scheduler Initialized" );
             }
 
@@ -392,6 +408,7 @@ namespace Rock.WebStartup
             Task.Run( () => IpGeoLookup.Instance.UpdateDatabase() );
         }
 
+#if NETFRAMEWORK
         /// <summary>
         /// Initializes the rock application instance so that it is available
         /// during the lifetime of the application. This provides all
@@ -401,20 +418,48 @@ namespace Rock.WebStartup
         {
             var sc = new ServiceCollection();
 
+            ConfigureServices( sc );
+
+            // If we are running under Visual Studio then turn on scope validation
+            // to help catch misconfigurations.
+            var serviceOptions = new ServiceProviderOptions
+            {
+                ValidateOnBuild = System.Web.Hosting.HostingEnvironment.IsDevelopmentEnvironment,
+                ValidateScopes = System.Web.Hosting.HostingEnvironment.IsDevelopmentEnvironment
+            };
+
+            RockApp.Current = new RockApp( sc.BuildServiceProvider( serviceOptions ) );
+        }
+#endif
+
+        /// <summary>
+        /// Registers the services that Rock and its plugins need. On .NET the
+        /// host must also register <see cref="IConnectionStringProvider"/>,
+        /// <see cref="IInitializationSettings"/>, <see cref="IHostingSettings"/>
+        /// and <see cref="IWebHostEnvironment"/> as singletons, and the editable
+        /// <see cref="InitializationSettings"/> as transient.
+        /// </summary>
+        /// <param name="sc">The collection to add the services to.</param>
+        internal static void ConfigureServices( IServiceCollection sc )
+        {
             // Register basic hosting services.
+#if NETFRAMEWORK
             sc.AddSingleton<IConnectionStringProvider, WebFormsConnectionStringProvider>();
-            sc.AddSingleton<IInitializationSettings, WebFormsInitializationSettings>();
-            sc.AddSingleton<IDatabaseConfiguration, DatabaseConfiguration>();
+            sc.AddSingleton<IInitializationSettings>( provider => new WebFormsInitializationSettings( provider.GetRequiredService<IConnectionStringProvider>(), true ) );
             sc.AddSingleton<IHostingSettings, HostingSettings>();
+#endif
+            sc.AddSingleton<IDatabaseConfiguration, DatabaseConfiguration>();
             sc.AddSingleton<IChatProvider, StreamChatProvider>();
             sc.AddSingleton<ICaptchaProvider, CaptchaProofOfWorkProvider>();
             sc.AddSingleton<IHtmlAllowListSanitizer, HtmlAllowListSanitizer>();
             sc.AddSingleton<IRockRequestContextAccessor, RockRequestContextAccessor>();
             sc.AddSingleton<IUserAgentParser, UserAgentParser>();
+#if NETFRAMEWORK
             sc.AddSingleton<IWebHostEnvironment>( provider => new Utility.WebHostEnvironment
             {
                 WebRootPath = AppDomain.CurrentDomain.BaseDirectory
             } );
+#endif
 
             sc.AddSingleton<Configuration.ConnectedServices.ConnectedServicesProvider>();
             sc.AddSingleton<MetadataHelper>();
@@ -443,10 +488,12 @@ namespace Rock.WebStartup
 
             sc.AddRockLogging();
 
+#if REVIEW_NETFRAMEWORK
             // Register the class to initialize for InitializationSettings. This
             // is transient so that we always get the current values from the
             // source.
             sc.AddTransient<InitializationSettings, WebFormsInitializationSettings>();
+#endif
 
             // Register Light Containers.
             sc.AddSingleton( typeof( Extension.LightComponentLoader<> ), typeof( Extension.LightComponentLoader<> ) );
@@ -471,16 +518,6 @@ namespace Rock.WebStartup
                     Debug.WriteLine( $"Error configuring services for {configurationType.Value.FullName}: {ex.Message}" );
                 }
             }
-
-            // If we are running under Visual Studio then turn on scope validation
-            // to help catch misconfigurations.
-            var serviceOptions = new ServiceProviderOptions
-            {
-                ValidateOnBuild = System.Web.Hosting.HostingEnvironment.IsDevelopmentEnvironment,
-                ValidateScopes = System.Web.Hosting.HostingEnvironment.IsDevelopmentEnvironment
-            };
-
-            RockApp.Current = new RockApp( sc.BuildServiceProvider( serviceOptions ) );
         }
 
         /// <summary>
@@ -488,7 +525,7 @@ namespace Rock.WebStartup
         /// </summary>
         private static void InitializeRockOrgTimeZone()
         {
-            string orgTimeZoneSetting = ConfigurationManager.AppSettings["OrgTimeZone"];
+            string orgTimeZoneSetting = RockApp.Current.InitializationSettings.OrganizationTimeZone;
 
             if ( string.IsNullOrWhiteSpace( orgTimeZoneSetting ) )
             {
@@ -514,12 +551,14 @@ namespace Rock.WebStartup
         /// </summary>
         private static void RegisterHttpModules()
         {
+#if REVIEW_NETFRAMEWORK
             var activeHttpModules = Rock.Web.HttpModules.HttpModuleContainer.GetActiveComponents();
 
             foreach ( var httpModule in activeHttpModules )
             {
                 HttpApplication.RegisterModule( httpModule.GetType() );
             }
+#endif
         }
 
         /// <summary>
@@ -788,7 +827,7 @@ namespace Rock.WebStartup
                     ConnectionString = RockApp.Current.GetRequiredService<IConnectionStringProvider>().ConnectionString,
                     RockVersion = new Version( Rock.VersionInfo.VersionInfo.GetRockProductVersionNumber() ),
                     Assemblies = new[] { Assembly.Load( "Rock.Data.Migrations" ) },
-                    IsDevelopmentEnvironment = System.Web.Hosting.HostingEnvironment.IsDevelopmentEnvironment,
+                    IsDevelopmentEnvironment = IsDevelopmentEnvironment(),
                     Log = logMigrationMessage
                 } );
 
@@ -856,7 +895,7 @@ namespace Rock.WebStartup
         /// <param name="message">The message.</param>
         private static void WriteMigrationLog( string message )
         {
-            if ( System.Web.Hosting.HostingEnvironment.IsDevelopmentEnvironment )
+            if ( IsDevelopmentEnvironment() )
             {
                 Debug.WriteLine( message );
             }
@@ -1000,6 +1039,11 @@ namespace Rock.WebStartup
         /// </exception>
         public static bool RunPluginMigrations( Assembly pluginAssembly )
         {
+            if ( pluginAssembly == null )
+            {
+                return false;
+            }
+
             string pluginAssemblyName = pluginAssembly.GetName().Name;
 
             // Migrate any plugins from the plugin assembly that have pending migrations
@@ -1178,8 +1222,10 @@ namespace Rock.WebStartup
         // This is used to cancel our CompileThemesThread and BlockTypeCompilationThread if they aren't done when Rock shuts down
         private static CancellationTokenSource _threadCancellationTokenSource = new CancellationTokenSource();
 
+#if NETFRAMEWORK
         // cache callback object
         private static CacheItemRemovedCallback _onCacheRemove = null;
+#endif
 
         /// <summary>
         /// Runs the second stage of the application startup.
@@ -1225,12 +1271,14 @@ namespace Rock.WebStartup
 
             try
             {
+#if NETFRAMEWORK
                 // AssemblyInitializer will catch any exception that it gets and sets AssemblyInitializerException.
                 // Doing this lets us do any error handling (now that RockWeb has started)
                 if ( AssemblyInitializer.AssemblyInitializerException != null )
                 {
                     throw AssemblyInitializer.AssemblyInitializerException;
                 }
+#endif
 
                 // register the App_Code assembly in the Rock.Reflection helper so that Reflection methods can search for types in it
                 Rock.Reflection.SetAppCodeAssembly( appCodeAssembly );
@@ -1239,6 +1287,7 @@ namespace Rock.WebStartup
                 // the additional assemblies. Any Any that are dll's get run in RunApplicationStartup())
                 RunPluginMigrations( appCodeAssembly );
 
+#if NETFRAMEWORK
                 // Register Routes
                 RouteTable.Routes.Clear();
                 Rock.Web.RockRouteHandler.RegisterRoutes();
@@ -1248,24 +1297,41 @@ namespace Rock.WebStartup
 
                 // set the encryption protocols that are permissible for external SSL connections
                 System.Net.ServicePointManager.SecurityProtocol = System.Net.SecurityProtocolType.Tls | System.Net.SecurityProtocolType.Tls11 | System.Net.SecurityProtocolType.Tls12;
+#endif
 
                 ShowDebugTimingMessage( "Register Routes" );
 
+                /*
+                    11/16/26 - CLAUDE
+
+                    The IISCallBack cache item is the 60 second timer that drains
+                    the transaction queue on WebForms. It depends on HttpRuntime.Cache,
+                    which does not exist on .NET Core. A .NET Core host must run
+                    its own timer that calls DrainTransactionQueue() instead.
+                    Keep-alive is an IIS idle timeout workaround and has no
+                    Core equivalent.
+
+                    Reason: HttpRuntime.Cache is WebForms only.
+                */
+#if NETFRAMEWORK
                 // add call back to keep IIS process awake at night and to provide a timer for the queued transactions
                 AddCallBack();
+#endif
 
                 // register any EntityTypes or FieldTypes that are discovered in Rock or any plugins (including ones in ~/App_Code)
                 EntityTypeService.RegisterEntityTypes();
                 FieldTypeService.RegisterFieldTypes();
 
+#if NETFRAMEWORK
                 BundleConfig.RegisterBundles( BundleTable.Bundles );
 
                 SqlServerTypes.Utilities.LoadNativeAssemblies( RockApp.Current.MapPath( "~" ) );
+#endif
 
                 ShowDebugTimingMessage( "Register Types" );
 
                 LogStartupMessage( $"Application Started Successfully (App PID: {Rock.WebFarm.RockWebFarm.ProcessId}-{AppDomain.CurrentDomain.Id})" );
-                if ( System.Web.Hosting.HostingEnvironment.IsDevelopmentEnvironment )
+                if ( IsDevelopmentEnvironment() )
                 {
                     Debug.WriteLine( string.Format( "[{0,5:#} ms] Total Startup Time", ( RockDateTime.Now - RockApp.Current.HostingSettings.ApplicationStartDateTime ).TotalMilliseconds ) );
                 }
@@ -1288,7 +1354,7 @@ namespace Rock.WebStartup
             }
             catch ( Exception ex )
             {
-                if ( System.Web.Hosting.HostingEnvironment.IsDevelopmentEnvironment )
+                if ( IsDevelopmentEnvironment() )
                 {
                     System.Diagnostics.Debug.WriteLine( string.Format( "##Startup Exception##: {0}\n{1}", ex.Message, ex.StackTrace ) );
                 }
@@ -1365,7 +1431,7 @@ namespace Rock.WebStartup
 #pragma warning restore CS0618 // Type or member is obsolete
                 stopwatchCompileTheme.Stop();
 
-                if ( System.Web.Hosting.HostingEnvironment.IsDevelopmentEnvironment )
+                if ( IsDevelopmentEnvironment() )
                 {
                     Debug.WriteLine( string.Format( "[{0,5:#} ms] Themes Compiled", stopwatchCompileTheme.Elapsed.TotalMilliseconds ) );
 
@@ -1384,7 +1450,7 @@ namespace Rock.WebStartup
 
                 // Pass in a CancellationToken so we can stop compiling if Rock shuts down before it is done
                 RockTheme.CompileAll( onlyCompileIfNeeded, out messages, _threadCancellationTokenSource.Token );
-                if ( System.Web.Hosting.HostingEnvironment.IsDevelopmentEnvironment )
+                if ( IsDevelopmentEnvironment() )
                 {
                     if ( messages.IsNullOrWhiteSpace() )
                     {
@@ -1563,6 +1629,7 @@ namespace Rock.WebStartup
         /// </summary>
         private static void SetError66()
         {
+#if REVIEW_NETFRAMEWORK
             /*
                 11/25/2026 - MSE
 
@@ -1585,8 +1652,10 @@ namespace Rock.WebStartup
                     context.Cache["RockExceptionOrder"] = "66";
                 }
             }
+#endif
         }
 
+#if NETFRAMEWORK
         /// <summary>
         /// Adds the call back that is used to Drain the Transaction Queue every 60 seconds
         /// and do KeepAlive (if Configured)
@@ -1606,6 +1675,7 @@ namespace Rock.WebStartup
                     _onCacheRemove );
             }
         }
+#endif
 
         #endregion
 
@@ -1664,6 +1734,7 @@ namespace Rock.WebStartup
 
         #region Keep Alive
 
+#if NETFRAMEWORK
         /// <summary>
         /// Called every 60 seconds to Drain Transaction Queue and Keep Alive (if configured)
         /// </summary>
@@ -1748,6 +1819,7 @@ namespace Rock.WebStartup
 
             return keepAliveUrl;
         }
+#endif
 
         /// <summary>
         /// Drains the transaction queue.
@@ -2159,7 +2231,11 @@ WHERE [PQ].[row_number] = 1
 
         private static void Engine_ExceptionEncountered( object sender, LavaEngineExceptionEventArgs e )
         {
+#if REVIEW_NETFRAMEWORK
             ExceptionLogService.LogException( e.Exception, System.Web.HttpContext.Current );
+#else
+            ExceptionLogService.LogException( e.Exception );
+#endif
         }
 
         #endregion
@@ -2202,10 +2278,32 @@ WHERE [PQ].[row_number] = 1
         /// <param name="duration">The duration of the operation in milliseconds.</param>
         public static void ShowDebugTimingMessage( string message, double duration )
         {
-            if ( System.Web.Hosting.HostingEnvironment.IsDevelopmentEnvironment )
+            if ( IsDevelopmentEnvironment() )
             {
                 Debug.WriteLine( $"[{duration,5:#0} ms] {message}" );
             }
+        }
+
+        /// <summary>
+        /// Determines if Rock is running in a development environment.
+        /// </summary>
+        /// <returns><c>true</c> if this is a development environment; otherwise <c>false</c>.</returns>
+        private static bool IsDevelopmentEnvironment()
+        {
+            /*
+                12/22/26 - CLAUDE
+
+                The startup error handler calls this, and RockApp.Current is
+                null when creating the RockApp is what failed. This must not
+                throw, or the original startup error would never be logged.
+
+                Reason: Keep the original startup error from being hidden.
+            */
+#if REVIEW_NETFRAMEWORK
+            return System.Web.Hosting.HostingEnvironment.IsDevelopmentEnvironment;
+#else
+            return RockApp.Current?.HostingSettings.IsDevelopmentEnvironment == true;
+#endif
         }
 
         /// <summary>

@@ -31,42 +31,77 @@ namespace Rock.Configuration
     {
         /// <summary>
         /// Creates a new <see cref="WebFormsInitializationSettings"/> instance
-        /// and loads all the settings from the web.config file.
+        /// and loads all the settings from the web.config file. Use this for
+        /// an instance that will be edited and saved.
         /// </summary>
+        /// <param name="connectionStringProvider">The provider of the connection strings.</param>
         public WebFormsInitializationSettings( IConnectionStringProvider connectionStringProvider )
+            : this( connectionStringProvider, false )
+        {
+        }
+
+        /// <summary>
+        /// Creates a new <see cref="WebFormsInitializationSettings"/> instance
+        /// and loads all the settings.
+        /// </summary>
+        /// <param name="connectionStringProvider">The provider of the connection strings.</param>
+        /// <param name="isForRunningApplication"><c>true</c> to load the values the application is running with; <c>false</c> to load the values in the web.config file so they can be edited and saved.</param>
+        internal WebFormsInitializationSettings( IConnectionStringProvider connectionStringProvider, bool isForRunningApplication )
             : base( connectionStringProvider )
         {
-            Func<string, string> GetValue;
+            var getValue = isForRunningApplication
+                ? key => ConfigurationManager.AppSettings[key]
+                : GetFileValueReader();
 
+            IsRunScheduledJobsEnabled = getValue( "RunJobsInIISContext" )?.AsBoolean() ?? false;
+            OrganizationTimeZone = getValue( "OrgTimeZone" )?.ToStringSafe();
+            PasswordKey = getValue( "PasswordKey" )?.ToStringSafe();
+            DataEncryptionKey = getValue( "DataEncryptionKey" )?.ToStringSafe();
+            RockStoreUrl = getValue( "RockStoreUrl" )?.ToStringSafe();
+            IsDuplicateGroupMemberRoleAllowed = getValue( "AllowDuplicateGroupMembers" )?.AsBoolean() ?? false;
+            IsCacheStatisticsEnabled = getValue( "CacheManagerEnableStatistics" )?.AsBoolean() ?? false;
+            ObservabilityServiceName = getValue( "ObservabilityServiceName" )?.ToStringSafe();
+            AzureSignalREndpoint = getValue( "AzureSignalREndpoint" )?.ToStringSafe();
+            AzureSignalRAccessKey = getValue( "AzureSignalRAccessKey" )?.ToStringSafe();
+            SparkApiUrl = getValue( "SparkApiUrl" )?.ToStringSafe();
+            NodeName = getValue( "NodeName" )?.ToStringSafe();
+            DeploymentEnvironment = getValue( "DeploymentEnvironment" )?.ConvertToEnumOrNull<DeploymentEnvironment>() ?? DeploymentEnvironment.Production;
+
+            OldPasswordKeys = GetNumberedValues( getValue, "OldPasswordKey" );
+            OldDataEncryptionKeys = GetNumberedValues( getValue, "OldDataEncryptionKey" );
+        }
+
+        /// <summary>
+        /// Gets the function that reads a setting from the web.config file.
+        /// </summary>
+        /// <returns>A function that returns the setting value for a key, or <c>null</c> if it is not in the file.</returns>
+        private static Func<string, string> GetFileValueReader()
+        {
+            /*
+                12/22/26 - CLAUDE
+
+                A host can override app settings while the application runs
+                without changing web.config. ConfigurationManager has those
+                values but the file does not. The running application should
+                use them, but an instance that will be saved must not, because
+                Save() writes every value that differs from the file. That
+                would write the overrides, including the password and
+                encryption keys, into web.config.
+
+                Reason: Keep host overrides out of the saved web.config.
+            */
             try
             {
                 var configuration = WebConfigurationManager.OpenWebConfiguration( "~" );
 
-                GetValue = key => configuration.AppSettings.Settings[key]?.Value;
+                return key => configuration.AppSettings.Settings[key]?.Value;
             }
             catch ( ArgumentException )
             {
                 // If we are not operating in a web environment, this exception
                 // gets thrown.
-                GetValue = key => ConfigurationManager.AppSettings[key];
+                return key => ConfigurationManager.AppSettings[key];
             }
-
-            IsRunScheduledJobsEnabled = GetValue( "RunJobsInIISContext" )?.AsBoolean() ?? false;
-            OrganizationTimeZone = GetValue( "OrgTimeZone" )?.ToStringSafe();
-            PasswordKey = GetValue( "PasswordKey" )?.ToStringSafe();
-            DataEncryptionKey = GetValue( "DataEncryptionKey" )?.ToStringSafe();
-            RockStoreUrl = GetValue( "RockStoreUrl" )?.ToStringSafe();
-            IsDuplicateGroupMemberRoleAllowed = GetValue( "AllowDuplicateGroupMembers" )?.AsBoolean() ?? false;
-            IsCacheStatisticsEnabled = GetValue( "CacheManagerEnableStatistics" )?.AsBoolean() ?? false;
-            ObservabilityServiceName = GetValue( "ObservabilityServiceName" )?.ToStringSafe();
-            AzureSignalREndpoint = GetValue( "AzureSignalREndpoint" )?.ToStringSafe();
-            AzureSignalRAccessKey = GetValue( "AzureSignalRAccessKey" )?.ToStringSafe();
-            SparkApiUrl = GetValue( "SparkApiUrl" )?.ToStringSafe();
-            NodeName = GetValue( "NodeName" )?.ToStringSafe();
-            DeploymentEnvironment = GetValue( "DeploymentEnvironment" )?.ConvertToEnumOrNull<DeploymentEnvironment>() ?? DeploymentEnvironment.Production;
-
-            OldPasswordKeys = GetNumberedValues( GetValue, "OldPasswordKey" );
-            OldDataEncryptionKeys = GetNumberedValues( GetValue, "OldDataEncryptionKey" );
         }
 
         /// <inheritdoc/>

@@ -17,6 +17,7 @@
 using System;
 using System.Linq;
 
+using Rock.Model;
 using Rock.Security;
 
 namespace Rock.Data.Migrations;
@@ -544,7 +545,7 @@ END" );
             Authorization.VIEW,
             true,
             SystemGuid.Group.GROUP_ADMINISTRATORS,
-            ( int ) Model.SpecialRole.None,
+            ( int ) SpecialRole.None,
             allowAuthGuid );
 
         RockMigrationHelper.AddSecurityAuthForAISkill(
@@ -553,7 +554,7 @@ END" );
             Authorization.VIEW,
             false,
             null,
-            ( int ) Model.SpecialRole.AllUsers,
+            ( int ) SpecialRole.AllUsers,
             denyAuthGuid );
     }
 
