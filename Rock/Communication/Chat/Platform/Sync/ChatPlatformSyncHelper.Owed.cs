@@ -119,9 +119,9 @@ namespace Rock.Communication.Chat.Platform.Sync
             }
 
             /// <summary>
-            /// Sends everything owed now, smallest first and small ones together, and stops at the
-            /// first the platform does not take. So a removal never waits for a large change that is
-            /// too slow to land, and a platform that is down is asked once.
+            /// Sends everything owed now, smallest first and small ones together. What the platform
+            /// does not take keeps nothing else back, so a removal never waits for a change that is
+            /// too slow to land, and a platform that is out of reach is asked once.
             /// </summary>
             /// <returns>Whether the platform did not take some of it.</returns>
             private async Task<bool> SendOnceAsync()
@@ -132,12 +132,14 @@ namespace Rock.Communication.Chat.Platform.Sync
                     owed.Add( changes );
                 }
 
-                var packs = new Queue<ImmediateChanges>( Packed( owed ) );
+                var packs = new Queue<List<ImmediateChanges>>( Packed( owed ) );
                 var isTaken = true;
+                var isOutOfReach = false;
 
-                while ( isTaken && packs.Count > 0 && !_isForgotten )
+                while ( !isOutOfReach && packs.Count > 0 && !_isForgotten )
                 {
-                    var untaken = packs.Dequeue();
+                    var pack = packs.Dequeue();
+                    var untaken = Joined( pack );
 
                     try
                     {
@@ -151,7 +153,9 @@ namespace Rock.Communication.Chat.Platform.Sync
                             return false;
                         }
 
-                        untaken = ( await SendAsync( configuration, untaken ).ConfigureAwait( false ) ).Untaken;
+                        var sent = await SendAsync( configuration, untaken ).ConfigureAwait( false );
+                        untaken = sent.Untaken;
+                        isOutOfReach = sent.IsOutOfReach;
                     }
                     catch ( Exception exception )
                     {
@@ -160,8 +164,13 @@ namespace Rock.Communication.Chat.Platform.Sync
 
                     if ( !untaken.IsEmpty )
                     {
-                        _changes.Enqueue( untaken );
                         isTaken = false;
+
+                        // Each stays a change of its own, so the next round sorts and packs them
+                        // afresh: owed as one pack, a removal would count as large as all it was
+                        // sent with. Sending again one that did land is harmless, since it is read
+                        // again. A change sent alone keeps only what is left of it.
+                        ( pack.Count == 1 ? new List<ImmediateChanges> { untaken } : pack ).ForEach( _changes.Enqueue );
                     }
                 }
 
@@ -170,36 +179,48 @@ namespace Rock.Communication.Chat.Platform.Sync
                     return false;
                 }
 
-                // Each stays a change of its own, so the next round sorts them again.
-                foreach ( var pack in packs )
-                {
-                    _changes.Enqueue( pack );
-                }
+                packs.SelectMany( p => p ).ToList().ForEach( _changes.Enqueue );
 
                 return !isTaken;
             }
 
             /// <summary>
-            /// The changes in the order to send them: smallest first, small ones joined, so a person
-            /// changed ten times is read once.
+            /// The changes in the order to send them: smallest first, small ones in one pack, so a
+            /// person changed ten times is read once.
             /// </summary>
             /// <param name="owed">The changes owed.</param>
-            /// <returns>The packs, which together hold every key.</returns>
-            private static List<ImmediateChanges> Packed( List<ImmediateChanges> owed )
+            /// <returns>The packs, which together hold every change.</returns>
+            private static List<List<ImmediateChanges>> Packed( List<ImmediateChanges> owed )
             {
-                var packs = new List<ImmediateChanges>();
+                var packs = new List<List<ImmediateChanges>>();
+                var joined = new ImmediateChanges();
 
                 foreach ( var changes in owed.Where( c => !c.IsEmpty ).OrderBy( c => c.KeyCount ) )
                 {
-                    if ( packs.Count == 0 || packs.Last().KeyCount + changes.KeyCount > OwedPackKeys )
+                    if ( packs.Count == 0 || joined.KeyCount + changes.KeyCount > OwedPackKeys )
                     {
-                        packs.Add( new ImmediateChanges() );
+                        packs.Add( new List<ImmediateChanges>() );
+                        joined = new ImmediateChanges();
                     }
 
                     packs.Last().Add( changes );
+                    joined.Add( changes );
                 }
 
                 return packs;
+            }
+
+            /// <summary>
+            /// The keys of a pack's changes, each once.
+            /// </summary>
+            /// <param name="pack">The changes sent together.</param>
+            /// <returns>Their keys.</returns>
+            private static ImmediateChanges Joined( List<ImmediateChanges> pack )
+            {
+                var joined = new ImmediateChanges();
+                pack.ForEach( joined.Add );
+
+                return joined;
             }
         }
 

@@ -352,7 +352,14 @@ namespace Rock.Communication.Chat.Platform.Sync
             /// rows as well.
             /// Only the sender sees this, as with <see cref="Refused"/>.
             /// </summary>
-            RefusedWhole
+            RefusedWhole,
+
+            /// <summary>
+            /// The platform could not be reached, or takes nothing from this church at present, so
+            /// no other push would land now either. Sent again as Pending is, and only the sender
+            /// sees this.
+            /// </summary>
+            OutOfReach
         }
 
         /// <summary>
@@ -981,10 +988,10 @@ namespace Rock.Communication.Chat.Platform.Sync
         /// <param name="configuration">The church's chat settings.</param>
         /// <param name="keys">What to read and push.</param>
         /// <returns>
-        /// The keys the platform did not take, for the caller to send again, and whether it refused
-        /// any, which are not among them. Never throws.
+        /// The keys the platform did not take, for the caller to send again; whether it refused any,
+        /// which are not among them; and whether it is out of reach. Never throws.
         /// </returns>
-        private static async Task<(ImmediateChanges Untaken, bool IsAnyRefused)> SendAsync( ChatPlatformConfiguration configuration, ImmediateChanges keys )
+        private static async Task<(ImmediateChanges Untaken, bool IsAnyRefused, bool IsOutOfReach)> SendAsync( ChatPlatformConfiguration configuration, ImmediateChanges keys )
         {
             var untaken = new ImmediateChanges();
             var isAnyRefused = false;
@@ -997,13 +1004,21 @@ namespace Rock.Communication.Chat.Platform.Sync
             catch ( Exception exception )
             {
                 LogPushFailure( exception );
-                return (keys, false);
+                return (keys, false, false);
             }
 
             while ( parts.Count > 0 )
             {
                 var part = parts.Pop();
                 var outcome = part.KeyCount > PushPartKeys ? null : await SendPartAsync( configuration, part ).ConfigureAwait( false );
+
+                if ( outcome == PushOutcome.OutOfReach )
+                {
+                    untaken.Add( part );
+                    parts.ToList().ForEach( untaken.Add );
+
+                    return (untaken, isAnyRefused, true);
+                }
 
                 if ( outcome == PushOutcome.Pending )
                 {
@@ -1028,7 +1043,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                 }
             }
 
-            return (untaken, isAnyRefused);
+            return (untaken, isAnyRefused, false);
         }
 
         /// <summary>

@@ -531,7 +531,8 @@ namespace Rock.Communication.Chat.Platform.Sync
             /// <param name="cancellationToken">Ends the push when its time is up.</param>
             /// <returns>
             /// Applied where the platform took the push, Refused where it refused the rows themselves,
-            /// RefusedWhole where it refused the push whatever its rows, and Pending otherwise. Never an exception.
+            /// RefusedWhole where it refused the push whatever its rows, OutOfReach where it would take
+            /// no push now, and Pending otherwise, a push it was too slow for included. Never an exception.
             /// </returns>
             /// <remarks>
             /// It sends once and does not wait. A push that did not land is owed by its caller, which
@@ -543,7 +544,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                 {
                     if ( !await EnsureSignedInAsync( cancellationToken ).ConfigureAwait( false ) )
                     {
-                        return PushOutcome.Pending;
+                        return PushOutcome.OutOfReach;
                     }
 
                     // JSON, unlike a submission's raw text, because a push is a few rows and the
@@ -577,35 +578,58 @@ namespace Rock.Communication.Chat.Platform.Sync
                                 return PushOutcome.RefusedWhole;
                             }
 
+                            if ( IsOutOfReach( response.StatusCode, code ) )
+                            {
+                                return PushOutcome.OutOfReach;
+                            }
+
                             return IsRowRefusal( response.StatusCode, code ) ? PushOutcome.Refused : PushOutcome.Pending;
                         }
                     }
                 }
+                catch ( HttpRequestException exception )
+                {
+                    LogPushFailure( exception );
+                    return PushOutcome.OutOfReach;
+                }
                 catch ( Exception exception )
                 {
+                    // Out of time included, which may be this push's size and says nothing of the next.
                     LogPushFailure( exception );
                     return PushOutcome.Pending;
                 }
             }
 
             /// <summary>
-            /// Whether a refusal is about the rows a push carries rather than about the church, the
-            /// time, the platform or another write under way, which can all come right without a row
-            /// changing.
+            /// Whether an answer says that no push would be taken now: nothing behind the gateway
+            /// answers, or the platform takes nothing from this church until a setting, a release or
+            /// a clock is put right.
             /// </summary>
             /// <param name="status">The response's status.</param>
             /// <param name="code">The code the platform named.</param>
-            /// <returns>True where the same rows would be refused again.</returns>
-            private static bool IsRowRefusal( HttpStatusCode status, string code )
+            /// <returns>True where sending anything else now would fail as well.</returns>
+            private static bool IsOutOfReach( HttpStatusCode status, string code )
             {
                 switch ( code )
                 {
                     case "sync.kill_switch":
                     case "sync.contract_mismatch":
                     case "sync.future_read":
-                        return false;
+                        return true;
                 }
 
+                return status == HttpStatusCode.BadGateway || status == HttpStatusCode.ServiceUnavailable;
+            }
+
+            /// <summary>
+            /// Whether a refusal is about the rows a push carries rather than about the platform or
+            /// another write under way, which can come right without a row changing.
+            /// </summary>
+            /// <param name="status">The response's status.</param>
+            /// <param name="code">The code the platform named.</param>
+            /// <returns>True where the same rows would be refused again.</returns>
+            private static bool IsRowRefusal( HttpStatusCode status, string code )
+            {
                 return status == HttpStatusCode.BadRequest
                     || status == HttpStatusCode.RequestEntityTooLarge
                     || ( int ) status == 422;
