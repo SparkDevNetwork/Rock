@@ -464,6 +464,33 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
         }
 
         [TestMethod]
+        public void AiSwitchAndTheDatabaseChatIsTiedTo_EachSaveKeepsTheOther()
+        {
+            using ( TestHelper.CreateScopedRockApp() )
+            using ( ChatPlatformConfigurationService.OverrideDatabaseIdentity( "LIVE-SQL/Rock" ) )
+            {
+                PrimeSettingKey();
+                SavePlatformCredentials( Credentials() );
+
+                SaveChurchSettings( new ChatPlatformConfiguration { IsAiConnectionAllowed = true } );
+                Assert.AreEqual( "LIVE-SQL/Rock", StoredForm().DatabaseIdentity );
+
+                ChatPlatformConfigurationService.OverrideDatabaseIdentity( "NEW-SQL/Rock" );
+                Assert.IsTrue( ChatPlatformConfigurationService.Read().IsOnAnotherDatabase );
+                Assert.IsTrue( ChatPlatformConfigurationService.SaveDatabaseIdentity() );
+                RockCache.ClearAllCachedItems( false );
+
+                var read = ChatPlatformConfigurationService.Read();
+                Assert.AreEqual( "NEW-SQL/Rock", read.DatabaseIdentity );
+                Assert.IsTrue( read.IsConfigured );
+                Assert.IsTrue( read.IsAiConnectionAllowed );
+
+                SavePlatformCredentials( Credentials() );
+                Assert.IsTrue( ChatPlatformConfigurationService.Read().IsAiConnectionAllowed );
+            }
+        }
+
+        [TestMethod]
         public void SavePlatformCredentials_LeavesTheChurchHalfExactlyAsStored()
         {
             using ( TestHelper.CreateScopedRockApp() )

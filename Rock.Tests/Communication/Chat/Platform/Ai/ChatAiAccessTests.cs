@@ -184,6 +184,21 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
         }
 
         [TestMethod]
+        public async Task OnACopyOfTheChurchsRock_EveryoneIsRefused_AndThePlatformIsNeverAsked()
+        {
+            var platform = Platform();
+            _configuration.IsOnAnotherDatabase = true;
+
+            AssertRefused( "ai.session_refused", await BeginAsync( platform, AppAgent(), TokenRequest() ) );
+            AssertRefused( "ai.session_refused", CheckAssistant( RequestSignInKind.PageLogin, PageRequest( PersonSessionCreationSource.Component ) ) );
+            Assert.AreEqual( 0, platform.Calls.Count );
+
+            var answer = await Client( platform ).CallAsync( _person, "chat_ai_begin_call", new JObject(), CancellationToken.None );
+            Assert.IsFalse( answer.IsOk, "past the gate, no token is signed for the live church" );
+            Assert.AreEqual( 0, platform.Calls.Count );
+        }
+
+        [TestMethod]
         [DataRow( true )]
         [DataRow( false )]
         public void SomeoneTakenOutOfThePeopleChatIsOpenTo_IsHiddenFromItAndRefused( bool isPageChosen )
