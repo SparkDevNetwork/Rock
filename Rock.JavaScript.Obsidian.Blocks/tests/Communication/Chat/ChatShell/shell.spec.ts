@@ -7320,12 +7320,17 @@ describe("the live sidebar", () => {
             orders.push(listed());
             expect(h.shell.channels.rows.find(r => r.channel_id === created)).toEqual(expect.objectContaining({ title: "Bo Picked", room_kind: "person", max_length: 4000 }));
 
+            // written in now, so the platform lists it, with what the stand-in could not know
+            const rows = snapshot();
+            const row = { ...rows.channels.find(r => r.channel_id === dmD)!, channel_id: created, title: "Bo Picked", room_kind: "person", notify_mode: "all", last_message_id: 901, last_message_at: "2026-10-19T10:00:00Z" };
+            h.bootstrap.value = { ...rows, channels: [row, ...rows.channels] };
             personal(h, "dm.preview", {
                 channel_id: created, message_id: 901, preview: "hello", sent_at: "2026-10-19T10:00:00Z", sender: { nick_name: "Ada", last_name: "Member" },
                 is_own: true, posted_by_rock: false, preview_line: "You: hello", id: "5e0000d2-0000-4000-8000-000000000000"
             });
             await settle();
             orders.push(listed());
+            expect(h.shell.channels.rowOf(created)?.notify_mode).toBe("all");
 
             expect(h.sent.map(s => s.channelId)).toEqual([created]);
             expect(h.shell.state.activeChannelId).toBe(created);

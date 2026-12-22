@@ -645,6 +645,19 @@ describe("dm.preview", () => {
             expect(s.listed.map(r => r.channel_id)).toEqual([fresh, dmOne, one, dmTwo]);
         });
 
+        // The stand-in knows nothing of the person's own choices there, as how it alerts them.
+        test("its first message reads the sidebar once, for the row's own choices", () => {
+            const { store: s, reloads } = dmStore([dm(dmOne)]);
+            s.setPreview(dm(fresh, { ...empty, notify_mode: null }));
+            s.setActive(fresh);
+
+            s.applyPersonalEvent("dm.preview", preview(fresh, null));
+            expect(reloads()).toBe(0);
+            s.applyPersonalEvent("dm.preview", preview(fresh, 20, { is_own: true }));
+            s.applyPersonalEvent("dm.preview", preview(fresh, 21));
+            expect(reloads()).toBe(1);
+        });
+
         test("a signal that it still has nothing keeps it unlisted", () => {
             const s = loaded();
             s.setPreview(dm(fresh, empty));

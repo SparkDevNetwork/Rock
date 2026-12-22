@@ -689,10 +689,11 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
 
         const sender = signal.sender as Partial<Record<"nick_name" | "last_name" | "avatar_url", unknown>> | null | undefined;
         const isOwn = signal.is_own === true;
-        // Its first message lists a direct message's stand-in as the room's own row, as the next
-        // sidebar will.
+        // Its first message lists a direct message's stand-in at once, and the sidebar is read for
+        // the room's own row: a stand-in does not know the person's choices there or what they may do.
         if (messageId !== null && row.channel_id === store.previewChannelId) {
             store.previewChannelId = null;
+            dependencies.reloadSidebar();
         }
         row.last_message_id = messageId;
         movedAt.set(row.channel_id, ++moves);
