@@ -353,8 +353,9 @@ export function createPushRegistration(dependencies: PushDependencies): PushRegi
         let token: string | null = null;
         const hasEnded = await dependencies.endAddress(() => {
             isDue = !dependencies.isAnotherSignedIn() && !mayRegisterOnLoad();
-            // read within the turn, as the cookie can name the next person's token before it
-            token = isDue ? own ?? readCookie() : null;
+            // Read within the turn. The cookie names the token in use now, which another tab can have
+            // changed since this page registered its own.
+            token = isDue ? readCookie() ?? own : null;
             return isDue;
         }).then(() => true, () => false);
 

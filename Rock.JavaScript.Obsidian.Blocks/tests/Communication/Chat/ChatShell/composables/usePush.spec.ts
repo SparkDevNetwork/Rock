@@ -934,6 +934,29 @@ describe("whose push this browser carries", () => {
         expect(cookies).toEqual(["fcm-earlier", null]);
     });
 
+    test("Turn off in an older tab, where the browser will not end its address, drops the token another tab registered since", async () => {
+        const flag = choice("on");
+        const { deps, calls, cookies, ended } = dependencies({ permission: "granted", choice: flag });
+        const older = createPushRegistration(deps);
+        await older.start();
+        const other = createPushRegistration(deps);
+        await other.start();
+        await other.turnOff();
+        await other.turnOn();
+        expect(ended).toHaveBeenCalledTimes(1);
+        expect(cookies[cookies.length - 1]).toBe("fcm-token-2");
+
+        deps.endAddress = async isDue => {
+            if (isDue()) {
+                throw new Error("temporary");
+            }
+        };
+        expect(await older.turnOff()).toBeNull();
+
+        expect(calls[calls.length - 1]).toEqual({ name: "chat_unregister_device", args: { p_token: "fcm-token-2" } });
+        expect(cookies[cookies.length - 1]).toBeNull();
+    });
+
     test("Turn off with no token known, in a browser that will not end its address, says that it failed", async () => {
         const { deps, calls } = dependencies({ permission: "granted", choice: choice(), endAddress: async isDue => {
             if (isDue()) {
