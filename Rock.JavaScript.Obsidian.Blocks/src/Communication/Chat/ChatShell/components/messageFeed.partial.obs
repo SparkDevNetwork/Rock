@@ -506,7 +506,7 @@
     padding: 0 20px 0 64px;
 }
 
-.is-phone:not(.is-community) .chat-grp.is-own {
+.chat-feed-frame.is-phone:not(.is-community) .chat-grp.is-own {
     padding: 0 12px 0 44px;
 }
 

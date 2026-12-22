@@ -845,6 +845,20 @@ describe("the components' own styles", () => {
         expect(names.filter(name => !known.has(name))).toEqual([]);
     });
 
+    // Browse channels is marked a phone's itself, around the feed of the channel it previews.
+    test.each([
+        ["a channel's feed, in Browse channels too", "is-community", []],
+        ["a direct message's feed", "", ["0 12px 0 44px"]]
+    ])("on a phone, %s sets the person's own messages in only as its own look does", (_where, look, insets) => {
+        const page = document.createElement("div");
+        page.className = "chat-fd is-phone";
+        page.innerHTML = `<div class="chat-feed-frame is-phone ${look}"><div class="chat-grp is-own"></div></div>`;
+        const own = page.querySelector(".chat-grp")!;
+
+        const onPhone = selectorsOf(readSheet(feedPath)).filter(({ selector, rule }) => selector.includes(".is-phone") && rule.declarations.has("padding") && own.matches(selector));
+        expect(onPhone.map(({ rule }) => rule.declarations.get("padding"))).toEqual(insets);
+    });
+
     // The spacer is an element after the channel's intro, so the intro keeps the top; the feed's
     // spec holds where it stands among the feed's parts.
     test("a short conversation sits at the bottom of the feed, by the composer", () => {

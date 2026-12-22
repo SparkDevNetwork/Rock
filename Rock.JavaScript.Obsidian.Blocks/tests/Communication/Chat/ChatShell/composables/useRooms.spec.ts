@@ -963,6 +963,70 @@ describe("Join", () => {
         expect(s.rooms.joinOf(volunteers)).toEqual({ kind: "failed", text: "Couldn't join. Try again in a moment." });
     });
 
+    // Rock can save a join and its answer be lost, so what the platform says of the person decides,
+    // not the last answer.
+    describe("the platform says the person is in", () => {
+        /** The platform's sidebar with the room in it, as a reload brings it. */
+        function listed(s: Setup): void {
+            s.channels.setSidebar([sidebarRow(team), sidebarRow(volunteers, { name: "Volunteers" })]);
+            s.rooms.sidebarLoaded();
+        }
+
+        const isRowMember = (s: Setup): boolean | undefined => s.rooms.state.directory.rows.find(r => r.channel_id === volunteers)?.is_member;
+
+        test.each(["door.unreachable", "door.unavailable", "door.not_allowed"])("after a join answered %s, the room is joined once the sidebar lists it, not before", async code => {
+            const s = await previewing();
+            void s.rooms.join(volunteers);
+            s.joinCalls[0].answer.resolve(door(code, "An error occurred."));
+            await settle();
+
+            s.channels.setSidebar([sidebarRow(team)]);
+            s.rooms.sidebarLoaded();
+            expect(s.rooms.joinOf(volunteers).kind).toMatch(/failed|refused/);
+
+            listed(s);
+            expect(s.rooms.joinOf(volunteers)).toEqual({ kind: "joined", isFresh: true });
+            expect(isRowMember(s)).toBe(true);
+            expect(s.toasts).toEqual([{ code: "room.joined", text: "Joined Volunteers", icon: "check" }]);
+        });
+
+        test("after a join whose answer was lost, the room is joined once its facts say so", async () => {
+            const s = await previewing();
+            void s.rooms.join(volunteers);
+            s.joinCalls[0].answer.reject(new Error("lost"));
+            await settle();
+
+            s.rooms.roomChanged(volunteers);
+            s.channelCalls[1].answer.resolve({ ok: true, facts: facts(volunteers, "Volunteers", { is_member: true, can_post: true }) });
+            await settle();
+
+            expect(s.rooms.joinOf(volunteers)).toEqual({ kind: "joined", isFresh: true });
+            expect(isRowMember(s)).toBe(true);
+        });
+
+        test("before a join's answer is lost, the room is joined and nothing says it failed", async () => {
+            const s = await previewing();
+            void s.rooms.join(volunteers);
+            listed(s);
+            expect(s.rooms.joinOf(volunteers)).toEqual({ kind: "joining" });
+
+            s.joinCalls[0].answer.reject(new Error("lost"));
+            await settle();
+
+            expect(s.rooms.joinOf(volunteers)).toEqual({ kind: "joined", isFresh: true });
+            expect(s.said).toEqual([]);
+        });
+
+        test("with no join asked here, as when joined on another device, the directory's row turns member with no notice", async () => {
+            const s = await previewing();
+            listed(s);
+
+            expect(isRowMember(s)).toBe(true);
+            expect(s.rooms.joinOf(volunteers)).toEqual({ kind: "idle" });
+            expect(s.toasts).toEqual([]);
+        });
+    });
+
     test("a fresh visit to the directory forgets a join that finished and keeps a refusal", async () => {
         const s = await previewing();
         void s.rooms.join(volunteers);

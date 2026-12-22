@@ -314,7 +314,7 @@ export type Rooms = {
      */
     channelUpdated: (channelId: string | null) => void;
 
-    /** A sidebar reload landed: a pending join it shows as a member is joined, and a saved name the platform has not yet stays. */
+    /** A sidebar reload landed: a join it shows as a member is joined, whatever its door answered, and a saved name the platform has not yet stays. */
     sidebarLoaded: (leaves?: RoomsState["leaves"]) => void;
 
     /** Chat is back: Browse channels reads again a first page the connection failed, as its waiting line promised. */
@@ -604,6 +604,7 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
         if (dependencies.activeChannelId() === channelId && (isPreview || (!held && (!result.facts.is_member || isDirect)))) {
             channels.setPreview(isDirect ? startedRow(channelId, result.facts.people, result.facts) : previewRow(result.facts));
         }
+        membershipRead(channelId);
     }
 
     // #endregion Facts and the preview
@@ -632,11 +633,39 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
 
     /**
      * Join did not reach the door's answer: it says so where it was pressed and aloud, and may be
-     * pressed again, since nothing the door decided stands in the way.
+     * pressed again, since nothing the door decided stands in the way. Rock may have saved the join
+     * all the same, so a room the platform already has the person in is joined.
      */
     function failJoin(channelId: string): void {
+        if (isMember(channelId)) {
+            finishJoin(channelId);
+            return;
+        }
+
         state.joins[channelId] = { kind: "failed", text: joinFailed.alone };
         dependencies.announce(joinFailed.alone);
+    }
+
+    /**
+     * The platform has answered who is in a room. Where the person is, that outweighs a Join the
+     * door refused or never answered, and the directory's row, read before, says so too. A Join
+     * still out is settled by its own answer, and one pending by the sidebar listing its room.
+     */
+    function membershipRead(channelId: string): void {
+        const kind = state.joins[channelId]?.kind;
+        if (!isMember(channelId) || kind === "joining" || kind === "pending" || kind === "joined") {
+            return;
+        }
+
+        if (kind === "failed" || kind === "refused") {
+            finishJoin(channelId);
+            return;
+        }
+
+        const row = state.directory.rows.find(r => r.channel_id === channelId);
+        if (row) {
+            row.is_member = true;
+        }
     }
 
     /** The room is joined and the platform holds it: every copy of it here says so. */
@@ -1120,6 +1149,7 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
                     finishJoin(channelId);
                 }
             }
+            new Set([...Object.keys(state.joins), ...state.directory.rows.map(row => row.channel_id)]).forEach(membershipRead);
 
             savedNames.forEach((name, channelId) => showName(channelId, name, false));
         },
