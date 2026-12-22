@@ -28,7 +28,7 @@
 // leaves it where it is while that is still drawn, else gives it to the start of the column that
 // last held it.
 //
-// The landings on one message that may not be drawn yet are their own, in useLandings, made here
+// The landings on one message that may not be drawn yet are their own, in made here
 // since they open and close the drawer the frame owns.
 //
 // What each kind of panel is, the lists the column opens on the shell and the panels' wiring to the
@@ -45,8 +45,7 @@ import { EscapeLayer, pullEscapeLayer, pushEscapeLayer } from "../ui/focusTrap.p
 import { memberFaces } from "../ui/face.partial";
 import { isMotionReduced } from "../ui/viewport.partial";
 import { firstDrawn, FocusTarget, FocusStopOptions, useFrameFocus } from "./useFrameFocus.partial";
-import { Landings, messageMissingNotice, ReplyCheck, ReplyLanding, useLandings } from "./useLandings.partial";
-import { tooFarBackNotice } from "./useMentions.partial";
+import { Landings, messageMissingNotice, ReplyLanding, useLandings } from "./useLandings.partial";
 import { quoteKey } from "./useMessageActions.partial";
 import { ActivityTab, ColumnList, isConversationList, isListPanel, ListPanelKind, MembersPanelViews, membersPanelViews, PanelKind, panelLists, PersonOrigin, PinsPanelWiring, pinsPanelWiring, SearchPanelWiring, searchPanelWiring, ShownList, tabList, ThreadOrigin, ThreadsPanelWiring, threadsPanelWiring } from "./usePanelsView.partial";
 import { useRoomsView } from "./useRoomsView.partial";
@@ -1040,16 +1039,6 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         shell.value.members.openAdd();
     }
 
-    /**
-     * Says a link's reply is too far back once its landing ran out of the pages it fetches
-     * still looking; the thread stays at its newest. A conversation's landing is never too far back.
-     */
-    async function sayIfTooFarBack(landing: Promise<ReplyCheck>): Promise<void> {
-        if (await landing === "more") {
-            dependencies.showNotice(tooFarBackNotice);
-        }
-    }
-
     function isNewMessageHeldUnder(): boolean {
         const directMessages = shell.value.directMessages;
         return isNewMessageUnder && canKeepNewMessage() && (directMessages.chosen.length > 0 || !!directMessages.boxText.trim());
@@ -1198,7 +1187,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
      */
     async function landOnLinkedReply(reply: ReplyLanding): Promise<void> {
         if (await isLinkedRoomOpen(reply.channelId)) {
-            await sayIfTooFarBack(landOnReply(reply));
+            await landOnReply(reply);
         }
     }
 
@@ -1687,7 +1676,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     // A link to a reply opens its thread, and a link to a message lands on it in its conversation,
     // once the conversation it names is the first to open, as the page load puts it on screen
     // before its history answers; a person who chose another first drops it. Past the pages a
-    // reply's landing fetches the link says the reply is too far back, and a room the person may
+    // reply's landing fetches the landing says the reply is too far back, and a room the person may
     // not read says the message isn't available. Made before the watch below, which would
     // otherwise close the thread this opens.
     watch(activeChannelId, channelId => {

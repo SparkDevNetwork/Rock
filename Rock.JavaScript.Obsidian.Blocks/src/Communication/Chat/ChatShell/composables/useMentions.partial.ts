@@ -178,9 +178,6 @@ export type Mentions = {
     stop: () => void;
 };
 
-// The notice a landing too far back gives is the landing's own; kept importable from here.
-export { tooFarBackNotice } from "./useLandings.partial";
-
 /**
  * An unread mention as the dot weighs it. One that arrived live carries no time, and counts as
  * newer than the last visit until the inbox is opened after it.
