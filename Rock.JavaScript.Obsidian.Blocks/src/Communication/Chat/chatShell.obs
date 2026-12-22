@@ -29,7 +29,7 @@
 </style>
 
 <script setup lang="ts">
-    import { computed, nextTick, onErrorCaptured, ref } from "vue";
+    import { Comment, ComponentInternalInstance, computed, nextTick, onErrorCaptured, ref, VNode } from "vue";
     import ChatFrame from "./ChatShell/frame.partial.obs";
     import type { ReloadLoss } from "./ChatShell/shell.partial";
     import Button from "./ChatShell/ui/button.partial.obs";
@@ -62,13 +62,35 @@
             : text;
     });
 
+    /** The parts drawn broken now, each with what its last failed draw left in its place and why it failed. */
+    const broken = new WeakMap<ComponentInternalInstance, { left: VNode, words: string }>();
+
+    /**
+     * Whether trouble is the same failure going on. A broken part fails again each time the page is
+     * drawn, dismissing the notice included. While it fails, the part still holds what its last
+     * failed draw left; a good draw replaces that and a new part never had it, so the next failure
+     * is news, as is a press that fails in a part that draws.
+     */
+    function isGoingOn(part: ComponentInternalInstance | undefined, words: string): boolean {
+        const last = part && broken.get(part);
+        return !!last && last.left === part.subTree && last.words === words;
+    }
+
     // Vue replaces a failed render with a comment. Keep a working frame mounted and show
     // one notice above all its panes, even when the broken part was the composer itself.
-    onErrorCaptured((error, _instance, info) => {
+    onErrorCaptured((error, instance, info) => {
         console.error(`Chat error (${info})`, error);
+        // Read as it fails, before what the failure leaves takes the place of the draw before it.
+        const part = instance?.$;
+        const words = String(error);
+        const isTold = isGoingOn(part, words);
+        const drawnBefore = part?.subTree;
         void nextTick(() => {
+            if (part?.subTree && part.subTree !== drawnBefore && part.subTree.type === Comment) {
+                broken.set(part, { left: part.subTree, words });
+            }
             if (frame.value?.$el instanceof HTMLElement) {
-                if (!isNoticeShown.value) {
+                if (!isNoticeShown.value && !isTold) {
                     isNoticeShown.value = true;
                     frame.value.announceFailure(failureText.value);
                 }

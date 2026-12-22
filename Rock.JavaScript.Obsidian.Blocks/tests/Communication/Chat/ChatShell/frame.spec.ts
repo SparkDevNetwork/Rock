@@ -1166,6 +1166,65 @@ describe("chat's error boundary", () => {
         expect(console.error).toHaveBeenCalledWith(expect.any(String), problem);
     });
 
+    // Dismissing draws the page again, and the broken part fails again as it is drawn.
+    test.each(["feed", "composer"] as const)("a notice let go stays gone while the same %s goes on failing, and other trouble brings one back", async part => {
+        const w = await mountInRock();
+        await openRow(w, team.channel_id);
+        const child = w.getComponent(part === "feed" ? MessageFeedComponent : ComposerComponent).vm.$;
+        const render = jest.spyOn(child as typeof child & { render: () => unknown }, "render").mockImplementation(() => { throw new Error("no words to draw"); });
+        child.update();
+        await settle();
+        await w.get(".chat-set-note [aria-label='Dismiss']").trigger("click");
+        await settle();
+        expect(w.find(".chat-set-note").exists()).toBe(false);
+
+        const drawn = render.mock.calls.length;
+        child.update();
+        await settle();
+        expect(render.mock.calls.length).toBeGreaterThan(drawn);
+        expect(w.find(".chat-set-note").exists()).toBe(false);
+
+        render.mockImplementation(() => { throw problem; });
+        child.update();
+        await settle();
+        expect(w.get(".chat-set-note").text()).toContain(warning);
+    });
+
+    // The message box is the same one from room to room; the feed is a new one in each.
+    test.each([
+        ["feed", "in the same room"],
+        ["feed", "in another room"],
+        ["composer", "in the same room"],
+        ["composer", "in another room"]
+    ] as const)("a %s that drew again and then breaks the same way %s is told again", async (part, where) => {
+        const w = await mountInRock();
+        const breakPart = async (): Promise<() => Promise<void>> => {
+            const child = w.getComponent(part === "feed" ? MessageFeedComponent : ComposerComponent).vm.$;
+            const render = jest.spyOn(child as typeof child & { render: () => unknown }, "render").mockImplementation(() => { throw new Error("no words to draw"); });
+            child.update();
+            await settle();
+            expect(child.vnode.el?.nodeType).toBe(Node.COMMENT_NODE);
+            return async () => {
+                render.mockRestore();
+                child.update();
+                await settle();
+                expect(child.vnode.el?.nodeType).not.toBe(Node.COMMENT_NODE);
+            };
+        };
+        await openRow(w, team.channel_id);
+        const mend = await breakPart();
+        await w.get(".chat-set-note [aria-label='Dismiss']").trigger("click");
+        await settle();
+        expect(w.find(".chat-set-note").exists()).toBe(false);
+        await mend();
+        if (where === "in another room") {
+            await openRow(w, dmAnna.channel_id);
+        }
+
+        await breakPart();
+        expect(w.get(".chat-set-note").text()).toContain(warning);
+    });
+
     test.each(["frame-main", "frame-panel"])("a rejected send before its row leaves the draft in %s", async pane => {
         const w = await mountInRock();
         await openRow(w, team.channel_id);
