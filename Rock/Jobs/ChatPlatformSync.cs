@@ -93,6 +93,12 @@ namespace Rock.Jobs
                 return;
             }
 
+            if ( configuration.IsDatabaseUnreadable )
+            {
+                Result = "Nothing was sent. " + ChatPlatformConfiguration.DatabaseUnreadableSentence;
+                throw new RockJobWarningException( Result );
+            }
+
             if ( configuration.DatabaseIdentity.IsNullOrWhiteSpace() )
             {
                 ChatPlatformConfigurationService.SaveDatabaseIdentity();

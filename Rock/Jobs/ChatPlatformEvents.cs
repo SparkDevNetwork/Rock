@@ -63,6 +63,12 @@ namespace Rock.Jobs
                 return;
             }
 
+            if ( configuration.IsDatabaseUnreadable )
+            {
+                Result = "Nothing was claimed. " + ChatPlatformConfiguration.DatabaseUnreadableSentence;
+                throw new RockJobWarningException( Result );
+            }
+
             ChatPlatformEventHelper.RunReport report;
             using ( var rockContext = new RockContext() )
             {

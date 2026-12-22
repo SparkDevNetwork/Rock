@@ -197,6 +197,13 @@ namespace Rock.Communication.Chat.Platform.Session
                 return Fail( ChatMintGate.NotConfigured );
             }
 
+            // Everything Rock sends as the church is signed here, so this is where a Rock that may be
+            // a copy is stopped. A person's own session is not: it says nothing for the church.
+            if ( configuration.IsDatabaseUnreadable )
+            {
+                return Fail( ChatMintGate.GateUnavailable );
+            }
+
             var result = new ChatMintResult
             {
                 Gate = ChatMintGate.Ok,

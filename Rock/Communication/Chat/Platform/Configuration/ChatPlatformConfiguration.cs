@@ -173,6 +173,19 @@ namespace Rock.Communication.Chat.Platform.Configuration
         internal const string OnAnotherDatabaseSentence = "Chat is paused, because this Rock runs on a different database than the one chat was turned on for. Chat Configuration says what to do.";
 
         /// <summary>
+        /// True when Rock could not read which database it is running on, so whether this is a copy
+        /// is not known. People keep their chat, and what Rock sends as the church waits until it
+        /// is. Set when the settings are read.
+        /// </summary>
+        [Newtonsoft.Json.JsonIgnore]
+        public bool IsDatabaseUnreadable { get; set; }
+
+        /// <summary>
+        /// What a job or the settings page says where <see cref="IsDatabaseUnreadable"/> is true.
+        /// </summary>
+        internal const string DatabaseUnreadableSentence = "Chat could not read which database this Rock runs on, so it waits to send. It tries again by itself. If this keeps happening, open Exception List for the cause, and check that the login Rock uses for SQL Server may read sys.databases.";
+
+        /// <summary>
         /// True when chat has everything it needs to run: a church to be, somewhere to
         /// reach, a key the browser may use, a key to sign with, and the database it was
         /// turned on for. One question with one answer for everything that runs chat,

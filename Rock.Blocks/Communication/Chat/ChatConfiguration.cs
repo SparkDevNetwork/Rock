@@ -180,7 +180,10 @@ namespace Rock.Blocks.Communication.Chat
                 return ActionForbidden( "You are not authorized to change these settings." );
             }
 
-            ChatPlatformConfigurationService.SaveDatabaseIdentity();
+            if ( !ChatPlatformConfigurationService.SaveDatabaseIdentity() )
+            {
+                return ActionBadRequest( "Rock could not read which database it runs on, so nothing was changed. Try again." );
+            }
 
             return ActionOk();
         }

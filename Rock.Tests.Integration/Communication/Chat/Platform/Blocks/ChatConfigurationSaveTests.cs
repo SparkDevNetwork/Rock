@@ -18,6 +18,7 @@ using System;
 using System.Linq;
 using System.Net;
 using System.Reflection;
+using System.Threading;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -134,6 +135,43 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                     AddInRequest( room, scene.Fixture.AddPerson( "AfterTheMove" ) );
                     Assert.AreEqual( before + 1, scene.WaitForPushes().Count, "and saves reach chat again" );
                 }
+            }
+        }
+
+        [TestMethod]
+        public void WhereTheDatabaseCannotBeNamedPeopleKeepChatAndSendingWaits()
+        {
+            using ( ChatPlatformConfigurationService.OverrideDatabaseIdentity( "LIVE-SQL/Rock" ) )
+            using ( var scene = new ChatDoorScene() )
+            {
+                scene.Override.ResendDelay = TimeSpan.FromMilliseconds( 200 );
+                var room = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Waiting room" );
+                var member = scene.AddChatPerson( "Waiting" );
+                var before = scene.WaitForPushes().Count;
+
+                // An empty name is what a read that failed leaves.
+                ChatPlatformConfigurationService.OverrideDatabaseIdentity( string.Empty );
+
+                var configuration = ChatPlatformConfigurationService.Read();
+                Assert.IsTrue( configuration.IsConfigured, "a moment's trouble with the database does not turn a church's chat off" );
+                Assert.IsNull( ChatSessionHelper.TryMintSyncToken( new ChatSessionContext { Configuration = configuration } ).ChurchToken,
+                    "but this may be a copy, so nothing is sent as the church" );
+
+                AddInRequest( room, member );
+                Assert.AreEqual( before, scene.WaitForPushes().Count );
+
+                var run = Assert.ThrowsExactly<RockJobWarningException>( () => new ChatPlatformSync().Execute() );
+                StringAssert.Contains( run.Message, "Nothing was sent. Chat could not read which database", "the job says so, and its next run asks again" );
+
+                using ( var rockContext = new RockContext() )
+                {
+                    Assert.AreNotEqual( HttpStatusCode.OK, CreateBlock( rockContext ).ConfirmRockMoved().StatusCode, "and nothing can be tied to a database without a name" );
+                }
+
+                ChatPlatformConfigurationService.OverrideDatabaseIdentity( "LIVE-SQL/Rock" );
+                Assert.AreEqual( "LIVE-SQL/Rock", ChatPlatformConfigurationService.Read().DatabaseIdentity, "what chat was turned on for is kept" );
+                Assert.IsTrue( SpinWait.SpinUntil( () => { Thread.Sleep( 50 ); return scene.WaitForPushes().Count > before; }, TimeSpan.FromSeconds( 20 ) ),
+                    "the save was owed, and reaches chat once the database can be named" );
             }
         }
 

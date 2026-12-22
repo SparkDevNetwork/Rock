@@ -961,7 +961,8 @@ namespace Rock.Communication.Chat.Platform.Sync
                     && _configuration.ProjectUrl == configuration.ProjectUrl
                     && _configuration.PublishableKey == configuration.PublishableKey
                     && _configuration.Kid == configuration.Kid
-                    && _configuration.PrivateKey == configuration.PrivateKey;
+                    && _configuration.PrivateKey == configuration.PrivateKey
+                    && _configuration.IsDatabaseUnreadable == configuration.IsDatabaseUnreadable;
             }
 
             /// <summary>

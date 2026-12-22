@@ -92,12 +92,14 @@ namespace Rock.Communication.Chat.Platform.Configuration
                 configuration.PrivateKey = Encryption.DecryptString( configuration.PrivateKey );
             }
 
-            if ( configuration.DatabaseIdentity.IsNotNullOrWhiteSpace() )
+            if ( configuration.HasBeenEnabled )
             {
-                // One that could not be read is not read as different, or a moment's trouble with
-                // the database would turn a church's chat off.
+                // One that could not be read is neither the same nor different, or a moment's trouble
+                // with the database would turn a church's chat off, or let a copy send.
                 var current = ReadDatabaseIdentity();
-                configuration.IsOnAnotherDatabase = current != null
+                configuration.IsDatabaseUnreadable = current.IsNullOrWhiteSpace();
+                configuration.IsOnAnotherDatabase = !configuration.IsDatabaseUnreadable
+                    && configuration.DatabaseIdentity.IsNotNullOrWhiteSpace()
                     && !string.Equals( current, configuration.DatabaseIdentity, StringComparison.OrdinalIgnoreCase );
             }
 
@@ -129,14 +131,19 @@ namespace Rock.Communication.Chat.Platform.Configuration
             {
                 using ( var rockContext = new RockContext() )
                 {
-                    // A developer's LocalDB takes a new instance name each time it starts.
+                    // A developer's LocalDB takes a new instance name each time it starts. The row is
+                    // found by name, because on Azure SQL a database's id there is not DB_ID(), and
+                    // the name stands without it where the login may not see the row.
                     known = rockContext.Database.SqlQuery<string>( @"
 SELECT COALESCE(
-        CAST( [group_database_id] AS NVARCHAR(128) ),
+        ( SELECT CAST( [group_database_id] AS NVARCHAR(128) ) FROM sys.databases WHERE [name] = DB_NAME() ),
         CAST( CASE WHEN SERVERPROPERTY( 'IsLocalDB' ) = 1 THEN SERVERPROPERTY( 'MachineName' ) ELSE SERVERPROPERTY( 'ServerName' ) END AS NVARCHAR(128) )
-    ) + N'/' + [name]
-FROM sys.databases
-WHERE [database_id] = DB_ID()" ).FirstOrDefault();
+    ) + N'/' + DB_NAME()" ).FirstOrDefault();
+                }
+
+                if ( known.IsNullOrWhiteSpace() )
+                {
+                    throw new InvalidOperationException( "SQL Server named neither its server nor its availability group." );
                 }
             }
             catch ( Exception exception )
@@ -175,9 +182,14 @@ WHERE [database_id] = DB_ID()" ).FirstOrDefault();
         /// Ties the chat settings to the database Rock is running on now: when staff say Rock moved,
         /// and once for a church that turned chat on before this was kept.
         /// </summary>
-        public static void SaveDatabaseIdentity()
+        /// <returns>False where the database could not be named, and nothing was changed.</returns>
+        public static bool SaveDatabaseIdentity()
         {
             var identity = ReadDatabaseIdentity();
+            if ( identity.IsNullOrWhiteSpace() )
+            {
+                return false;
+            }
 
             lock ( _saveLock )
             {
@@ -185,6 +197,8 @@ WHERE [database_id] = DB_ID()" ).FirstOrDefault();
                 stored.DatabaseIdentity = identity;
                 Write( stored );
             }
+
+            return true;
         }
 
         /// <summary>
