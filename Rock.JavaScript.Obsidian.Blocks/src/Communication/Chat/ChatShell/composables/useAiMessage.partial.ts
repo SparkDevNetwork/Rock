@@ -128,6 +128,13 @@ export type AiMessageHolder = {
     /** The open message's conversation is out of the person's reach, so it has ended. */
     lose: () => void;
 
+    /**
+     * The open message's conversation can't be opened any more, so the message goes from the page.
+     * An answer still out comes first, as it says whether the words went or were thrown away.
+     * Answers the words the person changed, or "" for none, to one asker only; null once it has gone.
+     */
+    retire: () => Promise<string | null>;
+
     /** The person turned their switch off: everything goes but words they changed. */
     clear: () => void;
 
@@ -162,6 +169,9 @@ export function createAiMessage(dependencies: AiMessageDependencies): AiMessageH
     let isStopped = false;
     let isOpening = false;
     let changing = 0;
+
+    /** The Send or Discard still out, or the last one. */
+    let answering = Promise.resolve();
     let generation = 0;
     let expiry: ReturnType<typeof setTimeout> | undefined;
     let front: ReturnType<typeof setTimeout> | undefined;
@@ -204,6 +214,11 @@ export function createAiMessage(dependencies: AiMessageDependencies): AiMessageH
         state.ended = null;
         isEngaged = false;
         hold();
+    }
+
+    /** Whether a Send or a Discard is on its way, so another waits for its answer. */
+    function isOut(): boolean {
+        return state.isSending || state.isDiscarding;
     }
 
     /** Whether the box holds words the person changed. One that has ended holds no others. */
@@ -352,9 +367,9 @@ export function createAiMessage(dependencies: AiMessageDependencies): AiMessageH
         }
     }
 
-    async function send(body: string, isHere: () => boolean): Promise<void> {
+    async function sendWords(body: string, isHere: () => boolean): Promise<void> {
         const message = state.opened;
-        if (!message || state.isHeld || state.ended || state.isSending || state.isDiscarding || !body.trim()) {
+        if (!message || state.isHeld || state.ended || !body.trim()) {
             return;
         }
 
@@ -400,17 +415,35 @@ export function createAiMessage(dependencies: AiMessageDependencies): AiMessageH
         }
     }
 
-    /** The strip goes only once the platform's copy has, so the words are never gone here and kept there. */
-    async function discard(): Promise<void> {
+    /** Takes one that can't be sent any more off the page. The platform clears it whenever it is read, so this waits for nothing. */
+    function close(message: AiMessage): void {
+        finished.add(message.id);
+        setOpened(null);
+        void refresh();
+    }
+
+    async function retire(): Promise<string | null> {
+        const id = state.opened?.id;
+        if (isOut()) {
+            await answering;
+        }
         const message = state.opened;
-        if (!message || state.isSending || state.isDiscarding) {
+        if (isStopped || !message || message.id !== id) {
+            return null;
+        }
+        const own = isChanged() ? state.text : "";
+        close(message);
+        return own;
+    }
+
+    /** The strip goes only once the platform's copy has, so the words are never gone here and kept there. */
+    async function discardOpened(): Promise<void> {
+        const message = state.opened;
+        if (!message) {
             return;
         }
-        // the platform clears one that has ended whenever it is read, so closing it waits for nothing
         if (state.ended) {
-            finished.add(message.id);
-            setOpened(null);
-            void refresh();
+            close(message);
             return;
         }
 
@@ -476,8 +509,9 @@ export function createAiMessage(dependencies: AiMessageDependencies): AiMessageH
                 hold();
             }
         },
-        send,
-        discard,
+        send: (body, isHere) => isOut() ? Promise.resolve() : answering = sendWords(body, isHere),
+        discard: () => isOut() ? Promise.resolve() : answering = discardOpened(),
+        retire,
         lose: () => end(state.ended ?? "gone"),
         clear,
         stop: () => {

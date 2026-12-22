@@ -463,6 +463,35 @@ describe("sending it", () => {
 });
 
 describe("letting it go", () => {
+    test("one whose room is lost gives the words the person changed to one asker, and never comes back", async () => {
+        const h = await openedOne();
+        h.ai.engage();
+        h.ai.edit("Closes on Friday at noon.");
+
+        expect(await Promise.all([h.ai.retire(), h.ai.retire()])).toEqual(["Closes on Friday at noon.", null]);
+        await h.ai.refresh();
+        expect(h.ai.state.opened).toBeNull();
+        expect(await (await openedOne()).ai.retire()).toBe("");
+    });
+
+    test.each([
+        ["posted", true, null],
+        ["refused", false, "Closes on Friday at noon."]
+    ])("one whose room is lost with its Send still out waits to hear whether it was %s", async (_what, ok, own) => {
+        const h = await openedOne();
+        h.ai.engage();
+        h.ai.edit("Closes on Friday at noon.");
+        let answer!: (result: PreparedSendResult) => void;
+        h.sendAnswer.value = new Promise(resolve => answer = resolve);
+        const sending = h.ai.send("Closes on Friday at noon.", () => true);
+        const retiring = [h.ai.retire(), h.ai.retire()];
+        answer(ok ? { ok: true } : { ok: false, error: { code: "rpc.ai_message_gone", severity: "failed" } });
+        await sending;
+
+        expect(await Promise.all(retiring)).toEqual([own, null]);
+        expect(h.ai.state.opened).toBeNull();
+    });
+
     test("Discard drops the words as the platform drops them", async () => {
         const h = await openedOne();
         h.ai.engage();
