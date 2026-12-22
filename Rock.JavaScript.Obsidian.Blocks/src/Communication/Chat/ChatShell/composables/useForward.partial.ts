@@ -625,9 +625,9 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
             dependencies.notify({ code: "forward-refused", text: refusalOf(refused), icon: "alert", tone: "failure", error: refused[0].error });
         }
         // A send already out when Cancel closed the dialog, which the connection failed: no dialog
-        // holds it, so it is told carrying its failure, and the one connection hold lets it go while
-        // the connection's state shows. Its row waits in its room with Try again.
-        if (unsent.length > 0) {
+        // holds it, so it is told. Its row waits in its room with Not sent and Try again, so while
+        // the connection's state shows, which says why, no notice is kept to say it again after.
+        if (unsent.length > 0 && !dependencies.isConnectionDown()) {
             dependencies.notify({ code: "forward-unsent", text: refusalOf(unsent), icon: "alert", tone: "failure", error: unsent[0].error });
         }
         if (isStillAsked()) {

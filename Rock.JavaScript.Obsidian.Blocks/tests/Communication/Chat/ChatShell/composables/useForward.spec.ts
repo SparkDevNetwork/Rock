@@ -746,9 +746,11 @@ describe("a connection drop partway through a forward", () => {
     });
 
     // The dialog Cancel closed holds no one, so the send already out that the connection failed is
-    // told in a notice carrying its failure: the one connection hold lets it go while the state shows,
-    // and its row waits in its room with Try again. A refusal stays a notice of its own.
-    test("after Cancel, a send already out that the connection failed is told carrying its failure, apart from a refusal", async () => {
+    // told in a notice carrying its failure, and its row waits in its room with Not sent and Try
+    // again. While the state shows no notice is kept, since a kept one would tell the row's news
+    // again as chat comes back. A refusal stays a notice of its own.
+    test.each([["is told carrying its failure, apart from a refusal", false], ["while the connection state shows is left to its own row", true]])("after Cancel, a send already out that the connection failed %s", async (_when, isShown) => {
+        let isDown = false;
         const queue: (() => void)[] = [];
         const { forwards, notices } = setup({
             send: async channelId => {
@@ -756,8 +758,10 @@ describe("a connection drop partway through a forward", () => {
                     return { ok: false, text: "Only leaders post here.", error: { code: "authz.no_post_right", severity: "permission" } };
                 }
                 await new Promise<void>(resolve => queue.push(resolve));
+                isDown = isShown;
                 return { ok: false, text: null, error: offline, key: "try-elders" };
-            }
+            },
+            isConnectionDown: () => isDown
         });
         forwards.ask(prayer, source);
         forwards.chooseRoom(pick(facilities));
@@ -773,9 +777,8 @@ describe("a connection drop partway through a forward", () => {
 
         expect(notices).toEqual([
             expect.objectContaining({ code: "forward-refused", text: "Couldn't forward to Facilities: Only leaders post here.", tone: "failure" }),
-            expect.objectContaining({ code: "forward-unsent", tone: "failure", error: offline })
+            ...isShown ? [] : [expect.objectContaining({ code: "forward-unsent", text: expect.stringMatching(/^Couldn't forward to Elders: /), tone: "failure", error: offline })]
         ]);
-        expect(notices[1].text).toMatch(/^Couldn't forward to Elders: /);
     });
 });
 

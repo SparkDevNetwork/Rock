@@ -464,6 +464,19 @@ export function placeSentence(error: ChatError, failed: string): string {
 }
 
 /**
+ * What a failure held back while chat could not be reached says once it can: words that name what
+ * failed stay, and those that only say chat has trouble, which it no longer has, give way to one
+ * sentence that is true by then.
+ *
+ * @param words What the failure would have said as it happened.
+ *
+ * @returns The sentence.
+ */
+export function wordsOnceBack(words: string): string {
+    return words === failedWords(troubleSentence).alone ? "Something you did while chat was offline wasn't saved. Try it again." : words;
+}
+
+/**
  * Which failure this is to the person: its code and the sentence they are shown. Two failures
  * under one code that read differently, as two refused messages or a lost read from a channel and
  * one from a conversation, are each told and each closed on their own; the same one twice is one.

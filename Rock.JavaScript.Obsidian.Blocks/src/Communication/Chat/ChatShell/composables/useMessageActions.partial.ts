@@ -71,7 +71,7 @@ export type ActionNotice = {
     action?: NoticeAction;
     tone?: NoticeTone;
 
-    /** The failure a toast tells, where it tells one, so the toast is let go while the whole chat's connection state explains it. */
+    /** The failure a toast tells, where it tells one, so the toast waits while the whole chat's connection state explains it. */
     error?: ChatError;
 };
 
