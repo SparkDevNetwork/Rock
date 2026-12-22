@@ -928,10 +928,14 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
             }
 
             // Pending is left as well: Rock has removed the membership, and the platform's
-            // signal takes the room out of the sidebar when it follows.
+            // signal takes the room out of the sidebar when it follows. Otherwise the platform has
+            // taken it, and the sidebar is read again rather than left to a signal that can be lost.
             const leave = state.leaves[channelId];
             Object.assign(leave, { kind: absent.has(leave) ? "idle" : "left" });
             endMembership(channelId);
+            if (!answer.isPending && channels.rowOf(channelId)?.is_member) {
+                dependencies.reloadSidebar();
+            }
             dependencies.notify({ code: "room.left", text: `You left ${title}`, icon: "door" });
 
             // Unless the person has gone to another conversation meanwhile.

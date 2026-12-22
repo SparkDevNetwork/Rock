@@ -7416,6 +7416,55 @@ describe("the live sidebar", () => {
             expect(h.history[channelB]).toHaveLength(1);
         });
 
+        test("a room left goes from the sidebar though the platform's signal is lost", async () => {
+            const h = await startedLive({ leaveChannel: async () => ({ code: "ok", isPending: false }) });
+            const before = h.counts.bootstraps;
+            h.bootstrap.value = { ...snapshot(), channels: snapshot().channels.filter(row => row.channel_id !== channelB) };
+
+            await h.shell.rooms.leave(channelB);
+            await settle();
+
+            expect(h.counts.bootstraps).toBe(before + 1);
+            expect(rowOf(h, channelB)).toBeUndefined();
+        });
+
+        test("a sidebar read asked before the leave does not bring the room back", async () => {
+            const h = await startedLive({ leaveChannel: async () => ({ code: "ok", isPending: false }) });
+            h.heldBootstraps.value = [];
+            personal(h, "channel.updated", { channel_id: channelE });
+            await settle();
+            const older = h.heldBootstraps.value[0];
+            h.heldBootstraps.value = null;
+            h.bootstrap.value = { ...snapshot(), channels: snapshot().channels.filter(row => row.channel_id !== channelB) };
+
+            await h.shell.rooms.leave(channelB);
+            older.resolve(fakeResponse(200, snapshot()));
+            await settle();
+
+            expect(rowOf(h, channelB)).toBeUndefined();
+        });
+
+        test("a leave the platform has not taken yet keeps its row in place, whatever a read in between says, until the signal", async () => {
+            const h = await startedLive({ leaveChannel: async () => ({ code: "ok", isPending: true }) });
+            const before = h.counts.bootstraps;
+
+            await h.shell.rooms.leave(channelB);
+            await settle();
+            expect(h.counts.bootstraps).toBe(before);
+            expect(rowOf(h, channelB)).toBeDefined();
+
+            // another room's change reads the list while the removal is on its way
+            personal(h, "channel.updated", { channel_id: channelE });
+            await settle();
+            expect(h.counts.bootstraps).toBe(before + 1);
+            expect(rowOf(h, channelB)).toBeDefined();
+
+            h.bootstrap.value = { ...snapshot(), channels: snapshot().channels.filter(row => row.channel_id !== channelB) };
+            personal(h, "membership.changed", { channel_id: channelB });
+            await settle();
+            expect(rowOf(h, channelB)).toBeUndefined();
+        });
+
         test("leaving from Browse replaces the room behind it without choosing a conversation", async () => {
             const h = await startedLive({ leaveChannel: async () => ({ code: "ok", isPending: false }) });
             h.shell.rooms.openDirectory();
