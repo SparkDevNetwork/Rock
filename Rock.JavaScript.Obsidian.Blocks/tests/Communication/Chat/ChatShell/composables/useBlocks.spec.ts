@@ -694,6 +694,30 @@ describe("block and unblock", () => {
         expect(blocks.state.listState).toBe("failed");
     });
 
+    // The set already hides somebody the names do not list, so "No one blocked" would be untrue.
+    test("a read again that fails after the set changed says so, keeps the names held, and loads on Try again", async () => {
+        const { blocks } = build([
+            { ok: true, data: { people: [samPerson], blocked_aliases: [sam] } },
+            refusal,
+            { ok: true, data: { people: [], blocked_aliases: [] } }
+        ]);
+        blocks.setAliases([sam]);
+        blocks.state.isListShown = true;
+        await blocks.load();
+
+        blocks.setAliases([sam, "a0000009-0000-4000-8000-000000000000"]);
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(blocks.state.listState).toBe("failed");
+        expect(blocks.state.listError).toEqual(refusal.ok ? null : refusal.error);
+        expect(blocks.state.people).toEqual([samPerson]);
+
+        await blocks.load();
+        expect(blocks.state.listState).toBe("loaded");
+        expect(blocks.state.listError).toBeNull();
+        expect(blocks.state.people).toEqual([]);
+    });
+
     // The view asks whether the connection owner speaks for the failure, so the list keeps it.
     test("a list that fails keeps its failure, and one that then loads drops it", async () => {
         const unreached: CallResult = { ok: false, status: 0, error: { code: "rpc.transport", severity: "failed" }, retryAfterSeconds: null };

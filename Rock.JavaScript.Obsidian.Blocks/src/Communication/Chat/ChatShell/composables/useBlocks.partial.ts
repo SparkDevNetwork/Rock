@@ -67,7 +67,7 @@ export type BlocksState = {
     /** Every alias of every person blocked, in lower case. */
     aliases: string[];
 
-    /** The list Chat settings draws, once read. */
+    /** The list Chat settings draws, once read; kept when a later read fails. */
     people: ChatPerson[];
 
     /** Whether Chat settings is open, which its view says. */
@@ -507,7 +507,8 @@ export function createBlocks(dependencies: BlocksDependencies): Blocks {
         if (result.ok) {
             take(number, result.data);
         }
-        else if (number >= applied && state.listState !== "loaded") {
+        else if (number >= applied) {
+            // a list read before may be out of date, so it says so too, and keeps its people
             state.listState = "failed";
             state.listError = result.error;
         }

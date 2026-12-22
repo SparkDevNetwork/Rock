@@ -1352,6 +1352,28 @@ describe("Blocked people", () => {
         expect(failed.emitted("retryBlocked")).toHaveLength(1);
     });
 
+    test("a read again that fails or is on its way keeps the names held, with Unblock, and never says No one blocked", async () => {
+        const w = mountSettings({ blocked: list() });
+        await openPage(w);
+
+        await w.setProps({ blocked: list({ listState: "failed" }) });
+        await settle();
+        expect(w.get("[data-testid='blocked-failed'] button").text()).toBe("Try again");
+        expect(w.findAll("[data-testid='blocked-row']")).toHaveLength(2);
+        expect(said()).not.toContain("Unblocked");
+
+        await w.setProps({ blocked: list({ listState: "loading" }) });
+        await settle();
+        expect(w.find("[data-testid='blocked-loading']").exists()).toBe(true);
+        await unblockRow(w, 0);
+        expect(w.emitted("unblock")).toEqual([[sam]]);
+
+        await w.setProps({ blocked: list({ people: [], listState: "failed" }) });
+        await leaveEnds();
+        expect(w.find("[data-testid='blocked-failed']").exists()).toBe(true);
+        expect(w.find("[data-testid='blocked-empty']").exists()).toBe(false);
+    });
+
     // While the whole chat's state shows, its one Try again is the only one: a list on its way or
     // failed for the connection says quietly it will load then, like every other panel.
     test("while chat cannot reach its server, a list on its way or failed for the connection says it will load then, with no Try again", async () => {

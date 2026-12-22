@@ -331,19 +331,19 @@
                 <SettingGroup v-else-if="blocked.listState !== 'loaded'" ariaLabel="Blocked people" aria-busy="true" data-testid="blocked-loading">
                     <Skeleton v-for="n in 3" :key="n" shape="person" />
                 </SettingGroup>
-                <EmptyState v-else-if="shownBlocked.length === 0 && !isListDrawn"
+                <EmptyState v-else-if="blocked.people.length === 0 && !isListDrawn"
                             ref="blockedEmpty"
                             icon="ban"
                             title="No one blocked"
                             tabindex="-1"
                             data-testid="blocked-empty" />
-                <SettingGroup v-else
+                <SettingGroup v-if="blocked.people.length > 0 || isListDrawn"
                               ref="blockedList"
                               ariaLabel="Blocked people"
                               isList
                               data-testid="blocked-list"
                               @empty="onListEmpty">
-                    <SettingRow v-for="person in shownBlocked"
+                    <SettingRow v-for="person in blocked.people"
                                 :key="keyOf(person)"
                                 :title="askingGuid === keyOf(person) ? askTitle(person) : blockedName(person)"
                                 :sub="askingGuid === keyOf(person) ? unblockSentence : null"
@@ -945,9 +945,6 @@
         return props.blocked.listState !== "failed" || isHeldByConnection(props.blocked.listError, state);
     });
 
-    /** The rows of blocked people, once the list is read and holds anyone. */
-    const shownBlocked = computed((): ChatPerson[] => props.blocked.listState === "loaded" ? props.blocked.people : []);
-
     /** The Blocked people row's value: how many are blocked, None, or nothing before the list is read. */
     const blockedCount = computed((): string | null => {
         if (props.blocked.listState !== "loaded") {
@@ -1168,8 +1165,8 @@
     // page once the last row has faded, so a keyboard stays in the group. Unblocks out at once are
     // each said as they land, and focus moves only when it went with a row, so one landing never
     // pulls it off a row still there. A refusal leaves the row with its note, and focus on it.
-    watch(() => [shownBlocked.value, unblocking.value.map(pressed => props.blocked.notes[pressed.guid])] as const, (_now, before) => {
-        const shown = new Set(shownBlocked.value.map(person => person.person_alias_guid.toLowerCase()));
+    watch(() => [props.blocked.people, unblocking.value.map(pressed => props.blocked.notes[pressed.guid])] as const, (_now, before) => {
+        const shown = new Set(props.blocked.people.map(person => person.person_alias_guid.toLowerCase()));
         const landed = unblocking.value.filter(pressed => !shown.has(pressed.guid));
         const waiting = unblocking.value.filter(pressed => shown.has(pressed.guid) && !props.blocked.notes[pressed.guid]);
         // set only when one has settled, since setting it asks this again
@@ -1197,8 +1194,8 @@
         buttons[Math.min(index, buttons.length - 1)]?.focus();
     }, { flush: "post" });
 
-    // The list, once drawn, stays until its last row has gone, or until it is taken away with the
-    // page or for a failed read.
+    // The list, once drawn, stays until its last row has gone, or until it is taken away with the page.
+    // A failed or waiting read leaves it under its words, so each person last read can still be unblocked.
     watch(blockedList, list => {
         isListDrawn.value = !!list;
     });
