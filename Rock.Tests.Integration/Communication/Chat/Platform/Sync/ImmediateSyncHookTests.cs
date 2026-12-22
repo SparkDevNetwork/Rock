@@ -844,6 +844,75 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         }
 
         [TestMethod]
+        [DataRow( false, DisplayName = "from another room" )]
+        [DataRow( true, DisplayName = "from the same room" )]
+        public void ARemovalOwedDoesNotWaitForALargerChangeChatCannotTake( bool isSameRoom )
+        {
+            using ( var scene = new Scene() )
+            {
+                var fixture = scene.Fixture;
+                var large = fixture.AddChannel( fixture.SharedGroupTypeId, "Large owed room" );
+                var small = fixture.AddChannel( fixture.SharedGroupTypeId, "Small owed room" );
+                var room = isSameRoom ? large : small;
+                var adaId = fixture.AddPerson( "Ada" );
+                fixture.AddMember( large, adaId );
+                fixture.AddMember( small, adaId );
+                fixture.SeedMembersDirectly( large, adaId, 150 );
+                fixture.MarkChannelDirectly( large );
+                fixture.MarkChannelDirectly( small );
+                scene.Platform.PushStatus = HttpStatusCode.ServiceUnavailable;
+                scene.Override.ResendDelay = TimeSpan.FromSeconds( 2 );
+
+                // Both are owed before anything is sent again: the large change first, as it was made.
+                using ( ChatSyncProjectionFixture.InsideRequest() )
+                using ( var rockContext = new RockContext() )
+                {
+                    new GroupService( rockContext ).Queryable().Single( g => g.Guid == large ).IsChatEnabledOverride = true;
+                    rockContext.SaveChanges();
+                }
+
+                using ( ChatSyncProjectionFixture.InsideRequest() )
+                {
+                    ChatBanRemovalTests.DeleteThroughRock( room, adaId );
+                }
+
+                scene.WaitForPushes();
+                scene.Platform.MostMembers = 100;
+                scene.Platform.PushStatus = HttpStatusCode.OK;
+
+                var ada = fixture.PrimaryAliasGuid( adaId );
+                WaitUntil( () => scene.Platform.Taken.ToList().Any( p => Absent( p.Json, "members" ).Any( k => ( Guid ) k[0] == room && ( Guid ) k[1] == ada ) ),
+                    "the person removed goes on reading the room for as long as chat cannot take the large change" );
+                Assert.AreEqual( 0, MemberAliases( scene.Platform.Taken.ToList(), large ).Count );
+
+                // Nothing owed is dropped with what was taken.
+                scene.Platform.MostMembers = int.MaxValue;
+                WaitUntil( () => MemberAliases( scene.Platform.Taken.ToList(), large ).Count >= 150, "the large change lands once chat can take it", 60 );
+            }
+        }
+
+        [TestMethod]
+        public void SmallChangesOwedAreSentTogether()
+        {
+            using ( var scene = new Scene() )
+            {
+                var fixture = scene.Fixture;
+                var room = fixture.AddChannel( fixture.SharedGroupTypeId, "Busy owed room" );
+                fixture.MarkChannelDirectly( room );
+                var people = new[] { "Ann", "Ben", "Cara", "Dan", "Eve" }.Select( fixture.AddPerson ).ToArray();
+                scene.Platform.PushStatus = HttpStatusCode.ServiceUnavailable;
+                scene.Override.ResendDelay = TimeSpan.FromSeconds( 2 );
+                people.ToList().ForEach( id => AddInRequest( room, id ) );
+
+                scene.WaitForPushes();
+                scene.Platform.PushStatus = HttpStatusCode.OK;
+
+                WaitUntil( () => MemberAliases( scene.Platform.Taken.ToList(), room ).Count == people.Length, "every change owed is sent" );
+                Assert.AreEqual( 1, scene.Platform.Taken.Count, "in one push, so an outage never ends in a push for each save made during it" );
+            }
+        }
+
+        [TestMethod]
         public void OneRowThePlatformRefusesIsLeftOutAndEverythingBesideItLands()
         {
             using ( var scene = new Scene() )
@@ -1515,6 +1584,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             public Guid? RefusedAlias { get; set; }
 
             /// <summary>
+            /// The most memberships a push may carry before it is too slow to be answered.
+            /// </summary>
+            public int MostMembers { get; set; } = int.MaxValue;
+
+            /// <summary>
             /// The pushes that were taken.
             /// </summary>
             public List<RecordedRequest> Taken { get; } = new List<RecordedRequest>();
@@ -1569,6 +1643,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 if ( PushDelay > TimeSpan.Zero )
                 {
                     await Task.Delay( PushDelay, cancellationToken );
+                }
+
+                if ( Rows( recorded.Json, "members" ).Count > MostMembers )
+                {
+                    return Answer( HttpStatusCode.GatewayTimeout, "{}" );
                 }
 
                 if ( PushStatus != HttpStatusCode.OK )
