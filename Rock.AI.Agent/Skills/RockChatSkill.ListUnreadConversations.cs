@@ -56,16 +56,17 @@ internal sealed partial class RockChatSkill
         return RunAsync( "listed_unread", 0, null, async reading =>
         {
             var sidebar = await reading.CallAsync( "chat_get_bootstrap", new JObject { ["p_campus_only"] = false, ["p_status"] = false } );
-            var mentioned = await ReadMentionedRoomsAsync( reading, sidebar );
-
             var rows = Rows( sidebar["channels"] )
-                .Where( r => ( string ) r["can_post_code"] != "authz.dm_blocked" )
-                .Select( r => new { ChannelGuid = ReadGuid( r["channel_id"] ), IsUnread = ( bool? ) r["is_unread"] == true } )
-                .Where( r => r.ChannelGuid.HasValue && ( mentioned.Contains( r.ChannelGuid.Value ) || ( r.IsUnread && !mentionsOnly ) ) )
-                .Select( r => r.ChannelGuid.Value );
+                .Where( r => ( string ) r["can_post_code"] != "authz.dm_blocked" && ReadGuid( r["channel_id"] ).HasValue )
+                .ToDictionary( r => ReadGuid( r["channel_id"] ).Value, r => ( bool? ) r["is_unread"] == true );
+
+            // Asked before the mentions, so a call whose time runs out among them still has a list to give.
+            var known = await reading.Filter.FilterConversationsAsync( rows.Keys );
+            var mentioned = await ReadMentionedRoomsAsync( reading, sidebar, known );
 
             // The sort is a stable one, so within each kind the person's own sidebar order holds.
-            var conversations = ( await reading.Filter.FilterConversationsAsync( rows ) )
+            var conversations = known
+                .Where( c => mentioned.Contains( c.ChannelGuid ) || ( rows[c.ChannelGuid] && !mentionsOnly ) )
                 .OrderBy( c => c.Kind != ChatAiConversation.ChannelKind ? 0 : mentioned.Contains( c.ChannelGuid ) ? 1 : 2 )
                 .Select( c =>
                 {
@@ -85,9 +86,10 @@ internal sealed partial class RockChatSkill
 
     /// <summary>
     /// The rooms where an unread message mentions the person, out of the mentions the AI may be told
-    /// of. A mention by somebody who is withheld would otherwise tell that they wrote.
+    /// of. A mention by somebody who is withheld would otherwise tell that they wrote. Where the
+    /// call's time runs out it is the rooms found by then: every answer says that some may be missing.
     /// </summary>
-    private static async Task<HashSet<Guid>> ReadMentionedRoomsAsync( ChatReading reading, JObject sidebar )
+    private static async Task<HashSet<Guid>> ReadMentionedRoomsAsync( ChatReading reading, JObject sidebar, List<ChatAiConversation> known )
     {
         // The newest few are named one by one, and the rest only counted by room. Neither says who
         // wrote them, so the messages themselves are read.
@@ -115,28 +117,32 @@ internal sealed partial class RockChatSkill
             mentioned.UnionWith( ( await reading.Filter.FilterMessagesAsync( unread ) ).Select( m => m.Conversation.ChannelGuid ) );
         }
 
-        var rooms = named.Select( m => ReadGuid( m["channel_id"] ) ).Where( g => g.HasValue ).Select( g => g.Value ).Union( readUpTo.Keys ).ToList();
+        var rooms = known.Select( c => c.ChannelGuid ).Where( g => readUpTo.ContainsKey( g ) || named.Any( m => ReadGuid( m["channel_id"] ) == g ) ).ToList();
         if ( rooms.Count == 0 )
         {
             return mentioned;
         }
 
-        await ReadAsync( new JObject() );
-
-        // A room the newest hundred did not settle is read by itself, from its newest unread mention.
-        foreach ( var room in await reading.Filter.FilterConversationsAsync( rooms ) )
+        try
         {
-            if ( !mentioned.Contains( room.ChannelGuid ) )
+            await ReadAsync( new JObject() );
+
+            // A room the newest hundred did not settle is read by itself, from its newest unread mention.
+            foreach ( var room in rooms.Where( r => !mentioned.Contains( r ) ) )
             {
-                var newest = named.FirstOrDefault( m => ReadGuid( m["channel_id"] ) == room.ChannelGuid && m["created_at"]?.Type == JTokenType.String );
+                var newest = named.FirstOrDefault( m => ReadGuid( m["channel_id"] ) == room && m["created_at"]?.Type == JTokenType.String );
 
                 await ReadAsync( new JObject
                 {
-                    ["p_channel_id"] = room.ChannelGuid.ToString(),
+                    ["p_channel_id"] = room.ToString(),
                     ["p_before_created_at"] = newest?["created_at"],
                     ["p_before_id"] = newest == null ? ( long? ) null : ( long ) newest["message_id"] + 1
                 } );
             }
+        }
+        catch ( OperationCanceledException )
+        {
+            // The list is given with the mentions found so far.
         }
 
         return mentioned;

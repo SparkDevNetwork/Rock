@@ -82,6 +82,11 @@ namespace Rock.Communication.Chat.Platform.Ai
         // Chat's own site, whose first page holds chat until the church chooses another.
         private const string ChatSiteGuid = "66784033-2604-45DD-B2A8-847AA31B9A9B";
 
+        /// <summary>
+        /// The code of a call the platform had ended before it was finished.
+        /// </summary>
+        internal const string CallEndedCode = "ai.call_ended";
+
         private const string BeginFunction = "chat_ai_begin_call";
 
         private const string FinishFunction = "chat_ai_finish_call";
@@ -138,7 +143,7 @@ namespace Rock.Communication.Chat.Platform.Ai
 
             if ( callId?.Type != JTokenType.String || isPrivateAllowed?.Type != JTokenType.Boolean || maxMessages?.Type != JTokenType.Integer )
             {
-                return Refuse( ChatPersonClient.UnavailableCode, "Chat could not be reached. Try again in a minute." );
+                return RefuseUnreachable();
             }
 
             return new ChatAiAccessResult
@@ -158,11 +163,12 @@ namespace Rock.Communication.Chat.Platform.Ai
         /// <param name="messageCount">How many messages the AI was given.</param>
         /// <param name="isRefused">Whether the call was turned down after it began.</param>
         /// <param name="client">The client that calls the platform as the person.</param>
+        /// <param name="cancellationToken">Ends when the call's time is up, before the platform's own limit.</param>
         /// <returns>
         /// Why what was read may no longer be given, or null where the call was still running: the
         /// person can turn the switch off, or disconnect the app, while it runs.
         /// </returns>
-        internal static async Task<ChatAiAccessResult> FinishAsync( Person person, ChatAiAccessResult access, int messageCount, bool isRefused, ChatPersonClient client )
+        internal static async Task<ChatAiAccessResult> FinishAsync( Person person, ChatAiAccessResult access, int messageCount, bool isRefused, ChatPersonClient client, CancellationToken cancellationToken )
         {
             var arguments = new JObject
             {
@@ -171,9 +177,20 @@ namespace Rock.Communication.Chat.Platform.Ai
                 ["p_is_refused"] = isRefused
             };
 
-            // Told even when the AI stopped waiting: until then the person's next call is refused.
-            // Where it cannot be told, the platform counts the most the call could have given.
-            var answer = await client.CallAsync( person, FinishFunction, arguments, CancellationToken.None ).ConfigureAwait( false );
+            ChatPersonAnswer answer;
+
+            try
+            {
+                // Told even when reading ran out of its time: until then the person's next call is
+                // refused. Where it cannot be told, the platform counts the most the call could have
+                // given.
+                answer = await client.CallAsync( person, FinishFunction, arguments, cancellationToken ).ConfigureAwait( false );
+            }
+            catch ( OperationCanceledException )
+            {
+                return RefuseUnreachable();
+            }
+
             if ( !answer.IsOk )
             {
                 return Refuse( answer );
@@ -183,7 +200,7 @@ namespace Rock.Communication.Chat.Platform.Ai
 
             return wasRunning?.Type == JTokenType.Boolean && ( bool ) wasRunning
                 ? null
-                : Refuse( "ai.call_ended", "This was stopped before it was done, so there is no answer. Ask again if the person still wants it." );
+                : Refuse( CallEndedCode, "This was stopped before it was done, so there is no answer. Ask again if the person still wants it." );
         }
 
         /// <summary>
@@ -414,15 +431,21 @@ namespace Rock.Communication.Chat.Platform.Ai
         }
 
         /// <summary>
-        /// The app's name as Rock knows it, which the app chose: kept to one short, visible line, as
-        /// the person's own screens draw it.
+        /// The app's name as the Accept page showed it, which the app chose: kept to one short,
+        /// visible line, as the person's own screens draw it.
         /// </summary>
         private static string ReadAppName( string clientId, RockContext rockContext )
         {
-            var name = new AuthClientService( rockContext ).Queryable().Where( c => c.ClientId == clientId ).Select( c => c.Name ).FirstOrDefault();
-            var shown = ChatAiText.ToOneLine( name );
+            // An app that describes itself at its own address has no row in Rock, only this answer.
+            var authClient = new AuthClientService( rockContext ).GetByClientId( clientId );
+            var shown = ChatAiText.ToOneLine( authClient?.Name );
 
             return shown.Length > 0 ? shown.Truncate( MaxAppNameLength ) : "An AI app";
+        }
+
+        private static ChatAiAccessResult RefuseUnreachable()
+        {
+            return Refuse( ChatPersonClient.UnavailableCode, "Chat could not be reached. Try again in a minute." );
         }
 
         private static ChatAiAccessResult RefuseSession()

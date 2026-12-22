@@ -99,7 +99,9 @@ public partial class RockChatSkillTests
 
     private int _nextId = 100;
 
-    // The time the next calls may take, or null for the usual.
+    // The time the next calls may read, and may take in all, or null for the usual.
+    private CancellationTokenSource _readTime;
+
     private CancellationTokenSource _callTime;
 
     [TestInitialize]
@@ -190,18 +192,33 @@ public partial class RockChatSkillTests
     public async Task ATool_WhoseTimeIsUp_SaysSoAndIsFinished( string tool )
     {
         // The time runs out as the first thing after the gate is read.
-        _callTime = new CancellationTokenSource();
+        _readTime = new CancellationTokenSource();
         foreach ( var name in new[] { "chat_get_bootstrap", "chat_get_history", "chat_search_messages", "chat_list_mentions" } )
         {
             _platform.On( name, _ =>
             {
-                _callTime.Cancel();
+                _readTime.Cancel();
                 throw new System.Net.Http.HttpRequestException();
             } );
         }
 
         AssertRefused( "Chat took too long to answer. Try again in a minute, or ask for less.", await CallAsync( tool ) );
         Assert.IsTrue( ( bool ) _platform.CallsOf( "chat_ai_finish_call" ).Single()["p_is_refused"] );
+    }
+
+    [TestMethod]
+    public async Task ACall_WhoseEndTakesTooLong_StopsAndGivesNothing()
+    {
+        Say( Commons, _anna, "Hello" );
+        _callTime = new CancellationTokenSource();
+        _platform.On( "chat_ai_finish_call", _ =>
+        {
+            _callTime.Cancel();
+            throw new System.Net.Http.HttpRequestException();
+        } );
+
+        AssertRefused( "Chat could not be reached. Try again in a minute.", await Skill().ListMessages( Key( Commons ) ) );
+        Assert.AreEqual( 1, _platform.CallsOf( "chat_ai_finish_call" ).Count, "asked again after the time was up" );
     }
 
     [TestMethod]
@@ -317,10 +334,7 @@ public partial class RockChatSkillTests
             Wait = ( duration, cancellationToken ) => Task.CompletedTask
         };
 
-        if ( _callTime != null )
-        {
-            skill.StartCallTime = () => _callTime;
-        }
+        skill.StartTime = time => ( time == ChatSkill.ReadingTime ? _readTime : _callTime ) ?? new CancellationTokenSource( time );
 
         return skill;
     }
@@ -501,6 +515,7 @@ public partial class RockChatSkillTests
                     .Select( p => new JObject { ["person_alias_guid"] = p.PrimaryAliasGuid.ToString(), ["nick_name"] = p.NickName, ["campus_id"] = null } ) )
             } )
             .On( "chat_get_person", a => new JObject { ["is_self"] = ( string ) a["p_person_alias_guid"] == _me.PrimaryAliasGuid.ToString(), ["can_message"] = true, ["dm_channel_id"] = null } )
+            .On( "chat_ai_get_message", _ => new JObject { ["is_on"] = true, ["opened"] = null, ["waiting"] = new JObject { ["id"] = "call-1" } } )
             .On( "chat_ai_prepare_message", a => new JObject { ["id"] = Guid.NewGuid().ToString(), ["expires_at"] = "2026-12-21T10:10:00+00:00" } );
     }
 

@@ -71,6 +71,38 @@ public partial class RockChatSkillTests
     }
 
     [TestMethod]
+    [DataRow( "{\"is_on\":false,\"opened\":null,\"waiting\":null}" )]
+    [DataRow( "{\"is_on\":true,\"opened\":{\"id\":\"call-0\"},\"waiting\":{\"id\":\"call-2\"}}" )]
+    public async Task Prepare_WhoseMessageIsGoneAtTheEnd_SaysSo( string held )
+    {
+        // The person turned their AI off meanwhile, which takes the message with it.
+        _platform.On( "chat_ai_finish_call", _ => new JObject { ["was_running"] = false } );
+        _platform.On( "chat_ai_get_message", _ => JToken.Parse( held ) );
+
+        AssertRefused( "The message is no longer in Rock Chat, so there is nothing to send. Prepare it again only if the person asks.", await Skill().AddOrUpdateMessageDraft( "Hi", Key( Commons ) ) );
+        Assert.AreEqual( 1, _platform.CallsOf( "chat_ai_get_message" ).Count );
+    }
+
+    [TestMethod]
+    public async Task Prepare_WhoseMessageWasOpenedMeanwhile_StillSaysItWaits()
+    {
+        _platform.On( "chat_ai_finish_call", _ => new JObject { ["was_running"] = false } );
+        _platform.On( "chat_ai_get_message", _ => JToken.Parse( "{\"is_on\":true,\"opened\":{\"id\":\"call-1\"},\"waiting\":null}" ) );
+
+        AssertSuccess( await Skill().AddOrUpdateMessageDraft( "Hi", Key( Commons ) ) );
+    }
+
+    [TestMethod]
+    public async Task Prepare_WhoseMessageCannotBeAskedAbout_SaysThatItIsNotKnown()
+    {
+        _platform.On( "chat_ai_finish_call", _ => new JObject { ["was_running"] = false } );
+        _platform.On( "chat_ai_get_message", _ => throw new System.Net.Http.HttpRequestException() );
+
+        AssertRefused( "Chat did not say whether the message is ready. Ask the person to look in Rock Chat before preparing it again.", await Skill().AddOrUpdateMessageDraft( "Hi", Key( Commons ) ) );
+        Assert.AreEqual( 1, _platform.CallsOf( "chat_ai_get_message" ).Count );
+    }
+
+    [TestMethod]
     public async Task Prepare_WithNoAnswer_DoesNotSayThatItFailed()
     {
         _platform.On( "chat_ai_prepare_message", _ => throw new System.Net.Http.HttpRequestException() );

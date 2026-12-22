@@ -83,7 +83,7 @@ internal sealed partial class RockChatSkill
                 ["p_channel_id"] = isForPerson ? null : reading.ChannelGuid.ToString(),
                 ["p_person_alias_guid"] = other?.AliasGuid.ToString(),
                 ["p_parent_id"] = threadMessageId
-            }, null, "Chat did not say whether the message is ready. Ask the person to look in Rock Chat before preparing it again." );
+            }, null, PreparedNotKnown );
 
             reading.HasPrepared = true;
 

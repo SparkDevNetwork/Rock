@@ -83,6 +83,53 @@ public partial class RockChatSkillTests
     }
 
     [TestMethod]
+    public async Task ListUnread_WhereAMentionIsOutOfReach_SaysThatSomeMayNotBeShown()
+    {
+        // One behind a hundred withheld ones of its room, and one in a thread the platform no longer names.
+        Say( Commons, _anna, "Ted, long ago", isMention: true );
+        var root = Say( Elders, _anna, "Who comes?" );
+        Say( Elders, _anna, "Ted?", root, isMention: true );
+        for ( var i = 0; i < 100; i++ )
+        {
+            Say( Commons, _noah, "Ted, hidden", isMention: true );
+        }
+
+        _platform.On( "chat_get_bootstrap", _ => new JObject { ["channels"] = new JArray( _sidebar ), ["me"] = new JObject { ["unread_mentions"] = new JArray() } } );
+        _sidebar[0]["mention_count"] = 101;
+
+        var result = await Skill().ListUnreadConversations( mentionsOnly: true );
+
+        Assert.AreEqual( 0, Conversations( result ).Count );
+        Assert.AreEqual( 1, CountNotices( result ) );
+    }
+
+    [TestMethod]
+    [DataRow( 1 )]
+    [DataRow( 2 )]
+    public async Task ListUnread_WhoseTimeIsUpAmongTheMentions_GivesWhatIsComplete( int lastRead )
+    {
+        Say( Commons, _noah, "Ted, hidden", isMention: true );
+        Say( Elders, _anna, "Ted, look", isMention: true );
+        _readTime = new CancellationTokenSource();
+        _platform.On( "chat_list_mentions", _ =>
+        {
+            if ( _platform.CallsOf( "chat_list_mentions" ).Count == lastRead )
+            {
+                _readTime.Cancel();
+                throw new System.Net.Http.HttpRequestException();
+            }
+
+            return new JObject { ["mentions"] = Rows( All( m => ( bool ) m["mentions_me"] ) ), ["has_more"] = false };
+        } );
+
+        var result = await Skill().ListUnreadConversations();
+
+        CollectionAssert.AreEquivalent( new[] { "Anna Decker", "Elders", "Commons" }, Conversations( result ).Select( c => c.Name ).ToList() );
+        Assert.AreEqual( lastRead == 2, Conversations( result ).Single( c => c.Name == "Elders" ).MentionsYou );
+        Assert.AreEqual( 1, CountNotices( result ) );
+    }
+
+    [TestMethod]
     public async Task ListUnread_TellsOfNoMentionThatWasRead()
     {
         var read = Say( Commons, _anna, "Ted, read", isMention: true );
@@ -187,12 +234,12 @@ public partial class RockChatSkillTests
             Say( Commons, i % 10 == 0 ? _anna : _noah, "Message " + i );
         }
 
-        _callTime = new CancellationTokenSource();
+        _readTime = new CancellationTokenSource();
         _platform.On( "chat_get_history", a =>
         {
             if ( _platform.CallsOf( "chat_get_history" ).Count == 2 )
             {
-                _callTime.Cancel();
+                _readTime.Cancel();
                 throw new System.Net.Http.HttpRequestException();
             }
 
@@ -203,7 +250,7 @@ public partial class RockChatSkillTests
         Assert.AreEqual( 5, first.Messages.Count );
         Assert.AreEqual( 5, ( int ) _platform.CallsOf( "chat_ai_finish_call" ).Single()["p_message_count"] );
 
-        _callTime = null;
+        _readTime = null;
         var second = Messages( await Skill().ListMessages( Key( Commons ), cursor: first.NextCursor ) );
 
         CollectionAssert.AreEqual( Enumerable.Range( 0, 12 ).Select( i => "Message " + ( i * 10 ) ).ToList(), Texts( second ).Concat( Texts( first ) ).ToList() );
@@ -214,10 +261,10 @@ public partial class RockChatSkillTests
     public async Task AThread_WhoseTimeIsUp_IsNotToldAsMissing()
     {
         var root = Say( Commons, _anna, "Who comes?" );
-        _callTime = new CancellationTokenSource();
+        _readTime = new CancellationTokenSource();
         _platform.On( "chat_get_history", _ =>
         {
-            _callTime.Cancel();
+            _readTime.Cancel();
             throw new System.Net.Http.HttpRequestException();
         } );
 

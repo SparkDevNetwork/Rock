@@ -70,6 +70,8 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
 
     private const string NotAnswered = "Chat could not answer. Try again in a minute.";
 
+    private const string PreparedNotKnown = "Chat did not say whether the message is ready. Ask the person to look in Rock Chat before preparing it again.";
+
     private const string TookTooLong = "Chat took too long to answer. Try again in a minute, or ask for less.";
 
     private const string CursorPurpose = "Rock.Chat.Ai.Cursor";
@@ -87,8 +89,11 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
     // The most conversations the platform tells the past people of at once.
     private const int MaxPastPeopleConversations = 500;
 
-    // The platform lets a call run for 60 seconds. This leaves time to tell it that the call is over.
-    private static readonly TimeSpan CallTime = TimeSpan.FromSeconds( 40 );
+    // The platform lets a call run for 60 seconds, and all of it ends before that.
+    internal static readonly TimeSpan CallTime = TimeSpan.FromSeconds( 55 );
+
+    // How much of the call's time may go to reading. The rest is for telling the platform it is over.
+    internal static readonly TimeSpan ReadingTime = TimeSpan.FromSeconds( 40 );
 
     #endregion
 
@@ -114,9 +119,9 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
     internal ChatPersonClient Client { get; set; } = ChatPersonClient.Default;
 
     /// <summary>
-    /// Gets or sets how the time one call may take is started. Replaced by tests.
+    /// Gets or sets how a time limit is started. Replaced by tests.
     /// </summary>
-    internal Func<CancellationTokenSource> StartCallTime { get; set; } = () => new CancellationTokenSource( CallTime );
+    internal Func<TimeSpan, CancellationTokenSource> StartTime { get; set; } = time => new CancellationTokenSource( time );
 
     #endregion
 
@@ -149,7 +154,8 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
     private async Task<AgentToolResult> RunAsync( string kind, int maxMessages, string conversationIdKey, Func<ChatReading, Task<AgentToolResult>> work )
     {
         AgentToolResult result;
-        using var callTime = StartCallTime();
+        using var callTime = StartTime( CallTime );
+        using var readTime = StartTime( ReadingTime );
 
         try
         {
@@ -163,12 +169,12 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
             else
             {
                 var call = new ChatAiCall { Kind = kind, MaxMessages = maxMessages, ChannelGuid = ReadChannelGuid( conversationIdKey, rockContext ) };
-                var access = await ChatAiAccess.BeginAsync( AgentRequestContext, _request, call, Client, rockContext, callTime.Token );
+                var access = await ChatAiAccess.BeginAsync( AgentRequestContext, _request, call, Client, rockContext, readTime.Token );
 
-                result = access.IsAllowed ? await RunAsync( new ChatReading( this, call, access, rockContext, callTime.Token ), work ) : Error( access.Message );
+                result = access.IsAllowed ? await RunAsync( new ChatReading( this, call, access, rockContext, readTime.Token ), work, callTime.Token ) : Error( access.Message );
             }
         }
-        catch ( OperationCanceledException ) when ( callTime.IsCancellationRequested )
+        catch ( OperationCanceledException ) when ( readTime.IsCancellationRequested )
         {
             result = Error( TookTooLong );
         }
@@ -183,7 +189,7 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
         return result.WithoutHistoryContent();
     }
 
-    private async Task<AgentToolResult> RunAsync( ChatReading reading, Func<ChatReading, Task<AgentToolResult>> work )
+    private async Task<AgentToolResult> RunAsync( ChatReading reading, Func<ChatReading, Task<AgentToolResult>> work, CancellationToken callTime )
     {
         AgentToolResult result = null;
 
@@ -202,17 +208,52 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
         finally
         {
             var isAnswered = result?.Status == ToolStatus.Success;
-            var ended = await ChatAiAccess.FinishAsync( AgentRequestContext.CurrentPerson, reading.Access, isAnswered ? reading.GivenCount : 0, !isAnswered, Client );
+            var ended = await ChatAiAccess.FinishAsync( AgentRequestContext.CurrentPerson, reading.Access, isAnswered ? reading.GivenCount : 0, !isAnswered, Client, callTime );
 
-            // Turned off, or its app disconnected, while it was reading: what it read is dropped. A
-            // message it prepared waits in chat whatever became of the call, so that is still said.
             if ( isAnswered && ended != null && !reading.HasPrepared )
             {
+                // Turned off, or its app disconnected, while it was reading: what it read is dropped.
                 result = Error( ended.Message );
+            }
+            else if ( isAnswered && ended?.Code == ChatAiAccess.CallEndedCode )
+            {
+                result = await CheckPreparedAsync( reading.Access.CallId, callTime ) ?? result;
             }
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Asks once whether a prepared message is still in chat. A call can be over because its first
+    /// end was not heard, with the message there, or because the person turned their AI off, which
+    /// takes the message with it.
+    /// </summary>
+    /// <param name="callId">The call that prepared it, whose id the message has.</param>
+    /// <param name="callTime">Ends when the call's time is up.</param>
+    /// <returns>What to say instead of that it is ready, or null where it is.</returns>
+    private async Task<AgentToolResult> CheckPreparedAsync( string callId, CancellationToken callTime )
+    {
+        JObject held = null;
+
+        try
+        {
+            var answer = await Client.CallAsync( AgentRequestContext.CurrentPerson, "chat_ai_get_message", new JObject(), callTime, false );
+            held = answer.IsOk ? answer.Value as JObject : null;
+        }
+        catch ( OperationCanceledException )
+        {
+            // No answer, which is told as that.
+        }
+
+        if ( held == null )
+        {
+            return Error( PreparedNotKnown );
+        }
+
+        var isThere = new[] { held["waiting"], held["opened"] }.OfType<JObject>().Any( m => string.Equals( ( string ) m["id"], callId, StringComparison.OrdinalIgnoreCase ) );
+
+        return isThere ? null : Error( "The message is no longer in Rock Chat, so there is nothing to send. Prepare it again only if the person asks." );
     }
 
     /// <summary>
@@ -430,7 +471,7 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
     {
         private readonly RockChatSkill _skill;
 
-        private readonly CancellationToken _callTime;
+        private readonly CancellationToken _readTime;
 
         /// <summary>
         /// Gets what the gate allowed.
@@ -467,10 +508,10 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
         /// </summary>
         public Dictionary<long, bool> Threads { get; } = new Dictionary<long, bool>();
 
-        public ChatReading( RockChatSkill skill, ChatAiCall call, ChatAiAccessResult access, RockContext rockContext, CancellationToken callTime )
+        public ChatReading( RockChatSkill skill, ChatAiCall call, ChatAiAccessResult access, RockContext rockContext, CancellationToken readTime )
         {
             _skill = skill;
-            _callTime = callTime;
+            _readTime = readTime;
             Access = access;
             RockContext = rockContext;
             ChannelGuid = call.ChannelGuid;
@@ -491,7 +532,7 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
 
             try
             {
-                answer = await _skill.Client.CallAsync( _skill.AgentRequestContext.CurrentPerson, functionName, arguments, _callTime );
+                answer = await _skill.Client.CallAsync( _skill.AgentRequestContext.CurrentPerson, functionName, arguments, _readTime );
             }
             catch ( OperationCanceledException ) when ( noAnswer != null )
             {

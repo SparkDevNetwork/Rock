@@ -170,6 +170,19 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
         }
 
         [TestMethod]
+        public async Task SomeoneMadeInactive_IsRefusedAtTheNextCall()
+        {
+            var platform = Platform();
+            Assert.IsTrue( ( await BeginAsync( platform, AppAgent(), TokenRequest() ) ).IsAllowed );
+
+            _person.RecordStatusValueId = ChatSessionFixture.InactiveRecordStatusValueId;
+
+            AssertRefused( "ai.session_refused", await BeginAsync( platform, AppAgent(), TokenRequest() ) );
+            Assert.AreEqual( 1, platform.CallsOf( "chat_ai_begin_call" ).Count() );
+            Assert.AreEqual( "ai.session_refused", CheckAssistant( RequestSignInKind.PageLogin, PageRequest( PersonSessionCreationSource.Component ) )?.Code );
+        }
+
+        [TestMethod]
         [DataRow( true )]
         [DataRow( false )]
         public void SomeoneTakenOutOfThePeopleChatIsOpenTo_IsHiddenFromItAndRefused( bool isPageChosen )
@@ -483,7 +496,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
         public async Task Begin_ByAnApp_SendsItsNameAndTheMomentOfConsent()
         {
             var platform = Platform( isPrivateAllowed: false );
-            _rockContext.Set<AuthClient>().Add( new AuthClient { Id = 1, ClientId = "app", Name = "Claude\u200B\nCode" } );
+            _rockContext.Set<AuthClient>().Add( new AuthClient { Id = 1, ClientId = "app", IsActive = true, Name = "Claude\u200B\nCode" } );
 
             var access = await BeginAsync( platform, AppAgent(), TokenRequest() );
 
@@ -494,6 +507,26 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
             Assert.AreEqual( "app", ( string ) sent["p_app_id"] );
             Assert.AreEqual( "Claude Code", ( string ) sent["p_app_name"] );
             Assert.AreEqual( _consent.ToRockDateTimeOffset(), DateTimeOffset.Parse( ( string ) sent["p_consented_at"] ) );
+        }
+
+        [TestMethod]
+        [DataRow( "Claude Code", "Claude Code" )]
+        [DataRow( "Claude\u200B\\nCode", "Claude Code" )]
+        [DataRow( "", "An AI app" )]
+        public async Task Begin_ByAnAppThatDescribesItself_SendsTheNameTheAcceptPageShows( string name, string expected )
+        {
+            // Such an app has no row in Rock: its id is the address of the document that names it.
+            var clientId = $"https://app.example/{Guid.NewGuid()}";
+            new PrivateType( typeof( AuthClientService ) ).InvokeStatic(
+                "GetAndCacheMetadataClient",
+                $"{{\"client_id\":\"{clientId}\",\"client_name\":\"{name}\",\"redirect_uris\":[\"http://localhost/callback\"]}}",
+                clientId );
+
+            var platform = Platform();
+            var agent = Agent( AgentType.Mcp, RequestSignInKind.OAuth, AgentGuid, AgentGuid, _consent, clientId: clientId );
+
+            Assert.IsTrue( ( await BeginAsync( platform, agent, TokenRequest() ) ).IsAllowed );
+            Assert.AreEqual( expected, ( string ) platform.CallsOf( "chat_ai_begin_call" ).Single()["p_app_name"] );
         }
 
         [TestMethod]
@@ -558,7 +591,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
         {
             var platform = Platform();
 
-            await ChatAiAccess.FinishAsync( _person, new ChatAiAccessResult { CallId = "call-1" }, 7, false, Client( platform ) );
+            await ChatAiAccess.FinishAsync( _person, new ChatAiAccessResult { CallId = "call-1" }, 7, false, Client( platform ), CancellationToken.None );
 
             var sent = platform.CallsOf( "chat_ai_finish_call" ).Single();
             Assert.AreEqual( "call-1", ( string ) sent["p_call_id"] );
@@ -573,17 +606,17 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
         {
             var platform = Platform();
             var access = new ChatAiAccessResult { CallId = "call-1" };
-            Assert.IsNull( await ChatAiAccess.FinishAsync( _person, access, 7, false, Client( platform ) ) );
+            Assert.IsNull( await ChatAiAccess.FinishAsync( _person, access, 7, false, Client( platform ), CancellationToken.None ) );
 
             platform.On( "chat_ai_finish_call", _ => new JObject { ["was_running"] = false } );
-            AssertRefused( "ai.call_ended", await ChatAiAccess.FinishAsync( _person, access, 7, false, Client( platform ) ) );
+            AssertRefused( "ai.call_ended", await ChatAiAccess.FinishAsync( _person, access, 7, false, Client( platform ), CancellationToken.None ) );
 
             // An answer that does not say is not a yes, and neither is none.
             platform.On( "chat_ai_finish_call", _ => new JObject() );
-            AssertRefused( "ai.call_ended", await ChatAiAccess.FinishAsync( _person, access, 7, false, Client( platform ) ) );
+            AssertRefused( "ai.call_ended", await ChatAiAccess.FinishAsync( _person, access, 7, false, Client( platform ), CancellationToken.None ) );
 
             platform.On( "chat_ai_finish_call", _ => throw new FakeChatRefusal( "rpc.maintenance", "Chat is down." ) );
-            AssertRefused( "rpc.maintenance", await ChatAiAccess.FinishAsync( _person, access, 7, false, Client( platform ) ) );
+            AssertRefused( "rpc.maintenance", await ChatAiAccess.FinishAsync( _person, access, 7, false, Client( platform ), CancellationToken.None ) );
         }
 
         #region Where to find it
