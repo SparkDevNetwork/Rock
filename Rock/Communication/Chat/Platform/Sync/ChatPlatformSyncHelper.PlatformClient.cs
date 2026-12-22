@@ -529,10 +529,13 @@ namespace Rock.Communication.Chat.Platform.Sync
             /// </summary>
             /// <param name="push">The rows and the moment they were read at.</param>
             /// <param name="cancellationToken">Ends the push when its time is up.</param>
-            /// <returns>Applied where the platform took the push, and Pending otherwise. Never an exception.</returns>
+            /// <returns>
+            /// Applied where the platform took the push, Refused where it refused the rows themselves,
+            /// RefusedWhole where it refused the push whatever its rows, and Pending otherwise. Never an exception.
+            /// </returns>
             /// <remarks>
-            /// One attempt and no waits: the full sync repairs a push that did not land, so waiting
-            /// to send it again would only hold a thread.
+            /// It sends once and does not wait. A push that did not land is owed by its caller, which
+            /// reads the rows again before sending them, so a resend never states what has changed since.
             /// </remarks>
             public async Task<PushOutcome> PushAsync( PushBody push, CancellationToken cancellationToken )
             {
@@ -554,18 +557,27 @@ namespace Rock.Communication.Chat.Platform.Sync
 
                         using ( var response = await _httpClient.SendAsync( request, cancellationToken ).ConfigureAwait( false ) )
                         {
+                            var body = await ReadBodyAsync( response ).ConfigureAwait( false );
+
+                            // Taken as well where the platform passed rows over because it already
+                            // holds a newer reading of them.
                             if ( response.StatusCode == HttpStatusCode.OK )
                             {
+                                WarnPassedOver( body );
                                 return PushOutcome.Applied;
                             }
 
                             // A refusal names its code in the message, as the data API reports a raise.
-                            var body = await ReadBodyAsync( response ).ConfigureAwait( false );
                             var code = ( string ) body?["message"] ?? ( string ) body?["code"] ?? "HTTP " + ( int ) response.StatusCode;
 
                             LogPushFailure( new InvalidOperationException( "The chat platform refused an immediate chat sync push: " + code ) );
 
-                            return PushOutcome.Pending;
+                            if ( code == "sync.bad_header" || code == "sync.stale_read" )
+                            {
+                                return PushOutcome.RefusedWhole;
+                            }
+
+                            return IsRowRefusal( response.StatusCode, code ) ? PushOutcome.Refused : PushOutcome.Pending;
                         }
                     }
                 }
@@ -574,6 +586,29 @@ namespace Rock.Communication.Chat.Platform.Sync
                     LogPushFailure( exception );
                     return PushOutcome.Pending;
                 }
+            }
+
+            /// <summary>
+            /// Whether a refusal is about the rows a push carries rather than about the church, the
+            /// time, the platform or another write under way, which can all come right without a row
+            /// changing.
+            /// </summary>
+            /// <param name="status">The response's status.</param>
+            /// <param name="code">The code the platform named.</param>
+            /// <returns>True where the same rows would be refused again.</returns>
+            private static bool IsRowRefusal( HttpStatusCode status, string code )
+            {
+                switch ( code )
+                {
+                    case "sync.kill_switch":
+                    case "sync.contract_mismatch":
+                    case "sync.future_read":
+                        return false;
+                }
+
+                return status == HttpStatusCode.BadRequest
+                    || status == HttpStatusCode.RequestEntityTooLarge
+                    || ( int ) status == 422;
             }
 
             /// <summary>

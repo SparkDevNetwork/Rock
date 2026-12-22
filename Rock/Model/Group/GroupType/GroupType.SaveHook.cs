@@ -79,6 +79,8 @@ namespace Rock.Model
                     }
                 }
 
+                Rock.Communication.Chat.Platform.Sync.ChatPlatformSyncHelper.RecordGroupTypeSave( Entry );
+
                 base.PreSave();
             }
 

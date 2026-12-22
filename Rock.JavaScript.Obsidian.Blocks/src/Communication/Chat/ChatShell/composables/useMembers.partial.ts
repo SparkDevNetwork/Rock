@@ -940,7 +940,8 @@ export function createMembers(dependencies: MembersDependencies): Members {
                 return;
             }
 
-            // Pending is done as well: Rock has made the change, and the platform takes it in a moment.
+            // Pending is done in Rock and leaves the list as well, but chat has not taken it yet and
+            // the person can still read the room, so the notice never says it is over.
             if (state.confirming?.person_alias_guid === personAliasGuid) {
                 state.confirming = null;
                 state.isSuccessorAsked = false;
@@ -948,7 +949,11 @@ export function createMembers(dependencies: MembersDependencies): Members {
             dropRow(personAliasGuid);
             dependencies.refreshFacts?.(channelId);
             if (!replacement) {
-                notify({ code: "member.removed", text: `Removed ${fullNameOf(target)}`, icon: "user-minus" });
+                notify({
+                    code: "member.removed",
+                    text: answer.isPending ? `Removing ${fullNameOf(target)}. It can take a few minutes to reach chat.` : `Removed ${fullNameOf(target)}`,
+                    icon: "user-minus"
+                });
                 return;
             }
 

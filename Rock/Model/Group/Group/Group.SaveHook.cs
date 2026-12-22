@@ -290,9 +290,26 @@ namespace Rock.Model
                     var idsToReactivate = _GroupMemberIdsToReactivate.ToList();
                     var newInactiveDateTime = _NewInactiveDateTimeForReactivation;
 
+                    // Asked here because the request may be over by the time the members are active.
+                    var isToldToChat = Rock.Communication.Chat.Platform.Sync.ChatPlatformSyncHelper.IsGroupSavePushed( Entity );
+                    var groupGuid = Entity.Guid;
+
                     // Run validation logic in a separate thread so we don't hold up the UI, as it takes a while if there are a lot of members to process.
                     // The current validation logic downstream from IsValidGroupMember() is very expensive, and is due for refresh.
-                    Task.Run( async () => await ValidateAndReactivateGroupMembers( idsToReactivate, newInactiveDateTime ) );
+                    Task.Run( async () =>
+                    {
+                        await ValidateAndReactivateGroupMembers( idsToReactivate, newInactiveDateTime );
+
+                        if ( isToldToChat )
+                        {
+                            // The group's own save was pushed before its members were active again.
+                            using ( var chatContext = RockApp.Current.CreateRockContext() )
+                            {
+                                Rock.Communication.Chat.Platform.Sync.ChatPlatformSyncHelper.RecordGroupChange( chatContext, groupGuid );
+                                chatContext.SaveChanges();
+                            }
+                        }
+                    } );
                 }
 
                 if ( RockContext.IsRockToChatSyncEnabled && ChatHelper.IsChatEnabled )

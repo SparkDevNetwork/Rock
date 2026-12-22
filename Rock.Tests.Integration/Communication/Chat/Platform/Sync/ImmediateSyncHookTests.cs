@@ -479,10 +479,10 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
 
                 var (outcome, elapsed) = SaveAndFlush( scene );
 
-                Assert.AreEqual( ChatPlatformSyncHelper.PushOutcome.Pending, outcome, "a refused push leaves the change to the full sync" );
+                Assert.AreEqual( ChatPlatformSyncHelper.PushOutcome.Pending, outcome, "a refused push is not yet in chat" );
                 Assert.IsTrue( elapsed < TimeSpan.FromSeconds( 1 ),
                     $"a refusal is known the moment it arrives, so nothing waits out the budget; took {elapsed.TotalMilliseconds:F0} ms" );
-                Assert.AreEqual( 1, scene.Platform.Pushes.Count, "and it is not sent again: the full sync repairs it" );
+                Assert.AreEqual( 1, scene.Platform.Pushes.Count, "and it is not sent again at once: it is owed, and waits before each resend" );
             }
         }
 
@@ -501,10 +501,272 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
 
         #endregion Awaited
 
+        #region Everything a change touched
+
+        [TestMethod]
+        [DataRow( true )]
+        [DataRow( false )]
+        public void AnAdministratorsMembershipMovedToSomeoneElseNamesBothPeople( bool isInRequest )
+        {
+            using ( var scene = new Scene() )
+            {
+                var fixture = scene.Fixture;
+                var formerId = fixture.AddPerson( "Former" );
+                var nextId = fixture.AddPerson( "Next" );
+                EnrolInChat( fixture, formerId );
+                var administrators = Rock.SystemGuid.Group.GROUP_CHAT_ADMINISTRATORS.AsGuid();
+                fixture.AddMember( administrators, formerId );
+                var before = scene.WaitForPushes().Count;
+
+                using ( isInRequest ? ChatSyncProjectionFixture.InsideRequest() : null )
+                using ( var rockContext = new RockContext() )
+                {
+                    new GroupMemberService( rockContext ).Queryable()
+                        .Single( m => m.Group.Guid == administrators && m.PersonId == formerId )
+                        .PersonId = nextId;
+                    rockContext.SaveChanges();
+                }
+
+                var push = scene.WaitForPushes().Skip( before ).Single();
+                var flag = ColumnIndex( "aliases", "is_chat_administrator" );
+                Assert.AreEqual( true, ( bool ) Row( push.Json, "aliases", fixture.PrimaryAliasGuid( nextId ) )[flag], "the new administrator" );
+
+                var former = Row( push.Json, "aliases", fixture.PrimaryAliasGuid( formerId ) );
+                Assert.IsNotNull( former, "the one who no longer is must be named, or chat keeps their powers until the full sync" );
+                Assert.AreEqual( false, ( bool ) former[flag] );
+            }
+        }
+
+        [TestMethod]
+        public void AGroupMovedToATypeWithoutChatNamesItsMembersAbsentAtOnce()
+        {
+            using ( var scene = new Scene() )
+            {
+                var fixture = scene.Fixture;
+                var room = fixture.AddChannel( fixture.SharedGroupTypeId, "Moved room" );
+                var memberId = fixture.AddPerson( "Member" );
+                fixture.AddMember( room, memberId );
+                fixture.MarkChannelDirectly( room );
+
+                using ( ChatSyncProjectionFixture.InsideRequest() )
+                using ( var rockContext = new RockContext() )
+                {
+                    var generalTypeId = GroupTypeCache.GetId( Rock.SystemGuid.GroupType.GROUPTYPE_GENERAL.AsGuid() ).Value;
+                    new GroupService( rockContext ).Queryable().Single( g => g.Guid == room ).GroupTypeId = generalTypeId;
+                    rockContext.SaveChanges();
+                }
+
+                AssertNamesAbsent( scene.WaitForPushes(), room, fixture.PrimaryAliasGuid( memberId ) );
+            }
+        }
+
+        [TestMethod]
+        [DataRow( "for all groups" )]
+        [DataRow( "altogether" )]
+        public void TurningChatOffOnTheGroupTypeClosesItsRoomsAtOnceAndTurningItOnOpensThem( string which )
+        {
+            using ( var scene = new Scene() )
+            {
+                var fixture = scene.Fixture;
+                var room = fixture.AddChannel( fixture.SharedGroupTypeId, "Room of the type" );
+                var memberId = fixture.AddPerson( "Member" );
+                fixture.AddMember( room, memberId );
+                fixture.MarkChannelDirectly( room );
+                var alias = fixture.PrimaryAliasGuid( memberId );
+
+                SwitchType( fixture, which, false );
+                AssertNamesAbsent( scene.WaitForPushes(), room, alias );
+
+                SwitchType( fixture, which, true );
+                var on = scene.WaitForPushes().Last();
+                Assert.IsTrue( Rows( on.Json, "members" ).Any( r => ( Guid ) r[0] == room && ( Guid ) r[1] == alias ), "the member is back as soon as chat is" );
+            }
+        }
+
+        [TestMethod]
+        [DataRow( 0 )]
+        [DataRow( 90 )]
+        public void AReactivatedGroupsMembersAreBackAtOnce( int daysInactive )
+        {
+            using ( var scene = new Scene() )
+            {
+                var fixture = scene.Fixture;
+                var room = fixture.AddChannel( fixture.SharedGroupTypeId, "Reactivated room" );
+                var memberId = fixture.AddPerson( "Member" );
+                fixture.AddMember( room, memberId );
+                fixture.MarkChannelDirectly( room );
+
+                SetGroupActive( room, false );
+
+                using ( var rockContext = new RockContext() )
+                {
+                    rockContext.Database.ExecuteSqlCommand(
+                        "UPDATE [Group] SET [InactiveDateTime] = DATEADD( day, -@p1, [InactiveDateTime] ) WHERE [Guid] = @p0;"
+                        + "UPDATE [GM] SET [InactiveDateTime] = DATEADD( day, -@p1, [GM].[InactiveDateTime] ) FROM [GroupMember] [GM] INNER JOIN [Group] [G] ON [G].[Id] = [GM].[GroupId] WHERE [G].[Guid] = @p0;",
+                        room,
+                        daysInactive );
+                }
+
+                SetGroupActive( room, true );
+
+                var alias = fixture.PrimaryAliasGuid( memberId );
+                WaitUntil( () => scene.Platform.Pushes.Any( p => Rows( p.Json, "members" ).Any( r => ( Guid ) r[0] == room && ( Guid ) r[1] == alias ) ),
+                    "Rock makes the members active after the group's own save, so chat must be told once they are" );
+            }
+        }
+
+        [TestMethod]
+        public void ALargeGroupReactivatedIsSentWholeInPartsOfNoMoreThanTheCeiling()
+        {
+            using ( var scene = new Scene() )
+            {
+                var fixture = scene.Fixture;
+                var room = fixture.AddChannel( fixture.SharedGroupTypeId, "Large room" );
+                var templateId = fixture.AddPerson( "Template" );
+                fixture.AddMember( room, templateId );
+                // With the first member, one row more than a push carries: each is a membership and an
+                // alias, and the room is one more. Rock checks each member before it makes them
+                // active again, which is nearly all the time this takes.
+                var members = ChatPlatformSyncHelper.PushRowCeiling / 2;
+                fixture.SeedMembersDirectly( room, templateId, members - 1 );
+                fixture.MarkChannelDirectly( room );
+
+                SetGroupActive( room, false );
+                scene.WaitForPushes();
+                SetGroupActive( room, true );
+
+                WaitUntil( () => MemberAliases( scene.Platform.Pushes, room ).Count == members, "every member is back without waiting for the full sync", 300 );
+
+                AssertWithinCeiling( scene.Platform.Pushes );
+            }
+        }
+
+        #endregion Everything a change touched
+
+        #region Owed
+
+        [TestMethod]
+        public void AChangeThePlatformCouldNotTakeIsReadAgainAndResentUntilItIsTaken()
+        {
+            using ( var scene = new Scene() )
+            {
+                var fixture = scene.Fixture;
+                var room = fixture.AddChannel( fixture.SharedGroupTypeId, "Owed room" );
+                var adaId = fixture.AddPerson( "Ada" );
+                fixture.AddMember( room, adaId );
+                scene.Platform.PushStatus = HttpStatusCode.ServiceUnavailable;
+                scene.Override.ResendDelay = TimeSpan.FromMilliseconds( 200 );
+
+                using ( ChatSyncProjectionFixture.InsideRequest() )
+                using ( var rockContext = new RockContext() )
+                {
+                    var service = new GroupMemberService( rockContext );
+                    service.DeleteRange( service.Queryable().Where( m => m.Group.Guid == room && m.PersonId == adaId ).ToList() );
+                    rockContext.SaveChanges();
+
+                    Assert.AreEqual( ChatPlatformSyncHelper.PushOutcome.Pending, ChatPlatformSyncHelper.FlushAsync( rockContext ).GetAwaiter().GetResult() );
+                }
+
+                WaitUntil( () => scene.Platform.Pushes.Count >= 2, "a change that did not land is sent again" );
+
+                var refused = scene.Platform.Pushes.Count;
+                scene.Platform.PushStatus = HttpStatusCode.OK;
+                WaitUntil( () => scene.Platform.Pushes.Count > refused, "and again, until the platform takes it" );
+
+                AssertNamesAbsent( scene.Platform.Pushes, room, fixture.PrimaryAliasGuid( adaId ) );
+                Assert.AreNotEqual( scene.Platform.Pushes.First().ReadAt, scene.Platform.Pushes.Last().ReadAt,
+                    "each resend is read afresh, so it can never put back what changed since" );
+            }
+        }
+
+        [TestMethod]
+        public void OneRowThePlatformRefusesIsLeftOutAndEverythingBesideItLands()
+        {
+            using ( var scene = new Scene() )
+            {
+                var fixture = scene.Fixture;
+                var room = fixture.AddChannel( fixture.SharedGroupTypeId, "Mixed room" );
+                var people = new[] { "Ada", "Bo", "Cy", "Dee", "Eve" }.Select( fixture.AddPerson ).ToArray();
+                var refused = fixture.PrimaryAliasGuid( people[2] );
+                scene.Platform.RefusedAlias = refused;
+                scene.Override.ResendDelay = TimeSpan.FromMilliseconds( 200 );
+
+                using ( ChatSyncProjectionFixture.InsideRequest() )
+                using ( var rockContext = new RockContext() )
+                {
+                    AddMembers( rockContext, room, people );
+                    rockContext.SaveChanges();
+                }
+
+                scene.WaitForPushes();
+                var taken = MemberAliases( scene.Platform.Taken, room );
+                CollectionAssert.AreEquivalent( people.Select( fixture.PrimaryAliasGuid ).Where( a => a != refused ).ToList(), taken );
+                Assert.AreEqual( 1, scene.Override.Warnings.Count, "the refused row is named once" );
+
+                var sent = scene.Platform.Pushes.Count;
+                Thread.Sleep( 1000 );
+                Assert.AreEqual( sent, scene.Platform.Pushes.Count, "and is not sent again as it stands, since the platform would refuse it again" );
+            }
+        }
+
+        [TestMethod]
+        public void RowsThePlatformHoldsANewerReadingOfAreCountedInAWarningAndNotSentAgain()
+        {
+            using ( var scene = new Scene() )
+            {
+                var fixture = scene.Fixture;
+                var room = fixture.AddChannel( fixture.SharedGroupTypeId, "Late room" );
+                scene.Platform.PassedOver = 2;
+                scene.Override.ResendDelay = TimeSpan.FromMilliseconds( 200 );
+
+                AddInRequest( room, fixture.AddPerson( "Ada" ) );
+
+                scene.WaitForPushes();
+                Thread.Sleep( 1000 );
+                Assert.AreEqual( 1, scene.Platform.Pushes.Count );
+                StringAssert.Contains( scene.Override.Warnings.Single(), "2 aliases, 2 channels, 2 members" );
+                Assert.IsFalse( scene.Override.Warnings.Single().Contains( "Ada" ), "counts, and never a name" );
+            }
+        }
+
+        [TestMethod]
+        [DataRow( "sync.bad_header" )]
+        [DataRow( "sync.stale_read" )]
+        public void APushRefusedWhateverItsRowsIsNeitherSplitNorSentAgain( string code )
+        {
+            using ( var scene = new Scene() )
+            {
+                var fixture = scene.Fixture;
+                var room = fixture.AddChannel( fixture.SharedGroupTypeId, "Unreadable room" );
+                scene.Platform.PushStatus = HttpStatusCode.BadRequest;
+                scene.Platform.PushCode = code;
+                scene.Override.ResendDelay = TimeSpan.FromMilliseconds( 200 );
+
+                AddInRequest( room, new[] { "Ada", "Bo", "Cy" }.Select( fixture.AddPerson ).ToArray() );
+
+                scene.WaitForPushes();
+                Thread.Sleep( 1000 );
+                Assert.AreEqual( 1, scene.Platform.Pushes.Count );
+                Assert.AreEqual( 1, scene.Override.Warnings.Count );
+            }
+        }
+
+        private static void AddInRequest( Guid room, params int[] personIds )
+        {
+            using ( ChatSyncProjectionFixture.InsideRequest() )
+            using ( var rockContext = new RockContext() )
+            {
+                AddMembers( rockContext, room, personIds );
+                rockContext.SaveChanges();
+            }
+        }
+
+        #endregion Owed
+
         #region Ceiling
 
         [TestMethod]
-        public void APushPastTheRowCeilingSendsNothingAndWarnsOnce()
+        public void APushPastTheRowCeilingIsSentInParts()
         {
             using ( var scene = new Scene() )
             {
@@ -533,9 +795,10 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                     rockContext.SaveChanges();
                 }
 
-                Assert.AreEqual( 0, scene.WaitForPushes().Count, "a push that large is left to the full sync" );
-                Assert.AreEqual( 1, scene.Override.Warnings.Count,
-                    "and says so once, since a push past the ceiling means a bulk write reached the hooks" );
+                var pushes = scene.WaitForPushes();
+                Assert.AreEqual( members, MemberAliases( pushes, channel ).Count, "every member reaches chat at once" );
+                AssertWithinCeiling( pushes );
+                Assert.AreEqual( 0, scene.Override.Warnings.Count );
             }
         }
 
@@ -889,6 +1152,65 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             }
         }
 
+        private static void AssertNamesAbsent( List<RecordedRequest> pushes, Guid room, Guid alias )
+        {
+            Assert.IsTrue( pushes.Count > 0, "the change is told to chat at once" );
+            Assert.IsTrue( Absent( pushes.Last().Json, "members" ).Any( k => ( Guid ) k[0] == room && ( Guid ) k[1] == alias ),
+                "the last push names the person as no longer in the room" );
+        }
+
+        private static void AssertWithinCeiling( List<RecordedRequest> pushes )
+        {
+            foreach ( var push in pushes )
+            {
+                var rows = new[] { "aliases", "channels", "members" }.Sum( s => Rows( push.Json, s ).Count );
+                Assert.IsTrue( rows <= ChatPlatformSyncHelper.PushRowCeiling, $"no part is larger than one push may be: {rows}" );
+            }
+        }
+
+        private static List<Guid> MemberAliases( List<RecordedRequest> pushes, Guid room )
+        {
+            return pushes.SelectMany( p => Rows( p.Json, "members" ) ).Where( r => ( Guid ) r[0] == room ).Select( r => ( Guid ) r[1] ).Distinct().ToList();
+        }
+
+        private static void SetGroupActive( Guid room, bool isActive )
+        {
+            using ( ChatSyncProjectionFixture.InsideRequest() )
+            using ( var rockContext = new RockContext() )
+            {
+                new GroupService( rockContext ).Queryable().Single( g => g.Guid == room ).IsActive = isActive;
+                rockContext.SaveChanges();
+            }
+        }
+
+        private static void SwitchType( ChatSyncProjectionFixture fixture, string which, bool isOn )
+        {
+            using ( ChatSyncProjectionFixture.InsideRequest() )
+            using ( var rockContext = new RockContext() )
+            {
+                var groupType = new GroupTypeService( rockContext ).Get( fixture.SharedGroupTypeId );
+
+                if ( which == "altogether" )
+                {
+                    groupType.IsChatAllowed = isOn;
+                }
+                else
+                {
+                    groupType.IsChatEnabledForAllGroups = isOn;
+                }
+
+                rockContext.SaveChanges();
+            }
+        }
+
+        /// <summary>
+        /// Waits for something that happens on another thread after the save has returned.
+        /// </summary>
+        private static void WaitUntil( Func<bool> isTrue, string because, int seconds = 20 )
+        {
+            Assert.IsTrue( SpinWait.SpinUntil( () => { Thread.Sleep( 50 ); return isTrue(); }, TimeSpan.FromSeconds( seconds ) ), because );
+        }
+
         /// <summary>
         /// Everything a push request must carry to be taken: the method, the address, a JSON body,
         /// the read time and contract headers, and the token the exchange granted, never the
@@ -1014,6 +1336,26 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             public HttpStatusCode PushStatus { get; set; } = HttpStatusCode.OK;
 
             /// <summary>
+            /// The code a push that is not taken is refused with.
+            /// </summary>
+            public string PushCode { get; set; } = "the stand-in refused";
+
+            /// <summary>
+            /// How many rows of each section a push that is taken was too late for.
+            /// </summary>
+            public int PassedOver { get; set; }
+
+            /// <summary>
+            /// A person whose rows are refused for what they hold, whatever else the push carries.
+            /// </summary>
+            public Guid? RefusedAlias { get; set; }
+
+            /// <summary>
+            /// The pushes that were taken.
+            /// </summary>
+            public List<RecordedRequest> Taken { get; } = new List<RecordedRequest>();
+
+            /// <summary>
             /// How long the push takes to be answered.
             /// </summary>
             public TimeSpan PushDelay { get; set; } = TimeSpan.Zero;
@@ -1067,10 +1409,20 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
 
                 if ( PushStatus != HttpStatusCode.OK )
                 {
-                    return Answer( PushStatus, "{\"code\":\"XX000\",\"message\":\"the stand-in refused\",\"details\":null,\"hint\":null}" );
+                    return Answer( PushStatus, "{\"code\":\"XX000\",\"message\":\"" + PushCode + "\",\"details\":null,\"hint\":null}" );
                 }
 
-                var counters = "{\"inserted\":0,\"updated\":0,\"suppressed\":0,\"skipped_stale\":0,\"absent\":0}";
+                if ( RefusedAlias.HasValue && body.IndexOf( RefusedAlias.Value.ToString(), StringComparison.OrdinalIgnoreCase ) >= 0 )
+                {
+                    return Answer( ( HttpStatusCode ) 422, "{\"code\":\"PT422\",\"message\":\"sync.bad_payload\",\"details\":null,\"hint\":null}" );
+                }
+
+                lock ( _sync )
+                {
+                    Taken.Add( recorded );
+                }
+
+                var counters = "{\"inserted\":0,\"updated\":0,\"suppressed\":0,\"skipped_stale\":" + PassedOver + ",\"absent\":0}";
 
                 return Answer( HttpStatusCode.OK, "{\"aliases\":" + counters + ",\"channels\":" + counters + ",\"members\":" + counters + "}" );
             }

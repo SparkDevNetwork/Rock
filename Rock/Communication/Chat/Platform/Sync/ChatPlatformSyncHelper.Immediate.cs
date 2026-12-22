@@ -47,15 +47,19 @@ namespace Rock.Communication.Chat.Platform.Sync
     {
         #region Constants
 
-        // A push reads a handful of keys, and the full sync repairs one that gives up, so it is
-        // never worth the full sync's long wait. Every figure here is an estimate. A background
-        // push is two steps with a limit each, this read and then the request below, so the
-        // longest one takes is the two added: 20 seconds.
+        // A push reads a handful of keys, and one that gives up is owed and sent again, so it is
+        // never worth the full sync's long wait. Every figure here is an estimate. Each part of a
+        // background push is two steps with a limit each, this read and then the request below, so
+        // the longest one takes is the two added: 20 seconds.
         private const int PushProjectionTimeoutSeconds = 10;
 
-        // No save a person makes through Rock's screens comes near this, so a push past it is a bulk
-        // write that reached the hooks, and the full sync carries it instead.
+        // The most rows one push carries. A change that touched more, such as a large group made
+        // active again, is sent in parts.
         internal const int PushRowCeiling = 5000;
+
+        // The most keys one part names. A key is about two rows, a membership and an alias, and more
+        // for a person with several aliases, so a part this size stays under the ceiling. An estimate.
+        private const int PushPartKeys = 1000;
 
         // The request alone, sign-in included; the projection read before it has its own limit.
         internal static readonly TimeSpan BackgroundPushTimeout = TimeSpan.FromSeconds( 10 );
@@ -87,7 +91,8 @@ namespace Rock.Communication.Chat.Platform.Sync
         #region Types
 
         /// <summary>
-        /// The keys one save touched, as the save hooks record them.
+        /// The keys one save touched, as the save hooks record them, or several saves' keys together
+        /// while they are owed.
         /// </summary>
         internal sealed class ImmediateChanges
         {
@@ -124,11 +129,6 @@ namespace Rock.Communication.Chat.Platform.Sync
             internal bool IsFlushRegistered { get; set; }
 
             /// <summary>
-            /// The address of the request that made the save, for the warning a push too large leaves.
-            /// </summary>
-            internal string Source { get; set; }
-
-            /// <summary>
             /// The push the context's last committed save began, which a block action may wait on.
             /// </summary>
             internal Task<PushOutcome> LastPush { get; set; }
@@ -136,7 +136,12 @@ namespace Rock.Communication.Chat.Platform.Sync
             /// <summary>
             /// Whether nothing is recorded.
             /// </summary>
-            internal bool IsEmpty => PersonIds.Count == 0 && GroupGuids.Count == 0 && ChannelGuids.Count == 0 && MemberKeys.Count == 0;
+            internal bool IsEmpty => KeyCount == 0;
+
+            /// <summary>
+            /// How many keys are recorded.
+            /// </summary>
+            internal int KeyCount => PersonIds.Count + GroupGuids.Count + ChannelGuids.Count + MemberKeys.Count;
 
             /// <summary>
             /// Moves the recorded keys into a new set, so the next save on the context records afresh.
@@ -145,10 +150,7 @@ namespace Rock.Communication.Chat.Platform.Sync
             internal ImmediateChanges TakeKeys()
             {
                 var keys = new ImmediateChanges();
-                keys.PersonIds.UnionWith( PersonIds );
-                keys.GroupGuids.UnionWith( GroupGuids );
-                keys.ChannelGuids.UnionWith( ChannelGuids );
-                keys.MemberKeys.UnionWith( MemberKeys );
+                keys.Add( this );
 
                 PersonIds.Clear();
                 GroupGuids.Clear();
@@ -156,6 +158,50 @@ namespace Rock.Communication.Chat.Platform.Sync
                 MemberKeys.Clear();
 
                 return keys;
+            }
+
+            /// <summary>
+            /// Adds another set's keys to these, each once.
+            /// </summary>
+            /// <param name="other">The keys to add.</param>
+            internal void Add( ImmediateChanges other )
+            {
+                PersonIds.UnionWith( other.PersonIds );
+                GroupGuids.UnionWith( other.GroupGuids );
+                ChannelGuids.UnionWith( other.ChannelGuids );
+                MemberKeys.UnionWith( other.MemberKeys );
+            }
+
+            /// <summary>
+            /// Splits the keys into two sets of about the same size.
+            /// </summary>
+            /// <returns>The two halves, which together hold every key once.</returns>
+            internal ImmediateChanges[] Halves()
+            {
+                var halves = new[] { new ImmediateChanges(), new ImmediateChanges() };
+                var next = 0;
+
+                foreach ( var personId in PersonIds )
+                {
+                    halves[next++ % 2].PersonIds.Add( personId );
+                }
+
+                foreach ( var guid in GroupGuids )
+                {
+                    halves[next++ % 2].GroupGuids.Add( guid );
+                }
+
+                foreach ( var guid in ChannelGuids )
+                {
+                    halves[next++ % 2].ChannelGuids.Add( guid );
+                }
+
+                foreach ( var key in MemberKeys )
+                {
+                    halves[next++ % 2].MemberKeys.Add( key );
+                }
+
+                return halves;
             }
         }
 
@@ -279,10 +325,23 @@ namespace Rock.Communication.Chat.Platform.Sync
             Applied,
 
             /// <summary>
-            /// The push failed or did not answer in time. It may still land, and the full sync
-            /// carries the change if it does not.
+            /// The push failed or did not answer in time. It may still land, and is sent again until
+            /// it does.
             /// </summary>
-            Pending
+            Pending,
+
+            /// <summary>
+            /// The platform refused the rows themselves, so sending the same ones again would be
+            /// refused again. Only the sender sees this; a caller that waits is told Pending.
+            /// </summary>
+            Refused,
+
+            /// <summary>
+            /// The platform refused the push for its header or its read time, so it would refuse fewer
+            /// rows as well.
+            /// Only the sender sees this, as with <see cref="Refused"/>.
+            /// </summary>
+            RefusedWhole
         }
 
         /// <summary>
@@ -315,6 +374,11 @@ namespace Rock.Communication.Chat.Platform.Sync
             /// The transport every push is sent through while this is held.
             /// </summary>
             public HttpMessageHandler Handler { get; }
+
+            /// <summary>
+            /// How long a change the platform did not take waits before it is first sent again.
+            /// </summary>
+            public TimeSpan ResendDelay { get; set; } = FirstResendDelay;
 
             /// <summary>
             /// Every warning the immediate sync logged while this was held.
@@ -378,6 +442,9 @@ namespace Rock.Communication.Chat.Platform.Sync
             {
                 Interlocked.CompareExchange( ref _override, null, this );
 
+                // What was owed under this override was owed to its transport.
+                ForgetOwed();
+
                 // The client was built over this override's transport, so the next push builds its own.
                 Interlocked.Exchange( ref _transport, null );
 
@@ -432,13 +499,7 @@ namespace Rock.Communication.Chat.Platform.Sync
         {
             var group = entry?.Entity as Group;
 
-            // The groups that run chat are never channels, so their own saves have nothing to push.
-            var isRecorded = group != null
-                && !IsChatSystemGroup( group.Id )
-                && IsGroupInScope( group.Id, group.GroupTypeId )
-                && RockRequestContextAccessor.Current != null;
-
-            if ( !isRecorded )
+            if ( group == null || !IsGroupSavePushed( group ) )
             {
                 return;
             }
@@ -449,8 +510,8 @@ namespace Rock.Communication.Chat.Platform.Sync
                 return;
             }
 
-            // A rename of a group of thousands would otherwise push every member, past the row
-            // ceiling, and leave the new name waiting for the full sync.
+            // A rename of a group of thousands would otherwise push every member, in many parts, to
+            // say nothing about them.
             if ( IsGroupMembershipChangeInScope( entry ) )
             {
                 changes.GroupGuids.Add( group.Guid );
@@ -462,6 +523,58 @@ namespace Rock.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
+        /// Whether a save of this group made now is pushed: a request makes it, and the group can be
+        /// a chat channel or has been one, as when it moves to a type without chat.
+        /// </summary>
+        /// <param name="group">The group being saved.</param>
+        /// <returns>True where the save is one the immediate sync pushes.</returns>
+        internal static bool IsGroupSavePushed( Group group )
+        {
+            // The groups that run chat are never channels, so their own saves have nothing to push.
+            return !IsChatSystemGroup( group.Id )
+                && ( group.ChatChannelFirstEnabledDateTime.HasValue || IsGroupInScope( group.Id, group.GroupTypeId ) )
+                && RockRequestContextAccessor.Current != null;
+        }
+
+        /// <summary>
+        /// Records every group of a type that has been a chat channel when the type's save turned
+        /// chat on or off, so its rooms close or open at once. Called at the end of the group type
+        /// save hook's pre-save.
+        /// </summary>
+        /// <param name="entry">The save entry.</param>
+        /// <remarks>
+        /// A group that has never been a channel is left to the full sync, which marks and sends it
+        /// as it does for any other setting of a type.
+        /// </remarks>
+        internal static void RecordGroupTypeSave( IEntitySaveEntry entry )
+        {
+            var groupType = entry?.Entity as GroupType;
+            if ( groupType == null || entry.State != EntityContextState.Modified || RockRequestContextAccessor.Current == null )
+            {
+                return;
+            }
+
+            var isSwitched = !IsUnchanged( entry.OriginalValues, nameof( GroupType.IsChatAllowed ), groupType.IsChatAllowed )
+                || !IsUnchanged( entry.OriginalValues, nameof( GroupType.IsChatEnabledForAllGroups ), groupType.IsChatEnabledForAllGroups );
+            if ( !isSwitched )
+            {
+                return;
+            }
+
+            var rockContext = entry.DataContext as RockContext;
+            var changes = ChangesFor( rockContext );
+            if ( changes == null )
+            {
+                return;
+            }
+
+            changes.GroupGuids.UnionWith( new GroupService( rockContext ).AsNoFilter()
+                .Where( g => g.GroupTypeId == groupType.Id && g.ChatChannelFirstEnabledDateTime.HasValue )
+                .Select( g => g.Guid )
+                .ToList() );
+        }
+
+        /// <summary>
         /// Records a membership's save when its group can be a chat channel or is one of the groups
         /// that run chat. Called at the end of the group member save hook's pre-save, after the hook
         /// has set the member's group type.
@@ -470,7 +583,20 @@ namespace Rock.Communication.Chat.Platform.Sync
         internal static void RecordGroupMemberSave( IEntitySaveEntry entry )
         {
             var member = entry?.Entity as GroupMember;
-            if ( member == null || !IsGroupInScope( member.GroupId, member.GroupTypeId ) )
+            if ( member == null )
+            {
+                return;
+            }
+
+            // A membership moved to another group or person leaves its old pair behind, so both are
+            // weighed and named: whoever held it before is as much changed as whoever holds it now.
+            var formerGroupId = OriginalId( entry, nameof( GroupMember.GroupId ) ) ?? member.GroupId;
+            var formerPersonId = OriginalId( entry, nameof( GroupMember.PersonId ) ) ?? member.PersonId;
+            var isMoved = formerGroupId != member.GroupId || formerPersonId != member.PersonId;
+            var isInScope = IsGroupInScope( member.GroupId, member.GroupTypeId );
+            var isFormerInScope = isMoved
+                && ( formerGroupId == member.GroupId ? isInScope : IsGroupInScope( formerGroupId, GroupCache.Get( formerGroupId )?.GroupTypeId ?? 0 ) );
+            if ( !isInScope && !isFormerInScope )
             {
                 return;
             }
@@ -481,9 +607,8 @@ namespace Rock.Communication.Chat.Platform.Sync
             // any change to a row under one, such as the archive a removal now makes of it. Every
             // other save is pushed only from a request, so a job or an import is left to the full
             // sync rather than sending a push for each row it writes.
-            var systemGroups = SystemGroups();
-            var isPushedFromEveryPath = member.GroupId == systemGroups.BanListId
-                || member.GroupId == systemGroups.AdministratorsId
+            var isPushedFromEveryPath = IsBanListOrAdministrators( member.GroupId )
+                || IsBanListOrAdministrators( formerGroupId )
                 || member.IsChatBanned
                 || IsBanLifted( entry );
             if ( !isPushedFromEveryPath && RockRequestContextAccessor.Current == null )
@@ -497,32 +622,39 @@ namespace Rock.Communication.Chat.Platform.Sync
                 return;
             }
 
-            // A membership of a group that runs chat changes the person's own alias row, such as
-            // whether they are banned, rather than a membership row.
-            if ( IsChatSystemGroup( member.GroupId ) )
+            if ( isInScope )
             {
-                changes.PersonIds.Add( member.PersonId );
-                return;
+                AddMembership( changes, member.Group?.Guid, member.GroupId, member.PersonId );
             }
 
-            AddMemberKey( changes, member.Group?.Guid, member.GroupId, member.PersonId );
-
-            if ( entry.State != EntityContextState.Modified )
+            if ( isFormerInScope )
             {
-                return;
+                AddMembership( changes, null, formerGroupId, formerPersonId );
             }
+        }
 
-            // A membership moved to another group or person leaves its old pair behind, and only a
-            // pair the push names is stamped absent.
-            var originalGroupId = entry.OriginalValues.TryGetValue( nameof( GroupMember.GroupId ), out var groupId ) ? groupId as int? : null;
-            var originalPersonId = entry.OriginalValues.TryGetValue( nameof( GroupMember.PersonId ), out var personId ) ? personId as int? : null;
-            var isMoved = ( originalGroupId.HasValue && originalGroupId.Value != member.GroupId )
-                || ( originalPersonId.HasValue && originalPersonId.Value != member.PersonId );
+        /// <summary>
+        /// The group types that exist only for chat, whose memberships a person keeps while their
+        /// record is inactive.
+        /// </summary>
+        /// <returns>The types' ids, or none where the chat provider Rock shipped before this one runs.</returns>
+        /// <remarks>
+        /// An inactive person is hidden and refused at chat's door, so the membership grants them
+        /// nothing here, while it still names a direct conversation's people to everyone else and is
+        /// all that brings the person back. The earlier provider decides who reads a channel from
+        /// the membership alone, so there it must end with the record.
+        /// </remarks>
+        internal static List<int> GroupTypesKeptWhileInactive()
+        {
+            var isKept = !ChatHelper.IsChatEnabled && ChatPlatformConfigurationService.Read().HasBeenEnabled;
 
-            if ( isMoved )
-            {
-                AddMemberKey( changes, null, originalGroupId ?? member.GroupId, originalPersonId ?? member.PersonId );
-            }
+            return isKept
+                ? new[] { Rock.SystemGuid.GroupType.GROUPTYPE_CHAT_DIRECT_MESSAGE, Rock.SystemGuid.GroupType.GROUPTYPE_CHAT_SHARED_CHANNEL }
+                    .Select( guid => GroupTypeCache.GetId( guid.AsGuid() ) )
+                    .Where( id => id.HasValue )
+                    .Select( id => id.Value )
+                    .ToList()
+                : new List<int>();
         }
 
         /// <summary>
@@ -686,7 +818,8 @@ namespace Rock.Communication.Chat.Platform.Sync
         /// <param name="groupGuid">The group.</param>
         /// <remarks>
         /// The save hooks push only from a request, so a workflow that must see its conversation on
-        /// the platform before it posts names the group here.
+        /// the platform before it posts names the group here, and so does a bulk update of a group's
+        /// members, which no hook sees.
         /// </remarks>
         internal static void RecordGroupChange( RockContext rockContext, Guid groupGuid )
         {
@@ -700,7 +833,7 @@ namespace Rock.Communication.Chat.Platform.Sync
         /// <returns>Applied where the platform took the push or there was nothing to push, and Pending otherwise. Never throws.</returns>
         /// <remarks>
         /// A push that outlasts the budget is abandoned, not cancelled: it may still land, and the
-        /// full sync carries the change if it does not.
+        /// change is owed and sent again if it does not.
         /// </remarks>
         internal static Task<PushOutcome> FlushAsync( RockContext rockContext )
         {
@@ -768,6 +901,9 @@ namespace Rock.Communication.Chat.Platform.Sync
                 throw new InvalidOperationException( "the immediate sync's transport is already overridden, and two overrides could not tell whose push is whose" );
             }
 
+            // Whatever was owed before is owed to the real platform, never to a test's.
+            ForgetOwed();
+
             // Dropped so the first push under the override signs in through it.
             Interlocked.Exchange( ref _transport, null );
 
@@ -810,7 +946,6 @@ namespace Rock.Communication.Chat.Platform.Sync
             if ( !changes.IsFlushRegistered )
             {
                 changes.IsFlushRegistered = true;
-                changes.Source = RockRequestContextAccessor.Current?.RequestUri?.AbsolutePath;
                 rockContext.ExecuteAfterCommit( () => Flush( changes ) );
             }
 
@@ -840,23 +975,92 @@ namespace Rock.Communication.Chat.Platform.Sync
 
             var keys = changes.TakeKeys();
             var configuration = changes.Configuration;
-            var source = changes.Source;
 
-            var push = Task.Run( () => PushChangesAsync( configuration, keys, source ) );
+            var push = Task.Run( () => PushChangesAsync( configuration, keys ) );
             changes.LastPush = push;
 
             Volatile.Read( ref _override )?.Began( push );
         }
 
         /// <summary>
-        /// Reads back what a commit touched and pushes it, absorbing every failure, since the full
-        /// sync repairs a push that did not land.
+        /// Reads back what a commit touched and pushes it, absorbing every failure. What did not
+        /// land is owed, and sent again until it does.
         /// </summary>
         /// <param name="configuration">The church's chat settings.</param>
         /// <param name="keys">What the commit touched.</param>
-        /// <param name="source">Where the save came from, for a warning.</param>
         /// <returns>Applied where the platform took the push or there was nothing to push.</returns>
-        private static async Task<PushOutcome> PushChangesAsync( ChatPlatformConfiguration configuration, ImmediateChanges keys, string source )
+        private static async Task<PushOutcome> PushChangesAsync( ChatPlatformConfiguration configuration, ImmediateChanges keys )
+        {
+            var untaken = await SendAsync( configuration, keys ).ConfigureAwait( false );
+
+            if ( untaken.IsEmpty )
+            {
+                return PushOutcome.Applied;
+            }
+
+            Owe( untaken );
+
+            return PushOutcome.Pending;
+        }
+
+        /// <summary>
+        /// Reads some keys and pushes them, in as many parts as their rows need.
+        /// </summary>
+        /// <param name="configuration">The church's chat settings.</param>
+        /// <param name="keys">What to read and push.</param>
+        /// <returns>The keys the platform did not take, for the caller to send again. Never throws.</returns>
+        private static async Task<ImmediateChanges> SendAsync( ChatPlatformConfiguration configuration, ImmediateChanges keys )
+        {
+            var untaken = new ImmediateChanges();
+            var parts = new Stack<ImmediateChanges>();
+
+            try
+            {
+                parts.Push( WithLargeGroupsByMember( keys ) );
+            }
+            catch ( Exception exception )
+            {
+                LogPushFailure( exception );
+                return keys;
+            }
+
+            while ( parts.Count > 0 )
+            {
+                var part = parts.Pop();
+                var outcome = part.KeyCount > PushPartKeys ? null : await SendPartAsync( configuration, part ).ConfigureAwait( false );
+
+                if ( outcome == PushOutcome.Pending )
+                {
+                    untaken.Add( part );
+                }
+                else if ( outcome != PushOutcome.Applied )
+                {
+                    // Too large, or holding a row the platform refuses. Halved until the parts fit,
+                    // or until the refused row is alone and everything beside it has landed.
+                    if ( part.KeyCount > 1 && outcome != PushOutcome.RefusedWhole )
+                    {
+                        foreach ( var half in part.Halves() )
+                        {
+                            parts.Push( half );
+                        }
+                    }
+                    else
+                    {
+                        WarnRefused( part );
+                    }
+                }
+            }
+
+            return untaken;
+        }
+
+        /// <summary>
+        /// Reads one part and pushes it.
+        /// </summary>
+        /// <param name="configuration">The church's chat settings.</param>
+        /// <param name="part">The part's keys.</param>
+        /// <returns>What became of it, or null where its rows are more than one push carries.</returns>
+        private static async Task<PushOutcome?> SendPartAsync( ChatPlatformConfiguration configuration, ImmediateChanges part )
         {
             try
             {
@@ -865,7 +1069,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                 // Disposed before any request is sent, so a slow platform never holds a connection.
                 using ( var rockContext = new RockContext() )
                 {
-                    push = ProjectChanges( rockContext, configuration, keys );
+                    push = ProjectChanges( rockContext, configuration, part );
                 }
 
                 if ( push.RowCount == 0 && push.AbsentCount == 0 )
@@ -873,17 +1077,9 @@ namespace Rock.Communication.Chat.Platform.Sync
                     return PushOutcome.Applied;
                 }
 
-                if ( push.RowCount > PushRowCeiling )
+                if ( push.RowCount + push.AbsentCount > PushRowCeiling && part.KeyCount > 1 )
                 {
-                    var warning = string.Format(
-                        "A chat push of {0} rows from {1} was not sent, because no ordinary save touches that many; the next full chat sync carries it.",
-                        push.RowCount,
-                        source ?? "a save outside a web request" );
-
-                    RockLogger.LoggerFactory.CreateLogger( typeof( ChatPlatformSyncHelper ).FullName ).LogWarning( warning );
-                    Volatile.Read( ref _override )?.Warned( warning );
-
-                    return PushOutcome.Pending;
+                    return null;
                 }
 
                 using ( var timeout = new CancellationTokenSource( BackgroundPushTimeout ) )
@@ -896,6 +1092,95 @@ namespace Rock.Communication.Chat.Platform.Sync
                 LogPushFailure( exception );
                 return PushOutcome.Pending;
             }
+        }
+
+        /// <summary>
+        /// The keys with their groups named by channel and member instead where those groups hold
+        /// more people than one part does, so they can be sent in parts.
+        /// </summary>
+        /// <param name="keys">The keys.</param>
+        /// <returns>The same keys where the groups are small enough to read whole.</returns>
+        private static ImmediateChanges WithLargeGroupsByMember( ImmediateChanges keys )
+        {
+            if ( keys.GroupGuids.Count == 0 )
+            {
+                return keys;
+            }
+
+            var groupGuids = keys.GroupGuids.ToList();
+
+            using ( var rockContext = new RockContext() )
+            {
+                // Every row counts, inactive and archived included, since a member who has gone is
+                // named absent.
+                var members = new GroupMemberService( rockContext ).AsNoFilter()
+                    .Where( m => groupGuids.Contains( m.Group.Guid ) );
+
+                if ( members.Count() <= PushPartKeys )
+                {
+                    return keys;
+                }
+
+                var byMember = new ImmediateChanges();
+                byMember.Add( keys );
+                byMember.GroupGuids.Clear();
+                byMember.ChannelGuids.UnionWith( groupGuids );
+
+                foreach ( var member in members.Select( m => new { m.Group.Guid, m.PersonId } ).Distinct() )
+                {
+                    byMember.MemberKeys.Add( (member.Guid, member.PersonId) );
+                }
+
+                return byMember;
+            }
+        }
+
+        /// <summary>
+        /// Says that the platform refuses some rows, which only a change to them can mend, naming
+        /// the first of what they are about.
+        /// </summary>
+        /// <param name="key">The keys, one unless they could not be sent apart.</param>
+        private static void WarnRefused( ImmediateChanges key )
+        {
+            var warning = string.Format(
+                "The chat platform refused the rows of {0}. They are not sent again until they change; the next full chat sync states them again.",
+                key.PersonIds.Select( id => "person " + id )
+                    .Concat( key.GroupGuids.Concat( key.ChannelGuids ).Select( guid => "group " + guid ) )
+                    .Concat( key.MemberKeys.Select( k => string.Format( "person {0} in group {1}", k.PersonId, k.GroupGuid ) ) )
+                    .First() );
+
+            Warn( warning );
+        }
+
+        /// <summary>
+        /// Says how many rows of a push the platform passed over for a newer reading it holds.
+        /// </summary>
+        /// <param name="counts">The platform's counts by section, or null where it sent none.</param>
+        /// <remarks>
+        /// Two saves that crossed on the way do this and need nothing. Many in a row mean the
+        /// database's clock went back, when every change is passed over until it catches up.
+        /// </remarks>
+        private static void WarnPassedOver( JObject counts )
+        {
+            var passedOver = ( counts?.Properties() ?? Enumerable.Empty<JProperty>() )
+                .Select( section => new { section.Name, Count = ( int? ) ( section.Value as JObject )?["skipped_stale"] ?? 0 } )
+                .Where( section => section.Count > 0 )
+                .Select( section => section.Count + " " + section.Name )
+                .ToList();
+
+            if ( passedOver.Count > 0 )
+            {
+                Warn( string.Format( "The chat platform passed over rows of an immediate chat sync push, because it holds a newer reading of them: {0}. If this repeats, check that the database server's clock did not go back.", string.Join( ", ", passedOver ) ) );
+            }
+        }
+
+        /// <summary>
+        /// Logs a warning, and tells a test that is listening.
+        /// </summary>
+        private static void Warn( string warning )
+        {
+            RockLogger.LoggerFactory.CreateLogger( typeof( ChatPlatformSyncHelper ).FullName ).LogWarning( warning );
+            Volatile.Read( ref _override )?.Warned( warning );
         }
 
         /// <summary>
@@ -964,10 +1249,37 @@ namespace Rock.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
-        /// Records a membership pair by its group's guid, which names it even once the group is gone.
+        /// Whether a group is the Chat Ban List or Chat Administrators.
         /// </summary>
-        private static void AddMemberKey( ImmediateChanges changes, Guid? groupGuid, int groupId, int personId )
+        private static bool IsBanListOrAdministrators( int groupId )
         {
+            var groups = SystemGroups();
+
+            return groupId == groups.BanListId || groupId == groups.AdministratorsId;
+        }
+
+        /// <summary>
+        /// An id as it was before the save, or null where the entry carries none, as for a new row.
+        /// </summary>
+        private static int? OriginalId( IEntitySaveEntry entry, string name )
+        {
+            return entry.State == EntityContextState.Modified && entry.OriginalValues.TryGetValue( name, out var value ) ? value as int? : null;
+        }
+
+        /// <summary>
+        /// Records what one person's membership of one group changes in chat.
+        /// </summary>
+        private static void AddMembership( ImmediateChanges changes, Guid? groupGuid, int groupId, int personId )
+        {
+            // A membership of a group that runs chat changes the person's own alias row, such as
+            // whether they are banned, rather than a membership row.
+            if ( IsChatSystemGroup( groupId ) )
+            {
+                changes.PersonIds.Add( personId );
+                return;
+            }
+
+            // The group's guid names the pair even once the group is gone.
             var guid = groupGuid ?? GroupCache.Get( groupId )?.Guid;
 
             if ( guid.HasValue )

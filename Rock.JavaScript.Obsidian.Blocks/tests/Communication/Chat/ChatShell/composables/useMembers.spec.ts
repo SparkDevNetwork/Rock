@@ -981,7 +981,7 @@ describe("removing someone", () => {
         expect(members.state.removals[guid(2)]).toBeUndefined();
     });
 
-    test("a removal the platform has yet to take is done too: the row leaves and the toast names the person", async () => {
+    test("a removal the platform has yet to take leaves the list, and the toast says it is still on its way", async () => {
         const { members, notices } = doorHarness({ calls: [page([tom, anna])], answers: [pendingOk] });
         await members.open(channel);
 
@@ -989,7 +989,7 @@ describe("removing someone", () => {
         await members.remove();
 
         expect(names(members.state.rows)).toEqual(["Tom"]);
-        expect(notices).toEqual([{ code: "member.removed", text: "Removed Anna Reyes", icon: "user-minus" }]);
+        expect(notices).toEqual([{ code: "member.removed", text: "Removing Anna Reyes. It can take a few minutes to reach chat.", icon: "user-minus" }]);
     });
 
     test("a person removed under a query leaves the search's rows as well", async () => {
