@@ -140,7 +140,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                         return false;
                     }
 
-                    owed = await SendAsync( configuration, owed ).ConfigureAwait( false );
+                    owed = ( await SendAsync( configuration, owed ).ConfigureAwait( false ) ).Untaken;
                 }
                 catch ( Exception exception )
                 {

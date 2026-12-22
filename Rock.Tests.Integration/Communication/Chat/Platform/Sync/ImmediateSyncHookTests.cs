@@ -487,6 +487,22 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         }
 
         [TestMethod]
+        [DataRow( "sync.bad_payload" )]
+        [DataRow( "sync.bad_header" )]
+        public void AnAwaitedPushWhoseRowsThePlatformRefusesIsPendingThoughItIsNotSentAgain( string code )
+        {
+            using ( var scene = new Scene() )
+            {
+                scene.Platform.PushStatus = HttpStatusCode.BadRequest;
+                scene.Platform.PushCode = code;
+
+                var (outcome, _) = SaveAndFlush( scene );
+
+                Assert.AreEqual( ChatPlatformSyncHelper.PushOutcome.Pending, outcome, "chat has not taken it, so nobody may be told it is done" );
+            }
+        }
+
+        [TestMethod]
         public void AnAwaitedPushThePlatformTakesIsApplied()
         {
             using ( var scene = new Scene() )

@@ -219,6 +219,36 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         #region Merge paths
 
         [TestMethod]
+        public void AMergeReadsTheSurvivorsMembershipsOnlyOnceItHasCommitted()
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var fixture = scene.Fixture;
+                var room = fixture.AddChannel( fixture.SharedGroupTypeId, "Moved by the merge" );
+                var survivorId = fixture.AddPerson( "Survivor" );
+                var loserId = fixture.AddPerson( "Merged" );
+                fixture.AddMember( room, loserId );
+                var before = scene.WaitForPushes().Count;
+
+                // The survivor is recorded before the membership is theirs, so only a read made after
+                // the commit can find it.
+                using ( ChatSyncProjectionFixture.InsideRequest() )
+                using ( var rockContext = new RockContext() )
+                {
+                    rockContext.WrapTransaction( () =>
+                    {
+                        ChatPlatformSyncHelper.RecordPersonMerge( rockContext, survivorId );
+                        rockContext.Database.ExecuteSqlCommand( "EXEC dbo.spCrm_PersonMerge @p0, @p1", loserId, survivorId );
+                    } );
+                }
+
+                var merge = scene.WaitForPushes().Skip( before ).Single();
+                Assert.IsTrue( merge.Members.Any( m => ( Guid ) m[0] == room && ( Guid ) m[1] == scene.Alias( survivorId ) ),
+                    "a read of chat's inside the merge's transaction could fail the merge" );
+            }
+        }
+
+        [TestMethod]
         public void ANamelessMergeTellsChatAboutTheSurvivor()
         {
             using ( var scene = new ChatDoorScene() )

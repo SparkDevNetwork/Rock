@@ -102,6 +102,13 @@ namespace Rock.Communication.Chat.Platform.Sync
             public HashSet<int> PersonIds { get; } = new HashSet<int>();
 
             /// <summary>
+            /// People whose every membership may have changed as well. Read out into
+            /// <see cref="PersonIds"/> and <see cref="MemberKeys"/> when the push is built, after the
+            /// commit, so the caller's transaction carries no read of chat's.
+            /// </summary>
+            public HashSet<int> WholePersonIds { get; } = new HashSet<int>();
+
+            /// <summary>
             /// Groups whose whole membership may have changed, with their channel, by guid so a
             /// deleted group can still be named.
             /// </summary>
@@ -141,7 +148,7 @@ namespace Rock.Communication.Chat.Platform.Sync
             /// <summary>
             /// How many keys are recorded.
             /// </summary>
-            internal int KeyCount => PersonIds.Count + GroupGuids.Count + ChannelGuids.Count + MemberKeys.Count;
+            internal int KeyCount => PersonIds.Count + WholePersonIds.Count + GroupGuids.Count + ChannelGuids.Count + MemberKeys.Count;
 
             /// <summary>
             /// Moves the recorded keys into a new set, so the next save on the context records afresh.
@@ -153,6 +160,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                 keys.Add( this );
 
                 PersonIds.Clear();
+                WholePersonIds.Clear();
                 GroupGuids.Clear();
                 ChannelGuids.Clear();
                 MemberKeys.Clear();
@@ -167,13 +175,15 @@ namespace Rock.Communication.Chat.Platform.Sync
             internal void Add( ImmediateChanges other )
             {
                 PersonIds.UnionWith( other.PersonIds );
+                WholePersonIds.UnionWith( other.WholePersonIds );
                 GroupGuids.UnionWith( other.GroupGuids );
                 ChannelGuids.UnionWith( other.ChannelGuids );
                 MemberKeys.UnionWith( other.MemberKeys );
             }
 
             /// <summary>
-            /// Splits the keys into two sets of about the same size.
+            /// Splits the keys into two sets of about the same size, once <see cref="WholePersonIds"/>
+            /// has been read out.
             /// </summary>
             /// <returns>The two halves, which together hold every key once.</returns>
             internal ImmediateChanges[] Halves()
@@ -733,40 +743,19 @@ namespace Rock.Communication.Chat.Platform.Sync
 
         /// <summary>
         /// Records that a person's aliases and memberships changed where no save hook sees it, so
-        /// they are pushed after the context's transaction commits.
+        /// they are read and pushed after the context's transaction commits.
         /// </summary>
         /// <param name="rockContext">The context whose commit the push follows.</param>
         /// <param name="personId">The person.</param>
         /// <remarks>
         /// The person merge runs a procedure that moves aliases and memberships past Entity
-        /// Framework, so it records the surviving person here, inside its transaction.
+        /// Framework, so it records the surviving person here, inside its transaction. Only the
+        /// person is kept then: a read of chat's that failed there would fail the merge.
         /// </remarks>
         [Rock.Attribute.RockInternal( "20.0", true )]
         public static void RecordPersonChange( RockContext rockContext, int personId )
         {
-            var changes = ChangesFor( rockContext );
-            if ( changes == null )
-            {
-                return;
-            }
-
-            changes.PersonIds.Add( personId );
-
-            // A person's key carries their aliases alone, so each membership that can be a channel's
-            // is named too, read inside the caller's transaction where the merge has already moved it.
-            // Archived ones count, since a ban outlives the place it was given in.
-            var memberships = new GroupMemberService( rockContext ).AsNoFilter()
-                .Where( m => m.PersonId == personId )
-                .Select( m => new { m.GroupId, m.GroupTypeId, GroupGuid = m.Group.Guid } )
-                .ToList();
-
-            foreach ( var membership in memberships )
-            {
-                if ( !IsChatSystemGroup( membership.GroupId ) && IsGroupInScope( membership.GroupId, membership.GroupTypeId ) )
-                {
-                    changes.MemberKeys.Add( (membership.GroupGuid, personId) );
-                }
-            }
+            ChangesFor( rockContext )?.WholePersonIds.Add( personId );
         }
 
         /// <summary>
@@ -963,16 +952,14 @@ namespace Rock.Communication.Chat.Platform.Sync
         /// <returns>Applied where the platform took the push or there was nothing to push.</returns>
         private static async Task<PushOutcome> PushChangesAsync( ChatPlatformConfiguration configuration, ImmediateChanges keys )
         {
-            var untaken = await SendAsync( configuration, keys ).ConfigureAwait( false );
+            var sent = await SendAsync( configuration, keys ).ConfigureAwait( false );
 
-            if ( untaken.IsEmpty )
+            if ( !sent.Untaken.IsEmpty )
             {
-                return PushOutcome.Applied;
+                Owe( sent.Untaken );
             }
 
-            Owe( untaken );
-
-            return PushOutcome.Pending;
+            return sent.Untaken.IsEmpty && !sent.IsAnyRefused ? PushOutcome.Applied : PushOutcome.Pending;
         }
 
         /// <summary>
@@ -980,20 +967,24 @@ namespace Rock.Communication.Chat.Platform.Sync
         /// </summary>
         /// <param name="configuration">The church's chat settings.</param>
         /// <param name="keys">What to read and push.</param>
-        /// <returns>The keys the platform did not take, for the caller to send again. Never throws.</returns>
-        private static async Task<ImmediateChanges> SendAsync( ChatPlatformConfiguration configuration, ImmediateChanges keys )
+        /// <returns>
+        /// The keys the platform did not take, for the caller to send again, and whether it refused
+        /// any, which are not among them. Never throws.
+        /// </returns>
+        private static async Task<(ImmediateChanges Untaken, bool IsAnyRefused)> SendAsync( ChatPlatformConfiguration configuration, ImmediateChanges keys )
         {
             var untaken = new ImmediateChanges();
+            var isAnyRefused = false;
             var parts = new Stack<ImmediateChanges>();
 
             try
             {
-                parts.Push( WithLargeGroupsByMember( keys ) );
+                parts.Push( WithLargeGroupsByMember( WithMembershipsOfWholePeople( keys ) ) );
             }
             catch ( Exception exception )
             {
                 LogPushFailure( exception );
-                return keys;
+                return (keys, false);
             }
 
             while ( parts.Count > 0 )
@@ -1018,12 +1009,13 @@ namespace Rock.Communication.Chat.Platform.Sync
                     }
                     else
                     {
+                        isAnyRefused = true;
                         WarnRefused( part );
                     }
                 }
             }
 
-            return untaken;
+            return (untaken, isAnyRefused);
         }
 
         /// <summary>
@@ -1064,6 +1056,44 @@ namespace Rock.Communication.Chat.Platform.Sync
                 LogPushFailure( exception );
                 return PushOutcome.Pending;
             }
+        }
+
+        /// <summary>
+        /// The keys with each person who was named whole named by themselves and their memberships.
+        /// </summary>
+        /// <param name="keys">The keys.</param>
+        /// <returns>The same keys where nobody was named whole.</returns>
+        private static ImmediateChanges WithMembershipsOfWholePeople( ImmediateChanges keys )
+        {
+            if ( keys.WholePersonIds.Count == 0 )
+            {
+                return keys;
+            }
+
+            var personIds = keys.WholePersonIds.ToList();
+            var byMember = new ImmediateChanges();
+            byMember.Add( keys );
+            byMember.WholePersonIds.Clear();
+            byMember.PersonIds.UnionWith( personIds );
+
+            using ( var rockContext = new RockContext() )
+            {
+                // Archived ones count, since a ban outlives the place it was given in.
+                var memberships = new GroupMemberService( rockContext ).AsNoFilter()
+                    .Where( m => personIds.Contains( m.PersonId ) )
+                    .Select( m => new { m.PersonId, m.GroupId, m.GroupTypeId, GroupGuid = m.Group.Guid } )
+                    .ToList();
+
+                foreach ( var membership in memberships )
+                {
+                    if ( !IsChatSystemGroup( membership.GroupId ) && IsGroupInScope( membership.GroupId, membership.GroupTypeId ) )
+                    {
+                        byMember.MemberKeys.Add( (membership.GroupGuid, membership.PersonId) );
+                    }
+                }
+            }
+
+            return byMember;
         }
 
         /// <summary>
