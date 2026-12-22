@@ -17,8 +17,9 @@
 
 // What the desktop app around the page lets chat change: its light or dark, and whether it opens
 // as the computer starts. The app keeps both and its tray changes them too, so they are read from it
-// on each opening. Each is null in a browser, or in an app older than it, and then no row is drawn.
-// One copy for the page, so Settings and the welcome guide show the same answer at once.
+// on each opening, and again when the app says its tray changed one. Each is null in a browser, or
+// in an app older than it, and then no row is drawn. One copy for the page, so Settings and the
+// welcome guide show the same answer at once.
 
 import { readonly, Ref, ref } from "vue";
 import { LightOrDark } from "./useComputerChoices.partial";
@@ -56,25 +57,29 @@ const isStartupRefused = ref(false);
 export function useDesktopApp(): DesktopApp {
     const app = window.rockChatDesktop;
 
+    /** Asks the app for both, and to be told when they change there. */
+    function read(): void {
+        app?.changed?.(read);
+        // a refusal is told where it was asked; read afresh, the choice is what holds now
+        isStartupRefused.value = false;
+        const asked = app?.appearance?.();
+        const atStart = app?.startup?.();
+        if (!asked) {
+            appearance.value = null;
+        }
+        if (!atStart) {
+            isOpenedAtStart.value = null;
+        }
+        void asked?.then(value => appearance.value = value);
+        void atStart?.then(value => isOpenedAtStart.value = value);
+    }
+
     return {
         appearance: readonly(appearance),
         isOpenedAtStart: readonly(isOpenedAtStart),
         isStartupRefused: readonly(isStartupRefused),
         canWelcome: !!app?.sample && !!app.startup && !!app.appearance,
-        read: () => {
-            // a refusal is told where it was asked; read afresh, the choice is what holds now
-            isStartupRefused.value = false;
-            const asked = app?.appearance?.();
-            const atStart = app?.startup?.();
-            if (!asked) {
-                appearance.value = null;
-            }
-            if (!atStart) {
-                isOpenedAtStart.value = null;
-            }
-            void asked?.then(value => appearance.value = value);
-            void atStart?.then(value => isOpenedAtStart.value = value);
-        },
+        read,
         setAppearance: value => {
             appearance.value = value;
             // a choice the app could not take goes back to what it still is

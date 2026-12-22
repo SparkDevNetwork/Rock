@@ -71,6 +71,30 @@ test("one copy for the page: a choice made through one is what another shows at 
     expect(settings.appearance.value).toBe("dark");
 });
 
+test("a choice changed from the app's tray shows at once where it is already drawn", async () => {
+    standInApp();
+    let tellPage: (() => void) | undefined;
+    let opensAtStart = false;
+    let look = "light";
+    Object.assign(window.rockChatDesktop!, {
+        appearance: async () => look,
+        startup: async () => opensAtStart,
+        changed: (handler: () => void) => {
+            tellPage = handler;
+        }
+    });
+    const desktop = useDesktopApp();
+    desktop.read();
+    await flushPromises();
+    expect([desktop.appearance.value, desktop.isOpenedAtStart.value]).toEqual(["light", false]);
+
+    look = "dark";
+    opensAtStart = true;
+    tellPage?.();
+    await flushPromises();
+    expect([desktop.appearance.value, desktop.isOpenedAtStart.value]).toEqual(["dark", true]);
+});
+
 test("startup the computer refuses goes back to what holds, and says it was refused until asked again", async () => {
     const app = standInApp({ refusesStartup: true });
     const desktop = useDesktopApp();

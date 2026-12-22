@@ -59,6 +59,9 @@ declare global {
              */
             startup?: (value?: boolean) => Promise<boolean>;
 
+            /** Has the app call this when its own menus changed either of those two; not in an app older than it. */
+            changed?: (handler: () => void) => void;
+
             /** Shows a sample notification on this computer, silent and sent nowhere; not in an app older than the welcome guide. */
             sample?: () => void;
         };
