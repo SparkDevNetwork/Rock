@@ -6,11 +6,11 @@
               :isDraftKept="false"
               :title="message.conversationName"
               :isChannel="isChannel"
-              :isLocked="isLocked"
-              :lockedReason="isGone ? null : lockedReason"
+              :isLocked="isLocked && !ended"
+              :lockedReason="ended ? null : lockedReason"
               :maxLength="maxLength"
               :text="text"
-              :isDisabled="isSending || isGone"
+              :isDisabled="isSending || !!ended"
               :isSendHeld="isHeld"
               :isFocusStop="!isHeld"
               :emojiSource="emojiSource"
@@ -34,15 +34,15 @@
                 <span class="chat-composer-quote-mark"><Icon name="sparkles" size="sm" /></span>
                 <span class="chat-composer-quote-main">
                     <b>{{ title }}</b>
-                    <span v-if="isGone">Ask your AI to prepare it again.</span>
+                    <span v-if="ended">{{ ended.detail }}{{ isDraftKept ? " Your draft is kept." : "" }}</span>
                     <span v-else>{{ writtenBy }} <span data-testid="your-ai-audience">{{ audience }}</span>{{ isDraftKept ? " Your draft is kept." : "" }}{{ isPhone ? " Tap the box to check it, then Send." : "" }}</span>
                 </span>
-                <Button kind="ghost" size="sm" :disabled="isSending" data-testid="your-ai-discard" @click="emit('discard')">{{ isGone ? "Close" : "Discard" }}</Button>
+                <Button kind="ghost" size="sm" :disabled="isSending" data-testid="your-ai-discard" @click="emit('discard')">{{ ended ? "Close" : "Discard" }}</Button>
             </div>
-            <InlineNotice v-if="refusal && !isBarred" class="chat-composer-note" :note="{ kind: 'error', text: refusal }" data-testid="your-ai-notice" />
+            <InlineNotice v-if="refusal && !isBarred && refusal !== ended?.detail" class="chat-composer-note" :note="{ kind: 'error', text: refusal }" data-testid="your-ai-notice" />
         </template>
         <template v-if="isHeld" #hint>
-            <template v-if="!isGone">Click the box to check it, then <kbd>{{ sendKeys.send }}</kbd> to send</template>
+            <span><template v-if="!ended">Click the box to check it, then <kbd>{{ sendKeys.send }}</kbd> to send</template></span>
         </template>
     </Composer>
 </template>
@@ -78,7 +78,7 @@
     // tells anyone they are typing.
     import { computed, onMounted, PropType, ref, watch } from "vue";
     import { AiMessage } from "../aiCalls.partial";
-    import { agoWords, audienceWords, readyTitle } from "../aiWords.partial";
+    import { agoWords, audienceWords, EndedWords, endedSentence, readyTitle } from "../aiWords.partial";
     import { useChatSession } from "../chatSession.partial";
     import { ComposerLater, wallTimeOf } from "../sendLater.partial";
     import { useSendKeys } from "../shortcuts.partial";
@@ -108,10 +108,10 @@
             default: null
         },
 
-        /** Whether it can no longer be sent, which the strip says until it is closed. */
-        isGone: {
-            type: Boolean,
-            default: false
+        /** Why it can't be sent any more, which the strip says until it is closed, or null. */
+        ended: {
+            type: Object as PropType<EndedWords | null>,
+            default: null
         },
 
         /** Whether Send and Enter do nothing yet. */
@@ -178,7 +178,7 @@
         (e: "engage"): void;
         (e: "edit", text: string): void;
         (e: "send", body: string): void;
-        /** Discard, or Close on one that is gone. */
+        /** Discard, or Close on one that has ended. */
         (e: "discard"): void;
         (e: "overLimit", maxLength: number): void;
         (e: "emojiPickerOpen"): void;
@@ -205,14 +205,14 @@
 
     // #region Computed Values
 
-    const title = computed((): string => props.isGone ? "This message is no longer available" : readyTitle(props.message));
+    const title = computed((): string => props.ended?.title ?? readyTitle(props.message));
 
     const writtenBy = computed((): string => isPhone.value
         ? `From ${props.message.appName}.`
         : `Written by ${props.message.appName} ${agoWords(new Date(props.message.preparedAt), new Date(props.now))}.`);
 
     /** Whether a bar stands in the box's place and says why, so the same words are not said over it too. */
-    const isBarred = computed((): boolean => !props.isGone && (props.isLocked || !!props.lockedReason));
+    const isBarred = computed((): boolean => !props.ended && (props.isLocked || !!props.lockedReason));
 
     const audience = computed((): string => audienceWords(props.message, props.firstName));
 
@@ -232,7 +232,7 @@
     useTabIn(() => composer.value?.editorElement, () => emit("engage"));
 
     // The strip comes without focus on a phone and in a drawer, so what it says is said.
-    onMounted(() => announce(`${title.value}. ${audience.value} ${checkFirst}`));
-    watch(() => props.isGone, isGone => isGone && announce(`${title.value}. Ask your AI to prepare it again.`));
+    onMounted(() => announce(props.ended ? endedSentence(props.ended) : `${title.value}. ${audience.value} ${checkFirst}`));
+    watch(() => props.ended && endedSentence(props.ended), sentence => sentence && announce(sentence));
     watch(() => props.refusal, refusal => refusal && announce(refusal, "assertive"));
 </script>

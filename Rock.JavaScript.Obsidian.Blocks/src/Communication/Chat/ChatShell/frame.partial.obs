@@ -83,7 +83,7 @@
                                 @markAllConfirm="shell.markAll.confirm"
                                 @markAllCancel="shell.markAll.cancel">
                     <template #waiting>
-                        <AiWaiting v-if="aiLine" :message="aiLine" :now="aiNow" @open="onAiLine" />
+                        <AiWaiting v-if="aiLine" :message="aiLine" :title="aiLineTitle" :now="aiNow" @open="onAiLine" />
                     </template>
                     <template #veil>
                         <PageVeil region="sidebar"
@@ -217,8 +217,8 @@
                     -->
                     <div ref="roomNoticePlace" class="chat-notice-place"></div>
 
-                    <!-- A channel the person is previewing has the join bar in the composer's place. -->
-                    <JoinBar v-if="roomBar" ref="joinBar" v-bind="roomBar" />
+                    <!-- A channel the person is previewing has the join bar in the composer's place, once they closed a message kept over it. -->
+                    <JoinBar v-if="roomBar && !(aiBox?.ended && aiPlace === 'conversation')" ref="joinBar" v-bind="roomBar" />
 
                     <AiBox v-else-if="aiBox && aiPlace === 'conversation'" v-bind="aiBox" :key="aiKey" :isLocked="composerAccess.isLocked" :lockedReason="composerAccess.lockedReason" :emojiSource="emojiSource" @overLimit="onOverLimit" @emojiPickerOpen="onEmojiPickerOpen" @emojiChosen="onEmojiChosen" />
 
@@ -576,7 +576,7 @@
                                       @messageAction="onMessageAction($event, drawnThread.rootId)">
                             <template #composer>
                                 <div ref="threadNoticePlace" class="chat-notice-place"></div>
-                                <JoinBar v-if="roomBar" ref="threadJoinBar" v-bind="roomBar" />
+                                <JoinBar v-if="roomBar && !(aiBox?.ended && aiPlace === 'thread')" ref="threadJoinBar" v-bind="roomBar" />
                                 <AiBox v-else-if="aiBox && aiPlace === 'thread'" v-bind="aiBox" :key="aiKey" class="is-thread" :isLocked="composerAccess.isLocked" :lockedReason="composerAccess.lockedReason" :emojiSource="emojiSource" @overLimit="onOverLimit" @emojiPickerOpen="onEmojiPickerOpen" @emojiChosen="onEmojiChosen" />
                                 <Composer v-else
                                           isTextKeptOnSend
@@ -1492,7 +1492,7 @@
         onPinOpen, onPinUnpin
     } = frame;
 
-    const { line: aiLine, place: aiPlace, box: aiBox, now: aiNow, onLine: onAiLine } = useAiView({ shell, activeChannelId, drawnThread, mainView, returnFocus, askedHere, openMainView, openPlace, onSelect, showNotice });
+    const { line: aiLine, lineTitle: aiLineTitle, place: aiPlace, box: aiBox, now: aiNow, onLine: onAiLine } = useAiView({ shell, activeChannelId, drawnThread, mainView, returnFocus, askedHere, openMainView, openPlace, onSelect, showNotice, isPhone, pane });
 
     /** One box for each message, so another one opened begins held, with its own words. */
     const aiKey = computed((): string => shell.value.ai.message.state.opened?.id ?? "");

@@ -11847,6 +11847,37 @@ describe("an answer that arrives after the person has gone on", () => {
         expect(box().textContent).not.toContain("gate");
     });
 
+    test("a room that becomes leaders only under an AI's message says so in its strip, with the words and the draft kept", async () => {
+        const h = await mountChat({}, h => prepare(h, forTeam));
+        box().focus();
+        type("my own words");
+        await openPrepared();
+        h.shell.channels.applyPosting(channelA, { can_post: false, can_post_code: "authz.leaders_only", can_post_reason: "Only leaders and chat admins can post here." });
+        await flush(200);
+
+        expect(wrapper.get(target("your-ai-strip")).text()).toBe("This message can't be sentOnly leaders and chat admins can post here. Your draft is kept.Close");
+        expect(wrapper.get(`.chat-ai-box ${target("composer-input")}`).text()).toBe("From my AI");
+
+        await wrapper.get(target("your-ai-discard")).trigger("click");
+        await flush();
+        expect(wrapper.get(target("composer-draft")).text()).toContain("my own words");
+    });
+
+    test("a public channel the person is no longer in keeps their changed words over its join bar until closed", async () => {
+        const h = await mountChat({}, h => prepare(h, forTeam));
+        await openPrepared();
+        typeOver(wrapper.get(`.chat-ai-box ${target("composer-input")}`).element as HTMLElement, "Meet at the north gate");
+        const left = { is_member: false, can_post: false, can_post_code: "authz.join_required", can_post_reason: null };
+        Object.assign(h.shell.channels.rowOf(channelA)!, left);
+        await flush(200);
+
+        expect(wrapper.get(`.chat-ai-box ${target("composer-input")}`).text()).toBe("Meet at the north gate");
+        await wrapper.get(target("your-ai-discard")).trigger("click");
+        await flush();
+        expect(wrapper.find(".chat-ai-box").exists()).toBe(false);
+        expect(wrapper.find(target("join-bar")).exists()).toBe(true);
+    });
+
     test.each([[false], [true]])("a refused edit says why, under its editor for a person who waited and in a notice for one who went on (%s)", async hasGone => {
         const hint = "This message has a word that isn't allowed in chat.";
         const held = deferred<unknown>();

@@ -24,6 +24,8 @@ import { fakeAi, preparedMessage } from "../aiShapes";
 const ben = "a0000002-0000-4000-8000-000000000000";
 const cara = "a0000003-0000-4000-8000-000000000000";
 const person = (alias: string): PersonRow => ({ person_alias_guid: alias, nick_name: "Ben", last_name: "Cole", avatar_url: null });
+const room = "c0000001-0000-4000-8000-000000000000";
+const leadersOnly = { can_post: false, can_post_code: "authz.leaders_only", can_post_reason: "Only leaders and chat admins can post here." };
 const scope = effectScope();
 
 function build(channelId: string | null = null) {
@@ -31,18 +33,22 @@ function build(channelId: string | null = null) {
     ai.message.state.opened = preparedMessage({ channelId, recipientId: channelId ? null : ben, audience: { kind: "person" } });
     ai.personOf.mockResolvedValue(person(ben));
     const directMessages = reactive({ chosen: [] as PersonRow[], boxText: "" });
+    const row: { value: Record<string, unknown> | undefined } = shallowRef(undefined);
     const shell = {
         ai,
+        rooms: { factsOf: () => null },
         directMessages,
         presence: { status: { now: () => 0 } },
-        channels: { rowOf: () => undefined },
+        channels: { rowOf: () => row.value },
         drafts: { of: () => ({ text: "" }) },
         reloadChannel: jest.fn(async () => "refused")
     };
     const isHere = ref(true);
     const dependencies = {
         shell: shallowRef(shell),
-        activeChannelId: ref(null),
+        activeChannelId: ref<string | null>(null),
+        isPhone: ref(false),
+        pane: ref("list"),
         drawnThread: ref(null),
         mainView: ref<string | null>(null),
         returnFocus: jest.fn(),
@@ -53,7 +59,7 @@ function build(channelId: string | null = null) {
         showNotice: jest.fn()
     };
     const view = scope.run(() => useAiView(dependencies as unknown as AiViewDependencies)) as ReturnType<typeof useAiView>;
-    return { ...dependencies, isHere, ai, directMessages, view };
+    return { ...dependencies, isHere, row, ai, directMessages, view };
 }
 
 afterAll(() => scope.stop());
@@ -93,16 +99,16 @@ test("the line opens nothing for a person who went on while the message or its p
     await h.view.onLine();
     expect(h.openMainView).not.toHaveBeenCalled();
 
-    const room = build("c0000001-0000-4000-8000-000000000000");
-    room.isHere.value = false;
-    await room.view.onLine();
-    expect(room.onSelect).not.toHaveBeenCalled();
+    const inRoom = build(room);
+    inRoom.isHere.value = false;
+    await inRoom.view.onLine();
+    expect(inRoom.onSelect).not.toHaveBeenCalled();
     // still offered, so nothing is lost
-    expect(room.view.line.value).not.toBeNull();
+    expect(inRoom.view.line.value).not.toBeNull();
 });
 
 test("a room closed to the person takes the words with it, and says so once", async () => {
-    const h = build("c0000001-0000-4000-8000-000000000000");
+    const h = build(room);
 
     await h.view.onLine();
 
@@ -112,11 +118,11 @@ test("a room closed to the person takes the words with it, and says so once", as
 });
 
 test("one refused as gone after the person went to another room says so in a notice, as its strip is out of sight", async () => {
-    const h = build("c0000001-0000-4000-8000-000000000000");
-    h.activeChannelId.value = "c0000001-0000-4000-8000-000000000000" as unknown as null;
+    const h = build(room);
+    h.activeChannelId.value = room;
     h.ai.message.send.mockImplementation(async () => {
         h.activeChannelId.value = null;
-        h.ai.message.state.isGone = true;
+        h.ai.message.state.ended = "gone";
     });
 
     h.view.box.value?.onSend("From my AI");
@@ -126,14 +132,109 @@ test("one refused as gone after the person went to another room says so in a not
 });
 
 test("the line goes back to words kept in one that is gone, before anything takes their box", async () => {
-    const h = build("c0000001-0000-4000-8000-000000000000");
-    h.ai.message.state.isGone = true;
+    const h = build(room);
+    h.ai.message.state.ended = "gone";
     h.ai.message.state.waiting = preparedMessage({ id: "a1000001-0000-4000-8000-000000000002" });
     h.ai.message.open.mockResolvedValue(null);
 
     await h.view.onLine();
 
     expect(h.onSelect).toHaveBeenCalledWith("c0000001-0000-4000-8000-000000000000");
+});
+
+test("a room now for its leaders keeps the message in its box with the room's own reason, and gives it back when it opens", () => {
+    const h = build(room);
+    h.activeChannelId.value = room;
+    h.ai.message.state.text = "From my AI";
+    h.ai.message.state.isHeld = false;
+    h.row.value = leadersOnly;
+
+    expect(h.view.box.value).toMatchObject({ text: "From my AI", isHeld: true, ended: { title: "This message can't be sent", detail: "Only leaders and chat admins can post here." } });
+    h.view.box.value?.onSend("From my AI");
+    expect(h.ai.message.send).not.toHaveBeenCalled();
+    expect(h.ai.message.discard).not.toHaveBeenCalled();
+
+    h.row.value = { can_post: true };
+    expect(h.view.box.value).toMatchObject({ isHeld: false, ended: null });
+});
+
+test("a room closed out of sight takes the AI's words, and keeps the person's on the line with why", async () => {
+    for (const isChanged of [false, true]) {
+        const h = build(room);
+        Object.assign(h.ai.message, { isChanged });
+        h.row.value = leadersOnly;
+        await flushPromises();
+        expect(h.ai.message.discard).toHaveBeenCalledTimes(isChanged ? 0 : 1);
+        expect(h.view.lineTitle.value).toBe("This message can't be sent");
+    }
+});
+
+test("a room only paused keeps the message as it is", () => {
+    const h = build(room);
+    h.activeChannelId.value = room;
+    h.row.value = { can_post: false, can_post_code: "rpc.read_only", can_post_reason: "Back at 9." };
+    expect(h.view.box.value?.ended).toBeNull();
+});
+
+test("one another window sent says so, whatever became of its room", () => {
+    const h = build(room);
+    h.activeChannelId.value = room;
+    h.ai.message.state.ended = "sent";
+    h.row.value = leadersOnly;
+    expect(h.view.box.value?.ended?.title).toBe("This message was already sent");
+});
+
+test("changed words whose room can't be opened any more are shown where the person is, and the line leads back to them", async () => {
+    const h = build(room);
+    Object.assign(h.ai.message, { isChanged: true });
+    h.ai.message.lose.mockImplementation(() => h.ai.message.state.ended = "gone");
+
+    await h.view.onLine();
+
+    expect(h.ai.message.discard).not.toHaveBeenCalled();
+    expect(h.showNotice).not.toHaveBeenCalled();
+    expect(h.view.place.value).toBe("conversation");
+    expect(h.view.box.value?.ended?.title).toBe("This message is no longer available");
+
+    // a phone's Back to the list, then another room
+    h.isPhone.value = true;
+    expect(h.view.place.value).toBeNull();
+    expect(h.view.line.value).not.toBeNull();
+    h.isPhone.value = false;
+    h.activeChannelId.value = "c0000002-0000-4000-8000-000000000000";
+    expect(h.view.place.value).toBeNull();
+    expect(h.view.line.value).not.toBeNull();
+});
+
+test("changed words of a reply that has ended are shown over its conversation, as its thread may be gone", async () => {
+    const h = build(room);
+    h.ai.message.state.opened = preparedMessage({ channelId: room, rootId: 7 });
+    h.ai.message.state.ended = "gone";
+    Object.assign(h.ai.message, { isChanged: true });
+    h.onSelect.mockImplementation(() => h.activeChannelId.value = room);
+    h.shell.value.reloadChannel.mockResolvedValue("opened");
+
+    await h.view.onLine();
+
+    expect(h.openPlace).not.toHaveBeenCalled();
+    expect(h.view.place.value).toBe("conversation");
+});
+
+test("one gone by the time it is pressed is said in a notice to a person who went on", async () => {
+    const h = build(room);
+    const message = h.ai.message.state.opened;
+    h.ai.message.state.opened = null;
+    h.ai.message.state.waiting = message;
+    h.ai.message.open.mockImplementation(async () => {
+        Object.assign(h.ai.message.state, { opened: message, waiting: null, ended: "gone" });
+        h.isHere.value = false;
+        return message;
+    });
+
+    await h.view.onLine();
+
+    expect(h.onSelect).not.toHaveBeenCalled();
+    expect(h.showNotice).toHaveBeenCalledTimes(1);
 });
 
 test("the box takes nothing while a Discard is on its way", () => {
