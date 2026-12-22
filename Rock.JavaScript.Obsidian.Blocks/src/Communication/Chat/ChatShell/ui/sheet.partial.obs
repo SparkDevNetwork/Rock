@@ -11,8 +11,7 @@
                  role="dialog"
                  aria-modal="true"
                  :aria-label="pages.isTurned.value ? pages.title.value : label"
-                 data-testid="sheet"
-                 @keydown="onKeydown">
+                 data-testid="sheet">
                 <div class="chat-sheet-handle" aria-hidden="true"></div>
                 <!-- Turned to another page: Back and the page's title under the handle, which stays. -->
                 <div v-if="pages.isTurned.value" class="chat-sheet-head">
@@ -213,25 +212,20 @@
 
     // Ended the moment it closes, not after it slides away, so focus is never left on a vanishing control.
     const trapped = (): HTMLElement | undefined => props.isOpen ? sheetElement.value : undefined;
-    useFocusTrap(trapped, { isFocusReturned: () => !props.isFocusReturnedByOwner });
+    useFocusTrap(trapped, { isFocusReturned: () => !props.isFocusReturnedByOwner, onEscape: stepBack });
     useAnnouncerModal(trapped);
 
     // On a phone the open sheet is one step of Back, which asks its owner to close it as the
     // scrim does; each page turned in it is one more, held by the pages.
     useBackLayer(() => props.isOpen, () => emit("dismiss"));
 
-    function onKeydown(event: KeyboardEvent): void {
-        if (event.key === "Escape" && !event.isComposing) {
-            // The sheet's Escape is its own, never also the panel's behind it: back one page while
-            // turned, else close.
-            event.preventDefault();
-            event.stopPropagation();
-            if (pages.isTurned.value) {
-                pages.back();
-            }
-            else {
-                emit("dismiss");
-            }
+    /** Escape: back one page while turned, else close. */
+    function stepBack(): void {
+        if (pages.isTurned.value) {
+            pages.back();
+        }
+        else {
+            emit("dismiss");
         }
     }
 

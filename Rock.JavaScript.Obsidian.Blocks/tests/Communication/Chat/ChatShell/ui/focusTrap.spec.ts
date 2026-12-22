@@ -42,11 +42,12 @@ const Trap = defineComponent({
     props: {
         isOpen: { type: Boolean, default: true },
         children: { type: Function as PropType<() => ReturnType<typeof h>[]>, required: true },
-        returnTo: { type: Function as PropType<() => HTMLElement | null>, default: undefined }
+        returnTo: { type: Function as PropType<() => HTMLElement | null>, default: undefined },
+        onEscape: { type: Function as PropType<() => void>, default: undefined }
     },
     setup(props) {
         const element = ref<HTMLElement>();
-        useFocusTrap(element, { returnTo: props.returnTo });
+        useFocusTrap(element, { returnTo: props.returnTo, onEscape: props.onEscape });
         return () => props.isOpen ? h("div", { ref: element, "data-testid": "trap" }, props.children()) : null;
     }
 });
@@ -144,6 +145,74 @@ describe("the focus trap", () => {
         find("words").focus();
         expect(tab().defaultPrevented).toBe(true);
         expect(document.activeElement).toBe(find("words"));
+    });
+
+    // A press beside the surface, or on words in it, takes focus to the page, where the keys then go.
+    describe("with focus nowhere", () => {
+        function escape(target: Element): KeyboardEvent {
+            const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+            target.dispatchEvent(event);
+            return event;
+        }
+
+        it("still answers Escape, once", async () => {
+            const left = jest.fn();
+            trap(twoButtons, { onEscape: left });
+            await settle();
+            escape(find("first"));
+            expect(left).toHaveBeenCalledTimes(1);
+
+            find("first").blur();
+            expect(document.activeElement).toBe(document.body);
+            expect(escape(document.body).defaultPrevented).toBe(true);
+            expect(left).toHaveBeenCalledTimes(2);
+        });
+
+        it("brings Tab back inside", async () => {
+            trap(twoButtons);
+            await settle();
+            find("first").blur();
+            expect(tab().defaultPrevented).toBe(true);
+            expect(document.activeElement).toBe(find("first"));
+        });
+
+        it("leaves the keys of a field elsewhere on the page to that field", async () => {
+            const left = jest.fn();
+            const field = document.createElement("input");
+            document.body.appendChild(field);
+            trap(twoButtons, { onEscape: left });
+            await settle();
+            field.focus();
+            expect(escape(field).defaultPrevented).toBe(false);
+            expect(tab().defaultPrevented).toBe(false);
+            expect(left).not.toHaveBeenCalled();
+        });
+
+        it("gives the key to the newest surface alone", async () => {
+            const under = jest.fn();
+            const over = jest.fn();
+            trap(twoButtons, { onEscape: under });
+            await settle();
+            const second = mount(Trap, { props: { children: twoButtons, onEscape: over }, attachTo: document.body });
+            await settle();
+            (document.activeElement as HTMLElement).blur();
+            escape(document.body);
+            expect(over).toHaveBeenCalledTimes(1);
+            expect(under).not.toHaveBeenCalled();
+
+            second.unmount();
+            (document.activeElement as HTMLElement).blur();
+            escape(document.body);
+            expect(under).toHaveBeenCalledTimes(1);
+        });
+
+        it("does not leave the surface while a word is still being composed", async () => {
+            const left = jest.fn();
+            trap(twoButtons, { onEscape: left });
+            await settle();
+            find("first").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", isComposing: true, bubbles: true }));
+            expect(left).not.toHaveBeenCalled();
+        });
     });
 
     it("gives focus back to what had it when the trap opened, as it closes", async () => {

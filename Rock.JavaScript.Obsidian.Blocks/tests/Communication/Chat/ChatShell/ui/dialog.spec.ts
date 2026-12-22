@@ -76,6 +76,20 @@ describe("the dialog's place", () => {
 
 // A dialog's footer is the design's large row of buttons, 36px, whether the dialog draws its own
 // Cancel and confirm or a screen hands it its own actions.
+describe("the dialog's keys", () => {
+    test("Escape closes it after a click beside it has taken focus to the page", async () => {
+        const dialog = draw({ confirmLabel: "Send" });
+        await nextTick();
+        await nextTick();
+        (document.activeElement as HTMLElement).blur();
+        expect(document.activeElement).toBe(document.body);
+
+        document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+
+        expect(dialog.emitted("close")).toHaveLength(1);
+    });
+});
+
 describe("the dialog's footer", () => {
     test("draws its Cancel and confirm large", () => {
         const w = draw({ confirmLabel: "Delete", isDestructive: true });

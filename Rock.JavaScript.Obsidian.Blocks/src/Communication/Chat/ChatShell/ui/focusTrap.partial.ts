@@ -86,6 +86,12 @@ export function isFocusQuiet(): boolean {
 export type EscapeLayer = {
     /** Closes a popover; none for a modal surface, which answers the key itself. */
     takeEscape?: () => void;
+
+    /**
+     * A modal surface's answer to a key pressed with focus nowhere, as a click beside it or on its
+     * words leaves it: the page has nothing to give the key to, so it is the newest surface's.
+     */
+    takeLostKey?: (event: KeyboardEvent) => void;
 };
 
 /**
@@ -95,8 +101,13 @@ export type EscapeLayer = {
 const escapeStack: EscapeLayer[] = [];
 
 /** Captured on its way down, so a part under the newest popover never sees the key. */
-function onDocumentEscape(event: KeyboardEvent): void {
+function onDocumentKeydown(event: KeyboardEvent): void {
     const top = escapeStack[escapeStack.length - 1];
+    if (top?.takeLostKey && event.target === document.body) {
+        top.takeLostKey(event);
+        return;
+    }
+
     if (event.key !== "Escape" || event.isComposing || !top?.takeEscape) {
         return;
     }
@@ -113,7 +124,7 @@ function onDocumentEscape(event: KeyboardEvent): void {
  */
 export function pushEscapeLayer(layer: EscapeLayer): void {
     if (escapeStack.length === 0) {
-        document.addEventListener("keydown", onDocumentEscape, true);
+        document.addEventListener("keydown", onDocumentKeydown, true);
     }
 
     escapeStack.push(layer);
@@ -132,7 +143,7 @@ export function pullEscapeLayer(layer: EscapeLayer): void {
 
     escapeStack.splice(at, 1);
     if (escapeStack.length === 0) {
-        document.removeEventListener("keydown", onDocumentEscape, true);
+        document.removeEventListener("keydown", onDocumentKeydown, true);
     }
 }
 
@@ -187,6 +198,9 @@ export type FocusTrapOptions = {
      * the first. Null leaves focus where it is, for a surface that places it itself.
      */
     initialFocus?: (controls: HTMLElement[]) => HTMLElement | null;
+
+    /** Escape that no part of the surface answered; without it the surface is not left by Escape. */
+    onEscape?: () => void;
 };
 
 /**
@@ -194,6 +208,9 @@ export type FocusTrapOptions = {
  * inside, quietly, Tab wraps from the last control to the first and Shift+Tab back, and as the
  * element goes focus returns to what opened it, quietly, when that is still on the page. Focus the
  * page moves is not the person reaching for a control, so neither shows that control's tip.
+ *
+ * Its Escape is its own, never also that of the panel or menu behind it. A click on nothing leaves
+ * focus on the page, and the surface still has the keys: Escape leaves it and Tab goes back inside.
  *
  * Rows that are all out of the tab order, as a sheet's menu rows are, are moved through one by one,
  * since Tab would otherwise leave from any of them.
@@ -207,13 +224,20 @@ export function useFocusTrap(element: SurfaceElement, options: FocusTrapOptions 
     let trapped: HTMLElement | null = null;
 
     // A modal surface is on the Escape stack while it holds the keyboard.
-    const layer: EscapeLayer = {};
+    const layer: EscapeLayer = { takeLostKey: onKeydown };
 
     function controls(): HTMLElement[] {
         return Array.from(trapped?.querySelectorAll<HTMLElement>(focusableSelector) ?? []).filter(isDrawn);
     }
 
     function onKeydown(event: KeyboardEvent): void {
+        if (event.key === "Escape" && options.onEscape && !event.isComposing) {
+            event.preventDefault();
+            event.stopPropagation();
+            options.onEscape();
+            return;
+        }
+
         if (event.key !== "Tab" || event.defaultPrevented) {
             return;
         }

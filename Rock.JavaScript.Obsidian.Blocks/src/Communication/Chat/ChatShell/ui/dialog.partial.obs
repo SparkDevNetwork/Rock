@@ -14,8 +14,7 @@
                  aria-modal="true"
                  :tabindex="isPanel || isWindow ? -1 : undefined"
                  :aria-labelledby="titleId"
-                 data-testid="dialog"
-                 @keydown="onKeydown">
+                 data-testid="dialog">
                 <!-- A panel: a fixed head with its tools, and a body that scrolls under it. -->
                 <template v-if="isPanel || isWindow">
                     <!-- A window's sections stand beside the one shown, under the window's own title, which names it. -->
@@ -548,15 +547,7 @@
 
     // #region Event Handlers
 
-    function onKeydown(event: KeyboardEvent): void {
-        if (event.key === "Escape") {
-            // The dialog's Escape is its own, never also the panel's or the menu's behind it.
-            event.stopPropagation();
-            stepBack();
-        }
-    }
-
-    /** Back one page while turned, else out of the dialog. */
+    /** Back or Escape: back one page while turned, else out of the dialog. */
     function stepBack(): void {
         if (pages.isTurned.value) {
             pages.back();
@@ -611,7 +602,7 @@
     // not after its fade, so a keyboard user is never left on a vanishing control; quietly, since
     // the person is leaving the dialog, not reaching for the opener, so its tooltip or card does not rise.
     const trapped = (): HTMLElement | undefined => props.isOpen ? dialogElement.value : undefined;
-    useFocusTrap(trapped, { returnTo: () => props.returnFocus?.() ?? null, initialFocus: firstFocus });
+    useFocusTrap(trapped, { returnTo: () => props.returnFocus?.() ?? null, initialFocus: firstFocus, onEscape: stepBack });
     useAnnouncerModal(trapped);
 
     // On a phone every open dialog, a confirm, a panel or the photo viewer, is one step of Back,
