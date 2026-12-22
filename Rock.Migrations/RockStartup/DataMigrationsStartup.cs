@@ -138,7 +138,8 @@ namespace Rock.Migrations.RockStartup
             SystemGuid.ServiceJob.DATA_MIGRATIONS_180_MIGRATE_ERA_DATA_TO_STEPS.AsGuid(),
             SystemGuid.ServiceJob.DATA_MIGRATIONS_181_ADD_INDEXES_FOR_COMMUNICATION_PREP.AsGuid(),
             SystemGuid.ServiceJob.DATA_MIGRATIONS_190_ADD_COMMUNICATION_UNSUBSCRIBE_REPORT_INDEX.AsGuid(),
-            SystemGuid.ServiceJob.DATA_MIGRATIONS_190_BACKFILL_CONNECTION_REQUEST_CONNECTED_DATETIME.AsGuid()
+            SystemGuid.ServiceJob.DATA_MIGRATIONS_190_BACKFILL_CONNECTION_REQUEST_CONNECTED_DATETIME.AsGuid(),
+            SystemGuid.ServiceJob.DATA_MIGRATIONS_1714_RETYPE_UPLOADS_TO_FIELD_FILE_TYPE.AsGuid(),
         };
 
         /// <summary>
