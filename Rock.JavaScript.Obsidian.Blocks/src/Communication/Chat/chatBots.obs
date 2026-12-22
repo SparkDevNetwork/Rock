@@ -245,7 +245,7 @@
     import BotPanel from "./ChatBots/botPanel.partial.obs";
     import { withNewest, withPost } from "./ChatBots/botQueue.partial";
     import { BotAnswer, BotDetail, BotFacts, BotPost, BotsPageConfig, ChatBot, FeedReveal, QueuedPost, Refusal, ScheduleAttempt } from "./ChatBots/types.partial";
-    import { useBotQueue } from "./ChatBots/useBotQueue.partial";
+    import { changedUnreadMessage, useBotQueue } from "./ChatBots/useBotQueue.partial";
     import { useBotReading } from "./ChatBots/useBotReading.partial";
     import { ChatMe, provideChatSession } from "./ChatShell/chatSession.partial";
     import ChatHeader from "./ChatShell/components/chatHeader.partial.obs";
@@ -292,7 +292,7 @@
 
     const noDraft: BotDraft = { text: "", mentions: [], channel: null, at: null, refusal: null, asked: null };
 
-    /** Said where Rock made a post or an edit but neither it nor a second read could show it. */
+    /** Said where Rock made a post but neither it nor a second read could show it. */
     const madeUnreadMessage = "Your post was made. Reload the page to see it.";
 
     /** The same of a post Rock scheduled. */
@@ -670,9 +670,9 @@
     }
 
     /** Reads the newest page to show a post or an edit Rock made and could not read back. */
-    async function showUnread(idKey: string, asked: string): Promise<void> {
+    async function showUnread(idKey: string, asked: string, unreadMessage: string): Promise<void> {
         if (!await readNewest(idKey) && isOpen(idKey)) {
-            say(idKey, asked, madeUnreadMessage);
+            say(idKey, asked, unreadMessage);
         }
     }
 
@@ -807,7 +807,7 @@
 
         const { idKey, value: made } = sent;
         if (!made) {
-            await showUnread(idKey, `post ${idKey}`);
+            await showUnread(idKey, `post ${idKey}`, madeUnreadMessage);
         }
         else {
             keepLine(idKey, lineOf(made));
@@ -931,7 +931,7 @@
         }
 
         // A feed read again since may hold a later change of the post, so the answer's copy only replaces the very one edited.
-        await (answer.value && detail.value?.posts.includes(post) ? keepPost(idKey, answer.value) : showUnread(idKey, asked));
+        await (answer.value && detail.value?.posts.includes(post) ? keepPost(idKey, answer.value) : showUnread(idKey, asked, changedUnreadMessage));
     }
 
     /** Deletes the post asked about; its bot's feed then shows chat's deleted mask in its place, a refusal the page's red notice. */

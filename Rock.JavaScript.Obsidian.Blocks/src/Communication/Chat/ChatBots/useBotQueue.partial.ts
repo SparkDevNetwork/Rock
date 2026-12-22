@@ -81,7 +81,7 @@ export type BotQueue = {
 };
 
 /** Said where a change was made but the queue could not be read to show it. */
-const changedUnreadMessage = "Your change was saved. Reload the page to see it.";
+export const changedUnreadMessage = "Your change was saved. Reload the page to see it.";
 
 /**
  * The open bot's queue.

@@ -1254,6 +1254,23 @@ describe("the Chat Bots page", () => {
         expect(wrapper.get("[data-testid='bot-feed'] [data-testid='message-body']").text()).toBe("Serve Day is next Saturday!");
     });
 
+    test("says an edit was saved, not that a post was made, where neither the edit nor the newest page could be read", async () => {
+        let opens = 0;
+        answer({
+            OpenBot: () => ++opens === 1 ? ok(detail(bot("b1", "Chip"), [post(1, "Serve Day is Saturday")])) : refused("Chat could not be reached."),
+            GetChannels: () => ok([prayer]),
+            EditPost: () => ok(null)
+        });
+        const wrapper = await draw({ bots: [bot("b1", "Chip")] });
+
+        await wrapper.get("[aria-label='Edit post']").trigger("click");
+        await typeEdit(wrapper, "Serve Day is next Saturday!");
+        await wrapper.get("[data-testid='edit-save']").trigger("click");
+        await flushPromises();
+
+        expect(wrapper.findAll("[data-testid='bots-error']").map(notice => notice.text())).toEqual(["Your change was saved. Reload the page to see it."]);
+    });
+
     describe("an edit of a bot belongs to the dialog it was opened in", () => {
         const typed = (wrapper: VueWrapper, testId: string): string => (wrapper.get(`[data-testid='${testId}']`).element as HTMLInputElement).value;
         const press = async (wrapper: VueWrapper, testId: string): Promise<void> => {
