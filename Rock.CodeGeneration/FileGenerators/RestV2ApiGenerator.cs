@@ -382,7 +382,7 @@ namespace Rock.CodeGeneration.FileGenerators
             }
             else
             {
-                codeBuilder.AppendLine( "[Secured( Security.Authorization.EXECUTE_WRITE )]" );
+                codeBuilder.AppendLine( "[Secured( Security.Authorization.EXECUTE_WRITE, Security.Authorization.EXECUTE_UNRESTRICTED_WRITE )]" );
                 codeBuilder.AppendLine( "[ExcludeSecurityActions( Security.Authorization.EXECUTE_READ, Security.Authorization.EXECUTE_UNRESTRICTED_READ )]" );
             }
 
@@ -438,7 +438,7 @@ namespace Rock.CodeGeneration.FileGenerators
             }
             else
             {
-                codeBuilder.AppendLine( "[Secured( Security.Authorization.EXECUTE_WRITE )]" );
+                codeBuilder.AppendLine( "[Secured( Security.Authorization.EXECUTE_WRITE, Security.Authorization.EXECUTE_UNRESTRICTED_WRITE )]" );
                 codeBuilder.AppendLine( "[ExcludeSecurityActions( Security.Authorization.EXECUTE_READ, Security.Authorization.EXECUTE_UNRESTRICTED_READ )]" );
             }
 
@@ -552,7 +552,7 @@ namespace Rock.CodeGeneration.FileGenerators
             }
             else
             {
-                codeBuilder.AppendLine( "[Secured( Security.Authorization.EXECUTE_WRITE )]" );
+                codeBuilder.AppendLine( "[Secured( Security.Authorization.EXECUTE_WRITE, Security.Authorization.EXECUTE_UNRESTRICTED_WRITE )]" );
                 codeBuilder.AppendLine( "[ExcludeSecurityActions( Security.Authorization.EXECUTE_READ, Security.Authorization.EXECUTE_UNRESTRICTED_READ )]" );
             }
 
