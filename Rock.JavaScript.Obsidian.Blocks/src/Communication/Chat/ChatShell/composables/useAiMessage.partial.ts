@@ -98,6 +98,9 @@ export type AiMessageState = {
 export type AiMessageHolder = {
     readonly state: Readonly<AiMessageState>;
 
+    /** Whether the box holds words the person changed, which are nowhere else; the AI's own come back after a reload. */
+    readonly isChanged: boolean;
+
     /** Reads what the platform holds, as chat opens and as it comes back into view. */
     refresh: () => Promise<void>;
 
@@ -401,6 +404,9 @@ export function createAiMessage(dependencies: AiMessageDependencies): AiMessageH
 
     return {
         state,
+        get isChanged() {
+            return !!state.opened && !state.isGone && state.text !== state.opened.text;
+        },
         refresh,
         open,
         edit: text => {

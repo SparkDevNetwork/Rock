@@ -33,6 +33,7 @@ import { lockedReason, noKeySentence } from "../../../../src/Communication/Chat/
 import { ActionNotice, quoteKey } from "../../../../src/Communication/Chat/ChatShell/composables/useMessageActions.partial";
 import { messageForError } from "../../../../src/Communication/Chat/ChatShell/errors.partial";
 import { typeOver, typeText } from "../messageBox";
+import ChatHeader from "../../../../src/Communication/Chat/ChatShell/components/chatHeader.partial.obs";
 import MessageFeed from "../../../../src/Communication/Chat/ChatShell/components/messageFeed.partial.obs";
 import ErrorToast from "../../../../src/Communication/Chat/ChatShell/components/errorToast.partial.obs";
 import { FakeRequest, limits as attachmentLimits, nextUpload } from "./attachmentFakes";
@@ -11789,5 +11790,27 @@ describe("an answer that arrives after the person has gone on", () => {
             await enter();
             expect(sentBy(h)[1]).toEqual([channelB, "please pray for my sister", null]);
         }
+    });
+
+    test.each([["changed words", "My own words", true], ["the AI's own words", "From my AI", false]])("Reload asks before it loses %s written in another room", async (_what, words, isAsked) => {
+        const h = await mountChat({}, h => prepare(h, forTeam));
+        await openPrepared();
+        typeOver(box(), words);
+        await go(channelB);
+        const failure = new Error("Header failed as it was drawn");
+        jest.spyOn(console, "error").mockImplementation(() => undefined);
+        const header = wrapper.getComponent(ChatHeader).vm;
+        jest.spyOn(header.$ as unknown as { render: () => unknown }, "render").mockImplementationOnce(() => { throw failure; });
+        header.$forceUpdate();
+        await flush();
+        const reload = jest.fn();
+        jest.spyOn(window, "location", "get").mockReturnValue({ ...window.location, reload });
+
+        await wrapper.get(".chat-failure-notice button").trigger("click");
+        await flush(200);
+
+        expect(h.shell.ai.message.state.text).toBe(words);
+        expect(document.body.textContent!.includes("Reload chat?")).toBe(isAsked);
+        expect(reload).toHaveBeenCalledTimes(isAsked ? 0 : 1);
     });
 });

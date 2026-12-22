@@ -1649,7 +1649,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 || messageActions.hasEdit || !!scheduled.queuedEdit.value || !!ai.message.state.opened && !ai.message.state.isGone;
         },
         reloadLoses: () => {
-            const hasExtras = attachments.hasFiles || sender.hasFiles || messageActions.hasEdit || !!scheduled.queuedEdit.value
+            const hasExtras = attachments.hasFiles || sender.hasFiles || messageActions.hasEdit || !!scheduled.queuedEdit.value || ai.message.isChanged
                 || Object.keys(messageActions.state.quotes).length > 0;
             if (!drafts.isKept) {
                 return hasExtras || sender.hasPending || drafts.hasWords ? "all" : null;
