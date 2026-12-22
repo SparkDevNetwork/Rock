@@ -536,7 +536,8 @@ function build(options: {
                 personCalls.push(body);
                 return fakeResponse(personAnswer.value.status, personAnswer.value.body);
             }
-            if (url.endsWith("/rest/v1/rpc/chat_send_message")) {
+            // the platform's send of a message an AI prepared is the ordinary one behind its check
+            if (url.endsWith("/rest/v1/rpc/chat_send_message") || url.endsWith("/rest/v1/rpc/chat_ai_send_message")) {
                 sent.push({ channelId: body.p_channel_id, body: body.p_body, args: body });
                 const refusal = sendRefusals.value.shift();
                 const id = 900 + sent.length;
@@ -3528,7 +3529,6 @@ describe("a direct message's first message", () => {
             audience: { kind: "person" }, prepared_at: "2026-12-21T15:00:00Z", expires_at: null, body: "From my AI"
         };
         h.listAnswers["chat_ai_get_message"] = { is_on: true, opened: prepared, waiting: null };
-        h.listAnswers["chat_ai_mark_sent"] = { is_on: true, opened: null, waiting: null };
         const { host, frame } = mountFrame(h);
         await frame.openMainView("newdm", [other]);
         h.shell.directMessages.edit("My own words");
@@ -12369,16 +12369,17 @@ describe("an answer that arrives after the person has gone on", () => {
     const bo = "a0000002-0000-4000-8000-000000000000";
     let wrapper: VueWrapper;
     let original: TimelineMessage;
+    let width = 1200;
 
     const target = (name: string): string => `[data-testid='${name}']`;
     const box = (): HTMLElement => wrapper.get(target("composer-input")).element as HTMLElement;
 
     beforeAll(() => {
-        // jsdom computes no sizes: the block is a desktop's width, and nothing scrolls into view
+        // jsdom computes no sizes: the block is a desktop's width unless a test says a phone's, and nothing scrolls into view
         window.ResizeObserver = class {
             constructor(private readonly callback: ResizeObserverCallback) { }
             observe(element: Element): void {
-                this.callback([{ target: element, contentRect: { width: 1200, height: 800 } } as unknown as ResizeObserverEntry], this);
+                this.callback([{ target: element, contentRect: { width, height: 800 } } as unknown as ResizeObserverEntry], this);
             }
             unobserve(): void { /* It reports once. */ }
             disconnect(): void { /* As above. */ }
@@ -12397,6 +12398,7 @@ describe("an answer that arrives after the person has gone on", () => {
 
     afterEach(async () => {
         wrapper.unmount();
+        width = 1200;
         await settle();
         mockChat = null;
         mockNotify = null;
@@ -12550,7 +12552,7 @@ describe("an answer that arrives after the person has gone on", () => {
             h.listAnswers.chat_ai_get_message = opened;
             return opened;
         };
-        h.listAnswers.chat_ai_mark_sent = { is_on: true, opened: null, waiting: null };
+        h.listAnswers.chat_ai_discard_message = { is_on: true, opened: null, waiting: null };
     }
 
     /** Opens the prepared message from the line over the list and goes into its box. */
@@ -12596,6 +12598,117 @@ describe("an answer that arrives after the person has gone on", () => {
             await flush(200);
             expect(wrapper.get(`.chat-ai-box ${target("composer-input")}`).text()).toBe("From my AI");
         }
+    });
+
+    test("an AI's message goes by a call of its own, with its id and the page it is sent from, and asks nothing after", async () => {
+        const h = await mountChat({}, h => prepare(h, forTeam));
+        await openPrepared();
+        const asked = h.listCalls.length;
+        await enter();
+        expect(h.sent.map(s => s.args)).toEqual([
+            { p_id: prepared.id, p_channel_id: channelA, p_body: "From my AI", p_parent_id: null, p_client: h.shell.presence.status.clientId() }
+        ]);
+        expect(h.listCalls.slice(asked).filter(c => c.name.startsWith("chat_ai_"))).toEqual([]);
+        expect(wrapper.find(".chat-ai-box").exists()).toBe(false);
+    });
+
+    test.each([
+        ["as the AI wrote them, go", null],
+        ["the person changed stay to be copied", "Meet at the north gate"]
+    ])("an AI's message discarded in another window is not sent from here, and the words %s", async (_what, changed) => {
+        const h = await mountChat({}, h => prepare(h, forTeam));
+        await openPrepared();
+        const words = (): string => wrapper.get(`.chat-ai-box ${target("composer-input")}`).text();
+        if (changed) {
+            typeOver(wrapper.get(`.chat-ai-box ${target("composer-input")}`).element as HTMLElement, changed);
+        }
+        h.sendRefusals.value = [{ status: 404, body: { code: "PT404", message: "rpc.ai_message_gone", hint: "This message is no longer available." } }];
+
+        await enter();
+        await flush(200);
+
+        expect(wrapper.get(target("your-ai-strip")).text()).toBe("This message is no longer availableAsk your AI to prepare it again.Close");
+        expect(words()).toBe(changed ?? "");
+        const editor = wrapper.get(`.chat-ai-box ${target("composer-input")}`).element;
+        expect(editor.getAttribute("contenteditable")).toBe("false");
+        // a reload would lose words only this page holds, so it asks first, and never comes by itself
+        expect([h.shell.reloadLoses() !== null, h.shell.hasUnsent]).toEqual([!!changed, !!changed]);
+        await enter();
+        expect(h.sent).toHaveLength(1);
+
+        await wrapper.get(target("your-ai-discard")).trigger("click");
+        await flush();
+        expect(wrapper.find(".chat-ai-box").exists()).toBe(false);
+        expect(box().textContent).not.toContain("gate");
+    });
+
+    test("a room that becomes leaders only under an AI's message says so in its strip, with the words and the draft kept", async () => {
+        const h = await mountChat({}, h => prepare(h, forTeam));
+        box().focus();
+        type("my own words");
+        await openPrepared();
+        h.shell.channels.applyPosting(channelA, { can_post: false, can_post_code: "authz.leaders_only", can_post_reason: "Only leaders and chat admins can post here." });
+        await flush(200);
+
+        expect(wrapper.get(target("your-ai-strip")).text()).toBe("This message can't be sentOnly leaders and chat admins can post here. Your draft is kept.Close");
+        expect(wrapper.get(`.chat-ai-box ${target("composer-input")}`).text()).toBe("From my AI");
+
+        await wrapper.get(target("your-ai-discard")).trigger("click");
+        await flush();
+        expect(wrapper.get(target("composer-draft")).text()).toContain("my own words");
+    });
+
+    test.each([[1200], [390]])("words changed in an AI's message whose private room is lost wait as its unsent draft, and hold nothing up (%spx)", async px => {
+        width = px;
+        const h = await mountChat({}, h => prepare(h, forTeam));
+        const back = async (): Promise<void> => {
+            if (px === 390) {
+                await wrapper.get(target("header-back")).trigger("click");
+                await flush(500);
+            }
+        };
+        await back();
+        await openPrepared();
+        typeOver(wrapper.get(`.chat-ai-box ${target("composer-input")}`).element as HTMLElement, "Meet at the north gate");
+        await back();
+        await go(channelB);
+        await back();
+
+        const denied = (): Response => fakeResponse(403, { code: "42501", message: "authz.not_readable" });
+        const sidebar = h.bootstrap.value as { channels: Array<{ channel_id: string }> };
+        sidebar.channels = sidebar.channels.filter(row => row.channel_id !== channelA);
+        h.heldFacts[channelA] = deferred();
+        h.heldFacts[channelA].resolve(denied());
+        h.listAnswers.chat_ai_get_message = { is_on: true, opened: null, waiting: null };
+        topicOf(h, personalTopic(tenant, person)).listeners.broadcast({ event: "channel.updated", payload: { channel_id: channelA } });
+        await flush(3000);
+        await wrapper.get(target("your-ai-waiting")).trigger("click");
+        await flush(100);
+        h.history[channelA]?.splice(0).forEach(read => read.resolve(denied()));
+        await flush(500);
+
+        expect(wrapper.find(target("your-ai-strip")).exists()).toBe(false);
+        expect(wrapper.find(target("your-ai-waiting")).exists()).toBe(false);
+        expect(h.shell.drafts.of(channelA).text).toBe("Meet at the north gate");
+        expect(h.sent).toEqual([]);
+        await go(channelB);
+        expect(box().getAttribute("contenteditable")).toBe("true");
+        expect(box().textContent).not.toContain("gate");
+    });
+
+    test("a public channel the person is no longer in keeps their changed words over its join bar until closed", async () => {
+        const h = await mountChat({}, h => prepare(h, forTeam));
+        await openPrepared();
+        typeOver(wrapper.get(`.chat-ai-box ${target("composer-input")}`).element as HTMLElement, "Meet at the north gate");
+        const left = { is_member: false, can_post: false, can_post_code: "authz.join_required", can_post_reason: null };
+        Object.assign(h.shell.channels.rowOf(channelA)!, left);
+        await flush(200);
+
+        expect(wrapper.get(`.chat-ai-box ${target("composer-input")}`).text()).toBe("Meet at the north gate");
+        await wrapper.get(target("your-ai-discard")).trigger("click");
+        await flush();
+        expect(wrapper.find(".chat-ai-box").exists()).toBe(false);
+        expect(wrapper.find(target("join-bar")).exists()).toBe(true);
     });
 
     test.each([[false], [true]])("a refused edit says why, under its editor for a person who waited and in a notice for one who went on (%s)", async hasGone => {

@@ -3,7 +3,7 @@
     <button type="button" class="chat-ai-wait" data-testid="your-ai-waiting" @click="emit('open')">
         <Icon name="sparkles" class="chat-ai-wait-ic" />
         <span class="chat-ai-wait-main">
-            <b>{{ readyTitle(message) }}</b>{{ " " }}
+            <b>{{ title }}</b>{{ " " }}
             <span>{{ message.appName }}, {{ agoWords(new Date(message.preparedAt), new Date(now)) }}</span>
         </span>
         <Icon name="right" size="xs" class="chat-ai-wait-go" />
@@ -72,12 +72,18 @@
     // which app wrote it, never its words. Pressing it opens it where it would be sent.
     import { PropType } from "vue";
     import { AiMessage } from "../aiCalls.partial";
-    import { agoWords, readyTitle } from "../aiWords.partial";
+    import { agoWords } from "../aiWords.partial";
     import Icon from "../ui/icon.partial.obs";
 
     defineProps({
         message: {
             type: Object as PropType<AiMessage>,
+            required: true
+        },
+
+        /** Whom it is for, or why it can't be sent any more. */
+        title: {
+            type: String,
             required: true
         },
 

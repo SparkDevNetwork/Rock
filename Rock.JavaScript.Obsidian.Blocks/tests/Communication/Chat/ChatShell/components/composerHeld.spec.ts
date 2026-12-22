@@ -20,6 +20,7 @@ import { mount, VueWrapper } from "@vue/test-utils";
 import { nextTick } from "vue";
 import AiBox from "../../../../../src/Communication/Chat/ChatShell/components/aiBox.partial.obs";
 import AiWaiting from "../../../../../src/Communication/Chat/ChatShell/components/aiWaiting.partial.obs";
+import { goneWords } from "../../../../../src/Communication/Chat/ChatShell/aiWords.partial";
 import { preparedMessage } from "../aiShapes";
 import { computerOf, providedSession } from "../sessionShapes";
 
@@ -178,13 +179,24 @@ describe("the strip", () => {
     });
 
     test("one that is gone says so and closes, with nothing to send", async () => {
-        const w = mountBox({ isGone: true, text: "" });
+        const w = mountBox({ ended: goneWords, text: "" });
 
         expect(strip(w)).toContain("This message is no longer available");
         expect(strip(w)).toContain("Ask your AI to prepare it again.");
         await w.get("[data-testid='your-ai-discard']").trigger("click");
         expect(w.emitted("discard")).toHaveLength(1);
         expect(w.get("[data-testid='your-ai-discard']").text()).toBe("Close");
+    });
+
+    test("one that can't be sent any more keeps the words to copy, with its reason in the strip alone", () => {
+        const reason = "Only leaders and chat admins can post here.";
+        const w = mountBox({ ended: { title: "This message can't be sent", detail: reason }, text: "My own words", isDraftKept: true, lockedReason: reason, isLocked: true, refusal: reason });
+
+        expect(strip(w)).toBe(`This message can't be sent${reason} Your draft is kept.Close`);
+        expect(editor(w).text()).toBe("My own words");
+        expect(editor(w).attributes("contenteditable")).toBe("false");
+        expect(w.text().split(reason)).toHaveLength(2);
+        expect(w.text()).not.toContain("to send");
     });
 
     test("a refused send is said under it, with the words still in the box", () => {
@@ -203,7 +215,7 @@ describe("the strip", () => {
 });
 
 test("the waiting line names whom it is for and which app wrote it, never its words", async () => {
-    wrapper = mount(AiWaiting, { props: { message: preparedMessage(), now } });
+    wrapper = mount(AiWaiting, { props: { message: preparedMessage(), title: "Ready to send to Volunteer Team", now } });
 
     expect(wrapper.text()).toContain("Ready to send to Volunteer Team");
     expect(wrapper.text()).toContain("Claude Code, 2 minutes ago");

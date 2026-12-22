@@ -40,7 +40,7 @@ import { StatusChannel, StatusLocks } from "./composables/statusTabs.partial";
 import { Blocks, createBlocks } from "./composables/useBlocks.partial";
 import { createForwards, crossingOf, Forwards } from "./composables/useForward.partial";
 import { createReports, Reports } from "./composables/useReports.partial";
-import { canMakeSendKey, createSender, isComposerOpen, isInConversation, JoinResult, mediaArgs, newLocalId, noKeySentence, ReplyTarget, Sender } from "./composables/useSend.partial";
+import { canMakeSendKey, createSender, isComposerOpen, isInConversation, JoinResult, mediaArgs, newLocalId, noKeySentence, ReplyTarget, Sender, SendResult } from "./composables/useSend.partial";
 import { ChatSettings, readSettings, serviceBanner } from "./composables/useSession.partial";
 import { createThreads, Threads, ThreadsDependencies } from "./composables/useThreads.partial";
 import { createDrafts, DraftStorage, Drafts, DraftsDependencies } from "./composables/useDrafts.partial";
@@ -60,6 +60,7 @@ import { createPresence, Presence } from "./composables/usePresence.partial";
 import { createPageReveal, createRoomOpener, forgetRememberedRooms, OpenOutcome, PageReveal, readRememberedChannel, readRememberedDensity, readRememberedKind, readRememberedStatus, readRememberedStatusShown, rememberedChannelKey, writeRememberedDensity, writeRememberedStatus, writeRememberedStatusShown } from "./pageLoad.partial";
 import { ChannelStore, createChannelStore, ReadSave } from "./stores/channelStore.partial";
 import { AppSignOut, ChannelFacts, ChatError, DirectoryPage, DisplayPiece, FindDmAnswer, HistoryPage, MarkReadResult, PeopleSearchAnswer, PersonProfile, PersonRow, ReactionFavorite, RoomKind, SendAnswer, TimelineMessage } from "./types.partial";
+import { aiSendArgs, aiSendCall } from "./aiCalls.partial";
 import { revOf } from "./revisions.partial";
 import { AiSession, createShellAi, ShellAi } from "./shellAi.partial";
 import type { Politeness } from "./ui/announcer.partial";
@@ -358,8 +359,8 @@ export type ChatShell = {
     /**
      * Whether a reload would lose, or leave waiting, something the person has not sent, in any
      * conversation or thread, on screen or not: a draft, a file, the message their AI prepared once
-     * it is in the box, an edit, or a send on its way or failed. Words in a box on screen are
-     * counted by the box.
+     * it is in the box, or their changes to one that has ended, an edit, or a send on its way or
+     * failed. Words in a box on screen are counted by the box.
      */
     readonly hasUnsent: boolean;
 
@@ -1265,6 +1266,26 @@ export function createChatShell(options: ShellOptions): ChatShell {
         window: options.pageTargets.window
     });
 
+    /** A send's answer as the sender takes it, its post noted where the room's feed shows it. */
+    function posted(result: CallResult, channelId: string, isInChannel: boolean): SendResult {
+        if (!result.ok) {
+            return { ok: false, error: result.error };
+        }
+        const sent = (result.data ?? {}) as Partial<SendAnswer>;
+        if (typeof sent.id === "number" && sent.created_at && isInChannel && roomKindOf(channelId) === "channel") {
+            live.notePost(channelId, { id: sent.id, at: sent.created_at, isOwn: true });
+        }
+        return {
+            ok: true,
+            id: sent.id as number,
+            createdAt: sent.created_at ?? new Date().toISOString(),
+            notice: sent.notice ?? null,
+            pieces: sent.pieces ?? null,
+            blocks: sent.blocks ?? null,
+            attachments: sent.attachments ?? null
+        };
+    }
+
     const sender = createSender({
         drafts,
         send: async (channelId, body, key, reply, quotedMessageId, files, quoteKind) => {
@@ -1282,26 +1303,11 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 ...mediaArgs(files),
                 ...(client !== null ? { p_client: client } : {})
             });
-            if (!result.ok) {
-                return { ok: false, error: result.error };
-            }
             // stored with the message now, so never uploaded again
-            if (files?.length) {
+            if (result.ok && files?.length) {
                 attachments.release(files);
             }
-            const sent = (result.data ?? {}) as Partial<SendAnswer>;
-            if (typeof sent.id === "number" && sent.created_at && (!reply || reply.isShownInChannel) && roomKindOf(channelId) === "channel") {
-                live.notePost(channelId, { id: sent.id, at: sent.created_at, isOwn: true });
-            }
-            return {
-                ok: true,
-                id: sent.id as number,
-                createdAt: sent.created_at ?? new Date().toISOString(),
-                notice: sent.notice ?? null,
-                pieces: sent.pieces ?? null,
-                blocks: sent.blocks ?? null,
-                attachments: sent.attachments ?? null
-            };
+            return posted(result, channelId, !reply || reply.isShownInChannel);
         },
         reupload: (channelId, files) => attachments.reupload(channelId, files),
         timelines,
@@ -1652,6 +1658,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 tracker.release();
             }
         },
+        post: async ({ id, rootId }, channelId, body) => posted(
+            await call(aiSendCall, aiSendArgs(id, channelId, body, rootId, presence.status.clientId())), channelId, rootId === null),
         sent: () => shellPush.noteSend(),
         announce: text => options.announce?.(text, "assertive")
     });
@@ -1660,7 +1668,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         state,
         get hasUnsent() {
             return sender.hasPending || drafts.hasWords || attachments.hasFiles
-                || messageActions.hasEdit || !!scheduled.queuedEdit.value || !!ai.message.state.opened && !ai.message.state.isGone;
+                || messageActions.hasEdit || !!scheduled.queuedEdit.value || !!ai.message.state.opened && (!ai.message.state.ended || ai.message.isChanged);
         },
         reloadLoses: () => {
             const hasExtras = attachments.hasFiles || sender.hasFiles || messageActions.hasEdit || !!scheduled.queuedEdit.value || ai.message.isChanged
