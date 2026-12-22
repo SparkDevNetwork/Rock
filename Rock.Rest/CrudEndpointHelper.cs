@@ -23,6 +23,7 @@ using System.Reflection;
 using Rock.Attribute;
 using Rock.Data;
 using Rock.Model;
+using Rock.Rest.Utility;
 using Rock.Security;
 using Rock.Web.Cache;
 using Rock.ViewModels.Core;
@@ -294,8 +295,10 @@ namespace Rock.Rest
                     Id = entity.Id,
                     Guid = entity.Guid,
                     IdKey = entity.IdKey,
-                    Location = $"{_controller.RockRequestContext.RootUrlPath}{locationUri}"
+                    Location = RestUrlHelper.GetAbsoluteUrl( _controller.RockRequestContext.RootUrlPath, locationUri.ToString() )
                 };
+                // A relative Location header would be resolved against the request URL, which is the wrong address.
+                locationUri = new Uri( response.Location, UriKind.RelativeOrAbsolute );
 
                 return new CreatedNegotiatedContentResult<CreatedAtResponseBag>( locationUri, response, _controller );
             }

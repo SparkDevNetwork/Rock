@@ -24,6 +24,7 @@ using System.Reflection;
 using Rock.Data;
 using Rock.Model;
 using Rock.Rest.Filters;
+using Rock.Rest.Utility;
 using Rock.Security;
 using Rock.ViewModels.Rest.Models;
 
@@ -217,15 +218,16 @@ namespace Rock.Rest.v2.Models
             var routePrefixAttribute = GetType().GetCustomAttribute<RoutePrefixAttribute>();
             var locationUri = new Uri( $"{routePrefixAttribute.Prefix}/{createdPerson.Id}", UriKind.Relative );
 
-            var rootUrlPath = RockRequestContext.RootUrlPath?.TrimEnd( '/' ) ?? string.Empty;
-            var locationPath = locationUri.ToString().TrimStart( '/' );
             var createdAtResponse = new CreatedAtResponseBag
             {
                 Id = createdPerson.Id,
                 Guid = createdPerson.Guid,
                 IdKey = createdPerson.IdKey,
-                Location = $"{rootUrlPath}/{locationPath}"
+                Location = RestUrlHelper.GetAbsoluteUrl( RockRequestContext.RootUrlPath, locationUri.ToString() )
             };
+
+            // A relative Location header would be resolved against the request URL, which is the wrong address.
+            locationUri = new Uri( createdAtResponse.Location, UriKind.RelativeOrAbsolute );
 
             return Created( locationUri, createdAtResponse );
         }
