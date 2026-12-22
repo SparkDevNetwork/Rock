@@ -709,7 +709,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 var people = new[] { "Ann", "Ben", "Cara" }.Select( fixture.AddPerson ).ToList();
                 people.ForEach( id => fixture.AddMember( room, id ) );
                 var refused = fixture.PrimaryAliasGuid( people[1] );
-                scene.Platform.RefusedAlias = refused;
+                scene.Platform.RefusedGuid = refused;
 
                 people.Add( fixture.AddPerson( "Ted" ) );
                 AddInRequest( room, people.Last() );
@@ -730,7 +730,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 people.ForEach( id => fixture.AddMember( room, id ) );
                 fixture.MarkChannelDirectly( room );
                 var refused = fixture.PrimaryAliasGuid( people[1] );
-                scene.Platform.RefusedAlias = refused;
+                scene.Platform.RefusedGuid = refused;
 
                 // One save that names the whole room, for its chat setting, and takes Dan out of it.
                 using ( ChatSyncProjectionFixture.InsideRequest() )
@@ -982,7 +982,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 var room = fixture.AddChannel( fixture.SharedGroupTypeId, "Mixed room" );
                 var people = new[] { "Ada", "Bo", "Cy", "Dee", "Eve" }.Select( fixture.AddPerson ).ToArray();
                 var refused = fixture.PrimaryAliasGuid( people[2] );
-                scene.Platform.RefusedAlias = refused;
+                scene.Platform.RefusedGuid = refused;
                 scene.Override.ResendDelay = TimeSpan.FromMilliseconds( 200 );
 
                 using ( ChatSyncProjectionFixture.InsideRequest() )
@@ -1069,28 +1069,78 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         }
 
         [TestMethod]
-        [DataRow( "sync.bad_payload", "PT422", DisplayName = "by the sync" )]
-        [DataRow( "value too long for type character varying(100)", "22001", DisplayName = "by the database" )]
-        public void ARoomWhoseEveryRowIsRefusedCostsFewRequests( string code, string sqlState )
+        public void ARowTheDatabaseRefusesIsLookedForAsOneTheSyncRefusesIs()
         {
             using ( var scene = new Scene() )
             {
                 var fixture = scene.Fixture;
-                var room = AddKnownRoom( fixture, "Refused room", 300, out _ );
+                var room = AddKnownRoom( fixture, "Room the database refuses", 3, out var people );
                 scene.Platform.PushStatus = HttpStatusCode.BadRequest;
-                scene.Platform.PushCode = code;
-                scene.Platform.PushSqlState = sqlState;
+                scene.Platform.PushCode = "value too long for type character varying(100)";
+                scene.Platform.PushSqlState = "22001";
                 scene.Override.ResendDelay = TimeSpan.FromMilliseconds( 200 );
 
                 TurnChatOnInRequest( room );
 
                 var sent = scene.WaitForPushes().Count;
-                Assert.IsTrue( sent > 10 && sent <= 45, $"a refused row is looked for, but not one by one through a room that is refused whole; {sent} requests" );
-                Assert.IsTrue( scene.Override.Warnings.Count > 0, "somebody is told" );
-                Assert.IsTrue( scene.Override.Warnings.Any( w => w.Contains( " more, which it was sent with" ) ), "and how many were not looked at one by one" );
+                Assert.AreEqual( people.Count + 1, scene.Override.Warnings.Count, "the room and each person in it is named once" );
 
                 Thread.Sleep( 1000 );
                 Assert.AreEqual( sent, scene.Platform.Pushes.Count, "nothing refused is sent again as it stands" );
+            }
+        }
+
+        [TestMethod]
+        public void ManyRefusalsInARowLoseNothingChatWouldHaveTaken()
+        {
+            using ( var scene = new Scene() )
+            {
+                var fixture = scene.Fixture;
+                var room = AddKnownRoom( fixture, "Refused at first", 2001, out var people );
+                var removedId = people.Last();
+
+                // The room and everybody in it are 2,002 keys, so each half is still too many for one
+                // push, and chat refuses the whole of the first before the second is sent.
+                scene.Platform.RefusedPushes = 45;
+
+                using ( ChatSyncProjectionFixture.InsideRequest() )
+                using ( var rockContext = new RockContext() )
+                {
+                    var service = new GroupMemberService( rockContext );
+                    service.DeleteRange( service.Queryable().Where( m => m.Group.Guid == room && m.PersonId == removedId ).ToList() );
+                    new GroupService( rockContext ).Queryable().Single( g => g.Guid == room ).IsChatEnabledOverride = true;
+                    rockContext.SaveChanges();
+                }
+
+                scene.WaitForPushes();
+                var taken = MemberAliases( scene.Platform.Taken, room ).Count + scene.Platform.Taken.SelectMany( p => Absent( p.Json, "members" ) ).Count();
+                var refusedAlone = scene.Override.Warnings.Count( w => w.Contains( " person " ) );
+                Assert.AreEqual( people.Count, taken + refusedAlone, "whoever chat did not refuse by themselves has landed, the person removed among them" );
+            }
+        }
+
+        [TestMethod]
+        public void ARemovalSentWithARoomChatRefusesStillLands()
+        {
+            using ( var scene = new Scene() )
+            {
+                var fixture = scene.Fixture;
+                var refused = AddKnownRoom( fixture, "Room chat refuses", 90, out _ );
+                var other = AddKnownRoom( fixture, "Room Ann left", 2, out var people );
+                var ann = fixture.PrimaryAliasGuid( people[0] );
+                scene.Platform.PushStatus = HttpStatusCode.ServiceUnavailable;
+                scene.Override.ResendDelay = TimeSpan.FromSeconds( 2 );
+
+                TurnChatOnInRequest( refused );
+                RemoveInRequest( other, people.Take( 1 ) );
+
+                // Owed together, the two are few enough keys for one push.
+                scene.WaitForPushes();
+                scene.Platform.RefusedGuid = refused;
+                scene.Platform.PushStatus = HttpStatusCode.OK;
+
+                WaitUntil( () => scene.Platform.Taken.ToList().SelectMany( p => Absent( p.Json, "members" ) ).Any( k => ( Guid ) k[1] == ann ),
+                    "a person removed goes on reading their room because chat refused another one", 60 );
             }
         }
 
@@ -1740,9 +1790,15 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             public int PassedOver { get; set; }
 
             /// <summary>
-            /// A person whose rows are refused for what they hold, whatever else the push carries.
+            /// A person or a room whose rows are refused for what they hold, whatever else the push
+            /// carries.
             /// </summary>
-            public Guid? RefusedAlias { get; set; }
+            public Guid? RefusedGuid { get; set; }
+
+            /// <summary>
+            /// How many pushes are refused, whatever they carry, before the rest are taken.
+            /// </summary>
+            public int RefusedPushes { get; set; }
 
             /// <summary>
             /// The most memberships a push may carry before it is too slow to be answered.
@@ -1816,7 +1872,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                     return Answer( PushStatus, PushCode == null ? string.Empty : "{\"code\":\"" + PushSqlState + "\",\"message\":\"" + PushCode + "\",\"details\":null,\"hint\":null}" );
                 }
 
-                if ( RefusedAlias.HasValue && body.IndexOf( RefusedAlias.Value.ToString(), StringComparison.OrdinalIgnoreCase ) >= 0 )
+                if ( Pushes.Count <= RefusedPushes || ( RefusedGuid.HasValue && body.IndexOf( RefusedGuid.Value.ToString(), StringComparison.OrdinalIgnoreCase ) >= 0 ) )
                 {
                     return Answer( ( HttpStatusCode ) 422, "{\"code\":\"PT422\",\"message\":\"sync.bad_payload\",\"details\":null,\"hint\":null}" );
                 }
