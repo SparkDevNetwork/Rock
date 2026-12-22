@@ -26,7 +26,7 @@ import { rememberedChannelKey, revealCeilingMs } from "../../../../src/Communica
 import { computed, defineComponent, h as vueH, nextTick, ref, shallowRef, toRaw, watch, watchEffect } from "vue";
 import { mount, VueWrapper } from "@vue/test-utils";
 import { Frame, useFrameView } from "../../../../src/Communication/Chat/ChatShell/composables/useFrameView.partial";
-import { HistoryPage, MentionRow, RoomPick, SidebarRow, TimelineMessage, UnreadMention } from "../../../../src/Communication/Chat/ChatShell/types.partial";
+import { HistoryPage, MentionRow, PersonRow, RoomPick, SidebarRow, TimelineMessage, UnreadMention } from "../../../../src/Communication/Chat/ChatShell/types.partial";
 import { DoorResult } from "../../../../src/Communication/Chat/ChatShell/composables/useDirectMessage.partial";
 import type { StatusChannel } from "../../../../src/Communication/Chat/ChatShell/composables/statusTabs.partial";
 import { lockedReason, noKeySentence } from "../../../../src/Communication/Chat/ChatShell/composables/useSend.partial";
@@ -5762,6 +5762,14 @@ describe("the live sidebar", () => {
                 await forwards.confirm();
                 await settle();
                 return () => h.shell.sender.pending(channelB)[0].quoted;
+            }],
+            ["Forward's open dialog", async (h, original) => {
+                h.shell.forwards.ask(channelA, original);
+                return () => h.shell.forwards.state.message;
+            }],
+            ["the message box", async (h, original) => {
+                h.shell.messageActions.startQuote(quoteKey(channelA), original);
+                return () => h.shell.messageActions.state.quotes[quoteKey(channelA)];
             }]
         ];
 
@@ -5780,6 +5788,18 @@ describe("the live sidebar", () => {
             await h.shell.stop();
         });
 
+        test("a quote put back in the box by a refused send comes back without the words withdrawn meanwhile", async () => {
+            const h = await startedLive();
+            await readRoomAgain(h, page(10).messages, 10);
+            const original = JSON.parse(JSON.stringify(h.shell.timelines.state(channelA).messages[0]));
+            inRoomA(h, "message.deleted", { id: 10, deleted_at: "2026-10-19T10:00:00Z", rev: 12 });
+
+            h.shell.messageActions.startQuote(quoteKey(channelA), original);
+
+            expect(h.shell.messageActions.state.quotes[quoteKey(channelA)]).toMatchObject({ id: 10, body: null, deleted_at: "2026-10-19T10:00:00Z" });
+            await h.shell.stop();
+        });
+
         test("a forward's frozen words take no edit, and go when the original does", async () => {
             const h = await startedLive();
             await readRoomAgain(h, page(10).messages, 10);
@@ -5789,6 +5809,22 @@ describe("the live sidebar", () => {
             expect(quoted()).toMatchObject({ body: "m10", kind: "forward" });
             inRoomA(h, "message.visibility", { id: 10, state: "hidden", notice: "Under review", rev: 12 });
             expect(quoted()).toMatchObject({ body: null, visibility: "hidden", kind: "forward" });
+            await h.shell.stop();
+        });
+
+        test("New message's look at a found conversation follows a delete heard while its read was out, and one heard after", async () => {
+            const h = await startedLive();
+            h.foundDm.value = channelA;
+            await readRoomAgain(h, page(10).messages, 10);
+            h.shell.directMessages.begin([{ person_alias_guid: "ben-okafor", nick_name: "Ben", last_name: "Okafor", avatar_url: null, campus_id: null } as PersonRow]);
+            await settle();
+            inRoomA(h, "message.deleted", { id: 10, deleted_at: "2026-10-19T10:00:00Z", rev: 11 });
+            h.history[channelA].shift()!.resolve(fakeResponse(200, { ...page(10), messages: [page(10).messages[0], page(9).messages[0]], rev: 10 }));
+            await settle();
+            expect(h.shell.directMessages.recent?.map(m => m.body)).toEqual(["m9", null]);
+
+            inRoomA(h, "message.deleted", { id: 9, deleted_at: "2026-10-19T10:01:00Z", rev: 12 });
+            expect(h.shell.directMessages.recent?.map(m => m.body)).toEqual([null, null]);
             await h.shell.stop();
         });
     });

@@ -131,6 +131,7 @@ function world(answers: Answers, stored: Record<string, string> = {}, posted: Po
         const dm = createDirectMessages({
             drafts,
             mask: platformMask,
+            revisions: new MessageRevisions(),
             search: async () => ({ ok: true, people: [] }),
             findConversation: async people => ({ ok: true, channelId: rooms[roomOf(people)] ?? null }),
             startConversation: async (people): Promise<DoorResult> => {

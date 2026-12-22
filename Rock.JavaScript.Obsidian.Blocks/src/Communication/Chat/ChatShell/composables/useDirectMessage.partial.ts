@@ -44,6 +44,7 @@ import { ChatError, ChatPerson, PersonRow, SidebarRow, TimelineMessage } from ".
 import { createDrafts, Drafts, peoplePlace } from "./useDrafts.partial";
 import { defaultRetryDelay } from "./useHistory.partial";
 import { maskHeld, MessageMask } from "../heldMessage.partial";
+import { MessageRevisions } from "../revisions.partial";
 import { isFinalRefusal, newLocalId, noKeySentence, PreparedSendResult, SendTry } from "./useSend.partial";
 import { PlatformLimits } from "./useSession.partial";
 
@@ -171,6 +172,9 @@ export type DirectMessageDependencies = {
 
     /** What the reader may see of a message, applied to the found conversation's look as it is written. Required, so a holder wired without the people blocked does not compile. */
     mask: MessageMask;
+
+    /** What became of each message, which the found conversation's look follows. */
+    revisions: MessageRevisions;
 };
 
 /** The direct messages a shell holds. */
@@ -678,6 +682,17 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
         }
         return isWanted(message) ? postBehind(message, true) : drop(message);
     }
+
+    dependencies.revisions.register(mask, (channelId, id, update) => {
+        if (state.lookup.channelId === channelId) {
+            update(state.recent?.find(message => message.id === id));
+        }
+    },
+    (channelId, isRefused) => {
+        if (isRefused && state.lookup.channelId === channelId) {
+            state.recent = null;
+        }
+    });
 
     /**
      * Reads the found conversation's last few messages for its lookup, which only lands while
