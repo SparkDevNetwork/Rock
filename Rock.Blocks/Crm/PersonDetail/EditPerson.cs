@@ -22,6 +22,7 @@ using System.Linq;
 using Rock;
 using Rock.Attribute;
 using Rock.Communication.Chat;
+using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Constants;
 using Rock.Data;
 using Rock.Model;
@@ -274,8 +275,7 @@ namespace Rock.Blocks.Crm.PersonDetail
                 options.DeceasedDateText = person.DeceasedDate.ToElapsedString();
                 options.IsOnlyActiveFamilyMember = IsOnlyActiveFamilyMember( person );
 
-                // The chat preferences only apply once chat is configured and the person has a chat presence.
-                options.IsChatVisible = ChatHelper.IsChatEnabled && person.HasChatAlias;
+                options.IsChatVisible = AreChatPreferencesShown( person );
 
                 options.GivingGroups = GetGivingGroupItems( person );
 
@@ -640,8 +640,7 @@ namespace Rock.Blocks.Crm.PersonDetail
             box.IfValidProperty( nameof( box.Bag.IsChatProfilePublic ),
                 () =>
                 {
-                    // Chat preferences are only editable once chat is configured and the person has a chat presence.
-                    if ( ChatHelper.IsChatEnabled && entity.HasChatAlias )
+                    if ( AreChatPreferencesShown( entity ) )
                     {
                         entity.IsChatProfilePublic = box.Bag.IsChatProfilePublic;
                     }
@@ -650,7 +649,7 @@ namespace Rock.Blocks.Crm.PersonDetail
             box.IfValidProperty( nameof( box.Bag.IsChatOpenDirectMessageAllowed ),
                 () =>
                 {
-                    if ( ChatHelper.IsChatEnabled && entity.HasChatAlias )
+                    if ( AreChatPreferencesShown( entity ) )
                     {
                         entity.IsChatOpenDirectMessageAllowed = box.Bag.IsChatOpenDirectMessageAllowed;
                     }
@@ -1231,6 +1230,17 @@ namespace Rock.Blocks.Crm.PersonDetail
         #endregion Methods
 
         #region Block Actions
+
+        /// <summary>
+        /// Whether a person's chat preferences are shown and saved: chat is configured, and where the
+        /// earlier chat provider is the one running, the person has a presence there.
+        /// </summary>
+        /// <param name="person">The person being edited.</param>
+        /// <returns>True where the preferences apply.</returns>
+        private static bool AreChatPreferencesShown( Person person )
+        {
+            return ChatPlatformConfigurationService.Read().IsChatSectionShown( ChatHelper.IsChatEnabled && person.HasChatAlias );
+        }
 
         /// <summary>
         /// Saves the edited person and returns the person profile URL to redirect to.

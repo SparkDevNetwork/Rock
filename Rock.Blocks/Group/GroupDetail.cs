@@ -23,6 +23,7 @@ using System.Linq;
 
 using Rock.Attribute;
 using Rock.Communication.Chat;
+using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Constants;
 using Rock.Data;
 using Rock.Model;
@@ -336,7 +337,7 @@ namespace Rock.Blocks.Group
         /// <see cref="GroupBag.IsChatEnabled"/> (effective per-group state)
         /// and <see cref="Group.IsChatEnabledOverride"/> (per-group override).
         /// </summary>
-        private static bool IsSystemChatEnabled => ChatHelper.IsChatEnabled;
+        private static bool IsSystemChatEnabled => ChatPlatformConfigurationService.Read().IsChatSectionShown( ChatHelper.IsChatEnabled );
 
         #endregion Properties
 
