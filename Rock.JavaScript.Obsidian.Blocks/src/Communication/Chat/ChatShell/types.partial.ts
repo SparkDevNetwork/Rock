@@ -56,6 +56,7 @@ export type FocusStop =
     | "thread-summary"
     | "details-identity"
     | "panel-start"
+    | "view-back"
     | "view-start";
 
 /** A bottom sheet's height: as tall as its content, or the one taller height a picker takes. */

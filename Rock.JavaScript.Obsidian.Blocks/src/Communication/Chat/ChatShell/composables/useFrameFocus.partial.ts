@@ -209,14 +209,14 @@ export function useFrameFocus(dependencies: FrameFocusDependencies): FrameFocus 
         }
 
         // A panel's start is its first control, else its back chevron, drawn before its X, else
-        // its X; a full view's is its first field. A part fading out is out of reach, so only
+        // its X; a full view's is the place it marks, else its Back. A part fading out is out of reach, so only
         // the one coming in is looked in.
         if (stop === "panel-start") {
             return firstDrawn(panelElement.value, "[data-autofocus]") ?? firstDrawn(panelElement.value, "[data-focus-stop='panel-back'], [data-focus-stop='panel-close']");
         }
 
         if (stop === "view-start") {
-            return firstDrawn(mainViewElement.value, "[data-autofocus]");
+            return firstDrawn(mainViewElement.value, "[data-autofocus]") ?? firstDrawn(mainViewElement.value, "[data-focus-stop='view-back']");
         }
 
         const marked = firstDrawn(within ?? place, `[data-focus-stop='${stop}']${match ?? ""}`);
@@ -283,8 +283,9 @@ export function useFrameFocus(dependencies: FrameFocusDependencies): FrameFocus 
             return;
         }
 
-        // A sidebar with no rows yet still has her own menu, and a full view stands in the conversation's place.
-        const start: FocusTarget[] = focusRegion === "panel" ? ["panel-start"] : focusRegion === "sidebar" ? [activeRow(), "new-message", "sidebar-me"] : ["view-start"];
+        // A sidebar with no rows yet still has her own menu. A full view stands in the conversation's
+        // place, and on a phone its Back comes first, since a field nobody asked for raises the keyboard.
+        const start: FocusTarget[] = focusRegion === "panel" ? ["panel-start"] : focusRegion === "sidebar" ? [activeRow(), "new-message", "sidebar-me"] : ["view-back", "view-start"];
         focusStop([...start, "header"], { preventScroll: true, isQuiet: true });
     }
 

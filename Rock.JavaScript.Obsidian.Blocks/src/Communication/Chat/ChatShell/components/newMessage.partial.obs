@@ -11,6 +11,7 @@
                         class="chat-nd-back"
                         icon="left"
                         label="Back to conversations"
+                        data-focus-stop="view-back"
                         data-testid="nd-back"
                         @click="emit('back')" />
             <span class="chat-nd-hdr-ic" aria-hidden="true"><Icon name="compose" /></span>

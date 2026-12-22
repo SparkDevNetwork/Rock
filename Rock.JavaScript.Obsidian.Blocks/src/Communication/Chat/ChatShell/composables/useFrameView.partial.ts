@@ -904,9 +904,10 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
      * Opens a full view in the conversation's place, closing the panel column, since its buttons
      * sit in the header the view covers. The view open behind a phone's list comes back as it was,
      * and so does New message from under a view that took its place, unless it is begun with people.
-     * Focus goes to the view's first field, except on a phone, where it would raise the keyboard;
-     * New message's To field is the exception, since choosing people is all there is to do, and
-     * the button that opened the view has slid away with the list.
+     * Focus goes to the view's start, on a phone too, where the button that opened it has slid away
+     * with the list: the place the view marks, else its Back. Browse on a phone starts at its Back,
+     * since its field would raise the keyboard over the channels; New message keeps its To field
+     * there, since choosing people is all there is to do.
      */
     async function openMainView(kind: MainViewKind, people?: PersonRow[]): Promise<void> {
         const wasOpen = !!mainView.value;
@@ -953,9 +954,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
         // The view is still rising in, and on a phone its pane still sliding from the right, so
         // the focus leaves what holds it unscrolled; the first field is at the view's top.
-        if (!isPhone.value || kind === "newdm") {
-            await askFocus(["view-start"], { preventScroll: true });
-        }
+        await askFocus([isPhone.value && kind === "directory" ? "view-back" : "view-start"], { preventScroll: true, isQuiet: true });
     }
 
     /**

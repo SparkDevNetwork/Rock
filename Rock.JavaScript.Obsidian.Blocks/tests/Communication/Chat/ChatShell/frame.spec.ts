@@ -2266,8 +2266,8 @@ describe("focus after a button that takes itself away", () => {
         expect(focusedTestId()).toBe("members-filter");
     });
 
-    test("Browse's Try again gives it to the view's search", async () => {
-        const w = await mountBlock(1200);
+    test.each([[1200, "directory-search"], [390, "directory-back"]])("Browse's Try again at %i gives it to %s, which on a phone raises no keyboard", async (width, place) => {
+        const w = await mountBlock(width);
         await w.get("[data-testid='section-browse']").trigger("click");
         roomsOf().state.directory.error = failure;
         await settle();
@@ -2275,7 +2275,7 @@ describe("focus after a button that takes itself away", () => {
 
         await pressLast(w, "[data-testid='directory-retry']");
 
-        expect(focusedTestId()).toBe("directory-search");
+        expect(focusedTestId()).toBe(place);
     });
 
     test("the conversation's Try again gives it to the conversation's title", async () => {
@@ -7869,6 +7869,32 @@ describe("New message", () => {
         await settle();
 
         expect(document.activeElement).toBe(w.get("[data-testid='main-view'] [data-testid='nd-to-input']").element);
+    });
+
+    test("on a phone, a view that begins at no field has focus on its Back, never on what would raise the keyboard", async () => {
+        const w = await mountBlock(390);
+        const browse = w.get("[data-testid='section-browse']");
+        (browse.element as HTMLElement).focus();
+        await browse.trigger("click");
+        await settle();
+
+        const back = w.get("[data-testid='directory-back']");
+        expect(focusedTestId()).toBe("directory-back");
+
+        await back.trigger("keydown", { key: "Escape" });
+        await settle();
+        expect(w.find("[data-testid='main-view']").exists()).toBe(false);
+    });
+
+    test("on a phone, begun with a person chosen, has focus on its Back", async () => {
+        const w = await mountBlock(390);
+        directMessagesOf().begin.mockImplementation(() => directMessagesOf().chosen = [annaPerson]);
+        const button = w.get("[data-testid='new-message']");
+        (button.element as HTMLElement).focus();
+        await button.trigger("click");
+        await settle();
+
+        expect(focusedTestId()).toBe("nd-back");
     });
 
     test("on a phone, Escape closing the empty view over a conversation leaves focus on that conversation's header", async () => {

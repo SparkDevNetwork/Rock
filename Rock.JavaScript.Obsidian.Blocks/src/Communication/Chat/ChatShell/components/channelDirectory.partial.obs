@@ -14,6 +14,7 @@
                             class="chat-fd-back"
                             icon="left"
                             label="Back to conversations"
+                            data-focus-stop="view-back"
                             data-testid="directory-back"
                             @click="emit('back')" />
                 <span class="chat-fd-hdr-ic" aria-hidden="true"><Icon name="hash" /></span>
