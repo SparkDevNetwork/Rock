@@ -305,6 +305,20 @@ describe("in the preview's footer", () => {
         expect(w.find("[data-testid='join-leave']").exists()).toBe(true);
     });
 
+    // A join whose answer was lost, or one made on another device, turns member with no Joining between.
+    test.each([
+        ["a join that failed", { kind: "failed", text: "Couldn't join. Try again in a moment." }, { kind: "joined", isFresh: true }],
+        ["no join asked here", { kind: "idle" }, { kind: "idle" }]
+    ] as Array<[string, JoinState, JoinState]>)("moves focus from Join channel to Open channel once the person is in, after %s", async (_what, before, state) => {
+        const w = mountFooter(before);
+        (w.get("[data-testid='join-channel']").element as HTMLElement).focus();
+
+        await w.setProps({ state, isMember: true });
+        await nextTick();
+
+        expect(document.activeElement).toBe(w.get("[data-testid='join-open']").element);
+    });
+
     test("moves focus from Joining to Open channel, where it stood, once the join lands", async () => {
         const w = mountFooter();
         (w.get("[data-testid='join-channel']").element as HTMLElement).focus();

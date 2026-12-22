@@ -447,10 +447,10 @@
         }
     });
 
-    // Joining turned to Open channel in the footer: focus on the Join the person pressed moves to
-    // Open channel, where it stood, rather than falling to the page.
-    watch(footer, async (now, before) => {
-        if (now !== "member" || before !== "joining" || !barElement.value?.contains(document.activeElement)) {
+    // Join channel turned to Open channel in the footer, whatever the join's answer was: focus on
+    // the one moves to the other, where it stood, rather than falling to the page.
+    watch(footer, async (now) => {
+        if (now !== "member" || !footerJoinButton.value?.$el.contains(document.activeElement)) {
             return;
         }
 
