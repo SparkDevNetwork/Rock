@@ -22,6 +22,7 @@ import AiBox from "../../../../../src/Communication/Chat/ChatShell/components/ai
 import AiWaiting from "../../../../../src/Communication/Chat/ChatShell/components/aiWaiting.partial.obs";
 import { preparedMessage } from "../aiShapes";
 import { computerOf, providedSession } from "../sessionShapes";
+import { shellFolder, styleRules } from "../statusStore";
 
 let wrapper: VueWrapper | null = null;
 
@@ -200,6 +201,14 @@ describe("the strip", () => {
         expect(w.find("[data-testid='your-ai-notice']").exists()).toBe(false);
         expect(w.text().split("Chat is read-only for a few minutes.")).toHaveLength(2);
     });
+});
+
+// The strip, the header and the foot take 320px, so a floor higher than two lines puts Send under the
+// edge of a phone on its side, 390px tall.
+test("a long message leaves room for Send on a phone on its side: the words scroll in two lines at the least", () => {
+    const height = /--chat-ed-max:\s*([^;]+);/.exec(styleRules(`${shellFolder}/components/aiBox.partial.obs`, /^\.chat-ai-box$/).join(";"))?.[1];
+
+    expect(height).toBe("max(calc(2 * var(--chat-editor-line)), calc(100dvh - 320px))");
 });
 
 test("the waiting line names whom it is for and which app wrote it, never its words", async () => {

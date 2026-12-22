@@ -63,11 +63,11 @@
 
 /*
     The box grows to show every word the AI wrote, so none waits out of sight under the ones read:
-    as far as the page leaves room for the header, the strip and the foot around it. Where they still
-    do not all fit, the foot fades as the feed's does, until the last is reached.
+    as far as the page leaves room for the header, the strip and the foot around it, two lines at the
+    least. Where they still do not all fit, the foot fades as the feed's does, until the last is reached.
 */
 .chat-ai-box {
-    --chat-ed-max: max(180px, calc(100dvh - 320px));
+    --chat-ed-max: max(calc(2 * var(--chat-editor-line)), calc(100dvh - 320px));
     --chat-ed-more: linear-gradient(to bottom, var(--chat-mask-solid) 0, var(--chat-mask-solid) calc(100% - var(--chat-editor-line)), transparent 100%);
 }
 </style>
