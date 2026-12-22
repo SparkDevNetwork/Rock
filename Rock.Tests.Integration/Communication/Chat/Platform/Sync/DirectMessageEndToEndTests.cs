@@ -21,6 +21,7 @@ using System.Globalization;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -190,6 +191,56 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 var blocked = scene.StartAgain( ben, ann );
                 TestContext.WriteLine( "[held] the one blocked, afterwards: " + blocked.Code + " '" + blocked.Message + "'" );
                 Assert.IsFalse( ( blocked.Code + blocked.Message ).Contains( "block" ), "nobody is told that they were blocked" );
+            }
+        }
+
+        /// <summary>
+        /// The others write as if somebody has gone once the room says so, so it says so only when
+        /// chat no longer lets that person read there, and does say it once chat has taken it in.
+        /// </summary>
+        [TestMethod]
+        [DataRow( "leaves", "only that push is slow" )]
+        [DataRow( "leaves", "every push is refused" )]
+        [DataRow( "is removed", "only that push is slow" )]
+        [DataRow( "is removed", "every push is refused" )]
+        public void TheRoomSaysThatSomebodyHasGoneOnlyOnceTheyCanNoLongerReadIt( string how, string platform )
+        {
+            using ( var scene = new Scene() )
+            {
+                scene.Platform.AddSystemAuthor( scene.TenantId );
+                var ann = scene.AddChatPerson( "Ann" );
+                var ben = scene.AddChatPerson( "Ben" );
+                var cara = scene.AddChatPerson( "Cara" );
+                var dee = scene.AddChatPerson( "Dee" );
+                var room = scene.Start( ann, ben, cara, dee );
+                scene.SettlePushes();
+                CollectionAssert.AreEquivalent( new[] { ann, ben, cara, dee }, scene.HeldIn( room ), "chat holds all four to begin with" );
+                var line = how == "leaves"
+                    ? scene.Name( cara ) + " left the conversation."
+                    : scene.Name( ben ) + " removed " + scene.Name( cara ) + ".";
+
+                scene.Pushes.Hold( platform == "only that push is slow" );
+                var gone = how == "leaves" ? scene.Leave( cara, room ) : scene.Remove( ben, room, cara );
+                Assert.AreEqual( "ok", gone.Code, gone.Message );
+                Assert.IsTrue( gone.IsPending, "chat has not taken it" );
+
+                var isSaid = scene.Read( ann, room ).Contains( line );
+                var isSent = scene.Send( ann, room, "Now that Cara has gone" );
+                var isReadByCara = scene.Read( cara, room ).Contains( "Now that Cara has gone" );
+                TestContext.WriteLine( "[held] Cara " + how + ", " + platform
+                    + ": chat holds " + string.Join( ", ", scene.HeldIn( room ).Select( scene.Name ) )
+                    + "; Ann reads '" + line + "': " + isSaid
+                    + "; Ann then writes: " + isSent
+                    + "; Cara reads that: " + isReadByCara );
+                Assert.IsFalse( isSaid, "the room says that somebody has gone who still reads it" );
+
+                scene.Pushes.Release();
+                Assert.IsTrue( SpinWait.SpinUntil( () => scene.Read( ann, room ).Contains( line ), TimeSpan.FromSeconds( 30 ) ), "the room says it in the end" );
+                CollectionAssert.AreEquivalent( new[] { ann, ben, dee }, scene.HeldIn( room ), "and by then Cara is out" );
+
+                Assert.AreEqual( "ok", scene.Rename( ann, room, "Trip" ).Code );
+                scene.SettlePushes();
+                Assert.AreEqual( 1, Regex.Matches( scene.Read( ann, room ), Regex.Escape( "\"body\": \"" + line ) ).Count, "and says it once" );
             }
         }
 
@@ -612,7 +663,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         /// </summary>
         private sealed class Scene : IDisposable
         {
-            private readonly IDisposable _override;
+            private readonly ChatPlatformSyncHelper.ImmediateSyncOverride _override;
 
             private readonly Guid _lobby;
 
@@ -641,6 +692,15 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             /// The way to the platform, on which Rock's pushes can be held back.
             /// </summary>
             public HeldPushes Pushes { get; } = new HeldPushes();
+
+            /// <summary>
+            /// Waits until no push that has begun is still on its way, so the next one is the next
+            /// save's.
+            /// </summary>
+            public void SettlePushes()
+            {
+                Assert.IsTrue( _override.WaitForPushes( TimeSpan.FromSeconds( 30 ) ), "a push was still running when its wait ran out" );
+            }
 
             /// <summary>
             /// The people Rock has in a group now.
@@ -701,6 +761,14 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             public ChatDirectMessageResultBag StartAgain( int callerId, int otherId )
             {
                 return AsCaller( callerId, ( caller, context, rockContext ) => ChatDoorHelper.StartDirectMessageAsync( caller, new[] { Fixture.PrimaryAliasGuid( otherId ) }, context, rockContext ) );
+            }
+
+            /// <summary>
+            /// Writes into a room that is open on the page.
+            /// </summary>
+            public bool Send( int personId, Guid channelGuid, string body )
+            {
+                return Call( personId, "chat_send_message", new JObject { ["p_channel_id"] = channelGuid.ToString(), ["p_body"] = body } ).IsOk;
             }
 
             /// <summary>

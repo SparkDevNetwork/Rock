@@ -27,8 +27,6 @@ using System.Threading.Tasks;
 
 using Humanizer;
 
-using Microsoft.Extensions.Logging;
-
 using Newtonsoft.Json.Linq;
 
 using Rock.Communication.Chat.Platform.Configuration;
@@ -36,7 +34,6 @@ using Rock.Communication.Chat.Platform.Contract;
 using Rock.Communication.Chat.Platform.Session;
 using Rock.Communication.Chat.Platform.Sync;
 using Rock.Data;
-using Rock.Logging;
 using Rock.Model;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatShell;
 using Rock.Web.Cache;
@@ -499,7 +496,7 @@ namespace Rock.Communication.Chat.Platform.Doors
                 return Membership( "door.not_allowed", isDirect ? "You can't leave this conversation." : "You can't leave this channel." );
             }
 
-            return await FinishAsync( context.Configuration, rockContext, channelGuid, isDirect ? caller.FullName + " left the conversation." : null, SystemKind.Left ).ConfigureAwait( false );
+            return await FinishAsync( context.Configuration, rockContext, channelGuid, isDirect ? caller.FullName + " left the conversation." : null, SystemKind.Left, caller ).ConfigureAwait( false );
         }
 
         /// <summary>
@@ -1769,23 +1766,26 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// <param name="channelGuid">The channel the line goes to.</param>
         /// <param name="line">The line, or null where this change posts none.</param>
         /// <param name="kind">What the line is about.</param>
+        /// <param name="gone">The person the change took out of the channel, or null where it took nobody.</param>
         /// <returns>Done, and whether the platform had taken the change yet.</returns>
-        private static async Task<ChatMembershipResultBag> FinishAsync( ChatPlatformConfiguration configuration, RockContext rockContext, Guid channelGuid, string line, SystemKind kind )
+        /// <remarks>
+        /// The others write as if somebody has gone once the room says so. So while the platform has
+        /// not taken them out, and they still read there, the line waits with what is owed to it.
+        /// </remarks>
+        private static async Task<ChatMembershipResultBag> FinishAsync( ChatPlatformConfiguration configuration, RockContext rockContext, Guid channelGuid, string line, SystemKind kind, Person gone = null )
         {
             var push = await ChatPlatformSyncHelper.FlushAsync( rockContext ).ConfigureAwait( false );
 
             if ( line != null )
             {
-                // What the person asked for was the change, and it is made; a line the platform
-                // cannot take is logged and the door still answers that it is done.
-                using ( var timeout = new CancellationTokenSource( ChatPlatformSyncHelper.AwaitedPushBudget ) )
+                var systemLine = new ChatPlatformSyncHelper.SystemLine( channelGuid, line, ToWire( kind ) );
+                if ( gone == null || push == ChatPlatformSyncHelper.PushOutcome.Applied )
                 {
-                    var answer = await ChatPlatformSyncHelper.SendSystemMessageAsync( configuration, channelGuid, line, null, ToWire( kind ), timeout.Token ).ConfigureAwait( false );
-                    if ( !answer.Id.HasValue )
-                    {
-                        RockLogger.LoggerFactory.CreateLogger( typeof( ChatDoorHelper ).FullName )
-                            .LogWarning( "A chat line was not posted to {ChannelGuid}: {Code} {Message}", channelGuid, answer.Code, answer.Message );
-                    }
+                    await ChatPlatformSyncHelper.PostLineAsync( configuration, systemLine ).ConfigureAwait( false );
+                }
+                else
+                {
+                    ChatPlatformSyncHelper.PostLineOnceOut( configuration, rockContext, systemLine, gone.Id );
                 }
             }
 

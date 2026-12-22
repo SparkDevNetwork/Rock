@@ -128,6 +128,12 @@ namespace Rock.Communication.Chat.Platform.Sync
             public HashSet<(Guid GroupGuid, int PersonId)> MemberKeys { get; } = new HashSet<(Guid GroupGuid, int PersonId)>();
 
             /// <summary>
+            /// Lines that wait until the platform has taken somebody out of a room, each beside that
+            /// person's membership in <see cref="MemberKeys"/>.
+            /// </summary>
+            internal List<LineOnceOut> Lines { get; } = new List<LineOnceOut>();
+
+            /// <summary>
             /// The church's chat settings, read for the first key a context records.
             /// </summary>
             internal ChatPlatformConfiguration Configuration { get; set; }
@@ -181,6 +187,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                 GroupGuids.UnionWith( other.GroupGuids );
                 ChannelGuids.UnionWith( other.ChannelGuids );
                 MemberKeys.UnionWith( other.MemberKeys );
+                Lines.AddRange( other.Lines.Except( Lines ) );
             }
 
             /// <summary>
@@ -210,7 +217,9 @@ namespace Rock.Communication.Chat.Platform.Sync
 
                 foreach ( var key in MemberKeys )
                 {
-                    halves[next++ % 2].MemberKeys.Add( key );
+                    var half = halves[next++ % 2];
+                    half.MemberKeys.Add( key );
+                    half.Lines.AddRange( Lines.Where( l => l.Line.ChannelGuid == key.GroupGuid && l.PersonId == key.PersonId ) );
                 }
 
                 return halves;
@@ -857,6 +866,26 @@ namespace Rock.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
+        /// Posts a room's line for a change already made. One the platform cannot take is logged and
+        /// not sent again, since the change stands without it.
+        /// </summary>
+        /// <param name="configuration">The church's chat settings.</param>
+        /// <param name="line">The line.</param>
+        /// <returns>The post's work.</returns>
+        internal static async Task PostLineAsync( ChatPlatformConfiguration configuration, SystemLine line )
+        {
+            using ( var timeout = new CancellationTokenSource( AwaitedPushBudget ) )
+            {
+                var answer = await SendSystemMessageAsync( configuration, line.ChannelGuid, line.Body, null, line.Kind, timeout.Token ).ConfigureAwait( false );
+                if ( !answer.Id.HasValue )
+                {
+                    RockLogger.LoggerFactory.CreateLogger( typeof( ChatPlatformSyncHelper ).FullName )
+                        .LogWarning( "A chat line was not posted to {ChannelGuid}: {Code} {Message}", line.ChannelGuid, answer.Code, answer.Message );
+                }
+            }
+        }
+
+        /// <summary>
         /// The client that asks the platform something as one person, over a test's transport while
         /// one is held.
         /// </summary>
@@ -1079,7 +1108,14 @@ namespace Rock.Communication.Chat.Platform.Sync
 
                 using ( var timeout = new CancellationTokenSource( BackgroundPushTimeout ) )
                 {
-                    return await TransportFor( configuration ).PushAsync( push, timeout.Token ).ConfigureAwait( false );
+                    var outcome = await TransportFor( configuration ).PushAsync( push, timeout.Token ).ConfigureAwait( false );
+                    if ( outcome == PushOutcome.Applied && part.Lines.Count > 0 )
+                    {
+                        // Not waited for, so a slow post never keeps the next person's removal back.
+                        _ = Task.Run( () => PostLinesOfThoseOutAsync( configuration, part.Lines ) );
+                    }
+
+                    return outcome;
                 }
             }
             catch ( Exception exception )

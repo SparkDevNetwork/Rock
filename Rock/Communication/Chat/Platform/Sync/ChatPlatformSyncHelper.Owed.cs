@@ -22,6 +22,8 @@ using System.Threading;
 using System.Threading.Tasks;
 
 using Rock.Communication.Chat.Platform.Configuration;
+using Rock.Data;
+using Rock.Model;
 
 namespace Rock.Communication.Chat.Platform.Sync
 {
@@ -53,6 +55,68 @@ namespace Rock.Communication.Chat.Platform.Sync
         #endregion Owed Fields
 
         #region Owed Types
+
+        /// <summary>
+        /// A line a door posts into a room, under nobody's name.
+        /// </summary>
+        internal sealed class SystemLine
+        {
+            /// <summary>
+            /// Creates the line.
+            /// </summary>
+            /// <param name="channelGuid">The channel, which is the chat group's Guid.</param>
+            /// <param name="body">The line's text.</param>
+            /// <param name="kind">What it is about, as the platform names it.</param>
+            internal SystemLine( Guid channelGuid, string body, string kind )
+            {
+                ChannelGuid = channelGuid;
+                Body = body;
+                Kind = kind;
+            }
+
+            /// <summary>
+            /// The channel, which is the chat group's Guid.
+            /// </summary>
+            public Guid ChannelGuid { get; }
+
+            /// <summary>
+            /// The line's text.
+            /// </summary>
+            public string Body { get; }
+
+            /// <summary>
+            /// What it is about, as the platform names it.
+            /// </summary>
+            public string Kind { get; }
+        }
+
+        /// <summary>
+        /// A line that says somebody has gone, kept until the platform has taken them out.
+        /// </summary>
+        internal sealed class LineOnceOut
+        {
+            private int _isDone;
+
+            /// <summary>
+            /// The line.
+            /// </summary>
+            public SystemLine Line { get; set; }
+
+            /// <summary>
+            /// The person who has gone.
+            /// </summary>
+            public int PersonId { get; set; }
+
+            /// <summary>
+            /// Takes the line to be posted or dropped. Changes sent together are sent again whole
+            /// where the platform took only some of them, so the same line can come by twice.
+            /// </summary>
+            /// <returns>True the first time only.</returns>
+            public bool TryTake()
+            {
+                return Interlocked.Exchange( ref _isDone, 1 ) == 0;
+            }
+        }
 
         /// <summary>
         /// The changes owed and the one loop that sends them.
@@ -241,6 +305,70 @@ namespace Rock.Communication.Chat.Platform.Sync
         private static void Owe( ImmediateChanges changes )
         {
             Volatile.Read( ref _owed ).Add( changes );
+        }
+
+        /// <summary>
+        /// Keeps a line that says somebody has gone until the platform takes them out, and posts it
+        /// then: when the push already on its way lands, or else with their membership, which is
+        /// sent again until it is taken. Held in memory, so a restart of Rock or a row the platform
+        /// refuses loses the line: none is better than one that is untrue.
+        /// </summary>
+        /// <param name="configuration">The church's chat settings.</param>
+        /// <param name="rockContext">The context they were taken out in.</param>
+        /// <param name="line">The line.</param>
+        /// <param name="personId">The person who has gone.</param>
+        internal static void PostLineOnceOut( ChatPlatformConfiguration configuration, RockContext rockContext, SystemLine line, int personId )
+        {
+            var changes = new ImmediateChanges();
+            changes.MemberKeys.Add( (line.ChannelGuid, personId) );
+            changes.Lines.Add( new LineOnceOut { Line = line, PersonId = personId } );
+
+            var push = rockContext.GetOptions<ImmediateChanges>().LastPush;
+            var waiting = Task.Run( async () =>
+            {
+                if ( await push.ConfigureAwait( false ) == PushOutcome.Applied )
+                {
+                    await PostLinesOfThoseOutAsync( configuration, changes.Lines ).ConfigureAwait( false );
+                }
+                else
+                {
+                    Owe( changes );
+                }
+            } );
+
+            Volatile.Read( ref _override )?.Began( waiting );
+        }
+
+        /// <summary>
+        /// Posts the lines of people the platform has now taken out of their rooms. One about
+        /// somebody Rock has in the room again is dropped, because it would no longer be true.
+        /// </summary>
+        /// <param name="configuration">The church's chat settings.</param>
+        /// <param name="lines">The lines that waited.</param>
+        /// <returns>The work. Never throws.</returns>
+        private static async Task PostLinesOfThoseOutAsync( ChatPlatformConfiguration configuration, List<LineOnceOut> lines )
+        {
+            try
+            {
+                foreach ( var line in lines.Where( l => l.TryTake() ) )
+                {
+                    bool isBack;
+                    using ( var rockContext = new RockContext() )
+                    {
+                        isBack = new GroupMemberService( rockContext ).Queryable()
+                            .Any( m => m.Group.Guid == line.Line.ChannelGuid && m.PersonId == line.PersonId );
+                    }
+
+                    if ( !isBack )
+                    {
+                        await PostLineAsync( configuration, line.Line ).ConfigureAwait( false );
+                    }
+                }
+            }
+            catch ( Exception exception )
+            {
+                LogPushFailure( exception );
+            }
         }
 
         /// <summary>
