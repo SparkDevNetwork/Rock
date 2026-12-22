@@ -27,6 +27,7 @@ using Rock.Communication.Chat.Platform.Session;
 using Rock.Communication.Chat.Platform.Sync;
 using Rock.Data;
 using Rock.Model;
+using Rock.Net;
 using Rock.Obsidian.UI;
 using Rock.Utility;
 using Rock.ViewModels.Blocks;
@@ -83,8 +84,6 @@ namespace Rock.Blocks.Communication.Chat
 
         #region Fields
 
-        private const string NotAuthorizedMessage = "You are not authorized to view chat reports.";
-
         private const string NotConfiguredMessage = "Chat is not set up for this organization, so there are no reports to list.";
 
         // Said for any failed call, so nothing the platform says reaches the screen.
@@ -123,7 +122,7 @@ namespace Rock.Blocks.Communication.Chat
         /// </summary>
         private bool IsViewer => _isViewer ?? ( _isViewer = BlockCache.PageId.HasValue
             && BlockCache.PageId == PageCache.GetId( Rock.SystemGuid.Page.CHAT_REPORTS.AsGuid() )
-            && ChatSessionHelper.MayOpenStaffPage( BlockCache, GetCurrentPerson(), RockContext ) ).Value;
+            && ChatSessionHelper.MayOpenStaffPage( BlockCache, RequestContext, RockContext ) ).Value;
 
         #endregion Properties
 
@@ -136,7 +135,7 @@ namespace Rock.Blocks.Communication.Chat
 
             if ( !IsViewer )
             {
-                box.ErrorMessage = NotAuthorizedMessage;
+                box.ErrorMessage = RefusalFor( RequestContext );
                 return box;
             }
 
@@ -199,6 +198,19 @@ namespace Rock.Blocks.Communication.Chat
         protected override bool IsAllowedToCreateCommunication( GridCommunicationBag communicationBag )
         {
             return false;
+        }
+
+        /// <summary>
+        /// What somebody the reports refuse is told: to sign in, where they came in by a link or
+        /// an impersonation, which chat takes for nobody, or else that they lack the right.
+        /// </summary>
+        /// <param name="request">The request refused.</param>
+        /// <returns>The sentence.</returns>
+        internal static string RefusalFor( RockRequestContext request )
+        {
+            return ChatSessionHelper.MayUseChat( request )
+                ? "You are not authorized to view chat reports."
+                : "Sign in to see the chat reports.";
         }
 
         /// <summary>
@@ -387,7 +399,7 @@ namespace Rock.Blocks.Communication.Chat
         {
             if ( !IsViewer )
             {
-                return ActionForbidden( NotAuthorizedMessage );
+                return ActionForbidden( RefusalFor( RequestContext ) );
             }
 
             var configuration = ChatPlatformConfigurationService.Read();
@@ -425,13 +437,13 @@ namespace Rock.Blocks.Communication.Chat
         /// <inheritdoc/>
         public override BlockActionResult CreateGridEntitySet( GridEntitySetBag entitySet )
         {
-            return IsViewer ? base.CreateGridEntitySet( entitySet ) : ActionForbidden( NotAuthorizedMessage );
+            return IsViewer ? base.CreateGridEntitySet( entitySet ) : ActionForbidden( RefusalFor( RequestContext ) );
         }
 
         /// <inheritdoc/>
         public override BlockActionResult CreateGridCommunication( GridCommunicationBag communication )
         {
-            return IsViewer ? base.CreateGridCommunication( communication ) : ActionForbidden( NotAuthorizedMessage );
+            return IsViewer ? base.CreateGridCommunication( communication ) : ActionForbidden( RefusalFor( RequestContext ) );
         }
 
         #endregion Block Actions

@@ -69,7 +69,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                     PublishableKey = "sb_publishable_test",
                     Kid = kid,
                     PrivateKey = ChatSyncProjectionFixture.CreateSigningKey( kid ).PrivateJwk,
-                    IsMissedEmailEnabled = true
+                    IsMissedEmailEnabled = true,
+                    IsAiConnectionAllowed = true
                 } );
 
                 var opened = Load();
@@ -78,21 +79,44 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
 
                 opened.ChatPage = new PageRouteValueBag { Page = new ListItemBag { Value = Rock.SystemGuid.Page.EXTERNAL_HOMEPAGE } };
 
+                // Somebody else turns AI off while this screen is open and still shows it on.
+                Assert.IsTrue( opened.IsAiConnectionAllowed );
+                ChatPlatformConfigurationService.SaveChurchSettings( new ChatPlatformConfiguration(), new[] { nameof( opened.IsAiConnectionAllowed ) } );
+
                 BlockActionResult saved;
                 using ( var rockContext = new RockContext() )
                 {
-                    saved = CreateBlock( rockContext ).SaveConfiguration( opened );
+                    saved = CreateBlock( rockContext ).SaveConfiguration( new ValidPropertiesBox<ChatConfigurationBag>
+                    {
+                        Bag = opened,
+                        ValidProperties = new List<string> { "chatPage" }
+                    } );
                 }
 
                 Assert.AreEqual( HttpStatusCode.OK, saved.StatusCode, saved.Error );
-                var line = saved.Content as ChatMissedEmailStatusBag;
+                var line = ( saved.Content as ChatConfigurationBag )?.MissedEmailStatus;
                 Assert.IsNotNull( line, "the save answers with no line, so the screen keeps the one it opened with" );
                 Assert.AreNotEqual( NoChatPageLine, line.Message, "the line still asks for the page just chosen" );
+
+                Assert.IsFalse( ( ( ChatConfigurationBag ) saved.Content ).IsAiConnectionAllowed, "the save answers with what is stored, not with what the screen showed" );
+                Assert.IsFalse( Load().IsAiConnectionAllowed, "the save turned AI back on" );
 
                 var reopened = Load().MissedEmailStatus;
                 Assert.AreEqual( reopened.Heading, line.Heading, "the save's line is the one the screen would open with" );
                 Assert.AreEqual( reopened.Message, line.Message );
                 Assert.AreEqual( reopened.IsWarning, line.IsWarning );
+
+                // This platform confirms no change to Chat Points, which is not a refusal: the page
+                // must send the switch again.
+                using ( var rockContext = new RockContext() )
+                {
+                    var unconfirmed = CreateBlock( rockContext ).SaveConfiguration( new ValidPropertiesBox<ChatConfigurationBag>
+                    {
+                        Bag = new ChatConfigurationBag { ArePointsEnabled = true },
+                        ValidProperties = new List<string> { "arePointsEnabled" }
+                    } );
+                    Assert.AreEqual( HttpStatusCode.GatewayTimeout, unconfirmed.StatusCode );
+                }
             }
         }
 
@@ -107,17 +131,17 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
 
                 var settings = Load();
                 settings.MinimumAge = 18;
-                Save( settings );
+                SaveMinimumAge( settings );
                 CollectionAssert.Contains( WaitForKeptOut( scene, 1 ), scene.Alias( child ) );
 
                 settings.MinimumAge = 13;
-                Save( settings );
+                SaveMinimumAge( settings );
                 CollectionAssert.DoesNotContain( WaitForKeptOut( scene, 2 ), scene.Alias( child ), "a lower age lets them in again" );
 
                 var before = SupersededLogged();
                 scene.Platform.IsKeptOutSuperseded = true;
                 settings.MinimumAge = 16;
-                Save( settings );
+                SaveMinimumAge( settings );
                 Assert.IsTrue( SpinWait.SpinUntil( () => { Thread.Sleep( 50 ); return SupersededLogged() > before; }, TimeSpan.FromSeconds( 20 ) ),
                     "a save another server's later list covers is logged" );
             }
@@ -134,7 +158,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
 
                 var settings = Load();
                 settings.MinimumAge = 18;
-                Save( settings );
+                SaveMinimumAge( settings );
                 WaitForKeptOut( scene, 1 );
                 Assert.AreEqual( 18, ChatPlatformConfigurationService.Read().MinimumAge );
 
@@ -148,7 +172,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 }
 
                 Assert.AreEqual( 18, ChatPlatformConfigurationService.Read().MinimumAge, "the cache is old" );
-                Save( settings );
+                SaveMinimumAge( settings );
 
                 CollectionAssert.Contains( WaitForKeptOut( scene, 2 ), scene.Alias( child ), "the save put 18 back, so they are kept out again" );
             }
@@ -164,7 +188,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
 
                 var settings = Load();
                 settings.MinimumAge = 13;
-                Save( settings );
+                SaveMinimumAge( settings );
                 CollectionAssert.Contains( WaitForKeptOut( scene, 1 ), scene.Alias( bo ), "their age is not known" );
 
                 using ( var rockContext = new RockContext() )
@@ -185,11 +209,15 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
             }
         }
 
-        private static void Save( ChatConfigurationBag settings )
+        private static void SaveMinimumAge( ChatConfigurationBag settings )
         {
             using ( var rockContext = new RockContext() )
             {
-                var saved = CreateBlock( rockContext ).SaveConfiguration( settings );
+                var saved = CreateBlock( rockContext ).SaveConfiguration( new ValidPropertiesBox<ChatConfigurationBag>
+                {
+                    Bag = settings,
+                    ValidProperties = new List<string> { nameof( settings.MinimumAge ) }
+                } );
                 Assert.AreEqual( HttpStatusCode.OK, saved.StatusCode, saved.Error );
             }
         }

@@ -67,8 +67,6 @@ namespace Rock.Blocks.Communication.Chat
     {
         #region Fields
 
-        private const string NotAuthorizedMessage = "You are not authorized to view chat reports.";
-
         private const string NotAllowedToActMessage = "You are not authorized to change chat reports.";
 
         private const string NotConfiguredMessage = "Chat is not set up for this organization, so there are no reports to show.";
@@ -104,7 +102,7 @@ namespace Rock.Blocks.Communication.Chat
         /// </summary>
         private bool IsViewer => _isViewer ?? ( _isViewer = BlockCache.PageId.HasValue
             && BlockCache.PageId == PageCache.GetId( Rock.SystemGuid.Page.CHAT_REPORT_DETAIL.AsGuid() )
-            && ChatSessionHelper.MayOpenStaffPage( BlockCache, GetCurrentPerson(), RockContext ) ).Value;
+            && ChatSessionHelper.MayOpenStaffPage( BlockCache, RequestContext, RockContext ) ).Value;
 
         /// <summary>
         /// Whether the person may act on a case as well as read it.
@@ -128,7 +126,7 @@ namespace Rock.Blocks.Communication.Chat
 
             if ( !IsViewer )
             {
-                box.ErrorMessage = NotAuthorizedMessage;
+                box.ErrorMessage = ChatReports.RefusalFor( RequestContext );
                 return box;
             }
 
@@ -533,7 +531,7 @@ namespace Rock.Blocks.Communication.Chat
         {
             if ( !IsViewer )
             {
-                return ActionForbidden( NotAuthorizedMessage );
+                return ActionForbidden( ChatReports.RefusalFor( RequestContext ) );
             }
 
             var configuration = ChatPlatformConfigurationService.Read();
@@ -562,7 +560,7 @@ namespace Rock.Blocks.Communication.Chat
         {
             if ( !IsViewer )
             {
-                return ActionForbidden( NotAuthorizedMessage );
+                return ActionForbidden( ChatReports.RefusalFor( RequestContext ) );
             }
 
             if ( !MayAct )

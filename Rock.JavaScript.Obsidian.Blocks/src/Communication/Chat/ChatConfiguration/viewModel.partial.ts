@@ -101,6 +101,29 @@ export function toFormModel(bag: Partial<ChatConfigurationBag> | null | undefine
     };
 }
 
+/** Every setting the form edits, as it is stored. A picker's label is display only, so only its identifier is here. */
+const storedValues: { [K in keyof ChatConfigurationFormModel]: (form: ChatConfigurationFormModel) => unknown } = {
+    areChatProfilesVisible: form => form.areChatProfilesVisible,
+    isOpenDirectMessagingAllowed: form => form.isOpenDirectMessagingAllowed,
+    minimumAge: form => form.minimumAge ?? null,
+    directMessageAccessDataView: form => form.directMessageAccessDataView?.value ?? null,
+    chatBadgeDataViews: form => form.chatBadgeDataViews.map(item => item.value ?? null),
+    profileCardLavaTemplate: form => form.profileCardLavaTemplate,
+    profileCardEnabledLavaCommands: form => form.profileCardEnabledLavaCommands.map(item => item.value ?? null),
+    arePointsEnabled: form => form.arePointsEnabled,
+    areGifsEnabled: form => form.areGifsEnabled,
+    isMissedEmailEnabled: form => form.isMissedEmailEnabled,
+    chatPage: form => form.chatPage?.page?.value ?? null,
+    areLinkPreviewsEnabled: form => form.areLinkPreviewsEnabled,
+    isAiConnectionAllowed: form => form.isAiConnectionAllowed
+};
+
+/** The names of the settings that differ between two forms. */
+function changedSettings(form: ChatConfigurationFormModel, saved: ChatConfigurationFormModel): (keyof ChatConfigurationFormModel)[] {
+    return (Object.keys(storedValues) as (keyof ChatConfigurationFormModel)[])
+        .filter(name => JSON.stringify(storedValues[name](form)) !== JSON.stringify(storedValues[name](saved)));
+}
+
 /**
  * Whether the form holds edits that have not been saved. Sync Now sends what is stored, so while
  * this is true a press would send settings other than the ones on the screen.
@@ -111,45 +134,42 @@ export function toFormModel(bag: Partial<ChatConfigurationBag> | null | undefine
  * @returns True when the two differ in any setting the form edits.
  */
 export function hasUnsavedChanges(form: ChatConfigurationFormModel, saved: ChatConfigurationFormModel): boolean {
-    // A picker's label is display only; the stored setting is the identifier, so that is all that
-    // is compared.
-    const stored = (value: ChatConfigurationFormModel): string => JSON.stringify({
-        areChatProfilesVisible: value.areChatProfilesVisible,
-        isOpenDirectMessagingAllowed: value.isOpenDirectMessagingAllowed,
-        minimumAge: value.minimumAge ?? null,
-        directMessageAccessDataView: value.directMessageAccessDataView?.value ?? null,
-        chatBadgeDataViews: value.chatBadgeDataViews.map(item => item.value ?? null),
-        profileCardLavaTemplate: value.profileCardLavaTemplate,
-        profileCardEnabledLavaCommands: value.profileCardEnabledLavaCommands.map(item => item.value ?? null),
-        arePointsEnabled: value.arePointsEnabled,
-        areGifsEnabled: value.areGifsEnabled,
-        isMissedEmailEnabled: value.isMissedEmailEnabled,
-        chatPage: value.chatPage?.page?.value ?? null,
-        areLinkPreviewsEnabled: value.areLinkPreviewsEnabled,
-        isAiConnectionAllowed: value.isAiConnectionAllowed
-    });
-
-    return stored(form) !== stored(saved);
+    return changedSettings(form, saved).length > 0;
 }
 
-/** Builds what the save action is sent: the settings the church owns, and nothing else. */
-export function toBag(form: ChatConfigurationFormModel, saved?: ChatConfigurationFormModel): Partial<ChatConfigurationBag> {
-    // Saving with points on also restores a missing reports attribute.
-    const savePoints = form.arePointsEnabled === true || (form.arePointsEnabled === false && saved?.arePointsEnabled !== false);
+/**
+ * Builds what the save action is sent: only the settings changed here, so a page opened earlier
+ * never carries back one somebody else has saved since.
+ *
+ * @param form The form as it stands.
+ * @param saved The form as it was when last saved or loaded.
+ * @param unanswered The names an earlier save sent and never had an answer to. Rock may have stored
+ * them, so they are sent again whatever they are now, back as they were included.
+ *
+ * @returns The settings to store and their names.
+ */
+export function toSaveBox(form: ChatConfigurationFormModel, saved: ChatConfigurationFormModel, unanswered: string[] = []): { bag: Partial<ChatConfigurationBag>, validProperties: string[] } {
+    const changed = changedSettings(form, saved);
 
-    return {
-        ...(savePoints ? { arePointsEnabled: form.arePointsEnabled } : {}),
-        areChatProfilesVisible: form.areChatProfilesVisible,
-        isOpenDirectMessagingAllowed: form.isOpenDirectMessagingAllowed,
-        minimumAge: form.minimumAge,
-        directMessageAccessDataView: form.directMessageAccessDataView,
-        chatBadgeDataViews: form.chatBadgeDataViews,
-        profileCardLavaTemplate: form.profileCardLavaTemplate,
-        profileCardEnabledLavaCommands: form.profileCardEnabledLavaCommands,
-        areGifsEnabled: form.areGifsEnabled,
-        isMissedEmailEnabled: form.isMissedEmailEnabled,
-        chatPage: form.chatPage,
-        areLinkPreviewsEnabled: form.areLinkPreviewsEnabled,
-        isAiConnectionAllowed: form.isAiConnectionAllowed
-    };
+    // A Chat Points switch that could not be read has no value to send.
+    const validProperties = (Object.keys(storedValues) as (keyof ChatConfigurationFormModel)[])
+        .filter(name => (changed.includes(name) || unanswered.includes(name)) && (name !== "arePointsEnabled" || form.arePointsEnabled !== null));
+
+    return { bag: Object.fromEntries(validProperties.map(name => [name, form[name]])), validProperties };
+}
+
+/**
+ * Whether the settings a save answered with hold a change made somewhere else since this page was
+ * loaded or last saved.
+ *
+ * @param stored The settings as the save answered them.
+ * @param saved The form as it was before the save.
+ * @param sent The names of the settings this page sent.
+ *
+ * @returns True when a setting this page did not send has changed.
+ */
+export function isChangedElsewhere(stored: ChatConfigurationFormModel, saved: ChatConfigurationFormModel, sent: string[]): boolean {
+    // Chat Points is asked of the platform, and an answer that did not come is no change.
+    return changedSettings(stored, saved).some(name => !sent.includes(name)
+        && (name !== "arePointsEnabled" || stored.arePointsEnabled !== null && saved.arePointsEnabled !== null));
 }

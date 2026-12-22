@@ -229,7 +229,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Sync
 
         private static void SaveChurchSettings( ChatPlatformConfiguration configuration )
         {
-            ChatPlatformConfigurationService.SaveChurchSettings( configuration );
+            ChatPlatformConfigurationService.SaveChurchSettings( configuration, ChatPlatformConfigurationService.ChurchSettings.Keys );
             RockCache.ClearAllCachedItems( false );
         }
 

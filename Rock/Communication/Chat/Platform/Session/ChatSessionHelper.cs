@@ -1190,8 +1190,23 @@ namespace Rock.Communication.Chat.Platform.Session
         }
 
         /// <summary>
+        /// Whether a request may open Chat Reports through its page or block: its person must
+        /// have signed in themselves, as for chat itself, and may open the page.
+        /// </summary>
+        /// <param name="entry">The page, or the block on it.</param>
+        /// <param name="request">The request.</param>
+        /// <param name="rockContext">The context the ban is read in.</param>
+        /// <returns>Whether it may open it.</returns>
+        internal static bool MayOpenStaffPage( Rock.Security.ISecured entry, RockRequestContext request, RockContext rockContext )
+        {
+            return MayUseChat( request ) && MayOpenStaffPage( entry, request.CurrentPerson, rockContext );
+        }
+
+        /// <summary>
         /// Whether the person may open Chat Reports through its page or block. They need View
-        /// and a confirmed absence from the Chat Ban List. Report alerts use the same check.
+        /// and a confirmed absence from the Chat Ban List. This is the whole question only where
+        /// there is no request, as for report alerts: a page asks by its request, since whoever
+        /// opened it may not be the person.
         /// </summary>
         /// <param name="entry">The page, or the block on it.</param>
         /// <param name="person">The person, or null for nobody signed in.</param>

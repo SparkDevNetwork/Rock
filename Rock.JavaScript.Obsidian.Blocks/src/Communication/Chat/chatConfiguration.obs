@@ -50,7 +50,7 @@
                                   label="Chat Points Are Enabled"
                                   help="Whether people can give each other points in channels. Each person's total is also kept in the Person attribute &quot;Chat Points&quot; for reports."
                                   :disabled="isSaving || !isEditable || form.arePointsEnabled === null"
-                                  @update:modelValue="form.arePointsEnabled = $event" />
+                                  @update:modelValue="onPointsChanged" />
                         <p v-if="form.arePointsEnabled === null" class="text-muted">
                             {{ config.configuration?.pointsUnavailableReason ?? "Rock could not reach the chat platform or it does not support Chat Points yet." }}
                         </p>
@@ -177,7 +177,7 @@
 
 <script setup lang="ts">
     import { computed, ref } from "vue";
-    import { anotherDatabaseSentences, hasUnsavedChanges, rockMovedQuestion, toBag, toEmptyState, toFormModel } from "./ChatConfiguration/viewModel.partial";
+    import { anotherDatabaseSentences, hasUnsavedChanges, isChangedElsewhere, rockMovedQuestion, toEmptyState, toFormModel, toSaveBox } from "./ChatConfiguration/viewModel.partial";
     import CheckBox from "@Obsidian/Controls/checkBox.obs";
     import ChatSyncNowButton from "@Obsidian/Controls/Internal/chatSyncNowButton.obs";
     import DataViewPicker from "@Obsidian/Controls/dataViewPicker.obs";
@@ -197,7 +197,11 @@
     import { confirm } from "@Obsidian/Utility/dialogs";
     import { makeUrlRedirectSafe } from "@Obsidian/Utility/url";
     import { ChatConfigurationInitializationBox } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationInitializationBox";
+    import { ChatConfigurationBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationBag";
     import { ChatMissedEmailStatusBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatMissedEmailStatusBag";
+
+    /** Said when a save was sent and nothing told what became of it. */
+    const unconfirmedSentence = "Rock did not confirm the save. Reload to check your settings and try again.";
 
     const config = useConfigurationValues<ChatConfigurationInitializationBox>();
     const invokeBlockAction = useInvokeBlockAction();
@@ -208,6 +212,10 @@
 
     // The form as last saved or loaded, which is what Sync Now would send.
     const savedForm = ref(toFormModel(config.configuration));
+
+    /** The settings the last save sent, where its answer never came: Rock may or may not have stored them. */
+    const unanswered = ref<string[]>([]);
+
     const connectedServicesUrl = ref(config.connectedServicesUrl ?? "");
 
     /** What the screen says when chat cannot run here, which depends on why. */
@@ -229,15 +237,15 @@
     // #region Computed Values
 
     /** Whether the form holds edits a Sync Now press would not send. */
-    const hasUnsavedEdits = computed((): boolean => hasUnsavedChanges(form.value, savedForm.value));
+    const hasUnsavedEdits = computed((): boolean => unanswered.value.length > 0 || hasUnsavedChanges(form.value, savedForm.value));
 
     // #endregion Computed Values
 
     // #region Event Handlers
 
     /**
-     * Stores the settings. Only the church's own settings are sent: the platform half
-     * is shown from the box and never travels back.
+     * Stores the settings changed here, then shows them all as they are stored, since somebody
+     * else may have changed others while this page was open.
      */
     async function onSave(): Promise<void> {
         if (isSaving.value || !isEditable) {
@@ -248,32 +256,53 @@
             isSaving.value = true;
             message.value = "";
 
-            const bag = toBag(form.value, savedForm.value);
+            const box = toSaveBox(form.value, savedForm.value, unanswered.value);
+            const earlier = unanswered.value;
+            unanswered.value = box.validProperties;
 
-            // Until confirmed, even a change back to the original switch needs a fresh save.
-            if (bag.arePointsEnabled != null) {
-                savedForm.value.arePointsEnabled = null;
-            }
+            const result = await invokeBlockAction<ChatConfigurationBag>("SaveConfiguration", { box });
 
-            const result = await invokeBlockAction<ChatMissedEmailStatusBag>("SaveConfiguration", { bag });
-
-            if (result.isSuccess) {
-                savedForm.value = { ...form.value };
-                missedEmailStatus.value = result.data ?? null;
-                message.value = "Settings saved.";
+            // A page in the answer's place, as a proxy's or a sign-in's, comes back as a success too.
+            if (result.isSuccess && typeof result.data !== "string") {
+                const stored = result.data ? toFormModel(result.data) : { ...form.value };
+                message.value = isChangedElsewhere(stored, savedForm.value, box.validProperties)
+                    ? "Settings saved. Other settings were changed since you opened this page; they are shown now."
+                    : "Settings saved.";
                 messageAlertType.value = AlertType.Success;
+                form.value = stored;
+                savedForm.value = { ...stored };
+                missedEmailStatus.value = result.data?.missedEmailStatus ?? null;
+                unanswered.value = [];
+                return;
             }
-            else {
-                message.value = result.errorMessage || "The settings could not be saved.";
-                messageAlertType.value = AlertType.Warning;
+
+            // Rock refused, so this save stored nothing; one before it may still have.
+            const isRefused = result.statusCode >= 400 && result.statusCode < 500;
+            if (isRefused) {
+                unanswered.value = earlier;
             }
+
+            message.value = result.errorMessage || (isRefused ? "The settings could not be saved." : unconfirmedSentence);
+            messageAlertType.value = AlertType.Warning;
         }
         catch {
-            message.value = "Rock did not confirm the save. Reload to check your settings and try again.";
+            message.value = unconfirmedSentence;
             messageAlertType.value = AlertType.Warning;
         }
         finally {
             isSaving.value = false;
+        }
+    }
+
+    /**
+     * Takes the Chat Points switch as it was pressed. The check box also reports its own redraw, which
+     * for a switch that could not be read would otherwise become an off to save.
+     *
+     * @param isEnabled Whether the box is checked.
+     */
+    function onPointsChanged(isEnabled: boolean): void {
+        if (form.value.arePointsEnabled !== null) {
+            form.value.arePointsEnabled = isEnabled;
         }
     }
 

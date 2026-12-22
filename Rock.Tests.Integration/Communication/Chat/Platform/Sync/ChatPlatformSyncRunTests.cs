@@ -78,7 +78,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
 
                     var handler = new PlatformStandIn();
                     ChatPlatformSync.RunResult result;
-                    ChatPlatformConfigurationService.SaveChurchSettings( Configuration() );
+                    ChatPlatformConfigurationService.SaveChurchSettings( Configuration(), ChatPlatformConfigurationService.ChurchSettings.Keys );
 
                     using ( var rockContext = new RockContext() )
                     {
@@ -148,7 +148,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
 
                     // Another server saved the age, and this one's cached settings do not know it yet.
                     configuration.MinimumAge = null;
-                    ChatPlatformConfigurationService.SaveChurchSettings( configuration );
+                    ChatPlatformConfigurationService.SaveChurchSettings( configuration, ChatPlatformConfigurationService.ChurchSettings.Keys );
                     Assert.IsNull( ChatPlatformConfigurationService.Read().MinimumAge, "a save empties the cache, and this read fills it" );
                     configuration.MinimumAge = 18;
                     StoreBehindTheCache( configuration.ToJson() );
@@ -330,7 +330,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         {
             var handler = new PlatformStandIn { KeptOutAnswer = answer, KeptOutMissing = missing, IsKeptOutSuperseded = isSuperseded };
 
-            ChatPlatformConfigurationService.SaveChurchSettings( configuration );
+            ChatPlatformConfigurationService.SaveChurchSettings( configuration, ChatPlatformConfigurationService.ChurchSettings.Keys );
 
             return Sent( handler, out result );
         }

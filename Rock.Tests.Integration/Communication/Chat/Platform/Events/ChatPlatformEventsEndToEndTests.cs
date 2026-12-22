@@ -195,7 +195,7 @@ select private.chat_missed_sweep() as result, (select channel_id from public.mes
 
                 // Back on: nothing that waited while off is sent.
                 configuration.IsMissedEmailEnabled = true;
-                ChatPlatformConfigurationService.SaveChurchSettings( configuration );
+                ChatPlatformConfigurationService.SaveChurchSettings( configuration, ChatPlatformConfigurationService.ChurchSettings.Keys );
                 Assert.IsTrue( ChatPlatformEventHelper.IsMissedEmailOn( ChatPlatformConfigurationService.Read() ), "the stored switch is on" );
 
                 var backOn = RunJob( configuration, sent, isSwitchStored: true );

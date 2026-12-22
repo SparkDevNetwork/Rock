@@ -14,6 +14,8 @@
 // limitations under the License.
 // </copyright>
 //
+using System.Collections.Generic;
+
 namespace Rock.Communication.Chat.Platform.Configuration
 {
     /// <summary>
@@ -37,10 +39,13 @@ namespace Rock.Communication.Chat.Platform.Configuration
         public ChatPlatformConfiguration Configuration { get; set; }
 
         /// <summary>
-        /// Whether the screen sent no missed message email switch, so the stored switch and chat page
-        /// are kept: a screen opened before they existed sends neither, and must not turn the emails
-        /// off by clearing either one.
+        /// The names of the settings changed on the screen, the only ones to store.
         /// </summary>
-        public bool IsMissedEmailKept { get; set; }
+        public List<string> Changed { get; set; }
+
+        /// <summary>
+        /// Whether Chat Points is on, as the platform answered, or null when it did not.
+        /// </summary>
+        public bool? ArePointsEnabled { get; set; }
     }
 }

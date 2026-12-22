@@ -472,7 +472,7 @@ DROP TABLE #Seeded;",
             var stored = SystemSettings.GetValue( Rock.SystemKey.SystemSetting.CHAT_PLATFORM_CONFIGURATION );
             _restores.Add( context => SystemSettings.SetValue( Rock.SystemKey.SystemSetting.CHAT_PLATFORM_CONFIGURATION, stored ) );
 
-            ChatPlatformConfigurationService.SaveChurchSettings( configuration );
+            ChatPlatformConfigurationService.SaveChurchSettings( configuration, ChatPlatformConfigurationService.ChurchSettings.Keys );
             ChatPlatformConfigurationService.SavePlatformCredentials( new ConnectedServicesChatEntry
             {
                 TenantId = configuration.TenantId.Value,
@@ -1133,6 +1133,14 @@ DROP TABLE #Seeded;",
                 // A merge of two people with different last names records the one that went.
                 + "DELETE FROM [PersonPreviousName] WHERE [PersonAliasId] IN "
                 + "( SELECT [Id] FROM [PersonAlias] WHERE [PersonId] IN ( SELECT [Id] FROM [Person] WHERE [ForeignKey] = @p0 ) );"
+                // How a person came in: the record of it, their sessions, link tokens and logins.
+                + "DELETE FROM [HistoryLogin] WHERE [PersonAliasId] IN "
+                + "( SELECT [Id] FROM [PersonAlias] WHERE [PersonId] IN ( SELECT [Id] FROM [Person] WHERE [ForeignKey] = @p0 ) );"
+                + "DELETE FROM [PersonSession] WHERE [PersonAliasId] IN "
+                + "( SELECT [Id] FROM [PersonAlias] WHERE [PersonId] IN ( SELECT [Id] FROM [Person] WHERE [ForeignKey] = @p0 ) );"
+                + "DELETE FROM [PersonToken] WHERE [PersonAliasId] IN "
+                + "( SELECT [Id] FROM [PersonAlias] WHERE [PersonId] IN ( SELECT [Id] FROM [Person] WHERE [ForeignKey] = @p0 ) );"
+                + "DELETE FROM [UserLogin] WHERE [PersonId] IN ( SELECT [Id] FROM [Person] WHERE [ForeignKey] = @p0 );"
                 + "UPDATE [Person] SET [PrimaryAliasId] = NULL WHERE [ForeignKey] = @p0;"
                 + "DELETE FROM [PersonAlias] WHERE [PersonId] IN ( SELECT [Id] FROM [Person] WHERE [ForeignKey] = @p0 );"
                 + "DELETE FROM [Person] WHERE [ForeignKey] = @p0;",
