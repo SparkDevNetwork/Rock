@@ -119,6 +119,14 @@ describe("the question", () => {
         expect(w.get("[data-testid='fw-input']").element.compareDocumentPosition(w.get("[data-testid='fw-message']").element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
+    test("says the original was deleted once it is, while the dialog is open", async () => {
+        const w = draw();
+
+        await w.setProps({ message: original({ body: null, deleted_at: "2026-12-07T17:05:00Z" }) });
+
+        expect(plain(w.get("[data-testid='dialog-preview']").text())).toContain("Original message was deleted.");
+    });
+
     test("labels the picker To and the note Add a message (optional), the note no longer than the platform takes", () => {
         const w = draw();
 

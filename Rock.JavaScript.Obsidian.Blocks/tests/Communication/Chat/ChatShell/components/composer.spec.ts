@@ -1510,6 +1510,19 @@ describe("the composer's quote of files alone", () => {
     });
 });
 
+// The strip and a quote already sent read an original that went the same way.
+describe("the composer's quote of a message since withdrawn", () => {
+    test.each([
+        ["deleted", { deleted_at: "2026-10-15T09:05:00Z" }, "Original message was deleted."],
+        ["hidden by a moderator", { visibility: "hidden" }, "Original message is unavailable."]
+    ])("%s, says so rather than calling it a forward", (_case, gone, words) => {
+        const quote = { id: 40, person_alias_guid: "a0000002-0000-4000-8000-000000000000", sender_nick_name: "Anna", sender_last_name: "Reyes", message_type: "text", body: null, pieces: null, attachments: null, created_at: "2026-10-15T09:00:00Z", ...gone };
+        const wrapper = mountComposer({ props: { title: "Anna Reyes", quote } as Record<string, unknown> });
+
+        expect(wrapper.get("[data-testid='composer-quote-preview']").text()).toBe(words);
+    });
+});
+
 // A forward sent with no note has no words or files of its own, so quoting it once left the strip blank.
 describe("the composer's quote of a forward with no note", () => {
     test("reads as the platform previews the forward", () => {

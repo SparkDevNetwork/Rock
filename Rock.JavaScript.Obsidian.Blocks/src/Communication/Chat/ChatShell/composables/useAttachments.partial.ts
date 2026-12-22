@@ -32,7 +32,7 @@
 import { InjectionKey, markRaw, nextTick, reactive, ref } from "vue";
 import { failedWords, failureWords, finalWords, isConnectionCause } from "../errors.partial";
 import { CallResult, PlatformCall } from "../platformCall.partial";
-import { quoteWords } from "../heldMessage.partial";
+import { quoteGone, quoteWords } from "../heldMessage.partial";
 import { AttachmentItem, ChatError, FailureWords, FileItem, GifItem, GifResult, isFileItem, QuotedMessage } from "../types.partial";
 import { PageEventTargets } from "./useMarkRead.partial";
 import { AttachmentTypes, PlatformLimits } from "./useSession.partial";
@@ -175,14 +175,21 @@ export function attachmentsPreview(items: AttachmentItem[] | null | undefined): 
 
 /**
  * A quoted message as the one line every quote draws: the composer's strip, the quote over a
- * message and the forward dialog's original. Its words as its body draws them, else its files,
- * else the forward's words, in the order the platform's previews read a message.
+ * message and the forward dialog's original. For one that is gone, the sentence that says so. Else
+ * its words as its body draws them, its files, or the forward's words, in the order the platform's
+ * previews read a message.
  *
  * @param message The quoted message as held or as the platform sends it.
  *
  * @returns The line.
  */
-export function quoteLine(message: Pick<QuotedMessage, "body" | "pieces" | "attachments">): string {
+export function quoteLine(message: Pick<QuotedMessage, "body" | "pieces" | "attachments" | "deleted_at" | "visibility" | "blocked">): string {
+    // A message withdrawn has no words or files either, so it is told from a forward first.
+    const gone = quoteGone(message);
+    if (gone) {
+        return gone.text;
+    }
+
     // A message holds words, files or a forwarded copy; a quote carries the first two and never
     // the third, so one with neither is a forward sent with no note, which says so rather than
     // drawing blank.
