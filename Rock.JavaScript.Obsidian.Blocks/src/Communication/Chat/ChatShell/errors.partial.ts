@@ -225,6 +225,7 @@ export const finalRefusals = {
         "rpc.not_reportable",
         "rpc.not_removable",
         "rpc.person_not_found",
+        "rpc.people_changed",
         "rpc.attachment_type",
         "rpc.attachment_size",
         "rpc.attachment_count",

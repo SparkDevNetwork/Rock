@@ -178,7 +178,9 @@ async function setup(link: { linkedMessage?: { channelId: string, messageId: num
         },
         mentions: { threadOpened: () => undefined },
         // no card open, which a profile in the column would follow
-        profile: { state: { card: null } }
+        profile: { state: { card: null } },
+        // no message handed back to New message
+        directMessages: { returned: null }
     };
 
     // every toast the frame showed, by its code

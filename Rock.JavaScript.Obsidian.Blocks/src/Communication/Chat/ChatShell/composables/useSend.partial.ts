@@ -32,7 +32,7 @@
 // nothing more is sent, a wait to send again sends nothing, and no answer still on its way
 // reaches the screen.
 import { onBeforeUnmount, reactive, Ref, watch } from "vue";
-import { AttachmentItem, ChatError, ChatPerson, DisplayPiece, FailureWords, isFileItem, isGifItem, MessageBlock, PendingMessage, QuotedMessage, QuoteKind, RoomKind, SidebarRow, TimelineMessage } from "../types.partial";
+import { AttachmentItem, ChatError, ChatPerson, DisplayPiece, FailureWords, isFileItem, isGifItem, MessageBlock, PendingMessage, PersonRow, QuotedMessage, QuoteKind, RoomKind, SidebarRow, TimelineMessage } from "../types.partial";
 import { sendingQuietMs, sentHoldMs } from "../feedLayout.partial";
 import { tokenDuration } from "../ui/brand.partial";
 import { failureWords, finalRefusals, finalWords, inRoomKind, isConnectionCause, isRefusedForGood, messageForError, readOnlySentence } from "../errors.partial";
@@ -63,19 +63,23 @@ const gifsOffCode = "rpc.gifs_off";
 /** The refusal of a GIF whose signed token ran out before the send, which only a new pick can mend. */
 const badGifCode = "rpc.bad_gif";
 
+/** The refusal of a send that named its people, into a conversation that holds others by now. */
+export const peopleChangedCode = "rpc.people_changed";
+
 /** What the tray says when a send's GIF expired, which the client knows how to mend: pick it again. */
 const expiredGifNotice = "That GIF expired. Pick it again to send it.";
 
 /**
  * An expired GIF needs another pick. A late posting refusal needs a durable draft,
- * since a locked box cannot retry and the person needs to copy the words.
+ * since a locked box cannot retry and the person needs to copy the words. Words for people the
+ * conversation no longer holds alone go back to those people's draft.
  *
  * @param error The refusal.
  *
  * @returns The tray's notice, or null.
  */
 function handBackNotice(error: ChatError): string | null {
-    if (error.code === "authz.leaders_only") {
+    if (error.code === "authz.leaders_only" || error.code === peopleChangedCode) {
         return messageForError(error);
     }
 
@@ -463,9 +467,10 @@ export type SenderDependencies = {
     /**
      * Sends a text message to a channel, with the key that makes a retry safe, as a reply when one
      * is named, quoting a message when one is named, carrying the files uploaded for it, and
-     * naming how the quote crossed from another room when it did.
+     * naming how the quote crossed from another room when it did, and the people it is only for
+     * when New message sent it.
      */
-    send: (channelId: string, body: string, key?: string, reply?: ReplyTarget, quotedMessageId?: number, attachments?: AttachmentItem[], quoteKind?: QuoteKind) => Promise<SendResult>;
+    send: (channelId: string, body: string, key?: string, reply?: ReplyTarget, quotedMessageId?: number, attachments?: AttachmentItem[], quoteKind?: QuoteKind, people?: PersonRow[]) => Promise<SendResult>;
 
     /**
      * Uploads a send's files again when the platform no longer holds an upload, answering the
@@ -559,6 +564,9 @@ export type SenderDependencies = {
 export type SendTry = {
     /** An existing conversation must open before its message can leave. */
     opening?: Promise<boolean>;
+
+    /** The people it is for and nobody else, which the platform holds it to. */
+    people?: PersonRow[];
 
     /** The row every try shares, so they carry one key and the person sees one message. */
     localId: string;
@@ -660,9 +668,9 @@ export function createSender(dependencies: SenderDependencies): Sender {
     // Every key this session sent under, kept for the session, so any copy of one of its messages settles its send.
     const sentKeys = new Set<string>();
     for (const saved of dependencies.drafts?.unsent() ?? []) {
-        const { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions } = saved;
+        const { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions, people } = saved;
         const row: PendingMessage = {
-            localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions,
+            localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions, people,
             status: "failed", errorCode: null
         };
         if (saved.hadMedia) {
@@ -733,6 +741,9 @@ export function createSender(dependencies: SenderDependencies): Sender {
 
     /** The ordinary send of a row. */
     function sendRow(row: PendingMessage): Promise<SendResult> {
+        if (row.people) {
+            return dependencies.send(row.channelId, row.body, row.localId, undefined, undefined, undefined, undefined, row.people);
+        }
         // read off the row, so a retry sends the same reply the first try did
         const reply = typeof row.parentId === "number" ? { parentId: row.parentId, isShownInChannel: row.isShownInChannel === true } : undefined;
         if (row.quoteKind) {
@@ -1059,6 +1070,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
                 ...(quoted ? { quoted } : {}),
                 ...(taken ? { quotedMessage: taken } : {}),
                 // A forward supplies its own key even on the first try.
+                ...(attempt?.people ? { people: attempt.people } : {}),
                 ...(attempt && !attempt.opening && crossing?.kind !== "forward" ? { isFirstMessage: true } : {}),
                 ...(reply ? { parentId: reply.parentId, isShownInChannel: reply.isShownInChannel } : {}),
                 ...(typeof quotedMessageId === "number" ? { quotedMessageId } : {}),

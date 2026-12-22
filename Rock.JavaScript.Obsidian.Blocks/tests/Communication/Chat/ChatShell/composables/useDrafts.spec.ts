@@ -584,6 +584,26 @@ describe("a send kept beside the draft", () => {
         expect(d.isKept).toBe(true);
     });
 
+    // A reload must not lose whom it is for: a try without them would reach whoever is there by then.
+    test("a send keeps the people it is for, and only what naming them again needs", () => {
+        const storage = memoryStorage();
+        const ben = { person_alias_guid: "a0000002-0000-4000-8000-000000000000", nick_name: "Ben", last_name: "Okafor", avatar_url: null };
+        drafts(storage).updateSend({ ...row, people: [{ ...ben, campus: "Downtown" } as typeof ben] }, "submit");
+
+        expect(drafts(storage).unsent()[0].people).toEqual([ben]);
+    });
+
+    test.each([["Ben"], [[{ nick_name: "Ben" }]], [[null]]])("a kept send whose people cannot be read is not tried: %j", people => {
+        const storage = memoryStorage();
+        drafts(storage).updateSend(row, "submit");
+        const [[key, kept]] = Array.from(storage.items);
+        const stored = JSON.parse(kept);
+        stored.unsent[0].people = people;
+        storage.items.set(key, JSON.stringify(stored));
+
+        expect(drafts(storage).unsent()).toEqual([]);
+    });
+
     test("fifty newer drafts take the room of an older draft, never of a failed send", () => {
         const storage = memoryStorage();
         const d = drafts(storage);

@@ -1689,6 +1689,20 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         }
     });
 
+    // A message whose conversation holds others by now is back in New message, which opens over
+    // that conversation while it is still what the person looks at, and never moves them from elsewhere.
+    watch(() => shell.value.directMessages.returned, returned => {
+        if (!returned) {
+            return;
+        }
+        if (returned.channelId.toLowerCase() === activeChannelId.value?.toLowerCase() && !mainView.value && !isConversationHidden.value) {
+            void openMainView("newdm", returned.people);
+        }
+        else {
+            shell.value.directMessages.tellReturned();
+        }
+    });
+
     // The page load that settles with no room open, a link refused or nothing to open, leaves the
     // list in front of the conversation its first paint drew.
     watch(() => shell.value.state.phase !== "starting" && !shell.value.state.isOpening, isSettled => {

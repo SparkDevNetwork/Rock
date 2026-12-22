@@ -40,10 +40,10 @@ import { StatusChannel, StatusLocks } from "./composables/statusTabs.partial";
 import { Blocks, createBlocks } from "./composables/useBlocks.partial";
 import { createForwards, crossingOf, Forwards } from "./composables/useForward.partial";
 import { createReports, Reports } from "./composables/useReports.partial";
-import { canMakeSendKey, createSender, isComposerOpen, isInConversation, JoinResult, mediaArgs, newLocalId, noKeySentence, OwnWords, ReplyTarget, Sender, placedSentence, SendResult, wordsBack } from "./composables/useSend.partial";
+import { canMakeSendKey, createSender, isComposerOpen, isInConversation, JoinResult, mediaArgs, newLocalId, noKeySentence, OwnWords, peopleChangedCode, ReplyTarget, Sender, placedSentence, SendResult, wordsBack } from "./composables/useSend.partial";
 import { ChatSettings, readSettings, serviceBanner } from "./composables/useSession.partial";
 import { createThreads, Threads, ThreadsDependencies } from "./composables/useThreads.partial";
-import { createDrafts, DraftStorage, Drafts, DraftsDependencies, draftWords } from "./composables/useDrafts.partial";
+import { createDrafts, DraftStorage, Drafts, DraftsDependencies, draftWords, peoplePlace } from "./composables/useDrafts.partial";
 import { ActionNotice, createMessageActions, MessageActions, quoteKey } from "./composables/useMessageActions.partial";
 import { createReactions, Reactions } from "./composables/useReactions.partial";
 import { createScheduled, Scheduled } from "./composables/useScheduled.partial";
@@ -975,7 +975,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         }
     }
 
-    function returnWords(place: string, body: string, notice: string, pieces?: DisplayPiece[]): boolean {
+    function returnWords(place: string, body: string, notice: string | null, pieces?: DisplayPiece[]): boolean {
         if (isLoginOver()) {
             drafts.checkOwner();
             return false;
@@ -985,7 +985,9 @@ export function createChatShell(options: ShellOptions): ChatShell {
         drafts.append(place, body);
         pieces?.filter(piece => piece.type === "mention").forEach(piece => drafts.addMention(place, piece));
         drafts.flush();
-        options.announce?.(notice, "assertive");
+        if (notice !== null) {
+            options.announce?.(notice, "assertive");
+        }
         return true;
     }
 
@@ -1319,7 +1321,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
 
     const sender = createSender({
         drafts,
-        send: async (channelId, body, key, reply, quotedMessageId, files, quoteKind) => {
+        send: async (channelId, body, key, reply, quotedMessageId, files, quoteKind, people) => {
             // the page whose row her message marks active, as her typing names it; none once stopped
             const client = presence.status.clientId();
             const result = await call("chat_send_message", {
@@ -1331,6 +1333,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 ...(typeof quotedMessageId === "number" ? { p_quoted_message_id: quotedMessageId } : {}),
                 // only a quote that crosses rooms names its kind, so every other send is as before
                 ...(quoteKind ? { p_quote_kind: quoteKind } : {}),
+                // only New message's send to a conversation it found names whom it is for
+                ...(people ? { p_people: people.map(person => person.person_alias_guid) } : {}),
                 ...mediaArgs(files),
                 ...(client !== null ? { p_client: client } : {})
             });
@@ -1378,6 +1382,14 @@ export function createChatShell(options: ShellOptions): ChatShell {
             }
         },
         onHandBack: (row, notice) => {
+            if (row.errorCode === peopleChangedCode && row.people) {
+                // New message, or the toast in its place, says why
+                if (returnWords(peoplePlace(row.people), row.body, null)) {
+                    directMessages.giveBack({ channelId: row.channelId, people: row.people, text: notice });
+                }
+                sender.discard(row.localId);
+                return;
+            }
             const place = quoteKey(row.channelId, row.parentId);
             if (!returnWords(place, row.body, notice, row.mentions)) {
                 sender.discard(row.localId);

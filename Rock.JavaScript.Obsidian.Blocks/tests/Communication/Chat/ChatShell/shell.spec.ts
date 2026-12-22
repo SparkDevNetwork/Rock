@@ -4124,6 +4124,71 @@ describe("a direct message's first message", () => {
         }
     });
 
+    // Somebody was added while she wrote: the platform refuses, and the words go back to the people
+    // they were for, to be sent as a new message under a key of its own.
+    test("a found conversation that holds others by now gives the words back to New message", async () => {
+        const signInMark = () => ({ owner: person, kept: true });
+        const h = await started({ signInMark });
+        const { host, frame } = mountFrame(h);
+        h.foundDm.value = channelB;
+        void frame.openMainView("newdm", [other]);
+        await settle();
+        answerHistory(h, channelB, 20);
+        await settle();
+        h.foundDm.value = null;
+        const changed = "The people in this conversation have changed, so nothing was sent there.";
+        h.sendRefusals.value = [{ status: 409, body: { code: "PT409", message: "rpc.people_changed", hint: changed } }];
+
+        const sending = h.shell.directMessages.sendFirst("Only for you");
+        await settle();
+        answerHistory(h, channelB, 20);
+        expect(await sending).toBe(false);
+        await settle();
+
+        expect(h.sent).toMatchObject([{ channelId: channelB, args: { p_people: [other.person_alias_guid] } }]);
+        expect(h.shell.sender.pending(channelB)).toEqual([]);
+        expect(h.shell.drafts.of(quoteKey(channelB)).text).toBe("");
+        expect(frame.mainView.value).toBe("newdm");
+        expect(h.shell.directMessages.chosen).toEqual([other]);
+        expect(h.shell.directMessages.boxText).toBe("Only for you");
+        expect(h.shell.directMessages.error).toContain(changed);
+        host.unmount();
+        await h.shell.stop();
+
+        const fresh = await started({ signInMark, stored: h.stored });
+        expect(fresh.shell.sender.pending(channelB)).toEqual([]);
+        fresh.shell.directMessages.begin([other]);
+        await settle();
+        expect(fresh.shell.directMessages.boxText).toBe("Only for you");
+        await fresh.shell.stop();
+    });
+
+    test("a send to a found conversation that got no answer names its people on every try, a reload between", async () => {
+        const signInMark = () => ({ owner: person, kept: true });
+        const h = await started({ signInMark });
+        h.foundDm.value = channelB;
+        h.shell.directMessages.begin([other]);
+        await settle();
+        answerHistory(h, channelB, 20);
+        await settle();
+        const refused = { status: 503, body: { code: "PT503", message: "rpc.unavailable" } };
+        h.sendRefusals.value = [refused, refused];
+        const sending = h.shell.directMessages.sendFirst("Only for you");
+        await settle();
+        answerHistory(h, channelB, 20);
+        expect(await sending).toBe(false);
+        const [{ localId }] = h.shell.sender.pending(channelB);
+        await h.shell.sender.retryAll([localId]);
+        await h.shell.stop();
+
+        const fresh = await started({ signInMark, stored: h.stored });
+        await fresh.shell.sender.retryAll([localId]);
+
+        const expected = { p_client_key: localId, p_people: [other.person_alias_guid] };
+        expect([...h.sent, ...fresh.sent].map(send => send.args)).toMatchObject([expected, expected, expected]);
+        await fresh.shell.stop();
+    });
+
     test("a found conversation whose history fails keeps the message for retry in that conversation", async () => {
         const signInMark = () => ({ owner: person, kept: true });
         const h = await started({ signInMark });

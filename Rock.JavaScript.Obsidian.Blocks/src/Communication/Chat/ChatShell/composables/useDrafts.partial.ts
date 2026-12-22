@@ -95,7 +95,7 @@ export type DraftsDependencies = {
 };
 
 /** Only the person's own words and the fields needed to retry them. */
-type SavedSend = Pick<PendingMessage, "localId" | "channelId" | "body" | "parentId" | "isShownInChannel" | "quotedMessageId" | "quoteKind" | "mentions"> & {
+type SavedSend = Pick<PendingMessage, "localId" | "channelId" | "body" | "parentId" | "isShownInChannel" | "quotedMessageId" | "quoteKind" | "mentions" | "people"> & {
     at: number;
     hadMedia: boolean;
 };
@@ -106,7 +106,8 @@ type SendAction = "submit" | "keep" | "remove";
 function savedSend(row: PendingMessage, at: number): SavedSend {
     const { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind } = row;
     const mentions = row.mentions?.map(({ type, text, all, person_alias_guid }) => ({ type, text, all, person_alias_guid }));
-    return { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions, at, hadMedia: !!row.attachments?.length };
+    const people = row.people?.map(({ person_alias_guid, nick_name, last_name, avatar_url }) => ({ person_alias_guid, nick_name, last_name, avatar_url }));
+    return { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions, people, at, hadMedia: !!row.attachments?.length };
 }
 
 /** The drafts a shell holds. */
@@ -446,6 +447,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
                 && (row.parentId === undefined || Number.isSafeInteger(row.parentId))
                 && (row.quotedMessageId === undefined || Number.isSafeInteger(row.quotedMessageId))
                 && (row.quoteKind === undefined || row.quoteKind === "reply")
+                && (row.people === undefined || Array.isArray(row.people) && row.people.every(person => typeof person?.person_alias_guid === "string" && typeof person.nick_name === "string"))
                 && row.at >= now() - keptForMs && (!row.mentions || Array.isArray(row.mentions))) : undefined;
             const attempt = draft.attempt && [draft.attempt.key, draft.attempt.body, draft.attempt.to, draft.attempt.names].every(part => typeof part === "string") ? draft.attempt : undefined;
             return { text: draft.text, later, unsent, attempt, mentions: Array.isArray(draft.mentions) ? draft.mentions : [], at: draft.at };

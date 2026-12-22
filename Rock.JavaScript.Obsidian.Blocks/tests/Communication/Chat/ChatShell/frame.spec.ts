@@ -296,6 +296,8 @@ function fakeShell(): Record<string, unknown> {
             refused: null,
             lookup: { status: "idle", channelId: null, isSlow: false },
             recent: null,
+            returned: null,
+            tellReturned: jest.fn(() => { directMessagesOf().returned = null; }),
             search: jest.fn(async () => []),
             choose: jest.fn(),
             unchoose: jest.fn(),
@@ -8008,7 +8010,7 @@ describe("the channel intro", () => {
 });
 
 /** The direct messages the mounted block's shell holds, as useDirectMessage keeps them. */
-function directMessagesOf(): Record<string, unknown> & Record<"begin" | "close" | "choose" | "unchoose" | "sendFirst" | "discardFailed", jest.Mock> {
+function directMessagesOf(): Record<string, unknown> & Record<"begin" | "close" | "choose" | "unchoose" | "sendFirst" | "discardFailed" | "tellReturned", jest.Mock> {
     return mockShell!.directMessages as ReturnType<typeof directMessagesOf>;
 }
 
@@ -8184,6 +8186,40 @@ describe("New message", () => {
         await settle();
         expect(w.find("[data-testid='main-view']").exists()).toBe(false);
         expect(directMessagesOf().close).toHaveBeenCalledTimes(1);
+    });
+
+    // Its conversation holds others by now, so what the person sends next belongs in New message.
+    test.each([1200, 390])("a message handed back from the conversation on screen reopens New message on its people at %i", async width => {
+        const w = await mountBlock(width);
+        await openRow(w, dmAnna.channel_id);
+
+        directMessagesOf().returned = { channelId: dmAnna.channel_id.toUpperCase(), people: [annaPerson], text: "Changed." };
+        await settle();
+
+        expect(w.get("[data-testid='main-view']").attributes("data-kind")).toBe("newdm");
+        expect(directMessagesOf().begin.mock.calls).toEqual([[[annaPerson]]]);
+        expect(directMessagesOf().tellReturned).not.toHaveBeenCalled();
+    });
+
+    test.each(["in another conversation", "in New message, writing to others", "on a phone's list"])("a message handed back moves nobody who is %s, and is told instead", async where => {
+        const w = await mountBlock(where === "on a phone's list" ? 390 : 1200);
+        await openRow(w, where === "in another conversation" ? team.channel_id : dmAnna.channel_id);
+        if (where === "in New message, writing to others") {
+            await openNewMessage(w);
+        }
+        else if (where === "on a phone's list") {
+            await w.get("[data-testid='header-back']").trigger("click");
+            await settle();
+        }
+        const view = w.find("[data-testid='main-view']").exists();
+        directMessagesOf().begin.mockClear();
+
+        directMessagesOf().returned = { channelId: dmAnna.channel_id, people: [annaPerson], text: "Changed." };
+        await settle();
+
+        expect(directMessagesOf().tellReturned).toHaveBeenCalledTimes(1);
+        expect(directMessagesOf().begin).not.toHaveBeenCalled();
+        expect(w.find("[data-testid='main-view']").exists()).toBe(view);
     });
 
     test("lets go under another full view once a conversation is chosen there", async () => {
