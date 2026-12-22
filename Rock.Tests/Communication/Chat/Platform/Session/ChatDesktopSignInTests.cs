@@ -335,7 +335,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
             Assert.IsTrue( cookie.HttpOnly && cookie.Secure );
             Assert.AreEqual( CookieSameSiteMode.Strict, cookie.SameSite );
             Assert.AreEqual( "/api/v2/chat/desktop/launch", cookie.Path );
-            Assert.IsTrue( cookie.Expires > DateTime.UtcNow.AddSeconds( 50 ) && cookie.Expires <= DateTime.UtcNow.AddSeconds( 60 ) );
+            Assert.IsTrue( cookie.Expires > DateTime.UtcNow.AddSeconds( 110 ) && cookie.Expires <= DateTime.UtcNow.AddSeconds( 120 ) );
 
             var launched = await site.Launch();
             var code = Code( launched );
@@ -453,7 +453,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
             var soon = DateTime.UtcNow.AddSeconds( 60 );
             var requests = new[]
             {
-                null, string.Empty, "broken.bad", StartedRequest( soon ) + "x", StartedRequest( DateTime.UtcNow.AddSeconds( -1 ) ),
+                null, string.Empty, "broken.bad", StartedRequest( soon ) + "x", StartedRequest( DateTime.UtcNow.AddSeconds( -61 ) ),
                 StartedRequest( soon, origin: "https://other.example" ),
                 StartedRequest( soon, "Request" ), StartedRequest( soon, "Form" ), StartedRequest( soon, "Launch" ), StartedRequest( soon, "Code" )
             };
@@ -469,6 +469,40 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
                 Assert.IsFalse( site.Response.AddedCookies.Any(), request );
                 Assert.AreEqual( "https://church.example/chat?DesktopSignIn=expired", site.Response.RedirectUrl, request );
             }
+        }
+
+        /// <summary>
+        /// A church's web servers each go by their own clock, and any of them may answer a step.
+        /// </summary>
+        [TestMethod]
+        [DataRow( 0 )]
+        [DataRow( 30 )]
+        [DataRow( 60 )]
+        [DataRow( 90 )]
+        [DataRow( -90 )]
+        public async Task AStepAnsweredByAServerWhoseClockIsBehindStillCountsOnTheNext( int behind )
+        {
+            using var site = new Site( _browser );
+            site.Browser.QueryString["DesktopRequest"] = WrittenBehind( await RequestIn( await site.Start( StartBody() ) ), "Start", behind );
+            ChatDesktopSignInHelper.Begin( site.Browser );
+            var id = Peek( site.KeepCookies().Single().Value, "Request" )["Id"].ToObject<Guid>().ToString( "N" );
+
+            await site.Press( ChatDesktopSignInHelper.Approval( site.Browser, id ).DesktopRequestToken );
+            var cookie = site.KeepCookies().Single();
+            cookie.Value = WrittenBehind( cookie.Value, "Launch", behind );
+            site.Browser.SetCookie( cookie );
+
+            Assert.IsNotNull( Code( await site.Launch() ) );
+        }
+
+        /// <summary>
+        /// The same step as written on a server whose clock is this far behind.
+        /// </summary>
+        private static string WrittenBehind( string token, string purpose, int seconds )
+        {
+            var grant = Peek( token, purpose );
+            grant["Expires"] = grant["Expires"].ToObject<DateTime>().ToUniversalTime().AddSeconds( -seconds );
+            return Encryption.EncryptStringForPurpose( grant.ToString(), "Rock.Chat.Desktop." + purpose );
         }
 
         [TestMethod]
@@ -571,11 +605,12 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
             await site.Approve();
             await Refusal( await site.Launch() );
 
-            // The minute has passed, whatever the browser's own clock says.
+            // The minute has passed, and the one allowed for another server's clock, whatever the
+            // browser's own clock says.
             await site.Press( await site.Approve() );
             var late = site.KeepCookies().Single();
             var grant = Peek( late.Value, "Launch" );
-            grant["Expires"] = DateTime.UtcNow.AddSeconds( -1 );
+            grant["Expires"] = DateTime.UtcNow.AddSeconds( -61 );
             late.Value = Encryption.EncryptStringForPurpose( grant.ToString(), "Rock.Chat.Desktop.Launch" );
             site.Browser.SetCookie( late );
             await Refusal( await site.Launch() );
