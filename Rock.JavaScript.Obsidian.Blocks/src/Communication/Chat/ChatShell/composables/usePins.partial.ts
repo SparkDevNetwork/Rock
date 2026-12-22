@@ -160,7 +160,8 @@ export function createPins(dependencies: PinsDependencies): Pins {
         }
 
         const page = (result.data ?? {}) as Partial<PinListPage>;
-        const pins = (page.pins ?? []).map(row => dependencies.mask(revisions.read(channelId, row, revOf(page), asked))).filter(retained);
+        // a row with no pin date was unpinned since the list was read
+        const pins = (page.pins ?? []).map(row => dependencies.mask(revisions.read(channelId, row, revOf(page), asked))).filter(row => retained(row) && row.pinned_at);
         pins.forEach(maskPinner);
         const fetched = new Set(pins.map(row => row.id));
         const kept = state.rows.filter(row => state.unpinnedIds.includes(row.id) && !fetched.has(row.id));

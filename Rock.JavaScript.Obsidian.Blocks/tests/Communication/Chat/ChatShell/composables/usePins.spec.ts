@@ -22,6 +22,7 @@
 import { createPins } from "../../../../../src/Communication/Chat/ChatShell/composables/usePins.partial";
 import { platformMask } from "../../../../../src/Communication/Chat/ChatShell/heldMessage.partial";
 import { CallResult } from "../../../../../src/Communication/Chat/ChatShell/platformCall.partial";
+import { MessageRevisions } from "../../../../../src/Communication/Chat/ChatShell/revisions.partial";
 import { PinRow, TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 
 const team = "c0000001-0000-4000-8000-000000000000";
@@ -158,6 +159,42 @@ describe("the pinned list", () => {
         pins.applyEvent(team, "message.pinned", { id: 9, channel_id: team, pinned_at: null, rev: 12 });
 
         expect(pins.state.unpinnedIds).toEqual([]);
+    });
+
+    // The shell keeps one ledger of message changes; an unpin it heard above the answer's revision
+    // is newer than the answer, whichever arrives first.
+    test("an unpin heard while the first list is on its way leaves its row out", async () => {
+        const answer = deferred<CallResult>();
+        const revisions = new MessageRevisions();
+        const pins = createPins({ revisions, call: () => answer.promise, mask: platformMask, isBlocked: () => false, setPinned: jest.fn() });
+        const opening = pins.open(team);
+
+        const unpin = { id: 9, channel_id: team, pinned_at: null, rev: 13 };
+        revisions.apply(team, "message.pinned", unpin);
+        pins.applyEvent(team, "message.pinned", unpin);
+        answer.resolve(ok({ pins: [pin(9, "2026-11-28T10:00:00Z"), pin(4, "2026-11-24T09:41:00Z")], rev: 12 }));
+        await opening;
+
+        expect(ids(pins)).toEqual([4]);
+    });
+
+    test("a row unpinned while the list is read again stays dimmed in its place", async () => {
+        const again = deferred<CallResult>();
+        const revisions = new MessageRevisions();
+        const both = [pin(9, "2026-11-28T10:00:00Z"), pin(4, "2026-11-24T09:41:00Z")];
+        const answers = [Promise.resolve(ok({ pins: both, rev: 12 })), again.promise];
+        const pins = createPins({ revisions, call: () => answers.shift() as Promise<CallResult>, mask: platformMask, isBlocked: () => false, setPinned: jest.fn() });
+        await pins.open(team);
+        pins.resync();
+
+        const unpin = { id: 9, channel_id: team, pinned_at: null, rev: 13 };
+        revisions.apply(team, "message.pinned", unpin);
+        pins.applyEvent(team, "message.pinned", unpin);
+        again.resolve(ok({ pins: [pin(9, "2026-11-28T10:00:00Z"), pin(4, "2026-11-24T09:41:00Z")], rev: 12 }));
+        await flush();
+
+        expect(ids(pins)).toEqual([9, 4]);
+        expect(pins.state.unpinnedIds).toEqual([9]);
     });
 
     test("a pin the list already holds by its revision reads nothing again", async () => {
