@@ -29,7 +29,7 @@ import {
     platformMask
 } from "../../../../../src/Communication/Chat/ChatShell/heldMessage.partial";
 import { createBlocks } from "../../../../../src/Communication/Chat/ChatShell/composables/useBlocks.partial";
-import { AttachmentItem, HistoryPage, TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
+import { AttachmentItem, HistoryPage, Reaction, TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 import { anna, channelId as shapesChannel, liveCreated, pageRow, sendAnswer } from "../messageShapes";
 import { createThreads } from "../../../../../src/Communication/Chat/ChatShell/composables/useThreads.partial";
 import { createMessageMotion } from "../../../../../src/Communication/Chat/ChatShell/messageMotion.partial";
@@ -1962,6 +1962,34 @@ describe("a block, as what is held is masked where it is written", () => {
         expect(ids(h.timelines.state(channel).messages)).toEqual([6, 7, 8, 9, 10, 11, 12]);
         expect(said(h.timelines.state(channel).messages).every(line => !line.includes("null"))).toBe(true);
         expect(h.timelines.state(channel).hasMore).toBe(true);
+    });
+
+    test("what no revision orders is judged each by its own time: a reaction heard during a read keeps an older read mark from hiding a new reply, and the other way round", async () => {
+        const chip = (emoji: string): Reaction => ({ emoji, count: 1, mine: false } as unknown as Reaction);
+        const answers: Array<Deferred<HistoryPage>> = [];
+        const { timelines } = masked(() => {
+            answers.push(deferred<HistoryPage>());
+            return answers[answers.length - 1].promise;
+        });
+        const row = (id: number, reactions: Reaction[]): TimelineMessage => ({ ...message(id), reply_count: 2, thread_following: true, thread_unread: true, reactions });
+        const read = async (during: () => void, rows: TimelineMessage[]): Promise<void> => {
+            const loading = timelines.loadNewest(channel);
+            during();
+            answers.pop()!.resolve({ messages: rows, read_cursor: null, unread_count: 0, first_unread_id: null, has_more: false });
+            await loading;
+        };
+        await read(() => undefined, [row(1, []), row(2, [])]);
+
+        timelines.markThread(channel, 1, { thread_unread: false });
+        timelines.recordReactions(2, [chip("old")]);
+        await read(() => {
+            timelines.recordReactions(1, [chip("new")]);
+            timelines.markThread(channel, 2, { thread_unread: false });
+        }, [row(1, []), row(2, [chip("page")])]);
+
+        const [first, second] = timelines.state(channel).messages;
+        expect(first).toMatchObject({ thread_unread: true, reactions: [{ emoji: "new" }] });
+        expect(second).toMatchObject({ thread_unread: false, reactions: [{ emoji: "page" }] });
     });
 
     test("an unblock in the open room reads only the pages that hold one of his rows, skipping those between", async () => {

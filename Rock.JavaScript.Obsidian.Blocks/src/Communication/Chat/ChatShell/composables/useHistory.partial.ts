@@ -516,8 +516,9 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
     let isStopped = false;
 
     // What no revision orders: a reaction and the reader's own thread marks, by arrival, so a page
-    // read before one that lands after it gets it laid over it rather than undoing it.
-    const liveChanges = new Map<number, { seq: number, fields: Partial<TimelineMessage> }>();
+    // read before one that lands after it gets it laid over it rather than undoing it. Each field
+    // has its own time, so a new reaction never makes an old mark look newer than a page.
+    const liveChanges = new Map<number, Map<string, { at: number, value: unknown }>>();
 
     // When the page that last set each message was read on the client's own clock: an older page
     // does not overwrite what no revision orders, and an unblock knows which rows predate it.
@@ -545,8 +546,12 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
 
     /** Records a change no revision orders to a message, whether or not it is held yet. */
     function recordLive(id: number, fields: Partial<TimelineMessage>): void {
-        const previous = liveChanges.get(id);
-        liveChanges.set(id, { seq: ++revisions.sequence, fields: { ...previous?.fields, ...fields } });
+        const changes = liveChanges.get(id) ?? new Map<string, { at: number, value: unknown }>();
+        const at = ++revisions.sequence;
+        for (const [key, value] of Object.entries(fields)) {
+            changes.set(key, { at, value });
+        }
+        liveChanges.set(id, changes);
     }
 
     /** The timeline of a channel, created empty on first ask. */
@@ -645,13 +650,11 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
             readAtOf.set(message.id, readAt);
 
             let incoming = revisions.read(channelId, message, rev, readAt);
-            const change = liveChanges.get(message.id);
-            if (change && change.seq > readAt) {
-                incoming = { ...incoming, ...change.fields };
+            const newer = [...liveChanges.get(message.id) ?? []].filter(([, change]) => change.at > readAt);
+            if (newer.length > 0) {
+                incoming = { ...incoming, ...Object.fromEntries(newer.map(([key, change]) => [key, change.value])) };
                 // each copy its own chips, so a later change to this one moves no record
-                if (change.fields.reactions) {
-                    incoming.reactions = change.fields.reactions.map(reaction => ({ ...reaction }));
-                }
+                incoming.reactions = incoming.reactions?.map(reaction => ({ ...reaction }));
             }
             if (incoming.id === openThreadRootId && incoming.thread_unread === true) {
                 incoming = { ...incoming, thread_unread: false };
@@ -1774,10 +1777,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
             if (!takeChange(ledger, id, "message", rev, { helped }, ++revisions.sequence)) {
                 return false;
             }
-            const local = liveChanges.get(id);
-            if (local) {
-                delete local.fields.helped;
-            }
+            liveChanges.get(id)?.delete("helped");
             return true;
         },
 
