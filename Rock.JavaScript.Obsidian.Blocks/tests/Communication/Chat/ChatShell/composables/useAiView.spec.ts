@@ -112,8 +112,8 @@ test("a room closed to the person takes the words with it, and says so once", as
 
     await h.view.onLine();
 
-    expect(h.ai.message.retire).toHaveBeenCalledTimes(1);
-    expect(h.shell.value.drafts.append).not.toHaveBeenCalled();
+    expect(h.ai.message.lose).toHaveBeenCalledTimes(1);
+    expect(h.ai.message.discard).toHaveBeenCalledTimes(1);
     expect(h.showNotice).toHaveBeenCalledTimes(1);
 });
 
@@ -233,26 +233,15 @@ test("Close where the room takes no messages ends the message here first, so it 
 
 test("changed words whose room can't be opened any more wait as an unsent draft of that room, and nothing else stays", async () => {
     const h = build(room);
-    h.ai.message.retire.mockImplementation(async () => {
-        h.ai.message.state.opened = null;
-        return "My own words";
-    });
+    h.ai.message.state.text = "My own words";
+    Object.assign(h.ai.message, { isChanged: true });
 
     await h.view.onLine();
 
     expect(h.shell.value.drafts.append.mock.calls).toEqual([[room, "My own words"]]);
+    expect(h.ai.message.discard).toHaveBeenCalledTimes(1);
     expect(h.showNotice).toHaveBeenCalledTimes(1);
     expect(h.view.place.value).toBeNull();
-});
-
-test("a message whose room can't be opened any more, but which its own answer let go of first, is said nothing about", async () => {
-    const h = build(room);
-    h.ai.message.retire.mockResolvedValue(null);
-
-    await h.view.onLine();
-
-    expect(h.shell.value.drafts.append).not.toHaveBeenCalled();
-    expect(h.showNotice).not.toHaveBeenCalled();
 });
 
 test("changed words of a reply that has ended are shown over its conversation, as its thread may be gone", async () => {

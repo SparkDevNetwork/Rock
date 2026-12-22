@@ -13020,14 +13020,13 @@ describe("an answer that arrives after the person has gone on", () => {
         expect(box().textContent).not.toContain("gate");
     });
 
-    // The answer to a Send or a Discard can come after the room's refusal, and the line can be pressed again.
-    test.each([
-        ["Send", "refused", 1],
-        ["Send", "posted", 0],
-        ["Discard", "failed", 1],
-        ["Discard", "done", 0]
-    ])("changed words of a lost private room with a %s still out, then %s, are in its draft once or not at all", async (pressed, end, copies) => {
-        const h = await mountChat({}, h => prepare(h, forTeam));
+    // A page can go before the answer comes, so the words are kept as the room is refused, never once it has.
+    test.each(["Send", "Discard"])("changed words of a lost private room are still there after a reload with a %s out", async pressed => {
+        const signInMark = (): { owner: string, kept: boolean } => ({ owner: person, kept: true });
+        const h = await mountChat({ signInMark }, h => prepare(h, forTeam));
+        box().focus();
+        type("my own words");
+        await flush(600);
         await openPrepared();
         typeOver(wrapper.get(`.chat-ai-box ${target("composer-input")}`).element as HTMLElement, "Meet at the north gate");
         const denied = (): Response => fakeResponse(403, { code: "42501", message: "authz.not_readable" });
@@ -13040,32 +13039,28 @@ describe("an answer that arrives after the person has gone on", () => {
         await flush(12_000);
         expect(h.shell.state.activeChannelId).toBeNull();
 
-        const discarded = deferred<unknown>();
-        h.listAnswers.chat_ai_discard_message = () => discarded.promise;
-        for (let i = 0; i < 2 && wrapper.find(target("your-ai-waiting")).exists(); i++) {
-            await wrapper.get(target("your-ai-waiting")).trigger("click");
-            await flush(100);
-            if (i === 0) {
-                const input = wrapper.get(`.chat-ai-box ${target("composer-input")}`).element as HTMLElement;
-                input.focus();
-                input.click();
-                await flush(600);
-                h.heldSends.value = [];
-                h.sendRefusals.value = end === "refused" ? [{ status: 404, body: { code: "PT404", message: "rpc.ai_message_gone", hint: "This message is no longer available." } }] : [];
-                await wrapper.get(`.chat-ai-box ${target(pressed === "Send" ? "composer-send" : "your-ai-discard")}`).trigger("click");
-                await flush(300);
-            }
-            h.history[channelA]?.splice(0).forEach(read => read.resolve(denied()));
-            await flush(500);
-            discarded.resolve(end === "done" ? { is_on: true, opened: null, waiting: null } : fakeResponse(503, { message: "Request timed out" }));
-            h.heldSends.value?.[0]?.resolve();
-            await flush(500);
-        }
+        await wrapper.get(target("your-ai-waiting")).trigger("click");
+        await flush(100);
+        const input = wrapper.get(`.chat-ai-box ${target("composer-input")}`).element as HTMLElement;
+        input.focus();
+        input.click();
+        await flush(600);
+        h.heldSends.value = [];
+        h.listAnswers.chat_ai_discard_message = () => new Promise(() => undefined);
+        await wrapper.get(`.chat-ai-box ${target(pressed === "Send" ? "composer-send" : "your-ai-discard")}`).trigger("click");
+        await flush(300);
+        h.history[channelA].splice(0).forEach(read => read.resolve(denied()));
+        await flush(500);
+        expect(h.shell.ai.message.state[pressed === "Send" ? "isSending" : "isDiscarding"]).toBe(true);
 
-        expect(wrapper.find(target("your-ai-waiting")).exists()).toBe(false);
-        expect(h.shell.drafts.of(channelA).text).toBe(copies ? "Meet at the north gate" : "");
-        expect(h.sent).toHaveLength(pressed === "Send" ? 1 : 0);
-        expect(document.querySelectorAll("[data-code='ai-message-ended']")).toHaveLength(copies);
+        h.firePageHide();
+        const stored = { ...h.stored };
+        wrapper.unmount();
+        await flush();
+        await mountChat({ stored, signInMark });
+        await flush(500);
+        expect(box().textContent).toContain("my own words");
+        expect(box().textContent).toContain("Meet at the north gate");
     });
 
     test("a public channel the person is no longer in keeps their changed words over its join bar until closed", async () => {

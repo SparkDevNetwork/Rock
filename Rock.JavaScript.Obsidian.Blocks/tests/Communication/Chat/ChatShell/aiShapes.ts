@@ -77,7 +77,6 @@ export function fakeAi(availability: AiAvailability = "hidden"): FakeAi {
             send: jest.fn(async () => undefined),
             discard: jest.fn(async () => undefined),
             lose: jest.fn(),
-            retire: jest.fn(async () => ""),
             clear: jest.fn(),
             stop: jest.fn()
         },

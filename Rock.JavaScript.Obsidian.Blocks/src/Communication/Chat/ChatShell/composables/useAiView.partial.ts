@@ -221,8 +221,8 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
     }
 
     /** Says that the message can't be sent any more where no strip is on screen to say it. */
-    function tellEnded(why = ended.value ?? goneWords): void {
-        dependencies.showNotice({ code: "ai-message-ended", text: endedSentence(why), icon: "alert" });
+    function tellEnded(): void {
+        dependencies.showNotice({ code: "ai-message-ended", text: endedSentence(ended.value ?? goneWords), icon: "alert" });
     }
 
     async function send(body: string): Promise<void> {
@@ -290,14 +290,12 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
         if (isRefused) {
             // The room is out of reach, and its strip with it. Words the person changed wait as any
             // unsent draft of theirs there does, should the room come back.
-            const why = ended.value ?? goneWords;
-            const own = await from.ai.message.retire();
-            if (own) {
-                from.drafts.append(quoteKey(message.channelId, message.rootId ?? undefined), own);
+            from.ai.message.lose();
+            if (from.ai.message.isChanged) {
+                from.drafts.append(quoteKey(message.channelId, message.rootId ?? undefined), state.value.text);
             }
-            if (own !== null) {
-                tellEnded(why);
-            }
+            tellEnded();
+            await from.ai.message.discard();
         }
         else if (isOverConversation) {
             stray.value = { id: message.id, channelId: message.channelId };
