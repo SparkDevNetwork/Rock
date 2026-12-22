@@ -89,6 +89,7 @@ export function fakeAi(availability: AiAvailability = "hidden"): FakeAi {
             disconnect: jest.fn(async () => undefined),
             loadActivity: jest.fn(async () => undefined),
             moreActivity: jest.fn(async () => undefined),
+            resync: jest.fn(),
             stop: jest.fn()
         },
         personOf: jest.fn(async () => null),

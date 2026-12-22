@@ -85,6 +85,34 @@ test("a failed read is told, and another try reads it", async () => {
     expect(holder.state.settings?.isOn).toBe(true);
 });
 
+test("what the connection kept from being read is read again when chat is back, and nothing else is", async () => {
+    const offline = { ok: false, error: { code: "rpc.transport", severity: "degraded" } } as const;
+    const asked: string[] = [];
+    let isUp = false;
+    const { holder } = build({
+        settings: async () => (asked.push("settings"), isUp ? { ok: true, data: settings() } : offline) as AiAnswer<AiSettings>,
+        activity: async before => (asked.push(`activity ${before?.id ?? "newest"}`), isUp ? { ok: true, data: { rows: [row("1")], hasMore: true } } : offline) as never
+    });
+    await holder.load();
+    await holder.loadActivity();
+    isUp = true;
+    holder.resync();
+    await flushPromises();
+    expect(holder.state.settings?.isOn).toBe(true);
+    expect(holder.state.activity).toHaveLength(1);
+
+    // a further page that failed goes on from the last row
+    isUp = false;
+    await holder.moreActivity();
+    isUp = true;
+    asked.length = 0;
+    holder.resync();
+    holder.resync();
+    await flushPromises();
+    expect(asked).toEqual(["activity 1"]);
+    expect(holder.state.activity).toHaveLength(2);
+});
+
 test("activity reads on from the last row, once at a time", async () => {
     const asked: Array<string | null> = [];
     const { holder } = build({

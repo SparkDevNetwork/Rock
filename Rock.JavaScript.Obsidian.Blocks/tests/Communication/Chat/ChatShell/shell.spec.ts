@@ -2846,6 +2846,25 @@ describe("an outage", () => {
         expect(h.shell.blocks.state.listState).toBe("loaded");
     });
 
+    // Your AI's pages promise the same.
+    test("chat back reads again what a person's AI did, which the connection failed", async () => {
+        const h = await startedWithOlder();
+        h.bootstrap.value = new TypeError("Failed to fetch");
+        h.listAnswers["chat_ai_list_activity"] = () => Promise.reject(new TypeError("Failed to fetch"));
+        await h.shell.ai.settings.loadActivity();
+        await settle();
+        expect(h.shell.ai.settings.state.activityError).not.toBeNull();
+        expect(h.shell.state.connection.cause).toBe("offline");
+
+        h.bootstrap.value = [];
+        h.listAnswers["chat_ai_list_activity"] = { items: [], has_more: false };
+        h.shell.connection.retry();
+        await settle();
+
+        expect(h.shell.ai.settings.state.activityError).toBeNull();
+        expect(h.shell.ai.settings.state.activity).toEqual([]);
+    });
+
     // While the whole chat's strip shows, it is what explains a failure the connection may have
     // caused, so such a failure adds no toast beside it, and none is left once chat is back.
     test("a call that cannot reach the platform while the strip shows the outage adds no toast, during it or after", async () => {

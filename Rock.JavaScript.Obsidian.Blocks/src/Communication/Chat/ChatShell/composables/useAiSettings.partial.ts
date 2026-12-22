@@ -18,7 +18,7 @@
 // A switch saves by the chat's one save rule, so it shows at once and goes back if it is refused.
 import { reactive } from "vue";
 import { AiActivity, AiApp, AiCalls, AiSettingKey, AiSettings } from "../aiCalls.partial";
-import { failureWords } from "../errors.partial";
+import { failureWords, isConnectionCause } from "../errors.partial";
 import { startOfDay } from "../feedLayout.partial";
 import { ChatError } from "../types.partial";
 import { Note } from "../ui/inlineNotice.partial.obs";
@@ -77,6 +77,9 @@ export type AiSettingsHolder = {
 
     /** The page after the last row. */
     moreActivity: () => Promise<void>;
+
+    /** Chat is reached again: reads what the connection kept from being read, as the pages say it will. */
+    resync: () => void;
 
     stop: () => void;
 };
@@ -197,6 +200,13 @@ export function createAiSettings(dependencies: AiSettingsDependencies): AiSettin
         state.hasMoreActivity = answer.data.hasMore;
     }
 
+    async function moreActivity(): Promise<void> {
+        const rows = state.activity;
+        if (rows?.length && state.hasMoreActivity && !state.isActivityLoading) {
+            await readActivity(rows[rows.length - 1]);
+        }
+    }
+
     return {
         state,
         load,
@@ -208,10 +218,14 @@ export function createAiSettings(dependencies: AiSettingsDependencies): AiSettin
             return readActivity(null);
         },
 
-        moreActivity: async () => {
-            const rows = state.activity;
-            if (rows?.length && state.hasMoreActivity && !state.isActivityLoading) {
-                await readActivity(rows[rows.length - 1]);
+        moreActivity,
+
+        resync: () => {
+            if (state.error && isConnectionCause(state.error)) {
+                void load();
+            }
+            if (state.activityError && isConnectionCause(state.activityError)) {
+                void (state.activity ? moreActivity() : readActivity(null));
             }
         },
 

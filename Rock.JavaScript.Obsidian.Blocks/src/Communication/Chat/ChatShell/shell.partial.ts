@@ -1588,7 +1588,10 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 reveal.gaveWay();
             }
         },
-        onRecovered: () => live.recovered(),
+        onRecovered: () => {
+            live.recovered();
+            ai.settings.resync();
+        },
         pollRoom: () => live.pollRoom(),
         pollSidebar: () => live.reloadSidebar(),
         random: Math.random
