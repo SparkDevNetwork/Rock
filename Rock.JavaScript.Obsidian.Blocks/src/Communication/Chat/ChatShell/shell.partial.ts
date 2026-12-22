@@ -980,15 +980,18 @@ export function createChatShell(options: ShellOptions): ChatShell {
             mark: async (channelId, message) => {
                 const undoLine = timelines.markUnread(channelId, message.id, message.id - 1);
                 const undoHold = await tracker.hold(channelId, message.id - 1);
-                return () => {
-                    undoHold();
-                    undoLine();
+                return {
+                    undo: () => {
+                        undoHold();
+                        undoLine();
+                    },
+                    sentAt: channels.saveSent()
                 };
             },
             // The answer is a save's, laid on the row as one; the open room's strip takes its count.
-            answered: (channelId, answer) => {
-                applySave(channelId, answer, undefined);
-                live.noteSave(channelId, answer, undefined);
+            answered: (channelId, answer, sentAt) => {
+                applySave(channelId, answer, sentAt);
+                live.noteSave(channelId, answer, sentAt);
                 if (channelId === state.activeChannelId && answer.first_unread_id !== null && answer.read_cursor !== null) {
                     timelines.markUnread(channelId, answer.first_unread_id, answer.read_cursor, answer.unread_count, answer.last_message_id);
                 }

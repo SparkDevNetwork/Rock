@@ -1335,7 +1335,7 @@ describe("marking a message unread", () => {
                     if (settles) {
                         await settles.promise;
                     }
-                    return () => log.push("undo");
+                    return { undo: () => log.push("undo"), sentAt: 7 };
                 }),
                 answered: jest.fn((_channelId: string, given: { unread_count: number }) => log.push(`answered ${given.unread_count}`))
             }
@@ -1357,7 +1357,7 @@ describe("marking a message unread", () => {
         expect(await marking).toBe(true);
 
         expect(calls).toEqual([{ name: "chat_mark_unread", args: { p_channel_id: channel, p_message_id: 42 } }]);
-        expect(unread.answered).toHaveBeenCalledWith(channel, answer);
+        expect(unread.answered).toHaveBeenCalledWith(channel, answer, 7);
         expect(log).toEqual(["mark 42", "answered 9"]);
         expect(notices).not.toHaveBeenCalled();
     });

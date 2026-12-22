@@ -192,7 +192,8 @@ export type ChannelStore = {
 
     /**
      * A save of the read position came back. `sentAt` is what `saveSent` answered as the save set
-     * out; without it, a newer pointer the row holds is always kept.
+     * out: what the platform has told every device of the room's read state since then stands over
+     * the answer. Without it, a newer pointer the row holds is always kept.
      */
     applyMarkRead: (channelId: string, result: MarkReadResult, sentAt?: number) => void;
 
@@ -412,6 +413,9 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
     // from one it was sent knowing of; a plain map, since nothing draws it.
     let moves = 0;
     const movedAt = new Map<string, number>();
+    // When the platform last told every device a room's read state, by the same count, so an answer
+    // that set out before then is known to be the older word.
+    const statedAt = new Map<string, number>();
 
     // The mentions each row counted live since its last fresh sidebar or mark, by message, so a
     // read short of the newest drops those it passed; the platform's own counts name no message,
@@ -793,10 +797,13 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
             return;
         }
 
+        // An answer the platform has since spoken over gives neither position, mark nor counts: a
+        // read or a mark after it is the later word, and so is a mention counted since.
+        const isOvertaken = sentAt !== undefined && (statedAt.get(channelId) ?? 0) > sentAt;
         // The flag says whether the room is marked unread now; a word without it, as another
         // tab's, changes nothing of it.
-        const isMark = result.is_marked_unread === true;
-        if (typeof result.is_marked_unread === "boolean") {
+        const isMark = result.is_marked_unread === true && !isOvertaken;
+        if (typeof result.is_marked_unread === "boolean" && !isOvertaken) {
             row.is_marked_unread = result.is_marked_unread;
         }
 
@@ -821,7 +828,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         // A read position only ever moves forward, so one behind what the row holds, from a tab
         // that saw less or an answer overtaken on its way, takes nothing back. A mark unread moves
         // it back on purpose, and is taken as stated.
-        if (row.read_cursor === null || (result.read_cursor !== null && (isMark || result.read_cursor > row.read_cursor))) {
+        if (!isOvertaken && (row.read_cursor === null || (result.read_cursor !== null && (isMark || result.read_cursor > row.read_cursor)))) {
             row.read_cursor = result.read_cursor;
         }
         const saved: MarkReadResult = { read_cursor: row.read_cursor, last_message_id: row.last_message_id };
@@ -833,7 +840,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         // A mark's counts are the platform's, worked out from the new position. A save that
         // reached the newest message read every mention in it; one behind read those it passed
         // that were counted here, and the next save to the newest settles the rest.
-        if (typeof result.mention_count === "number" && typeof result.all_mention_count === "number") {
+        if (!isOvertaken && typeof result.mention_count === "number" && typeof result.all_mention_count === "number") {
             row.mention_count = result.mention_count;
             row.all_mention_count = result.all_mention_count;
             liveMentions.delete(channelId);
@@ -879,6 +886,10 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
             mention_count: counted(signal.mention_count),
             all_mention_count: counted(signal.all_mention_count)
         });
+        // a tab's own word names a position the platform has not stored yet, and no pointer
+        if ("last_message_id" in signal) {
+            statedAt.set(signal.channel_id, ++moves);
+        }
     }
 
     return Object.assign(store, {

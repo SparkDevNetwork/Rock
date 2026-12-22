@@ -11471,6 +11471,42 @@ describe("Mark unread in the open conversation", () => {
         expect(h.shell.isReadHeld(channelA)).toBe(true);
     });
 
+    // The platform tells every device what it stored, and the call's own answer can come back after
+    // that and after whatever the person did next: it must not say again what is no longer so.
+    test("an answer that comes back after the room was read on another device leaves it read", async () => {
+        const h = await startedOnRow();
+        const held = deferred<unknown>();
+        h.listAnswers.chat_mark_unread = () => held.promise;
+        const marking = h.shell.messageActions.markUnread(channelA, h.shell.timelines.state(channelA).messages[0]);
+        await settle();
+        const personal = topicOf(h, personalTopic(tenant, person)).listeners["broadcast"];
+
+        personal?.({ event: "channel.read", payload: answer });
+        expect(h.shell.channels.rowOf(channelA)).toEqual(expect.objectContaining({ is_unread: true, is_marked_unread: true }));
+        personal?.({ event: "channel.read", payload: { channel_id: channelA, read_cursor: 10, last_message_id: 10, is_marked_unread: false } });
+        held.resolve(answer);
+        expect(await marking).toBe(true);
+
+        expect(h.shell.channels.rowOf(channelA)).toEqual(expect.objectContaining({ read_cursor: 10, is_unread: false, is_marked_unread: false }));
+    });
+
+    test("an answer that comes back after a newer mention was counted keeps it", async () => {
+        const h = await startedOnRow();
+        const held = deferred<unknown>();
+        h.listAnswers.chat_mark_unread = () => held.promise;
+        const marking = h.shell.messageActions.markUnread(channelA, h.shell.timelines.state(channelA).messages[0]);
+        await settle();
+        const personal = topicOf(h, personalTopic(tenant, person)).listeners["broadcast"];
+        const marked = { ...answer, mention_count: 1 };
+
+        personal?.({ event: "channel.read", payload: marked });
+        personal?.({ event: "channel.mention", payload: { channel_id: channelA, message_id: 12, parent_id: null, in_channel: true, all: true } });
+        held.resolve(marked);
+        await marking;
+
+        expect(h.shell.channels.rowOf(channelA)).toEqual(expect.objectContaining({ mention_count: 1, all_mention_count: 1 }));
+    });
+
     // The sidebar asks the tracker's hold, so the open room's row keeps the platform's unread while
     // the visit that saves nothing is held.
     test("a mention arriving in the held open room is counted on its row", async () => {

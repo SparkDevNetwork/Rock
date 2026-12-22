@@ -984,6 +984,51 @@ describe("a read position marked unread", () => {
     });
 });
 
+// A save's answer can come back after the platform has told every device of something later. What it
+// says of the read state is then old; the newest message it names is still how a deleted one leaves.
+describe("a save's answer after a later word of the room's read state", () => {
+    const marked = { channel_id: one, read_cursor: 8, last_message_id: 10, is_marked_unread: true, first_unread_id: 9, unread_count: 2, mention_count: 1, all_mention_count: 0 };
+    const read = { read_cursor: 10, last_message_id: 10, is_marked_unread: false };
+
+    test("a read's answer leaves the room another device marked unread since as it was marked", () => {
+        const { store: s } = store();
+        s.setSidebar([row(one, { read_cursor: 8, last_message_id: 10, is_unread: true, mention_count: 1 })]);
+        const sentAt = s.saveSent();
+
+        s.applyPersonalEvent("channel.read", { channel_id: one, ...read });
+        s.applyPersonalEvent("channel.read", marked);
+        s.applyMarkRead(one, read, sentAt);
+
+        expect(s.rowOf(one)).toEqual(expect.objectContaining({ read_cursor: 8, is_unread: true, is_marked_unread: true, mention_count: 1 }));
+    });
+
+    test("a save set out after that word is taken, and so is one only this browser's tabs have spoken since", () => {
+        const { store: s } = store();
+        s.setSidebar([row(one, { read_cursor: 8, last_message_id: 10, is_unread: true })]);
+
+        s.applyPersonalEvent("channel.read", marked);
+        const sentAt = s.saveSent();
+        // a tab's word names a position only, which the platform has not stored yet
+        s.applyPersonalEvent("channel.read", { channel_id: one, read_cursor: 9 });
+        s.applyMarkRead(one, read, sentAt);
+
+        expect(s.rowOf(one)).toEqual(expect.objectContaining({ read_cursor: 10, is_unread: false, is_marked_unread: false, mention_count: 0 }));
+    });
+
+    test("the answer still walks the row back from a deleted message, and drops the mention it held", () => {
+        const { store: s } = store();
+        s.setSidebar([row(one, { read_cursor: 8, last_message_id: 10, is_unread: true })]);
+        s.applyPersonalEvent("channel.unread", { channel_id: one, message_id: 11 });
+        s.applyPersonalEvent("channel.mention", { channel_id: one, message_id: 11, parent_id: null, in_channel: true, all: false });
+        const sentAt = s.saveSent();
+
+        s.applyPersonalEvent("channel.read", { channel_id: one, ...read });
+        s.applyMarkRead(one, read, sentAt);
+
+        expect(s.rowOf(one)).toEqual(expect.objectContaining({ last_message_id: 10, is_unread: false, mention_count: 0 }));
+    });
+});
+
 // A sidebar reload in flight keeps every personal event that arrived meanwhile and replays them
 // over its answer. Each states a value except channel.mention, which adds one: it adds only for a
 // message the answer does not list among the unread mentions it counted, replayed or live.
