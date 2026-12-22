@@ -5832,6 +5832,35 @@ describe("the live sidebar", () => {
             await h.shell.stop();
         });
 
+        test.each([
+            // the reader's marks as held, the thread as the page read before the event says it, the event's reply count, and the marks after
+            ["a missed reply stays unread though an older one is deleted", 1, false, { count: 2, isUnread: true }, 1, true],
+            ["a new reply stays unread though it was read elsewhere just before", 1, true, { count: 1, isUnread: false }, 2, true],
+            ["a thread with no reply left is read", 1, false, { count: 2, isUnread: true }, 0, false]
+        ])("%s, the event heard while the room is read again", async (_what, heldCount, isHeldUnread, read, count, isUnread) => {
+            const h = await startedLive();
+            const root = (replies: number, isRootUnread: boolean): unknown => ({
+                ...page(10).messages[0], reply_count: replies, thread_following: true, thread_unread: isRootUnread, participant_count: 1, last_reply_at: "2026-09-23T10:01:00Z", repliers: []
+            });
+            await readRoomAgain(h, page(10).messages, 3);
+            personal(h, "resync", {});
+            await readRoomAgain(h, [root(heldCount, isHeldUnread)], 3);
+            // the rejoin reads ahead, then the held messages again, which the event finds still out
+            topicOf(h, channelTopic(tenant, channelA)).status?.("SUBSCRIBED");
+            await settle();
+            h.history[channelA].shift()!.resolve(fakeResponse(200, { ...page(10), messages: [], rev: 5 }));
+            await settle();
+            expect(h.history[channelA]).toHaveLength(1);
+            inRoomA(h, "thread.updated", {
+                channel_id: channelA, root_id: 10, reply_count: count, participant_count: 1, last_reply_at: "2026-09-23T10:02:00Z", rev: 6,
+                repliers: [{ person_alias_guid: "a0000003-0000-4000-8000-000000000000", nick_name: "Ben", last_name: "Test", avatar_url: null }]
+            });
+            h.history[channelA].shift()!.resolve(fakeResponse(200, { ...page(10), messages: [root(read.count, read.isUnread)], rev: 5 }));
+            await settle();
+            expect(h.shell.timelines.state(channelA).messages.find(message => message.id === 10)).toMatchObject({ reply_count: count, thread_unread: isUnread });
+            await h.shell.stop();
+        });
+
         test("a refusal reaches the room though a newer question about it was asked meanwhile", async () => {
             const h = await startedLive();
             const toB = h.shell.selectChannel(channelB);

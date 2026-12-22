@@ -325,9 +325,9 @@ describe("createTimelines", () => {
         await timelines.onJoined(channel);
 
         // a rejoin reads the root again; Ben replies while that page is on its way, and the
-        // threads have marked the followed root unread before the timeline records the counts
+        // threads record the followed root unread before the timeline records the counts
         const rejoining = timelines.onJoined(channel);
-        timelines.state(channel).messages[0].thread_unread = true;
+        timelines.markThread(channel, 10, { thread_unread: true });
         timelines.applyEvent(channel, "thread.updated", {
             channel_id: channel, root_id: 10, reply_count: 2, last_reply_at: "2026-09-23T10:05:00Z", participant_count: 2, repliers: [ben, anna], rev: 2
         });
@@ -3329,8 +3329,8 @@ describe("the room's revision", () => {
 
         const rejoining = timelines.onJoined(channel);
         await settle();
-        // the threads mark the root unread before the timeline records the counts
-        timelines.state(channel).messages[0].thread_unread = true;
+        // the threads record the mark their rule decides before the timeline records the counts
+        timelines.markThread(channel, 10, { thread_unread: true });
         deliver(timelines, "thread.updated", { channel_id: channel, root_id: 10, reply_count: 2, participant_count: 2, last_reply_at: "2026-09-23T10:05:00Z", repliers: [], rev: 6 });
         // a page read at the counts' revision, but before the threads' mark was recorded
         rejoin.resolve(rootPage(2, 6));

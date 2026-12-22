@@ -706,9 +706,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
 
     /**
      * Records a thread's live counts against its root, held or not, so a page read before them
-     * does not take them back. The threads have already moved a root held here and set its
-     * following and unread marks by rules only they know, so what those marks now say is recorded
-     * with the counts, and a page's older mark does not undo them either.
+     * does not take them back. The threads record the marks the counts decide, by rules only they know.
      */
     function applyThreadCounts(channelId: string, update: ThreadUpdatedEvent, rev: number | null): void {
         const fields = countsOf(update);
@@ -717,22 +715,10 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
             return;
         }
 
-        const roots = copies(channelId, update.root_id);
-        for (const copy of roots) {
+        for (const copy of copies(channelId, update.root_id)) {
             Object.assign(copy, fields, newer);
             // the repliers are faces, so this write is masked as every other one is, whenever the event arrived
             maskHeld([copy], mask);
-        }
-        const root = roots[0];
-        if (root) {
-            const marks: Partial<TimelineMessage> = {};
-            if (root.thread_following !== undefined) {
-                marks.thread_following = root.thread_following;
-            }
-            if (root.thread_unread !== undefined) {
-                marks.thread_unread = root.thread_unread;
-            }
-            recordLive(update.root_id, marks);
         }
     }
 
