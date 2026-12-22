@@ -22,7 +22,7 @@
 // a person's key, so signing out clears none: the desktop app empties what an account left here, and
 // spares what is named rock-chat:computer.
 
-import { onScopeDispose, readonly, Ref, ref, watch } from "vue";
+import { computed, onScopeDispose, readonly, Ref, ref, watch } from "vue";
 import { AnimationsChoice, animationsKey, setAnimationsChoice, useAnimationsChoice } from "../ui/viewport.partial";
 
 /** How large a message's text is drawn, wherever one is read or written. */
@@ -124,13 +124,71 @@ export function keep(key: string, value: string | null, storage: StorageDoor = (
     return kept(key, storage) === value;
 }
 
+/** Light or dark where it is the person's to choose, and what changes it. */
+export type PageLightOrDark = {
+    /** The choice; null where it is not the person's here. */
+    choice: Readonly<Ref<LightOrDark | null>>;
+
+    /** Whether the browser could not keep the last choice made here, which holds until the page goes. */
+    isUnkept: Readonly<Ref<boolean>>;
+
+    set: (choice: LightOrDark) => void;
+};
+
+/**
+ * Light or dark as the page's theme, on chat's whole page only: the Chat theme's layout marks its
+ * html so, Rock's own script sets the theme from Rock's own key before the first paint, and this
+ * keeps it as the choice changes, here or in another tab. Every page of chat's own asks for it, the
+ * desktop app's sign-in among them, so none keeps a look the person has changed.
+ *
+ * @returns The choice and what changes it.
+ */
+export function usePageLightOrDark(): PageLightOrDark {
+    const isHere = document.documentElement.hasAttribute("data-chat-whole-page") && !window.rockChatDesktop;
+    const choice = ref<LightOrDark | null>(null);
+    const isUnkept = ref(false);
+
+    /** Read as Rock's script reads it, which draws nothing kept as System and a value it does not know as light. */
+    function read(): void {
+        const now = kept(lightOrDarkKey);
+        choice.value = now === null || now === undefined || now === "system" ? "system" : now === "dark" ? "dark" : "light";
+        isUnkept.value = false;
+    }
+
+    /** Another tab changed it, or cleared every choice, which names no key. */
+    function onStorage(event: StorageEvent): void {
+        if (event.key === null || event.key === lightOrDarkKey) {
+            read();
+        }
+    }
+
+    if (isHere) {
+        read();
+        window.addEventListener("storage", onStorage);
+        onScopeDispose(() => window.removeEventListener("storage", onStorage));
+    }
+    watch(choice, now => {
+        if (now) {
+            document.documentElement.setAttribute("theme", now);
+        }
+    }, { immediate: true, flush: "sync" });
+
+    return {
+        choice: readonly(choice),
+        isUnkept: readonly(isUnkept),
+        set: now => {
+            if (isHere) {
+                choice.value = now;
+                isUnkept.value = !keep(lightOrDarkKey, now === "system" ? null : now);
+            }
+        }
+    };
+}
+
 /**
  * This computer's choices, read as the page opens and followed as another tab changes them.
  * Animations are the chat's one answer to whether motion is reduced, which reads and follows the
- * kept choice itself so every root has it; here they are only chosen and kept. Light
- * or dark is the page's theme, on chat's whole page only: the Chat theme's layout marks its html so,
- * Rock's own script sets the theme from Rock's own key before the first paint, and this keeps it as
- * the choice changes.
+ * kept choice itself so every root has it; here they are only chosen and kept.
  *
  * @returns The choices and what changes them.
  */
@@ -139,10 +197,9 @@ export function useComputerChoices(): FrameChoices {
     const textSize = ref<TextSize>("default");
     const isEnterSending = ref(true);
     const animations = useAnimationsChoice();
-    const isLightOrDarkHere = document.documentElement.hasAttribute("data-chat-whole-page") && !window.rockChatDesktop;
-    const lightOrDark = ref<LightOrDark | null>(null);
+    const lightOrDark = usePageLightOrDark();
     const isWelcomed = ref(false);
-    const unkept = ref({ textSize: false, enterSending: false, animations: false, lightOrDark: false });
+    const unkept = ref({ textSize: false, enterSending: false, animations: false });
 
     function readThreadWidth(): void {
         const width = Number(kept(threadWidthKey));
@@ -165,13 +222,6 @@ export function useComputerChoices(): FrameChoices {
         isWelcomed.value = seen === undefined || seen === "done";
     }
 
-    /** Read as Rock's script reads it, which draws nothing kept as System and a value it does not know as light. */
-    function readLightOrDark(): void {
-        const choice = kept(lightOrDarkKey);
-        lightOrDark.value = choice === null || choice === undefined || choice === "system" ? "system" : choice === "dark" ? "dark" : "light";
-        unkept.value.lightOrDark = false;
-    }
-
     /** Another tab changed one of them, or cleared them all, which names no key. */
     function onStorage(event: StorageEvent): void {
         if (event.key === null || event.key === threadWidthKey) {
@@ -190,24 +240,13 @@ export function useComputerChoices(): FrameChoices {
         if (event.key === null || event.key === welcomedKey) {
             readWelcomed();
         }
-        if (isLightOrDarkHere && (event.key === null || event.key === lightOrDarkKey)) {
-            readLightOrDark();
-        }
     }
 
     readThreadWidth();
     readTextSize();
     readEnterSending();
     readWelcomed();
-    if (isLightOrDarkHere) {
-        readLightOrDark();
-    }
     window.addEventListener("storage", onStorage);
-    watch(lightOrDark, choice => {
-        if (choice) {
-            document.documentElement.setAttribute("theme", choice);
-        }
-    }, { immediate: true, flush: "sync" });
     onScopeDispose(() => {
         window.removeEventListener("storage", onStorage);
     });
@@ -221,9 +260,9 @@ export function useComputerChoices(): FrameChoices {
         textSize: readonly(textSize),
         isEnterSending: readonly(isEnterSending),
         animations,
-        lightOrDark: readonly(lightOrDark),
+        lightOrDark: lightOrDark.choice,
         isWelcomed: readonly(isWelcomed),
-        unkept: readonly(unkept),
+        unkept: computed(() => ({ ...unkept.value, lightOrDark: lightOrDark.isUnkept.value })),
         setTextSize: size => {
             textSize.value = size;
             unkept.value.textSize = !keep(textSizeKey, size === "default" ? null : size);
@@ -240,11 +279,6 @@ export function useComputerChoices(): FrameChoices {
             isWelcomed.value = true;
             keep(welcomedKey, "done");
         },
-        setLightOrDark: choice => {
-            if (isLightOrDarkHere) {
-                lightOrDark.value = choice;
-                unkept.value.lightOrDark = !keep(lightOrDarkKey, choice === "system" ? null : choice);
-            }
-        }
+        setLightOrDark: lightOrDark.set
     };
 }

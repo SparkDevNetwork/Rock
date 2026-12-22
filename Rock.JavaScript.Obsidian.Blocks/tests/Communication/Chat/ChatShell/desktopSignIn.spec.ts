@@ -64,4 +64,31 @@ describe("desktop sign-in", () => {
         expect(wrapper.get("h1").text()).toBe("This sign-in has expired.");
         expect(wrapper.text()).toContain("Try again by pressing Sign in in Rock Chat.");
     });
+
+    // It is chat's own page, so light or dark is the person's here, and another tab of chat changes it.
+    it("follows light or dark as another tab changes it, until it goes", () => {
+        const html = document.documentElement;
+        const chosen = (value: string): void => {
+            localStorage.setItem("theme", value);
+            window.dispatchEvent(new StorageEvent("storage", { key: "theme", newValue: value }));
+        };
+        html.setAttribute("data-chat-whole-page", "");
+        localStorage.setItem("theme", "light");
+        (useConfigurationValues as jest.Mock).mockReturnValue({});
+        try {
+            const wrapper = mount(DesktopSignIn);
+            expect(html.getAttribute("theme")).toBe("light");
+            chosen("dark");
+            expect(html.getAttribute("theme")).toBe("dark");
+
+            wrapper.unmount();
+            chosen("light");
+            expect(html.getAttribute("theme")).toBe("dark");
+        }
+        finally {
+            html.removeAttribute("data-chat-whole-page");
+            html.removeAttribute("theme");
+            localStorage.clear();
+        }
+    });
 });

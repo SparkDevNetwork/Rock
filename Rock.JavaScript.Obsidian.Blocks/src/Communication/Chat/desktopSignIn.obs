@@ -122,6 +122,7 @@ p {
     import Avatar from "./ChatShell/ui/avatar.partial.obs";
     import Button from "./ChatShell/ui/button.partial.obs";
     import RockChatLogo from "./ChatShell/ui/rockChatLogo.partial.obs";
+    import { usePageLightOrDark } from "./ChatShell/composables/useComputerChoices.partial";
     import { applyChatTheme } from "./ChatShell/ui/brand.partial";
     import { useMotionAttribute } from "./ChatShell/ui/viewport.partial";
 
@@ -133,6 +134,8 @@ p {
 
     /** Whether motion is reduced here, which the chat's styles read from every root. */
     const motion = useMotionAttribute();
+
+    usePageLightOrDark();
 
     onMounted(() => {
         if (root.value) {
