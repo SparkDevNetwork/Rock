@@ -2876,6 +2876,55 @@ describe("the room's revision", () => {
         expect(gaps).toEqual([channel, channel]);
     });
 
+    // A message named outside the room's topic, which the room does not hold, is a loss no revision shows.
+    test("a named message the room lacks is repaired once, though the read does not bring it", async () => {
+        const gaps: string[] = [];
+        const { timelines, fetches, clock } = setup([revPage([1, 2, 3], 5), revPage([1, 2, 3], 5)], { onGap: id => gaps.push(id) });
+        await timelines.loadNewest(channel);
+
+        timelines.noteNamed(channel, 4);
+        clock.fire(500);
+        clock.fire(2500);
+        await settle();
+
+        // asked and answered: what the platform does not list is not asked for again
+        expect(fetches).toHaveLength(2);
+        expect(clock.live()).toEqual([]);
+        expect(gaps).toEqual([channel]);
+    });
+
+    test("a message named while a catch-up is out is still missed after it, as its page may predate it", async () => {
+        const out = deferred<HistoryPage>();
+        const { timelines, fetches, clock } = setup([revPage([1, 2, 3], 5), out, revPage([1, 2, 3, 4], 6)]);
+        await timelines.loadNewest(channel);
+        const joining = timelines.onJoined(channel);
+        await settle();
+
+        timelines.noteNamed(channel, 4);
+        out.resolve(revPage([], 5));
+        await joining;
+        clock.fire(500);
+        clock.fire(2500);
+        await settle();
+
+        expect(fetches).toHaveLength(3);
+        expect(ids(timelines.state(channel).messages)).toEqual([1, 2, 3, 4]);
+    });
+
+    test("a message named that the room holds, or in a room left or never read, starts nothing", async () => {
+        const { timelines, fetches, clock } = setup([revPage([1, 2, 3], 5)]);
+        timelines.noteNamed(channel, 4);
+        await timelines.loadNewest(channel);
+        timelines.noteNamed(channel, 3);
+        expect(clock.live()).toEqual([]);
+
+        timelines.noteNamed(channel, 4);
+        timelines.leave(channel);
+
+        expect(clock.live()).toEqual([]);
+        expect(fetches).toHaveLength(1);
+    });
+
     test("gap repair covers a detached window before declaring the room current", async () => {
         const windowPage = deferred<HistoryPage>();
         const { timelines, clock, fetches } = setup([

@@ -9658,6 +9658,84 @@ describe("the room's revision", () => {
         expect(h.reports.filter(r => r.p_kind === "live").map(r => r.p_count)).toEqual([1, 1, 1]);
     });
 
+    // The room's own copy of its last message can be lost, and no later event leaves a hole to find
+    // it by. The same message is named elsewhere: on the person's topic, on a big room's bell, and
+    // by the answer to a save of what they read.
+    describe("a last message whose room copy was lost, named elsewhere", () => {
+        const lost = { ...page(11).messages[0], channel_id: channelA, parent_id: null };
+
+        async function startedQuick(): Promise<ReturnType<typeof build>> {
+            jest.spyOn(Math, "random").mockReturnValue(0);
+            const h = await startedAt(5);
+            jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+            return h;
+        }
+
+        afterEach(() => {
+            jest.useRealTimers();
+        });
+
+        /** Waits out the reorder wait and the repair's, then answers what it asked with both messages. */
+        async function repaired(h: ReturnType<typeof build>): Promise<number> {
+            await jest.advanceTimersByTimeAsync(600);
+            await settle();
+            const asked = h.history[channelA]?.length ?? 0;
+            while (h.history[channelA]?.length) {
+                h.history[channelA].shift()?.resolve(fakeResponse(200, { ...page(10), messages: [lost, page(10).messages[0]], rev: 6 }));
+                await settle();
+            }
+            return asked;
+        }
+
+        const shownIds = (h: ReturnType<typeof build>): number[] => h.shell.timelines.state(channelA).messages.map(message => message.id);
+
+        test.each([
+            ["dm.preview", { channel_id: channelA, message_id: 11, preview: "m11", sent_at: "2026-09-23T10:01:00Z", sender: null, is_own: false }],
+            ["channel.unread", { channel_id: channelA, message_id: 11 }],
+            ["room.rang", { channel_id: channelA, newest_message_id: 11, writers: [{ alias: sam, message_id: 11 }] }]
+        ])("%s brings it within the repair's wait", async (event, payload) => {
+            const h = await startedQuick();
+
+            personal(h, event, payload);
+
+            expect(await repaired(h)).toBe(1);
+            expect(shownIds(h)).toEqual([10, 11]);
+        });
+
+        test("the answer to a save of what was read brings it", async () => {
+            const h = await startedQuick();
+
+            h.shell.seen(10);
+            const before = h.saves.length;
+            h.fireBlur();
+            await settle();
+            expect(h.saves.length).toBe(before + 1);
+            h.saves[before].answer.resolve(fakeResponse(200, { read_cursor: 10, last_message_id: 11 }));
+
+            expect(await repaired(h)).toBe(1);
+            expect(shownIds(h)).toEqual([10, 11]);
+        });
+
+        test("the room's own copy arriving after the signal asks for nothing", async () => {
+            const h = await startedQuick();
+
+            personal(h, "dm.preview", { channel_id: channelA, message_id: 11, preview: "m11", sent_at: "2026-09-23T10:01:00Z", sender: null, is_own: false });
+            channelEvent(h, "message.created", { ...lost, rev: 6 });
+
+            expect(await repaired(h)).toBe(0);
+            expect(shownIds(h)).toEqual([10, 11]);
+        });
+
+        test("a signal for a room not on screen reads no room", async () => {
+            const h = await startedQuick();
+
+            personal(h, "channel.unread", { channel_id: neverOpened, message_id: 11 });
+
+            expect(await repaired(h)).toBe(0);
+            expect(h.history[neverOpened]).toBeUndefined();
+        });
+    });
+
     test("a sidebar row ahead of the open room repairs it after the random wait, and a room never opened is never read", async () => {
         const h = await startedAt(5);
         jest.spyOn(Math, "random").mockReturnValue(0);

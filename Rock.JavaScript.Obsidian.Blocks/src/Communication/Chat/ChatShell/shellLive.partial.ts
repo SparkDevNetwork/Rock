@@ -30,7 +30,7 @@ import type { RealtimeHubDependencies } from "./composables/useRealtimeHub.parti
 import type { BlocksChange } from "./composables/useBlocks.partial";
 import type { MeSettings } from "./composables/usePrefs.partial";
 import type { ChatShell, ShellState } from "./shell.partial";
-import { ChannelUnreadEvent, ChatBadge, ChatError, MarkReadResult, MessageCreatedEvent, ReactionFavorite, SidebarRow, TimelineMessage, UnreadMention } from "./types.partial";
+import { ChannelUnreadEvent, ChatBadge, ChatError, MarkReadResult, MessageCreatedEvent, ReactionFavorite, RoomRangEvent, SidebarRow, TimelineMessage, UnreadMention } from "./types.partial";
 
 /**
  * The longest a viewer waits before fetching a new token when the channel on screen changed, or
@@ -154,7 +154,7 @@ export type ShellLive = {
     /** The server confirmed a post, possibly before the room's own copy arrived. */
     notePost: (channelId: string, last: ChannelLast) => void;
 
-    /** Keeps a save that landed while a sidebar read is out, to replay over its answer. */
+    /** Keeps a save that landed while a sidebar read is out, to replay over its answer, and tells the room on screen the newest message the save names. */
     noteSave: (channelId: string, result: MarkReadResult, sentAt: number | undefined) => void;
 
     /** The people blocked changed: what was released is let go and what is on screen read again. */
@@ -279,6 +279,13 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
 
     /** The wait before a rejoin's sidebar read, pending; null when none is. */
     let sidebarWait: ReturnType<typeof setTimeout> | null = null;
+
+    /** Tells the room on screen of its newest message as named outside its topic, so it can tell a lost copy. */
+    function noteNamed(channelId: unknown, messageId: unknown): void {
+        if (channelId === state.activeChannelId && typeof channelId === "string" && typeof messageId === "number") {
+            timelines.noteNamed(channelId, messageId);
+        }
+    }
 
     /**
      * Whether a sidebar read that asked for the two-person rows' online status has been applied.
@@ -809,6 +816,12 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             }
 
             const changed = (payload as Partial<Record<keyof ChannelUnreadEvent, unknown>> | null)?.channel_id;
+            if (event === "dm.preview" || event === "channel.unread") {
+                noteNamed(changed, (payload as Partial<ChannelUnreadEvent> | null)?.message_id);
+            }
+            else if (event === "room.rang") {
+                noteNamed(changed, (payload as Partial<RoomRangEvent> | null)?.newest_message_id);
+            }
 
             // A conversation Rock made before the platform had taken it may have arrived.
             if (event === "membership.changed") {
@@ -902,6 +915,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         noteTimeline,
         noteSave: (channelId, result, sentAt) => {
             sidebarJournal?.push({ channelId, result, sentAt });
+            noteNamed(channelId, result.last_message_id);
         },
         // A change named by a sidebar answer comes in the newest sidebar there is, so that read is
         // the resync's sidebar step rather than another.
