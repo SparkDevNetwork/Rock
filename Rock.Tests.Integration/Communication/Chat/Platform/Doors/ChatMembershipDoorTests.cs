@@ -126,6 +126,25 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         }
 
         [TestMethod]
+        public void JoiningAChannelChatWasNeverSentSendsEverybodyInIt()
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var room = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Older group" );
+                var people = new[] { "Ann", "Ben", "Cara" }.Select( scene.Fixture.AddPerson ).ToList();
+                people.ForEach( id => scene.Fixture.AddMember( room, id ) );
+                var ada = scene.AddChatPerson( "Ada" );
+                Assert.IsNull( scene.Fixture.ChannelMark( room ) );
+
+                // The door reads the room before it saves, and that read sends nothing.
+                Assert.AreEqual( "ok", scene.Join( ada, room ).Code );
+
+                var sent = scene.WaitForPushes().SelectMany( p => p.Members ).Where( r => ( Guid ) r[0] == room ).Select( r => ( Guid ) r[1] ).Distinct().ToList();
+                CollectionAssert.AreEquivalent( people.Concat( new[] { ada } ).Select( scene.Alias ).ToList(), sent );
+            }
+        }
+
+        [TestMethod]
         public void APinnedChannelThatIsNotPublicCanBeJoined()
         {
             using ( var scene = new ChatDoorScene() )

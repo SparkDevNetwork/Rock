@@ -1132,7 +1132,7 @@ DROP TABLE #Seeded;",
         /// defaults the projection reads and the badge list matter. The badge list is the badges
         /// this fixture made, in the order it made them.
         /// </summary>
-        private ChatPlatformConfiguration Configuration()
+        internal ChatPlatformConfiguration Configuration()
         {
             return new ChatPlatformConfiguration
             {
