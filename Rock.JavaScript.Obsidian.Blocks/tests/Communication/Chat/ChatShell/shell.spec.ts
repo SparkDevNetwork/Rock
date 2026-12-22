@@ -11576,16 +11576,17 @@ describe("an answer that arrives after the person has gone on", () => {
     const bo = "a0000002-0000-4000-8000-000000000000";
     let wrapper: VueWrapper;
     let original: TimelineMessage;
+    let width = 1200;
 
     const target = (name: string): string => `[data-testid='${name}']`;
     const box = (): HTMLElement => wrapper.get(target("composer-input")).element as HTMLElement;
 
     beforeAll(() => {
-        // jsdom computes no sizes: the block is a desktop's width, and nothing scrolls into view
+        // jsdom computes no sizes: the block is a desktop's width unless a test says a phone's, and nothing scrolls into view
         window.ResizeObserver = class {
             constructor(private readonly callback: ResizeObserverCallback) { }
             observe(element: Element): void {
-                this.callback([{ target: element, contentRect: { width: 1200, height: 800 } } as unknown as ResizeObserverEntry], this);
+                this.callback([{ target: element, contentRect: { width, height: 800 } } as unknown as ResizeObserverEntry], this);
             }
             unobserve(): void { /* It reports once. */ }
             disconnect(): void { /* As above. */ }
@@ -11604,6 +11605,7 @@ describe("an answer that arrives after the person has gone on", () => {
 
     afterEach(async () => {
         wrapper.unmount();
+        width = 1200;
         await settle();
         mockChat = null;
         mockNotify = null;
@@ -11861,6 +11863,44 @@ describe("an answer that arrives after the person has gone on", () => {
         await wrapper.get(target("your-ai-discard")).trigger("click");
         await flush();
         expect(wrapper.get(target("composer-draft")).text()).toContain("my own words");
+    });
+
+    test.each([[1200], [390]])("words changed in an AI's message whose private room is lost wait as its unsent draft, and hold nothing up (%spx)", async px => {
+        width = px;
+        const h = await mountChat({}, h => prepare(h, forTeam));
+        const back = async (): Promise<void> => {
+            if (px === 390) {
+                await wrapper.get(target("header-back")).trigger("click");
+                await flush(500);
+            }
+        };
+        await back();
+        await openPrepared();
+        typeOver(wrapper.get(`.chat-ai-box ${target("composer-input")}`).element as HTMLElement, "Meet at the north gate");
+        await back();
+        await go(channelB);
+        await back();
+
+        const denied = (): Response => fakeResponse(403, { code: "42501", message: "authz.not_readable" });
+        const sidebar = h.bootstrap.value as { channels: Array<{ channel_id: string }> };
+        sidebar.channels = sidebar.channels.filter(row => row.channel_id !== channelA);
+        h.heldFacts[channelA] = deferred();
+        h.heldFacts[channelA].resolve(denied());
+        h.listAnswers.chat_ai_get_message = { is_on: true, opened: null, waiting: null };
+        topicOf(h, personalTopic(tenant, person)).listeners.broadcast({ event: "channel.updated", payload: { channel_id: channelA } });
+        await flush(3000);
+        await wrapper.get(target("your-ai-waiting")).trigger("click");
+        await flush(100);
+        h.history[channelA]?.splice(0).forEach(read => read.resolve(denied()));
+        await flush(500);
+
+        expect(wrapper.find(target("your-ai-strip")).exists()).toBe(false);
+        expect(wrapper.find(target("your-ai-waiting")).exists()).toBe(false);
+        expect(h.shell.drafts.of(channelA).text).toBe("Meet at the north gate");
+        expect(h.sent).toEqual([]);
+        await go(channelB);
+        expect(box().getAttribute("contenteditable")).toBe("true");
+        expect(box().textContent).not.toContain("gate");
     });
 
     test("a public channel the person is no longer in keeps their changed words over its join bar until closed", async () => {

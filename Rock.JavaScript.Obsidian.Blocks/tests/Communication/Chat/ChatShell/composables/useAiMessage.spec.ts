@@ -51,7 +51,6 @@ function build(over: { isAllowed?: boolean, isFramed?: boolean, held?: AiMessage
     const became: { value: AiActivityOutcome } = { value: "discarded" };
     const refusals: Record<string, string | undefined> = {};
     const asked: string[] = [];
-    let afterDiscard: AiMessage | null = null;
     const answer = (name: string, change: () => void): Promise<AiAnswer<AiMessages>> => {
         asked.push(name);
         const code = refusals[name];
@@ -67,7 +66,7 @@ function build(over: { isAllowed?: boolean, isFramed?: boolean, held?: AiMessage
             : { ok: true, data: { rows: [{ id: prepared().id, outcome: became.value }], hasMore: false } },
         messages: () => answer("messages", () => undefined),
         open: () => answer("open", () => held.value = { isOn: true, opened: opened(held.value.waiting ? { id: held.value.waiting.id } : {}), waiting: null }),
-        discard: () => answer("discard", () => held.value = { ...held.value, opened: afterDiscard })
+        discard: () => answer("discard", () => held.value = { ...held.value, opened: null })
     } as unknown as AiCalls;
 
     const listeners: Record<string, Array<() => void>> = {};
@@ -95,7 +94,7 @@ function build(over: { isAllowed?: boolean, isFramed?: boolean, held?: AiMessage
         },
         notify: notice => notices.push(notice)
     });
-    return { ai, asked, held, became, refusals, page, fire, listeners, sends, sendAnswer, notices, closes: (left: AiMessage) => afterDiscard = left };
+    return { ai, asked, held, became, refusals, page, fire, listeners, sends, sendAnswer, notices };
 }
 
 /** A message opened and its words in the box, the page in front for long enough. */
@@ -223,8 +222,8 @@ describe("finding it", () => {
         await flushPromises();
         expect(h.ai.state).toMatchObject({ ended: "gone", text: "Closes on Friday at noon." });
 
-        h.closes(next);
         await h.ai.discard();
+        await flushPromises();
         expect(h.ai.state).toMatchObject({ opened: { id: newer.id }, ended: null, text: "New request", isDiscarding: false });
     });
 
@@ -499,6 +498,18 @@ describe("letting it go", () => {
         await h.ai.discard();
         expect(h.ai.state.opened).toBeNull();
         expect(h.held.value.opened).toBeNull();
+    });
+
+    test("Close on one that has ended is the page's own act, so it works at once offline too", async () => {
+        const h = await openedOne();
+        h.ai.engage();
+        h.ai.edit("Changed");
+        h.sendAnswer.value = { ok: false, error: { code: "rpc.ai_message_gone", severity: "failed" } };
+        await h.ai.send("Changed", () => true);
+        h.refusals.discard = h.refusals.messages = "rpc.transport";
+        void h.ai.discard();
+        expect(h.ai.state).toMatchObject({ opened: null, text: "", refusal: null, isDiscarding: false });
+        expect(h.asked).not.toContain("discard");
     });
 
     test("a Discard of one the platform no longer has is done", async () => {

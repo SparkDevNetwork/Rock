@@ -114,7 +114,7 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
     /** Whether the person is still where they last pressed the line. */
     let isHere = (): boolean => false;
 
-    /** Kept words whose own place can't be opened any more, and the conversation they were shown over instead, or null for none open. */
+    /** Kept words of a reply, whose thread may be gone, and the conversation they were shown over instead. */
     const stray = ref<{ id: string, channelId: string | null } | null>(null);
 
     const place = computed((): AiPlace | null => {
@@ -233,6 +233,9 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
 
     async function discard(): Promise<void> {
         const from = place.value;
+        if (ended.value) {
+            held.value.lose();
+        }
         await held.value.discard();
         focusBox(from);
     }
@@ -266,16 +269,17 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
             return;
         }
         if (isRefused) {
+            // The room is out of reach, and its strip with it. Words the person changed wait as any
+            // unsent draft of theirs there does, should the room come back.
             from.ai.message.lose();
-        }
-        // Words the person changed are shown where they are now. With none there is nowhere to say
-        // that the message went with its conversation, so a notice does.
-        if ((isRefused || isOverConversation) && from.ai.message.isChanged) {
-            stray.value = { id: message.id, channelId: activeChannelId.value };
-        }
-        else if (isRefused) {
-            await from.ai.message.discard();
+            if (from.ai.message.isChanged) {
+                from.drafts.append(quoteKey(message.channelId, message.rootId ?? undefined), state.value.text);
+            }
             tellEnded();
+            await from.ai.message.discard();
+        }
+        else if (isOverConversation) {
+            stray.value = { id: message.id, channelId: activeChannelId.value };
         }
     }
 

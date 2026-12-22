@@ -22,7 +22,8 @@
 // The words live here alone: never in a draft, never in the browser's storage. The platform holds
 // the AI's own, so a reload brings those back, held again. Words the person changed are nowhere else,
 // so they never leave the box by themselves: when the message can't be sent any more it says why, and
-// they stay to be copied until the person closes it.
+// they stay to be copied until the person closes it. Only a conversation out of their reach takes them,
+// as an unsent draft of it.
 import { reactive } from "vue";
 import { AiCalls, AiMessage, AiMessages, aiFinishFirstCode, aiGoneCode } from "../aiCalls.partial";
 import { failedWords, isConnectionCause, messageForError } from "../errors.partial";
@@ -149,7 +150,7 @@ export function createAiMessage(dependencies: AiMessageDependencies): AiMessageH
         isOn: false, waiting: null, opened: null, text: "", refusal: null, ended: null, isSending: false, isDiscarding: false, isHeld: true
     });
 
-    // What this window already sent, so a read from before a send never offers its message again.
+    // What this window already sent, or closed once it had ended, so no late read offers it again.
     const finished = new Set<string>();
 
     // The words this window tried to send without hearing back, by the message's id, so one posted
@@ -304,13 +305,6 @@ export function createAiMessage(dependencies: AiMessageDependencies): AiMessageH
 
         isOpening = true;
         try {
-            // one that has ended may still count as open on the platform
-            if (state.ended) {
-                await discard();
-                if (state.opened) {
-                    return null;
-                }
-            }
             const answer = await change(() => calls.open(waiting.id));
             if (isStopped) {
                 return null;
@@ -412,6 +406,13 @@ export function createAiMessage(dependencies: AiMessageDependencies): AiMessageH
         if (!message || state.isSending || state.isDiscarding) {
             return;
         }
+        // the platform clears one that has ended whenever it is read, so closing it waits for nothing
+        if (state.ended) {
+            finished.add(message.id);
+            setOpened(null);
+            void refresh();
+            return;
+        }
 
         state.isDiscarding = true;
         state.refusal = null;
@@ -477,7 +478,7 @@ export function createAiMessage(dependencies: AiMessageDependencies): AiMessageH
         },
         send,
         discard,
-        lose: () => end("gone"),
+        lose: () => end(state.ended ?? "gone"),
         clear,
         stop: () => {
             isStopped = true;

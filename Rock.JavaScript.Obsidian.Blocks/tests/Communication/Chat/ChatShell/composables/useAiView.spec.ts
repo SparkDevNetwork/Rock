@@ -40,7 +40,7 @@ function build(channelId: string | null = null) {
         directMessages,
         presence: { status: { now: () => 0 } },
         channels: { rowOf: () => row.value },
-        drafts: { of: () => ({ text: "" }) },
+        drafts: { of: () => ({ text: "" }), append: jest.fn() },
         reloadChannel: jest.fn(async () => "refused")
     };
     const isHere = ref(true);
@@ -153,6 +153,7 @@ test("a room now for its leaders keeps the message in its box with the room's ow
     h.view.box.value?.onSend("From my AI");
     expect(h.ai.message.send).not.toHaveBeenCalled();
     expect(h.ai.message.discard).not.toHaveBeenCalled();
+    expect(h.ai.message.lose).not.toHaveBeenCalled();
 
     h.row.value = { can_post: true };
     expect(h.view.box.value).toMatchObject({ isHeld: false, ended: null });
@@ -184,26 +185,26 @@ test("one another window sent says so, whatever became of its room", () => {
     expect(h.view.box.value?.ended?.title).toBe("This message was already sent");
 });
 
-test("changed words whose room can't be opened any more are shown where the person is, and the line leads back to them", async () => {
+test("Close where the room takes no messages ends the message here first, so it needs no answer", () => {
     const h = build(room);
+    h.activeChannelId.value = room;
+    h.row.value = leadersOnly;
+    h.view.box.value?.onDiscard();
+    expect(h.ai.message.lose).toHaveBeenCalledTimes(1);
+    expect(h.ai.message.discard).toHaveBeenCalledTimes(1);
+});
+
+test("changed words whose room can't be opened any more wait as an unsent draft of that room, and nothing else stays", async () => {
+    const h = build(room);
+    h.ai.message.state.text = "My own words";
     Object.assign(h.ai.message, { isChanged: true });
-    h.ai.message.lose.mockImplementation(() => h.ai.message.state.ended = "gone");
 
     await h.view.onLine();
 
-    expect(h.ai.message.discard).not.toHaveBeenCalled();
-    expect(h.showNotice).not.toHaveBeenCalled();
-    expect(h.view.place.value).toBe("conversation");
-    expect(h.view.box.value?.ended?.title).toBe("This message is no longer available");
-
-    // a phone's Back to the list, then another room
-    h.isPhone.value = true;
+    expect(h.shell.value.drafts.append.mock.calls).toEqual([[room, "My own words"]]);
+    expect(h.ai.message.discard).toHaveBeenCalledTimes(1);
+    expect(h.showNotice).toHaveBeenCalledTimes(1);
     expect(h.view.place.value).toBeNull();
-    expect(h.view.line.value).not.toBeNull();
-    h.isPhone.value = false;
-    h.activeChannelId.value = "c0000002-0000-4000-8000-000000000000";
-    expect(h.view.place.value).toBeNull();
-    expect(h.view.line.value).not.toBeNull();
 });
 
 test("changed words of a reply that has ended are shown over its conversation, as its thread may be gone", async () => {
