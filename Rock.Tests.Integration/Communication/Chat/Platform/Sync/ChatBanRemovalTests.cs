@@ -103,6 +103,75 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
 
         #endregion The removal
 
+        #region A ban from all of chat
+
+        [TestMethod]
+        [DataRow( true, DisplayName = "by hand, in a request" )]
+        [DataRow( false, DisplayName = "by a job, as Data Automation saves it" )]
+        public void ABanFromAllOfChatHoldsWhenThePersonsRecordGoesInactiveAndActiveAgain( bool isInRequest )
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var fixture = scene.Fixture;
+                var room = fixture.AddChannel( fixture.SharedGroupTypeId, "Room ban control" );
+                var banned = scene.AddChatPerson( "BannedEverywhere" );
+                fixture.AddMember( room, banned, m => m.IsChatBanned = true );
+                scene.AddToBanList( banned );
+                Assert.AreEqual( "banned", scene.OpenSession( banned ).Gate, "a banned person is refused to begin with" );
+
+                using ( isInRequest ? ChatSyncProjectionFixture.InsideRequest() : null )
+                {
+                    SetRecordStatus( banned, Rock.SystemGuid.DefinedValue.PERSON_RECORD_STATUS_INACTIVE );
+                    SetRecordStatus( banned, Rock.SystemGuid.DefinedValue.PERSON_RECORD_STATUS_ACTIVE );
+                }
+
+                var payload = fixture.Project();
+                var alias = payload.Row( "aliases", "person_alias_guid", fixture.PrimaryAliasGuid( banned ) );
+                Assert.AreEqual( true, ( bool ) payload.Value( "aliases", alias, "is_globally_banned" ), "chat is still told of the ban" );
+                Assert.AreEqual( "banned", scene.OpenSession( banned ).Gate, "and still refuses them" );
+
+                var roomBan = payload.Rows( "members" ).Single( r => ( Guid ) payload.Value( "members", r, "channel_id" ) == room );
+                Assert.AreEqual( true, ( bool ) payload.Value( "members", roomBan, "is_banned" ), "a ban from one room holds as it always did" );
+            }
+        }
+
+        [TestMethod]
+        public void StaffCanStillLiftABanFromAllOfChatByMakingItsRowInactive()
+        {
+            // A guard: the ban is kept from the record's status, never from the staff who made it.
+            using ( var scene = new ChatDoorScene() )
+            {
+                var fixture = scene.Fixture;
+                var banned = scene.AddChatPerson( "Lifted" );
+                scene.AddToBanList( banned );
+
+                using ( var rockContext = new RockContext() )
+                {
+                    var banList = Rock.SystemGuid.Group.GROUP_CHAT_BAN_LIST.AsGuid();
+                    new GroupMemberService( rockContext ).Queryable()
+                        .Single( m => m.Group.Guid == banList && m.PersonId == banned )
+                        .GroupMemberStatus = GroupMemberStatus.Inactive;
+                    rockContext.SaveChanges();
+                }
+
+                var payload = fixture.Project();
+                var alias = payload.Row( "aliases", "person_alias_guid", fixture.PrimaryAliasGuid( banned ) );
+                Assert.AreEqual( false, ( bool ) payload.Value( "aliases", alias, "is_globally_banned" ) );
+                Assert.AreEqual( "ok", scene.OpenSession( banned ).Gate, "and they may open chat again" );
+            }
+        }
+
+        private static void SetRecordStatus( int personId, string recordStatusGuid )
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                new PersonService( rockContext ).Get( personId ).RecordStatusValueId = Rock.Web.Cache.DefinedValueCache.Get( recordStatusGuid.AsGuid() ).Id;
+                rockContext.SaveChanges();
+            }
+        }
+
+        #endregion A ban from all of chat
+
         #region The projection
 
         [TestMethod]

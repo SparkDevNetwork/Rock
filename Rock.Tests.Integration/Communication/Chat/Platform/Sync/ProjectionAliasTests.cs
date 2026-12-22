@@ -22,9 +22,14 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Newtonsoft.Json.Linq;
 
+using Rock.Communication.Chat;
+using Rock.Communication.Chat.DTO;
+using Rock.Communication.Chat.Platform.Configuration;
+using Rock.Communication.Chat.Platform.Sync;
 using Rock.Data;
 using Rock.Model;
 using Rock.Tests.Integration.TestFramework.Database;
+using Rock.Web;
 
 namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
 {
@@ -49,6 +54,48 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
     [TestClass]
     public class ProjectionAliasTests : DatabaseTestsBase
     {
+        [TestMethod]
+        public void InactivatingAPersonKeepsTheDirectConversationButEndsOrdinaryMemberships()
+        {
+            using ( var fixture = new ChatSyncProjectionFixture() )
+            {
+                TurnChatOn( fixture );
+                var retired = fixture.AddPerson( "Retired" );
+                var peer = fixture.AddPerson( "Peer" );
+                var direct = fixture.AddChannel( fixture.DirectMessageGroupTypeId, "Chat Direct Message" );
+                var shared = fixture.AddChannel( fixture.SharedGroupTypeId, "Team" );
+                fixture.AddMember( direct, retired );
+                fixture.AddMember( direct, peer );
+                fixture.AddMember( shared, retired );
+
+                // Save through the Person hook that retires ordinary memberships.
+                using ( var rockContext = new RockContext() )
+                {
+                    var person = new PersonService( rockContext ).Get( retired );
+                    person.RecordStatusValueId = Rock.Web.Cache.DefinedValueCache.Get(
+                        Rock.SystemGuid.DefinedValue.PERSON_RECORD_STATUS_INACTIVE.AsGuid() ).Id;
+                    rockContext.SaveChanges();
+                }
+
+                using ( var rockContext = new RockContext() )
+                {
+                    var memberships = new GroupMemberService( rockContext ).Queryable()
+                        .Where( m => m.PersonId == retired );
+                    Assert.AreEqual( GroupMemberStatus.Inactive, memberships.Single( m => m.Group.Guid == shared ).GroupMemberStatus );
+                    var kept = memberships.Single( m => m.Group.Guid == direct );
+                    Assert.AreEqual( GroupMemberStatus.Active, kept.GroupMemberStatus );
+
+                }
+
+                var payload = fixture.Project();
+                var alias = PrimaryAliasGuid( retired );
+                Assert.IsTrue( ( bool ) payload.Value( "aliases", payload.Row( "aliases", "person_alias_guid", alias ), "is_inactive" ) );
+                Assert.IsTrue( payload.Rows( "members" ).Any( m =>
+                    ( string ) payload.Value( "members", m, "channel_id" ) == direct.ToString()
+                    && ( string ) payload.Value( "members", m, "person_alias_guid" ) == alias.ToString() ) );
+            }
+        }
+
         #region The two row shapes
 
         [TestMethod]
@@ -117,6 +164,82 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         }
 
         #endregion The two row shapes
+
+        #region A record made inactive and active again
+
+        [TestMethod]
+        [DataRow( Rock.SystemGuid.GroupType.GROUPTYPE_CHAT_DIRECT_MESSAGE )]
+        [DataRow( Rock.SystemGuid.GroupType.GROUPTYPE_CHAT_SHARED_CHANNEL )]
+        public void APersonMadeInactiveAndActiveAgainIsBackInEveryRoomThatExistsOnlyForChat( string groupTypeGuid )
+        {
+            using ( var fixture = new ChatSyncProjectionFixture() )
+            {
+                TurnChatOn( fixture );
+                var groupTypeId = Rock.Web.Cache.GroupTypeCache.GetId( groupTypeGuid.AsGuid() ).Value;
+                var room = fixture.AddChannel( groupTypeId, "Kept room" );
+                var personId = fixture.AddPerson( "Returning" );
+                fixture.AddMember( room, personId );
+                fixture.AddMember( room, fixture.AddPerson( "Other" ) );
+
+                foreach ( var status in new[] { Rock.SystemGuid.DefinedValue.PERSON_RECORD_STATUS_INACTIVE, Rock.SystemGuid.DefinedValue.PERSON_RECORD_STATUS_ACTIVE } )
+                {
+                    using ( var rockContext = new RockContext() )
+                    {
+                        new PersonService( rockContext ).Get( personId ).RecordStatusValueId = Rock.Web.Cache.DefinedValueCache.Get( status.AsGuid() ).Id;
+                        rockContext.SaveChanges();
+                    }
+                }
+
+                var payload = fixture.Project();
+                var alias = fixture.PrimaryAliasGuid( personId );
+                Assert.IsTrue( payload.Rows( "members" ).Any( r => ( Guid ) payload.Value( "members", r, "channel_id" ) == room && ( Guid ) payload.Value( "members", r, "person_alias_guid" ) == alias ),
+                    "nothing but chat put them in this room, so nothing else would put them back" );
+            }
+        }
+
+        /// <summary>
+        /// The earlier provider lets anyone holding a membership read the channel, so a membership
+        /// kept there would leave an inactive person reading it.
+        /// </summary>
+        [TestMethod]
+        public void NoMembershipIsKeptWhereTheEarlierProviderRunsOrChatWasNeverTurnedOn()
+        {
+            var stored = SystemSettings.GetValue( Rock.SystemKey.SystemSetting.CHAT_CONFIGURATION );
+
+            Assert.AreEqual( 0, ChatPlatformSyncHelper.GroupTypesKeptWhileInactive().Count, "a church without chat keeps Rock's ordinary behaviour" );
+
+            using ( var fixture = new ChatSyncProjectionFixture() )
+            {
+                TurnChatOn( fixture );
+                Assert.AreEqual( 2, ChatPlatformSyncHelper.GroupTypesKeptWhileInactive().Count );
+
+                try
+                {
+                    ChatHelper.SaveChatConfiguration( new ChatConfiguration { ApiKey = "key", ApiSecret = "secret" } );
+                    Assert.AreEqual( 0, ChatPlatformSyncHelper.GroupTypesKeptWhileInactive().Count );
+                }
+                finally
+                {
+                    SystemSettings.SetValue( Rock.SystemKey.SystemSetting.CHAT_CONFIGURATION, stored );
+                }
+            }
+        }
+
+        private static void TurnChatOn( ChatSyncProjectionFixture fixture )
+        {
+            const string kid = "kid-inactive-people";
+
+            fixture.StoreConfiguration( new ChatPlatformConfiguration
+            {
+                TenantId = Guid.NewGuid(),
+                ProjectUrl = "https://example.supabase.co",
+                PublishableKey = "sb_publishable_test",
+                Kid = kid,
+                PrivateKey = ChatSyncProjectionFixture.CreateSigningKey( kid ).PrivateJwk
+            } );
+        }
+
+        #endregion A record made inactive and active again
 
         #region The Chat Administrator flag
 

@@ -74,13 +74,18 @@ namespace Rock.Model
                     {
                         if ( isInactive )
                         {
-                            // If person was just inactivated, update the group member status for all their group memberships to be inactive
+                            // If person was just inactivated, update the group member status for all their group memberships to be inactive,
+                            // except those only chat uses, which nothing would make active again if the person returned.
+                            var chatOnlyGroupTypeIds = Rock.Communication.Chat.Platform.Sync.ChatPlatformSyncHelper.GroupTypesKeptWhileInactive();
+                            var chatBanListGuid = Rock.SystemGuid.Group.GROUP_CHAT_BAN_LIST.AsGuid();
                             foreach ( var groupMember in new GroupMemberService( rockContext )
                                 .Queryable()
                                 .Where( m =>
                                     m.PersonId == this.Entity.Id &&
                                     m.GroupMemberStatus != GroupMemberStatus.Inactive &&
-                                    !m.Group.GroupType.IgnorePersonInactivated ) )
+                                    !m.Group.GroupType.IgnorePersonInactivated &&
+                                    m.Group.Guid != chatBanListGuid &&
+                                    !chatOnlyGroupTypeIds.Contains( m.Group.GroupTypeId ) ) )
                             {
                                 groupMember.GroupMemberStatus = GroupMemberStatus.Inactive;
                             }
