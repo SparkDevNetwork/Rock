@@ -8462,6 +8462,79 @@ describe("the profile card", () => {
         expect(document.activeElement).toBe(anchor);
     });
 
+    // Back shows the screen underneath, which for a profile opened in a thread is the thread.
+    describe("opened from a reply in a thread", () => {
+        const threads = (): { closeThread: jest.Mock, state: { thread: { replies: TimelineMessage[] } } } => mockShell!.threads as never;
+
+        async function openFromReply(width: number): Promise<VueWrapper> {
+            const w = await mountBlock(width);
+            await openRow(w, team.channel_id);
+            timelineOf(team.channel_id).messages.push(storedMessage(40, { reply_count: 2, last_reply_at: new Date().toISOString(), repliers: [] } as Partial<TimelineMessage>));
+            await settle();
+            await w.get("[data-testid='frame-main'] [data-testid='thread-summary']").trigger("click");
+            threads().state.thread.replies = [storedMessage(41, { parent_id: 40 }), storedMessage(42, { parent_id: 40 })];
+            await settle();
+
+            const anchor = w.get("[data-testid='frame-panel'] [data-reply-id='41']").element as HTMLElement;
+            w.findComponent(ThreadDrawerComponent).vm.$emit("messageAction", { kind: "person", personAliasGuid: annaPerson.person_alias_guid, anchor });
+            profileOf().state.card = { personAliasGuid: annaPerson.person_alias_guid, channelId: team.channel_id, person: annaProfile() } as never;
+            await settle();
+            if (width !== 390) {
+                document.querySelector<HTMLElement>("[data-testid='profile-details-open']")!.click();
+                await settle();
+            }
+            expect(w.get("[data-testid='frame-panel'] [data-testid='panel-title']").text()).toBe("Profile");
+            return w;
+        }
+
+        test.each([390, 1200])("goes Back to the thread, still open, with focus on that reply (%i)", async width => {
+            const w = await openFromReply(width);
+            expect(w.get("[data-testid='panel-back']").attributes("aria-label")).toBe("Thread");
+
+            await w.get("[data-testid='panel-back']").trigger("click");
+            await fadeOut();
+
+            expect(w.get("[data-testid='frame-panel'] [data-testid='panel-title']").text()).toBe("Thread");
+            expect(threads().closeThread).not.toHaveBeenCalled();
+            expect(document.activeElement).toBe(w.get("[data-testid='frame-panel'] [data-reply-id='41']").element);
+            expect(document.querySelector("[data-testid='profile-card']")).toBeNull();
+        });
+
+        test("goes back to the thread when the person cannot be read", async () => {
+            const w = await openFromReply(390);
+
+            profileOf().state.card = null;
+            await fadeOut();
+
+            expect(w.get("[data-testid='frame-panel'] [data-testid='panel-title']").text()).toBe("Thread");
+            expect(threads().closeThread).not.toHaveBeenCalled();
+        });
+
+        test("its X closes the thread with it, and another conversation does", async () => {
+            const w = await openFromReply(1200);
+            await w.get("[data-testid='frame-panel'] [data-testid='panel-close']").trigger("click");
+            await fadeOut();
+            expect(threads().closeThread).toHaveBeenCalledTimes(1);
+            expect(w.get("[data-testid='chat-frame']").attributes("data-panel-open")).toBe("false");
+
+            const other = await openFromReply(1200);
+            await openRow(other, dmAnna.channel_id);
+            await fadeOut();
+            expect(threads().closeThread).toHaveBeenCalledTimes(1);
+            expect(other.get("[data-testid='chat-frame']").attributes("data-panel-open")).toBe("false");
+        });
+
+        test("a thread opened from the conversation takes its place", async () => {
+            const w = await openFromReply(1200);
+
+            await w.get("[data-testid='frame-main'] [data-testid='thread-summary']").trigger("click");
+            await fadeOut();
+
+            expect(w.get("[data-testid='frame-panel'] [data-testid='panel-title']").text()).toBe("Thread");
+            expect(document.querySelector("[data-testid='profile-card']")).toBeNull();
+        });
+    });
+
     // The panel holds the open card's person, so it follows the card: another room closes the
     // card, and the column goes with it rather than standing empty.
     test("another room closes the card, and the profile in the panel column goes with it", async () => {

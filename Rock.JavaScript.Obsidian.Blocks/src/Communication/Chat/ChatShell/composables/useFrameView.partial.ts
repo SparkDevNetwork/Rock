@@ -611,6 +611,9 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         return isActivitySearch.value ? "search" : tabList(activityTab.value);
     }
 
+    /** A thread is open in the column: drawn, or under a profile opened from it, which goes back to it. */
+    const isThreadHeld = computed((): boolean => panelKind.value === "thread" || (panelKind.value === "person" && personOrigin.value === "thread"));
+
     const isConversationHidden = computed((): boolean => isPhone.value && pane.value !== "conversation");
 
     /** A closed panel is out of reach everywhere; an open one only while a phone shows another pane. */
@@ -1208,14 +1211,16 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
      * so it folds again with that panel, whichever way the panel goes.
      */
     function releasePanel(): void {
-        const kind = panelKind.value === "thread" ? threadOrigin.value : panelKind.value === "person" ? personOrigin.value : panelKind.value;
+        const isPerson = panelKind.value === "person";
+        const held = panelKind.value === "person" ? personOrigin.value : panelKind.value;
+        const kind = held === "thread" ? threadOrigin.value : held;
+        isSidebarOver.value = false;
+        leaveThread();
         // The profile in the column is the open profile, so it closes with the column.
-        if (panelKind.value === "person") {
+        if (isPerson) {
             personOrigin.value = null;
             shell.value.profile.closeCard();
         }
-        isSidebarOver.value = false;
-        leaveThread();
         closeList(kind ? listOf(kind) : null);
     }
 
@@ -1287,9 +1292,10 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     }
 
     function openPersonPanel(): void {
-        const origin: PersonOrigin = panelKind.value === "members" ? "members" : null;
-        // A thread or another list gives the profile its place; the members list stays to go back to.
-        if (origin === null && panelKind.value !== "person") {
+        const kind = panelKind.value;
+        const origin: PersonOrigin = kind === "members" || kind === "thread" ? kind : kind === "person" ? personOrigin.value : null;
+        // Another list gives the profile its place; the members list and a thread stay to go back to.
+        if (origin === null && kind !== "person") {
             releasePanel();
         }
 
@@ -1300,8 +1306,14 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         void askFocus(["panel-start"], { within: "panel", preventScroll: true });
     }
 
+    /** Closes the profile, and with it the thread it was opened from, whose own close returns focus to the conversation. */
     function closePersonPanel(): void {
-        closePanel(personReturn);
+        if (isThreadHeld.value) {
+            closeThreadDrawer();
+        }
+        else {
+            closePanel(personReturn);
+        }
     }
 
     async function onPersonBack(): Promise<void> {
@@ -1309,13 +1321,19 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         const origin = personOrigin.value;
         personOrigin.value = null;
         shell.value.profile.closeCard();
-        if (origin !== "members") {
+        if (origin === null) {
             closePanel();
             return;
         }
 
         panelKind.value = origin;
         shownPanel.value = origin;
+        if (origin === "thread") {
+            // The drawer is drawn again, at the reply the person was opened from.
+            landingReplyId.value = Number(personReturn?.closest<HTMLElement>("[data-reply-id]")?.dataset.replyId) || null;
+            await askFocus(["panel-start"], { within: "panel", preventScroll: true, isOnlyLost: true });
+            return;
+        }
         await askFocus([{ stop: "member", match: `[data-person='${personAliasGuid}']` }, "panel-start"], { within: "panel" });
     }
 
@@ -1355,7 +1373,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
         threadOpener = opener;
 
-        if (origin === null && isListPanel(panelKind.value)) {
+        if (origin === null && (isListPanel(panelKind.value) || panelKind.value === "person")) {
             releasePanel();
         }
         shell.value.mentions.threadOpened(channelId, rootId);
@@ -1379,7 +1397,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     /** Lets go of the open thread, which saves where the reader got to, without moving focus. */
     function leaveThread(): void {
         threadOpener = null;
-        if (panelKind.value === "thread") {
+        if (isThreadHeld.value) {
             threadOpenCount++;
             panelKind.value = null;
             void shell.value.threads.closeThread();
@@ -1507,7 +1525,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         const kind = panelKind.value;
         const isViewInFront = pane.value === "conversation" && !!mainView.value;
         return paneOrder.value.length - 1
-            + (kind === "thread" && threadOrigin.value !== null ? 1 : 0)
+            + (isThreadHeld.value && threadOrigin.value !== null ? 1 : 0)
             + (kind === "person" && personOrigin.value !== null ? 1 : 0)
             + (isViewInFront && viewPlace.value === "conversation" ? 1 : 0)
             + (isViewInFront && mainView.value === "directory" && previewId.value ? 1 : 0);
@@ -1660,10 +1678,17 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
     // The profile in the column is the open card's person, so it follows the card: a card let go
     // of, by another room, a read that failed or a person the platform does not list, ends the
-    // column, and with it the members list it was opened from. One rule for every way a card goes,
-    // so nothing leaves the column standing empty.
+    // column, and with it the members list it was opened from; a thread under it shows again, while
+    // its conversation is open. One rule for every way a card goes, so nothing leaves the column
+    // standing empty.
     watch(() => shell.value.profile.state.card, card => {
-        if (!card && panelKind.value === "person") {
+        if (card || panelKind.value !== "person") {
+            return;
+        }
+        if (isThreadHeld.value && threadChannelId === activeChannelId.value) {
+            void onPersonBack();
+        }
+        else {
             closePanel(personReturn);
         }
     });
@@ -1713,7 +1738,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     // A thread belongs to its own conversation, so another conversation closes it. A
     // thread opened from the list switches to its conversation first, which keeps it open.
     watch(activeChannelId, channelId => {
-        if (panelKind.value === "thread" && channelId !== threadChannelId) {
+        if (isThreadHeld.value && channelId !== threadChannelId) {
             leaveThread();
             finishClosing();
         }
@@ -1872,7 +1897,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         ...threadsPanelWiring(shell, activeChannelId, drawnThread, dependencies.showNotice),
         ...pinsPanelWiring(shell, isPhone, landings.landInConversation, endPanel),
         ...searchPanelWiring(shell, activeChannelId, {
-            isHeld: () => panelKind.value === "search" || (panelKind.value === "thread" && threadOrigin.value === "search"),
+            isHeld: () => panelKind.value === "search" || (isThreadHeld.value && threadOrigin.value === "search"),
             origin: () => panelKind.value === "activity" ? "activity" : "search",
             landOnReply,
             landInConversation: landings.landInConversation,

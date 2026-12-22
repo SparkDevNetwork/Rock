@@ -628,7 +628,7 @@
                                       :mayViewProfile="config.mayViewProfile === true"
                                       :isBlockBusy="!!shell.blocks.state.busy[shell.profile.state.card.person.person_alias_guid.toLowerCase()]"
                                       :canReport="!!shell.profile.state.card.channelId"
-                                      :backLabel="personOrigin === 'members' ? 'Members' : null"
+                                      :backLabel="personBackLabel"
                                       :botDescription="cardBotAnswer?.botDescription ?? null"
                                       :botPageUrl="cardBotAnswer?.botPageUrl ?? null"
                                       @close="closePersonPanel"
@@ -642,7 +642,7 @@
 
                         <PanelHost v-else-if="shownList === 'person' && shell.profile.state.card"
                                    title="Profile"
-                                   :backLabel="personOrigin === 'members' ? 'Members' : null"
+                                   :backLabel="personBackLabel"
                                    @close="closePersonPanel"
                                    @back="onPersonBack">
                             <span class="chat-sr-only">Loading profile</span>
@@ -1499,6 +1499,9 @@
 
     /** One box for each message, so another one opened begins held, with its own words. */
     const aiKey = computed((): string => shell.value.ai.message.state.opened?.id ?? "");
+
+    /** What the open profile's back chevron returns to, by its title. */
+    const personBackLabel = computed((): string | null => personOrigin.value === "members" ? "Members" : personOrigin.value === "thread" ? "Thread" : null);
 
     const frameElement = ref<HTMLElement>();
     const panelInner = ref<HTMLElement>();

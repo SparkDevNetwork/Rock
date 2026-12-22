@@ -76,8 +76,8 @@ export type ShownList = "scheduled" | "threads" | "mentions" | "members" | "pins
 /** The list a thread was opened from, which its back chevron returns to, or null when it was opened from the conversation. */
 export type ThreadOrigin = "threads" | "activity" | "search" | null;
 
-/** The list a person's profile was opened from, which its back chevron returns to, or null for none. */
-export type PersonOrigin = "members" | null;
+/** The list or thread a person's profile was opened from, which its back chevron returns to, or null for none. */
+export type PersonOrigin = "members" | "thread" | null;
 
 /** What the members panel, the remove confirm and Add people draw of the roster. */
 export type MembersPanelViews = ReturnType<typeof membersPanelViews>;
