@@ -249,6 +249,10 @@ export function createBlocks(dependencies: BlocksDependencies): Blocks {
     let asked = 0;
     let applied = 0;
 
+    // The newest list read asked. Where the list has got to is that read's to say, or a later
+    // change's: an older answer may bring its people, but not that the list is read.
+    let newestRead = 0;
+
     // Every alias already looked up and not in the set, as written, so masking again every row
     // held lowers no string twice; emptied whenever the set changes.
     let notBlocked = new Set<string>();
@@ -482,8 +486,10 @@ export function createBlocks(dependencies: BlocksDependencies): Blocks {
         const answer = data as Partial<BlocksAnswer> | null;
         if (Array.isArray(answer?.people)) {
             state.people = answer.people;
-            state.listState = "loaded";
-            state.listError = null;
+            if (number >= newestRead) {
+                state.listState = "loaded";
+                state.listError = null;
+            }
         }
         takeSet(answer?.blocked_aliases, false, typeof answer?.as_of === "number" && Number.isSafeInteger(answer.as_of) ? answer.as_of : null);
     }
@@ -496,7 +502,7 @@ export function createBlocks(dependencies: BlocksDependencies): Blocks {
         if (isStopped) {
             return;
         }
-        const number = ++asked;
+        const number = newestRead = ++asked;
         if (state.listState !== "loaded") {
             state.listState = "loading";
         }
@@ -507,7 +513,7 @@ export function createBlocks(dependencies: BlocksDependencies): Blocks {
         if (result.ok) {
             take(number, result.data);
         }
-        else if (number >= applied) {
+        else if (number === newestRead && number >= applied) {
             // a list read before may be out of date, so it says so too, and keeps its people
             state.listState = "failed";
             state.listError = result.error;
@@ -553,13 +559,17 @@ export function createBlocks(dependencies: BlocksDependencies): Blocks {
 
     return {
         state,
-        // The sidebar's set carries no decision time, and no names: a set it changes, as by a block
-        // made elsewhere while disconnected, has the names on screen read again. A failed list is
-        // read by the resync the change asks for.
+        // The sidebar's set carries no decision time, and no names: once it changes the set, as by a
+        // block made elsewhere while disconnected, the list is no longer read, and is asked again if
+        // it is on screen. A failed list is read by the resync the change asks for.
         setAliases: (aliases): void => {
             const before = setNumber;
             takeSet(aliases, true, null);
-            if (setNumber !== before && state.isListShown && state.listState !== "failed") {
+            if (setNumber === before || state.listState === "failed") {
+                return;
+            }
+            state.listState = "idle";
+            if (state.isListShown) {
                 void load();
             }
         },

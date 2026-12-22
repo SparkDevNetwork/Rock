@@ -718,6 +718,107 @@ describe("block and unblock", () => {
         expect(blocks.state.people).toEqual([]);
     });
 
+    // The state is the newest asked read's: what was asked before it may bring names, never good news.
+    describe("answers out of the order they were asked", () => {
+        const ok = (people: ChatPerson[], aliases: string[]): CallResult => ({ ok: true, data: { people, blocked_aliases: aliases } });
+
+        /** Blocks whose every call waits for the test, in the order asked. */
+        function held(): { blocks: ReturnType<typeof createBlocks>, answers: Deferred<CallResult>[] } {
+            const answers: Deferred<CallResult>[] = [];
+            const blocks = createBlocks({
+                call: () => {
+                    answers.push(deferred<CallResult>());
+                    return answers[answers.length - 1].promise;
+                },
+                onChanged: () => undefined,
+                remask: () => undefined,
+                notify: () => undefined
+            });
+            return { blocks, answers };
+        }
+
+        async function answer(waiting: Deferred<CallResult>, result: CallResult): Promise<void> {
+            waiting.resolve(result);
+            for (let i = 0; i < 5; i++) {
+                await Promise.resolve();
+            }
+        }
+
+        test("an older empty answer after a newer read failed leaves the failure, until a later read succeeds", async () => {
+            const { blocks, answers } = held();
+            void blocks.load();
+            void blocks.changed();
+
+            await answer(answers[1], refusal);
+            await answer(answers[0], ok([], []));
+            expect(blocks.state.listState).toBe("failed");
+            expect(blocks.state.listError).not.toBeNull();
+
+            void blocks.load();
+            await answer(answers[2], ok([samPerson], [sam]));
+            expect(blocks.state.listState).toBe("loaded");
+            expect(blocks.state.people).toEqual([samPerson]);
+        });
+
+        test("an older answer brings its names while the newer read is out, and does not call the list read", async () => {
+            const { blocks, answers } = held();
+            void blocks.load();
+            void blocks.changed();
+
+            await answer(answers[0], ok([samPerson], [sam]));
+            expect(blocks.state.people).toEqual([samPerson]);
+            expect(blocks.state.listState).toBe("loading");
+
+            await answer(answers[1], ok([], []));
+            expect(blocks.state.listState).toBe("loaded");
+            expect(blocks.state.people).toEqual([]);
+        });
+
+        test("an older read that fails says nothing while a newer one is out", async () => {
+            const { blocks, answers } = held();
+            void blocks.load();
+            void blocks.changed();
+
+            await answer(answers[0], refusal);
+            expect(blocks.state.listState).toBe("loading");
+        });
+
+        test("an unblock asked before a read that failed still takes its person off, and the failure stays", async () => {
+            const { blocks, answers } = held();
+            void blocks.load();
+            await answer(answers[0], ok([samPerson], [sam]));
+            void blocks.unblock(samPerson, true);
+            void blocks.changed();
+
+            await answer(answers[2], refusal);
+            await answer(answers[1], ok([], []));
+            expect(blocks.isBlocked(sam)).toBe(false);
+            expect(blocks.state.people).toEqual([]);
+            expect(blocks.state.listState).toBe("failed");
+        });
+
+        test.each([true, false])("a list read as empty is no longer read once the sidebar's set holds somebody, Settings open %p", async isListShown => {
+            const { blocks, answers } = held();
+            void blocks.load();
+            await answer(answers[0], ok([], []));
+            blocks.state.isListShown = isListShown;
+
+            blocks.setAliases([sam]);
+            expect(blocks.state.listState).toBe(isListShown ? "loading" : "idle");
+            expect(answers).toHaveLength(isListShown ? 2 : 1);
+        });
+
+        test("a read refused while an unblock asked after it landed leaves the list read", async () => {
+            const { blocks, answers } = held();
+            void blocks.load();
+            void blocks.unblock(samPerson, true);
+
+            await answer(answers[1], ok([], []));
+            await answer(answers[0], refusal);
+            expect(blocks.state.listState).toBe("loaded");
+        });
+    });
+
     // The view asks whether the connection owner speaks for the failure, so the list keeps it.
     test("a list that fails keeps its failure, and one that then loads drops it", async () => {
         const unreached: CallResult = { ok: false, status: 0, error: { code: "rpc.transport", severity: "failed" }, retryAfterSeconds: null };
