@@ -7079,6 +7079,56 @@ describe("the live sidebar", () => {
             expect(h.shell.state.activeChannelId).toBe(isAfter ? null : channelB);
         });
 
+        // A leader can remove the person at the moment their own Leave goes wrong: the room is gone
+        // and they did not leave it, so they are told as for any access lost.
+        test.each([
+            ["is not reached", "failed", (): Promise<never> => Promise.reject(new Error("offline"))],
+            ["decides nothing", "failed", async () => ({ code: "door.unavailable", message: null, isPending: false })],
+            ["refuses", "refused", async () => ({ code: "membership.refused", message: "You cannot leave this group.", isPending: false })]
+        ])("a room taken away while a Leave that %s is out is told once that fails", async (_, kind, end) => {
+            let answer!: () => void;
+            const h = await startedLive({ leaveChannel: (() => new Promise<void>(done => answer = done).then(end)) as never });
+            topicOf(h, channelTopic(tenant, channelA)).status?.("SUBSCRIBED");
+
+            const leaving = h.shell.rooms.leave(channelA);
+            await settle();
+            topicOf(h, channelTopic(tenant, channelA)).listeners["system"]?.({ status: "error", message: "You do not have permissions to read from this Channel topic: x" });
+            await settle();
+            expect(h.shell.state.activeChannelId).toBeNull();
+            expect(h.shell.state.errors).toEqual([]);
+
+            answer();
+            await leaving;
+            await settle();
+
+            expect(h.shell.rooms.leaveOf(channelA).kind).toBe(kind);
+            expect(h.shell.state.errors.map(e => [e.code, e.channelId])).toEqual([["rt.read_revoked", channelA]]);
+        });
+
+        test("a room taken away and given back while a Leave that fails is out is told as neither", async () => {
+            let fail!: () => void;
+            const h = await startedLive({ leaveChannel: () => new Promise((_, reject) => fail = () => reject(new Error("offline"))) });
+            topicOf(h, channelTopic(tenant, channelA)).status?.("SUBSCRIBED");
+            const held = h.bootstrap.value;
+
+            const leaving = h.shell.rooms.leave(channelA);
+            await settle();
+            h.bootstrap.value = { ...snapshot(), channels: snapshot().channels.filter(row => row.channel_id !== channelA) };
+            topicOf(h, channelTopic(tenant, channelA)).listeners["system"]?.({ status: "error", message: "You do not have permissions to read from this Channel topic: x" });
+            await settle();
+            expect(h.shell.channels.rowOf(channelA)).toBeUndefined();
+            h.bootstrap.value = held;
+            personal(h, "membership.changed", { channel_id: channelA });
+            await settle();
+            expect(h.shell.channels.rowOf(channelA)?.is_member).toBe(true);
+
+            fail();
+            await leaving;
+            await settle();
+
+            expect(h.shell.state.errors).toEqual([]);
+        });
+
         test("leaving from Browse replaces the room behind it without choosing a conversation", async () => {
             const h = await startedLive({ leaveChannel: async () => ({ code: "ok", isPending: false }) });
             h.shell.rooms.openDirectory();

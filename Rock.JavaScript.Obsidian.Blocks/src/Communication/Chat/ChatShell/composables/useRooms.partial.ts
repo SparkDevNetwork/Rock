@@ -257,6 +257,12 @@ export type Rooms = {
 
     leaveOf: (channelId: string) => LeaveState;
 
+    /**
+     * The room on screen can no longer be read. `tell` says so, unless the person left it
+     * themselves; while their Leave is out it waits, and is said once that Leave fails.
+     */
+    readLost: (channelId: string, tell: () => void) => void;
+
     /** Renames a group through Rock's door; a blank name goes back to everyone's names. */
     rename: (channelId: string, name: string) => Promise<void>;
 
@@ -426,6 +432,9 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
 
     // The membership signal may confirm a leave before Rock's answer returns.
     const absent = new WeakSet<LeaveState>();
+
+    // What a room lost while its Leave is out would say, which only that Leave's answer settles.
+    const untoldLosses = new Map<string, () => void>();
     let isStopped = false;
 
     // The directory's search and its pages: the shared pause after typing, a filter or an open
@@ -643,6 +652,13 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
         const name = nameOf(channelId);
         // The notice is said as it is drawn, by the notices' host, so nothing is said beside it.
         dependencies.notify({ code: "room.joined", text: `Joined ${name}`, icon: "check" });
+    }
+
+    /** Leave did not leave the room, so one lost meanwhile was taken away, and is told. */
+    function leaveFailed(channelId: string, leave: LeaveState): void {
+        state.leaves[channelId] = leave;
+        untoldLosses.get(channelId)?.();
+        untoldLosses.delete(channelId);
     }
 
     /**
@@ -909,7 +925,7 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
             const title = titleOf(channelId);
             state.leaves[channelId] = { kind: "leaving" };
             const answer = await askDoor(() => door(channelId), () => {
-                state.leaves[channelId] = { kind: "failed" };
+                leaveFailed(channelId, { kind: "failed" });
             });
             if (!answer) {
                 return;
@@ -917,7 +933,7 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
 
             if (answer.code !== "ok") {
                 const text = answer.message || leaveRefusedSentence;
-                state.leaves[channelId] = { kind: "refused", text };
+                leaveFailed(channelId, { kind: "refused", text });
                 dependencies.announce(text, "assertive");
                 return;
             }
@@ -926,6 +942,7 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
             // signal takes the room out of the sidebar when it follows.
             const leave = state.leaves[channelId];
             Object.assign(leave, { kind: absent.has(leave) && dependencies.activeChannelId() !== channelId ? "idle" : "left" });
+            untoldLosses.delete(channelId);
             endMembership(channelId);
             dependencies.notify({ code: "room.left", text: `You left ${title}`, icon: "door" });
 
@@ -937,6 +954,16 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
         },
 
         leaveOf: (channelId: string): LeaveState => state.leaves[channelId] ?? { kind: "idle" },
+
+        readLost: (channelId: string, tell: () => void): void => {
+            const kind = state.leaves[channelId]?.kind;
+            if (kind === "leaving") {
+                untoldLosses.set(channelId, tell);
+            }
+            else if (kind !== "left") {
+                tell();
+            }
+        },
 
         rename: async (channelId: string, name: string): Promise<void> => {
             if (isStopped || state.renames[channelId]?.kind === "saving") {
@@ -1065,6 +1092,10 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
                 }
                 else if (!isListed) {
                     absent.add(leave);
+                }
+                else if (absent.has(leave)) {
+                    // taken away and given back while Leave is out: nothing is lost
+                    untoldLosses.delete(id);
                 }
             }
             for (const [channelId, join] of Object.entries(state.joins)) {
