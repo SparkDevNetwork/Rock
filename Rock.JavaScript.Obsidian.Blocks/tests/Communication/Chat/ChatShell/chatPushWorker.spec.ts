@@ -162,35 +162,115 @@ describe("the Rock page completing a sign-out", () => {
     const scope = origin + "/Scripts/Rock/Chat/";
     const scriptURL = scope + "chatPushWorker.js?page=%2Fchat";
 
-    function page(cookie: string, serviceWorker: unknown) {
+    function page(cookie: string, serviceWorker: unknown, locks?: unknown) {
         const document = { cookie };
         const script = readFileSync(resolve(workerPath, "../chatPushDismiss.js"), "utf8");
         // eslint-disable-next-line @typescript-eslint/no-implied-eval
         const run = new Function("navigator", "document", "location", script);
-        return { document, load: () => run({ serviceWorker }, document, { origin }) };
+        return { document, load: () => run({ serviceWorker, locks }, document, { origin }) };
     }
 
-    test("a landing page outside chat consumes the marker once and sends without awaiting the worker", async () => {
+    /** A registration's push manager holding one address, recording when it ends. */
+    function pushManager(unsubscribe: () => Promise<boolean>): unknown {
+        return { getSubscription: async () => ({ unsubscribe }) };
+    }
+
+    test("a landing page outside chat clears the alerts, ends the browser's address and only then consumes the marker", async () => {
         const postMessage = jest.fn();
-        const getRegistration = jest.fn().mockResolvedValue({ scope, active: { scriptURL, postMessage } });
+        let end!: (value: boolean) => void;
+        const unsubscribe = jest.fn(() => new Promise<boolean>(done => end = done));
+        const getRegistration = jest.fn().mockResolvedValue({ scope, active: { scriptURL, postMessage }, pushManager: pushManager(unsubscribe) });
         const landing = page("other=1; rock_chat_dismiss=1; more=2", { getRegistration });
         expect(landing.load()).toBeUndefined();
+        await settle();
+        expect(unsubscribe).toHaveBeenCalledTimes(1);
+        // a page closed here leaves the marker, so the next one finishes
+        expect(landing.document.cookie).toBe("other=1; rock_chat_dismiss=1; more=2");
+
+        end(true);
+        await settle();
         expect(landing.document.cookie).toMatch(/^rock_chat_dismiss=;.*max-age=0.*path=\//i);
         landing.load();
         await settle();
+        expect(unsubscribe).toHaveBeenCalledTimes(1);
         expect(getRegistration).toHaveBeenCalledTimes(1);
         expect(getRegistration).toHaveBeenCalledWith("/Scripts/Rock/Chat/");
         expect(postMessage).toHaveBeenCalledTimes(1);
         expect(postMessage).toHaveBeenCalledWith({ type: "chat.push.dismiss" });
     });
 
-    test("no marker, missing or blocked workers and unrelated registrations cause no message", async () => {
+    test("an address the browser would not end keeps the marker for the next page", async () => {
+        const getRegistration = jest.fn().mockResolvedValue({ scope, active: null, pushManager: pushManager(async () => {
+            throw new Error("blocked");
+        }) });
+        const landing = page("rock_chat_dismiss=1", { getRegistration });
+        landing.load();
+        await settle();
+        expect(landing.document.cookie).toBe("rock_chat_dismiss=1");
+    });
+
+    test("the page takes its turn at the address under chat's own name and asks again in it, so one chat finished and gave the next person stays", async () => {
+        const unsubscribe = jest.fn(async () => true);
+        const getRegistration = jest.fn().mockResolvedValue({ scope, active: null, pushManager: pushManager(unsubscribe) });
+        let turn!: () => Promise<void>;
+        const request = jest.fn((_name: string, work: () => Promise<void>) => {
+            turn = work;
+            return Promise.resolve();
+        });
+        const landing = page("rock_chat_dismiss=1", { getRegistration }, { request });
+        landing.load();
+        await settle();
+        expect(request).toHaveBeenCalledWith("rock-chat:push", expect.any(Function));
+        expect(unsubscribe).not.toHaveBeenCalled();
+
+        landing.document.cookie = "rock_chat_signed_in=next.kept";
+        await turn();
+        expect(unsubscribe).not.toHaveBeenCalled();
+        expect(landing.document.cookie).toBe("rock_chat_signed_in=next.kept");
+    });
+
+    test("a page whose sign-out another tab finished takes no turn, so a sign-out during the wait keeps its marker for the next page", async () => {
+        const unsubscribe = jest.fn(async () => true);
+        const getRegistration = jest.fn().mockResolvedValue({ scope, active: null, pushManager: pushManager(unsubscribe) });
+        const turns: Array<() => Promise<void>> = [];
+        const request = (_name: string, work: () => Promise<void>): Promise<void> => {
+            turns.push(work);
+            return Promise.resolve();
+        };
+        const landing = page("rock_chat_signed_in=ann.kept", { getRegistration }, { request });
+        landing.load();
+        await settle();
+
+        landing.document.cookie = "rock_chat_dismiss=1";
+        await Promise.all(turns.splice(0).map(turn => turn()));
+        expect(landing.document.cookie).toBe("rock_chat_dismiss=1");
+
+        landing.load();
+        await settle();
+        await Promise.all(turns.map(turn => turn()));
+        expect(unsubscribe).toHaveBeenCalledTimes(1);
+        expect(landing.document.cookie).toMatch(/max-age=0/i);
+    });
+
+    // The next person must not register the installation the last one's late release still names.
+    test("the desktop app's installation is forgotten with the marker, though the app has no worker", async () => {
+        localStorage.setItem("rock-chat:desktop-device", "the last person's");
+        const landing = page("rock_chat_dismiss=1", { getRegistration: async () => undefined });
+        landing.load();
+        await settle();
+        expect(localStorage.getItem("rock-chat:desktop-device")).toBeNull();
+        expect(landing.document.cookie).toMatch(/max-age=0/i);
+    });
+
+    test("no marker, missing or blocked workers and unrelated registrations cause no message and end no address", async () => {
         const postMessage = jest.fn();
+        const unsubscribe = jest.fn();
+        const none = { getSubscription: async () => null };
         const getRegistration = jest.fn()
             .mockResolvedValueOnce(undefined)
-            .mockResolvedValueOnce({ scope, active: null })
-            .mockResolvedValueOnce({ scope: origin + "/", active: { scriptURL, postMessage } })
-            .mockResolvedValueOnce({ scope, active: { scriptURL: scope + "other.js", postMessage } })
+            .mockResolvedValueOnce({ scope, active: null, pushManager: none })
+            .mockResolvedValueOnce({ scope: origin + "/", active: { scriptURL, postMessage }, pushManager: pushManager(unsubscribe) })
+            .mockResolvedValueOnce({ scope, active: { scriptURL: scope + "other.js", postMessage }, pushManager: none })
             .mockRejectedValueOnce(new Error("blocked"));
         page("other_rock_chat_dismiss=1", { getRegistration }).load();
         expect(getRegistration).not.toHaveBeenCalled();
@@ -201,6 +281,7 @@ describe("the Rock page completing a sign-out", () => {
         await settle();
         expect(getRegistration).toHaveBeenCalledTimes(5);
         expect(postMessage).not.toHaveBeenCalled();
+        expect(unsubscribe).not.toHaveBeenCalled();
     });
 });
 

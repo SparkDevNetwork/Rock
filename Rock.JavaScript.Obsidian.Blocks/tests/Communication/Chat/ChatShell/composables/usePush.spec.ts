@@ -17,9 +17,9 @@
 // Web push on this browser. The browser asks for permission only from a click, and the church's
 // setting decides when the button shows. A browser's permission belongs to whoever granted it, so
 // only this person's own yes on this browser registers on load, and never for a sign-in that ends
-// with the browser session; any other load lets go the token the browser holds, so the last
-// person's notifications stop arriving here. The token goes to the platform under the person's
-// token and into a cookie, so a sign-out anywhere in Rock can take this browser out of push.
+// with the browser session; any other load ends the browser's push address, so the last person's
+// notifications stop arriving here. The token goes to the platform under the person's token and
+// into a cookie, so a sign-out anywhere in Rock can take this browser out of push.
 import { createPushRegistration, createSoundPlayer, PushChoice, PushDependencies, SoundAudio } from "../../../../../src/Communication/Chat/ChatShell/composables/usePush.partial";
 import { CallResult } from "../../../../../src/Communication/Chat/ChatShell/platformCall.partial";
 
@@ -104,15 +104,25 @@ function dependencies(overrides: Partial<Omit<PushDependencies, "permission">> &
     deps: PushDependencies;
     calls: Array<{ name: string, args: Record<string, unknown> }>;
     cookies: Array<string | null>;
+
+    /** Told each time the browser's address really ends, where taking a turn at it can end nothing. */
+    ended: jest.Mock;
     setPermission: (value: string) => void;
 } {
     const calls: Array<{ name: string, args: Record<string, unknown> }> = [];
     const cookies: Array<string | null> = [];
     let permission = overrides.permission ?? "default";
 
+    // a browser whose address ended is given another, and Firebase a new token with it
+    let address = 1;
+    const ended = jest.fn(() => {
+        address++;
+    });
+
     const base: PushDependencies = {
         settings: () => ({ web, vapid_key: "vapid", prompt: overrides.prompt ?? "after_send" }),
         isSignInKept: () => true,
+        isAnotherSignedIn: () => false,
         pagePath: "/chat",
         permission: () => permission,
         requestPermission: jest.fn(async () => {
@@ -120,7 +130,12 @@ function dependencies(overrides: Partial<Omit<PushDependencies, "permission">> &
             return permission;
         }),
         registerWorker: jest.fn(async (_pagePath: string) => fakeRegistration("activated").registration),
-        getToken: jest.fn(async () => "fcm-token-1"),
+        getToken: jest.fn(async () => `fcm-token-${address}`),
+        endAddress: jest.fn(async isDue => {
+            if (isDue()) {
+                ended();
+            }
+        }),
         call: jest.fn(async (name: string, args: Record<string, unknown>) => {
             calls.push({ name, args });
             return registered;
@@ -139,6 +154,7 @@ function dependencies(overrides: Partial<Omit<PushDependencies, "permission">> &
         deps: { ...base, ...replacements },
         calls,
         cookies,
+        ended,
         setPermission: (value: string) => {
             permission = value;
         }
@@ -310,15 +326,31 @@ describe("web push on this browser", () => {
         expect(cookies).toEqual([]);
     });
 
-    test("a register the platform refuses leaves no cookie", async () => {
-        const refused: CallResult = { ok: false, status: 503, error: { code: "rpc.read_only", severity: "degraded", text: "Read only tonight." }, retryAfterSeconds: null };
-        const { deps, cookies } = dependencies({ permission: "granted", choice: choice("on") });
-        deps.call = jest.fn(async () => refused);
+    // The platform can hold a registration whose answer never came back, so Rock's sign-out must
+    // find the token whatever the answer was.
+    test.each(["refused", "lost"])("a register whose answer is %s keeps its token in the cookie, where a sign-out and a Turn off find it", async answer => {
+        const { deps, calls, cookies } = dependencies({ permission: "granted", choice: choice("on") });
+        const accept = deps.call;
+        deps.call = jest.fn(async (name, args) => {
+            if (name !== "chat_register_device") {
+                return accept(name, args);
+            }
+            // in the cookie already when the call leaves, since the page can close before it answers
+            expect(cookies).toEqual(["fcm-token-1"]);
+            if (answer === "lost") {
+                throw new Error("offline");
+            }
+            return { ok: false, status: 503, error: { code: "rpc.read_only", severity: "degraded", text: "Read only tonight." }, retryAfterSeconds: null };
+        });
         const push = createPushRegistration(deps);
 
         await push.start();
+        expect(cookies).toEqual(["fcm-token-1"]);
+        expect(push.state()).toBe("offered");
 
-        expect(cookies).toEqual([]);
+        await push.turnOff();
+        expect(calls).toEqual([{ name: "chat_unregister_device", args: { p_token: "fcm-token-1" } }]);
+        expect(cookies).toEqual(["fcm-token-1", null]);
     });
 
     test("a stop while the token is on its way registers nothing once it arrives", async () => {
@@ -352,7 +384,7 @@ describe("web push on this browser", () => {
         expect(deps.getToken).not.toHaveBeenCalled();
     });
 
-    test("a stop while the register is on its way writes no cookie when it answers", async () => {
+    test("a stop while the register is on its way leaves the token in the cookie for Rock's sign-out, and writes nothing when it answers", async () => {
         const answer = deferred<CallResult>();
         const { deps, cookies } = dependencies({ permission: "granted", choice: choice("on") });
         deps.call = jest.fn(() => answer.promise);
@@ -361,10 +393,12 @@ describe("web push on this browser", () => {
         const started = push.start();
         await settle();
         push.stop();
+        expect(cookies).toEqual(["fcm-token-1"]);
         answer.resolve(registered);
         await started;
 
-        expect(cookies).toEqual([]);
+        expect(cookies).toEqual(["fcm-token-1"]);
+        expect(deps.call).toHaveBeenCalledTimes(1);
     });
 
     test("a stopped registration offers nothing and a click does nothing", async () => {
@@ -385,9 +419,9 @@ describe("web push on this browser", () => {
 // browser's own box is up, on, blocked once the browser said no, not set up where the platform
 // sent no Firebase values, or not kept for a sign-in that ends with the browser session. The row
 // offers Turn on whatever the church's prompt timing, since the person came to the setting
-// themselves. Turn off takes this browser's device out of push and clears the sign-out cookie, and
-// is remembered on this browser as this person's choice, so the next load does not register it
-// again while the browser still allows notifications; Turn on then needs no ask.
+// themselves. Turn off ends this browser's push address, takes its device out and clears the
+// sign-out cookie, and is remembered on this browser as this person's choice, so the next load does
+// not register it again while the browser still allows notifications; Turn on then needs no ask.
 describe("the browser row's state", () => {
     test("is not set up with no Firebase values, and blocked once the browser said no", async () => {
         const none = createPushRegistration(dependencies({ settings: () => ({ web: null, vapid_key: null, prompt: "offer" }) }).deps);
@@ -497,9 +531,9 @@ describe("the browser row's state", () => {
         expect(push.state()).toBe("blocked");
     });
 
-    test("Turn off takes the device out, clears the cookie and is remembered", async () => {
+    test("Turn off ends the browser's address, takes the device out, clears the cookie and is remembered", async () => {
         const flag = choice("on");
-        const { deps, calls, cookies } = dependencies({ permission: "granted", choice: flag });
+        const { deps, calls, cookies, ended } = dependencies({ permission: "granted", choice: flag });
         const push = createPushRegistration(deps);
         await push.start();
         expect(push.state()).toBe("on");
@@ -510,8 +544,49 @@ describe("the browser row's state", () => {
             ["chat_register_device", { p_token: "fcm-token-1", p_platform: "web" }],
             ["chat_unregister_device", { p_token: "fcm-token-1" }]
         ]);
+        expect(ended).toHaveBeenCalledTimes(1);
         expect(cookies).toEqual(["fcm-token-1", null]);
         expect(flag.write).toHaveBeenCalledWith("off");
+        expect(push.state()).toBe("offered");
+    });
+
+    test("Turn off with the platform out of reach still ends the address, so it says nothing, and the next load drops the row", async () => {
+        const { deps, calls, cookies, ended } = dependencies({ permission: "granted", choice: choice("on") });
+        const push = createPushRegistration(deps);
+        await push.start();
+        const reach = deps.call;
+        deps.call = jest.fn(async () => {
+            throw new Error("offline");
+        });
+
+        expect(await push.turnOff()).toBeNull();
+
+        expect(ended).toHaveBeenCalledTimes(1);
+        expect(push.state()).toBe("offered");
+        expect(cookies).toEqual(["fcm-token-1"]);
+
+        deps.call = reach;
+        await createPushRegistration(deps).start();
+        expect(calls[calls.length - 1]).toEqual({ name: "chat_unregister_device", args: { p_token: "fcm-token-1" } });
+        expect(cookies).toEqual(["fcm-token-1", null]);
+    });
+
+    test("a Turn off in another tab takes out the device this tab was registering", async () => {
+        const answer = deferred<CallResult>();
+        const flag = choice("on");
+        const { deps, cookies } = dependencies({ permission: "granted", choice: flag });
+        deps.call = jest.fn(async name => name === "chat_register_device" ? answer.promise : registered);
+        const push = createPushRegistration(deps);
+        const started = push.start();
+        await settle();
+
+        // that tab ended the address and dropped the token, and only then does this register land
+        flag.set("off");
+        answer.resolve(registered);
+        await started;
+
+        expect(deps.call).toHaveBeenLastCalledWith("chat_unregister_device", { p_token: "fcm-token-1" });
+        expect(cookies).toEqual(["fcm-token-1", null]);
         expect(push.state()).toBe("offered");
     });
 
@@ -547,10 +622,16 @@ describe("the browser row's state", () => {
         expect(push.state()).toBe("offered");
     });
 
-    test("Turn off waits for a sent register and removes its device after it succeeds", async () => {
+    test("Turn off waits for no sent register: nothing reaches the browser at once, and the device goes when it lands", async () => {
         const answer = deferred<CallResult>();
         const enabled = new Set(["fcm-earlier"]);
-        const { deps, calls, cookies } = dependencies({ permission: "granted", choice: choice("on") });
+        const live = new Set(["fcm-earlier", "fcm-new"]);
+        const reached = (): string[] => [...enabled].filter(token => live.has(token));
+        const { deps, calls, cookies } = dependencies({ permission: "granted", choice: choice("on"), endAddress: async isDue => {
+            if (isDue()) {
+                live.clear();
+            }
+        } });
         cookies.push("fcm-earlier");
         deps.getToken = jest.fn(async () => "fcm-new");
         deps.call = jest.fn(async (name, args) => {
@@ -570,42 +651,42 @@ describe("the browser row's state", () => {
         await settle();
         expect(calls[0].name).toBe("chat_register_device");
 
-        let hasTurnedOff = false;
-        const turningOff = push.turnOff().then(result => {
-            hasTurnedOff = true;
-            return result;
-        });
-        await settle();
-        expect(enabled.has("fcm-earlier")).toBe(false);
-        expect(hasTurnedOff).toBe(false);
+        // the register has not answered, and Turn off is already done
+        expect(await push.turnOff()).toBeNull();
+        expect(reached()).toEqual([]);
 
         answer.resolve(registered);
         await started;
-        expect(await turningOff).toBeNull();
-        expect([...enabled]).toEqual([]);
+        expect(reached()).toEqual([]);
+        expect(enabled.has("fcm-new")).toBe(false);
         expect(calls[calls.length - 1]).toEqual({ name: "chat_unregister_device", args: { p_token: "fcm-new" } });
         expect(cookies[cookies.length - 1]).toBeNull();
         expect(push.state()).toBe("offered");
     });
 
-    test("Turn off with no cookie takes out the browser's own token", async () => {
-        // allowed only after the load, so the load had no token of its own to let go
-        const { deps, calls, setPermission } = dependencies({ permission: "default", choice: choice("off") });
+    // An earlier person's sign-out can have expired the cookie without reaching the platform.
+    test("Turn off with no cookie ends the browser's own address, with no token asked for", async () => {
+        const { deps, calls, setPermission, ended } = dependencies({ permission: "default", choice: choice("off") });
         const push = createPushRegistration(deps);
         await push.start();
-        expect(calls).toEqual([]);
+        expect(ended).toHaveBeenCalledTimes(1);
 
         setPermission("granted");
-        await push.turnOff();
+        expect(await push.turnOff()).toBeNull();
 
-        expect(deps.getToken).toHaveBeenCalledTimes(1);
-        expect(calls).toEqual([{ name: "chat_unregister_device", args: { p_token: "fcm-token-1" } }]);
+        expect(ended).toHaveBeenCalledTimes(2);
+        expect(deps.getToken).not.toHaveBeenCalled();
+        expect(calls).toEqual([]);
     });
 
-    test("an unregister that fails keeps the cookie and the choice of off, answers a refusal, and the next load asks again", async () => {
+    test("an unregister that fails in a browser that cannot end its address keeps the cookie and the choice of off, answers a refusal, and the next load asks again", async () => {
         const flag = choice("on");
         let isRefused = true;
-        const { deps, calls, cookies } = dependencies({ permission: "granted", choice: flag });
+        const { deps, calls, cookies } = dependencies({ permission: "granted", choice: flag, endAddress: async isDue => {
+            if (isDue()) {
+                throw new Error("blocked");
+            }
+        } });
         deps.call = jest.fn(async (name: string, args: Record<string, unknown>) => {
             calls.push({ name, args });
             return name === "chat_unregister_device" && isRefused
@@ -633,27 +714,29 @@ describe("the browser row's state", () => {
 
     test("a browser turned off here does not register on the next load, and Turn on registers it without asking", async () => {
         const flag = choice("off");
-        const { deps, calls } = dependencies({ permission: "granted", choice: flag });
+        const { deps, calls, ended } = dependencies({ permission: "granted", choice: flag });
         const push = createPushRegistration(deps);
 
-        // the load lets go the browser's own token, which an earlier person may have left registered
+        // the load ends the browser's address, which an earlier person may have left registered
         await push.start();
-        expect(calls.map(c => c.name)).toEqual(["chat_unregister_device"]);
+        expect(ended).toHaveBeenCalledTimes(1);
+        expect(calls).toEqual([]);
         expect(push.state()).toBe("offered");
 
         await push.turnOn();
 
         expect(deps.requestPermission).not.toHaveBeenCalled();
         expect(flag.write).toHaveBeenCalledWith("on");
-        expect(calls.map(c => c.name)).toEqual(["chat_unregister_device", "chat_register_device"]);
+        // under the new address's token, which no call about the old one can take out
+        expect(calls).toEqual([{ name: "chat_register_device", args: { p_token: "fcm-token-2", p_platform: "web" } }]);
         expect(push.state()).toBe("on");
     });
 });
 
 // A browser's permission belongs to whoever granted it, so a load registers only on this person's
 // own yes here, and never for a sign-in that ends with the browser session: a phone-number sign-in,
-// an impersonation, or a password sign-in without Keep me logged in. Every other load lets go the
-// token the browser holds, so whoever used this browser before stops getting notifications on it.
+// an impersonation, or a password sign-in without Keep me logged in. Every other load ends the
+// browser's address, so whoever used this browser before stops getting notifications on it.
 describe("whose push this browser carries", () => {
     test("a re-login while asking for a token prevents registration", async () => {
         const pending = deferred<string>();
@@ -685,7 +768,7 @@ describe("whose push this browser carries", () => {
         }
         await starting;
         expect(deps.call).toHaveBeenLastCalledWith("chat_unregister_device", { p_token: "fcm-token-1" });
-        expect(cookies).toEqual([null]);
+        expect(cookies).toEqual(["fcm-token-1", null]);
     });
 
     test("a sign-in that is not kept never registers, offers nothing, and its Turn on does nothing", async () => {
@@ -716,13 +799,14 @@ describe("whose push this browser carries", () => {
         expect(cookies[cookies.length - 1]).toBeNull();
     });
 
-    test("a browser someone else allowed, where this person never chose, registers nothing, lets go the browser's own token and offers Turn on", async () => {
-        const { deps, calls } = dependencies({ permission: "granted", prompt: "offer", choice: choice() });
+    test("a browser someone else allowed, where this person never chose, registers nothing, ends the browser's own address and offers Turn on", async () => {
+        const { deps, calls, ended } = dependencies({ permission: "granted", prompt: "offer", choice: choice() });
         const push = createPushRegistration(deps);
 
         await push.start();
 
-        expect(calls).toEqual([{ name: "chat_unregister_device", args: { p_token: "fcm-token-1" } }]);
+        expect(ended).toHaveBeenCalledTimes(1);
+        expect(calls).toEqual([]);
         expect(push.state()).toBe("offered");
         expect(push.isOffered()).toBe(true);
     });
@@ -748,10 +832,15 @@ describe("whose push this browser carries", () => {
         expect(nextLoad.state()).toBe("on");
     });
 
-    test("a Turn on during the load's release waits for it, so the device it registers stays and keeps its cookie", async () => {
+    test("a Turn on during the load's letting go waits for the old address to end, and the old token's removal landing last leaves its device and cookie", async () => {
         const released = deferred<CallResult>();
-        const enabled = new Set(["fcm-token-1"]);
-        const { deps, calls, cookies } = dependencies({ permission: "granted", prompt: "offer", choice: choice() });
+        const ended = deferred<void>();
+        const enabled = new Set(["fcm-earlier"]);
+        const { deps, calls, cookies } = dependencies({ permission: "granted", prompt: "offer", choice: choice(), endAddress: async isDue => {
+            isDue();
+            await ended.promise;
+        } });
+        cookies.push("fcm-earlier");
         deps.call = jest.fn(async (name, args) => {
             calls.push({ name, args });
             if (name === "chat_unregister_device") {
@@ -767,39 +856,155 @@ describe("whose push this browser carries", () => {
 
         const started = push.start();
         await settle();
-        expect(calls.map(c => c.name)).toEqual(["chat_unregister_device"]);
 
         const turning = push.turnOn();
         await settle();
-        released.resolve({ ok: true, data: { token: "fcm-token-1", removed: true } });
-        await started;
+        // a token had now would be the old address's, and would end with it
+        expect(deps.getToken).not.toHaveBeenCalled();
+        ended.resolve();
         await turning;
 
+        released.resolve({ ok: true, data: { token: "fcm-earlier", removed: true } });
+        await started;
+
         expect(calls.map(c => c.name)).toEqual(["chat_unregister_device", "chat_register_device"]);
-        expect(enabled.has("fcm-token-1")).toBe(true);
+        expect([...enabled]).toEqual(["fcm-token-1"]);
         expect(cookies[cookies.length - 1]).toBe("fcm-token-1");
         expect(push.state()).toBe("on");
     });
 
-    test("a release reads the choice again before it sends, so a Turn on in another tab is not undone", async () => {
-        const token = deferred<string>();
+    // The page waits for the browser to find its worker and for the other tabs' turns, so what it
+    // meant to end as it loaded can be somebody's working address by the time its own turn comes.
+    test("a load asks again in its turn, so a Turn on made in another tab meanwhile is not undone", async () => {
+        const turn = deferred<void>();
         const flag = choice();
-        const { deps, calls } = dependencies({ permission: "granted", choice: flag });
-        deps.getToken = jest.fn(() => token.promise);
+        const { deps, calls, cookies, ended } = dependencies({ permission: "granted", choice: flag });
+        const take = deps.endAddress;
+        deps.endAddress = async isDue => {
+            await turn.promise;
+            await take(isDue);
+        };
         const push = createPushRegistration(deps);
 
         const started = push.start();
         await settle();
         flag.set("on");
-        token.resolve("fcm-token-1");
+        cookies.push("fcm-other-tab");
+        turn.resolve();
         await started;
 
+        expect(ended).not.toHaveBeenCalled();
+        expect(calls).toEqual([]);
+        expect(cookies).toEqual(["fcm-other-tab"]);
+    });
+
+    test.each(["a late start", "Turn off"])("a page left open from the last person leaves the next one's address, device and cookie alone (%s)", async act => {
+        let isAnother = false;
+        const { deps, calls, cookies, ended } = dependencies({ permission: "granted", choice: choice(act === "Turn off" ? "on" : null),
+            isSignInKept: () => !isAnother, isAnotherSignedIn: () => isAnother });
+        const push = createPushRegistration(deps);
+        if (act === "Turn off") {
+            await push.start();
+        }
+        calls.length = 0;
+
+        isAnother = true;
+        cookies.push("fcm-next-person");
+        const written = cookies.length;
+        if (act === "Turn off") {
+            expect(await push.turnOff()).toBeNull();
+        }
+        else {
+            await push.start();
+        }
+
+        expect(ended).not.toHaveBeenCalled();
+        expect(calls).toEqual([]);
+        expect(cookies).toHaveLength(written);
+    });
+
+    test("a sign-in that is not kept lets go even where an old yes is saved", async () => {
+        const { deps, calls, cookies, ended } = dependencies({ permission: "granted", isSignInKept: () => false, choice: choice("on") });
+        cookies.push("fcm-earlier");
+
+        await createPushRegistration(deps).start();
+
+        expect(ended).toHaveBeenCalledTimes(1);
+        expect(calls).toEqual([{ name: "chat_unregister_device", args: { p_token: "fcm-earlier" } }]);
+        expect(cookies).toEqual(["fcm-earlier", null]);
+    });
+
+    test("Turn off in an older tab, where the browser will not end its address, drops the token another tab registered since", async () => {
+        const flag = choice("on");
+        const { deps, calls, cookies, ended } = dependencies({ permission: "granted", choice: flag });
+        const older = createPushRegistration(deps);
+        await older.start();
+        const other = createPushRegistration(deps);
+        await other.start();
+        await other.turnOff();
+        await other.turnOn();
+        expect(ended).toHaveBeenCalledTimes(1);
+        expect(cookies[cookies.length - 1]).toBe("fcm-token-2");
+
+        deps.endAddress = async isDue => {
+            if (isDue()) {
+                throw new Error("temporary");
+            }
+        };
+        expect(await older.turnOff()).toBeNull();
+
+        expect(calls[calls.length - 1]).toEqual({ name: "chat_unregister_device", args: { p_token: "fcm-token-2" } });
+        expect(cookies[cookies.length - 1]).toBeNull();
+    });
+
+    test("Turn off with no token known, in a browser that will not end its address, says that it failed", async () => {
+        const { deps, calls } = dependencies({ permission: "granted", choice: choice(), endAddress: async isDue => {
+            if (isDue()) {
+                throw new Error("blocked");
+            }
+        } });
+
+        const failure = await createPushRegistration(deps).turnOff();
+
+        expect(failure?.code).toBe("push.unregister_failed");
+        expect(calls).toEqual([]);
+    });
+
+    // The browser may still be sent what is meant for the person who left.
+    test("a sign-out that cannot be finished keeps this browser from registering, and Turn on says so", async () => {
+        const { deps, calls, cookies } = dependencies({ permission: "granted", choice: choice("on"), endAddress: async () => {
+            throw new Error("blocked");
+        } });
+        const push = createPushRegistration(deps);
+
+        await push.start();
+        expect(push.state()).toBe("offered");
+        expect((await push.turnOn())?.code).toBe("push.register_failed");
+
+        expect(deps.getToken).not.toHaveBeenCalled();
+        expect(calls).toEqual([]);
+        expect(cookies).toEqual([]);
+    });
+
+    test("a register asks again after its turn, so a sign-out during the wait asks for no token", async () => {
+        const turn = deferred<void>();
+        let isKept = true;
+        const { deps, calls } = dependencies({ permission: "granted", choice: choice("on"), isSignInKept: () => isKept, endAddress: () => turn.promise });
+
+        const started = createPushRegistration(deps).start();
+        await settle();
+        isKept = false;
+        turn.resolve();
+        await started;
+
+        expect(deps.registerWorker).not.toHaveBeenCalled();
         expect(calls).toEqual([]);
     });
 
     test("a release that a Turn off overtakes keeps nothing of its own answer, so a failure arriving late puts no cookie back", async () => {
         const released = deferred<CallResult>();
         const { deps, calls, cookies } = dependencies({ permission: "granted", choice: choice() });
+        cookies.push("fcm-earlier");
         let unregisters = 0;
         deps.call = jest.fn(async (name, args) => {
             calls.push({ name, args });
@@ -1055,6 +1260,18 @@ describe("desktop registration", () => {
         await push.turnOn();
         expect(deps.requestPermission).not.toHaveBeenCalled();
         expect(push.state()).toBe("on");
+    });
+
+    // The app reads this cookie as alerts being on.
+    test("a register the platform refuses leaves no cookie", async () => {
+        const { deps, cookies } = dependencies({ choice: choice(), desktopDevice: async () => ({ token: "installation", id: "digest" }) });
+        deps.call = jest.fn(async () => ({ ok: false as const, status: 503, error: { code: "rpc.read_only", severity: "degraded" as const, text: null }, retryAfterSeconds: null }));
+        const push = createPushRegistration(deps);
+
+        expect((await push.start())?.code).toBe("push.register_failed");
+
+        expect(cookies).toEqual([]);
+        expect(push.state()).toBe("offered");
     });
 
     test("a session-only sign-in cannot enable this computer", async () => {
