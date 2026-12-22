@@ -113,7 +113,7 @@
                     <b>{{ quoteTitle }}</b>
                     <span data-testid="composer-quote-preview">{{ quotePreview }}</span>
                 </span>
-                <IconButton icon="x" icon-size="sm" label="Cancel quote" @click="emit('cancelQuote')" />
+                <IconButton icon="x" icon-size="sm" label="Cancel quote" @click="onCancelQuote" />
             </div>
 
             <!--
@@ -1239,8 +1239,9 @@
 
     /**
      * Try again and Delete each take the strip's buttons away, as the sends go back to sending or
-     * go, so focus goes on rather than being lost with them: to the box, which says when it takes
-     * no typing yet; else to what is left of the strip; else to the lock's line in the box's place.
+     * go, and Cancel quote goes with its quote, so focus goes on rather than being lost with them:
+     * to the box, which says when it takes no typing yet; else to what is left of the failed sends'
+     * strip; else to the lock's line in the box's place.
      */
     async function moveFocusOn(): Promise<void> {
         await nextTick();
@@ -1251,6 +1252,11 @@
 
         const left = stripElement.value?.querySelector<HTMLButtonElement>("button");
         (left ?? lockedElement.value)?.focus();
+    }
+
+    function onCancelQuote(): void {
+        emit("cancelQuote");
+        void moveFocusOn();
     }
 
     function onRetryFailed(): void {

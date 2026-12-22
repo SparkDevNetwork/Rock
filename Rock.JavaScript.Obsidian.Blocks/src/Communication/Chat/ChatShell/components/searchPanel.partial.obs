@@ -53,7 +53,7 @@
                               aria-haspopup="dialog"
                               :aria-expanded="isFromOpen ? 'true' : 'false'"
                               @click="fromPop.toggle()">{{ search.from ? `From: ${personName(search.from)}` : "From" }}<Icon name="down" size="xs" /></Pill>
-                        <IconButton v-if="search.from" icon="x" size="sm" label="Clear From" data-testid="search-from-clear" @click="emit('from', null)" />
+                        <IconButton v-if="search.from" icon="x" size="sm" label="Clear From" data-testid="search-from-clear" @click="onClear($event, () => emit('from', null))" />
                     </span>
                     <span class="chat-sp-chipset">
                         <Menu label="Date" placement="bottom-start" :items="dateItems" @select="key => emit('date', key as SearchDate)">
@@ -61,7 +61,7 @@
                                 <Pill v-bind="attrs" :selected="search.date !== 'any'" data-testid="search-date">{{ dateWords }}<Icon name="down" size="xs" /></Pill>
                             </template>
                         </Menu>
-                        <IconButton v-if="search.date !== 'any'" icon="x" size="sm" label="Clear Date" data-testid="search-date-clear" @click="emit('date', 'any')" />
+                        <IconButton v-if="search.date !== 'any'" icon="x" size="sm" label="Clear Date" data-testid="search-date-clear" @click="onClear($event, () => emit('date', 'any'))" />
                     </span>
                     <span v-if="isFiles" class="chat-sp-chipset">
                         <Menu label="Type" placement="bottom-start" :items="typeItems" @select="key => emit('type', key as FileType)">
@@ -69,7 +69,7 @@
                                 <Pill v-bind="attrs" :selected="files.type !== 'any'" data-testid="search-type">{{ typeWords }}<Icon name="down" size="xs" /></Pill>
                             </template>
                         </Menu>
-                        <IconButton v-if="files.type !== 'any'" icon="x" size="sm" label="Clear Type" data-testid="search-type-clear" @click="emit('type', 'any')" />
+                        <IconButton v-if="files.type !== 'any'" icon="x" size="sm" label="Clear Type" data-testid="search-type-clear" @click="onClear($event, () => emit('type', 'any'))" />
                     </span>
                 </div>
 
@@ -851,6 +851,12 @@
         }
 
         downloads.follow(event, row);
+    }
+
+    /** A chip's clear goes with the choice it clears, so its chip, the first button beside it, takes its focus first. */
+    function onClear(event: MouseEvent, clear: () => void): void {
+        (event.currentTarget as HTMLElement).closest(".chat-sp-chipset")?.querySelector("button")?.focus();
+        clear();
     }
 
     /** Download is reached by the pointer, focus or a touch: its link is renewed before it is used. */

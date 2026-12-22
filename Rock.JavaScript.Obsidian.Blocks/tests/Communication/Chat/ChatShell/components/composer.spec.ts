@@ -620,6 +620,22 @@ describe("the composer's quote strip", () => {
         expect(wrapper.emitted("cancelQuote")).toEqual([[]]);
     });
 
+    test("its cancel button goes with the quote, so the box takes the focus it held", async () => {
+        const wrapper = mountComposer({
+            attachTo: document.body,
+            props: { title: "Anna Reyes", quote: annasMessage, onCancelQuote: () => wrapper.setProps({ quote: null } as Record<string, unknown>) } as Record<string, unknown>
+        });
+        const cancel = wrapper.get<HTMLElement>("[data-testid='composer-quote'] button[aria-label='Cancel quote']");
+        cancel.element.focus();
+
+        await cancel.trigger("click");
+        await flushPromises();
+
+        expect(wrapper.find("[data-testid='composer-quote']").exists()).toBe(false);
+        expect(document.activeElement === editorOf(wrapper)).toBe(true);
+        wrapper.unmount();
+    });
+
     test("Escape in the box takes the quote back, focus staying in the box", async () => {
         const wrapper = mountComposer({ attachTo: document.body, props: { title: "Anna Reyes", quote: annasMessage } as Record<string, unknown> });
         editorOf(wrapper).focus();

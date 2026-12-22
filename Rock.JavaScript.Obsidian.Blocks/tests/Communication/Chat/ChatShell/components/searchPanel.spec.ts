@@ -575,6 +575,18 @@ describe("the files list's top", () => {
         expect(said()).toBe("2 files");
     });
 
+    // Each clear goes with its choice, so its chip takes the focus it held.
+    test.each(["from", "date", "type"])("clearing %s gives focus to its chip", async name => {
+        const w = draw(state({ subject: "files", date: "today", from: { person_alias_guid: anna, nick_name: "Anna", last_name: "Reyes", avatar_url: null }, files: filesState({ type: "file" }) }));
+        const clear = w.get<HTMLElement>(`[data-testid='search-${name}-clear']`);
+        clear.element.focus();
+
+        await clear.trigger("click");
+
+        expect(w.emitted(name)).toHaveLength(1);
+        expect(document.activeElement?.getAttribute("data-testid")).toBe(`search-${name}`);
+    });
+
     test("Enter in the field asks for the name at once", async () => {
         const w = drawFiles({ query: "plan" });
 
