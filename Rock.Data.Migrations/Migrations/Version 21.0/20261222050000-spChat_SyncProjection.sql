@@ -844,7 +844,11 @@ BEGIN
         -- archived or not. Compared per person and channel, as that section folds its rows, and
         -- keyed by the person's primary alias by the rule #Alias uses, whether or not the person is
         -- still enrolled. A person with no alias left has no row on the platform to stamp.
-        SELECT
+        --
+        -- They can be merged away while this call runs, after their key was staged, so who they are
+        -- now is asked once more here, where they are named. Distinct, since two keys can then be
+        -- one person.
+        SELECT DISTINCT
             [R].[ChannelGuid] AS [channel_id],
             [PA].[AliasGuid] AS [person_alias_guid]
         FROM (
@@ -862,6 +866,8 @@ BEGIN
             INNER JOIN [Group] AS [G] ON [G].[Guid] = [SGG].[GroupGuid]
             INNER JOIN [GroupMember] AS [GM] ON [GM].[GroupId] = [G].[Id]
         ) AS [R]
+        LEFT JOIN [PersonAlias] AS [Merged] ON [Merged].[AliasPersonId] = [R].[PersonId]
+            AND [Merged].[PersonId] <> [R].[PersonId]
         -- Must pick the primary alias exactly as #Alias does: a removal keyed to a different alias
         -- never finds the row it is meant to remove. Repeated rather than shared so the full
         -- sync's #Alias stays a single join.
@@ -869,7 +875,7 @@ BEGIN
             SELECT TOP 1 [PA].[Guid] AS [AliasGuid]
             FROM [PersonAlias] AS [PA]
             INNER JOIN [Person] AS [P] ON [P].[Id] = [PA].[PersonId]
-            WHERE [PA].[PersonId] = [R].[PersonId]
+            WHERE [PA].[PersonId] = COALESCE( [Merged].[PersonId], [R].[PersonId] )
                 AND [PA].[Guid] <> @ZeroGuid
             ORDER BY CASE WHEN [PA].[Id] = [P].[PrimaryAliasId] THEN 0 ELSE 1 END, [PA].[Id]
         ) AS [PA]
@@ -881,6 +887,15 @@ BEGIN
                 SELECT 1
                 FROM #MemberRows AS [MR]
                 WHERE [MR].[ChannelGuid] = [R].[ChannelGuid]
-                    AND [MR].[PersonId] = [R].[PersonId] );
+                    AND [MR].[PersonId] IN ( [R].[PersonId], [Merged].[PersonId] ) )
+            -- Somebody merged since has a place of their own there, or a ban, that the members were
+            -- read too early for. The merge's own push states it, so it is not called gone here.
+            AND NOT EXISTS (
+                SELECT 1
+                FROM [GroupMember] AS [GM]
+                INNER JOIN #ChatGroups AS [CG] ON [CG].[GroupId] = [GM].[GroupId]
+                WHERE [CG].[ChannelGuid] = [R].[ChannelGuid]
+                    AND [GM].[PersonId] = [Merged].[PersonId]
+                    AND ( [GM].[IsChatBanned] = 1 OR ( [GM].[GroupMemberStatus] = 1 AND [GM].[IsArchived] = 0 ) ) );
     END
 END
