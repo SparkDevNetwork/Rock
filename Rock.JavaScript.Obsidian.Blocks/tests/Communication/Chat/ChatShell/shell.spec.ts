@@ -455,9 +455,10 @@ function build(options: {
             const listCall = Object.keys(listAnswers).find(name => url.endsWith(`/rest/v1/rpc/${name}`));
             if (listCall) {
                 listCalls.push({ name: listCall, body });
-                // an answer a test gives as a function is asked of it, and may wait for the test
-                const answer = listAnswers[listCall];
-                return fakeResponse(200, typeof answer === "function" ? await answer(body) : answer);
+                // an answer a test gives as a function is asked of it, and may wait for the test or be a refusal
+                const given = listAnswers[listCall];
+                const answer = typeof given === "function" ? await given(body) : given;
+                return typeof answer?.json === "function" ? answer : fakeResponse(200, answer);
             }
             if (url.endsWith("/functions/v1/chat-typing")) {
                 typingCalls.push({ body, headers: init.headers as Record<string, string> });
@@ -11703,6 +11704,31 @@ describe("an answer that arrives after the person has gone on", () => {
         editor.click();
         await flush();
     }
+
+    test.each([[false], [true]])("a refused edit says why, under its editor for a person who waited and in a notice for one who went on (%s)", async hasGone => {
+        const hint = "This message has a word that isn't allowed in chat.";
+        const held = deferred<unknown>();
+        await mountChat({}, h => h.listAnswers.chat_edit_message = () => held.promise, person);
+        await choose("edit");
+        const editor = wrapper.get(target("edit-input")).element as HTMLElement;
+        editor.focus();
+        typeOver(editor, "Meet at 9");
+        await enter();
+        if (hasGone) {
+            await go(channelB);
+        }
+
+        held.resolve(fakeResponse(400, { code: "PT400", message: "rpc.word_not_allowed", details: "the text has a listed word", hint }));
+        await flush(200);
+
+        expect(wrapper.find(target("edit-error")).exists()).toBe(!hasGone);
+        expect(wrapper.get(target(hasGone ? "error-toast" : "edit-error")).text()).toContain(hasGone ? `Your edit wasn't saved. ${hint}` : hint);
+        if (hasGone) {
+            await go(channelA);
+            await choose("edit");
+            expect(wrapper.get(target("edit-input")).text()).toBe("Meet at 9");
+        }
+    });
 
     test.each([[false], [true]])("an AI's message to somebody new is sent to them, and opens their conversation only for a person who waited (went on: %s)", async hasGone => {
         const door = deferred<DoorResult>();

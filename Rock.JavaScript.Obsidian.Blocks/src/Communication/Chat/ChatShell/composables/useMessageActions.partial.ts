@@ -841,10 +841,17 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
                 return false;
             }
 
-            // Overtaken, the saved words are only let go if no editor since has changed them.
+            // Overtaken, the saved words are only let go if no editor since has changed them. A
+            // refusal has no editor left to stand under, so a notice tells it while the words are
+            // still held for Edit; an edit cancelled meanwhile holds none. Its error is not passed
+            // on, since the connection's state would hide it and says nothing of a lost edit.
             if (turn !== editTurn) {
                 if (result.ok && editTexts.get(editing.messageId) === body) {
                     dropEditText(editing.messageId);
+                }
+                if (!result.ok && editTexts.has(editing.messageId)) {
+                    const reason = messageForError(inRoomKind(result.error, dependencies.roomKind?.(editing.channelId)));
+                    dependencies.notify({ code: "edit-not-saved", text: `Your edit wasn't saved. ${reason}`, icon: "alert", tone: "failure" });
                 }
                 return false;
             }

@@ -380,6 +380,38 @@ describe("the text of an unfinished edit", () => {
         expect(actions.keptEditText(42)).toBe("changed");
     });
 
+    test.each([
+        ["another conversation", (actions: ReturnType<typeof createMessageActions>) => actions.switchConversation(otherChannel)],
+        ["another edit", (actions: ReturnType<typeof createMessageActions>) => actions.startEdit(channel, 43)]
+    ])("is kept, and its refusal told, when the save is refused after the person went on to %s", async (_where, goOn) => {
+        const answer = deferred<CallResult>();
+        const { actions, notices } = await setup([own(42), own(43)], [answer]);
+
+        actions.startEdit(channel, 42);
+        actions.keepEditText(42, "changed");
+        const saving = actions.saveEdit("changed");
+        goOn(actions);
+        answer.resolve(refused("rpc.not_editable", "This message can't be edited."));
+        await saving;
+
+        expect(noticeTexts(notices)).toEqual(["Your edit wasn't saved. This message can't be edited."]);
+        expect(actions.keptEditText(42)).toBe("changed");
+    });
+
+    test("tells no refusal of an edit cancelled while it was being saved", async () => {
+        const answer = deferred<CallResult>();
+        const { actions, notices } = await setup([own(42)], [answer]);
+
+        actions.startEdit(channel, 42);
+        actions.keepEditText(42, "never mind");
+        const saving = actions.saveEdit("never mind");
+        actions.cancelEdit();
+        answer.resolve(refused("rpc.not_editable", "This message can't be edited."));
+        await saving;
+
+        expect(notices).not.toHaveBeenCalled();
+    });
+
     test("is forgotten once the edit is cancelled", async () => {
         const { actions } = await setup([own(42)]);
 
