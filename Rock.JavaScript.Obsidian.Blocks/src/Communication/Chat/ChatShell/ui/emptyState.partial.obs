@@ -18,7 +18,8 @@
 <style scoped>
 /*
     The list's mark in a tinted tile over a few words, centred in what holds them; an error is its
-    words with its action and no tile.
+    words with its action and no tile. A word wider than the part, as a pasted address searched for,
+    breaks inside it: centred, it would run off both sides.
 */
 .chat-empty {
     display: flex;
@@ -27,6 +28,7 @@
     align-items: center;
     padding: 48px 32px 24px;
     text-align: center;
+    overflow-wrap: anywhere;
 }
 
 /* The brand-tinted mark Browse's head draws beside its title, larger here, in the same corner. */

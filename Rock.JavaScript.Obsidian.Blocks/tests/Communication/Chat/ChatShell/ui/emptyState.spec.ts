@@ -99,6 +99,13 @@ describe("the empty state's look", () => {
         expect(ruleOf(style, ".chat-empty.is-error .chat-empty-title")).toMatch(/font-size:\s*var\(--chat-fs-ui\)/);
     });
 
+    // The title can hold what a person searched for, as a pasted address: one word wider than its
+    // panel, centred, would run off both sides where nothing scrolls. The rule is the part's own,
+    // and one that lowers the least width too, which break-word does not.
+    test("breaks a word wider than its place, in its title and its text alike", () => {
+        expect(ruleOf(style, ".chat-empty")).toMatch(/overflow-wrap:\s*anywhere/);
+    });
+
     // A short last line, such as one word left alone under a paragraph, reads as an accident; the
     // part balances its lines, so every empty state gets it.
     test("balances the lines of its title and its text", () => {
