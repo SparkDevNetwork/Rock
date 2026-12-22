@@ -1161,6 +1161,16 @@ describe("removing a leader", () => {
         expect(notices).toEqual([{ code: "member.leader", text: "Anna Reyes is now the leader of young-adults", icon: "users" }]);
     });
 
+    test("a leader replaced while the platform has yet to take it: the toast says the removal is still on its way", async () => {
+        const { members, notices } = doorHarness({ calls: [page([tom, anna, ben]), page([{ ...anna, is_leader: true }, ben])], answers: [pendingOk], isChatAdministrator: true });
+        await members.open(channel);
+        members.askRemove(guid(1));
+
+        await members.remove(guid(2));
+
+        expect(notices).toEqual([{ code: "member.leader", text: "Anna Reyes is now the leader of young-adults. Removing Tom Hale. It can take a few minutes to reach chat.", icon: "users" }]);
+    });
+
     test("after a leader is removed for someone to lead next, the roster is read again, so its leaders are Rock's", async () => {
         const { members, calls } = doorHarness({ calls: [page([tom, anna, ben]), page([{ ...anna, is_leader: true }, { ...ben, is_leader: true }])], isChatAdministrator: true });
         await members.open(channel);

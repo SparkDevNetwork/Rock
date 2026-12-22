@@ -948,10 +948,11 @@ export function createMembers(dependencies: MembersDependencies): Members {
             }
             dropRow(personAliasGuid);
             dependencies.refreshFacts?.(channelId);
+            const pendingRemoval = `Removing ${fullNameOf(target)}. It can take a few minutes to reach chat.`;
             if (!replacement) {
                 notify({
                     code: "member.removed",
-                    text: answer.isPending ? `Removing ${fullNameOf(target)}. It can take a few minutes to reach chat.` : `Removed ${fullNameOf(target)}`,
+                    text: answer.isPending ? pendingRemoval : `Removed ${fullNameOf(target)}`,
                     icon: "user-minus"
                 });
                 return;
@@ -960,7 +961,8 @@ export function createMembers(dependencies: MembersDependencies): Members {
             const successor = [...state.rows, ...state.successor.rows].find(m => m.person_alias_guid === replacement);
             state.rows = state.rows.map(m => m.person_alias_guid === replacement ? { ...m, is_leader: true } : m);
             const title = dependencies.titleOf?.(channelId) ?? "";
-            notify({ code: "member.leader", text: `${successor ? fullNameOf(successor) : "Someone"} is now the leader of ${title}`, icon: "users" });
+            const leads = `${successor ? fullNameOf(successor) : "Someone"} is now the leader of ${title}`;
+            notify({ code: "member.leader", text: answer.isPending ? `${leads}. ${pendingRemoval}` : leads, icon: "users" });
 
             // Marked at once, then read again, since Rock may have given the role to more rows than
             // the one shown, and who leads last has changed.
