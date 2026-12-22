@@ -286,12 +286,10 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
      * after it this way.
      */
     function shown(rows: MentionRow[], asked: number): MentionRow[] {
-        return revisions.readable(rows, asked)
-            .map(row => {
-                const message = mask(revisions.read(row.channel_id, row.message, null, asked));
-                return message === row.message ? row : { ...row, message };
-            })
-            .filter(row => !row.message.blocked);
+        return revisions.readRows(rows, asked, row => row.message, (row, read) => {
+            const message = mask(read);
+            return message === row.message ? row : { ...row, message };
+        }).filter(row => !row.message.blocked);
     }
 
     let isStopped = false;
@@ -302,6 +300,10 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
         if (isInboxShown) {
             update(state.inbox.rows.find(row => row.channel_id === channelId && row.message.id === id)?.message);
         }
+    },
+    channelId => {
+        state.inbox.rows = state.inbox.rows.filter(row => row.channel_id !== channelId);
+        return () => isInboxShown && refreshInbox();
     });
 
     // Each conversation's latest bare-@ answer and when it was asked, the one used longest ago
@@ -540,6 +542,8 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
         state.inbox.isLoadingOlder = false;
         const error = await loadFirstPage(generation);
         if (generation === inboxGeneration && !isStopped) {
+            // it may have replaced the opening's own read, whose loading it then ends
+            state.inbox.isLoading = false;
             state.inbox.isRefreshing = false;
             state.inbox.error = error;
         }

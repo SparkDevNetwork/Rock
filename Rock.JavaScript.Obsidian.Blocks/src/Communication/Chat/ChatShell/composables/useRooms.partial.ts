@@ -440,6 +440,7 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
 
     // Each room's newest facts read, so an older read answering last is dropped.
     const factsGeneration = new Map<string, number>();
+    const newestFacts = new Map<string, Promise<ChatError | void>>();
 
     // A name the person saved, by room, kept on the screen until the platform says the room
     // changed: Rock pushes a name on after its door answers, so until then a sidebar load or a
@@ -558,8 +559,15 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
 
     // #region Facts and the preview
 
-    /** Reads a room's facts, keeping the newest read, and shows a room on screen with no row as previewed. */
-    async function readFacts(channelId: string): Promise<ChatError | void> {
+    /** Reads a room's facts. A read a newer one overtook answers as the newest does, so no asker misses a refusal. */
+    function readFacts(channelId: string): Promise<ChatError | void> {
+        const read = askFacts(channelId);
+        newestFacts.set(channelId, read);
+        return read;
+    }
+
+    /** Asks a room's facts, keeping the newest answer, and shows a room on screen with no row as previewed. */
+    async function askFacts(channelId: string): Promise<ChatError | void> {
         if (isStopped) {
             return;
         }
@@ -567,8 +575,11 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
         const generation = (factsGeneration.get(channelId) ?? 0) + 1;
         factsGeneration.set(channelId, generation);
         const result = await dependencies.getChannel(channelId);
-        if (isStopped || factsGeneration.get(channelId) !== generation) {
+        if (isStopped) {
             return;
+        }
+        if (factsGeneration.get(channelId) !== generation) {
+            return newestFacts.get(channelId);
         }
         if (!result.ok) {
             return result.error;

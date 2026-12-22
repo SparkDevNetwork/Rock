@@ -111,24 +111,28 @@ export function layNewer<T extends TimelineMessage>(ledger: RevisionLedger, copy
         words.copyRev = Math.max(words.copyRev, rev);
         ledger.set(copy.id, entry);
     }
-    const quote = result.quoted;
-    const changes = quote && ledger.get(quote.id)?.message?.changes;
-    if (quote && changes) {
-        const fields: Record<string, unknown> = {};
-        for (const [key, change] of Object.entries(changes)) {
-            if (change && newerThanPage(change, quote.kind ? null : rev, asked)) {
-                fields[key] = change.value;
-            }
-        }
-        result = { ...result, quoted: projectQuote(quote, fields) };
+    const quoted = result.quoted && layOnQuote(ledger, result.quoted, rev, asked);
+    if (quoted !== result.quoted) {
+        result = { ...result, quoted };
     }
     return withoutWithdrawnWords(result);
 }
 
-/** A cross-room quote freezes the words sent. A withdrawal reaches it, an edit never does. */
-function projectQuote(quote: QuotedMessage, fields: Partial<TimelineMessage>): QuotedMessage {
-    if (quote.blocked || quote.deleted_at) {
+/**
+ * A quote with what was heard of its original since it was read, by the one rule every quote is
+ * held to: a quote in its own room follows its original, and one that crosses rooms, as a forward
+ * does, follows a delete or a hide and never an edit. One held here takes everything heard.
+ */
+export function layOnQuote(ledger: RevisionLedger, quote: QuotedMessage, rev: number | null = null, asked = -1): QuotedMessage {
+    const changes = ledger.get(quote.id)?.message?.changes;
+    if (!changes || quote.blocked || quote.deleted_at) {
         return quote;
+    }
+    const fields: Partial<TimelineMessage> = {};
+    for (const [key, change] of Object.entries(changes)) {
+        if (change && newerThanPage(change, quote.kind ? null : rev, asked)) {
+            Object.assign(fields, { [key]: change.value });
+        }
     }
     if (fields.deleted_at || fields.visibility && fields.visibility !== "visible") {
         return { ...quote, deleted_at: fields.deleted_at, visibility: fields.visibility, body: null, pieces: null, attachments: null };
@@ -142,25 +146,41 @@ function projectQuote(quote: QuotedMessage, fields: Partial<TimelineMessage>): Q
 
 type Holder = (channelId: string, id: number, update: (message?: TimelineMessage, feed?: boolean) => void, withdrawn?: boolean) => void;
 
+/** A room was lost. A list across rooms lets its rows go at once and answers how to read them again,
+ * should the room prove readable; a view of that room alone waits until it refuses. */
+type Loss = (channelId: string, isRefused: boolean) => (() => unknown) | void | false;
+
 /** One per shell. Holders look up their current rows only after the ledger accepts the change.
  * No row references survive a close, replacement or room switch. */
 export class MessageRevisions {
     readonly ledger: RevisionLedger = new Map();
-    private readonly holders: { mask: MessageMask, show: Holder }[] = [];
+    private readonly keepers: { mask: MessageMask, show: Holder, lost: Loss }[] = [];
     private readonly quotedBy = new Map<number, Map<number, string>>();
-    readonly lostAt = new Map<string, number>();
+    private readonly lostAt = new Map<string, number>();
     sequence = 0;
 
     constructor(private readonly motion?: Pick<MessageMotion, "changed">) {
     }
 
-    /** Activity reads started before a revocation cannot bring its rows back. */
-    readable<T extends { channel_id: string }>(rows: T[], asked: number): T[] {
-        return rows.filter(row => (this.lostAt.get(row.channel_id) ?? 0) <= asked);
+    /**
+     * The one way in for the rows of a list across rooms: none of a room lost since the list was
+     * asked for, and each message with what was heard of it since.
+     */
+    readRows<T extends { channel_id: string }>(rows: T[], asked: number, messageOf: (row: T) => TimelineMessage, land: (row: T, message: TimelineMessage) => T): T[] {
+        return rows.filter(row => (this.lostAt.get(row.channel_id) ?? 0) <= asked)
+            .map(row => land(row, this.read(row.channel_id, messageOf(row), revOf(row), asked)));
     }
 
-    register(mask: MessageMask, show: Holder): void {
-        this.holders.push({ mask, show });
+    /** Whatever keeps messages answers both calls, or it does not compile. */
+    register(mask: MessageMask, show: Holder, lost: Loss): void {
+        this.keepers.push({ mask, show, lost });
+    }
+
+    /** A room left the reader's list, or refused them. Returns how to read again what was let go. */
+    lose(channelId: string, isRefused = false): () => void {
+        this.lostAt.set(channelId, ++this.sequence);
+        const reads = this.keepers.map(keeper => keeper.lost(channelId, isRefused));
+        return () => reads.forEach(read => read && read());
     }
 
     /** A file row names its message but has none of its visibility fields. */
@@ -181,16 +201,17 @@ export class MessageRevisions {
     }
 
     /** A page can be the first to tell us of a change. Tell the other copies before its
-     * revision makes the matching live event a duplicate. A blocked copy states no words. */
+     * revision makes the matching live event a duplicate. A withdrawal is told even when known, as
+     * a list without revisions may have read the words in between. A blocked copy states no words. */
     read<T extends TimelineMessage>(channelId: string, copy: T, rev: number | null, asked: number): T {
         this.indexQuote(channelId, copy);
         const record = this.ledger.get(copy.id)?.message;
         if (rev !== null && rev > (record?.copyRev ?? 0) && !copy.blocked) {
             const changes = record?.changes;
-            if (copy.deleted_at && !changes?.deleted_at?.value) {
+            if (copy.deleted_at) {
                 this.apply(channelId, "message.deleted", { id: copy.id, deleted_at: copy.deleted_at, rev }, false);
             }
-            else if (copy.visibility && copy.visibility !== (changes?.visibility?.value ?? "visible")) {
+            else if (copy.visibility && (copy.visibility !== "visible" || (changes?.visibility?.value ?? "visible") !== "visible")) {
                 this.apply(channelId, "message.visibility", { ...copy, state: copy.visibility, notice: copy.visibility_notice, rev }, false);
             }
             else if (copy.edited_at && copy.edited_at !== changes?.edited_at?.value) {
@@ -213,7 +234,7 @@ export class MessageRevisions {
         const accepted = { ...fields, ...newer };
         const withdrawn = !!accepted.deleted_at || (accepted.visibility !== undefined && accepted.visibility !== "visible");
         let animated = !animate;
-        for (const { mask, show } of this.holders) {
+        for (const { mask, show } of this.keepers) {
             const update = (message?: TimelineMessage, feed = false): void => {
                 if (!message) {
                     return;
@@ -233,7 +254,7 @@ export class MessageRevisions {
                 this.quotedBy.get(id)?.forEach((room, rowId) => {
                     show(room, rowId, message => {
                         if (message?.quoted?.id === id) {
-                            message.quoted = projectQuote(message.quoted, accepted);
+                            message.quoted = layOnQuote(this.ledger, message.quoted);
                             maskHeld([message], mask);
                         }
                     });

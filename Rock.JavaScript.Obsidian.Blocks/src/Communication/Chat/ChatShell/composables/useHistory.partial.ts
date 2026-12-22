@@ -786,7 +786,8 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
         for (const message of copies(channelId, id)) {
             update(message, true);
         }
-    });
+    },
+    (channelId, isRefused) => isRefused && forget(channelId));
 
     /**
      * Takes a newest page read when the live counter stood at readAt. When it joins what is held
@@ -1530,6 +1531,13 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
         }
     }
 
+    /** Lets go of a channel and of everything held of it. */
+    function forget(channelId: string): void {
+        leave(channelId);
+        // the sync stays, its epoch moved on, so a page asked before this never lands
+        states.delete(channelId);
+    }
+
     /** Lets go of a channel: any catch-up stops, and any answer still on its way is dropped. */
     function leave(channelId: string): void {
         // a window belongs to the visit that opened it
@@ -1858,11 +1866,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
 
         copies,
 
-        forget: (channelId: string): void => {
-            leave(channelId);
-            // the sync stays, its epoch moved on, so a page asked before this never lands
-            states.delete(channelId);
-        },
+        forget,
 
         stop: (): void => {
             // for good: a join or a reload that fires while the session ends starts nothing

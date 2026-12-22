@@ -411,14 +411,11 @@ export function createSearch(dependencies: SearchDependencies): Search {
 
     /** Writes a page's rows through the mask, a blocked sender's rows dropped. */
     function shown(values: unknown[], asked: number): SearchResult[] {
-        return values
-            .map(readRow)
-            .filter((row): row is SearchResult => row !== null)
-            .map(row => {
-                const message = mask(revisions.read(row.channel_id, row.message, null, asked));
-                return { ...row, message, highlights: message.body === row.message.body ? row.highlights : [] };
-            })
-            .filter(row => !row.message.blocked);
+        const rows = values.map(readRow).filter((row): row is SearchResult => row !== null);
+        return revisions.readRows(rows, asked, row => row.message, (row, read) => {
+            const message = mask(read);
+            return { ...row, message, highlights: message.body === row.message.body ? row.highlights : [] };
+        }).filter(row => !row.message.blocked);
     }
 
     /** A new search for the words under the filters as they stand now. */
@@ -773,6 +770,13 @@ export function createSearch(dependencies: SearchDependencies): Search {
                 row.highlights = [];
             }
         }
+    },
+    // Files lists the conversation on screen alone, and goes with it as it closes.
+    channelId => {
+        const kept = state.rows.filter(row => row.channel_id !== channelId);
+        const isShort = kept.length < state.rows.length || state.isLoading || state.isLoadingMore;
+        state.rows = kept;
+        return isShort ? () => state.ranQuery !== null && runQuery(state.ranQuery) : undefined;
     });
 
     return {

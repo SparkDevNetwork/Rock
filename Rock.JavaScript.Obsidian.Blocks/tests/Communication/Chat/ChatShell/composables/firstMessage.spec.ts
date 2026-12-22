@@ -23,6 +23,7 @@ import { createDrafts, Drafts, DraftStorage } from "../../../../../src/Communica
 import { quoteKey } from "../../../../../src/Communication/Chat/ChatShell/composables/useMessageActions.partial";
 import { createSender, newLocalId, Sender, SendResult } from "../../../../../src/Communication/Chat/ChatShell/composables/useSend.partial";
 import { platformMask } from "../../../../../src/Communication/Chat/ChatShell/heldMessage.partial";
+import { MessageRevisions } from "../../../../../src/Communication/Chat/ChatShell/revisions.partial";
 
 const me = "a0000001-0000-4000-8000-000000000000";
 const ann: PersonRow = { person_alias_guid: "a0000002-0000-4000-8000-000000000000", nick_name: "Ann", last_name: "Lee", avatar_url: null };
@@ -118,7 +119,8 @@ function world(answers: Answers, stored: Record<string, string> = {}, posted: Po
                 }
                 return isFirst && answers.post !== "ok" ? unreachable : { ok: true, id: posted.findIndex(post => post.key === key) + 1, createdAt: "2026-12-21T00:00:00Z" };
             },
-            timelines: { upsert: () => undefined, copies: () => [] } as never,
+            timelines: { upsert: () => undefined, copies: () => [], revisions: new MessageRevisions() } as never,
+            mask: platformMask,
             personAliasGuid: me,
             newLocalId,
             motion: { sent: () => undefined }

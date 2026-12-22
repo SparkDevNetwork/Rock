@@ -678,9 +678,8 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         // Rows hold their place while their times change, so the platform can list a thread held
         // above the cursor again below it; the row held stays.
         const held = new Set(mode === "more" ? list.rows.map(rowKey) : []);
-        const landed = revisions.readable(rows, asked).filter(row => !held.has(rowKey(row)))
-            .map(row => landRow(row, asked))
-            .filter(isListed);
+        const listed = (row: ThreadListRow): TimelineMessage => ({ ...row.root, reply_count: row.reply_count, last_reply_at: row.last_reply_at, participant_count: row.participant_count });
+        const landed = revisions.readRows(rows.filter(row => !held.has(rowKey(row))), asked, listed, landRow).filter(isListed);
         list.error = null;
         list.rows = mode === "more" ? [...list.rows, ...landed] : landed;
         list.hasMore = page.has_more === true;
@@ -703,9 +702,8 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
      * Takes a row as a page lists it, read at a revision: masked, its follow as the person last
      * chose it, and the counts heard since laid over it with the marks they make.
      */
-    function landRow(row: ThreadListRow, asked: number): ThreadListRow {
-        const read = { ...row.root, reply_count: row.reply_count, last_reply_at: row.last_reply_at, participant_count: row.participant_count };
-        const root = holdMessage(undefined, revisions.read(row.channel_id, read, revOf(row), asked), mask);
+    function landRow(row: ThreadListRow, read: TimelineMessage): ThreadListRow {
+        const root = holdMessage(undefined, read, mask);
         const counts = countsOf(root);
         const held = { count: row.reply_count, isFollowing: landedFollowing(root.id, row.following), isUnread: row.has_unread };
         const marks = marksAfter(counts, held, isReading(row.channel_id, root.id));
@@ -1017,6 +1015,11 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         if (isListShown) {
             update(state.list.rows.find(row => row.channel_id === channelId && row.root.id === id)?.root);
         }
+    },
+    // The open thread is of the conversation on screen, and closes with it.
+    channelId => {
+        state.list.rows = state.list.rows.filter(row => row.channel_id !== channelId);
+        return () => isListShown && fetchList("refresh");
     });
 
     return {

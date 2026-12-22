@@ -1299,6 +1299,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         },
         reupload: (channelId, files) => attachments.reupload(channelId, files),
         timelines,
+        mask: message => blocks.mask(message),
         threadCopy: (channelId, id) => {
             const thread = threads.state.thread;
             return thread?.channelId !== channelId ? undefined : thread.root?.id === id ? thread.root : thread.replies.find(reply => reply.id === id);

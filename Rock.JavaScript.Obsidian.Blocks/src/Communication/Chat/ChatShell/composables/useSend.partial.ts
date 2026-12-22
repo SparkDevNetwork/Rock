@@ -31,13 +31,14 @@
 // stored with its answer lost; changed words are a new message under a new key. Once stopped,
 // nothing more is sent, a wait to send again sends nothing, and no answer still on its way
 // reaches the screen.
-import { computed, onBeforeUnmount, reactive, Ref, watch } from "vue";
+import { onBeforeUnmount, reactive, Ref, watch } from "vue";
 import { AttachmentItem, ChatError, ChatPerson, DisplayPiece, FailureWords, isFileItem, isGifItem, MessageBlock, PendingMessage, QuotedMessage, QuoteKind, RoomKind, SidebarRow, TimelineMessage } from "../types.partial";
 import { sendingQuietMs, sentHoldMs } from "../feedLayout.partial";
 import { tokenDuration } from "../ui/brand.partial";
 import { failureWords, finalRefusals, finalWords, inRoomKind, isConnectionCause, isRefusedForGood, messageForError, readOnlySentence } from "../errors.partial";
 import { Timelines } from "./useHistory.partial";
-import { sendKey } from "../heldMessage.partial";
+import { maskHeld, MessageMask, sendKey } from "../heldMessage.partial";
+import { layOnQuote } from "../revisions.partial";
 import type { MessageMotion } from "../messageMotion.partial";
 import { ChatSettings } from "./useSession.partial";
 import type { Drafts } from "./useDrafts.partial";
@@ -409,7 +410,10 @@ export type SenderDependencies = {
     reupload?: (channelId: string, attachments: AttachmentItem[]) => Promise<AttachmentItem[] | null>;
 
     /** The timelines a confirmed message is put into. */
-    timelines: Pick<Timelines, "upsert" | "copies">;
+    timelines: Pick<Timelines, "upsert" | "copies" | "revisions">;
+
+    /** What the reader may see of a message, applied to the quotes rows carry. */
+    mask: MessageMask;
     threadCopy?: (channelId: string, id: number) => TimelineMessage | undefined;
 
     /** A confirmed reply, for the open thread to put in place without waiting for its live copy. */
@@ -557,6 +561,9 @@ export type Sender = {
     /** Drops a failed row. */
     discard: (localId: string) => void;
 
+    /** The people blocked gained someone: the quotes rows carry are masked again, in place. */
+    remask: () => void;
+
     /**
      * A copy of a message reached the page: put in a timeline, or in the open thread. One sent
      * under a key of this session settles that send.
@@ -594,6 +601,18 @@ export function createSender(dependencies: SenderDependencies): Sender {
         sentKeys.add(localId);
     }
     const failures = reactive<{ last: SendFailureNews | null }>({ last: null });
+
+    // A row carries its own copy of the quote, since a read may replace the message it came from.
+    const { revisions } = dependencies.timelines;
+    revisions.register(dependencies.mask, (_channelId, id) => {
+        for (const row of rows) {
+            if (row.quoted?.id === id) {
+                row.quoted = layOnQuote(revisions.ledger, row.quoted);
+            }
+        }
+    },
+    // a row is the person's own words, which wait for them whatever becomes of the room
+    () => { });
 
     // The id each key's message landed under. A key in here is posted, whatever an answer still
     // on its way says: the answer may have been lost, or refused a replay of a different text.
@@ -902,6 +921,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
     }
 
     const sender: Sender = {
+        remask: () => maskHeld(rows.flatMap(row => row.quoted ?? []), dependencies.mask),
         get hasPending() { return rows.length > 0; },
         get hasFiles() { return rows.some(row => !!row.attachments?.length); },
         hasQueued: localId => sentKeys.has(localId),
@@ -938,10 +958,10 @@ export function createSender(dependencies: SenderDependencies): Sender {
             }
             dependencies.motion.sent(localId, quoteKey(channelId, reply?.parentId));
 
-            // Keep the box's original so a pending quote follows its changes. A crossing
-            // carries the preview frozen when the person chose it.
+            // A crossing carries the preview frozen when the person chose it.
             const taken = typeof quotedMessageId === "number" && !crossing ? dependencies.quoteTaken?.(channelId, reply?.parentId) : undefined;
-            const quoted = crossing?.quoted ?? (taken && taken.id === quotedMessageId ? computed(() => quotePreview(taken)) : undefined);
+            const preview = crossing?.quoted ?? (taken && taken.id === quotedMessageId ? quotePreview(taken) : undefined);
+            const quoted = preview && layOnQuote(revisions.ledger, preview);
             const mentions = dependencies.mentionsTyped?.(channelId, reply?.parentId) ?? [];
 
             rows.push(reactive({
