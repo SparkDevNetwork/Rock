@@ -866,7 +866,14 @@
             isAboutAsked.value = !isPanelShown.value;
         }
 
-        if (isPanelShown.value && (isPhone.value || isPanelOver.value)) {
+        if (isPhone.value && isPanelShown.value) {
+            focusPanel();
+        }
+    }
+
+    /** Gives focus to the panel's first control, unless the panel holds focus already. */
+    function focusPanel(): void {
+        if (!panelColumn.value?.contains(document.activeElement)) {
             focusOnceDrawn(() => panelColumn.value?.querySelector<HTMLElement>("[data-autofocus]")
                 ?? panelColumn.value?.querySelector<HTMLElement>("[data-focus-stop='panel-back'], [data-focus-stop='panel-close']"));
         }
@@ -1199,6 +1206,9 @@
         mentionAsk++;
         mention.value = noMention;
     });
+
+    // The panel laid over the feed puts what is under it out of reach, opened so or narrowed to it.
+    watch(isPanelSheetOpen, isOpen => isOpen && focusPanel());
 
     // Laid over the feed, the bots are on the Escape stack until they fold or take their column back.
     watch(() => sidebarFold.value === "over", isOver => isOver ? pushEscapeLayer(sidebarLayer) : pullEscapeLayer(sidebarLayer));

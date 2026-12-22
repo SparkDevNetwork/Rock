@@ -1872,6 +1872,18 @@ describe("the Chat Bots page on a phone", () => {
             expect(document.activeElement).toBe(wrapper.get("[data-testid='header-about']").element);
         });
 
+        // What had focus goes out of reach under the panel, so focus goes where the reader now is.
+        test("narrowed from 1024 to 700 with About open, focus goes into About as it comes to lie over the feed", async () => {
+            const wrapper = await drawAt(1024);
+            await press(wrapper, "header-about");
+            wrapper.get<HTMLElement>("[data-testid='header-about']").element.focus();
+
+            widths.forEach(told => told([{ contentRect: { width: 700 } }]));
+            await flushPromises();
+
+            expect(document.activeElement).toBe(wrapper.get("[data-testid='panel-close']").element);
+        });
+
         test("the open panel takes the bots' column, and where it lies over the feed it takes none", () => {
             const rules = (selector: string): string => styleRules(join(__dirname, "../../../src/Communication/Chat/chatBots.obs"), new RegExp(`^${selector.replace(/[.[\]]/g, "\\$&")}$`)).join(";");
 
