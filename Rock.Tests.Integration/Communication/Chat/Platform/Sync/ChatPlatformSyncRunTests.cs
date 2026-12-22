@@ -202,6 +202,53 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         }
 
         [TestMethod]
+        public void EveryoneTooYoungWhomTheFullCopyHoldsIsKeptOutHoweverTheyCameIntoChat()
+        {
+            using ( var fixture = new ChatSyncProjectionFixture() )
+            using ( var rockContext = new RockContext() )
+            {
+                var room = fixture.AddChannel( fixture.SharedGroupTypeId, "Kept out room" );
+                var closedRoom = fixture.AddChannel( fixture.SharedGroupTypeId, "Kept out closed room" );
+                var people = new Dictionary<string, int>();
+
+                foreach ( var (how, group) in new[]
+                {
+                    ("in a room", room),
+                    ("in a closed room", closedRoom),
+                    ("a chat administrator", Rock.SystemGuid.Group.GROUP_CHAT_ADMINISTRATORS.AsGuid()),
+                    ("on the ban list", Rock.SystemGuid.Group.GROUP_CHAT_BAN_LIST.AsGuid())
+                } )
+                {
+                    people[how] = fixture.AddPerson( "Young" + people.Count );
+                    SetAge( people[how], 16 );
+                    fixture.AddMember( group, people[how] );
+                }
+
+                var gone = fixture.AddPerson( "Gone" );
+                SetAge( gone, 16 );
+                fixture.AddMember( room, gone, m => m.IsArchived = true );
+                fixture.Project();
+                fixture.EditChannel( closedRoom, g => g.IsChatEnabledOverride = false );
+
+                var configuration = Configuration();
+                configuration.MinimumAge = 18;
+                fixture.StoreConfiguration( configuration );
+
+                var held = fixture.Project();
+                var keptOut = ChatSessionHelper.ReadKeptOutByAge( rockContext ).PersonAliasGuids;
+
+                foreach ( var person in people )
+                {
+                    var alias = fixture.PrimaryAliasGuid( person.Value );
+                    Assert.IsNotNull( held.Row( "aliases", "person_alias_guid", alias ), person.Key + ": the full copy holds them" );
+                    CollectionAssert.Contains( keptOut, alias, person.Key );
+                }
+
+                CollectionAssert.DoesNotContain( keptOut, fixture.PrimaryAliasGuid( gone ), "the full copy does not hold somebody who only once was in a room" );
+            }
+        }
+
+        [TestMethod]
         public void WithNoMinimumAgeTheListIsEmptyWithoutReadingAnybody()
         {
             using ( var fixture = new ChatSyncProjectionFixture() )
