@@ -372,7 +372,7 @@ namespace Rock.Jobs
                     return new RunResult
                     {
                         IsFailure = true,
-                        Message = Join( Describe( submissionId, rowCounts, "nothing was submitted, because " + failure ), projection.BadgeWarning )
+                        Message = Join( Describe( submissionId, rowCounts, "nothing was submitted, because " + failure ), projection.LeftOutWarning )
                     };
                 }
 
@@ -396,7 +396,7 @@ namespace Rock.Jobs
                 return new RunResult
                 {
                     IsFailure = resolved.IsFailure,
-                    Message = Join( Describe( submissionId, rowCounts, resolved.Message ), projection.BadgeWarning )
+                    Message = Join( Describe( submissionId, rowCounts, resolved.Message ), projection.LeftOutWarning )
                 };
             }
         }
@@ -430,7 +430,7 @@ namespace Rock.Jobs
                 ReadMarks( reader, result );
                 result.Payload = BuildPayload( reader, out var rowCounts );
                 result.RowCounts = rowCounts;
-                result.BadgeWarning = ReadBadgeWarning( reader );
+                result.LeftOutWarning = ReadLeftOutWarning( reader );
 
                 return result;
             } );
@@ -461,11 +461,11 @@ namespace Rock.Jobs
         }
 
         /// <summary>
-        /// Names each configured badge the procedure left out, from its last result set.
+        /// Names each badge, person and group the procedure left out, from its last result set.
         /// </summary>
         /// <param name="reader">The reader, on the badges section's result set.</param>
-        /// <returns>The sentences, or null where no badge was left out.</returns>
-        private static string ReadBadgeWarning( DbDataReader reader )
+        /// <returns>The sentences, or null where nothing was left out.</returns>
+        private static string ReadLeftOutWarning( DbDataReader reader )
         {
             var sentences = new List<string>();
 
@@ -474,10 +474,16 @@ namespace Rock.Jobs
                 while ( reader.Read() )
                 {
                     var reason = reader.GetString( 2 );
-                    var badge = reason == "missing" ? reader.GetGuid( 0 ).ToString() : reader.GetString( 1 );
-                    var why = reason == "missing" ? "no longer exists" : reason == "not_people" ? "does not list people" : "is not persisted";
+                    var what = reason == "missing" ? reader.GetGuid( 0 ).ToString() : reader.GetString( 1 );
 
-                    sentences.Add( string.Format( "Badge '{0}' was skipped: its Data View {1}.", badge, why ) );
+                    // The two ids are ones chat refuses, and with them everything they are sent with.
+                    var sentence = reason == "person" ? "Person {0}, is missing from chat under one alias: its Guid is all zeros."
+                        : reason == "group" ? "Group {0}, was skipped: its Guid is all zeros."
+                        : reason == "missing" ? "Badge '{0}' was skipped: its Data View no longer exists."
+                        : reason == "not_people" ? "Badge '{0}' was skipped: its Data View does not list people."
+                        : "Badge '{0}' was skipped: its Data View is not persisted.";
+
+                    sentences.Add( string.Format( sentence, what ) );
                 }
             }
 
@@ -611,10 +617,10 @@ namespace Rock.Jobs
             public IDictionary<string, long> Marks { get; set; }
 
             /// <summary>
-            /// A sentence naming each configured badge the reading left out and why, or null where
-            /// it left none out.
+            /// A sentence naming each badge, person and group the reading left out and why, or null
+            /// where it left none out.
             /// </summary>
-            public string BadgeWarning { get; set; }
+            public string LeftOutWarning { get; set; }
         }
 
         #endregion What the run reports

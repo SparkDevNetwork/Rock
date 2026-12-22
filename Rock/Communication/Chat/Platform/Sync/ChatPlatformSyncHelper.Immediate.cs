@@ -992,7 +992,7 @@ namespace Rock.Communication.Chat.Platform.Sync
 
             try
             {
-                parts.Push( WithLargeGroupsByMember( WithNewRoomsWhole( WithMembershipsOfWholePeople( keys ) ) ) );
+                parts.Push( WithGroupsByMember( WithMembershipsOfWholePeople( keys ) ) );
             }
             catch ( Exception exception )
             {
@@ -1110,15 +1110,17 @@ namespace Rock.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
-        /// The keys with each room chat was never sent named whole, so the push that first makes a
-        /// room carries everybody in it, whichever one change came first.
+        /// The keys with every group named by its channel and by everybody in it, so one row the
+        /// platform refuses never keeps the rest of the room back, and a large room goes in parts.
+        /// A room chat was never sent is named so as well, whichever one change came first, because
+        /// the push that makes a room carries everybody in it.
         /// </summary>
         /// <param name="keys">The keys.</param>
-        /// <returns>The same keys where chat was sent every room they name.</returns>
-        private static ImmediateChanges WithNewRoomsWhole( ImmediateChanges keys )
+        /// <returns>The same keys where they name no group and no new room.</returns>
+        private static ImmediateChanges WithGroupsByMember( ImmediateChanges keys )
         {
             var named = keys.MemberKeys.Select( k => k.GroupGuid ).Concat( keys.ChannelGuids ).Except( keys.GroupGuids ).ToList();
-            if ( named.Count == 0 )
+            if ( named.Count == 0 && keys.GroupGuids.Count == 0 )
             {
                 return keys;
             }
@@ -1127,7 +1129,7 @@ namespace Rock.Communication.Chat.Platform.Sync
             {
                 // The groups the projection is about to mark, asked in its words. A group chat is off
                 // for is left out, since it is never marked and would be read whole at every change.
-                var newRooms = new GroupService( rockContext ).AsNoFilter()
+                var groupGuids = named.Count == 0 ? new List<Guid>() : new GroupService( rockContext ).AsNoFilter()
                     .Where( g => named.Contains( g.Guid )
                         && !g.ChatChannelFirstEnabledDateTime.HasValue
                         && g.GroupType.IsChatAllowed
@@ -1135,64 +1137,31 @@ namespace Rock.Communication.Chat.Platform.Sync
                     .Select( g => g.Guid )
                     .ToList();
 
-                // By member, so one row the platform refuses never keeps the rest of the room back.
-                return newRooms.Count == 0 ? keys : ByMember( rockContext, keys, newRooms );
+                groupGuids.AddRange( keys.GroupGuids );
+                if ( groupGuids.Count == 0 )
+                {
+                    return keys;
+                }
+
+                var byMember = new ImmediateChanges();
+                byMember.Add( keys );
+                byMember.GroupGuids.Clear();
+                byMember.ChannelGuids.UnionWith( groupGuids );
+
+                // Every row counts, inactive and archived included, since a member who has gone is
+                // named absent.
+                var members = new GroupMemberService( rockContext ).AsNoFilter()
+                    .Where( m => groupGuids.Contains( m.Group.Guid ) )
+                    .Select( m => new { m.Group.Guid, m.PersonId } )
+                    .Distinct();
+
+                foreach ( var member in members )
+                {
+                    byMember.MemberKeys.Add( (member.Guid, member.PersonId) );
+                }
+
+                return byMember;
             }
-        }
-
-        /// <summary>
-        /// The keys with their groups named by channel and member instead where those groups hold
-        /// more people than one part does, so they can be sent in parts.
-        /// </summary>
-        /// <param name="keys">The keys.</param>
-        /// <returns>The same keys where the groups are small enough to read whole.</returns>
-        private static ImmediateChanges WithLargeGroupsByMember( ImmediateChanges keys )
-        {
-            if ( keys.GroupGuids.Count == 0 )
-            {
-                return keys;
-            }
-
-            var groupGuids = keys.GroupGuids.ToList();
-
-            using ( var rockContext = new RockContext() )
-            {
-                return MembersOf( rockContext, groupGuids ).Count() <= PushPartKeys ? keys : ByMember( rockContext, keys, groupGuids );
-            }
-        }
-
-        /// <summary>
-        /// The keys with some groups named by channel and by everybody in them.
-        /// </summary>
-        /// <param name="rockContext">The context read in.</param>
-        /// <param name="keys">The keys.</param>
-        /// <param name="groupGuids">The groups.</param>
-        /// <returns>New keys, naming the same rows and those groups' own.</returns>
-        private static ImmediateChanges ByMember( RockContext rockContext, ImmediateChanges keys, List<Guid> groupGuids )
-        {
-            var byMember = new ImmediateChanges();
-            byMember.Add( keys );
-            byMember.GroupGuids.ExceptWith( groupGuids );
-            byMember.ChannelGuids.UnionWith( groupGuids );
-
-            foreach ( var member in MembersOf( rockContext, groupGuids ).Select( m => new { m.Group.Guid, m.PersonId } ).Distinct() )
-            {
-                byMember.MemberKeys.Add( (member.Guid, member.PersonId) );
-            }
-
-            return byMember;
-        }
-
-        /// <summary>
-        /// The member rows of some groups. Every row counts, inactive and archived included, since a
-        /// member who has gone is named absent.
-        /// </summary>
-        /// <param name="rockContext">The context read in.</param>
-        /// <param name="groupGuids">The groups.</param>
-        /// <returns>The rows, unread.</returns>
-        private static IQueryable<GroupMember> MembersOf( RockContext rockContext, List<Guid> groupGuids )
-        {
-            return new GroupMemberService( rockContext ).AsNoFilter().Where( m => groupGuids.Contains( m.Group.Guid ) );
         }
 
         /// <summary>
@@ -1579,10 +1548,10 @@ namespace Rock.Communication.Chat.Platform.Sync
                 body = ( JObject ) writer.Token;
             }
 
-            // The badges left out, which only the whole restatement reports.
+            // What was left out, which only the whole restatement reports.
             if ( !reader.NextResult() )
             {
-                throw new InvalidOperationException( "the projection returned no result set for the badges it left out" );
+                throw new InvalidOperationException( "the projection returned no result set for what it left out" );
             }
 
             var absentCount = 0;

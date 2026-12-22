@@ -22,6 +22,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
+using Rock.Communication.Chat.Platform.Sync;
 using Rock.Data;
 using Rock.Model;
 using Rock.Tests.Integration.TestFramework.Database;
@@ -118,6 +119,75 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         }
 
         #endregion Person names
+
+        #region Ids of all zeros
+
+        /// <summary>
+        /// The far side refuses an id of all zeros, which an import can write, and with it the whole
+        /// church. So the one row is left out, everything beside it is sent, and the run names it.
+        /// </summary>
+        [TestMethod]
+        [DataRow( false, DisplayName = "the whole church" )]
+        [DataRow( true, DisplayName = "one save" )]
+        public void AnAliasOrAGroupWithAnIdOfAllZeros_IsLeftOutAloneAndNamed( bool isOneSave )
+        {
+            using ( var fixture = new ChatSyncProjectionFixture() )
+            {
+                var room = fixture.AddChannel( fixture.SharedGroupTypeId, "Room" );
+                var other = fixture.AddChannel( fixture.SharedGroupTypeId, "Zeros" );
+                var annId = fixture.AddPerson( "Ann" );
+                var benId = fixture.AddPerson( "Ben" );
+                var caraId = fixture.AddPerson( "Cara" );
+                fixture.AddMember( room, annId );
+                fixture.AddMember( room, benId );
+                fixture.AddMember( room, caraId, m => m.GroupMemberStatus = GroupMemberStatus.Inactive );
+                fixture.AddMember( other, annId );
+                var annsOther = fixture.AddExtraAlias( annId );
+                var ben = fixture.PrimaryAliasGuid( benId );
+                int groupId;
+
+                using ( var rockContext = new RockContext() )
+                {
+                    groupId = new GroupService( rockContext ).Get( other ).Id;
+                    rockContext.Database.ExecuteSqlCommand(
+                        "UPDATE [PersonAlias] SET [Guid] = @p2 WHERE [Guid] = @p0; UPDATE [Group] SET [Guid] = @p2 WHERE [Guid] = @p1;",
+                        fixture.PrimaryAliasGuid( annId ), other, Guid.Empty );
+                }
+
+                if ( isOneSave )
+                {
+                    var changes = new ChatPlatformSyncHelper.ImmediateChanges();
+                    changes.PersonIds.Add( annId );
+                    changes.GroupGuids.UnionWith( new[] { room, Guid.Empty } );
+                    changes.ChannelGuids.Add( Guid.Empty );
+                    changes.MemberKeys.Add( (Guid.Empty, annId) );
+
+                    var push = fixture.ProjectChanges( changes ).Body;
+
+                    Assert.IsFalse( push.ToString().Contains( Guid.Empty.ToString() ), "the far side refuses the push over one such id: " + push );
+                    CollectionAssert.AreEquivalent( new[] { annsOther, ben }, push["members"].Select( r => ( Guid ) r[1] ).ToList() );
+                    Assert.AreEqual( fixture.PrimaryAliasGuid( caraId ), ( Guid ) push["absent"]["members"].Single()[1], "someone who left is still named" );
+                    return;
+                }
+
+                var payload = fixture.Project();
+
+                foreach ( var section in new[] { "aliases", "channels", "members" } )
+                {
+                    Assert.IsFalse( payload.Rows( section ).Any( r => r.ToString().Contains( Guid.Empty.ToString() ) ), "the far side refuses the whole church over one such id in " + section );
+                }
+
+                var channel = payload.ColumnIndex( "members", "channel_id" );
+                var alias = payload.ColumnIndex( "members", "person_alias_guid" );
+                CollectionAssert.AreEquivalent( new[] { annsOther, ben }, payload.Rows( "members" ).Where( r => ( Guid ) r[channel] == room ).Select( r => ( Guid ) r[alias] ).ToList(),
+                    "the person is in the room by the alias they have left" );
+                StringAssert.Contains( payload.Result.LeftOutWarning, "Person " + annId + ", " );
+                StringAssert.Contains( payload.Result.LeftOutWarning, "Ann" );
+                StringAssert.Contains( payload.Result.LeftOutWarning, "Group " + groupId + ", Zeros, " );
+            }
+        }
+
+        #endregion Ids of all zeros
 
         #region Channel names
 

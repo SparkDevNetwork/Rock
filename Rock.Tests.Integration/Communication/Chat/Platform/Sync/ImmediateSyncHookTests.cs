@@ -719,6 +719,38 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             }
         }
 
+        [TestMethod]
+        public void APersonChatRefusesKeepsNothingElseBackWhenARoomItHoldsIsSentWhole()
+        {
+            using ( var scene = new Scene() )
+            {
+                var fixture = scene.Fixture;
+                var room = fixture.AddChannel( fixture.SharedGroupTypeId, "Known mixed room" );
+                var people = new[] { "Ann", "Ben", "Cara", "Dan" }.Select( fixture.AddPerson ).ToList();
+                people.ForEach( id => fixture.AddMember( room, id ) );
+                fixture.MarkChannelDirectly( room );
+                var refused = fixture.PrimaryAliasGuid( people[1] );
+                scene.Platform.RefusedAlias = refused;
+
+                // One save that names the whole room, for its chat setting, and takes Dan out of it.
+                using ( ChatSyncProjectionFixture.InsideRequest() )
+                using ( var rockContext = new RockContext() )
+                {
+                    var danId = people[3];
+                    var service = new GroupMemberService( rockContext );
+                    service.DeleteRange( service.Queryable().Where( m => m.Group.Guid == room && m.PersonId == danId ).ToList() );
+                    new GroupService( rockContext ).Queryable().Single( g => g.Guid == room ).IsChatEnabledOverride = true;
+                    rockContext.SaveChanges();
+                }
+
+                scene.WaitForPushes();
+                CollectionAssert.AreEquivalent( new[] { people[0], people[2] }.Select( fixture.PrimaryAliasGuid ).ToList(), MemberAliases( scene.Platform.Taken, room ) );
+                Assert.IsTrue( scene.Platform.Taken.SelectMany( p => Absent( p.Json, "members" ) ).Any( k => ( Guid ) k[1] == fixture.PrimaryAliasGuid( people[3] ) ),
+                    "the person taken out goes on reading the room if their removal is refused with somebody else's row" );
+                Assert.AreEqual( 1, scene.Override.Warnings.Count, "the refused row is named once" );
+            }
+        }
+
         private static void ChangeOne( ChatSyncProjectionFixture fixture, Guid room, List<int> people, string change )
         {
             if ( change == "a member is added" )
