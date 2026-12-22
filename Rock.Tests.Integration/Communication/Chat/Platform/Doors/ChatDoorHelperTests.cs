@@ -259,6 +259,87 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         }
 
         [TestMethod]
+        public void OfTwoConversationsOfTheSamePeopleTheOneChatOpensIsUsed()
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var (ada, bo, _, newer) = TwoConversations( scene );
+                scene.Platform.FoundConversation = newer;
+
+                Assert.AreEqual( newer, scene.Start( ada, scene.Alias( bo ) ).ChannelGuid, "New message" );
+
+                var sent = scene.SendWorkflowDirectMessage( ada, bo, "Hello" );
+                Assert.AreEqual( "ok", sent.Code, sent.Message );
+                Assert.AreEqual( newer, sent.ChannelGuid, "a workflow's message" );
+                Assert.AreEqual( newer, scene.Platform.Lines.Single().ChannelGuid );
+                Assert.AreEqual( 2, scene.Platform.FindCalls.Count );
+                Assert.IsTrue( scene.Platform.FindCalls.All( people => people.Single() == scene.Alias( bo ) ), "the question names the other person" );
+            }
+        }
+
+        [TestMethod]
+        [DataRow( "fails", "rpc.unavailable", null )]
+        [DataRow( "answers too late", "rpc.unavailable", null )]
+        [DataRow( "names one Rock does not hold as theirs", "rpc.unavailable", null )]
+        [DataRow( "offers none", "door.not_allowed", "This conversation can't be started." )]
+        public void OfTwoConversationsOfTheSamePeopleNoneIsGuessedWhereChat( string answer, string code, string sentence )
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var (ada, bo, _, newer) = TwoConversations( scene );
+                scene.Platform.FoundConversation = answer == "offers none" ? ( Guid? ) null : answer.StartsWith( "names" ) ? Guid.NewGuid() : newer;
+                scene.Platform.IsFindFailing = answer == "fails";
+                scene.Platform.FindDelay = answer == "answers too late" ? TimeSpan.FromMinutes( 1 ) : TimeSpan.Zero;
+
+                var started = scene.Start( ada, scene.Alias( bo ) );
+                Assert.AreEqual( code, started.Code, "only a missing answer is worth asking again" );
+                Assert.AreEqual( sentence, started.Message, "without one the page asks the person to try again" );
+                Assert.IsNull( started.ChannelGuid );
+
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                var sent = scene.SendWorkflowDirectMessage( ada, bo, "Hello" );
+                Assert.AreEqual( code, sent.Code );
+                StringAssert.Contains( sent.Message, "more than one conversation" );
+                Assert.IsTrue( watch.Elapsed < TimeSpan.FromSeconds( 8 ), "the question never takes the whole of a workflow's wait: " + watch.Elapsed );
+                Assert.AreEqual( 0, scene.Platform.Posts, "nothing was written anywhere" );
+            }
+        }
+
+        [TestMethod]
+        public void ChatIsNotAskedWhichConversationWherePeopleHaveOneOrNone()
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var ada = scene.AddChatPerson( "Ada" );
+                var bo = scene.AddChatPerson( "Bo", isOpenDmAllowed: true );
+
+                Assert.AreEqual( "ok", scene.Start( ada, scene.Alias( bo ) ).Code );
+                Assert.AreEqual( "ok", scene.Start( ada, scene.Alias( bo ) ).Code );
+                Assert.AreEqual( "ok", scene.SendWorkflowDirectMessage( ada, bo, "Hello" ).Code );
+
+                Assert.AreEqual( 0, scene.Platform.FindCalls.Count );
+            }
+        }
+
+        /// <summary>
+        /// Two live conversations of the same two people, as a merge of two records leaves them.
+        /// </summary>
+        private static (int Ada, int Bo, Guid Older, Guid Newer) TwoConversations( ChatDoorScene scene )
+        {
+            var ada = scene.AddChatPerson( "Ada" );
+            var bo = scene.AddChatPerson( "Bo", isOpenDmAllowed: true );
+            var made = new[] { "Older", "Newer" }.Select( _ =>
+            {
+                var conversation = scene.Fixture.AddChannel( scene.Fixture.DirectMessageGroupTypeId, "Chat Direct Message" );
+                scene.Fixture.AddMember( conversation, ada );
+                scene.Fixture.AddMember( conversation, bo );
+                return conversation;
+            } ).ToList();
+
+            return (ada, bo, made[0], made[1]);
+        }
+
+        [TestMethod]
         public void AConversationAWorkflowStopsIsRefusedToAPersonAndToAWorkflow()
         {
             using ( var scene = new ChatDoorScene() )

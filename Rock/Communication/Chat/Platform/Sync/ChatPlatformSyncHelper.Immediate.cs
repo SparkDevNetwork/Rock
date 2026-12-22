@@ -849,6 +849,18 @@ namespace Rock.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
+        /// The client that asks the platform something as one person, over a test's transport while
+        /// one is held.
+        /// </summary>
+        /// <returns>The client.</returns>
+        internal static ChatPersonClient PersonClient()
+        {
+            var handler = Volatile.Read( ref _override )?.Handler;
+
+            return handler == null ? ChatPersonClient.Default : new ChatPersonClient( handler );
+        }
+
+        /// <summary>
         /// Sends every immediate push through another transport until the returned override is
         /// disposed. For tests.
         /// </summary>
