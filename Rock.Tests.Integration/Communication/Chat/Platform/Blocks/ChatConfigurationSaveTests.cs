@@ -15,6 +15,7 @@
 // </copyright>
 //
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Reflection;
@@ -68,7 +69,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                     PublishableKey = "sb_publishable_test",
                     Kid = kid,
                     PrivateKey = ChatSyncProjectionFixture.CreateSigningKey( kid ).PrivateJwk,
-                    IsMissedEmailEnabled = true
+                    IsMissedEmailEnabled = true,
+                    IsAiConnectionAllowed = true
                 } );
 
                 var opened = Load();
@@ -77,16 +79,27 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
 
                 opened.ChatPage = new PageRouteValueBag { Page = new ListItemBag { Value = Rock.SystemGuid.Page.EXTERNAL_HOMEPAGE } };
 
+                // Somebody else turns AI off while this screen is open and still shows it on.
+                Assert.IsTrue( opened.IsAiConnectionAllowed );
+                ChatPlatformConfigurationService.SaveChurchSettings( new ChatPlatformConfiguration(), new[] { nameof( opened.IsAiConnectionAllowed ) } );
+
                 BlockActionResult saved;
                 using ( var rockContext = new RockContext() )
                 {
-                    saved = CreateBlock( rockContext ).SaveConfiguration( opened );
+                    saved = CreateBlock( rockContext ).SaveConfiguration( new ValidPropertiesBox<ChatConfigurationBag>
+                    {
+                        Bag = opened,
+                        ValidProperties = new List<string> { "chatPage" }
+                    } );
                 }
 
                 Assert.AreEqual( HttpStatusCode.OK, saved.StatusCode, saved.Error );
-                var line = saved.Content as ChatMissedEmailStatusBag;
+                var line = ( saved.Content as ChatConfigurationBag )?.MissedEmailStatus;
                 Assert.IsNotNull( line, "the save answers with no line, so the screen keeps the one it opened with" );
                 Assert.AreNotEqual( NoChatPageLine, line.Message, "the line still asks for the page just chosen" );
+
+                Assert.IsFalse( ( ( ChatConfigurationBag ) saved.Content ).IsAiConnectionAllowed, "the save answers with what is stored, not with what the screen showed" );
+                Assert.IsFalse( Load().IsAiConnectionAllowed, "the save turned AI back on" );
 
                 var reopened = Load().MissedEmailStatus;
                 Assert.AreEqual( reopened.Heading, line.Heading, "the save's line is the one the screen would open with" );

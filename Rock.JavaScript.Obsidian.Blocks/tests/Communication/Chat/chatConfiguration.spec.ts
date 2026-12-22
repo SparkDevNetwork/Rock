@@ -18,7 +18,7 @@ import { flushPromises, mount, shallowMount } from "@vue/test-utils";
 import ChatConfiguration from "../../../src/Communication/Chat/chatConfiguration.obs";
 import CheckBox from "@Obsidian/Controls/checkBox.obs";
 import { credentialUnreadableSentence as cardSentence } from "../../../src/Administration/SparkConnectedServices/chatViewModel.partial";
-import { anotherDatabaseSentences, credentialUnreadableSentence, hasUnsavedChanges, rockMovedQuestion, toBag, toEmptyState, toFormModel } from "../../../src/Communication/Chat/ChatConfiguration/viewModel.partial";
+import { anotherDatabaseSentences, credentialUnreadableSentence, hasUnsavedChanges, rockMovedQuestion, toBag, toEmptyState, toFormModel, toSaveBox } from "../../../src/Communication/Chat/ChatConfiguration/viewModel.partial";
 
 const mockConfig: Record<string, unknown> = { isChatConfigured: true };
 const mockInvoke = jest.fn();
@@ -56,9 +56,9 @@ describe("chat configuration access", () => {
     });
 });
 
-function draw(arePointsEnabled: boolean | null, isEditable = true): ReturnType<typeof mount> {
+function draw(arePointsEnabled: boolean | null, isEditable = true, settings: Record<string, unknown> = {}): ReturnType<typeof mount> {
     mockConfig.isEditable = isEditable;
-    mockConfig.configuration = { ...bag(), arePointsEnabled };
+    mockConfig.configuration = { ...bag(), arePointsEnabled, ...settings };
     const slot = { template: "<div><slot /></div>" };
 
     return mount(ChatConfiguration, {
@@ -147,7 +147,7 @@ describe("Chat Points", () => {
         mockInvoke.mockResolvedValueOnce({ isSuccess: true });
         await wrapper.get(".chat-configuration-settings").trigger("submit");
         await flushPromises();
-        expect(mockInvoke.mock.calls[mockInvoke.mock.calls.length - 1][1].bag).not.toHaveProperty("arePointsEnabled");
+        expect(mockInvoke.mock.calls[mockInvoke.mock.calls.length - 1][1].box.bag).not.toHaveProperty("arePointsEnabled");
         wrapper.unmount();
     });
 
@@ -159,7 +159,7 @@ describe("Chat Points", () => {
         mockInvoke.mockResolvedValueOnce({ isSuccess: false, errorMessage: "The chat platform did not confirm Chat Points." });
         await wrapper.get(".chat-configuration-settings").trigger("submit");
         await flushPromises();
-        expect(mockInvoke).toHaveBeenCalledWith("SaveConfiguration", { bag: expect.objectContaining({ arePointsEnabled: true }) });
+        expect(mockInvoke).toHaveBeenCalledWith("SaveConfiguration", { box: { bag: { arePointsEnabled: true }, validProperties: ["arePointsEnabled"] } });
         expect(wrapper.text()).toContain("did not confirm");
         expect(wrapper.text()).not.toContain("Settings saved.");
 
@@ -168,7 +168,7 @@ describe("Chat Points", () => {
         mockInvoke.mockResolvedValueOnce({ isSuccess: true });
         await wrapper.get(".chat-configuration-settings").trigger("submit");
         await flushPromises();
-        expect(mockInvoke).toHaveBeenLastCalledWith("SaveConfiguration", { bag: expect.objectContaining({ arePointsEnabled: false }) });
+        expect(mockInvoke).toHaveBeenLastCalledWith("SaveConfiguration", { box: { bag: { arePointsEnabled: false }, validProperties: ["arePointsEnabled"] } });
         expect(wrapper.text()).toContain("Settings saved.");
         wrapper.unmount();
     });
@@ -187,7 +187,7 @@ describe("AI May Connect to Chat", () => {
         await wrapper.get(".chat-configuration-settings").trigger("submit");
         await flushPromises();
 
-        expect(mockInvoke).toHaveBeenLastCalledWith("SaveConfiguration", { bag: expect.objectContaining({ isAiConnectionAllowed: true }) });
+        expect(mockInvoke).toHaveBeenLastCalledWith("SaveConfiguration", { box: { bag: { isAiConnectionAllowed: true }, validProperties: ["isAiConnectionAllowed"] } });
         wrapper.unmount();
     });
 
@@ -195,6 +195,83 @@ describe("AI May Connect to Chat", () => {
         const wrapper = draw(false, false);
         expect(aiBox(wrapper).attributes("disabled")).toBeDefined();
         wrapper.unmount();
+    });
+});
+
+describe("a page opened before somebody else saved", () => {
+    const othersChanged = "Other settings were changed since you opened this page; they are shown now.";
+    const box = (wrapper: ReturnType<typeof draw>, label: string): ReturnType<typeof wrapper.get> => wrapper.findAllComponents(CheckBox)
+        .find(control => control.props("label") === label)!.get("input");
+    const isOn = (wrapper: ReturnType<typeof draw>, label: string): boolean => (box(wrapper, label).element as HTMLInputElement).checked;
+
+    async function save(wrapper: ReturnType<typeof draw>, stored?: Record<string, unknown>): Promise<unknown> {
+        mockInvoke.mockClear();
+        mockInvoke.mockResolvedValueOnce({ isSuccess: true, data: stored });
+        await wrapper.get(".chat-configuration-settings").trigger("submit");
+        await flushPromises();
+        expect(mockInvoke).toHaveBeenCalledWith("SaveConfiguration", expect.anything());
+        return mockInvoke.mock.calls[0][1].box;
+    }
+
+    it("sends only its own change, shows the AI switch somebody turned off, and says so", async () => {
+        const wrapper = draw(true, true, { isAiConnectionAllowed: true });
+        expect(isOn(wrapper, "AI May Connect to Chat")).toBe(true);
+        await box(wrapper, "GIFs Are Enabled").setValue(false);
+
+        const stored = { ...bag(), arePointsEnabled: false, areGifsEnabled: false, isAiConnectionAllowed: false };
+        expect(await save(wrapper, stored)).toEqual({ bag: { areGifsEnabled: false }, validProperties: ["areGifsEnabled"] });
+        expect(isOn(wrapper, "AI May Connect to Chat")).toBe(false);
+        expect(isOn(wrapper, "Chat Points Are Enabled")).toBe(false);
+        expect(isOn(wrapper, "GIFs Are Enabled")).toBe(false);
+        expect(wrapper.text()).toContain(othersChanged);
+
+        // What was just shown is where the next save starts from.
+        expect(await save(wrapper, stored)).toEqual({ bag: {}, validProperties: [] });
+        expect(wrapper.text()).toContain("Settings saved.");
+        expect(wrapper.text()).not.toContain(othersChanged);
+        wrapper.unmount();
+    });
+
+    it("says nothing of others when only its own settings moved, or Rock tidied what it sent", async () => {
+        const wrapper = draw(true, true, { profileCardLavaTemplate: "x" });
+        wrapper.findComponent({ name: "CodeEditor" }).vm.$emit("update:modelValue", "   ");
+
+        expect(await save(wrapper, { ...bag(), arePointsEnabled: true, profileCardLavaTemplate: null }))
+            .toEqual({ bag: { profileCardLavaTemplate: "   " }, validProperties: ["profileCardLavaTemplate"] });
+        expect(wrapper.text()).toContain("Settings saved.");
+        expect(wrapper.text()).not.toContain(othersChanged);
+        wrapper.unmount();
+    });
+
+    it("does not take Chat Points going unread for a change", async () => {
+        const wrapper = draw(true);
+        await box(wrapper, "GIFs Are Enabled").setValue(false);
+        await save(wrapper, { ...bag(), arePointsEnabled: null, areGifsEnabled: false });
+
+        expect(wrapper.text()).toContain("could not reach the chat platform");
+        expect(box(wrapper, "Chat Points Are Enabled").attributes("disabled")).toBeDefined();
+        expect(wrapper.text()).not.toContain(othersChanged);
+
+        // Drawn unchecked, but no save may turn points off for it.
+        expect(await save(wrapper)).toEqual({ bag: {}, validProperties: [] });
+        wrapper.unmount();
+    });
+
+    it("locks every switch while a save is on its way, so its answer takes no edit away", async () => {
+        const wrapper = draw(true);
+        mockInvoke.mockReturnValueOnce(new Promise(() => undefined));
+        await wrapper.get(".chat-configuration-settings").trigger("submit");
+        await flushPromises();
+
+        expect(wrapper.findAll("input[type=checkbox]").map(input => input.attributes("disabled") !== undefined)).not.toContain(false);
+        wrapper.unmount();
+    });
+
+    it("clears a setting by naming it, since nothing in its place would read as not sent", () => {
+        const saved = toFormModel(bag());
+
+        expect(toSaveBox({ ...saved, minimumAge: null, chatPage: null }, saved))
+            .toEqual({ bag: { minimumAge: null, chatPage: null }, validProperties: ["minimumAge", "chatPage"] });
     });
 });
 
@@ -221,7 +298,7 @@ function bag(): Record<string, unknown> {
 }
 
 describe("chatConfiguration view model", () => {
-    it("omits an unavailable switch and saves on again to restore a deleted attribute", () => {
+    it("omits an unavailable switch and sends it only when it was changed here", () => {
         const unavailable = toFormModel(bag());
         expect(unavailable.arePointsEnabled).toBeNull();
         expect(toBag(unavailable)).not.toHaveProperty("arePointsEnabled");
@@ -229,9 +306,11 @@ describe("chatConfiguration view model", () => {
         const saved = toFormModel({ ...bag(), arePointsEnabled: false });
         const form = { ...saved, arePointsEnabled: true };
         expect(hasUnsavedChanges(form, saved)).toBe(true);
-        expect(toBag(form, saved)).toEqual({ ...toBag(saved, saved), arePointsEnabled: true });
-        expect(toBag(form, form).arePointsEnabled).toBe(true);
-        expect(toBag(saved, form).arePointsEnabled).toBe(false);
+        expect(toSaveBox(form, saved)).toEqual({ bag: { arePointsEnabled: true }, validProperties: ["arePointsEnabled"] });
+        // The page may have been opened before somebody turned them off, and Rock restores a
+        // missing report attribute itself.
+        expect(toSaveBox(form, form)).toEqual({ bag: {}, validProperties: [] });
+        expect(toSaveBox(saved, form)).toEqual({ bag: { arePointsEnabled: false }, validProperties: ["arePointsEnabled"] });
     });
 
     it("shows every church owned setting the box carried", () => {

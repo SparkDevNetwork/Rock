@@ -472,7 +472,7 @@ DROP TABLE #Seeded;",
             var stored = SystemSettings.GetValue( Rock.SystemKey.SystemSetting.CHAT_PLATFORM_CONFIGURATION );
             _restores.Add( context => SystemSettings.SetValue( Rock.SystemKey.SystemSetting.CHAT_PLATFORM_CONFIGURATION, stored ) );
 
-            ChatPlatformConfigurationService.SaveChurchSettings( configuration );
+            ChatPlatformConfigurationService.SaveChurchSettings( configuration, ChatPlatformConfigurationService.ChurchSettings.Keys );
             ChatPlatformConfigurationService.SavePlatformCredentials( new ConnectedServicesChatEntry
             {
                 TenantId = configuration.TenantId.Value,

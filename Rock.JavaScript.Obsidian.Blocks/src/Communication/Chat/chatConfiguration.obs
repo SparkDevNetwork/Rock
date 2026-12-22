@@ -50,7 +50,7 @@
                                   label="Chat Points Are Enabled"
                                   help="Whether people can give each other points in channels. Each person's total is also kept in the Person attribute &quot;Chat Points&quot; for reports."
                                   :disabled="isSaving || !isEditable || form.arePointsEnabled === null"
-                                  @update:modelValue="form.arePointsEnabled = $event" />
+                                  @update:modelValue="onPointsChanged" />
                         <p v-if="form.arePointsEnabled === null" class="text-muted">
                             {{ config.configuration?.pointsUnavailableReason ?? "Rock could not reach the chat platform or it does not support Chat Points yet." }}
                         </p>
@@ -177,7 +177,7 @@
 
 <script setup lang="ts">
     import { computed, ref } from "vue";
-    import { anotherDatabaseSentences, hasUnsavedChanges, rockMovedQuestion, toBag, toEmptyState, toFormModel } from "./ChatConfiguration/viewModel.partial";
+    import { anotherDatabaseSentences, hasUnsavedChanges, isChangedElsewhere, rockMovedQuestion, toEmptyState, toFormModel, toSaveBox } from "./ChatConfiguration/viewModel.partial";
     import CheckBox from "@Obsidian/Controls/checkBox.obs";
     import ChatSyncNowButton from "@Obsidian/Controls/Internal/chatSyncNowButton.obs";
     import DataViewPicker from "@Obsidian/Controls/dataViewPicker.obs";
@@ -197,6 +197,7 @@
     import { confirm } from "@Obsidian/Utility/dialogs";
     import { makeUrlRedirectSafe } from "@Obsidian/Utility/url";
     import { ChatConfigurationInitializationBox } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationInitializationBox";
+    import { ChatConfigurationBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationBag";
     import { ChatMissedEmailStatusBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatMissedEmailStatusBag";
 
     const config = useConfigurationValues<ChatConfigurationInitializationBox>();
@@ -236,8 +237,8 @@
     // #region Event Handlers
 
     /**
-     * Stores the settings. Only the church's own settings are sent: the platform half
-     * is shown from the box and never travels back.
+     * Stores the settings changed here, then shows them all as they are stored, since somebody
+     * else may have changed others while this page was open.
      */
     async function onSave(): Promise<void> {
         if (isSaving.value || !isEditable) {
@@ -248,19 +249,24 @@
             isSaving.value = true;
             message.value = "";
 
-            const bag = toBag(form.value, savedForm.value);
+            const box = toSaveBox(form.value, savedForm.value);
+            const loaded = { ...savedForm.value };
 
             // Until confirmed, even a change back to the original switch needs a fresh save.
-            if (bag.arePointsEnabled != null) {
+            if (box.bag.arePointsEnabled != null) {
                 savedForm.value.arePointsEnabled = null;
             }
 
-            const result = await invokeBlockAction<ChatMissedEmailStatusBag>("SaveConfiguration", { bag });
+            const result = await invokeBlockAction<ChatConfigurationBag>("SaveConfiguration", { box });
 
             if (result.isSuccess) {
-                savedForm.value = { ...form.value };
-                missedEmailStatus.value = result.data ?? null;
-                message.value = "Settings saved.";
+                const stored = result.data ? toFormModel(result.data) : { ...form.value };
+                form.value = stored;
+                savedForm.value = { ...stored };
+                missedEmailStatus.value = result.data?.missedEmailStatus ?? null;
+                message.value = isChangedElsewhere(stored, loaded, box.validProperties)
+                    ? "Settings saved. Other settings were changed since you opened this page; they are shown now."
+                    : "Settings saved.";
                 messageAlertType.value = AlertType.Success;
             }
             else {
@@ -274,6 +280,18 @@
         }
         finally {
             isSaving.value = false;
+        }
+    }
+
+    /**
+     * Takes the Chat Points switch as it was pressed. The check box also reports its own redraw, which
+     * for a switch that could not be read would otherwise become an off to save.
+     *
+     * @param isEnabled Whether the box is checked.
+     */
+    function onPointsChanged(isEnabled: boolean): void {
+        if (form.value.arePointsEnabled !== null) {
+            form.value.arePointsEnabled = isEnabled;
         }
     }
 
