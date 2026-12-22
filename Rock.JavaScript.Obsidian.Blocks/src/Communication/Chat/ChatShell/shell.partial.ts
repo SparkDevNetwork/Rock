@@ -866,8 +866,9 @@ export function createChatShell(options: ShellOptions): ChatShell {
         },
         onSaved: (channelId, result) => {
             const sentAt = savesSentAt.get(result);
-            applySave(channelId, result, sentAt);
+            // noted first, so a sidebar the answer asks for is not then told the answer again
             live.noteSave(channelId, result, sentAt);
+            applySave(channelId, result, sentAt);
         },
         // The newest message on the person's screen, told once a turn: the one word that a message
         // was read here. The other tabs take it, and so does this tab's sidebar, by the same route
@@ -895,10 +896,10 @@ export function createChatShell(options: ShellOptions): ChatShell {
         max: () => session.settings().limits.mark_all_max,
         call,
         saved: (saves, sentAt) => {
-            applySaves(saves, sentAt);
             for (const save of saves) {
                 live.noteSave(save.channelId, save.result, sentAt);
             }
+            applySaves(saves, sentAt);
         },
         reload: () => live.reloadSidebar(),
         release: () => tracker.release(),
@@ -990,8 +991,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
             },
             // The answer is a save's, laid on the row as one; the open room's strip takes its count.
             answered: (channelId, answer, sentAt) => {
-                applySave(channelId, answer, sentAt);
                 live.noteSave(channelId, answer, sentAt);
+                applySave(channelId, answer, sentAt);
                 if (channelId === state.activeChannelId && answer.first_unread_id !== null && answer.read_cursor !== null) {
                     timelines.markUnread(channelId, answer.first_unread_id, answer.read_cursor, answer.unread_count, answer.last_message_id);
                 }

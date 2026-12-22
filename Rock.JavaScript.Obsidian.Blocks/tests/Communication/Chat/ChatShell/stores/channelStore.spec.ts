@@ -984,42 +984,74 @@ describe("a read position marked unread", () => {
     });
 });
 
-// A save's answer can come back after the platform has told every device of something later. What it
-// says of the read state is then old; the newest message it names is still how a deleted one leaves.
-describe("a save's answer after a later word of the room's read state", () => {
+// The platform's signals can arrive late, out of order or not at all, so one that came while a save
+// was out may be older or newer than its answer. Where the two agree the answer adds nothing; where
+// a mark unread and a read disagree, the page keeps its own person's act and reads the sidebar.
+describe("a save's answer after a signal that came while it was out", () => {
     const marked = { channel_id: one, read_cursor: 8, last_message_id: 10, is_marked_unread: true, first_unread_id: 9, unread_count: 2, mention_count: 1, all_mention_count: 0 };
     const read = { read_cursor: 10, last_message_id: 10, is_marked_unread: false };
+    const mention = (s: ReturnType<typeof createChannelStore>, id: number): void => s.applyPersonalEvent("channel.mention", { channel_id: one, message_id: id, parent_id: null, in_channel: true, all: false });
 
-    test("a read's answer leaves the room another device marked unread since as it was marked", () => {
-        const { store: s } = store();
+    test.each([
+        ["a mark, after a read's signal", marked, { channel_id: one, ...read }],
+        ["a read, after a mark's signal", read, marked],
+        ["a mark, after another mark's signal", marked, { ...marked, read_cursor: 6, first_unread_id: 7 }]
+    ])("%s, shows what was done here and reads the sidebar once", (_case, answer, signal) => {
+        const { store: s, reloads } = store();
         s.setSidebar([row(one, { read_cursor: 8, last_message_id: 10, is_unread: true, mention_count: 1 })]);
         const sentAt = s.saveSent();
 
-        s.applyPersonalEvent("channel.read", { channel_id: one, ...read });
-        s.applyPersonalEvent("channel.read", marked);
-        s.applyMarkRead(one, read, sentAt);
+        s.applyPersonalEvent("channel.read", signal);
+        expect(reloads()).toBe(0);
+        s.applyMarkRead(one, answer, sentAt);
 
-        expect(s.rowOf(one)).toEqual(expect.objectContaining({ read_cursor: 8, is_unread: true, is_marked_unread: true, mention_count: 1 }));
+        expect(s.rowOf(one)).toEqual(expect.objectContaining({ read_cursor: answer.read_cursor, is_marked_unread: answer.is_marked_unread, is_unread: answer.is_marked_unread }));
+        expect(reloads()).toBe(1);
     });
 
-    test("a save set out after that word is taken, and so is one only this browser's tabs have spoken since", () => {
-        const { store: s } = store();
-        s.setSidebar([row(one, { read_cursor: 8, last_message_id: 10, is_unread: true })]);
+    test("an ordinary read never reads the sidebar, whatever read's signal comes before its answer", () => {
+        const { store: s, reloads } = store();
+        s.setSidebar([row(one, { read_cursor: 6, last_message_id: 10, is_unread: true })]);
+
+        for (const heard of [8, 10]) {
+            const sentAt = s.saveSent();
+            s.applyPersonalEvent("channel.read", { channel_id: one, read_cursor: 10 });
+            s.applyPersonalEvent("channel.read", { channel_id: one, ...read, read_cursor: heard });
+            s.applyMarkRead(one, read, sentAt);
+        }
+
+        expect(s.rowOf(one)).toEqual(expect.objectContaining({ read_cursor: 10, is_unread: false }));
+        expect(reloads()).toBe(0);
+    });
+
+    test("a signal from before the save set out is no question", () => {
+        const { store: s, reloads } = store();
 
         s.applyPersonalEvent("channel.read", marked);
+        s.applyMarkRead(one, read, s.saveSent());
+
+        expect(s.rowOf(one)).toEqual(expect.objectContaining({ read_cursor: 10, is_unread: false, is_marked_unread: false }));
+        expect(reloads()).toBe(0);
+    });
+
+    // A mention of a message newer than the mark knew of is not in its count; one it knew of may be.
+    test.each([[11, 0], [10, 1]])("a mark's answer keeps a mention of message %i counted since its signal, and reads the sidebar %i times", (id, times) => {
+        const { store: s, reloads } = store();
         const sentAt = s.saveSent();
-        // a tab's word names a position only, which the platform has not stored yet
-        s.applyPersonalEvent("channel.read", { channel_id: one, read_cursor: 9 });
-        s.applyMarkRead(one, read, sentAt);
 
-        expect(s.rowOf(one)).toEqual(expect.objectContaining({ read_cursor: 10, is_unread: false, is_marked_unread: false, mention_count: 0 }));
+        s.applyPersonalEvent("channel.read", marked);
+        mention(s, id);
+        s.applyMarkRead(one, marked, sentAt);
+
+        expect(s.rowOf(one)?.mention_count).toBe(2);
+        expect(reloads()).toBe(times);
     });
 
-    test("the answer still walks the row back from a deleted message, and drops the mention it held", () => {
+    test("a read's answer still walks the row back from a deleted message, and drops the mention it held", () => {
         const { store: s } = store();
         s.setSidebar([row(one, { read_cursor: 8, last_message_id: 10, is_unread: true })]);
         s.applyPersonalEvent("channel.unread", { channel_id: one, message_id: 11 });
-        s.applyPersonalEvent("channel.mention", { channel_id: one, message_id: 11, parent_id: null, in_channel: true, all: false });
+        mention(s, 11);
         const sentAt = s.saveSent();
 
         s.applyPersonalEvent("channel.read", { channel_id: one, ...read });
