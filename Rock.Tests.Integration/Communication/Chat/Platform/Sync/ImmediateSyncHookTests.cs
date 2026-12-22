@@ -1042,6 +1042,55 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             }
         }
 
+        [TestMethod]
+        [DataRow( HttpStatusCode.BadRequest, DisplayName = "a 400" )]
+        [DataRow( ( HttpStatusCode ) 422, DisplayName = "a 422" )]
+        public void ARefusalThatIsNotChatsOwnIsOneRequestAndSentAgain( HttpStatusCode status )
+        {
+            using ( var scene = new Scene() )
+            {
+                var fixture = scene.Fixture;
+                var room = AddKnownRoom( fixture, "Room behind a gateway", 40, out var people );
+                scene.Platform.PushStatus = status;
+                scene.Platform.PushCode = null;
+                scene.Override.ResendDelay = TimeSpan.FromSeconds( 3 );
+
+                TurnChatOnInRequest( room );
+
+                Assert.AreEqual( 1, scene.WaitForPushes().Count, "no row was refused, so there is none to look for" );
+                Assert.AreEqual( 0, scene.Override.Warnings.Count, "and nobody's rows are to blame" );
+
+                scene.Platform.PushStatus = HttpStatusCode.OK;
+                WaitUntil( () => MemberAliases( scene.Platform.Taken.ToList(), room ).Count == people.Count, "the change is owed until chat itself answers" );
+            }
+        }
+
+        [TestMethod]
+        [DataRow( "sync.bad_payload", "PT422", DisplayName = "by the sync" )]
+        [DataRow( "value too long for type character varying(100)", "22001", DisplayName = "by the database" )]
+        public void ARoomWhoseEveryRowIsRefusedCostsFewRequests( string code, string sqlState )
+        {
+            using ( var scene = new Scene() )
+            {
+                var fixture = scene.Fixture;
+                var room = AddKnownRoom( fixture, "Refused room", 300, out _ );
+                scene.Platform.PushStatus = HttpStatusCode.BadRequest;
+                scene.Platform.PushCode = code;
+                scene.Platform.PushSqlState = sqlState;
+                scene.Override.ResendDelay = TimeSpan.FromMilliseconds( 200 );
+
+                TurnChatOnInRequest( room );
+
+                var sent = scene.WaitForPushes().Count;
+                Assert.IsTrue( sent > 10 && sent <= 45, $"a refused row is looked for, but not one by one through a room that is refused whole; {sent} requests" );
+                Assert.IsTrue( scene.Override.Warnings.Count > 0, "somebody is told" );
+                Assert.IsTrue( scene.Override.Warnings.Any( w => w.Contains( " more, which it was sent with" ) ), "and how many were not looked at one by one" );
+
+                Thread.Sleep( 1000 );
+                Assert.AreEqual( sent, scene.Platform.Pushes.Count, "nothing refused is sent again as it stands" );
+            }
+        }
+
         /// <summary>
         /// A room chat already knows, with this many people in it.
         /// </summary>
@@ -1672,9 +1721,15 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             public HttpStatusCode PushStatus { get; set; } = HttpStatusCode.OK;
 
             /// <summary>
-            /// The code a push that is not taken is refused with.
+            /// The code a push that is not taken is refused with, or null for an empty answer, as a
+            /// gateway in front of the platform gives.
             /// </summary>
             public string PushCode { get; set; } = "the stand-in refused";
+
+            /// <summary>
+            /// The database's own code beside it.
+            /// </summary>
+            public string PushSqlState { get; set; } = "XX000";
 
             /// <summary>
             /// How many rows of each section a push that is taken was too late for.
@@ -1755,7 +1810,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
 
                 if ( PushStatus != HttpStatusCode.OK )
                 {
-                    return Answer( PushStatus, "{\"code\":\"XX000\",\"message\":\"" + PushCode + "\",\"details\":null,\"hint\":null}" );
+                    return Answer( PushStatus, PushCode == null ? string.Empty : "{\"code\":\"" + PushSqlState + "\",\"message\":\"" + PushCode + "\",\"details\":null,\"hint\":null}" );
                 }
 
                 if ( RefusedAlias.HasValue && body.IndexOf( RefusedAlias.Value.ToString(), StringComparison.OrdinalIgnoreCase ) >= 0 )

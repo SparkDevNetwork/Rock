@@ -583,7 +583,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                                 return PushOutcome.OutOfReach;
                             }
 
-                            return IsRowRefusal( response.StatusCode, code ) ? PushOutcome.Refused : PushOutcome.Pending;
+                            return IsRowRefusal( response.StatusCode, code, ( string ) body?["code"] ) ? PushOutcome.Refused : PushOutcome.Pending;
                         }
                     }
                 }
@@ -622,17 +622,32 @@ namespace Rock.Communication.Chat.Platform.Sync
             }
 
             /// <summary>
-            /// Whether a refusal is about the rows a push carries rather than about the platform or
-            /// another write under way, which can come right without a row changing.
+            /// Whether a refusal is the platform's own word about the rows a push carries. A gateway
+            /// can answer with the same status and nothing said, which is about no row and comes
+            /// right without one changing.
             /// </summary>
             /// <param name="status">The response's status.</param>
             /// <param name="code">The code the platform named.</param>
-            /// <returns>True where the same rows would be refused again.</returns>
-            private static bool IsRowRefusal( HttpStatusCode status, string code )
+            /// <param name="sqlState">The database's own code, or null where the answer is not the data API's.</param>
+            /// <returns>True where the same rows would be refused again, and fewer of them may not be.</returns>
+            private static bool IsRowRefusal( HttpStatusCode status, string code, string sqlState )
             {
-                return status == HttpStatusCode.BadRequest
-                    || status == HttpStatusCode.RequestEntityTooLarge
-                    || ( int ) status == 422;
+                // Fewer rows are what cures a body that is too large, whoever says so.
+                if ( status == HttpStatusCode.RequestEntityTooLarge )
+                {
+                    return true;
+                }
+
+                if ( status != HttpStatusCode.BadRequest && ( int ) status != 422 )
+                {
+                    return false;
+                }
+
+                // The sync's own refusals, and the database's of a value or by a constraint, which
+                // are its classes 22 and 23.
+                return code.StartsWith( "sync.", StringComparison.Ordinal )
+                    || ( sqlState != null
+                        && ( sqlState.StartsWith( "22", StringComparison.Ordinal ) || sqlState.StartsWith( "23", StringComparison.Ordinal ) ) );
             }
 
             /// <summary>

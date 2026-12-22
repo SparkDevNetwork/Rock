@@ -62,6 +62,11 @@ namespace Rock.Communication.Chat.Platform.Sync
         // for a person with several aliases, so a part this size stays under the ceiling. An estimate.
         private const int PushPartKeys = 1000;
 
+        // How many parts in a row chat may refuse before the rest are no longer halved. Finding one
+        // refused row among a part's most keys takes eleven, and where every row is refused, as by a
+        // fault in the room itself, halving on would cost two pushes for each person in it.
+        private const int RefusalsInARow = 32;
+
         // The request alone, sign-in included; the projection read before it has its own limit.
         internal static readonly TimeSpan BackgroundPushTimeout = TimeSpan.FromSeconds( 10 );
 
@@ -995,6 +1000,7 @@ namespace Rock.Communication.Chat.Platform.Sync
         {
             var untaken = new ImmediateChanges();
             var isAnyRefused = false;
+            var refusedInARow = 0;
             var parts = new Stack<ImmediateChanges>();
 
             try
@@ -1020,15 +1026,22 @@ namespace Rock.Communication.Chat.Platform.Sync
                     return (untaken, isAnyRefused, true);
                 }
 
-                if ( outcome == PushOutcome.Pending )
+                if ( outcome == PushOutcome.Applied )
+                {
+                    refusedInARow = 0;
+                }
+                else if ( outcome == PushOutcome.Pending )
                 {
                     untaken.Add( part );
                 }
-                else if ( outcome != PushOutcome.Applied )
+                else
                 {
+                    refusedInARow += outcome == PushOutcome.Refused ? 1 : 0;
+
                     // Too large, or holding a row the platform refuses. Halved until the parts fit,
-                    // or until the refused row is alone and everything beside it has landed.
-                    if ( part.KeyCount > 1 && outcome != PushOutcome.RefusedWhole )
+                    // or until the refused row is alone and everything beside it has landed, or
+                    // until so many are refused in a row that no row stands out to be found.
+                    if ( part.KeyCount > 1 && outcome != PushOutcome.RefusedWhole && refusedInARow < RefusalsInARow )
                     {
                         foreach ( var half in part.Halves() )
                         {
@@ -1187,11 +1200,12 @@ namespace Rock.Communication.Chat.Platform.Sync
         private static void WarnRefused( ImmediateChanges key )
         {
             var warning = string.Format(
-                "The chat platform refused the rows of {0}. They are not sent again until they change; the next full chat sync states them again.",
+                "The chat platform refused the rows of {0}{1}. They are not sent again until they change; the next full chat sync states them again.",
                 key.PersonIds.Select( id => "person " + id )
                     .Concat( key.GroupGuids.Concat( key.ChannelGuids ).Select( guid => "group " + guid ) )
                     .Concat( key.MemberKeys.Select( k => string.Format( "person {0} in group {1}", k.PersonId, k.GroupGuid ) ) )
-                    .First() );
+                    .First(),
+                key.KeyCount > 1 ? string.Format( " and of {0} more, which it was sent with", key.KeyCount - 1 ) : string.Empty );
 
             Warn( warning );
         }
