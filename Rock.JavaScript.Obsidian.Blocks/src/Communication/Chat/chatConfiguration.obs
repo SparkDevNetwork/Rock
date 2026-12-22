@@ -6,7 +6,7 @@
 
     <Panel v-else type="block" title="Chat Configuration">
 
-        <NotificationBox v-if="config.isOnAnotherDatabase" :alertType="AlertType.Warning" heading="Chat is paused on this Rock">
+        <NotificationBox v-if="config.isOnAnotherDatabase" class="text-interface-stronger" :alertType="AlertType.Warning" heading="Chat is paused on this Rock">
             <p v-for="sentence in anotherDatabaseSentences" :key="sentence">{{ sentence }}</p>
             <p v-if="message">{{ message }}</p>
             <RockButton v-if="isEditable" class="margin-t-md" :btnType="BtnType.Primary" :disabled="isSaving" @click="onRockMoved">We moved this Rock</RockButton>
