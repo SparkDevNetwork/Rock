@@ -27,6 +27,7 @@ using Newtonsoft.Json.Linq;
 
 using Rock.Enums.AI.Agent;
 using Rock.Model;
+using Rock.Tests.Shared.TestAccess.Chat;
 
 namespace Rock.AI.Agent.Tests.Skills.RockChatSkill;
 
@@ -215,6 +216,84 @@ public partial class RockChatSkillTests
         StringAssert.Contains( Instructions( answer ), "Replies could not be read in time." );
     }
 
+    [TestMethod]
+    public async Task AReplyAlsoShownInTheConversation_IsGivenOnce_WithItsConversationsFlag()
+    {
+        var root = Say( Commons, _anna, "Who can drive?" );
+        var kept = Say( Commons, _anna, "Only here", root );
+        var shown = Say( Commons, _anna, "Shown to all", root );
+        _rooms[Commons].Last()["shown_in_channel"] = true;
+        _threadsReadTo[root] = shown;
+        _platform.On( "chat_get_history", a =>
+        {
+            var page = Page( _rooms[Commons].Where( m => ( long ) m["id"] != kept ), a );
+            page["first_unread_id"] = shown;
+            return page;
+        } );
+
+        var answer = Read( await Skill().ListMessages( Key( Commons ) ) );
+
+        CollectionAssert.AreEqual( new[] { "Who can drive?", "Shown to all" }, Words( answer["messages"] ) );
+        CollectionAssert.AreEqual( new[] { "Only here" }, Words( answer["messages"][0]["replies"] ) );
+        Assert.IsTrue( ( bool ) answer["messages"][0]["hasReplies"] );
+        Assert.IsTrue( ( bool ) answer["messages"][1]["isUnread"] );
+
+        // The page before it gives the reply with the message it answers, by the same flag.
+        var newest = Read( await Skill().ListMessages( Key( Commons ), limit: 1 ) );
+        var before = Read( await Skill().ListMessages( Key( Commons ), cursor: ( string ) newest["nextCursor"], limit: 1 ) );
+        CollectionAssert.AreEqual( new[] { false, true }, before["messages"].Single()["replies"].Select( r => ( bool ) r["isUnread"] ).ToList() );
+    }
+
+    [TestMethod]
+    public async Task AFoundReply_IsGivenOnce_AndSaysWhetherItIsNew()
+    {
+        var root = Say( Commons, _anna, "Points, anyone?" );
+        Say( Commons, _anna, "Pete has points", root );
+
+        var messages = Read( await Skill().SearchMessages( "points" ) )["messages"];
+
+        CollectionAssert.AreEqual( new[] { "Pete has points", "Points, anyone?" }, Words( messages ) );
+        Assert.IsTrue( ( bool ) messages[0]["isUnread"] );
+        Assert.IsNull( messages[1]["replies"] );
+    }
+
+    [TestMethod]
+    public async Task AMessage_WhoseNewestRepliesAreAllWithheld_DoesNotSayThatItHasReplies()
+    {
+        var root = Say( Commons, _anna, "Who can drive?" );
+        var plain = Read( await Skill().ListMessages( Key( Commons ) ) ).ToString();
+        Say( Commons, _anna, "One", root );
+        for ( var i = 0; i < 10; i++ )
+        {
+            Say( Commons, _noah, "Hidden", root );
+        }
+
+        _rooms[Commons][0]["repliers"] = new JArray( new JObject { ["person_alias_guid"] = _anna.PrimaryAliasGuid.ToString(), ["nick_name"] = "Anna" } );
+
+        Assert.AreEqual( plain, Read( await Skill().ListMessages( Key( Commons ) ) ).ToString() );
+    }
+
+    [TestMethod]
+    public async Task ANewReplyUnderAnOlderMessage_IsFound_BehindManyThreadsWithOnlyWithheldNews()
+    {
+        var old = Say( Commons, _anna, "Friday or Saturday?" );
+        for ( var i = 0; i < 70; i++ )
+        {
+            Say( Commons, _anna, "Thread " + i );
+        }
+
+        Say( Commons, _anna, "Message" );
+        Say( Commons, _anna, "Saturday it is", old );
+        for ( var i = 1; i <= 70; i++ )
+        {
+            Say( Commons, _noah, "Hidden", 1000 + i );
+        }
+
+        var answer = Read( await Skill().ListMessages( Key( Commons ), limit: 1 ) );
+
+        Assert.AreEqual( "Friday or Saturday?", ( string ) answer["earlierThreads"].Single()["text"] );
+    }
+
     #endregion
 
     #region Unread threads
@@ -260,6 +339,81 @@ public partial class RockChatSkillTests
         Say( NoahDirect, _anna, "Closed reply", closed );
 
         Assert.AreEqual( empty, Read( await Skill().ListUnreadConversations() ).ToString() );
+    }
+
+    [TestMethod]
+    [DataRow( false )]
+    [DataRow( true )]
+    public async Task ListUnread_FindsAnOldThread_BehindManyReadOrWithheldOnes( bool isWithheld )
+    {
+        _sidebar.ForEach( r => r["is_unread"] = false );
+        var old = Say( Commons, _anna, "Who can drive?" );
+        _threadsReadTo[old] = 0;
+        Say( Commons, _anna, "Still nobody?", old );
+        for ( var i = 0; i < 60; i++ )
+        {
+            var root = Say( Commons, _anna, "Thread " + i );
+            var reply = Say( Commons, isWithheld ? _noah : _anna, "Reply", root );
+            _threadsReadTo[root] = isWithheld ? 0 : reply;
+        }
+
+        var answer = Read( await Skill().ListUnreadConversations() );
+
+        Assert.AreEqual( old, ( long ) answer["threads"].Single()["threadMessageId"] );
+        Assert.IsNull( answer["nothingFound"] );
+        Assert.IsNull( answer["instructions"], "that there were others is not told" );
+    }
+
+    [TestMethod]
+    public async Task ListUnread_WithMoreThreadsThanItLists_SaysSo_OnlyWhereTheyMayBeShown()
+    {
+        for ( var i = 0; i < 51; i++ )
+        {
+            var root = Say( Commons, _anna, "Thread " + i );
+            _threadsReadTo[root] = 0;
+            Say( Commons, i == 0 ? _noah : _anna, "Reply", root );
+        }
+
+        var all = Read( await Skill().ListUnreadConversations() );
+        Assert.AreEqual( 50, all["threads"].Count() );
+        Assert.IsNull( all["instructions"], "the one more is withheld" );
+
+        Say( Commons, _anna, "Reply", 1000 );
+        var more = Read( await Skill().ListUnreadConversations() );
+        Assert.AreEqual( 50, more["threads"].Count() );
+        StringAssert.Contains( Instructions( more ), "More threads than these have new replies." );
+    }
+
+    [TestMethod]
+    public async Task ListUnread_TellsOfAMention_HoweverManyRepliesCameAfterIt()
+    {
+        var bea = SeedPerson( "Anna", 50 );
+        var root = Say( Commons, _anna, "Who can drive?" );
+        _threadsReadTo[root] = 0;
+        SayTo( Commons, _anna, "can you?", root );
+        for ( var i = 0; i < 12; i++ )
+        {
+            Say( Commons, bea, "Reply " + i, root );
+        }
+
+        foreach ( var mentionsOnly in new[] { false, true } )
+        {
+            var thread = Read( await Skill().ListUnreadConversations( mentionsOnly ) )["threads"].Single();
+            Assert.IsTrue( ( bool ) thread["mentionsYou"] );
+            // Two people of one name are two.
+            Assert.AreEqual( mentionsOnly ? 1 : 2, thread["newRepliesFrom"].Count( n => ( string ) n == "Anna Decker" ) );
+        }
+    }
+
+    [TestMethod]
+    public async Task ListUnread_NamesAThreadOfARoomThePersonHid()
+    {
+        var root = Say( Commons, _anna, "Who can drive?" );
+        _threadsReadTo[root] = 0;
+        Say( Commons, _anna, "Anybody?", root );
+
+        _sidebar.RemoveAll( r => ( string ) r["channel_id"] == Commons.ToString() );
+        Assert.AreEqual( root, ( long ) Read( await Skill().ListUnreadConversations() )["threads"].Single()["threadMessageId"] );
     }
 
     #endregion
@@ -364,6 +518,42 @@ public partial class RockChatSkillTests
     }
 
     [TestMethod]
+    public async Task ASearchBesideThePersonsName_MatchesWholeWords_AsTheyAreShown()
+    {
+        SayTo( Commons, _anna, "bring carrots" );
+        SayTo( Commons, _anna, "bring the CAR, please" );
+        SayTo( Commons, _anna, "ask for the car" );
+
+        // The id of somebody who may not be named stands in the platform's words and not in the answer.
+        var id = _noah.PrimaryAliasGuid.ToString();
+        _rooms[Commons].Last()["body"] = $"<@{_me.PrimaryAliasGuid}> ask <@{id}> for the car";
+        ( ( JArray ) _rooms[Commons].Last()["pieces"] ).Insert( 1, new JObject { ["type"] = "mention", ["person_alias_guid"] = id, ["nick_name"] = "Noah", ["text"] = "@Noah" } );
+
+        CollectionAssert.AreEqual( new[] { "@Ted Decker@someone ask for the car", "@Ted Decker bring the CAR, please" }, Words( Read( await Skill().SearchMessages( "Ted car" ) )["messages"] ) );
+        CollectionAssert.AreEqual( new[] { "@Ted Decker bring carrots" }, Words( Read( await Skill().SearchMessages( "Ted -car" ) )["messages"] ) );
+        Assert.AreEqual( 0, Read( await Skill().SearchMessages( "Ted " + id.Substring( 0, 8 ) ) )["messages"].Count() );
+    }
+
+    [TestMethod]
+    public async Task ASearchThePlatformCannotRead_IsNotToldAsAMissingConversation()
+    {
+        Say( Commons, _anna, "Hello one" );
+        Say( Commons, _anna, "Hello two" );
+        Say( Commons, _anna, "Hello three" );
+        for ( var i = 0; i < 60; i++ )
+        {
+            Say( Commons, _anna, "Hello " + i );
+        }
+
+        var first = Read( await Skill().SearchMessages( "hello", limit: 50 ) );
+        first = Read( await Skill().SearchMessages( "hello", cursor: ( string ) first["nextCursor"], limit: 1 ) );
+        _platform.On( "chat_search_messages", _ => throw new FakeChatRefusal( "rpc.bad_request" ) );
+
+        AssertRefused( "That cursor does not belong to this request. Ask again without one.", await Skill().SearchMessages( "hello", cursor: ( string ) first["nextCursor"], limit: 1 ) );
+        AssertRefused( "Search for at least one word, and up to 8.", await Skill().SearchMessages( "??" ) );
+    }
+
+    [TestMethod]
     public async Task ASearchForOtherWords_ReadsNoMentions()
     {
         SayTo( Commons, _anna, "can you bring chairs?" );
@@ -415,6 +605,9 @@ public partial class RockChatSkillTests
 
         AssertSuccess( closed );
         Assert.AreEqual( none, Json( closed ) );
+
+        // One question more would tell by the time it takes.
+        Assert.AreEqual( 0, _platform.CallsOf( "chat_ai_get_past_people" ).Count );
         Assert.AreEqual( asked, _platform.CallsOf( "chat_ai_prepare_message" ).Last().ToString() );
         AssertRefused( NotFound, await Skill().ListMessages( Key( AnnaDirect ) ) );
         AssertRefused( NotFound, await Skill().AddOrUpdateMessageDraft( "Hi", Key( AnnaDirect ) ) );

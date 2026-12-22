@@ -39,9 +39,9 @@ internal sealed partial class RockChatSkill
     private const int MaxConversations = 100;
 
     /// <summary>
-    /// How many of the threads the person follows are looked at for new replies, the newest first.
+    /// The most threads one answer lists.
     /// </summary>
-    private const int MaxFollowedThreads = 50;
+    private const int MaxThreads = 50;
 
     #endregion
 
@@ -62,8 +62,9 @@ internal sealed partial class RockChatSkill
         return RunAsync( "listed_unread", 0, null, async reading =>
         {
             var sidebar = await reading.CallAsync( "chat_get_bootstrap", new JObject { ["p_campus_only"] = false, ["p_status"] = false } );
+            var blocked = new HashSet<Guid?>( Rows( sidebar["channels"] ).Where( r => ( string ) r["can_post_code"] == "authz.dm_blocked" ).Select( r => ReadGuid( r["channel_id"] ) ) );
             var rows = Rows( sidebar["channels"] )
-                .Where( r => ( string ) r["can_post_code"] != "authz.dm_blocked" && ReadGuid( r["channel_id"] ).HasValue )
+                .Where( r => ReadGuid( r["channel_id"] ).HasValue && !blocked.Contains( ReadGuid( r["channel_id"] ) ) )
                 .ToDictionary( r => ReadGuid( r["channel_id"] ).Value, r => ( bool? ) r["is_unread"] == true );
 
             // Asked before the mentions, so a call whose time runs out among them still has a list to give.
@@ -82,11 +83,16 @@ internal sealed partial class RockChatSkill
                 } )
                 .ToList();
 
-            var threads = await ReadUnreadThreadsAsync( reading, known, mentionsOnly );
+            var threads = await ReadUnreadThreadsAsync( reading, blocked, mentionsOnly );
             var nothingFound = mentionsOnly
                 ? "No unread mention was found in what AI may see. That does not mean that there is none."
                 : "Nothing unread was found in what AI may see. That does not mean that nothing is unread.";
-            var result = ListOf( conversations, threads, null, nothingFound, "Only the first " + MaxConversations + " are listed. Ask for mentions only to see fewer." );
+            var result = ListOf( conversations, threads.Take( MaxThreads ).ToList(), null, nothingFound, "Only the first " + MaxConversations + " are listed. Ask for mentions only to see fewer." );
+
+            if ( threads.Count > MaxThreads )
+            {
+                result.WithInstructions( "More threads than these have new replies. Say so." );
+            }
 
             return reading.IsCutShort ? result.WithInstructions( "Threads could not be looked at in time. Do not say that there are no new replies." ) : result;
         } );
@@ -165,44 +171,59 @@ internal sealed partial class RockChatSkill
     /// the conversations. Each is named for a reply the AI may be given.
     /// </summary>
     /// <param name="reading">The call.</param>
-    /// <param name="known">The person's conversations the AI may be told of.</param>
+    /// <param name="blocked">The direct messages with somebody the person blocked, whose threads are left out with them.</param>
     /// <param name="mentionsOnly">Whether to give only those where a new reply mentions the person.</param>
-    /// <returns>The threads, the one replied to last first.</returns>
-    private static async Task<List<ChatThreadResult>> ReadUnreadThreadsAsync( ChatReading reading, List<ChatAiConversation> known, bool mentionsOnly )
+    /// <returns>The threads, the one replied to last first. One more than an answer lists tells that there are more.</returns>
+    private static async Task<List<ChatThreadResult>> ReadUnreadThreadsAsync( ChatReading reading, HashSet<Guid?> blocked, bool mentionsOnly )
     {
-        var rooms = known.ToDictionary( c => c.ChannelGuid );
-        List<long> ids;
+        var found = new List<ChatThreadResult>();
+        JObject last = null;
 
         try
         {
-            var answer = await reading.CallAsync( "chat_list_threads", new JObject { ["p_limit"] = MaxFollowedThreads } );
+            // The platform's "there is more" may be of threads that are withheld, so it is read on by and never told.
+            for ( var reads = 0; reads < MaxReads; reads++ )
+            {
+                var answer = await reading.CallAsync( "chat_ai_list_unread_threads", new JObject
+                {
+                    ["p_mentions_only"] = mentionsOnly,
+                    ["p_limit"] = ReadSize,
+                    ["p_before_last_reply_at"] = last?["last_reply_at"],
+                    ["p_before_id"] = last?["root_id"]
+                } );
+                var rows = Rows( answer["threads"] ).Where( r => !blocked.Contains( ReadGuid( r["channel_id"] ) ) );
 
-            ids = Rows( answer["threads"] )
-                .Where( r => ( bool? ) r["has_unread"] == true && r["root"] is JObject && rooms.ContainsKey( ReadGuid( r["channel_id"] ) ?? Guid.Empty ) )
-                .Select( r => ( long ) r["root"]["id"] )
-                .ToList();
-            await ReadThreadsAsync( reading, ids );
+                foreach ( var thread in await FilterThreadsAsync( reading, rows ) )
+                {
+                    var isMentioned = thread.Replies.Any( r => r.IsCallerMentioned );
+
+                    if ( isMentioned || ( thread.Replies.Count > 0 && !mentionsOnly ) )
+                    {
+                        found.Add( new ChatThreadResult
+                        {
+                            Conversation = ChatConversationResult.From( thread.First.Conversation ),
+                            ThreadMessageId = thread.First.MessageId,
+                            StartedBy = thread.First.Sender.Name,
+                            NewRepliesFrom = thread.Replies.Select( r => r.Sender ).GroupBy( p => p.PersonId ).Select( g => g.First().Name ).ToList(),
+                            MentionsYou = isMentioned
+                        } );
+                    }
+                }
+
+                last = Rows( answer["threads"] ).LastOrDefault();
+                if ( last == null || ( bool? ) answer["has_more"] != true || found.Count > MaxThreads )
+                {
+                    return found;
+                }
+            }
         }
         catch ( OperationCanceledException )
         {
-            reading.IsCutShort = true;
-            return new List<ChatThreadResult>();
+            // The threads found by then are given, and the answer says that there may be more.
         }
 
-        return ids
-            .Select( id => reading.Threads[id] )
-            .Where( t => t != null )
-            .Select( t => new { Thread = t, New = t.Replies.Where( t.IsUnread ).ToList() } )
-            .Where( t => t.New.Any( r => r.IsCallerMentioned || !mentionsOnly ) )
-            .Select( t => new ChatThreadResult
-            {
-                Conversation = ChatConversationResult.From( t.Thread.First.Conversation ),
-                ThreadMessageId = t.Thread.First.MessageId,
-                StartedBy = t.Thread.First.Sender.Name,
-                NewRepliesFrom = t.New.Select( r => r.Sender.Name ).Distinct().ToList(),
-                MentionsYou = t.New.Any( r => r.IsCallerMentioned )
-            } )
-            .ToList();
+        reading.IsCutShort = true;
+        return found;
     }
 
     /// <summary>

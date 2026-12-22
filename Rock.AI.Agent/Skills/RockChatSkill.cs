@@ -75,6 +75,8 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
 
     private const string TookTooLong = "Chat took too long to answer. Try again in a minute, or ask for less.";
 
+    private const string CursorRefused = "That cursor does not belong to this request. Ask again without one.";
+
     private const string CursorPurpose = "Rock.Chat.Ai.Cursor";
 
     private const int DefaultPageSize = 20;
@@ -364,7 +366,7 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
                 break;
             }
 
-            foreach ( var message in allowed )
+            foreach ( var message in allowed.Where( m => read.IsWanted?.Invoke( m ) != false ) )
             {
                 // A next page is promised only once a message for it was seen, so words withheld at
                 // the end of a room leave no empty page behind to tell of them.
@@ -402,22 +404,31 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
         }
 
         var answer = await reading.CallAsync( "chat_ai_get_threads", new JObject { ["p_root_ids"] = new JArray( asked ) }, ThreadNotFound );
-        var rows = Rows( answer["threads"] ).Where( r => r["root"] is JObject ).ToDictionary( r => ( long ) r["root_id"] );
-        var allowed = ( await reading.Filter.FilterMessagesAsync( rows.Values.SelectMany( r => Rows( r["messages"] ).Prepend( ( JObject ) r["root"] ).Select( m => new ChatAiFoundMessage { ChannelGuid = ReadGuid( r["channel_id"] ) ?? Guid.Empty, Message = m } ) ) ) )
-            .ToDictionary( m => m.MessageId );
+        var threads = ( await FilterThreadsAsync( reading, Rows( answer["threads"] ) ) ).ToDictionary( t => t.First.MessageId );
 
         foreach ( var id in asked )
         {
             // One whose first message may not be given is kept as one that does not exist.
-            reading.Threads[id] = rows.TryGetValue( id, out var row ) && allowed.TryGetValue( id, out var first )
-                ? new ChatThread
-                {
-                    First = first,
-                    ReadUpTo = ( long? ) row["read_cursor"] ?? 0,
-                    Replies = Rows( row["messages"] ).Select( m => allowed.TryGetValue( ( long ) m["id"], out var reply ) ? reply : null ).Where( r => r != null ).ToList()
-                }
-                : null;
+            reading.Threads[id] = threads.TryGetValue( id, out var thread ) ? thread : null;
         }
+    }
+
+    /// <summary>
+    /// Builds what may be given of threads as the platform answered them: those whose first message
+    /// may be, each with the replies that may.
+    /// </summary>
+    private static async Task<List<ChatThread>> FilterThreadsAsync( ChatReading reading, IEnumerable<JObject> rows )
+    {
+        var threads = rows.Where( r => r["root"] is JObject ).ToList();
+        var allowed = ( await reading.Filter.FilterMessagesAsync( threads.SelectMany( r => Rows( r["messages"] ).Prepend( ( JObject ) r["root"] ).Select( m => new ChatAiFoundMessage { ChannelGuid = ReadGuid( r["channel_id"] ) ?? Guid.Empty, Message = m } ) ) ) )
+            .ToDictionary( m => m.MessageId );
+
+        return threads.Where( r => allowed.ContainsKey( ( long ) r["root_id"] ) ).Select( r => new ChatThread
+        {
+            First = allowed[( long ) r["root_id"]],
+            ReadUpTo = ( long? ) r["read_cursor"] ?? 0,
+            Replies = Rows( r["messages"] ).Select( m => allowed.TryGetValue( ( long ) m["id"], out var reply ) ? reply : null ).Where( m => m != null ).ToList()
+        } ).ToList();
     }
 
     /// <summary>
@@ -435,22 +446,30 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
     /// <param name="reading">The call.</param>
     /// <param name="message">The message.</param>
     /// <param name="isConversationNamed">Whether to say which conversation it is in.</param>
+    /// <param name="page">The messages of the page it is on. A reply that is one of them is not given again.</param>
+    /// <param name="firstUnread">The first message the person has not read in the conversation, or null where that is not known.</param>
     /// <returns>The result.</returns>
-    private static ChatMessageResult Describe( ChatReading reading, ChatAiMessage message, bool isConversationNamed )
+    private static ChatMessageResult Describe( ChatReading reading, ChatAiMessage message, bool isConversationNamed, List<ChatAiMessage> page, long? firstUnread = null )
     {
         var result = ChatMessageResult.From( message, isConversationNamed );
-        var thread = message.ThreadMessageId.HasValue ? null : FindThread( reading, message.Conversation.ChannelGuid, message.MessageId );
+        var thread = FindThread( reading, message.Conversation.ChannelGuid, message.ThreadMessageId ?? message.MessageId );
 
-        if ( thread?.Replies.Count > 0 )
+        if ( thread != null && message.ThreadMessageId.HasValue )
         {
-            var shown = thread.Replies.Take( Math.Min( MaxRepliesShown, reading.Access.MaxMessages - reading.GivenCount ) ).Reverse().ToList();
+            result.IsUnread = thread.IsUnread( message );
+        }
+        else if ( thread != null )
+        {
+            var replies = thread.Replies.Where( r => page.All( m => m.MessageId != r.MessageId ) ).ToList();
+            var shown = replies.Take( Math.Min( MaxRepliesShown, reading.Access.MaxMessages - reading.GivenCount ) ).Reverse().ToList();
 
-            result.HasReplies = true;
-            result.HasMoreReplies = thread.Replies.Count > shown.Count;
+            // Only what may be given counts. Replies told of and not given would hint at who wrote them.
+            result.HasReplies = thread.Replies.Count > 0;
+            result.HasMoreReplies = replies.Count > shown.Count;
             result.Replies = shown.Count == 0 ? null : shown.Select( r =>
             {
                 var reply = ChatMessageResult.From( r, false );
-                reply.IsUnread = thread.IsUnread( r );
+                reply.IsUnread = r.IsShownInConversation && firstUnread.HasValue ? !r.IsOwn && r.MessageId >= firstUnread : thread.IsUnread( r );
                 return reply;
             } ).ToList();
             reading.GivenCount += shown.Count;
@@ -534,7 +553,7 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
 
         if ( place == null || ( string ) place["tool"] != tool || ( int? ) place["person"] != AgentRequestContext.CurrentPerson.Id || ( string ) place["arguments"] != arguments.XxHash() )
         {
-            throw new ChatRefusal( "That cursor does not belong to this request. Ask again without one." );
+            throw new ChatRefusal( CursorRefused );
         }
 
         return ( JObject ) place["position"];
@@ -584,7 +603,8 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
         public bool HasPrepared { get; set; }
 
         /// <summary>
-        /// Gets or sets a value indicating whether the time was up before the replies were read.
+        /// Gets or sets a value indicating whether the time was up, or the most reads were done, before
+        /// the replies were all read.
         /// </summary>
         public bool IsCutShort { get; set; }
 
@@ -610,8 +630,9 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
         /// <param name="arguments">Its arguments.</param>
         /// <param name="notFound">The sentence that stands for any refusal about a room or a person, or null to pass on the platform's.</param>
         /// <param name="noAnswer">The sentence for a call that got no answer, or null for the ordinary ones.</param>
+        /// <param name="notRead">The sentence for arguments the platform cannot read, or null where the AI gave none of them.</param>
         /// <returns>The answer.</returns>
-        public async Task<JObject> CallAsync( string functionName, JObject arguments, string notFound = null, string noAnswer = null )
+        public async Task<JObject> CallAsync( string functionName, JObject arguments, string notFound = null, string noAnswer = null, string notRead = null )
         {
             ChatPersonAnswer answer;
 
@@ -638,6 +659,11 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
             if ( answer.Code == "rpc.person_not_found" )
             {
                 throw new ChatRefusal( PersonNotFound );
+            }
+
+            if ( notRead != null && answer.Code == "rpc.bad_request" )
+            {
+                throw new ChatRefusal( notRead );
             }
 
             // Whatever the platform holds against a room or a person, it is told as one that does
@@ -733,6 +759,11 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
         /// Gets or sets where the next read starts, or null at the end.
         /// </summary>
         public JObject Next { get; set; }
+
+        /// <summary>
+        /// Gets or sets which of the messages are wanted, judged by the words the AI is given, or null for all.
+        /// </summary>
+        public Func<ChatAiMessage, bool> IsWanted { get; set; }
 
         /// <summary>
         /// Gets or sets how the place right after one of the messages is written.

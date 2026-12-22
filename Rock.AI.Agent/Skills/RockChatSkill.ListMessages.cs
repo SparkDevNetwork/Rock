@@ -34,13 +34,8 @@ internal sealed partial class RockChatSkill
 {
     #region Constants
 
-    // The most older messages with new replies one page names, and how many threads are read at
-    // once, and how often, to find them.
+    // The most older messages with new replies one page names.
     private const int MaxEarlierThreads = 10;
-
-    private const int ThreadReadSize = 20;
-
-    private const int MaxThreadReads = 3;
 
     #endregion
 
@@ -117,7 +112,7 @@ internal sealed partial class RockChatSkill
             // The newest first, so its replies are the ones given where not all of them fit.
             var messages = page.Messages.Select( m =>
             {
-                var result = threadMessageId.HasValue ? ChatMessageResult.From( m, false ) : Describe( reading, m, false );
+                var result = threadMessageId.HasValue ? ChatMessageResult.From( m, false ) : Describe( reading, m, false, page.Messages, firstUnread );
 
                 // In a thread's own page its replies stand beside its first message, none left out.
                 result.HasReplies = result.HasReplies && !threadMessageId.HasValue;
@@ -134,7 +129,7 @@ internal sealed partial class RockChatSkill
             var earlierThreads = earlier.Take( MaxEarlierThreads ).TakeWhile( m => reading.GivenCount < reading.Access.MaxMessages ).Select( m =>
             {
                 reading.GivenCount++;
-                return Describe( reading, m, false );
+                return Describe( reading, m, false, page.Messages, firstUnread );
             } ).ToList();
 
             var answer = ListOf( reading, new ChatMessageListResult
@@ -187,14 +182,20 @@ internal sealed partial class RockChatSkill
 
         try
         {
-            for ( var reads = 0; reads < MaxThreadReads && earlier.Count <= MaxEarlierThreads; reads++ )
+            for ( var reads = 0; earlier.Count <= MaxEarlierThreads; reads++ )
             {
+                if ( reads == MaxReads )
+                {
+                    reading.IsCutShort = true;
+                    break;
+                }
+
                 var answer = await reading.CallAsync( "chat_list_threads", new JObject
                 {
                     ["p_channel_id"] = reading.ChannelGuid.ToString(),
                     ["p_before_last_reply_at"] = beforeTime,
                     ["p_before_id"] = beforeId,
-                    ["p_limit"] = ThreadReadSize
+                    ["p_limit"] = ReadSize
                 }, ConversationNotFound );
                 var rows = Rows( answer["threads"] ).Where( r => r["root"] is JObject ).ToList();
                 var ids = rows.Where( r => ReadTime( r["last_reply_at"] ) >= from ).Select( r => ( long ) r["root"]["id"] ).Where( id => !onPage.Contains( id ) ).ToList();

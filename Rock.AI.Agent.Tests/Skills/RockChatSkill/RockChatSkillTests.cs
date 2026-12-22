@@ -172,7 +172,7 @@ public partial class RockChatSkillTests
         var allowed = new[]
         {
             "chat_ai_begin_call", "chat_ai_finish_call", "chat_ai_prepare_message", "chat_get_bootstrap", "chat_get_history",
-            "chat_get_thread_history", "chat_ai_get_past_people", "chat_ai_get_threads", "chat_list_threads", "chat_list_mentions", "chat_search_messages", "chat_search_people", "chat_list_directory", "chat_get_person"
+            "chat_get_thread_history", "chat_ai_get_past_people", "chat_ai_get_threads", "chat_ai_list_unread_threads", "chat_list_threads", "chat_list_mentions", "chat_search_messages","chat_search_people", "chat_list_directory", "chat_get_person"
         };
         Assert.AreEqual( 0, called.Except( allowed ).Count(), string.Join( ", ", called.Except( allowed ) ) );
     }
@@ -521,6 +521,40 @@ public partial class RockChatSkillTests
         };
     }
 
+    /// <summary>
+    /// The followed threads with something new, as the platform lists them: each with the newest new
+    /// reply of every other writer and their newest one that mentions the person.
+    /// </summary>
+    private JObject UnreadThreadList( JObject arguments )
+    {
+        var list = ThreadList( All( m => _threadsReadTo.ContainsKey( ( long ) m["id"] ) ), new JObject { ["p_before_last_reply_at"] = arguments["p_before_last_reply_at"], ["p_limit"] = int.MaxValue } );
+        var threads = new List<JObject>();
+
+        foreach ( var row in list["threads"] )
+        {
+            var id = ( long ) row["root"]["id"];
+            var news = All( m => ( long? ) m["parent_id"] == id && ( long ) m["id"] > _threadsReadTo[id] && ( string ) m["person_alias_guid"] != _me.PrimaryAliasGuid.ToString() ).Select( f => f.Message ).ToList();
+            var given = news.Where( m => ( bool ) arguments["p_mentions_only"] == false ).GroupBy( m => ( string ) m["person_alias_guid"] ).Select( g => g.Last() )
+                .Union( news.Where( m => ( bool ) m["mentions_me"] ).GroupBy( m => ( string ) m["person_alias_guid"] ).Select( g => g.Last() ) )
+                .OrderByDescending( m => ( long ) m["id"] ).ToList();
+
+            if ( given.Count > 0 )
+            {
+                threads.Add( new JObject
+                {
+                    ["root_id"] = id,
+                    ["channel_id"] = row["channel_id"],
+                    ["root"] = row["root"],
+                    ["last_reply_at"] = row["last_reply_at"],
+                    ["messages"] = new JArray( given.Select( m => m.DeepClone() ) )
+                } );
+            }
+        }
+
+        var limit = ( int ) arguments["p_limit"];
+        return new JObject { ["threads"] = new JArray( threads.Take( limit ) ), ["has_more"] = threads.Count > limit };
+    }
+
     private void SeedPlatform()
     {
         _platform
@@ -550,6 +584,7 @@ public partial class RockChatSkillTests
                     ["messages"] = new JArray( All( m => ( long? ) m["parent_id"] == ( long ) r.Message["id"] ).Select( f => f.Message.DeepClone() ).Reverse().Take( 10 ) )
                 } ) )
             } )
+            .On( "chat_ai_list_unread_threads", a => UnreadThreadList( a ) )
             .On( "chat_list_threads", a =>
             {
                 var room = ( string ) a["p_channel_id"];

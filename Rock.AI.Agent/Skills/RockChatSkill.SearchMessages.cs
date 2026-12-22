@@ -18,6 +18,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
 using Newtonsoft.Json.Linq;
@@ -104,7 +105,7 @@ internal sealed partial class RockChatSkill
 
             return ListOf( reading, new ChatMessageListResult
             {
-                Messages = page.Messages.Select( m => Describe( reading, m, true ) ).ToList(),
+                Messages = page.Messages.Select( m => Describe( reading, m, true, page.Messages ) ).ToList(),
                 NextCursor = SealCursor( nameof( SearchMessages ), arguments, page.Next )
             }, "Nothing was found in what AI may see. That does not mean that nobody wrote it." );
         } );
@@ -150,7 +151,7 @@ internal sealed partial class RockChatSkill
     {
         var person = AgentRequestContext.CurrentPerson;
         var names = new[] { person.NickName, person.FirstName }.Where( n => n.IsNotNullOrWhiteSpace() ).ToList();
-        var parts = words.Split( ' ' ).Select( ReadBareWord ).Where( w => w.Length > 0 ).ToList();
+        var parts = words.Split( ' ' ).Select( ReadBareWord ).Where( w => w.Any( char.IsLetterOrDigit ) ).ToList();
         var others = parts.Where( p => !names.Contains( p, StringComparer.CurrentCultureIgnoreCase ) ).ToList();
 
         return others.Count == parts.Count
@@ -169,15 +170,27 @@ internal sealed partial class RockChatSkill
     }
 
     /// <summary>
+    /// Whether words hold a whole word, as chat's own search matches it, or do not hold one that is
+    /// left out with a minus.
+    /// </summary>
+    private static bool IsMatch( string text, string word )
+    {
+        var isLeftOut = word.StartsWith( "-" );
+
+        return Regex.IsMatch( text, @"(?<!\w)" + Regex.Escape( word.TrimStart( '-' ) ) + @"(?!\w)", RegexOptions.IgnoreCase ) != isLeftOut;
+    }
+
+    /// <summary>
     /// Reads a search for the person's own name. A mention stands in a message as the person and not
     /// as a word, so a search of the words alone misses it: the mentions are read first, then the
     /// words, without what the mentions gave.
     /// </summary>
     private static async Task<ChatRead> ReadOwnNameAsync( ChatReading reading, string words, List<string> others, ChatAiPerson writer, DateTime? since, DateTime? until, JObject position )
     {
-        bool IsMention( ChatAiFoundMessage found )
+        // By the words the AI is given. The platform's own hold the id of a person who may not be named.
+        bool IsMention( ChatAiMessage message )
         {
-            return reading.Filter.IsCallerMentioned( found.Message ) && others.All( w => Contains( ( string ) found.Message["body"], w ) );
+            return message.IsCallerMentioned && others.All( w => IsMatch( message.Text, w ) );
         }
 
         // Only a place among the mentions names a time.
@@ -186,7 +199,7 @@ internal sealed partial class RockChatSkill
             ? await ReadMentionsAsync( reading, writer, since, until, position )
             : await ReadSearchAsync( reading, words, writer, since, until, position );
 
-        read.Found = read.Found.Where( f => IsMention( f ) == isAmongMentions ).ToList();
+        read.IsWanted = m => IsMention( m ) == isAmongMentions;
         read.Next = read.Next ?? ( isAmongMentions ? new JObject { ["cursor"] = null } : null );
 
         return read;
@@ -221,7 +234,7 @@ internal sealed partial class RockChatSkill
             ["p_until"] = WriteTime( until ),
             ["p_cursor"] = pageCursor,
             ["p_limit"] = ReadSize
-        }, ConversationNotFound );
+        }, ConversationNotFound, null, pageCursor?.Type == JTokenType.String ? CursorRefused : $"Search for at least one word, and up to {MaxQueryWords}." );
 
         // The platform's cursor stands after a whole read, so a page that ended inside one reads it
         // again and starts after its last message.

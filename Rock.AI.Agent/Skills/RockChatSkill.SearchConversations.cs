@@ -67,11 +67,15 @@ internal sealed partial class RockChatSkill
 
             var sidebar = await reading.CallAsync( "chat_get_bootstrap", new JObject { ["p_campus_only"] = false, ["p_status"] = false } );
             var channelGuids = Rows( sidebar["channels"] ).Select( r => ReadGuid( r["channel_id"] ) ).ToList();
+            var isDirectoryCut = false;
 
             if ( name.Length > 0 )
             {
                 var directory = await reading.CallAsync( "chat_list_directory", new JObject { ["p_query"] = name, ["p_not_joined"] = true, ["p_limit"] = MaxConversations } );
-                channelGuids.AddRange( Rows( directory["channels"] ).Select( r => ReadGuid( r["channel_id"] ) ) );
+                var listed = Rows( directory["channels"] ).Select( r => ReadGuid( r["channel_id"] ) ).ToList();
+
+                channelGuids.AddRange( listed );
+                isDirectoryCut = listed.Count >= MaxConversations;
             }
 
             // Matched on the name the AI is given and not on the platform's, so a conversation whose
@@ -96,8 +100,10 @@ internal sealed partial class RockChatSkill
                 .Select( p => new ChatPersonResult { Id = p.PersonId, Name = p.Name, Campus = campuses[p.AliasGuid].HasValue ? CampusCache.Get( campuses[p.AliasGuid].Value, reading.RockContext )?.Name : null } )
                 .ToList();
 
-            return ListOf( conversations, null, people, NoConversationFound, $"Only the first {MaxConversations} are listed. Search with more of the name to see others." )
+            var result = ListOf( conversations, null, people, NoConversationFound, $"Only the first {MaxConversations} are listed. Search with more of the name to see others." )
                 .WithInstructions( $"At most {MaxPeople} people are looked up. Search with a full name when the person is not among them." );
+
+            return isDirectoryCut ? result.WithInstructions( "There may be more channels of that name. Search with more of it." ) : result;
         } );
     }
 

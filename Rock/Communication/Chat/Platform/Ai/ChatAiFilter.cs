@@ -181,6 +181,7 @@ namespace Rock.Communication.Chat.Platform.Ai
             {
                 MessageId = id.Value,
                 ThreadMessageId = ReadLong( message["parent_id"] ),
+                IsShownInConversation = IsTrue( message["shown_in_channel"] ),
                 Conversation = conversation,
                 Sender = sender,
                 IsOwn = sender.PersonId == _callerId,
@@ -527,6 +528,12 @@ namespace Rock.Communication.Chat.Platform.Ai
         /// message may be given is not decided here, so an answer asks before it names it.
         /// </summary>
         public long? ThreadMessageId { get; set; }
+
+        /// <summary>
+        /// Gets or sets a value indicating whether it is a reply that also stands in the conversation,
+        /// where it is read or unread with the messages around it.
+        /// </summary>
+        public bool IsShownInConversation { get; set; }
 
         /// <summary>
         /// Gets or sets the conversation it is in.

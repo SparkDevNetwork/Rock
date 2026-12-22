@@ -129,7 +129,7 @@ internal sealed partial class RockChatSkill
             case ChatAiConversation.GroupMessageKind:
                 return "group message " + conversation.Name;
             default:
-                return conversation.Name;
+                return "channel " + conversation.Name;
         }
     }
 
@@ -153,10 +153,12 @@ internal sealed partial class RockChatSkill
         var other = FindPerson( reading, personIdKey ) ?? throw new ChatRefusal( PersonNotFound );
         var card = await reading.CallAsync( "chat_get_person", new JObject { ["p_person_alias_guid"] = other.AliasGuid.ToString(), ["p_channel_id"] = null }, PersonNotFound );
         var existing = ReadGuid( card["dm_channel_id"] );
-        var isOpen = existing.HasValue && ( await reading.Filter.FilterConversationsAsync( new[] { existing.Value } ) ).Any();
+
+        // The conversation is looked at only where it decides. Looking always would tell that there is
+        // one, by the time it takes.
         var isReachable = ( bool? ) card["is_self"] != true
             && ( bool? ) card["can_message"] == true
-            && ( isOpen || CanStartDirectMessage( reading ) );
+            && ( CanStartDirectMessage( reading ) || ( existing.HasValue && ( await reading.Filter.FilterConversationsAsync( new[] { existing.Value } ) ).Any() ) );
 
         return isReachable ? other : throw new ChatRefusal( PersonNotFound );
     }
