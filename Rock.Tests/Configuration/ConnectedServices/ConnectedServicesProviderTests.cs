@@ -818,6 +818,33 @@ namespace Rock.Tests.Configuration.ConnectedServices
 
         #endregion
 
+        #region IsRockIntelligenceEnabled
+
+        [TestMethod]
+        [DataRow( null, false )]
+        [DataRow( "", false )]
+        [DataRow( "key", true )]
+        public void IsRockIntelligenceEnabled_NeedsAKey( string apiKey, bool isEnabled )
+        {
+            using ( var ctx = CreateTestContext() )
+            {
+                Assert.IsFalse( ctx.Provider.IsRockIntelligenceEnabled(), "not set up" );
+
+                SeedConfiguration( new ConnectedServicesConfiguration
+                {
+                    RockIntelligence = new ServiceConfiguration
+                    {
+                        Bundle = new ServiceEntryBundle<Settings> { Settings = new Settings { ApiKey = apiKey } }
+                    }
+                } );
+                RockCache.ClearAllCachedItems();
+
+                Assert.AreEqual( isEnabled, ctx.Provider.IsRockIntelligenceEnabled() );
+            }
+        }
+
+        #endregion
+
         #region SetRockIntelligenceBundle
 
         [TestMethod]

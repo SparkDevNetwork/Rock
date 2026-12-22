@@ -75,5 +75,12 @@ namespace Rock.AI.Agent
         /// shown.
         /// </summary>
         public Guid? AllowedLinkPageGuid { get; set; }
+
+        /// <summary>
+        /// Determines if the agent is made for one place and is used only by a
+        /// block that names it. A block with no agent chosen never falls back
+        /// to it.
+        /// </summary>
+        public bool IsOnlyUsedWhenChosen { get; set; }
     }
 }

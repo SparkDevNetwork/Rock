@@ -25,6 +25,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Rock;
 using Rock.AI.Agent;
 using Rock.Attribute;
+using Rock.Communication.Chat.Platform.Ai;
+using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Configuration;
 using Rock.Configuration.ConnectedServices;
 using Rock.Data;
@@ -220,18 +222,30 @@ namespace Rock.Blocks.AI
         {
             var agentGuid = GetAttributeValue( AttributeKey.DefaultAgent ).AsGuidOrNull();
 
-            if ( agentGuid.HasValue )
-            {
-                return agentGuid.HasValue ? AIAgentCache.Get( agentGuid.Value, RockContext ) : null;
-            }
-            else
-            {
-                return AIAgentCache.All( RockContext )
-                    .Where( a => a.AgentType == AgentType.Chat
-                        && a.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
-                    .OrderBy( a => a.Id )
-                    .FirstOrDefault();
-            }
+            var agent = agentGuid.HasValue
+                ? AIAgentCache.Get( agentGuid.Value, RockContext )
+                : GetFallbackAgent( RequestContext.CurrentPerson, RockContext );
+
+            return agent != null && ChatAiAccess.MayRunAgent( agent, RequestContext, ChatPlatformConfigurationService.Read, RockContext )
+                ? agent
+                : null;
+        }
+
+        /// <summary>
+        /// Gets the agent a block uses when none was chosen for it: the first
+        /// one the person may view that is not made for one place only.
+        /// </summary>
+        /// <param name="currentPerson">The person using the block.</param>
+        /// <param name="rockContext">The context to use when accessing the database.</param>
+        /// <returns>The agent, or <c>null</c> if there is none.</returns>
+        internal static AIAgentCache GetFallbackAgent( Person currentPerson, RockContext rockContext )
+        {
+            return AIAgentCache.All( rockContext )
+                .Where( a => a.AgentType == AgentType.Chat
+                    && !a.GetAdditionalSettings<ChatAgentSettings>().IsOnlyUsedWhenChosen
+                    && a.IsAuthorized( Authorization.VIEW, currentPerson ) )
+                .OrderBy( a => a.Id )
+                .FirstOrDefault();
         }
 
         private bool TryGetConfiguredAgent( out AIAgentCache agentCache, out object errorConfiguration )
@@ -271,9 +285,7 @@ namespace Rock.Blocks.AI
                 return false;
             }
 
-            var csp = RockApp.Current.GetRequiredService<ConnectedServicesProvider>();
-
-            if ( csp.GetConfiguration()?.RockIntelligence?.Bundle?.Settings?.ApiKey.IsNotNullOrWhiteSpace() != true )
+            if ( !RockApp.Current.GetRequiredService<ConnectedServicesProvider>().IsRockIntelligenceEnabled() )
             {
                 errorConfiguration = new Dictionary<string, object>
                 {

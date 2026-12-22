@@ -334,6 +334,16 @@ namespace Rock.Configuration.ConnectedServices
         #region Configuration
 
         /// <summary>
+        /// Determines if the Rock IQ service is enabled, meaning it has the key
+        /// its calls are made with.
+        /// </summary>
+        /// <returns><c>true</c> if the service is enabled; otherwise <c>false</c>.</returns>
+        internal bool IsRockIntelligenceEnabled()
+        {
+            return GetConfiguration()?.RockIntelligence?.Bundle?.Settings?.ApiKey.IsNotNullOrWhiteSpace() == true;
+        }
+
+        /// <summary>
         /// Gets the connected services configuration from the system settings.
         /// </summary>
         /// <returns>The connected services configuration.</returns>

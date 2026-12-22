@@ -306,7 +306,7 @@ namespace Rock.Communication.Chat.Platform.Session
             }
 
             var configuration = context.Configuration;
-            var aiState = ChatAiAccess.ReadPersonState( person, configuration );
+            var aiState = ChatAiAccess.ReadPersonState( person, configuration, rockContext );
             var isAiHidden = aiState == ChatAiAccess.HiddenState;
             var campus = person.PrimaryCampusId.HasValue ? CampusCache.Get( person.PrimaryCampusId.Value, rockContext ) : null;
 
@@ -330,8 +330,9 @@ namespace Rock.Communication.Chat.Platform.Session
                 IsProfileLavaConfigured = configuration.ProfileCardLavaTemplate.IsNotNullOrWhiteSpace(),
                 AiState = aiState,
                 AiServerAddress = isAiHidden ? null : ChatAiAccess.ReadServerAddress( person, GlobalAttributesCache.Value( "PublicApplicationRoot" ), rockContext ),
-                // Without an AI service in Rock its page can only say that there is none.
-                AiAssistantUrl = isAiHidden || AgentProviderContainer.GetActiveComponent() == null ? null : ChatAiAccess.ReadAssistantUrl( person, rockContext )
+                // Offered only where it would answer: without Rock's AI service its page can only say
+                // that there is none.
+                AiAssistantUrl = isAiHidden || !AgentProviderContainer.IsReady() ? null : ChatAiAccess.ReadAssistantUrl( person, rockContext )
             };
         }
 

@@ -158,8 +158,69 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
         [TestMethod]
         public void NobodySignedIn_IsRefused()
         {
-            Assert.AreEqual( "ai.sign_in_unknown", ChatAiAccess.RefusePerson( null, _configuration ).Code );
+            Assert.AreEqual( "ai.sign_in_unknown", ChatAiAccess.RefusePerson( null, _configuration, _rockContext ).Code );
             Assert.IsFalse( ChatAiAccess.IsKnownAdult( null ) );
+        }
+
+        [TestMethod]
+        public void SomeoneChatNoLongerOpensFor_IsRefused()
+        {
+            ChatSessionFixture.AddBanListMember( _rockContext, _person.Id );
+            Assert.AreEqual( "ai.session_refused", ChatAiAccess.RefusePerson( _person, _configuration, _rockContext )?.Code );
+        }
+
+        [TestMethod]
+        [DataRow( true )]
+        [DataRow( false )]
+        public void SomeoneTakenOutOfThePeopleChatIsOpenTo_IsHiddenFromItAndRefused( bool isPageChosen )
+        {
+            var rockContext = _scope.App.CreateRockContext();
+            var page = MockBlockHelper.SeedPage( rockContext, hasParentPage: false );
+
+            // Without a chosen page, chat is on the first page of its own site.
+            if ( isPageChosen )
+            {
+                _configuration.ChatPageGuid = page.Guid;
+            }
+            else
+            {
+                page.Layout.Site.Guid = new Guid( "66784033-2604-45DD-B2A8-847AA31B9A9B" );
+                page.Layout.Site.DefaultPageId = page.Id;
+            }
+
+            Assert.IsNull( RefuseByPage( rockContext ), "open to all" );
+
+            rockContext.Set<Auth>().Add( new Auth
+            {
+                Id = 1,
+                Guid = Guid.NewGuid(),
+                EntityTypeId = EntityTypeCache.Get( typeof( Page ), true, rockContext ).Id,
+                EntityId = page.Id,
+                Order = 0,
+                Action = Rock.Security.Authorization.VIEW,
+                AllowOrDeny = "D",
+                SpecialRole = SpecialRole.AllUsers
+            } );
+            Rock.Security.Authorization.Clear();
+
+            Assert.AreEqual( "ai.session_refused", RefuseByPage( rockContext )?.Code );
+            Assert.AreEqual( "hidden", ChatAiAccess.ReadPersonState( _person, _configuration, rockContext ) );
+        }
+
+        private ChatAiAccessResult RefuseByPage( RockContext rockContext )
+        {
+            // The page is in one context and what chat's own gates read in another.
+            foreach ( var definedValue in _rockContext.Set<DefinedValue>().ToList().Where( v => !rockContext.Set<DefinedValue>().Any( o => o.Id == v.Id ) ) )
+            {
+                rockContext.Set<DefinedValue>().Add( definedValue );
+            }
+
+            foreach ( var group in _rockContext.Set<Group>().ToList().Where( g => !rockContext.Set<Group>().Any( o => o.Id == g.Id ) ) )
+            {
+                rockContext.Set<Group>().Add( group );
+            }
+
+            return ChatAiAccess.RefusePerson( _person, _configuration, rockContext );
         }
 
         #endregion The church and the person
@@ -211,13 +272,47 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
         {
             var agent = Agent( AgentType.Chat, RequestSignInKind.PageLogin, AgentGuid, null, null );
 
-            AssertUnknown( ChatAiAccess.RefuseRequest( agent, PageRequest( PersonSessionCreationSource.Component ), _configuration ) );
+            AssertUnknown( ChatAiAccess.RefuseRequest( agent, PageRequest( PersonSessionCreationSource.Component ), _configuration, _rockContext ) );
         }
 
         [TestMethod]
         public void Assistant_WithNoSession_IsRefused()
         {
             AssertUnknown( CheckAssistant( RequestSignInKind.PageLogin, TokenRequest() ) );
+        }
+
+        [TestMethod]
+        public void APage_RunsTheAssistantOnlyForSomeoneTheGateLetsIn()
+        {
+            var assistant = SeedAgent( AssistantGuid );
+            var request = PageRequest( PersonSessionCreationSource.Component );
+
+            Assert.IsTrue( MayRun( assistant, request ) );
+            Assert.IsFalse( MayRun( assistant, TokenRequest() ), "no sign-in chat takes" );
+            Assert.IsFalse( MayRun( assistant, PageRequest( PersonSessionCreationSource.Impersonation ) ) );
+
+            _configuration.IsAiConnectionAllowed = false;
+            Assert.IsFalse( MayRun( assistant, request ), "the church's switch is off" );
+
+            _configuration.IsAiConnectionAllowed = true;
+            _person.BirthYear = RockDateTime.Now.Year - 17;
+            Assert.IsFalse( MayRun( assistant, request ), "a minor" );
+
+            Assert.IsTrue( MayRun( SeedAgent( AgentGuid ), request ), "another agent is its page's own matter" );
+        }
+
+        private bool MayRun( AIAgentCache agent, RockRequestContext request )
+        {
+            return ChatAiAccess.MayRunAgent( agent, request, () => _configuration, _rockContext );
+        }
+
+        private AIAgentCache SeedAgent( Guid guid )
+        {
+            var rockContext = _scope.App.CreateRockContext();
+            rockContext.Set<AIAgent>().Add( new AIAgent { Id = rockContext.Set<AIAgent>().Count() + 1, Guid = guid, Name = "Agent", AgentType = AgentType.Chat, AudienceType = AudienceType.Internal } );
+            AIAgentCache.Clear();
+
+            return AIAgentCache.Get( guid, rockContext );
         }
 
         #endregion Rock's assistant
@@ -275,7 +370,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
         {
             var agent = Agent( AgentType.Mcp, RequestSignInKind.OAuth, agentGuid: null, signInAgentGuid: null, consent: _consent );
 
-            AssertRefused( "ai.connect_again", ChatAiAccess.RefuseRequest( agent, TokenRequest(), _configuration ) );
+            AssertRefused( "ai.connect_again", ChatAiAccess.RefuseRequest( agent, TokenRequest(), _configuration, _rockContext ) );
         }
 
         [TestMethod]
@@ -336,7 +431,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
             request.SetCurrentIdentity( new Person { Id = _person.Id + 1 }, _login );
 
             AssertUnknown( CheckApp( request: request ) );
-            AssertUnknown( ChatAiAccess.RefuseRequest( Agent( AgentType.Mcp, RequestSignInKind.OAuth, AgentGuid, AgentGuid, _consent ), null, _configuration ) );
+            AssertUnknown( ChatAiAccess.RefuseRequest( Agent( AgentType.Mcp, RequestSignInKind.OAuth, AgentGuid, AgentGuid, _consent ), null, _configuration, _rockContext ) );
         }
 
         [TestMethod]
@@ -509,7 +604,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
         }
 
         [TestMethod]
-        public void AssistantUrl_IsThePagesOwn()
+        public void AssistantUrl_IsThePagesOwn_WhereThereIsAnAssistant()
         {
             var rockContext = _scope.App.CreateRockContext();
             Assert.IsNull( ChatAiAccess.ReadAssistantUrl( _person, rockContext ), "no page" );
@@ -518,6 +613,9 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
             page.Guid = ChatAssistantSessionHelper.PageGuid.AsGuid();
             PageCache.Clear();
 
+            Assert.IsNull( ChatAiAccess.ReadAssistantUrl( _person, rockContext ), "no agent" );
+
+            SeedAgent( AssistantGuid );
             StringAssert.EndsWith( ChatAiAccess.ReadAssistantUrl( _person, rockContext ), "/page/" + page.Id );
         }
 
@@ -561,14 +659,14 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
 
         private ChatAiAccessResult CheckAssistant( RequestSignInKind kind, RockRequestContext request )
         {
-            return ChatAiAccess.RefuseRequest( Agent( AgentType.Chat, kind, AssistantGuid, null, null ), request, _configuration );
+            return ChatAiAccess.RefuseRequest( Agent( AgentType.Chat, kind, AssistantGuid, null, null ), request, _configuration, _rockContext );
         }
 
         private ChatAiAccessResult CheckApp( RequestSignInKind kind = RequestSignInKind.OAuth, AudienceType audience = AudienceType.Internal, string clientId = "app", string[] scopes = null, Guid? signInAgentGuid = null, bool isAccepted = true, RockRequestContext request = null )
         {
             var agent = Agent( AgentType.Mcp, kind, AgentGuid, signInAgentGuid ?? AgentGuid, isAccepted ? _consent : ( DateTime? ) null, audience, clientId, scopes );
 
-            return ChatAiAccess.RefuseRequest( agent, request ?? TokenRequest(), _configuration );
+            return ChatAiAccess.RefuseRequest( agent, request ?? TokenRequest(), _configuration, _rockContext );
         }
 
         private TestAgentRequestContext Agent( AgentType type, RequestSignInKind kind, Guid? agentGuid, Guid? signInAgentGuid, DateTime? consent, AudienceType audience = AudienceType.Internal, string clientId = "app", string[] scopes = null )
@@ -615,8 +713,8 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
 
         private void AssertPerson( string state, string code )
         {
-            Assert.AreEqual( state, ChatAiAccess.ReadPersonState( _person, _configuration ) );
-            Assert.AreEqual( code, ChatAiAccess.RefusePerson( _person, _configuration )?.Code );
+            Assert.AreEqual( state, ChatAiAccess.ReadPersonState( _person, _configuration, _rockContext ) );
+            Assert.AreEqual( code, ChatAiAccess.RefusePerson( _person, _configuration, _rockContext )?.Code );
         }
 
         private static void AssertUnknown( ChatAiAccessResult refusal )

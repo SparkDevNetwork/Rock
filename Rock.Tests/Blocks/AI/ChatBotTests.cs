@@ -22,8 +22,11 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.AI.Agent;
 using Rock.Configuration;
+using Rock.Data;
+using Rock.Enums.AI.Agent;
 using Rock.Model;
 using Rock.Tests.Shared.TestFramework;
+using Rock.Web.Cache.Entities;
 
 using ChatBot = Rock.Blocks.AI.ChatBot;
 
@@ -56,6 +59,28 @@ public class ChatBotTests
         var paths = GetPaths( new ChatAgentSettings { AreLinksDisabled = true, AllowedLinkPageGuid = PageGuid } );
 
         CollectionAssert.AreEquivalent( new[] { "/site/talk", "/site/page/12" }, paths );
+    }
+
+    [TestMethod]
+    public void GetFallbackAgent_NeverChoosesAnAgentMadeForOnePlace()
+    {
+        using var scope = TestHelper.CreateScopedRockApp();
+        var rockContext = scope.App.CreateRockContext();
+
+        AddAgent( rockContext, 1, true );
+        Assert.IsNull( ChatBot.GetFallbackAgent( null, rockContext ) );
+
+        AddAgent( rockContext, 2, false );
+        AddAgent( rockContext, 3, false );
+        Assert.AreEqual( 2, ChatBot.GetFallbackAgent( null, rockContext )?.Id );
+    }
+
+    private static void AddAgent( RockContext rockContext, int id, bool isOnlyUsedWhenChosen )
+    {
+        var agent = new AIAgent { Id = id, Guid = Guid.NewGuid(), Name = "Agent " + id, AgentType = AgentType.Chat };
+        agent.SetAdditionalSettings( new ChatAgentSettings { IsOnlyUsedWhenChosen = isOnlyUsedWhenChosen } );
+        rockContext.Set<AIAgent>().Add( agent );
+        AIAgentCache.Clear();
     }
 
     private static List<string> GetPaths( ChatAgentSettings settings )

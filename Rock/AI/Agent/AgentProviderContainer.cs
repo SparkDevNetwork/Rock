@@ -20,6 +20,10 @@ using System.Collections.Generic;
 using System.ComponentModel.Composition;
 using System.Linq;
 
+using Microsoft.Extensions.DependencyInjection;
+
+using Rock.Configuration;
+using Rock.Configuration.ConnectedServices;
 using Rock.Extension;
 
 namespace Rock.AI.Agent
@@ -67,6 +71,17 @@ namespace Rock.AI.Agent
         public static AgentProviderComponent GetActiveComponent()
         {
             return instance.Value.Components.Select( c => c.Value.Value ).Where( c => c.IsActive ).FirstOrDefault();
+        }
+
+        /// <summary>
+        /// Determines if a chat agent could answer: a provider is active and
+        /// the Rock IQ service it uses is enabled.
+        /// </summary>
+        /// <returns><c>true</c> if an agent could answer; otherwise <c>false</c>.</returns>
+        public static bool IsReady()
+        {
+            return GetActiveComponent() != null
+                && RockApp.Current.GetRequiredService<ConnectedServicesProvider>().IsRockIntelligenceEnabled();
         }
 
         /// <inheritdoc/>

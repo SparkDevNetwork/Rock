@@ -79,6 +79,9 @@ namespace Rock.Communication.Chat.Platform.Ai
         /// </summary>
         private const string AgentScope = "mcp:invoke";
 
+        // Chat's own site, whose first page holds chat until the church chooses another.
+        private const string ChatSiteGuid = "66784033-2604-45DD-B2A8-847AA31B9A9B";
+
         private const string BeginFunction = "chat_ai_begin_call";
 
         private const string FinishFunction = "chat_ai_finish_call";
@@ -103,7 +106,7 @@ namespace Rock.Communication.Chat.Platform.Ai
         /// <returns>What the call may read, or the reason it may not go ahead.</returns>
         internal static async Task<ChatAiAccessResult> BeginAsync( AgentRequestContext agent, RockRequestContext request, ChatAiCall call, ChatPersonClient client, RockContext rockContext, CancellationToken cancellationToken )
         {
-            var refusal = RefuseRequest( agent, request, client.ReadConfiguration() );
+            var refusal = RefuseRequest( agent, request, client.ReadConfiguration(), rockContext );
             if ( refusal != null )
             {
                 return refusal;
@@ -201,12 +204,13 @@ namespace Rock.Communication.Chat.Platform.Ai
         /// <param name="agent">The agent the skill runs on, with how the request signed in.</param>
         /// <param name="request">The request, whose login and session are asked again.</param>
         /// <param name="configuration">The church's chat settings.</param>
+        /// <param name="rockContext">The context the person's place in chat is read in.</param>
         /// <returns>The refusal, with the sentence the AI passes on, or null where Rock has no objection.</returns>
-        internal static ChatAiAccessResult RefuseRequest( AgentRequestContext agent, RockRequestContext request, ChatPlatformConfiguration configuration )
+        internal static ChatAiAccessResult RefuseRequest( AgentRequestContext agent, RockRequestContext request, ChatPlatformConfiguration configuration, RockContext rockContext )
         {
             // Asked before anything else, so a way in that is not allowed learns nothing of the
             // church or the person.
-            return RefuseSignIn( agent, request ) ?? RefusePerson( agent.CurrentPerson, configuration );
+            return RefuseSignIn( agent, request ) ?? RefusePerson( agent.CurrentPerson, configuration, rockContext );
         }
 
         /// <summary>
@@ -214,8 +218,9 @@ namespace Rock.Communication.Chat.Platform.Ai
         /// </summary>
         /// <param name="person">The person, or null.</param>
         /// <param name="configuration">The church's chat settings.</param>
+        /// <param name="rockContext">The context the person's place in chat is read in.</param>
         /// <returns>The refusal, with the sentence the AI passes on, or null where the person may turn it on.</returns>
-        internal static ChatAiAccessResult RefusePerson( Person person, ChatPlatformConfiguration configuration )
+        internal static ChatAiAccessResult RefusePerson( Person person, ChatPlatformConfiguration configuration, RockContext rockContext )
         {
             if ( person == null )
             {
@@ -227,10 +232,17 @@ namespace Rock.Communication.Chat.Platform.Ai
                 return Refuse( "ai.church_off", "Your church does not let AI use chat." );
             }
 
-            switch ( ReadPersonState( person, configuration ) )
+            if ( !MayViewChat( person, configuration, rockContext ) )
+            {
+                return RefuseSession();
+            }
+
+            switch ( ReadPersonState( person, configuration, rockContext ) )
             {
                 case AllowedState:
-                    return null;
+                    // The gates chat itself opens through, asked at every call and not only when
+                    // a token is signed.
+                    return ChatSessionHelper.Evaluate( person, new ChatSessionContext { Configuration = configuration }, rockContext ).Success ? null : RefuseSession();
                 case BirthDateNeededState:
                     return Refuse( "ai.birth_date_needed", "Rock needs your birth date before AI can use your chat." );
                 default:
@@ -243,10 +255,11 @@ namespace Rock.Communication.Chat.Platform.Ai
         /// </summary>
         /// <param name="person">The person.</param>
         /// <param name="configuration">The church's chat settings.</param>
+        /// <param name="rockContext">The context chat's page is read in.</param>
         /// <returns>One of the three states.</returns>
-        internal static string ReadPersonState( Person person, ChatPlatformConfiguration configuration )
+        internal static string ReadPersonState( Person person, ChatPlatformConfiguration configuration, RockContext rockContext )
         {
-            if ( person == null || configuration?.IsAiConnectionAllowed != true )
+            if ( person == null || configuration?.IsAiConnectionAllowed != true || !MayViewChat( person, configuration, rockContext ) )
             {
                 return HiddenState;
             }
@@ -275,16 +288,47 @@ namespace Rock.Communication.Chat.Platform.Ai
         }
 
         /// <summary>
+        /// Whether a page may run an agent for the person asking. Chat's own assistant runs only for
+        /// somebody whose AI the gate would let in, so that nobody else gets a general AI from it.
+        /// Every other agent is its page's own matter.
+        /// </summary>
+        /// <param name="agent">The agent.</param>
+        /// <param name="request">The request.</param>
+        /// <param name="readConfiguration">Reads the church's chat settings, asked for only where the agent is chat's own.</param>
+        /// <param name="rockContext">The context the person's place in chat is read in.</param>
+        /// <returns><c>true</c> where the page may run it.</returns>
+        internal static bool MayRunAgent( AIAgentCache agent, RockRequestContext request, Func<ChatPlatformConfiguration> readConfiguration, RockContext rockContext )
+        {
+            return agent.Guid != ChatAssistantSessionHelper.AgentGuid.AsGuid()
+                || ( ChatSessionHelper.MayUseChat( request ) && RefusePerson( request.CurrentPerson, readConfiguration(), rockContext ) == null );
+        }
+
+        /// <summary>
         /// The address of the page of Rock's own assistant.
         /// </summary>
         /// <param name="person">The person who would open it.</param>
         /// <param name="rockContext">The context to read with.</param>
-        /// <returns>The address on this site, or null where the person may not see the page.</returns>
+        /// <returns>The address on this site, or null where there is no assistant for the person.</returns>
         internal static string ReadAssistantUrl( Person person, RockContext rockContext )
         {
+            var agent = AIAgentCache.Get( ChatAssistantSessionHelper.AgentGuid.AsGuid(), rockContext );
             var page = PageCache.Get( ChatAssistantSessionHelper.PageGuid.AsGuid(), rockContext );
+            var isOpen = agent?.IsAuthorized( Authorization.VIEW, person ) == true && page?.IsAuthorized( Authorization.VIEW, person ) == true;
 
-            return page?.IsAuthorized( Authorization.VIEW, person ) == true ? new PageReference( page.Id ).BuildUrl() : null;
+            return isOpen ? new PageReference( page.Id ).BuildUrl() : null;
+        }
+
+        /// <summary>
+        /// Whether the page that holds chat lets the person in, which is how a church opens chat to
+        /// some of its people only. A church whose chat has no page in Rock limits nobody by it.
+        /// </summary>
+        private static bool MayViewChat( Person person, ChatPlatformConfiguration configuration, RockContext rockContext )
+        {
+            var chosen = configuration.ChatPageGuid.HasValue ? PageCache.Get( configuration.ChatPageGuid.Value, rockContext ) : null;
+            var firstPageId = chosen == null ? SiteCache.Get( ChatSiteGuid.AsGuid(), rockContext )?.DefaultPageId : null;
+            var page = chosen ?? ( firstPageId.HasValue ? PageCache.Get( firstPageId.Value, rockContext ) : null );
+
+            return page == null || page.IsAuthorized( Authorization.VIEW, person );
         }
 
         /// <summary>
@@ -379,6 +423,11 @@ namespace Rock.Communication.Chat.Platform.Ai
             var shown = ChatAiText.ToOneLine( name );
 
             return shown.Length > 0 ? shown.Truncate( MaxAppNameLength ) : "An AI app";
+        }
+
+        private static ChatAiAccessResult RefuseSession()
+        {
+            return Refuse( ChatPersonClient.SessionRefusedCode, "Chat is not available to you right now." );
         }
 
         private static ChatAiAccessResult RefuseUnknownSignIn()
