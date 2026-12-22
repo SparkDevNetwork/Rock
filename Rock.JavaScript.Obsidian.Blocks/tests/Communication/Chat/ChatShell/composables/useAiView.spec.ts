@@ -65,7 +65,7 @@ describe("a direct message to a person with no conversation yet", () => {
 
         await h.view.onLine();
 
-        expect(h.openMainView).toHaveBeenCalledWith("newdm", undefined);
+        expect(h.openMainView).toHaveBeenCalledWith("newdm", undefined, { isOnlyLost: true });
         h.mainView.value = "newdm";
         expect(h.view.place.value).toBe("new");
         expect(h.view.box.value?.isDraftKept).toBe(true);
@@ -77,7 +77,7 @@ describe("a direct message to a person with no conversation yet", () => {
 
         await h.view.onLine();
 
-        expect(h.openMainView).toHaveBeenCalledWith("newdm", [person(ben)]);
+        expect(h.openMainView).toHaveBeenCalledWith("newdm", [person(ben)], { isOnlyLost: true });
     });
 });
 

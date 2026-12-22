@@ -197,7 +197,8 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
                 // A message the person is already writing to them is gone back to as it is, not looked up again.
                 const { chosen } = from.directMessages;
                 const isWriting = chosen.length === 1 && chosen[0].person_alias_guid.toLowerCase() === message.recipientId;
-                await dependencies.openMainView("newdm", isWriting ? undefined : [person]);
+                // The line pressed goes as the view opens, so focus is lost, and moved, only if it is still there.
+                await dependencies.openMainView("newdm", isWriting ? undefined : [person], { isOnlyLost: true });
             }
             return;
         }
