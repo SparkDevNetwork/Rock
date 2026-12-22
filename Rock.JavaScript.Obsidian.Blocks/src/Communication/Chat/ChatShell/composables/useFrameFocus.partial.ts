@@ -23,7 +23,7 @@
 
 import { nextTick, Ref } from "vue";
 import { FocusStop } from "../types.partial";
-import { focusQuietly, isDrawn } from "../ui/focusTrap.partial";
+import { focusQuietly, isDrawn, isModalOpen } from "../ui/focusTrap.partial";
 import { isHoverless } from "../ui/viewport.partial";
 
 // #region Types
@@ -139,13 +139,23 @@ export function useFrameFocus(dependencies: FrameFocusDependencies): FrameFocus 
         focusRegion = columns.find(([, element]) => element.value?.contains(target))?.[0] ?? focusRegion;
     }
 
+    /**
+     * A control removed or put out of reach drops focus too, and that is owed a place; a part
+     * still drawn that lets go for nowhere is the person clicking out to the page. Which it was is
+     * read once the change under way is over, since a browser may tell of it before it takes the
+     * control away.
+     */
     function onFocusOut(event: FocusEvent): void {
         const target = event.target;
-        // a control removed or put out of reach drops focus too, and that is owed a place; a part
-        // still drawn that lets go for nowhere is the person clicking out to the page
-        if (!(event.relatedTarget instanceof Element) && target instanceof HTMLElement && target.isConnected && isDrawn(target)) {
-            focusRegion = null;
+        if (event.relatedTarget instanceof Element || !(target instanceof HTMLElement)) {
+            return;
         }
+
+        queueMicrotask(() => {
+            if (document.activeElement === document.body && target.isConnected && isDrawn(target)) {
+                focusRegion = null;
+            }
+        });
     }
 
     /**
@@ -248,7 +258,8 @@ export function useFrameFocus(dependencies: FrameFocusDependencies): FrameFocus 
      * Puts focus where a change of what the frame shows leaves it, once drawn, when every part
      * fading out has been put out of reach: where the move asked, else where it is while that is
      * still drawn, in the chat or out of it, else the start of the column that last held it,
-     * or the conversation's title when that column has closed.
+     * or the conversation's title when that column has closed. Focus lost while a dialog is open
+     * is the dialog's, not the frame's behind it.
      */
     function settleFocus(): void {
         const active = document.activeElement;
@@ -272,7 +283,8 @@ export function useFrameFocus(dependencies: FrameFocusDependencies): FrameFocus 
             return;
         }
 
-        const start: FocusTarget[] = focusRegion === "panel" ? ["panel-start"] : focusRegion === "sidebar" ? [activeRow(), "new-message"] : [];
+        // A sidebar with no rows yet still has her own menu, and a full view stands in the conversation's place.
+        const start: FocusTarget[] = focusRegion === "panel" ? ["panel-start"] : focusRegion === "sidebar" ? [activeRow(), "new-message", "sidebar-me"] : ["view-start"];
         focusStop([...start, "header"], { preventScroll: true, isQuiet: true });
     }
 

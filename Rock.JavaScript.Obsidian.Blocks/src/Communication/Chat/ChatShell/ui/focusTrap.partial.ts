@@ -131,6 +131,16 @@ export function pushEscapeLayer(layer: EscapeLayer): void {
 }
 
 /**
+ * Whether a modal surface is open, which has the keyboard wherever focus is, so nothing behind it
+ * takes focus back.
+ *
+ * @returns True while one is.
+ */
+export function isModalOpen(): boolean {
+    return escapeStack.some(layer => layer.takeLostKey);
+}
+
+/**
  * Takes a surface off the Escape stack as it closes; one not on it is left alone.
  *
  * @param layer The surface.

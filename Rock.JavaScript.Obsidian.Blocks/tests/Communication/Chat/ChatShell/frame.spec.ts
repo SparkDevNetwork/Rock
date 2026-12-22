@@ -935,6 +935,11 @@ function shellRoot(w: VueWrapper): HTMLElement {
     return w.get("[data-testid='chat-shell']").element as HTMLElement;
 }
 
+/** The test id of what has focus, so a cell that fails names it rather than printing the page. */
+function focusedTestId(): string | null | undefined {
+    return document.activeElement?.getAttribute("data-testid");
+}
+
 /** Whether a pane is taken out of view and out of reach, as a phone's off-screen pane must be. */
 function isPaneHidden(w: VueWrapper, testId: string): boolean {
     const pane = w.get(`[data-testid='${testId}']`).element as HTMLElement;
@@ -2215,6 +2220,109 @@ describe("focus moved late, through the frame's one settle", () => {
 
         expect(w.get("[data-testid='chat-frame']").attributes("data-panel-open")).toBe("false");
         expect(document.activeElement).toBe(outside);
+    });
+});
+
+// Try again takes itself away as it is pressed, and with it the focus it held; so does any button
+// like it, wherever it stands in the frame.
+describe("focus after a button that takes itself away", () => {
+    const failure = { code: "rpc.unavailable", severity: "failed" };
+
+    // Chrome tells the page focus left a part as it takes the part away, while it is still on the
+    // page, as it does for a click out to the page; jsdom tells nothing.
+    beforeEach(() => {
+        const removeChild = Node.prototype.removeChild;
+        jest.spyOn(Node.prototype, "removeChild").mockImplementation(function <T extends Node>(this: Node, child: T): T {
+            if (child.contains(document.activeElement)) {
+                document.activeElement!.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+            }
+            return removeChild.call(this, child) as T;
+        });
+    });
+
+    afterEach(() => jest.restoreAllMocks());
+
+    async function pressLast(w: VueWrapper, selector: string): Promise<void> {
+        const button = w.get(selector);
+        (button.element as HTMLElement).focus();
+        await button.trigger("click");
+        await settle();
+        expect(w.find(selector).exists()).toBe(false);
+    }
+
+    test("Members' Try again gives it to the panel's filter", async () => {
+        const w = await mountBlock(1200);
+        await openRow(w, team.channel_id);
+        roomsOf().state.facts[team.channel_id] = roomFacts({ channel_id: team.channel_id, name: "Worship Team", member_count: 12 });
+        await settle();
+        await w.get("[data-testid='frame-main'] [data-testid='header-members']").trigger("click");
+        const members = mockShell!.members as { state: { error: unknown, isLoading: boolean }, retry: jest.Mock };
+        members.state.error = failure;
+        await settle();
+        members.retry.mockImplementation(() => Object.assign(members.state, { error: null, isLoading: true }));
+
+        await pressLast(w, "[data-testid='members-retry']");
+
+        expect(focusedTestId()).toBe("members-filter");
+    });
+
+    test("Browse's Try again gives it to the view's search", async () => {
+        const w = await mountBlock(1200);
+        await w.get("[data-testid='section-browse']").trigger("click");
+        roomsOf().state.directory.error = failure;
+        await settle();
+        roomsOf().retry.mockImplementation(() => Object.assign(roomsOf().state.directory, { error: null, isLoading: true }));
+
+        await pressLast(w, "[data-testid='directory-retry']");
+
+        expect(focusedTestId()).toBe("directory-search");
+    });
+
+    test("the conversation's Try again gives it to the conversation's title", async () => {
+        const w = await mountBlock(1200);
+        await openRow(w, team.channel_id);
+        const timeline = timelineOf(team.channel_id) as unknown as Record<string, unknown>;
+        Object.assign(timeline, { messages: [], isLoaded: false, loadError: failure });
+        await settle();
+        (mockShell!.reloadChannel as jest.Mock).mockImplementation(async () => {
+            timeline.loadError = null;
+        });
+
+        await pressLast(w, "[data-testid='history-retry']");
+
+        expect(focusedTestId()).toBe("header-details");
+    });
+
+    test("the sidebar's Try again gives it to New message, and to her own menu while New message waits for sign-in", async () => {
+        const w = await mountBlock(1200);
+        const channels = mockShell!.channels as { rows: SidebarRow[], loadState: string, retryLoad: jest.Mock };
+        channels.retryLoad.mockImplementation(() => channels.loadState = "loading");
+        for (const [phase, stop] of [["ready", "new-message"], ["starting", "sidebar-me"]]) {
+            (mockShell!.state as { phase: string }).phase = phase;
+            Object.assign(channels, { rows: [], loadState: "failed" });
+            await settle();
+
+            await pressLast(w, "[data-testid='sidebar-error'] button");
+
+            expect(document.activeElement?.closest("[data-focus-stop]")?.getAttribute("data-focus-stop")).toBe(stop);
+        }
+    });
+
+    test("one inside a dialog never takes it to the chat behind", async () => {
+        const w = await mountBlock(1200);
+        await openRow(w, team.channel_id);
+        (w.get("[data-testid='composer-input']").element as HTMLElement).focus();
+        await openSettings(w);
+        const button = document.createElement("button");
+        button.addEventListener("click", () => button.remove());
+        document.querySelector("[role='dialog']")!.appendChild(button);
+        button.focus();
+
+        button.click();
+        await settle();
+
+        expect(w.get("[data-testid='frame-sidebar']").element.contains(document.activeElement)).toBe(false);
+        expect(w.get("[data-testid='frame-main']").element.contains(document.activeElement)).toBe(false);
     });
 });
 

@@ -1151,6 +1151,9 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     }
 
     /**
+     * Every press in the frame. One can take its own button away, as Try again does, so focus is
+     * settled after it as after any change of what the frame shows, and stays put unless it was lost.
+     *
      * A link to this chat page pressed inside chat, in a message, a preview's card or the sheet's
      * Open link, opens in place as a tap does, rather than loading chat again in another tab. Only
      * a plain press: one with a modifier key or another button asks the browser for a new tab or
@@ -1158,6 +1161,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
      * open on a fresh page, which answers for a room they may not read the way every link does.
      */
     function onFrameClick(event: MouseEvent): void {
+        void scheduleSettle();
         if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
             return;
         }
