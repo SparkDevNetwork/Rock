@@ -42,13 +42,13 @@ using System.Reflection;
 // The AssemblyVersion number should change only when we are
 // making a breaking change and need the runtime binding to fail if it does not
 // match the correct version exactly.
-[assembly: AssemblyVersion( "18.10.0" )]
+[assembly: AssemblyVersion( "18.11.0" )]
 
-[assembly: AssemblyFileVersion( "18.10.0" )]
+[assembly: AssemblyFileVersion( "18.11.0" )]
 
 // This is the "official" product name that will be shown to people. 
 // It's shown in the SystemInfo details and perhaps the RockUpdate page.
-[assembly: AssemblyInformationalVersion( "Rock McKinley 18.10" )]
+[assembly: AssemblyInformationalVersion( "Rock McKinley 18.11" )]
 
   
 
