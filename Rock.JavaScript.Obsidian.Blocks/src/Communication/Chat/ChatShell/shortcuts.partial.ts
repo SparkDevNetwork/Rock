@@ -47,6 +47,15 @@ export function isApple(): boolean {
 }
 
 /**
+ * Whether the page is on Android, whose browsers hand on a keyboard's keys in ways of their own.
+ *
+ * @returns True on an Android phone or tablet.
+ */
+export function isAndroid(): boolean {
+    return /Android/.test(navigator.userAgent);
+}
+
+/**
  * The modifier the shortcuts are named with.
  *
  * @returns "Cmd" on Apple's systems, "Ctrl" elsewhere.
