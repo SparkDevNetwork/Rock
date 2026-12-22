@@ -6,8 +6,10 @@ for SQL migrations; see `specs/261027-sql-migrations-on-net-framework.md`,
 
 The comparison core is internal to `Rock.dll` (`Rock/Data/SchemaChecks/`) and
 reads the database through the `sys.*` views with no EF, so integration tests
-can call it directly. This project adds the command line and the EF6 model
-adapter (`Ef6ModelAdapter.cs`), which is the only code that reads EF metadata.
+can call it directly. This project adds the command line and the model
+adapters, which are the only code that reads EF metadata. The .NET Framework
+build reads the EF6 model (`Ef6ModelAdapter.cs`) and the .NET build reads the
+EF Core model (`EfCoreModelAdapter.cs`).
 
 `MigratedDatabaseSchemaChecksTests` in `Rock.Tests.Integration` runs `names`
 and `mapping` against the integration test database, which is built from the
@@ -18,18 +20,21 @@ those tests.
 ## Commands
 
 ```bash
-dotnet run --project "Dev Tools/schema-check" -- mapping
-dotnet run --project "Dev Tools/schema-check" -- names
-dotnet run --project "Dev Tools/schema-check" -- equivalence --left RockBefore --right RockAfter
-dotnet run --project "Dev Tools/schema-check" -- commute --left DevelopmentOrder --right ProductionOrder
+dotnet run --project "Dev Tools/schema-check" -f net472 -- mapping
+dotnet run --project "Dev Tools/schema-check" -f net472 -- names
+dotnet run --project "Dev Tools/schema-check" -f net472 -- equivalence --left RockBefore --right RockAfter
+dotnet run --project "Dev Tools/schema-check" -f net472 -- commute --left DevelopmentOrder --right ProductionOrder
 ```
+
+Use `-f net10.0` to run the .NET build. Only `mapping` differs between the two:
+it checks the database against the EF Core model instead of the EF6 model.
 
 `--left` and `--right` name any two databases, for example one built before a
 change and one after.
 
 | Command | What it checks |
 |---|---|
-| `mapping` | The database supports what the EF6 model maps. Fails on a missing table or column, a different store type, length, precision, scale or nullability, a different primary key, and an unmapped `NOT NULL` column with no default. Reports missing foreign keys and cascade differences without failing. Entities mapped to views are only checked for column presence. |
+| `mapping` | The database supports what the EF model maps. Fails on a missing table or column, a different store type, length, precision, scale or nullability, a different primary key, and an unmapped `NOT NULL` column with no default. Reports missing foreign keys and cascade differences without failing. Entities mapped to views are only checked for column presence. |
 | `names` | Every primary key, foreign key, index and unique constraint has its EF6 name: `PK_dbo.Table`, `FK_dbo.Table_dbo.Target_Column`, `IX_Column1_Column2`. |
 | `equivalence` | Two databases have the same catalog (tables, columns, defaults, keys, foreign keys, indexes and their names, check constraints, module definitions) and the same table data. Date, time, GUID, `timestamp`, spatial, `xml` and `sql_variant` columns are left out of the data comparison. `--catalog-only` skips the data. |
 | `commute` | The catalog part of `equivalence`, for two databases built in different migration orders. `MigrationOrderCommuteTests` in `Rock.Data.Migrations.Tests.Integration` builds the two databases with the SQL migration runner and runs this comparison. |

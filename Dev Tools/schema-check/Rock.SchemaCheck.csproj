@@ -21,14 +21,15 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net472</TargetFramework>
+    <TargetFrameworks>net472;net10.0</TargetFrameworks>
     <RootNamespace>Rock.SchemaCheck</RootNamespace>
     <AssemblyName>Rock.SchemaCheck</AssemblyName>
     <LangVersion>latest</LangVersion>
     <!--
         The comparison core lives in Rock.dll (internal, no EF). This tool adds
-        the command line and the EF6 model adapter, which is the only code that
-        reads EF metadata.
+        the command line and one model adapter per framework (EF6 on .NET
+        Framework, EF Core on .NET), which are the only code that reads EF
+        metadata.
     -->
   </PropertyGroup>
 
@@ -42,8 +43,19 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The integration tests run the mapping check with the EF6 model adapter. -->
+    <!-- The integration tests run the mapping check with the model adapters. -->
     <InternalsVisibleTo Include="Rock.Tests.Integration" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+        Rock references this assembly from RockWeb without copying it. Building
+        the model reflects over every Rock type, so it must be next to the tool
+        and, on .NET, listed in its deps.json.
+    -->
+    <Reference Include="Rock.Common.Mobile">
+      <HintPath>..\..\RockWeb\Bin\Rock.Common.Mobile.dll</HintPath>
+    </Reference>
   </ItemGroup>
 
 </Project>

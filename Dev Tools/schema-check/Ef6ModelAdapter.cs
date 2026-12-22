@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+#if NETFRAMEWORK
 using System.Collections.Generic;
 using System.Data.Entity.Core.Metadata.Edm;
 using System.Data.Entity.Infrastructure;
@@ -25,8 +26,9 @@ namespace Rock.SchemaCheck;
 
 /// <summary>
 /// Produces the <see cref="SchemaExpectedModel"/> from EF6's store model,
-/// the tables and columns EF6 maps <see cref="RockContext"/> to. This is
-/// the only code in the schema checks that reads EF metadata.
+/// the tables and columns EF6 maps <see cref="RockContext"/> to. This
+/// and <c>EfCoreModelAdapter</c> on .NET are the only code in the schema
+/// checks that reads EF metadata.
 /// </summary>
 internal static class Ef6ModelAdapter
 {
@@ -139,3 +141,4 @@ internal static class Ef6ModelAdapter
         return column;
     }
 }
+#endif

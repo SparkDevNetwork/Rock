@@ -167,13 +167,26 @@ namespace Rock.Oidc.Configuration
             {
                 rsa.Dispose();
                 rsa = new RSACryptoServiceProvider( size );
-                rsa.ImportParameters( parameters );
             }
 
             if ( rsa.KeySize < size )
             {
                 throw new InvalidOperationException( "The RSA key generation failed." );
             }
+
+            /*
+                12/3/26 - CLAUDE
+
+                The stored parameters used to be imported only inside the
+                RSACryptoServiceProvider branch above. On .NET Framework that
+                branch always runs, because RSA.Create() returns a 1024-bit
+                provider. On .NET Core RSA.Create() is already 2048-bit, so the
+                branch is skipped and the stored key was never imported: every
+                load returned a new random key. Import for every implementation.
+
+                Reason: The stored signing key must be loaded on every runtime.
+            */
+            rsa.ImportParameters( parameters );
 
             return rsa;
         }

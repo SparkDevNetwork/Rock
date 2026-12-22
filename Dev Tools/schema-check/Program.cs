@@ -100,7 +100,11 @@ internal class Program
         {
             case "mapping":
                 {
+#if NET
+                    var expected = Timed( "Build EF Core model", () => EfCoreModelAdapter.Build( options.DatabaseConnectionString ) );
+#else
                     var expected = Timed( "Build EF6 model", () => Ef6ModelAdapter.Build( options.DatabaseConnectionString ) );
+#endif
                     var catalog = Timed( "Read catalog", () => SchemaCatalogReader.Read( options.DatabaseConnectionString ) );
 
                     findings = Timed( "Check mapping", () => SchemaChecks.CheckMapping( expected, catalog ) );
