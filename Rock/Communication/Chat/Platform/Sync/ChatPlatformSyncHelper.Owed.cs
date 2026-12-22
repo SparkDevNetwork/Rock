@@ -93,9 +93,9 @@ namespace Rock.Communication.Chat.Platform.Sync
         /// <summary>
         /// A line that says somebody has gone, kept until the platform has taken them out.
         /// </summary>
-        internal sealed class LineOnceOut
+        internal sealed class LineOnceGone
         {
-            private int _isDone;
+            private int _isTaken;
 
             /// <summary>
             /// The line.
@@ -103,18 +103,19 @@ namespace Rock.Communication.Chat.Platform.Sync
             public SystemLine Line { get; set; }
 
             /// <summary>
-            /// The person who has gone.
+            /// The person who has gone, by the alias that was their primary one then. A merge moves it
+            /// to the record that is kept.
             /// </summary>
-            public int PersonId { get; set; }
+            public Guid PersonAliasGuid { get; set; }
 
             /// <summary>
-            /// Takes the line to be posted or dropped. Changes sent together are sent again whole
-            /// where the platform took only some of them, so the same line can come by twice.
+            /// Takes the line to be posted. Changes sent together are sent again whole where the
+            /// platform took only some of them, so the same line can come by twice.
             /// </summary>
             /// <returns>True the first time only.</returns>
             public bool TryTake()
             {
-                return Interlocked.Exchange( ref _isDone, 1 ) == 0;
+                return Interlocked.Exchange( ref _isTaken, 1 ) == 0;
             }
         }
 
@@ -222,6 +223,13 @@ namespace Rock.Communication.Chat.Platform.Sync
                         var sent = await SendAsync( configuration, untaken ).ConfigureAwait( false );
                         untaken = sent.Untaken;
                         isOutOfReach = sent.IsOutOfReach;
+
+                        // Not waited for, so a slow post never keeps the next person's removal back.
+                        var lines = pack.SelectMany( c => c.Lines ).ToList();
+                        if ( lines.Any() )
+                        {
+                            _ = Task.Run( () => PostLinesOfThoseGoneAsync( configuration, lines, sent.Gone ) );
+                        }
                     }
                     catch ( Exception exception )
                     {
@@ -240,7 +248,15 @@ namespace Rock.Communication.Chat.Platform.Sync
                         // afresh: owed as one pack, a removal would count as large as all it was
                         // sent with. Sending again one that did land is harmless, since it is read
                         // again. A change sent alone keeps only what is left of it.
-                        ( pack.Count == 1 ? new List<ImmediateChanges> { untaken } : pack ).ForEach( _changes.Enqueue );
+                        if ( pack.Count == 1 )
+                        {
+                            untaken.Lines.AddRange( pack[0].Lines );
+                            _changes.Enqueue( untaken );
+                        }
+                        else
+                        {
+                            pack.ForEach( _changes.Enqueue );
+                        }
                     }
                 }
 
@@ -308,27 +324,35 @@ namespace Rock.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
-        /// Keeps a line that says somebody has gone until the platform takes them out, and posts it
-        /// then: when the push already on its way lands, or else with their membership, which is
-        /// sent again until it is taken. Held in memory, so a restart of Rock or a row the platform
-        /// refuses loses the line: none is better than one that is untrue.
+        /// Posts a line that says somebody has gone once the platform has taken them out: when the
+        /// push of the context's last save lands, or else with their membership, which is sent again
+        /// until it is taken. Held in memory, so a restart of Rock or a row the platform refuses loses
+        /// the line: none is better than one that is untrue.
         /// </summary>
         /// <param name="configuration">The church's chat settings.</param>
         /// <param name="rockContext">The context they were taken out in.</param>
         /// <param name="line">The line.</param>
         /// <param name="personId">The person who has gone.</param>
-        internal static void PostLineOnceOut( ChatPlatformConfiguration configuration, RockContext rockContext, SystemLine line, int personId )
+        /// <param name="personAliasGuid">Their primary alias.</param>
+        /// <returns>The work, which ends when the line is posted, dropped or owed.</returns>
+        internal static Task PostLineOnceGoneAsync( ChatPlatformConfiguration configuration, RockContext rockContext, SystemLine line, int personId, Guid personAliasGuid )
         {
+            var push = rockContext.GetOptions<ImmediateChanges>()?.LastPush;
+            if ( push == null )
+            {
+                return Task.CompletedTask;
+            }
+
             var changes = new ImmediateChanges();
             changes.MemberKeys.Add( (line.ChannelGuid, personId) );
-            changes.Lines.Add( new LineOnceOut { Line = line, PersonId = personId } );
+            changes.Lines.Add( new LineOnceGone { Line = line, PersonAliasGuid = personAliasGuid } );
 
-            var push = rockContext.GetOptions<ImmediateChanges>().LastPush;
-            var waiting = Task.Run( async () =>
+            var posting = Task.Run( async () =>
             {
-                if ( await push.ConfigureAwait( false ) == PushOutcome.Applied )
+                var sent = await push.ConfigureAwait( false );
+                if ( sent.Outcome == PushOutcome.Applied )
                 {
-                    await PostLinesOfThoseOutAsync( configuration, changes.Lines ).ConfigureAwait( false );
+                    await PostLinesOfThoseGoneAsync( configuration, changes.Lines, sent.Gone ).ConfigureAwait( false );
                 }
                 else
                 {
@@ -336,38 +360,60 @@ namespace Rock.Communication.Chat.Platform.Sync
                 }
             } );
 
-            Volatile.Read( ref _override )?.Began( waiting );
+            Volatile.Read( ref _override )?.Began( posting );
+
+            return posting;
         }
 
         /// <summary>
-        /// Posts the lines of people the platform has now taken out of their rooms. One about
-        /// somebody Rock has in the room again is dropped, because it would no longer be true.
+        /// Posts each line whose person is gone, by the one rule for it. One that cannot be checked
+        /// is not posted, and keeps no other back.
         /// </summary>
         /// <param name="configuration">The church's chat settings.</param>
-        /// <param name="lines">The lines that waited.</param>
+        /// <param name="lines">The lines that waited on a push.</param>
+        /// <param name="gone">The memberships the platform took as gone with it.</param>
         /// <returns>The work. Never throws.</returns>
-        private static async Task PostLinesOfThoseOutAsync( ChatPlatformConfiguration configuration, List<LineOnceOut> lines )
+        private static async Task PostLinesOfThoseGoneAsync( ChatPlatformConfiguration configuration, List<LineOnceGone> lines, List<(Guid ChannelGuid, Guid PersonAliasGuid)> gone )
         {
-            try
+            foreach ( var line in lines )
             {
-                foreach ( var line in lines.Where( l => l.TryTake() ) )
+                try
                 {
-                    bool isBack;
-                    using ( var rockContext = new RockContext() )
-                    {
-                        isBack = new GroupMemberService( rockContext ).Queryable()
-                            .Any( m => m.Group.Guid == line.Line.ChannelGuid && m.PersonId == line.PersonId );
-                    }
-
-                    if ( !isBack )
+                    if ( IsGone( line, gone ) && line.TryTake() )
                     {
                         await PostLineAsync( configuration, line.Line ).ConfigureAwait( false );
                     }
                 }
+                catch ( Exception exception )
+                {
+                    LogPushFailure( exception );
+                }
             }
-            catch ( Exception exception )
+        }
+
+        /// <summary>
+        /// Whether a line that says somebody has gone is true: the push that landed named that person
+        /// as gone from that room, and Rock does not hold them in it now.
+        /// </summary>
+        /// <param name="line">The line.</param>
+        /// <param name="gone">The memberships the platform took as gone.</param>
+        /// <returns>True where the line may be posted.</returns>
+        private static bool IsGone( LineOnceGone line, List<(Guid ChannelGuid, Guid PersonAliasGuid)> gone )
+        {
+            var channelGuid = line.Line.ChannelGuid;
+            var aliasGuids = gone.Where( g => g.ChannelGuid == channelGuid ).Select( g => g.PersonAliasGuid ).ToList();
+            if ( aliasGuids.Count == 0 )
             {
-                LogPushFailure( exception );
+                return false;
+            }
+
+            using ( var rockContext = new RockContext() )
+            {
+                var aliases = new PersonAliasService( rockContext ).Queryable();
+                var personId = aliases.Where( a => a.Guid == line.PersonAliasGuid ).Select( a => ( int? ) a.PersonId ).FirstOrDefault();
+
+                return aliases.Any( a => a.PersonId == personId && aliasGuids.Contains( a.Guid ) )
+                    && !new GroupMemberService( rockContext ).Queryable().Any( m => m.Group.Guid == channelGuid && m.PersonId == personId );
             }
         }
 

@@ -244,6 +244,35 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             }
         }
 
+        /// <summary>
+        /// Chat answers that it took a push it passed over for a newer reading, as after Rock's
+        /// database clock went back. The person still reads the room then.
+        /// </summary>
+        [TestMethod]
+        public void TheRoomDoesNotSayThatSomebodyHasGoneWhoseRemovalWasPassedOver()
+        {
+            using ( var scene = new Scene() )
+            {
+                scene.Platform.AddSystemAuthor( scene.TenantId );
+                var ann = scene.AddChatPerson( "Ann" );
+                var ben = scene.AddChatPerson( "Ben" );
+                var cara = scene.AddChatPerson( "Cara" );
+                var room = scene.Start( ann, ben, cara );
+                scene.SettlePushes();
+
+                var ahead = scene.Fixture.ProjectChanges( new ChatPlatformSyncHelper.ImmediateChanges { MemberKeys = { (room, cara) } } );
+                ahead.ReadAtUtc = ahead.ReadAtUtc.AddSeconds( 30 );
+                using ( var client = new ChatPlatformSyncHelper.PlatformClient( scene.Configuration ) )
+                {
+                    Assert.AreEqual( ChatPlatformSyncHelper.PushOutcome.Applied, client.PushAsync( ahead, CancellationToken.None ).GetAwaiter().GetResult() );
+                }
+
+                Assert.AreEqual( "ok", scene.Leave( cara, room ).Code );
+                CollectionAssert.Contains( scene.HeldIn( room ), cara, "chat passed the removal over" );
+                Assert.IsFalse( scene.Read( ann, room ).Contains( scene.Name( cara ) + " left the conversation." ), "the room says that somebody has gone who still reads it" );
+            }
+        }
+
         #endregion The door
 
         #region The membership doors

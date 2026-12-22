@@ -571,6 +571,12 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         public bool IsPushFailing { get; set; }
 
         /// <summary>
+        /// Whether every push is passed over for a newer reading, as after the database's clock went
+        /// back: answered as taken, with nothing changed.
+        /// </summary>
+        public bool IsPushPassedOver { get; set; }
+
+        /// <summary>
         /// What the bot's timeline carries as coming up, as the platform writes it; null for none.
         /// </summary>
         public Newtonsoft.Json.Linq.JArray ComingUp { get; set; }
@@ -818,9 +824,13 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 return new HttpResponseMessage( HttpStatusCode.ServiceUnavailable ) { Content = new StringContent( string.Empty ) };
             }
 
-            Hold( body );
+            var isPassedOver = IsPushPassedOver;
+            if ( !isPassedOver )
+            {
+                Hold( body );
+            }
 
-            var counters = "{\"inserted\":0,\"updated\":0,\"suppressed\":0,\"skipped_stale\":0,\"absent\":0}";
+            var counters = "{\"inserted\":0,\"updated\":0,\"suppressed\":0,\"skipped_stale\":" + ( isPassedOver ? 1 : 0 ) + ",\"absent\":0}";
 
             return Answer( "{\"aliases\":" + counters + ",\"channels\":" + counters + ",\"members\":" + counters + "}" );
         }

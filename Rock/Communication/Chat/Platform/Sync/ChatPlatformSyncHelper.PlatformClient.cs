@@ -574,7 +574,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                             // holds a newer reading of them.
                             if ( response.StatusCode == HttpStatusCode.OK )
                             {
-                                WarnPassedOver( body );
+                                push.IsAnyPassedOver = WarnPassedOver( body );
                                 return PushOutcome.Applied;
                             }
 

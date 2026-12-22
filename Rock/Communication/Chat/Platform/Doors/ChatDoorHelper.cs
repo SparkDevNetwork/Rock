@@ -1779,13 +1779,14 @@ namespace Rock.Communication.Chat.Platform.Doors
             if ( line != null )
             {
                 var systemLine = new ChatPlatformSyncHelper.SystemLine( channelGuid, line, ToWire( kind ) );
+                var posting = gone == null
+                    ? ChatPlatformSyncHelper.PostLineAsync( configuration, systemLine )
+                    : ChatPlatformSyncHelper.PostLineOnceGoneAsync( configuration, rockContext, systemLine, gone.Id, gone.PrimaryAliasGuid.Value );
+
+                // Where the push is still owed, so is the line, and the person is not kept waiting.
                 if ( gone == null || push == ChatPlatformSyncHelper.PushOutcome.Applied )
                 {
-                    await ChatPlatformSyncHelper.PostLineAsync( configuration, systemLine ).ConfigureAwait( false );
-                }
-                else
-                {
-                    ChatPlatformSyncHelper.PostLineOnceOut( configuration, rockContext, systemLine, gone.Id );
+                    await posting.ConfigureAwait( false );
                 }
             }
 
