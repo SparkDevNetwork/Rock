@@ -440,22 +440,69 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
         }
 
         [TestMethod]
-        public void EverySave_LeavesTheTestAppSwitchAsStored_AndItStartsOff()
+        public void SaveChurchSettings_NeverTurnsTheTestAppSwitchOn()
         {
             using ( TestHelper.CreateScopedRockApp() )
             {
                 PrimeSettingKey();
-                Func<bool> isAllowed = () => SystemSettings.GetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION ).Contains( "\"IsDesktopTestAppAllowed\":true" );
 
-                SaveChurchSettings( new ChatPlatformConfiguration { MinimumAge = 13 } );
-                Assert.IsFalse( isAllowed() );
+                SaveChurchSettings( new ChatPlatformConfiguration { IsDesktopTestAppAllowed = true } );
 
-                // No screen has this switch, so it is stored by hand on a test site and every save keeps it.
-                SystemSettings.SetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION, "{\"IsDesktopTestAppAllowed\":true}" );
+                Assert.IsFalse( StoredForm().IsDesktopTestAppAllowed );
+            }
+        }
+
+        [TestMethod]
+        [DataRow( "church settings" )]
+        [DataRow( "platform credentials" )]
+        [DataRow( "database identity" )]
+        [DataRow( "sync backoff" )]
+        [DataRow( "points resend" )]
+        public void EverySave_KeepsTheTestAppSwitchTheAiSwitchAndTheDatabase( string save )
+        {
+            using ( TestHelper.CreateScopedRockApp() )
+            using ( ChatPlatformConfigurationService.OverrideDatabaseIdentity( "LIVE-SQL/Rock" ) )
+            {
+                PrimeSettingKey();
+                SeedStored( new ChatPlatformConfiguration
+                {
+                    IsDesktopTestAppAllowed = true,
+                    IsAiConnectionAllowed = true,
+                    DatabaseIdentity = "LIVE-SQL/Rock"
+                } );
+                var before = SystemSettings.GetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION );
+
+                switch ( save )
+                {
+                    case "church settings":
+                        // The screen sends the AI switch it shows, and knows nothing of the other two.
+                        ChatPlatformConfigurationService.SaveChurchSettings( new ChatPlatformConfiguration { IsAiConnectionAllowed = true, MinimumAge = 16 } );
+                        break;
+                    case "platform credentials":
+                        ChatPlatformConfigurationService.SavePlatformCredentials( Credentials() );
+                        break;
+                    case "database identity":
+                        // The same database again would write what is there and prove nothing, so this one also moves.
+                        using ( ChatPlatformConfigurationService.OverrideDatabaseIdentity( "NEW-SQL/Rock" ) )
+                        {
+                            ChatPlatformConfigurationService.SaveDatabaseIdentity();
+                        }
+                        break;
+                    case "sync backoff":
+                        ChatPlatformConfigurationService.SaveSyncBackoff( DateTimeOffset.UtcNow.AddMinutes( 5 ) );
+                        break;
+                    case "points resend":
+                        ChatPlatformConfigurationService.RememberPointsResend( Guid.NewGuid() );
+                        break;
+                }
+
                 RockCache.ClearAllCachedItems( false );
-                SaveChurchSettings( new ChatPlatformConfiguration { MinimumAge = 16 } );
-                SavePlatformCredentials( Credentials() );
-                Assert.IsTrue( isAllowed() );
+                var stored = StoredForm();
+
+                Assert.AreNotEqual( before, SystemSettings.GetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION ), "nothing was saved" );
+                Assert.IsTrue( stored.IsDesktopTestAppAllowed );
+                Assert.IsTrue( stored.IsAiConnectionAllowed );
+                Assert.AreEqual( save == "database identity" ? "NEW-SQL/Rock" : "LIVE-SQL/Rock", stored.DatabaseIdentity );
             }
         }
 
