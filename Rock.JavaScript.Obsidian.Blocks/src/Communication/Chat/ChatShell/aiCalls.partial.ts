@@ -187,7 +187,8 @@ function readMessage(value: unknown): AiMessage | null {
         audience: readAudience(wire.audience),
         preparedAt: words(wire.prepared_at) ?? "",
         expiresAt: words(wire.expires_at),
-        text: words(wire.body)
+        // the box makes a plain space of a no-break one, and the words are compared with the box's
+        text: words(wire.body)?.replace(/\u00a0/g, " ") ?? null
     };
 }
 

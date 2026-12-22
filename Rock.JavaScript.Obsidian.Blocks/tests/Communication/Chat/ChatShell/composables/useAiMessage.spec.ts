@@ -17,7 +17,7 @@
 // The message a person's own AI prepared: found without a timer, opened, held until the person is in
 // the box on a page in front, and sent by them alone, under its own key.
 import { flushPromises } from "@vue/test-utils";
-import { AiActivityOutcome, AiAnswer, AiCalls, AiMessage, AiMessages } from "../../../../../src/Communication/Chat/ChatShell/aiCalls.partial";
+import { AiActivityOutcome, AiAnswer, AiCalls, AiMessage, AiMessages, createAiCalls } from "../../../../../src/Communication/Chat/ChatShell/aiCalls.partial";
 import { createAiMessage, frontForMs } from "../../../../../src/Communication/Chat/ChatShell/composables/useAiMessage.partial";
 import { PageEventTargets } from "../../../../../src/Communication/Chat/ChatShell/composables/useMarkRead.partial";
 import { ActionNotice } from "../../../../../src/Communication/Chat/ChatShell/composables/useMessageActions.partial";
@@ -561,4 +561,11 @@ describe("letting it go", () => {
         expect(Object.values(h.listeners).flat()).toEqual([]);
         expect(h.ai.state.text).toBe("");
     });
+});
+
+test("a no-break space in the AI's words is read as the plain one the box makes of it, so words nobody changed never count as changed", async () => {
+    const wire = { is_on: true, opened: { id: prepared().id, body: "Doors open at 8\u00a0am,\u00a0Friday." }, waiting: null };
+    const answer = await createAiCalls(async () => ({ ok: true, data: wire })).messages();
+
+    expect(answer).toMatchObject({ ok: true, data: { opened: { text: "Doors open at 8 am, Friday." } } });
 });

@@ -221,6 +221,23 @@ test("changed words of a reply that has ended are shown over its conversation, a
     expect(h.view.place.value).toBe("conversation");
 });
 
+test("changed words of a reply that has ended stay with their own conversation for a person who moved on while it was read", async () => {
+    const h = build(room);
+    h.ai.message.state.opened = preparedMessage({ channelId: room, rootId: 7 });
+    h.ai.message.state.ended = "gone";
+    Object.assign(h.ai.message, { isChanged: true });
+    h.shell.value.reloadChannel.mockImplementation(async () => {
+        h.activeChannelId.value = "c0000002-0000-4000-8000-000000000000";
+        return "opened";
+    });
+
+    await h.view.onLine();
+    expect(h.view.place.value).toBeNull();
+
+    h.activeChannelId.value = room;
+    expect(h.view.place.value).toBe("conversation");
+});
+
 test("one gone by the time it is pressed is said in a notice to a person who went on", async () => {
     const h = build(room);
     const message = h.ai.message.state.opened;

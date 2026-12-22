@@ -279,7 +279,7 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
             await from.ai.message.discard();
         }
         else if (isOverConversation) {
-            stray.value = { id: message.id, channelId: activeChannelId.value };
+            stray.value = { id: message.id, channelId: message.channelId };
         }
     }
 
