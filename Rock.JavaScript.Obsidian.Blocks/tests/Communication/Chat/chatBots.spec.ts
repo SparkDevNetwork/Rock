@@ -208,6 +208,19 @@ describe("the Chat Bots page", () => {
         expect(styleRules(join(chatFolder, "ChatBots/botList.partial.obs"), /^\.chat-bots-side$/).join(";")).toMatch(/padding-bottom:\s*var\(--chat-page-foot, 0px\)/);
     });
 
+    // A workflow can post a photo alone, which the question then names as every quote does.
+    test("names a post's files in the delete question when it has no words", async () => {
+        const chip = bot("b1", "Chip");
+        const photo = post(1, "");
+        photo.message = { ...photo.message, body: null, pieces: null, attachments: [{ id: "f1", kind: "image", name: "hall.jpg", type: "image/jpeg", size: 1000, width: 800, height: 600 }] } as typeof photo.message;
+        answer({ OpenBot: () => ok(detail(chip, [photo])), GetChannels: () => ok([prayer]) });
+        const wrapper = await draw({ bots: [chip] });
+
+        await wrapper.get("[aria-label='Delete post']").trigger("click");
+
+        expect(wrapper.get("[data-testid='dialog-preview']").text()).toBe("Photo");
+    });
+
     // The page's one call to action, in the brand, as the plan's picture draws it.
     test("draws the no-bots New bot in the brand", async () => {
         const wrapper = await draw({ bots: [] });

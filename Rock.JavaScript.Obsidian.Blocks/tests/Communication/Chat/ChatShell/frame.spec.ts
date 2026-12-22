@@ -6619,8 +6619,11 @@ describe("the message box", () => {
 describe("delete confirm", () => {
     const messages = (): Record<string, jest.Mock> => mockShell!.messageActions as Record<string, jest.Mock>;
 
-    /** Opens the confirm on message 7 from a button that then leaves, as the action bar's More does. */
-    async function openConfirm(): Promise<{ w: VueWrapper, row: Element }> {
+    /**
+     * Opens the confirm on message 7 from a button that then leaves, as the action bar's More does;
+     * what it asks about can hold other facts than the feed's plain row.
+     */
+    async function openConfirm(asked: Record<string, unknown> = {}): Promise<{ w: VueWrapper, row: Element }> {
         const w = await mountBlock(1200, true);
         await openRow(w, team.channel_id);
         const target = storedMessage(7);
@@ -6640,13 +6643,24 @@ describe("delete confirm", () => {
         const more = document.createElement("button");
         shellRoot(w).appendChild(more);
         more.focus();
-        state.confirmingDelete = { channelId: team.channel_id, message: target };
+        state.confirmingDelete = { channelId: team.channel_id, message: { ...target, ...asked } };
         await settle();
         more.remove();
 
         expect(document.activeElement).toBe(w.get("[data-testid='dialog-cancel']").element);
         return { w, row: w.get("[data-testid='frame-main'] [data-message-id='7']").element };
     }
+
+    // The words are what tells one message from another; one without any is named as a quote of it is.
+    test.each([
+        ["its words", {}, null],
+        ["its photo when it has no words", { body: null, attachments: [{ id: "f1", kind: "image", name: "hall.jpg", type: "image/jpeg", size: 1000, width: 800, height: 600 }] }, "Photo"],
+        ["its file when it has no words", { body: null, attachments: [{ id: "f1", kind: "file", name: "plan.pdf", type: "application/pdf", size: 1000 }] }, "File: plan.pdf"]
+    ])("the question names the message by %s", async (_what, change, named) => {
+        const { w } = await openConfirm(change);
+
+        expect(w.get("[data-testid='dialog-preview']").text()).toBe(named ?? storedMessage(7).body);
+    });
 
     test("Escape gives focus to the message", async () => {
         const { w, row } = await openConfirm();

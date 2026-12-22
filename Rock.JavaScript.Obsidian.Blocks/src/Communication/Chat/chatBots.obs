@@ -121,7 +121,7 @@
                    @save="saveBot"
                    @security="onSecurity" />
 
-        <!-- Deleting a post, asked first in chat's own words for a message, with the post's words. -->
+        <!-- Deleting a post, asked first in chat's own words for a message, with the post's words, or with none its files named as chat names them. -->
         <Dialog :isOpen="!!deleting"
                 title="Delete this message?"
                 :body="`It will be removed for everyone in ${deleting?.channel.name ?? ''}. You can't undo this.`"
@@ -130,7 +130,7 @@
                 @close="deleting = null"
                 @confirm="onConfirmDelete">
             <template v-if="deleting" #preview>
-                <MessageBody :text="deleting.message.body ?? ''" :pieces="deleting.message.pieces ?? null" />
+                <MessageBody :text="deleting.message.body || quoteLine(deleting.message)" :pieces="deleting.message.pieces ?? null" />
             </template>
         </Dialog>
 
@@ -252,6 +252,7 @@
     import type { PickerEmoji, PickerSource } from "./ChatShell/components/emojiPicker.partial.obs";
     import type { MentionPickerSource } from "./ChatShell/components/mentionPicker.partial.obs";
     import MessageBody from "./ChatShell/components/messageBody.partial.obs";
+    import { quoteLine } from "./ChatShell/composables/useAttachments.partial";
     import { noBackStack } from "./ChatShell/composables/useBackStack.partial";
     import { phoneWidthOf } from "./ChatShell/composables/useFrameView.partial";
     import { useMotionAttribute } from "./ChatShell/ui/viewport.partial";

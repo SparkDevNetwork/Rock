@@ -660,8 +660,9 @@
                     isDestructive
                     @close="onCancelDelete"
                     @confirm="onConfirmDelete">
+                <!-- With no words of its own the message is named as a quote of it is, by its photo or file. -->
                 <template v-if="confirmingDelete" #preview>
-                    <MessageBody :text="confirmingDelete.message.body ?? ''"
+                    <MessageBody :text="confirmingDelete.message.body || quoteLine(confirmingDelete.message)"
                                  :pieces="confirmingDelete.message.pieces ?? null" />
                 </template>
             </Dialog>
@@ -1253,6 +1254,7 @@
     import WelcomeGuide from "./components/welcomeGuide.partial.obs";
     import type { ReloadLoss } from "./shell.partial";
     import { provideShellReaders } from "./shellReaders.partial";
+    import { quoteLine } from "./composables/useAttachments.partial";
     import type { FocusStopOptions } from "./composables/useFrameFocus.partial";
     import { useFrameView } from "./composables/useFrameView.partial";
     import { ActivityTab } from "./composables/usePanelsView.partial";
