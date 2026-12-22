@@ -389,7 +389,7 @@ function fakeShell(): Record<string, unknown> {
         blocks: fakeBlocks(),
         reports: fakeReports(),
         forwards: fakeForwards(),
-        replyInDm: jest.fn(async () => undefined),
+        replyInDm: jest.fn(async () => true),
         // no one else typing, and the person's own typing asked of nothing
         presence: { state: reactive({ typists: {} }), typed: jest.fn(), typingIn: () => null, status: (mockStatus = createStatusStore({ isSeeded: false })).store },
         // the quotes the composers draw and the Up key's edit, as useMessageActions holds them
@@ -6204,7 +6204,7 @@ describe("forwarding and replying in a direct message", () => {
         w.findComponent(MessageFeedComponent).vm.$emit("messageAction", { kind: "replyInDm", message: target });
         await settle();
 
-        expect(mockShell!.replyInDm).toHaveBeenCalledWith(team.channel_id, target);
+        expect(mockShell!.replyInDm).toHaveBeenCalledWith(team.channel_id, target, expect.any(Function));
     });
 });
 
@@ -9046,6 +9046,23 @@ describe("the members panel", () => {
 
         expect(mockShell!.selectChannel).toHaveBeenLastCalledWith(dmAnna.channel_id);
         expect(directMessagesOf().begin).not.toHaveBeenCalled();
+    });
+
+    test("a member's Message drops a profile answer once the person writes in the room beside the panel", async () => {
+        const w = await mountBlock(1200);
+        await openTeam(w);
+        await openMembers(w);
+        membersOf().state.rows = [annaMember];
+        let resolvePerson!: (person: unknown) => void;
+        profileOf().readPerson.mockReturnValue(new Promise(resolve => { resolvePerson = resolve; }));
+        await settle();
+
+        await w.get("[data-testid='member-message']").trigger("click");
+        await w.get("[data-testid='composer-input']").trigger("input");
+        resolvePerson({ ...annaMember, is_self: false, dm_channel_id: dmAnna.channel_id });
+        await settle();
+
+        expect(mockShell!.selectChannel).toHaveBeenLastCalledWith(team.channel_id);
     });
 
     test("a member's Message drops a profile answer after the same members panel was closed and reopened", async () => {

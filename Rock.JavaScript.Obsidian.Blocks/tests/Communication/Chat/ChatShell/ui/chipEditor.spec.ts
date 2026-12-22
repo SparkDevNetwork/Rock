@@ -1821,3 +1821,35 @@ test("a menu deletion of the line break between bold lines sends one bold run", 
     view.dispatch({ changes: { from: 4, to: 5 }, selection: { anchor: 4 }, userEvent: "delete.backward" });
     expect(await sent(w)).toBe("*abcd*");
 });
+
+test("tells the page of every change a person makes, as a plain field does, and of none the host makes", async () => {
+    const w = draw("", null);
+    const told = jest.fn();
+    document.body.addEventListener("input", told);
+    const box = w.vm as unknown as { insertText: (text: string) => void, insertMention: (token: string, name: string) => void };
+    const ways: [string, () => unknown][] = [
+        ["typing", () => typeText(editor(w), "a")],
+        ["a paste", () => editor(w).dispatchEvent(clipboardEvent("paste", { "text/plain": " word" }))],
+        ["a new line", () => key(w, "Enter", { shiftKey: true })],
+        ["an emoji", () => box.insertText("\u{1F44D}")],
+        ["a mention", () => box.insertMention(`<@${lee}>`, "Lee Leader")],
+        ["an undo", () => undo(EditorView.findFromDOM(editor(w))!)],
+        ["a cut", () => {
+            selectRange(w, 0, 1);
+            editor(w).dispatchEvent(clipboardEvent("cut"));
+        }]
+    ];
+    const heard = ways.map(([way, make]) => {
+        told.mockClear();
+        make();
+        return [way, told.mock.calls.length > 0];
+    });
+
+    told.mockClear();
+    selectRange(w, 0);
+    await w.setProps({ text: "a draft" });
+    document.body.removeEventListener("input", told);
+
+    expect(heard).toEqual(ways.map(([way]) => [way, true]));
+    expect(told).not.toHaveBeenCalled();
+});

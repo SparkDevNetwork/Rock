@@ -18,7 +18,7 @@
 // while it is open somewhere else, and one box in the place it would be sent, the conversation, its
 // thread, or New message for a person with no conversation yet. It never changes what is on screen
 // by itself; only a press on the line does.
-import { computed, nextTick, onScopeDispose, Ref, ref, watch } from "vue";
+import { computed, onScopeDispose, Ref, ref, watch } from "vue";
 import type { AiMessage } from "../aiCalls.partial";
 import { goneSentence, wordsOnly } from "../aiWords.partial";
 import type { ChatShell } from "../shell.partial";
@@ -35,7 +35,7 @@ const ageEveryMs = 30_000;
 const passingCodes = ["rpc.read_only", "rpc.maintenance"];
 
 /** What the prepared message's view reads from the frame. */
-export type AiViewDependencies = Pick<Frame, "askFocus" | "openMainView" | "openPlace" | "onSelect" | "mainView"> & {
+export type AiViewDependencies = Pick<Frame, "returnFocus" | "askedHere" | "openMainView" | "openPlace" | "onSelect" | "mainView"> & {
     shell: Readonly<Ref<ChatShell>>;
     activeChannelId: Readonly<Ref<string | null>>;
 
@@ -102,10 +102,19 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
         return shell.value.presence.status.now();
     }
 
+    /**
+     * The message the line was pressed for, until it is shown. One read after the person went on
+     * stays here, so it takes no box from them and the line offers it until it is pressed again.
+     */
+    const askedId = ref<string | null>(null);
+
+    /** Whether the person is still where they last pressed the line. */
+    let isHere = (): boolean => false;
+
     const place = computed((): AiPlace | null => {
         const message = opened.value;
         // On its way to a conversation it is a row there, as any message being sent is.
-        if (!message || state.value.isSending && message.channelId) {
+        if (!message || message.id === askedId.value || state.value.isSending && message.channelId) {
             return null;
         }
         if (!message.channelId) {
@@ -162,12 +171,12 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
 
     /** Where the keyboard goes once the box is the person's own again, or their message's. */
     function focusBox(within: AiPlace | null): void {
-        void nextTick(() => dependencies.askFocus(["composer", "header"], { within: within === "thread" ? "panel" : "main" }));
+        void dependencies.returnFocus(["composer", "header"], { within: within === "thread" ? "panel" : "main" });
     }
 
     async function send(body: string): Promise<void> {
         const from = place.value;
-        const sending = held.value.send(body);
+        const sending = held.value.send(body, dependencies.askedHere());
         // the box went with the press, and what is written next is the person's own
         if (from !== "new") {
             focusBox(from);
@@ -188,12 +197,12 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
         dependencies.showNotice({ code: "ai-words-only", text: wordsOnly, icon: "alert" });
     }
 
-    /** Puts the open message's place on screen. */
-    async function show(message: AiMessage): Promise<void> {
+    /** Puts the open message's place on screen, while the person is still where they pressed the line. */
+    async function show(message: AiMessage, isHere: () => boolean): Promise<void> {
         const from = shell.value;
         if (!message.channelId) {
             const person = await from.ai.personOf(message);
-            if (person && from === shell.value && opened.value?.id === message.id) {
+            if (person && isHere() && opened.value?.id === message.id) {
                 // A message the person is already writing to them is gone back to as it is, not looked up again.
                 const { chosen } = from.directMessages;
                 const isWriting = chosen.length === 1 && chosen[0].person_alias_guid.toLowerCase() === message.recipientId;
@@ -223,9 +232,20 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
         if (!message) {
             return;
         }
-        const target = message.id === opened.value?.id ? message : await held.value.open();
+        isHere = dependencies.askedHere();
+        const isOpened = message.id === opened.value?.id;
+        // its answer is on its way already, for where the person is now
+        if (!isOpened && message.id === askedId.value) {
+            return;
+        }
+        askedId.value = message.id;
+        const target = isOpened ? message : await held.value.open();
+        if (target && !isHere()) {
+            return;
+        }
+        askedId.value = null;
         if (target) {
-            await show(target);
+            await show(target, isHere);
         }
     }
 

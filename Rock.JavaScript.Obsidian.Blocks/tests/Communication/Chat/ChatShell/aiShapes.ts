@@ -69,6 +69,7 @@ export function fakeAi(availability: AiAvailability = "hidden"): FakeAi {
         assistantUrl: null,
         message: {
             state: reactive({ isOn: false, waiting: null, opened: null, text: "", refusal: null, isGone: false, isSending: false, isDiscarding: false, isHeld: true }) as AiMessageState,
+            isChanged: false,
             refresh: jest.fn(async () => undefined),
             open: jest.fn(async () => null),
             edit: jest.fn(),

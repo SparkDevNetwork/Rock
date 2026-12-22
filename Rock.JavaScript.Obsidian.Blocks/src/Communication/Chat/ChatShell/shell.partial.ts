@@ -349,8 +349,10 @@ export type ChatShell = {
     /**
      * Reply in direct message: opens the reader's direct message with a channel message's author,
      * started if there is none, with the message quoted in its box, its room named while public.
+     * Reaching it can take a while, so nothing opens for a reader no longer here. Answers whether
+     * it is opening.
      */
-    replyInDm: (channelId: string, message: TimelineMessage) => Promise<void>;
+    replyInDm: (channelId: string, message: TimelineMessage, isHere: () => boolean) => Promise<boolean>;
 
     /**
      * Whether a reload would lose, or leave waiting, something the person has not sent, in any
@@ -1248,9 +1250,6 @@ export function createChatShell(options: ShellOptions): ChatShell {
         isEnabled: () => session.settings().flags.gifs
     });
 
-    /** The quote each place's latest send used up, which a hand-back puts back. */
-    const takenQuotes = new Map<string, TimelineMessage>();
-
     const drafts = createDrafts({
         storage: options.storage,
         tenantId,
@@ -1338,9 +1337,9 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 attachments.restore(place, row.attachments);
             }
             drafts.setAlsoSent(place, row.isShownInChannel === true);
-            const quote = takenQuotes.get(place);
-            if (quote && quote.id === row.quotedMessageId) {
-                messageActions.startQuote(place, quote, row.quoteKind && row.quoted ? { kind: row.quoteKind, quoted: row.quoted } : undefined);
+            // a quote chosen since stays, as a GIF does
+            if (row.quotedMessage && !messageActions.state.quotes[place]) {
+                messageActions.startQuote(place, row.quotedMessage, row.quoteKind && row.quoted ? { kind: row.quoteKind, quoted: row.quoted } : undefined);
             }
             if (row.errorCode !== "authz.leaders_only") {
                 attachments.trayFor(place, row.channelId).notice = notice;
@@ -1380,13 +1379,6 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 }
                 drafts.setAlsoSent(place, false);
                 messageActions.cancelQuote(place);
-                // Keep the original for a refusal that returns the message to the box.
-                if (quote) {
-                    takenQuotes.set(place, quote);
-                }
-                else {
-                    takenQuotes.delete(place);
-                }
             });
         }
         finally {
@@ -1657,7 +1649,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 || messageActions.hasEdit || !!scheduled.queuedEdit.value || !!ai.message.state.opened && !ai.message.state.isGone;
         },
         reloadLoses: () => {
-            const hasExtras = attachments.hasFiles || sender.hasFiles || messageActions.hasEdit || !!scheduled.queuedEdit.value
+            const hasExtras = attachments.hasFiles || sender.hasFiles || messageActions.hasEdit || !!scheduled.queuedEdit.value || ai.message.isChanged
                 || Object.keys(messageActions.state.quotes).length > 0;
             if (!drafts.isKept) {
                 return hasExtras || sender.hasPending || drafts.hasWords ? "all" : null;
@@ -1852,7 +1844,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             }
         },
 
-        replyInDm: async (channelId: string, message: TimelineMessage): Promise<void> => {
+        replyInDm: async (channelId: string, message: TimelineMessage, isHere: () => boolean): Promise<boolean> => {
             const author: PersonRow = {
                 person_alias_guid: message.person_alias_guid ?? "",
                 nick_name: message.sender_nick_name ?? null,
@@ -1861,18 +1853,22 @@ export function createChatShell(options: ShellOptions): ChatShell {
             } as PersonRow;
             const reached = await directMessages.reach(author);
             if (isStopped) {
-                return;
+                return false;
             }
             if (!reached.ok) {
                 // its failure goes with it, so one the whole chat's connection state explains is left to the state
                 options.notify?.({ code: "reply-in-dm-refused", text: reached.text, icon: "alert", tone: "failure", error: reached.error });
-                return;
+                return false;
+            }
+            if (!isHere()) {
+                return false;
             }
 
             // The quote waits in the direct message's box before it opens, so the box opens with it.
             messageActions.startQuote(quoteKey(reached.channelId), message, crossingOf("reply", channels.rows, channelId, message));
             rooms.conversationStarted(reached.channelId, [author]);
-            await opener.open(reached.channelId);
+            void opener.open(reached.channelId);
+            return true;
         },
 
         listenForAlerts: shellPush.listen,

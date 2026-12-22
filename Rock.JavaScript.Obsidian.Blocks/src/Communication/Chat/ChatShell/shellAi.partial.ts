@@ -129,13 +129,13 @@ export function createShellAi(dependencies: ShellAiDependencies): ShellAi {
         page: dependencies.page,
         now: dependencies.now,
         notify: dependencies.notify,
-        reach: async prepared => {
+        reach: async (prepared, isHere) => {
             const person = await personOf(prepared);
             if (!person) {
                 return { ok: false, error: { code: "rpc.person_not_found", severity: "failed" } };
             }
             const reached = await modules.directMessages.reach(person);
-            if (reached.ok) {
+            if (reached.ok && isHere()) {
                 // What the person was writing to them in New message goes on in the conversation that takes its place.
                 modules.directMessages.handOver(reached.channelId, [person]);
                 // The conversation has to be on screen before the message, so the person sees it go.

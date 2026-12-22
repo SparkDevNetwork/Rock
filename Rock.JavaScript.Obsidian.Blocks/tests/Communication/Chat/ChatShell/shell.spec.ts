@@ -32,10 +32,28 @@ import type { StatusChannel } from "../../../../src/Communication/Chat/ChatShell
 import { lockedReason, noKeySentence } from "../../../../src/Communication/Chat/ChatShell/composables/useSend.partial";
 import { ActionNotice, quoteKey } from "../../../../src/Communication/Chat/ChatShell/composables/useMessageActions.partial";
 import { messageForError } from "../../../../src/Communication/Chat/ChatShell/errors.partial";
+import { typeOver, typeText } from "../messageBox";
+import ChatHeader from "../../../../src/Communication/Chat/ChatShell/components/chatHeader.partial.obs";
+import MessageFeed from "../../../../src/Communication/Chat/ChatShell/components/messageFeed.partial.obs";
 import ErrorToast from "../../../../src/Communication/Chat/ChatShell/components/errorToast.partial.obs";
 import { FakeRequest, limits as attachmentLimits, nextUpload } from "./attachmentFakes";
 import { providedSession } from "./sessionShapes";
 import { asOf, away, busy, createChannelFake, createLockFake, dmPreview, nothing, online, pgTime, readerPerson, serverNow, statusSaveFailures, typingRow } from "./statusShapes";
+
+/** The shell a whole block is mounted over, and the block's own way to show a notice; see mountChat. */
+let mockChat: ReturnType<typeof build> | null = null;
+let mockNotify: ((notice: ActionNotice) => void) | null = null;
+
+jest.mock("@Obsidian/Utility/block", () => ({
+    useConfigurationValues: () => ({ session: { personAliasGuid: "a0000007-0000-4000-8000-000000000000", personNickName: "Anna", aiState: "allowed", gate: "ok" } }),
+    useInvokeBlockAction: () => jest.fn()
+}));
+jest.mock("../../../../src/Communication/Chat/ChatShell/browserShell.partial", () => ({
+    createBrowserShellBuilder: (options: { notify: (notice: ActionNotice) => void }) => {
+        mockNotify = options.notify;
+        return () => mockChat!.shell;
+    }
+}));
 
 const tenant = "10000000-0000-4000-8000-000000000001";
 const person = "a0000007-0000-4000-8000-000000000000";
@@ -119,6 +137,7 @@ function build(options: {
     removeMember?: ShellOptions["removeMember"],
     isChatAdministrator?: boolean,
     aiState?: string,
+    canStartDm?: boolean;
     savePersonSetting?: ShellOptions["savePersonSetting"],
     endDesktopSignIns?: ShellOptions["endDesktopSignIns"],
     areSharedChannelsFilteredByCampus?: boolean,
@@ -313,7 +332,7 @@ function build(options: {
     const windowListeners: Record<string, Array<(event?: unknown) => void>> = {};
     const documentListeners: Record<string, Array<() => void>> = {};
     const pageDocument = {
-        visibilityState: "visible",
+        visibilityState: "visible", hasFocus: () => true,
         // Rock's own title for the page, which the shell counts what waits in while hidden
         title: "Chat | Rock",
         addEventListener: (type: string, listener: () => void) => (documentListeners[type] ??= []).push(listener),
@@ -356,7 +375,7 @@ function build(options: {
     };
 
     const shell = createChatShell({
-        session: { gate: options.gate ?? "ok", projectUrl: "http://platform", publishableKey: "k", tenantId: tenant, personAliasGuid: options.personAliasGuid ?? person, isChatAdministrator: options.isChatAdministrator, aiState: options.aiState },
+        session: { gate: options.gate ?? "ok", projectUrl: "http://platform", publishableKey: "k", tenantId: tenant, personAliasGuid: options.personAliasGuid ?? person, isChatAdministrator: options.isChatAdministrator, aiState: options.aiState, canStartDm: options.canStartDm },
         linkedChannelId: options.linkedChannelId === undefined ? channelA : options.linkedChannelId,
         mintChurchToken: async () => {
             await heldMint.value?.promise;
@@ -438,9 +457,10 @@ function build(options: {
             const listCall = Object.keys(listAnswers).find(name => url.endsWith(`/rest/v1/rpc/${name}`));
             if (listCall) {
                 listCalls.push({ name: listCall, body });
-                // an answer a test gives as a function is asked of it, and may wait for the test
-                const answer = listAnswers[listCall];
-                return fakeResponse(200, typeof answer === "function" ? await answer(body) : answer);
+                // an answer a test gives as a function is asked of it, and may wait for the test or be a refusal
+                const given = listAnswers[listCall];
+                const answer = typeof given === "function" ? await given(body) : given;
+                return typeof answer?.json === "function" ? answer : fakeResponse(200, answer);
             }
             if (url.endsWith("/functions/v1/chat-typing")) {
                 typingCalls.push({ body, headers: init.headers as Record<string, string> });
@@ -590,6 +610,7 @@ function build(options: {
         notify: notice => {
             toasts.push({ code: notice.code, text: notice.text, tone: (notice as { tone?: string }).tone });
             notices.push(notice);
+            mockNotify?.(notice);
         },
         reloadPage: () => {
             reloads.count++;
@@ -3515,7 +3536,7 @@ describe("a direct message's first message", () => {
         await settle();
         (h.shell.ai.message.state as { isHeld: boolean }).isHeld = false;
 
-        const sending = h.shell.ai.message.send("From my AI");
+        const sending = h.shell.ai.message.send("From my AI", frame.askedHere());
         await settle();
         if (isAnotherBegun) {
             // while the conversation still loads, the person goes on to somebody else
@@ -4575,7 +4596,7 @@ describe("a send that carries a message across rooms", () => {
             state: { note: string },
             confirm: () => Promise<void>
         },
-        replyInDm: (channelId: string, message: TimelineMessage) => Promise<void>
+        replyInDm: (channelId: string, message: TimelineMessage, isHere: () => boolean) => Promise<boolean>
     };
 
     test("searching To reads no details for groups with more people than faces", async () => {
@@ -4773,7 +4794,7 @@ describe("a send that carries a message across rooms", () => {
         const shell = h.shell as unknown as CrossingShell;
         h.foundDm.value = channelB;
 
-        const replying = shell.replyInDm(channelA, page(10).messages[0]);
+        const replying = shell.replyInDm(channelA, page(10).messages[0], () => true);
         await settle();
         answerHistory(h, channelB, 20);
         await replying;
@@ -4796,7 +4817,7 @@ describe("a send that carries a message across rooms", () => {
         });
         const shell = h.shell as unknown as CrossingShell;
 
-        await shell.replyInDm(channelA, page(10).messages[0]);
+        await shell.replyInDm(channelA, page(10).messages[0], () => true);
         await settle();
 
         expect(h.shell.state.activeChannelId).toBe(channelA);
@@ -4823,7 +4844,7 @@ describe("a send that carries a message across rooms", () => {
         h.foundDm.value = new TypeError("Failed to fetch");
         h.bootstrap.value = new TypeError("Failed to fetch");
 
-        await shell.replyInDm(channelA, page(10).messages[0]);
+        await shell.replyInDm(channelA, page(10).messages[0], () => true);
         await settle();
 
         expect(h.shell.state.connection.cause).toBe("offline");
@@ -4844,7 +4865,7 @@ describe("a send that carries a message across rooms", () => {
         });
         const shell = h.shell as unknown as CrossingShell;
 
-        await shell.replyInDm(channelA, page(10).messages[0]);
+        await shell.replyInDm(channelA, page(10).messages[0], () => true);
         await settle();
         h.bootstrap.value = new TypeError("Failed to fetch");
         h.fireOffline();
@@ -7971,6 +7992,36 @@ describe("a send whose GIF expired", () => {
         await settle();
 
         expect(h.shell.messageActions.state.quotes[quoteKey(channelA)]).toEqual(quoted);
+    });
+
+    test.each([["with no quote", null, 10], ["quoting something else", 11, 10], ["while another quote waits in the box", null, 12]])("puts the quote back after another message was sent %s, unless one was chosen since", async (_what, nextQuote, expected) => {
+        const h = await started();
+        const quote = (id: number): void => h.shell.messageActions.startQuote(quoteKey(channelA), page(id).messages[0]);
+        const gif = { slug: "a", title: "A", url: "https://static.klipy.com/ii/md/a.mp4", still: "https://static.klipy.com/ii/md/a.jpg", width: 498, height: 280, token: "stale" };
+        quote(10);
+        h.shell.trayOf(channelA).stageGif(gif);
+        h.heldSends.value = [];
+        h.sendRefusals.value = [{ status: 400, body: { code: "P0001", message: "rpc.bad_gif", hint: "That GIF can't be sent. Search again." } }];
+        const first = h.shell.send("yay");
+        await settle();
+        const held = h.heldSends.value[0];
+        h.heldSends.value = null;
+
+        if (nextQuote !== null) {
+            quote(nextQuote);
+        }
+        await h.shell.send("and hello");
+        await settle();
+        if (expected === 12) {
+            quote(12);
+        }
+        held.resolve();
+        await first;
+        await settle();
+
+        expect(h.sent.map(sent => sent.args.p_quoted_message_id)).toEqual([10, nextQuote ?? undefined]);
+        expect(h.shell.drafts.of(quoteKey(channelA)).text).toBe("yay");
+        expect(h.shell.messageActions.state.quotes[quoteKey(channelA)]?.id).toBe(expected);
     });
 
     test("puts a thread reply's quote and its also-send choice back under the thread", async () => {
@@ -11597,5 +11648,437 @@ describe("the heartbeat's worker", () => {
         expect(h.realtimeOptions).toHaveLength(1);
         expect(h.realtimeOptions[0].worker).toBe(isWorker);
         expect(typeof h.realtimeOptions[0].reconnectAfterMs).toBe("function");
+    });
+});
+
+// The whole block over the real shell, with only the platform's answers held: what a person who
+// has gone on, or begun to write, meets when an answer they no longer wait for arrives.
+describe("an answer that arrives after the person has gone on", () => {
+    const ted = "a0000001-0000-4000-8000-000000000000";
+    const bo = "a0000002-0000-4000-8000-000000000000";
+    let wrapper: VueWrapper;
+    let original: TimelineMessage;
+
+    const target = (name: string): string => `[data-testid='${name}']`;
+    const box = (): HTMLElement => wrapper.get(target("composer-input")).element as HTMLElement;
+
+    beforeAll(() => {
+        // jsdom computes no sizes: the block is a desktop's width, and nothing scrolls into view
+        window.ResizeObserver = class {
+            constructor(private readonly callback: ResizeObserverCallback) { }
+            observe(element: Element): void {
+                this.callback([{ target: element, contentRect: { width: 1200, height: 800 } } as unknown as ResizeObserverEntry], this);
+            }
+            unobserve(): void { /* It reports once. */ }
+            disconnect(): void { /* As above. */ }
+        };
+        window.IntersectionObserver ??= class {
+            observe(): void { /* jsdom computes no intersections. */ }
+            unobserve(): void { /* As above. */ }
+            disconnect(): void { /* As above. */ }
+            takeRecords(): IntersectionObserverEntry[] {
+                return [];
+            }
+        } as unknown as typeof IntersectionObserver;
+    });
+
+    beforeEach(() => jest.useFakeTimers());
+
+    afterEach(async () => {
+        wrapper.unmount();
+        await settle();
+        mockChat = null;
+        mockNotify = null;
+        jest.useRealTimers();
+        jest.restoreAllMocks();
+        document.body.replaceChildren();
+        localStorage.clear();
+    });
+
+    async function flush(ms = 0): Promise<void> {
+        await settle();
+        await jest.advanceTimersByTimeAsync(ms);
+        await settle();
+    }
+
+    /** Mounts chat with Team open on one message, "Meet at 8", and Prayer beside it. */
+    async function mountChat(options: Parameters<typeof build>[0] = {}, setUp?: (h: ReturnType<typeof build>) => void, sender = ted, replies = 0): Promise<ReturnType<typeof build>> {
+        const h = mockChat = build({ aiState: "allowed", ...options });
+        const rooms = [[channelA, "Team"], [channelB, "Prayer"]].map(([channel_id, name]) =>
+            ({ channel_id, name, title: name, channel_type: "shared", is_public: false, room_kind: "channel", is_member: true, can_post: true, unread_count: 0 }));
+        h.bootstrap.value = { channels: rooms };
+        rooms.forEach(row => h.channelFacts[row.channel_id] = memberFacts(row.channel_id, row));
+        setUp?.(h);
+        const chat = (await import("../../../../src/Communication/Chat/chatShell.obs")).default;
+        wrapper = mount(chat, { attachTo: document.body });
+        await flush();
+        original = { ...page(10).messages[0], sender_nick_name: "Ted", body: "Meet at 8", person_alias_guid: sender, reply_count: replies, created_at: new Date().toISOString() };
+        h.history[channelA].shift()!.resolve(fakeResponse(200, { ...page(10), messages: [original] }));
+        await flush(100);
+        return h;
+    }
+
+    async function go(channelId: string): Promise<void> {
+        await wrapper.get(`${target("channel-row")}[data-channel-id='${channelId}']`).trigger("click");
+        await flush();
+        if (mockChat!.history[channelId]?.length) {
+            answerHistory(mockChat!, channelId, 20);
+        }
+        await flush(100);
+    }
+
+    async function choose(kind: "replyInDm" | "edit" | "quote" | "report" | "forward"): Promise<void> {
+        wrapper.getComponent(MessageFeed).vm.$emit("messageAction", { kind, message: original });
+        await flush();
+    }
+
+    /** Types in the box that has focus. */
+    function type(text: string): void {
+        typeText(document.activeElement!, text);
+    }
+
+    /** Pastes in the box that has focus, which takes the words in itself. */
+    function paste(text: string): void {
+        const pasted = new Event("paste", { bubbles: true, cancelable: true });
+        document.activeElement!.dispatchEvent(Object.assign(pasted, { clipboardData: { files: [], types: ["text/plain"], getData: () => text } }));
+    }
+
+    async function enter(): Promise<void> {
+        document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true }));
+        await flush(100);
+    }
+
+    const sentBy = (h: ReturnType<typeof build>): unknown[] => h.sent.map(sent => [sent.channelId, sent.body, sent.args.p_quoted_message_id ?? null]);
+
+    /** Chat with Reply in direct message to Ted chosen in Team, its lookup held. */
+    async function replyingToTed(): Promise<{ h: ReturnType<typeof build>, answer: () => Promise<void> }> {
+        const held = deferred<unknown>();
+        const h = await mountChat({}, h => {
+            const people = [{ person_alias_guid: ted, nick_name: "Ted", last_name: "King" }];
+            h.listAnswers.chat_find_dm = () => held.promise;
+            (h.bootstrap.value as { channels: unknown[] }).channels.push({ channel_id: channelC, name: null, title: "Ted King", channel_type: "dm", is_public: false, is_member: true, can_post: true, room_kind: "person", dm_other_count: 1, dm_people: people });
+            h.channelFacts[channelC] = memberFacts(channelC, { name: "Ted", channel_type: "dm", people });
+        });
+        await choose("replyInDm");
+        return {
+            h,
+            answer: async () => {
+                held.resolve({ channel_id: channelC });
+                await flush(200);
+            }
+        };
+    }
+
+    test("Reply in direct message opens it with the quote and the caret in its box, before its history is read, for a person who waited", async () => {
+        const { h, answer } = await replyingToTed();
+
+        await answer();
+
+        expect(h.shell.state.activeChannelId).toBe(channelC);
+        expect(h.history[channelC]).toHaveLength(1);
+        expect(wrapper.get(target("composer-quote")).text()).toContain("Meet at 8");
+        expect(document.activeElement).toBe(box());
+    });
+
+    test.each([
+        ["writing in another room", channelB, type],
+        ["writing in the room they asked in", channelA, type],
+        ["who pasted in the room they asked in", channelA, paste]
+    ])("Reply in direct message leaves a person %s there, and their words go there", async (_where, room, write) => {
+        const { h, answer } = await replyingToTed();
+        if (room !== channelA) {
+            await go(room);
+        }
+        box().focus();
+        write("please pray for ");
+
+        await answer();
+
+        expect(h.shell.state.activeChannelId).toBe(room);
+        expect(document.activeElement).toBe(box());
+        type("my sister");
+        await enter();
+        expect(sentBy(h)).toEqual([[room, "please pray for my sister", null]]);
+        expect(h.shell.messageActions.state.quotes).toEqual({});
+    });
+
+    test("Reply in direct message leaves a person searching where they are", async () => {
+        const { h, answer } = await replyingToTed();
+        const search = wrapper.get(`${target("frame-sidebar")} input`);
+        (search.element as HTMLElement).focus();
+        await search.setValue("Pray");
+
+        await answer();
+
+        expect(h.shell.state.activeChannelId).toBe(channelA);
+        expect(document.activeElement).toBe(search.element);
+    });
+
+    test.each([["report"], ["forward"]] as const)("Reply in direct message leaves a person in the dialog of %s they opened meanwhile", async kind => {
+        const { h, answer } = await replyingToTed();
+        await choose(kind);
+        const dialog = wrapper.get("[role='dialog']").element;
+        expect(dialog.contains(document.activeElement)).toBe(true);
+
+        await answer();
+
+        expect(h.shell.state.activeChannelId).toBe(channelA);
+        expect(dialog.contains(document.activeElement)).toBe(true);
+        expect(h.shell.messageActions.state.quotes).toEqual({});
+    });
+
+    const prepared = { id: "a1000001-0000-4000-8000-000000000001", app_name: "Claude Code", prepared_at: new Date().toISOString(), expires_at: null, body: "From my AI" };
+    const forBo = { ...prepared, name: "Bo", person_alias_guid: bo, audience: { kind: "person" } };
+    const forTeam = { ...prepared, name: "Team", channel_id: channelA, audience: { kind: "public" } };
+
+    /** What the platform holds of a message an AI prepared, waiting until it is opened. */
+    function prepare(h: ReturnType<typeof build>, message: Record<string, unknown>): void {
+        const opened = { is_on: true, opened: message, waiting: null };
+        h.listAnswers.chat_ai_get_message = { is_on: true, opened: null, waiting: { ...message, body: null } };
+        h.listAnswers.chat_ai_open_message = () => {
+            h.listAnswers.chat_ai_get_message = opened;
+            return opened;
+        };
+        h.listAnswers.chat_ai_mark_sent = { is_on: true, opened: null, waiting: null };
+    }
+
+    /** Opens the prepared message from the line over the list and goes into its box. */
+    async function openPrepared(): Promise<void> {
+        await wrapper.get(target("your-ai-waiting")).trigger("click");
+        await flush(2100);
+        const editor = wrapper.get(`.chat-ai-box ${target("composer-input")}`).element as HTMLElement;
+        editor.focus();
+        editor.click();
+        await flush();
+    }
+
+    test.each([
+        ["leaves the box to a person who began to write in it, and waits on the line", 1, true],
+        ["takes the box of a person who waited", 1, false],
+        ["takes the box of a person who pressed the line twice", 2, false]
+    ])("an AI's message read late %s", async (_what, presses, isWriting) => {
+        const held = deferred<unknown>();
+        const h = await mountChat({}, h => {
+            prepare(h, forTeam);
+            const open = h.listAnswers.chat_ai_open_message as () => unknown;
+            h.listAnswers.chat_ai_open_message = () => held.promise.then(open);
+        });
+        const own = box();
+        for (let i = 0; i < presses; i++) {
+            await wrapper.get(target("your-ai-waiting")).trigger("click");
+        }
+        if (isWriting) {
+            own.focus();
+            type("please pray for ");
+        }
+
+        held.resolve(null);
+        await flush(200);
+
+        expect(wrapper.find(".chat-ai-box").exists()).toBe(!isWriting);
+        if (isWriting) {
+            expect(document.activeElement).toBe(own);
+            type("my sister");
+            await enter();
+            expect(sentBy(h)).toEqual([[channelA, "please pray for my sister", null]]);
+            await wrapper.get(target("your-ai-waiting")).trigger("click");
+            await flush(200);
+            expect(wrapper.get(`.chat-ai-box ${target("composer-input")}`).text()).toBe("From my AI");
+        }
+    });
+
+    test.each([[false], [true]])("a refused edit says why, under its editor for a person who waited and in a notice for one who went on (%s)", async hasGone => {
+        const hint = "This message has a word that isn't allowed in chat.";
+        const held = deferred<unknown>();
+        await mountChat({}, h => h.listAnswers.chat_edit_message = () => held.promise, person);
+        await choose("edit");
+        const editor = wrapper.get(target("edit-input")).element as HTMLElement;
+        editor.focus();
+        typeOver(editor, "Meet at 9");
+        await enter();
+        if (hasGone) {
+            await go(channelB);
+        }
+
+        held.resolve(fakeResponse(400, { code: "PT400", message: "rpc.word_not_allowed", details: "the text has a listed word", hint }));
+        await flush(200);
+
+        expect(wrapper.find(target("edit-error")).exists()).toBe(!hasGone);
+        expect(wrapper.get(target(hasGone ? "error-toast" : "edit-error")).text()).toContain(hasGone ? `Your edit wasn't saved. ${hint}` : hint);
+        if (hasGone) {
+            await go(channelA);
+            await choose("edit");
+            expect(wrapper.get(target("edit-input")).text()).toBe("Meet at 9");
+        }
+    });
+
+    test.each([[false], [true]])("an AI's message to somebody new is sent to them, and opens their conversation only for a person who waited (went on: %s)", async hasGone => {
+        const door = deferred<DoorResult>();
+        const h = await mountChat({ startDirectMessage: () => door.promise }, h => {
+            prepare(h, forBo);
+            h.channelFacts[channelC] = memberFacts(channelC, { channel_type: "dm", name: "Bo", people: [{ person_alias_guid: bo, nick_name: "Bo" }] });
+        });
+        await openPrepared();
+        await wrapper.get(`.chat-ai-box ${target("composer-send")}`).trigger("click");
+        await flush();
+        if (hasGone) {
+            await go(channelB);
+            box().focus();
+            type("please pray for ");
+        }
+
+        door.resolve({ code: "ok", channelGuid: channelC, isPending: false, message: null, personAliasGuid: null });
+        await flush();
+        if (h.history[channelC]?.length) {
+            answerHistory(h, channelC, 30);
+        }
+        await flush(200);
+
+        expect(sentBy(h)).toEqual([[channelC, "From my AI", null]]);
+        expect(h.shell.state.activeChannelId).toBe(hasGone ? channelB : channelC);
+        if (hasGone) {
+            type("my sister");
+            await enter();
+            expect(sentBy(h)[1]).toEqual([channelB, "please pray for my sister", null]);
+        }
+    });
+
+    test.each([["changed words", "My own words", true], ["the AI's own words", "From my AI", false]])("Reload asks before it loses %s written in another room", async (_what, words, isAsked) => {
+        const h = await mountChat({}, h => prepare(h, forTeam));
+        await openPrepared();
+        typeOver(box(), words);
+        await go(channelB);
+        const failure = new Error("Header failed as it was drawn");
+        jest.spyOn(console, "error").mockImplementation(() => undefined);
+        const header = wrapper.getComponent(ChatHeader).vm;
+        jest.spyOn(header.$ as unknown as { render: () => unknown }, "render").mockImplementationOnce(() => { throw failure; });
+        header.$forceUpdate();
+        await flush();
+        const reload = jest.fn();
+        jest.spyOn(window, "location", "get").mockReturnValue({ ...window.location, reload });
+
+        await wrapper.get(".chat-failure-notice button").trigger("click");
+        await flush(200);
+
+        expect(h.shell.ai.message.state.text).toBe(words);
+        expect(document.body.textContent!.includes("Reload chat?")).toBe(isAsked);
+        expect(reload).toHaveBeenCalledTimes(isAsked ? 0 : 1);
+    });
+
+    /** Opens the thread on "Meet at 8" beside the conversation. */
+    async function openThread(h: ReturnType<typeof build>): Promise<HTMLElement> {
+        h.listAnswers.chat_get_thread_history = { root: original, messages: [{ ...page(11).messages[0], parent_id: 10 }], has_more: false, following: false, read_cursor: null };
+        await wrapper.get(`${target("frame-main")} ${target("thread-summary")}`).trigger("click");
+        await flush(300);
+        return wrapper.get(`${target("frame-panel")} ${target("composer-input")}`).element as HTMLElement;
+    }
+
+    test.each([
+        ["edit", false], ["AI discard", false], ["AI send", false],
+        ["edit", true], ["AI discard", true], ["AI send", true]
+    ])("once an %s is answered, the caret goes back to the room's box only when nothing else has it (writing in a thread: %s)", async (action, isInThread) => {
+        const held = deferred<unknown>();
+        const h = await mountChat({}, h => {
+            prepare(h, forTeam);
+            h.listAnswers.chat_edit_message = () => held.promise;
+            h.listAnswers.chat_ai_discard_message = () => held.promise;
+        }, person, 1);
+        const thread = await openThread(h);
+        const main = target("frame-main");
+        if (action === "edit") {
+            await choose("edit");
+            const editor = wrapper.get(`${main} ${target("edit-input")}`).element as HTMLElement;
+            editor.focus();
+            typeOver(editor, "Meet at 9");
+            await enter();
+        }
+        else {
+            await openPrepared();
+            h.heldSends.value = [];
+            const button = wrapper.get(`${main} ${target(action === "AI send" ? "composer-send" : "your-ai-discard")}`);
+            (button.element as HTMLElement).focus();
+            await button.trigger("click");
+            await flush();
+        }
+        if (isInThread) {
+            thread.focus();
+            type("I will ask ");
+        }
+
+        held.resolve(action === "edit" ? { edited_at: new Date().toISOString() } : { is_on: true, opened: null, waiting: null });
+        h.heldSends.value?.[0]?.resolve();
+        h.heldSends.value = null;
+        await flush(200);
+
+        expect(wrapper.find(`${main} ${target("edit-input")}`).exists()).toBe(false);
+        expect(wrapper.find(".chat-ai-box").exists()).toBe(false);
+        expect(document.activeElement).toBe(isInThread ? thread : wrapper.get(`${main} ${target("composer-input")}`).element);
+        if (isInThread) {
+            type("my doctor");
+            await enter();
+            expect(h.sent.at(-1)).toMatchObject({ body: "I will ask my doctor", args: { p_parent_id: 10 } });
+        }
+    });
+
+    /** Chat with Leave pressed in Team and the details closed, its answer held. */
+    async function leavingTeam(): Promise<{ h: ReturnType<typeof build>, answer: () => Promise<void> }> {
+        const door = deferred<DoorResult>();
+        const h = await mountChat({ canStartDm: true, leaveChannel: () => door.promise }, undefined, ted, 1);
+        void h.shell.rooms.leave(channelA);
+        await flush();
+        return {
+            h,
+            answer: async () => {
+                door.resolve({ code: "ok", channelGuid: null, isPending: false, message: null, personAliasGuid: null });
+                await flush();
+                answerHistory(h, channelB, 20);
+                await flush(300);
+                expect(h.shell.state.activeChannelId).toBe(channelB);
+            }
+        };
+    }
+
+    test.each([["conversation"], ["thread"]])("the room a leave opens never takes the caret of a person writing in the %s of the one left", async place => {
+        const { h, answer } = await leavingTeam();
+        const words = place === "thread" ? await openThread(h) : box();
+        words.focus();
+        type("please keep this between us, ");
+
+        await answer();
+
+        expect(document.activeElement).toBe(wrapper.get(`${target("frame-main")} [data-focus-stop='header']`).element);
+        await enter();
+        expect(h.sent).toEqual([]);
+        const drafts = [channelA, channelB].map(id => h.shell.drafts.of(quoteKey(id)).text);
+        expect(drafts).toEqual([place === "thread" ? "" : "please keep this between us, ", ""]);
+    });
+
+    test("the room a leave opens leaves a person where they are in New message", async () => {
+        const { answer } = await leavingTeam();
+        await wrapper.get("[data-focus-stop='new-message']").trigger("click");
+        await flush(300);
+        const field = wrapper.get("[data-testid='frame-main'] [data-autofocus]").element as HTMLElement;
+        field.focus();
+
+        await answer();
+
+        expect(document.activeElement).toBe(field);
+    });
+
+    test("a room the person chose while writing in another takes the caret in its box", async () => {
+        const h = await mountChat();
+        box().focus();
+        type("please pray for ");
+
+        void h.shell.selectChannel(channelB);
+        await flush();
+        answerHistory(h, channelB, 20);
+        await flush(300);
+
+        expect(document.activeElement).toBe(box());
+        type("my sister");
+        await flush();
+        await enter();
+        expect(sentBy(h)).toEqual([[channelB, "my sister", null]]);
     });
 });

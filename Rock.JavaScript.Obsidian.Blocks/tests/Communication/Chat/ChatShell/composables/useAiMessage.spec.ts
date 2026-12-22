@@ -204,7 +204,7 @@ describe("holding it", () => {
         const h = build();
         await h.ai.refresh();
         await h.ai.open();
-        await h.ai.send(h.ai.state.text);
+        await h.ai.send(h.ai.state.text, () => true);
         expect(h.sends).toEqual([]);
 
         // pressed as the page came to the front: held until the second has passed
@@ -246,8 +246,8 @@ describe("sending it", () => {
         h.sendAnswer.value = new Promise(resolve => land = resolve);
         h.ai.engage();
         h.ai.edit("Closes Friday.");
-        const sending = h.ai.send("Closes Friday.");
-        void h.ai.send("Closes Friday.");
+        const sending = h.ai.send("Closes Friday.", () => true);
+        void h.ai.send("Closes Friday.", () => true);
         await flushPromises();
         expect(h.sends).toHaveLength(1);
         expect(h.sends[0].message.id).toBe(prepared().id);
@@ -265,7 +265,7 @@ describe("sending it", () => {
         jest.advanceTimersByTime(frontForMs);
         h.ai.engage();
         h.sendAnswer.value = { ok: false, error: { code: "rpc.rate_limited", severity: "failed" } };
-        await h.ai.send("Hello.");
+        await h.ai.send("Hello.", () => true);
         expect(h.sends[0].channelId).toBe("c0000009-0000-4000-8000-000000000000");
         expect(h.ai.state.opened?.channelId).toBe("c0000009-0000-4000-8000-000000000000");
         expect(h.ai.state.isHeld).toBe(true);
@@ -275,7 +275,7 @@ describe("sending it", () => {
         const h = await openedOne();
         h.ai.engage();
         h.sendAnswer.value = { ok: false, error: { code: "rpc.rate_limited", severity: "failed", text: "You're sending too fast." } };
-        await h.ai.send("Closes Friday.");
+        await h.ai.send("Closes Friday.", () => true);
         expect(h.ai.state.opened).not.toBeNull();
         expect(h.ai.state.text).toBe("Closes Friday.");
         expect(h.ai.state.refusal).toBeTruthy();
@@ -287,7 +287,7 @@ describe("sending it", () => {
         const h = await openedOne();
         h.ai.engage();
         h.sendAnswer.value = { ok: false, error: { code: "rpc.idempotency_mismatch", severity: "failed" } };
-        await h.ai.send("Other words.");
+        await h.ai.send("Other words.", () => true);
         expect(h.ai.state.opened).toBeNull();
         expect(h.notices.map(notice => notice.text)).toEqual(["This message was already sent from another window."]);
         expect(h.asked).toContain("markSent");
@@ -297,10 +297,10 @@ describe("sending it", () => {
         const h = await openedOne();
         h.ai.engage();
         h.sendAnswer.value = { ok: false, error: { code: "rpc.transport", severity: "failed" } };
-        await h.ai.send("First words.");
+        await h.ai.send("First words.", () => true);
         h.ai.engage();
         h.sendAnswer.value = { ok: false, error: { code: "rpc.idempotency_mismatch", severity: "failed" } };
-        await h.ai.send("Second words.");
+        await h.ai.send("Second words.", () => true);
         expect(h.notices.map(notice => notice.text)).toEqual(["This message was already sent, without your last changes."]);
     });
 
@@ -308,7 +308,7 @@ describe("sending it", () => {
         const h = await openedOne();
         h.ai.engage();
         h.refusals.markSent = "rpc.transport";
-        await h.ai.send("Closes Friday.");
+        await h.ai.send("Closes Friday.", () => true);
         expect(h.held.value.opened).not.toBeNull();
         delete h.refusals.markSent;
         await h.ai.refresh();
@@ -326,7 +326,7 @@ describe("letting it go", () => {
         expect(h.ai.state.opened).not.toBeNull();
         expect(h.ai.state.isDiscarding).toBe(true);
         // neither sent nor asked again meanwhile
-        await h.ai.send("Sign-up closes Friday.");
+        await h.ai.send("Sign-up closes Friday.", () => true);
         await h.ai.discard();
         await discarding;
 
@@ -369,7 +369,7 @@ describe("letting it go", () => {
         expect(h.ai.state.isGone).toBe(true);
         expect(h.ai.state.text).toBe("");
         h.ai.engage();
-        await h.ai.send("Anything");
+        await h.ai.send("Anything", () => true);
         expect(h.sends).toEqual([]);
         await h.ai.discard();
         expect(h.ai.state.opened).toBeNull();

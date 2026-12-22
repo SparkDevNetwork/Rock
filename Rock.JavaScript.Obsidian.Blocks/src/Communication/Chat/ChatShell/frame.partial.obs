@@ -40,6 +40,7 @@
              :data-panel-over="isPanelOver ? 'true' : undefined"
              @focusin="onFrameFocusIn"
              @focusout="onFrameFocusOut"
+             @input="wentOn"
              @click="onFrameClick">
             <div ref="sidebarElement"
                  class="chat-frame-side"
@@ -1480,7 +1481,7 @@
     });
 
     const {
-        isPhone, isCompact, paneOrder, paneMove, pane, stepBack, askFocus, isSidebarInert, isMainInert, isPanelHidden, isPanelInert, isSidebarGone, isConversationGone, isPanelGone, goneStyle, visits,
+        isPhone, isCompact, paneOrder, paneMove, pane, stepBack, askFocus, returnFocus, askedHere, wentOn, isSidebarInert, isMainInert, isPanelHidden, isPanelInert, isSidebarGone, isConversationGone, isPanelGone, goneStyle, visits,
         panelKind, shownPanel, shownList, isActivitySearch, activityTab, sidebarFold, isPanelOver, threadMaxWidth, isShadeShown, onShade, isMembersOffered, panelElement, sidebarElement, mainElement, mainViewElement, drawnThread, threadOrigin, personOrigin,
         onResize, onFocusIn, onFocusOut, onSelect, onListPanel, openScheduled, onActivityTab, onPanelLeave, onSidebarOver, onSidebarAway, onThreadsTab, openThreadFromList, onOpenThread, onThreadBack, onPersonBack, onMentionOpen,
         openThreadFromMentions, openPlace, onFrameClick, closeThreadDrawer, closePanel, closePersonPanel,
@@ -1492,7 +1493,7 @@
         onPinOpen, onPinUnpin
     } = frame;
 
-    const { line: aiLine, place: aiPlace, box: aiBox, now: aiNow, onLine: onAiLine, refuseFiles: refuseAiFiles } = useAiView({ shell, activeChannelId, drawnThread, mainView, askFocus, openMainView, openPlace, onSelect, showNotice });
+    const { line: aiLine, place: aiPlace, box: aiBox, now: aiNow, onLine: onAiLine, refuseFiles: refuseAiFiles } = useAiView({ shell, activeChannelId, drawnThread, mainView, returnFocus, askedHere, openMainView, openPlace, onSelect, showNotice });
 
     /** One box for each message, so another one opened begins held, with its own words. */
     const aiKey = computed((): string => shell.value.ai.message.state.opened?.id ?? "");
@@ -2170,9 +2171,19 @@
     // Read before the screen changes, while what had focus is still there. A leave's own sync can
     // close the room before its door answers and opens the next, so focus that went with the
     // closing is owed to the next conversation that opens, unless the person has put it somewhere.
-    watch([activeChannelId, () => shell.value.state.conversationChoice], ([now]) => {
+    // A conversation nobody chose, as the next one a leave's answer opens, finds the person perhaps
+    // in the middle of a sentence to the one before: it never has the caret, or the rest would go
+    // to these people. Its title has focus instead, and a full view in front keeps its own.
+    watch([activeChannelId, () => shell.value.state.conversationChoice], ([now, choice], [, previous]) => {
         const active = document.activeElement;
         const root = rootElement.value;
+        if (now && choice === previous && mainElement.value?.contains(active)) {
+            if (!mainView.value) {
+                void askFocus(["header"], { within: "main" });
+            }
+            return;
+        }
+
         const isFocusGoing = !!active && !!root?.contains(active) && isInViewOrDetails(active);
         if (!now) {
             isFocusOwed = isFocusOwed || isFocusGoing;

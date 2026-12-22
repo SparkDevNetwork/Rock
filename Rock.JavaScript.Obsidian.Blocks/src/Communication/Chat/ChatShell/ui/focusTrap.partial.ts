@@ -100,6 +100,11 @@ export type EscapeLayer = {
  */
 const escapeStack: EscapeLayer[] = [];
 
+/** The surfaces open now, oldest first. A tip is none of them. */
+export function openSurfaces(): readonly EscapeLayer[] {
+    return [...escapeStack];
+}
+
 /** Captured on its way down, so a part under the newest popover never sees the key. */
 function onDocumentKeydown(event: KeyboardEvent): void {
     const top = escapeStack[escapeStack.length - 1];
