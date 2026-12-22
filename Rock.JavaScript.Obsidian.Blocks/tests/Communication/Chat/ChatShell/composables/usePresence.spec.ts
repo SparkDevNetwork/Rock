@@ -1129,6 +1129,26 @@ describe("the typing a page states", () => {
         expect(h.records).toEqual([`started ${group}`]);
     });
 
+    // A page asked before a stop can answer after it, once the dots have gone.
+    test.each([[null, group], [40, quoteKey(group, 40)]])("a stop heard after the read was asked wins over an answer still naming her, though her dots have gone (root %s)", (rootId, place) => {
+        const h = build();
+        h.presence.heard("typing", signal(anna, { parent_id: rootId }));
+        jest.advanceTimersByTime(900);
+        const askedAt = Date.now();
+        jest.advanceTimersByTime(100);
+        h.presence.heard("typing", { ...stop(anna), parent_id: rootId });
+        jest.advanceTimersByTime(100);
+        expect(h.presence.state.typists[place]).toBeUndefined();
+
+        h.presence.stated(group, rootId, [stated(anna, { age_ms: 100 })], askedAt);
+        expect(h.presence.state.typists[place]).toBeUndefined();
+
+        // a read asked after the stop is newer than it: she types again
+        jest.advanceTimersByTime(1);
+        h.presence.stated(group, rootId, [stated(anna, { age_ms: 0 })], Date.now());
+        expect(h.presence.state.typists[place]).toEqual([anna]);
+    });
+
     test("an answer leaving out a typist whose stop was heard keeps the stop: a later answer naming her does not keep her", () => {
         const h = build();
         h.presence.heard("typing", signal(anna));

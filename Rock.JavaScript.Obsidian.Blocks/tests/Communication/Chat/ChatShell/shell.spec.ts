@@ -7497,6 +7497,55 @@ describe("the live sidebar", () => {
             expect(h.history[channelB]).toHaveLength(1);
         });
 
+        test("a room left goes from the sidebar though the platform's signal is lost", async () => {
+            const h = await startedLive({ leaveChannel: async () => ({ code: "ok", isPending: false }) });
+            const before = h.counts.bootstraps;
+            h.bootstrap.value = { ...snapshot(), channels: snapshot().channels.filter(row => row.channel_id !== channelB) };
+
+            await h.shell.rooms.leave(channelB);
+            await settle();
+
+            expect(h.counts.bootstraps).toBe(before + 1);
+            expect(rowOf(h, channelB)).toBeUndefined();
+        });
+
+        test("a sidebar read asked before the leave does not bring the room back", async () => {
+            const h = await startedLive({ leaveChannel: async () => ({ code: "ok", isPending: false }) });
+            h.heldBootstraps.value = [];
+            personal(h, "channel.updated", { channel_id: channelE });
+            await settle();
+            const older = h.heldBootstraps.value[0];
+            h.heldBootstraps.value = null;
+            h.bootstrap.value = { ...snapshot(), channels: snapshot().channels.filter(row => row.channel_id !== channelB) };
+
+            await h.shell.rooms.leave(channelB);
+            older.resolve(fakeResponse(200, snapshot()));
+            await settle();
+
+            expect(rowOf(h, channelB)).toBeUndefined();
+        });
+
+        test("a leave the platform has not taken yet keeps its row in place, whatever a read in between says, until the signal", async () => {
+            const h = await startedLive({ leaveChannel: async () => ({ code: "ok", isPending: true }) });
+            const before = h.counts.bootstraps;
+
+            await h.shell.rooms.leave(channelB);
+            await settle();
+            expect(h.counts.bootstraps).toBe(before);
+            expect(rowOf(h, channelB)).toBeDefined();
+
+            // another room's change reads the list while the removal is on its way
+            personal(h, "channel.updated", { channel_id: channelE });
+            await settle();
+            expect(h.counts.bootstraps).toBe(before + 1);
+            expect(rowOf(h, channelB)).toBeDefined();
+
+            h.bootstrap.value = { ...snapshot(), channels: snapshot().channels.filter(row => row.channel_id !== channelB) };
+            personal(h, "membership.changed", { channel_id: channelB });
+            await settle();
+            expect(rowOf(h, channelB)).toBeUndefined();
+        });
+
         test("leaving from Browse replaces the room behind it without choosing a conversation", async () => {
             const h = await startedLive({ leaveChannel: async () => ({ code: "ok", isPending: false }) });
             h.shell.rooms.openDirectory();
@@ -9743,6 +9792,84 @@ describe("the room's revision", () => {
 
         expect(h.reports.filter(r => r.p_kind === "message_type").map(r => r.p_code)).toEqual(["poll"]);
         expect(h.reports.filter(r => r.p_kind === "live").map(r => r.p_count)).toEqual([1, 1, 1]);
+    });
+
+    // The room's own copy of its last message can be lost, and no later event leaves a hole to find
+    // it by. The same message is named elsewhere: on the person's topic, on a big room's bell, and
+    // by the answer to a save of what they read.
+    describe("a last message whose room copy was lost, named elsewhere", () => {
+        const lost = { ...page(11).messages[0], channel_id: channelA, parent_id: null };
+
+        async function startedQuick(): Promise<ReturnType<typeof build>> {
+            jest.spyOn(Math, "random").mockReturnValue(0);
+            const h = await startedAt(5);
+            jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+            return h;
+        }
+
+        afterEach(() => {
+            jest.useRealTimers();
+        });
+
+        /** Waits out the reorder wait and the repair's, then answers what it asked with both messages. */
+        async function repaired(h: ReturnType<typeof build>): Promise<number> {
+            await jest.advanceTimersByTimeAsync(600);
+            await settle();
+            const asked = h.history[channelA]?.length ?? 0;
+            while (h.history[channelA]?.length) {
+                h.history[channelA].shift()?.resolve(fakeResponse(200, { ...page(10), messages: [lost, page(10).messages[0]], rev: 6 }));
+                await settle();
+            }
+            return asked;
+        }
+
+        const shownIds = (h: ReturnType<typeof build>): number[] => h.shell.timelines.state(channelA).messages.map(message => message.id);
+
+        test.each([
+            ["dm.preview", { channel_id: channelA, message_id: 11, preview: "m11", sent_at: "2026-09-23T10:01:00Z", sender: null, is_own: false }],
+            ["channel.unread", { channel_id: channelA, message_id: 11 }],
+            ["room.rang", { channel_id: channelA, newest_message_id: 11, writers: [{ alias: sam, message_id: 11 }] }]
+        ])("%s brings it within the repair's wait", async (event, payload) => {
+            const h = await startedQuick();
+
+            personal(h, event, payload);
+
+            expect(await repaired(h)).toBe(1);
+            expect(shownIds(h)).toEqual([10, 11]);
+        });
+
+        test("the answer to a save of what was read brings it", async () => {
+            const h = await startedQuick();
+
+            h.shell.seen(10);
+            const before = h.saves.length;
+            h.fireBlur();
+            await settle();
+            expect(h.saves.length).toBe(before + 1);
+            h.saves[before].answer.resolve(fakeResponse(200, { read_cursor: 10, last_message_id: 11 }));
+
+            expect(await repaired(h)).toBe(1);
+            expect(shownIds(h)).toEqual([10, 11]);
+        });
+
+        test("the room's own copy arriving after the signal asks for nothing", async () => {
+            const h = await startedQuick();
+
+            personal(h, "dm.preview", { channel_id: channelA, message_id: 11, preview: "m11", sent_at: "2026-09-23T10:01:00Z", sender: null, is_own: false });
+            channelEvent(h, "message.created", { ...lost, rev: 6 });
+
+            expect(await repaired(h)).toBe(0);
+            expect(shownIds(h)).toEqual([10, 11]);
+        });
+
+        test("a signal for a room not on screen reads no room", async () => {
+            const h = await startedQuick();
+
+            personal(h, "channel.unread", { channel_id: neverOpened, message_id: 11 });
+
+            expect(await repaired(h)).toBe(0);
+            expect(h.history[neverOpened]).toBeUndefined();
+        });
     });
 
     test("a sidebar row ahead of the open room repairs it after the random wait, and a room never opened is never read", async () => {
