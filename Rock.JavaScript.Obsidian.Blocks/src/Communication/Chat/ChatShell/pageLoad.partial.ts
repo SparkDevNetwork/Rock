@@ -1046,13 +1046,13 @@ export function createRoomOpener(dependencies: RoomOpenerDependencies): RoomOpen
     }
 
     /**
-     * Words written to these people in New message go in their conversation's box. One a first
+     * What was written to these people in New message goes to their conversation. One a first
      * message is only starting may still be refused, so New message hands its own over itself.
      */
     function takeNewMessageWords(channelId: string): void {
         const row = channelId === channels.previewChannelId ? null : channels.rowOf(channelId);
-        if (row?.dm_people?.length && row.dm_people.length === row.dm_other_count) {
-            directMessages.handOver(channelId, row.dm_people);
+        if (row?.dm_people?.length) {
+            void directMessages.conversationShown(channelId, row.dm_people, row.dm_other_count ?? row.dm_people.length);
         }
     }
 

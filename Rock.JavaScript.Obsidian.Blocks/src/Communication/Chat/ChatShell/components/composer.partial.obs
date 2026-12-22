@@ -194,6 +194,7 @@
                             :isConversation="!isChannel"
                             :people="mentionSource?.people ?? []"
                             :conversationKey="conversationKey"
+                            :isDraftKept="isDraftKept"
                             :aria-describedby="later?.at ? laterNoteId : busyNote ? busyNoteId : undefined"
                             data-testid="composer-input"
                             :data-focus-stop="isFocusStop ? 'composer' : undefined"
@@ -668,6 +669,13 @@
 
     const props = defineProps({
         isLeadersOnly: Boolean,
+
+        /** Whether its words are a draft, which a reload brings back. */
+        isDraftKept: {
+            type: Boolean,
+            default: true
+        },
+
         isDisabled: {
             type: Boolean,
             default: false

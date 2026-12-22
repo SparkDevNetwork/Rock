@@ -23,7 +23,7 @@
 // before reading any. Storage that is missing, blocked or full keeps drafts for the page only.
 import { watchEffect } from "vue";
 import { createScheduled } from "../../../../../src/Communication/Chat/ChatShell/composables/useScheduled.partial";
-import { createDrafts, DraftStorage } from "../../../../../src/Communication/Chat/ChatShell/composables/useDrafts.partial";
+import { createDrafts, DraftStorage, peoplePlace } from "../../../../../src/Communication/Chat/ChatShell/composables/useDrafts.partial";
 
 const tenant = "T0000001-0000-4000-8000-000000000000";
 const jordan = "A0000001-0000-4000-8000-000000000000";
@@ -509,6 +509,55 @@ describe("a send kept beside the draft", () => {
         const fresh = drafts(storage);
         expect(fresh.of(team).text).toBe("");
         expect(fresh.unsent().map(send => send.body)).toEqual(earlier ? ["Earlier"] : []);
+    });
+
+    test.each(["a room", "people"])("on a device that takes nothing more, words sent to %s do not come back, whatever older part of them it held", to => {
+        const storage = memoryStorage();
+        const people = [{ person_alias_guid: anna, nick_name: "Anna" }];
+        const place = to === "people" ? peoplePlace(people) : team;
+        const d = drafts(storage);
+        d.write(place, "On the");
+        d.flush();
+        const write = storage.setItem;
+        storage.setItem = () => { throw new Error("Full"); };
+        d.write(place, row.body);
+        d.flush();
+        expect(d.isKept).toBe(false);
+        if (to === "people") {
+            d.write(place, "");
+            d.holdFirst({ ...row, people });
+        }
+        else {
+            d.updateSend(row, "submit");
+            d.write(place, "");
+        }
+        d.flush();
+        expect(drafts(storage).of(place).text).toBe("");
+        expect(d.isKept).toBe(false);
+
+        if (to === "people") {
+            d.dropFirst(row.localId);
+        }
+        else {
+            d.updateSend(row, "remove");
+        }
+        storage.setItem = write;
+        expect(d.isKept).toBe(true);
+        expect(drafts(storage).of(place).text).toBe("");
+        expect(drafts(storage).unsent()).toEqual([]);
+    });
+
+    test("a confirmation on a device that takes nothing more ends its own key and keeps the words beside it for the page", () => {
+        const storage = memoryStorage();
+        const d = drafts(storage);
+        d.updateSend(row, "submit");
+        d.write(team, "Next");
+        d.flush();
+        storage.setItem = () => { throw new Error("Full"); };
+        d.updateSend(row, "remove");
+        expect(drafts(storage).unsent()).toEqual([]);
+        expect(d.of(team).text).toBe("Next");
+        expect(d.isKept).toBe(false);
     });
 
     test("a confirmation removes just its key, leaving another tab's new draft", () => {

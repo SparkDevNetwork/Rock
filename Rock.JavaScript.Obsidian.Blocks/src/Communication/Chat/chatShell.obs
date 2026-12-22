@@ -12,7 +12,7 @@
         </InlineNotice>
         <Dialog :isOpen="!!losses"
                 title="Reload chat?"
-                :body="losses === 'all' ? 'What you haven\'t sent will be lost.' : 'Files, quotes and edits you haven\'t sent will be lost. Messages you\'ve written are kept.'"
+                :body="losses === 'all' ? 'What you haven\'t sent will be lost.' : 'Files, quotes, edits and notes you haven\'t sent will be lost. Messages you\'ve written are kept.'"
                 confirmLabel="Reload"
                 isDestructive
                 @close="losses = null"
@@ -56,7 +56,7 @@
 
     const failureText = computed(() => {
         const text = "Something in chat stopped working. Reload to fix it."
-            + (hadExtras.value ? " Files, quotes and edits you hadn't sent need adding again." : "");
+            + (hadExtras.value ? " Files, quotes, edits and notes you hadn't sent need adding again." : "");
         return (hadPending.value || frame.value?.hasPending)
             ? text + " Some messages may not have sent. Check them after reloading."
             : text;
@@ -83,8 +83,9 @@
         return false;
     });
 
-    /** Words are kept across a reload, and what cannot be is said first. */
+    /** Words are kept across a reload, and what cannot be is said first, which a full device shows only once they are written. */
     function askReload(): void {
+        frame.value?.flushDrafts();
         losses.value = frame.value?.reloadLoses() ?? null;
         if (!losses.value) {
             reload();

@@ -122,6 +122,9 @@ export type SessionContext = {
      */
     unsentBoxes?: Ref<number>;
 
+    /** How many of those no draft keeps, so a reload loses their words. */
+    unkeptBoxes?: Ref<number>;
+
     /**
      * The platform's address, where a link card's stored picture is read from, so a reader's
      * browser never asks the linked site for anything; absent, as for a part drawn alone, a card
@@ -157,9 +160,10 @@ export function useChatSession(): SessionContext {
  * typing calls this from the part that keeps the words. A search is not counted.
  *
  * @param isHolding Whether it holds words now.
+ * @param isKept Whether a draft keeps them across a reload, or chat cannot say what is there.
  */
-export function useUnsentWords(isHolding: () => boolean): void {
-    const { unsentBoxes } = useChatSession();
+export function useUnsentWords(isHolding: () => boolean, isKept = false): void {
+    const { unsentBoxes, unkeptBoxes } = useChatSession();
     if (!unsentBoxes) {
         return;
     }
@@ -169,6 +173,9 @@ export function useUnsentWords(isHolding: () => boolean): void {
         if (isHeld !== isCounted) {
             isCounted = isHeld;
             unsentBoxes!.value += isHeld ? 1 : -1;
+            if (!isKept && unkeptBoxes) {
+                unkeptBoxes.value += isHeld ? 1 : -1;
+            }
         }
     }
     watch(isHolding, count, { immediate: true, flush: "sync" });

@@ -274,8 +274,8 @@ export type ShellState = {
 };
 
 /**
- * What a reload loses: files, quotes and edits, which are kept for the page only, or everything
- * unsent where this device keeps no drafts.
+ * What a reload loses: files, quotes, edits and notes, which are kept for the page only, or
+ * everything unsent where this device keeps no drafts or has no room for one.
  */
 export type ReloadLoss = "extras" | "all";
 
@@ -1410,6 +1410,18 @@ export function createChatShell(options: ShellOptions): ChatShell {
 
     const directMessages = createDirectMessages({
         drafts,
+        rows: {
+            holds: sender.holds,
+            discard: sender.discard,
+            putFailed: message => {
+                // Another tab's try may have posted it, and its copy may be here already.
+                if (timelines.state(message.channelId).messages.some(one => one.client_key === message.localId)) {
+                    drafts.dropFirst(message.localId);
+                    return;
+                }
+                sender.putFailed(message);
+            }
+        },
         search: searchPeople,
         findConversation: async personAliasGuids => {
             const result = await call("chat_find_dm", { p_person_alias_guids: personAliasGuids });

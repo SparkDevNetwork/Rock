@@ -27,6 +27,7 @@ import {
     reachLooks,
     recentPeople
 } from "../../../../../src/Communication/Chat/ChatShell/composables/useDirectMessage.partial";
+import { createDrafts } from "../../../../../src/Communication/Chat/ChatShell/composables/useDrafts.partial";
 import { platformMask } from "../../../../../src/Communication/Chat/ChatShell/heldMessage.partial";
 import { ChatError, SidebarRow, TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 
@@ -2113,5 +2114,47 @@ describe("reaching a person's direct message", () => {
             error: { code: "rpc.transport", severity: "failed" }
         });
         expect(finds).toBe(reachLooks);
+    });
+});
+
+describe("a first message kept with the sender's rows", () => {
+    /** The sender's rows, as far as New message reads them. */
+    function senderRows(): { held: Set<string>, rows: NonNullable<DirectMessageDependencies["rows"]> } {
+        const held = new Set<string>();
+        return { held, rows: { holds: id => held.has(id), discard: id => void held.delete(id), putFailed: message => void held.add(message.localId) } };
+    }
+
+    test("one whose send broke before it had a row is still offered to the same people", async () => {
+        const { rows } = senderRows();
+        const { dependencies } = setup({
+            rows,
+            openChannel: () => false,
+            retryDelay: () => ({ baseMs: 0, capMs: 0 }),
+            sleep: async () => undefined,
+            send: async () => {
+                throw new Error("Broken");
+            }
+        });
+        const dm = createDirectMessages(dependencies);
+        dm.begin([person(1)]);
+        await new Promise(resolve => setTimeout(resolve));
+        await dm.sendFirst("Hello");
+        await new Promise(resolve => setTimeout(resolve));
+        expect(dm.draft).toMatchObject({ body: "Hello", phase: "failed" });
+
+        dm.begin([person(1)]);
+        await new Promise(resolve => setTimeout(resolve));
+        expect(dm.draft).toMatchObject({ body: "Hello", phase: "failed" });
+    });
+
+    test.each([true, false])("one restored that is gone from the device is dropped only where the device keeps everything: %s", async isKept => {
+        const saved = [{ localId: "332485ea-bbed-4784-9aaf-a3ce8bcc23d4", channelId: null, body: "Hello", people: [person(1)] }];
+        const drafts = { ...createDrafts({ storage: null, tenantId: "", personAliasGuid: "", signInMark: null }), firstSends: () => [...saved], isKept };
+        const { dependencies } = setup({ drafts, rows: senderRows().rows });
+        const dm = createDirectMessages(dependencies);
+        saved.length = 0;
+        dm.begin([person(1)]);
+        await new Promise(resolve => setTimeout(resolve));
+        expect(dm.draft).toMatchObject({ body: isKept ? "" : "Hello" });
     });
 });

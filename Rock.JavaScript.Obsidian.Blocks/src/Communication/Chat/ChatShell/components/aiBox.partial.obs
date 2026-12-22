@@ -3,6 +3,7 @@
     <Composer ref="composer"
               class="chat-ai-box"
               isTextKeptOnSend
+              :isDraftKept="false"
               :title="message.conversationName"
               :isChannel="isChannel"
               :isLocked="isLocked"

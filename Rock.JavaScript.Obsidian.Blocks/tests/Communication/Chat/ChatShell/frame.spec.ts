@@ -32,6 +32,7 @@ import { ShellOptions } from "../../../../src/Communication/Chat/ChatShell/shell
 import ChannelDirectoryComponent from "../../../../src/Communication/Chat/ChatShell/components/channelDirectory.partial.obs";
 import ChannelSidebarComponent from "../../../../src/Communication/Chat/ChatShell/components/channelSidebar.partial.obs";
 import EmojiPickerComponent from "../../../../src/Communication/Chat/ChatShell/components/emojiPicker.partial.obs";
+import { chatSessionKey, SessionContext } from "../../../../src/Communication/Chat/ChatShell/chatSession.partial";
 import ComposerComponent from "../../../../src/Communication/Chat/ChatShell/components/composer.partial.obs";
 import MessageFeedComponent from "../../../../src/Communication/Chat/ChatShell/components/messageFeed.partial.obs";
 import MessageReactionsComponent from "../../../../src/Communication/Chat/ChatShell/components/messageReactions.partial.obs";
@@ -1108,12 +1109,20 @@ describe("chat's error boundary", () => {
     });
 
     test.each([
-        ["extras", "Files, quotes and edits you haven't sent will be lost. Messages you've written are kept."],
-        ["all", "What you haven't sent will be lost."]
+        ["extras", "Files, quotes, edits and notes you haven't sent will be lost. Messages you've written are kept."],
+        ["all", "What you haven't sent will be lost."],
+        ["a note", "Files, quotes, edits and notes you haven't sent will be lost. Messages you've written are kept."]
     ])("Reload asks first when it would lose %s, and Cancel keeps the page", async (loses, words) => {
         const w = await mountInRock();
         await openRow(w, team.channel_id);
-        (mockShell!.reloadLoses as jest.Mock).mockReturnValue(loses);
+        if (loses === "a note") {
+            // As an open report's or forward's field counts itself.
+            const { provides } = w.getComponent(ComposerComponent).vm.$ as unknown as { provides: Record<symbol, SessionContext> };
+            provides[chatSessionKey as symbol].unkeptBoxes!.value++;
+        }
+        else {
+            (mockShell!.reloadLoses as jest.Mock).mockReturnValue(loses);
+        }
         (mockShell!.mentions as { search: jest.Mock }).search.mockImplementationOnce(() => { throw problem; });
         w.getComponent(ComposerComponent).vm.$emit("mentionQuery", "kyle");
         await settle();
@@ -1195,7 +1204,7 @@ describe("chat's error boundary", () => {
         expect(w.find("[data-testid='chat-frame']").exists()).toBe(false);
         expect(w.text()).toContain("Couldn't load chat");
         expect(w.text()).toContain(waiting);
-        expect(w.text()).toContain("Files, quotes and edits you hadn't sent need adding again.");
+        expect(w.text()).toContain("Files, quotes, edits and notes you hadn't sent need adding again.");
         expect(w.get(".chat-shell").attributes("aria-label")).toContain(waiting);
         expect(Array.from(mockStorage.values()).join("")).toContain("Save before reload");
         expect(document.activeElement).toBe(w.get(".chat-shell").element);

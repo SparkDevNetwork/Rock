@@ -34,16 +34,18 @@ let mockPlugin: Component;
 jest.mock("../../../../src/Communication/Chat/ChatShell/pluginCode.partial", () => ({ loadPluginCode: async () => mockPlugin }));
 
 let boxes: Ref<number>;
+let unkept: Ref<number>;
 let wrapper: VueWrapper | null = null;
 
 function draw(part: Component, props: Record<string, unknown>): VueWrapper {
-    const session = { ...providedSession({ computer: computerOf() })[chatSessionKey as symbol], unsentBoxes: boxes };
+    const session = { ...providedSession({ computer: computerOf() })[chatSessionKey as symbol], unsentBoxes: boxes, unkeptBoxes: unkept };
     wrapper = mount(part, { props, attachTo: document.body, global: { provide: { [chatSessionKey as symbol]: session } } });
     return wrapper;
 }
 
 beforeEach(() => {
     boxes = ref(0);
+    unkept = ref(0);
 });
 afterEach(() => {
     wrapper?.unmount();
@@ -62,6 +64,14 @@ test.each([["a field", Field, "modelValue"], ["a message box", ChipEditor, "text
     w.unmount();
     wrapper = null;
     expect(boxes.value).toBe(0);
+});
+
+test("a box counts as lost by a reload unless a draft keeps its words", async () => {
+    const w = draw(ChipEditor, { text: "Hello", isDraftKept: true });
+    expect([boxes.value, unkept.value]).toEqual([1, 0]);
+    w.unmount();
+    draw(Field, { modelValue: "Why it was reported" });
+    expect([boxes.value, unkept.value]).toEqual([1, 1]);
 });
 
 test("a search is not counted", () => {

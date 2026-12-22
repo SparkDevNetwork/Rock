@@ -145,6 +145,7 @@ function build(options: {
     joined: string[],
     removed: string[],
     stored: Record<string, string>,
+    isFull: { value: boolean },
     fireBlur: () => void,
     fireOnline: () => void,
     fireOffline: () => void,
@@ -237,6 +238,8 @@ function build(options: {
     const joined: string[] = [];
     const removed: string[] = [];
     const stored: Record<string, string> = options.stored ?? {};
+    /** Set to true, the device's storage takes nothing more. */
+    const isFull = { value: false };
     const sent: Array<{ channelId: string, body: string, args: Record<string, unknown> }> = [];
     // The person the platform token names; null hands out a token that is not a JWT.
     const tokenPerson: { value: string | null } = { value: null };
@@ -545,7 +548,12 @@ function build(options: {
             },
             key: index => Object.keys(stored)[index] ?? null,
             getItem: k => stored[k] ?? null,
-            setItem: (k, v) => stored[k] = v,
+            setItem: (k, v) => {
+                if (isFull.value) {
+                    throw new Error("Full");
+                }
+                stored[k] = v;
+            },
             removeItem: k => delete stored[k]
         },
         pageTargets: {
@@ -593,7 +601,7 @@ function build(options: {
     });
 
     return {
-        shell, history, saves, joined, removed, stored, topics, counts, realtimeOptions, mintGate, bootstrap, pageDocument, sent, tokenPerson, reloads, heldSends, heldBootstraps, heldFacts,
+        shell, history, saves, joined, removed, stored, isFull, topics, counts, realtimeOptions, mintGate, bootstrap, pageDocument, sent, tokenPerson, reloads, heldSends, heldBootstraps, heldFacts,
         channelReads, channelFacts, directoryCalls, sendRefusals, personCalls, personAnswer, foundDm, historyCalls, prefsCalls, prefsAnswer, deviceCalls, emojiCalls, deviceAnswer, exchangeSettings, heldExchange, exchangeAnswers, exchangeTimes, exchangeSignals, exchangeBodies, exchangeHeaders, exchangePresence, exchangeRead, statusCalls, statusAnswer, statusAnswers, toasts, notices, bootstrapCalls, marks, heldMint, serverAheadSeconds, exchangeDelayMs, memberCalls, begins, uploads, blockCalls, blocksAnswer, listCalls, listAnswers, reports, typingCalls, probes, isRockReached, bootstrapRefusal,
         fireBlur: () => (windowListeners["blur"] ?? []).forEach(l => l()),
         fireOnline: () => (windowListeners["online"] ?? []).forEach(l => l()),
@@ -1369,6 +1377,22 @@ describe("whether anything is unsent", () => {
             expect(h.shell.reloadLoses()).toBe(isKept ? loses : "all");
             await h.shell.stop();
         }
+    });
+
+    test("words a full device would not take count as unsent, and a reload loses them", async () => {
+        const h = await started({ signInMark: () => ({ owner: person, kept: true }) });
+        h.shell.drafts.write(channelB, "Fits");
+        h.shell.drafts.flush();
+        expect(h.shell.reloadLoses()).toBeNull();
+        h.isFull.value = true;
+        h.shell.drafts.write(channelB, "Fits no longer");
+        h.shell.drafts.flush();
+        expect(h.shell.hasUnsent).toBe(true);
+        expect(h.shell.reloadLoses()).toBe("all");
+        h.isFull.value = false;
+        h.shell.drafts.flush();
+        expect(h.shell.reloadLoses()).toBeNull();
+        await h.shell.stop();
     });
 
     test("a send holds it on its way and once failed, until it went", async () => {
@@ -3563,19 +3587,101 @@ describe("a direct message's first message", () => {
             await h.shell.stop();
         });
 
-        test("they move to the conversation once it is there to open", async () => {
+        const five = ["2", "3", "4", "5", "6"].map(n => ({ ...other, person_alias_guid: `a000000${n}-0000-4000-8000-000000000000` }));
+        test.each([
+            { what: "the same person", people: [other], shown: [other], count: 1, isSame: true },
+            { what: "five people, four of them shown", people: five, shown: five.slice(0, 4), count: 5, isSame: true },
+            { what: "a group that also has somebody the sidebar leaves out", people: [other], shown: [other], count: 1, isSame: false }
+        ])("they move to a conversation only when the platform says it is with exactly them: $what", async ({ people, shown, count, isSame }) => {
             const h = await started({ signInMark });
-            h.shell.directMessages.begin([other]);
+            h.shell.directMessages.begin(people);
             await settle();
-            h.shell.directMessages.edit("For Bo");
+            h.shell.directMessages.edit("For them");
 
             const fresh = await reloaded(h);
-            fresh.shell.channels.rows.push({ channel_id: channelB, channel_type: "dm", room_kind: "person", is_member: true, dm_people: [other], dm_other_count: 1 } as SidebarRow);
+            fresh.foundDm.value = isSame ? channelB : null;
+            fresh.shell.channels.rows.push({ channel_id: channelB, channel_type: "dm", room_kind: people.length > 1 || !isSame ? "group" : "person", is_member: true, dm_people: shown, dm_other_count: count } as SidebarRow);
             void fresh.shell.selectChannel(channelB);
             await settle();
-            expect(fresh.shell.drafts.of(quoteKey(channelB)).text).toBe("For Bo");
-            fresh.shell.directMessages.begin([other]);
-            expect(fresh.shell.directMessages.boxText).toBe("");
+            expect(fresh.shell.drafts.of(quoteKey(channelB)).text).toBe(isSame ? "For them" : "");
+            fresh.shell.directMessages.begin(people);
+            expect(fresh.shell.directMessages.boxText).toBe(isSame ? "" : "For them");
+            await fresh.shell.stop();
+        });
+
+        test("a refusal that comes after the sign-out puts no words back, in memory either", async () => {
+            const door = deferred<DoorResult>();
+            let signedIn = true;
+            const h = await started({ signInMark: () => signedIn ? signInMark() : null, startDirectMessage: () => door.promise });
+            h.shell.directMessages.begin([other]);
+            await settle();
+            const sending = h.shell.directMessages.sendFirst("First words");
+            await settle();
+            signedIn = false;
+            h.shell.drafts.checkOwner();
+            door.resolve({ code: "door.unavailable", channelGuid: null, isPending: false, message: "Try again.", personAliasGuid: null });
+            await sending;
+            expect(h.shell.directMessages.boxText).toBe("");
+            expect(h.shell.directMessages.draft?.body ?? "").toBe("");
+            expect(JSON.stringify(h.stored)).not.toContain("First words");
+            h.shell.directMessages.begin([other]);
+            await settle();
+            expect(h.shell.directMessages.draft?.body).toBe("");
+            await h.shell.stop();
+        });
+
+        test.each(["Try again", "the same words typed again"])("a first message open in two tabs goes under one key, sent from the second by %s", async how => {
+            const door = deferred<DoorResult>();
+            const answer: DoorResult = { code: "ok", channelGuid: created, isPending: false, message: null, personAliasGuid: null };
+            const first = await started({ signInMark, startDirectMessage: () => door.promise });
+            first.shell.directMessages.begin([other]);
+            await settle();
+            const sending = first.shell.directMessages.sendFirst("First words");
+            await settle();
+
+            const second = await started({ signInMark, stored: { ...first.stored }, startDirectMessage: async () => answer });
+            const dm = second.shell.directMessages;
+            dm.begin([other]);
+            await settle();
+            if (how !== "Try again") {
+                dm.edit("First words");
+            }
+            const again = dm.sendFirst("First words");
+            await settle();
+            answerHistory(second, created, 0);
+            expect(await again).toBe(true);
+            door.resolve(answer);
+            await settle();
+            answerHistory(first, created, 0);
+            await sending;
+
+            const keys = [...first.sent, ...second.sent].map(send => send.args.p_client_key);
+            expect(keys).toHaveLength(2);
+            expect(new Set(keys).size).toBe(1);
+            await first.shell.stop();
+            await second.shell.stop();
+        });
+
+        test.each(["New message", "the conversation"])("a first message deleted in %s is offered nowhere else", async where => {
+            const h = await started({ signInMark, startDirectMessage: async () => ({ code: "ok", channelGuid: created, isPending: true, message: null, personAliasGuid: null }) });
+            h.shell.directMessages.begin([other]);
+            await settle();
+            await h.shell.directMessages.sendFirst("First words");
+            const fresh = await reloaded(h);
+            const dm = fresh.shell.directMessages;
+            if (where === "New message") {
+                dm.begin([other]);
+                await settle();
+                dm.discardFailed();
+            }
+            else {
+                fresh.shell.sender.discard(fresh.shell.sender.pending(created)[0].localId);
+            }
+            expect(fresh.shell.sender.pending(created)).toEqual([]);
+            dm.begin([other]);
+            await settle();
+            expect(dm.draft).toMatchObject({ body: "", phase: null });
+            expect(fresh.shell.hasUnsent).toBe(false);
             await fresh.shell.stop();
         });
 
@@ -3595,7 +3701,7 @@ describe("a direct message's first message", () => {
             await h.shell.stop();
         });
 
-        test("a first message Rock had not answered for comes back as words, said once, and is sent once", async () => {
+        test("a first message Rock had not answered for comes back not sent, said once, and Try again asks Rock and uses its first key", async () => {
             const door = deferred<DoorResult>();
             const h = await started({ signInMark, startDirectMessage: () => door.promise });
             h.shell.directMessages.begin([other]);
@@ -3604,18 +3710,25 @@ describe("a direct message's first message", () => {
             void h.shell.directMessages.sendFirst("First words");
             await settle();
             expect(h.shell.directMessages.boxText).toBe("");
+            const key = /"localId":"([^"]+)"/.exec(Object.values(h.stored).find(value => value.includes("First words"))!)![1];
 
             const fresh = await reloaded(h, { startDirectMessage: async () => ({ code: "ok", channelGuid: created, isPending: false, message: null, personAliasGuid: null }) });
+            const dm = fresh.shell.directMessages;
             expect(fresh.shell.state.errors.map(error => error.text)).toEqual([expect.stringContaining("Your message to Bo may not have sent")]);
             expect(fresh.sent).toEqual([]);
-            fresh.shell.directMessages.begin([other]);
+            dm.begin([other]);
             await settle();
-            expect(fresh.shell.directMessages.boxText).toBe("First words");
-            const sending = fresh.shell.directMessages.sendFirst("First words");
+            expect(dm.draft).toMatchObject({ body: "First words", phase: "failed" });
+            expect(dm.boxText).toBe("");
+            // Other words beside it are a message of their own, after it.
+            dm.edit("And more");
+            const sending = dm.sendFirst("And more");
             await settle();
             answerHistory(fresh, created, 0);
             expect(await sending).toBe(true);
-            expect(fresh.sent.map(send => send.body)).toEqual(["First words"]);
+            expect(fresh.sent.map(send => send.body)).toEqual(["First words", "And more"]);
+            expect(fresh.sent[0].args.p_client_key).toBe(key);
+            expect(fresh.sent[1].args.p_client_key).not.toBe(key);
 
             const last = await reloaded(fresh);
             expect(last.shell.hasUnsent).toBe(false);

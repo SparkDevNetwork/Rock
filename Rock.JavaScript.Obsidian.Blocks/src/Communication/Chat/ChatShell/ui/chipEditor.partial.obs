@@ -213,6 +213,12 @@
         conversationKey: {
             type: String as PropType<string | null>,
             default: null
+        },
+
+        /** Whether the host keeps the words as a draft, which a reload brings back. */
+        isDraftKept: {
+            type: Boolean,
+            default: false
         }
     });
 
@@ -250,7 +256,7 @@
 
     /** Whether there are any, which moves only as the first come or the last go. */
     const isHolding = ref(false);
-    useUnsentWords(() => isHolding.value);
+    useUnsentWords(() => isHolding.value, props.isDraftKept);
 
     /** Whether Enter is down, so a line break the browser asks for meanwhile is the key's own. */
     let isEnterDown = false;

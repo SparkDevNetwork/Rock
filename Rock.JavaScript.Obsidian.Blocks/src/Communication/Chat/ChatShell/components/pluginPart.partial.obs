@@ -49,8 +49,9 @@
     const component = shallowRef<Component | null>(null);
     const isFailed = ref(false);
 
-    // Chat cannot see what is typed in a plugin's own fields, so one on screen may hold words.
-    useUnsentWords(() => !!component.value);
+    // Chat cannot see what is typed in a plugin's own fields, so one on screen may hold words,
+    // which holds back a restart but is too little to warn the person with.
+    useUnsentWords(() => !!component.value, true);
 
     async function load(): Promise<void> {
         isFailed.value = false;

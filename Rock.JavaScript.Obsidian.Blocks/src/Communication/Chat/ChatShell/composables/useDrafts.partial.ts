@@ -121,7 +121,7 @@ export type Drafts = {
     /** Whether any place holds words not sent, here or on the device. It moves only as the first words come or the last go. */
     readonly hasWords: boolean;
 
-    /** Whether this device keeps them across a reload; without storage they last for the page. */
+    /** Whether a reload finds all of it again. Without storage, or with words or a send a full device would not take, it lasts for the page. */
     readonly isKept: boolean;
 
     /** Restore sends before the first page can confirm them, first messages with a conversation included. */
@@ -129,6 +129,9 @@ export type Drafts = {
 
     /** The first messages the device holds, oldest first. */
     firstSends: () => FirstSend[];
+
+    /** The people words are waiting for, by alias in lower case, each set of them once. */
+    peopleWritten: () => string[][];
 
     /** Keeps a first message with its people, taking the same words out of their box. Kept again, it is replaced. */
     holdFirst: (message: FirstSend) => void;
@@ -166,8 +169,12 @@ export type Drafts = {
     /** A thread reply's choice to also send to the conversation changed, or came back with refused text. */
     setAlsoSent: (place: string, isAlsoSent: boolean) => void;
 
-    /** Puts held text after what a place's box holds, a blank line between, as refused text comes back. */
-    append: (place: string, text: string) => void;
+    /**
+     * Puts held text beside what a place's box holds, a blank line between, as refused text comes
+     * back: after it, or before it where asked. False, taking nothing, once the login it was
+     * written under has gone, since somebody else may have this page in front of them.
+     */
+    append: (place: string, text: string, isBefore?: boolean) => boolean;
 
     /** Writes what is waiting and stops listening to the page. */
     stop: () => void;
@@ -259,6 +266,12 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
     /** The places changed since the last write to the device. */
     const waiting = new Set<string>();
 
+    /** The places whose words a full device would not take, each tried again at the next write. */
+    const unkept = new Set<string>();
+
+    /** The sends it would not take, by key, until each has gone or been deleted. */
+    const unkeptSends = new Set<string>();
+
     let writeTimer: ReturnType<typeof setTimeout> | null = null;
 
     function checkOwner(): void {
@@ -269,6 +282,8 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         }
         if (dependencies.signInMark && owner !== person) {
             waiting.clear();
+            unkept.clear();
+            unkeptSends.clear();
             drafts.forEach((draft, place) => {
                 draft.text = "";
                 draft.mentions = [];
@@ -425,11 +440,15 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         }
 
         const kept = storedDrafts();
-        for (const place of change ? [change.place] : waiting) {
+        for (const place of change ? [change.place] : Array.from(waiting)) {
             const key = personPrefix + place;
             const stored = kept.get(key);
             const draft = waiting.has(place) ? drafts.get(place) : undefined;
             waiting.delete(place);
+            unkept.delete(place);
+            if (change) {
+                unkeptSends.delete(change.row.localId);
+            }
             const value: StoredDraft = draft
                 ? { text: draft.text, mentions: mentionsIn(draft), later: draft.later, unsent: stored?.unsent, at: now() }
                 : stored ? { ...stored } : { text: "", mentions: [], at: now() };
@@ -463,15 +482,18 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
                 continue;
             }
 
-            try {
-                storage.setItem(key, JSON.stringify(value));
+            if (store(key, value)) {
                 kept.set(key, value);
             }
-            catch {
+            else if (change) {
+                storeWithout(change, value, key, kept);
+            }
+            else {
+                waiting.add(place);
+                unkept.add(place);
                 // A request that only fits in memory must not leave its words ready to send
                 // again on reload. Another tab's words or request stay its own.
-                const body = change?.action === "submit" ? change.row.body : draft?.later?.asked?.body;
-                if (stored && !stored.unsent?.length && !stored.later?.asked && stored.text === body) {
+                if (stored && !stored.unsent?.length && !stored.later?.asked && stored.text === draft?.later?.asked?.body) {
                     remove(key);
                 }
             }
@@ -483,6 +505,50 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             remove(key);
             kept.delete(key);
         }
+    }
+
+    /** Writes one place's record. False where the device would not take it. */
+    function store(key: string, value: StoredDraft): boolean {
+        try {
+            storage?.setItem(key, JSON.stringify(value));
+            return true;
+        }
+        catch {
+            return false;
+        }
+    }
+
+    /**
+     * A send that began or ended on a full device. Its record there still offers the words as they
+     * were before, so what is left takes its place, or it goes; what does not fit lasts for the page.
+     */
+    function storeWithout({ place, row, action }: { place: string, row: PendingMessage, action: SendAction }, value: StoredDraft, key: string, kept: Map<string, StoredDraft>): void {
+        if (action !== "remove") {
+            unkeptSends.add(row.localId);
+        }
+        const rest = { ...value, unsent: value.unsent?.filter(send => send.localId !== row.localId) };
+        if (!drafts.has(place)) {
+            drafts.set(place, reactive({ text: rest.text, mentions: rest.mentions, later: rest.later, isAlsoSent: false }));
+            noteWords(place, rest.text);
+        }
+        const isEmpty = !rest.text.trim() && !rest.unsent?.length;
+        if (!isEmpty && store(key, rest)) {
+            kept.set(key, rest);
+            return;
+        }
+        remove(key);
+        kept.delete(key);
+        if (isEmpty) {
+            return;
+        }
+        // Some browsers count the old record against the new one until it is gone.
+        if (store(key, rest)) {
+            kept.set(key, rest);
+            return;
+        }
+        waiting.add(place);
+        unkept.add(place);
+        rest.unsent?.forEach(send => unkeptSends.add(send.localId));
     }
 
     /**
@@ -635,7 +701,12 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             return hasWords.value;
         },
         get isKept() {
-            return !!storage && ownsDrafts();
+            return !!storage && ownsDrafts() && unkept.size === 0 && unkeptSends.size === 0;
+        },
+        peopleWritten: () => {
+            countDevice();
+            return Array.from(written).filter(place => place.startsWith(peoplePrefix) && place !== peoplePrefix)
+                .map(place => place.slice(peoplePrefix.length).split(","));
         },
         checkOwner,
         unsent: () => savedSends().filter(send => send.channelId),
@@ -715,16 +786,21 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             draftOf(place).isAlsoSent = isAlsoSent;
         },
 
-        append: (place: string, text: string): void => {
+        append: (place: string, text: string, isBefore = false): boolean => {
+            if (dependencies.signInMark && !ownsDrafts()) {
+                checkOwner();
+                return false;
+            }
             const draft = draftOf(place);
             if (draft.later?.asked) {
                 draft.later.returned = joined(draft.later.returned ?? "", text);
             }
             else {
-                draft.text = joined(draft.text, text);
+                draft.text = isBefore ? joined(text, draft.text) : joined(draft.text, text);
                 noteWords(place, draft.text);
             }
             scheduleWrite(place);
+            return true;
         },
 
         stop: (): void => {
