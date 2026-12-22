@@ -22,6 +22,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -431,7 +432,9 @@ const label = ref(""hello"");
             // nothing closed, so every app domain left a Chrome running that held
             // App_Data\ChromeEngine open and broke deploys. Each compile must now
             // release its own browser. Processes already running from the engine
-            // before the compile are ignored so an unrelated Chrome cannot fail this.
+            // before the compile are ignored so an unrelated Chrome cannot fail this,
+            // and so are those launched by another process, such as a test run for
+            // another target framework.
             var browserPath = GetBrowserPathOrInconclusive();
             var compiler = new ForgeContentCompiler( GetBundlePathOrInconclusive(), browserPath );
             var engineDirectory = Path.GetDirectoryName( browserPath );
@@ -630,7 +633,9 @@ const label = ref(""hello"");
                 {
                     var fileName = process.MainModule?.FileName;
 
-                    if ( fileName != null && fileName.StartsWith( engineDirectory, StringComparison.OrdinalIgnoreCase ) )
+                    if ( fileName != null
+                        && fileName.StartsWith( engineDirectory, StringComparison.OrdinalIgnoreCase )
+                        && !IsLaunchedByAnotherProcess( process, engineDirectory ) )
                     {
                         processIds.Add( process.Id );
                     }
@@ -648,6 +653,87 @@ const label = ref(""hello"");
             }
 
             return processIds;
+        }
+
+        /// <summary>
+        /// Determines if the browser that a Chrome process belongs to was launched
+        /// by a process, other than this one, that is still running.
+        /// </summary>
+        /// <remarks>
+        /// A process whose browser has exited, or can't be read, can't be traced to
+        /// whatever launched it. It is reported as not launched by another process,
+        /// so that a process left behind by this test is still found.
+        /// </remarks>
+        /// <param name="chromeProcess">The Chrome process to check.</param>
+        /// <param name="engineDirectory">The directory the browser was launched from.</param>
+        /// <returns><c>true</c> if another running process launched the browser; otherwise, <c>false</c>.</returns>
+        private static bool IsLaunchedByAnotherProcess( Process chromeProcess, string engineDirectory )
+        {
+            try
+            {
+                var parentProcessId = GetParentProcessId( chromeProcess );
+
+                if ( parentProcessId == Process.GetCurrentProcess().Id )
+                {
+                    return false;
+                }
+
+                using var parentProcess = Process.GetProcessById( parentProcessId );
+
+                // The GPU and renderer processes are children of the browser
+                // process, so keep going until the parent is not the browser.
+                var isParentBrowser = parentProcess.ProcessName.Equals( "chrome", StringComparison.OrdinalIgnoreCase )
+                    && parentProcess.MainModule.FileName.StartsWith( engineDirectory, StringComparison.OrdinalIgnoreCase );
+
+                return !isParentBrowser || IsLaunchedByAnotherProcess( parentProcess, engineDirectory );
+            }
+            catch
+            {
+                // A process exited, possibly while it was being read, or can't be
+                // read. Report it as ours so that a process left behind by this
+                // test is not missed. One that is still closing is gone the next
+                // time the processes are checked.
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Gets the identifier of the process that started the specified process.
+        /// </summary>
+        /// <param name="process">The process whose parent should be found.</param>
+        /// <returns>The identifier of the parent process, which might no longer be running.</returns>
+        private static int GetParentProcessId( Process process )
+        {
+            var information = new ProcessBasicInformation();
+            var status = NtQueryInformationProcess( process.Handle, 0, ref information, Marshal.SizeOf( information ), out _ );
+
+            if ( status != 0 )
+            {
+                throw new InvalidOperationException( $"Unable to read the parent of process {process.Id}. Status: 0x{status:X8}." );
+            }
+
+            return information.InheritedFromUniqueProcessId.ToInt32();
+        }
+
+        /// <summary>
+        /// Reads information about a process. Neither .NET Framework nor .NET has
+        /// a managed way to get the parent of a process.
+        /// </summary>
+        [DllImport( "ntdll.dll" )]
+        private static extern int NtQueryInformationProcess( IntPtr processHandle, int processInformationClass, ref ProcessBasicInformation processInformation, int processInformationLength, out int returnLength );
+
+        /// <summary>
+        /// The native PROCESS_BASIC_INFORMATION structure.
+        /// </summary>
+        [StructLayout( LayoutKind.Sequential )]
+        private struct ProcessBasicInformation
+        {
+            public IntPtr ExitStatus;
+            public IntPtr PebBaseAddress;
+            public IntPtr AffinityMask;
+            public IntPtr BasePriority;
+            public IntPtr UniqueProcessId;
+            public IntPtr InheritedFromUniqueProcessId;
         }
 
         /// <summary>

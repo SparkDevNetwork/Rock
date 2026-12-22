@@ -117,7 +117,7 @@ jobs:
               Write-Host "::group::$project"
               dotnet test "$project/$project.csproj" --no-build -c Release `
                   --logger "console;verbosity=normal" `
-                  --logger "trx;LogFileName=$project.trx" `
+                  --logger "trx;LogFilePrefix=$project" `
                   --results-directory TestResults
               if ( $LASTEXITCODE -ne 0 ) {
                   $failed += $project
@@ -130,8 +130,9 @@ jobs:
               exit 1
           }
 
-      # Shows "x passed, y failed" per project on the run's summary page,
-      # with the failed tests and their messages below the table.
+      # Shows "x passed, y failed" per project and target framework on the run's
+      # summary page, with the failed tests and their messages below the table.
+      # Each framework writes its own file, named "<project>_<framework>_<time>.trx".
       - name: Write test summary
         if: ${{ !cancelled() }}
         shell: pwsh
@@ -140,20 +141,23 @@ jobs:
           $failures = @()
 
           foreach ( $project in "Rock.Tests", "Rock.Blocks.Tests", "Rock.AI.Agent.Tests" ) {
-              $trx = "TestResults/$project.trx"
-              if ( -not ( Test-Path $trx ) ) {
+              $trxFiles = @( Get-ChildItem "TestResults/$($project)_*.trx" -ErrorAction SilentlyContinue )
+              if ( $trxFiles.Count -eq 0 ) {
                   $rows += "| $project | | | | No results |"
                   continue
               }
 
-              $results = @( ( [xml]( Get-Content $trx -Raw ) ).TestRun.Results.UnitTestResult | Where-Object { $_ } )
-              $failed = @( $results | Where-Object { $_.outcome -in "Failed", "Error", "Timeout", "Aborted" } )
-              $passed = @( $results | Where-Object { $_.outcome -eq "Passed" } ).Count
-              $skipped = $results.Count - $passed - $failed.Count
-              $rows += "| $project | $passed | $($failed.Count) | $skipped | $($results.Count) |"
+              foreach ( $trx in $trxFiles ) {
+                  $name = "$project ($( $trx.BaseName.Substring( $project.Length + 1 ).Split( '_' )[0] ))"
+                  $results = @( ( [xml]( Get-Content $trx -Raw ) ).TestRun.Results.UnitTestResult | Where-Object { $_ } )
+                  $failed = @( $results | Where-Object { $_.outcome -in "Failed", "Error", "Timeout", "Aborted" } )
+                  $passed = @( $results | Where-Object { $_.outcome -eq "Passed" } ).Count
+                  $skipped = $results.Count - $passed - $failed.Count
+                  $rows += "| $name | $passed | $($failed.Count) | $skipped | $($results.Count) |"
 
-              foreach ( $result in $failed ) {
-                  $failures += "<details><summary>$project`: $($result.testName)</summary>`n`n``````text`n$($result.Output.ErrorInfo.Message)`n```````n</details>"
+                  foreach ( $result in $failed ) {
+                      $failures += "<details><summary>$name`: $($result.testName)</summary>`n`n``````text`n$($result.Output.ErrorInfo.Message)`n```````n</details>"
+                  }
               }
           }
 

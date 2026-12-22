@@ -4,7 +4,8 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Net.NetworkInformation;
+using System.Net;
+using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -41,7 +42,7 @@ namespace Rock.Tests.Integration.Core.Jobs
         {
             RemoveTestJob();
 
-            smtpPort = GetFirstAvailablePort();
+            smtpPort = GetAvailablePort();
             UpdateSmtpPortNumber( smtpPort.ToString() );
             UpdateSmtpServerNumber( "localhost" );
             StartEmailServer();
@@ -441,24 +442,26 @@ namespace Rock.Tests.Integration.Core.Jobs
             smtpServer.StartAsync( CancellationToken.None );
         }
 
-        private int GetFirstAvailablePort()
+        /// <summary>
+        /// Gets a port that is not in use. The operating system picks the port so
+        /// that test runs at the same time, such as one for each target framework,
+        /// don't pick the same one.
+        /// </summary>
+        /// <returns>The port number.</returns>
+        private int GetAvailablePort()
         {
-            int port = 25;
-            bool isAvailable = false;
+            var listener = new TcpListener( IPAddress.Any, 0 );
 
-            IPGlobalProperties ipGlobalProperties = IPGlobalProperties.GetIPGlobalProperties();
-            var tcpConnInfoArray = ipGlobalProperties.GetActiveTcpListeners().ToList();
+            listener.Start();
 
-            while ( !isAvailable )
+            try
             {
-                isAvailable = !tcpConnInfoArray.Any( t => t.Port == port );
-                if ( !isAvailable )
-                {
-                    port++;
-                }
+                return ( ( IPEndPoint ) listener.LocalEndpoint ).Port;
             }
-
-            return port;
+            finally
+            {
+                listener.Stop();
+            }
         }
 
         public class SampleMessageStore : MessageStore
