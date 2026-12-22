@@ -25,6 +25,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
+using Rock.Blocks.Administration;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Configuration;
 using Rock.Configuration.ConnectedServices;
@@ -45,6 +46,21 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
     [TestClass]
     public class ChatEnableProviderTests
     {
+        // Chat's credentials are only ever stored with the name of the database they are stored in.
+        private IDisposable _database;
+
+        [TestInitialize]
+        public void NameTheDatabase()
+        {
+            _database = ChatPlatformConfigurationService.OverrideDatabaseIdentity( "LIVE-SQL/Rock" );
+        }
+
+        [TestCleanup]
+        public void ForgetTheDatabase()
+        {
+            _database.Dispose();
+        }
+
         #region Constants
 
         private const string GatewayKey = "gateway-key-for-this-organization";
@@ -147,6 +163,54 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
                 Assert.IsTrue( configuration.IsConfigured, "the church is not ready to mint after enabling" );
                 Assert.AreEqual( tenantId, configuration.TenantId );
                 Assert.AreEqual( ChurchPrivateKey, configuration.PrivateKey );
+            }
+        }
+
+        /// <summary>
+        /// Chat turned on for a database without a name could not be told from a copy of it later.
+        /// Refused before the platform is asked, because what it sets up cannot be undone here.
+        /// </summary>
+        [TestMethod]
+        public async Task EnableChat_WhileTheDatabaseCannotBeNamed_AsksThePlatformForNothingAndStoresNothing()
+        {
+            var handler = new RecordingMessageHandler();
+            handler.SetResponse( HttpMethod.Post, EnabledPath, HttpStatusCode.OK, EnableResponse() );
+
+            using ( TestHelper.CreateScopedRockApp( services => services.AddSingleton( ProviderFor( handler ) ) ) )
+            using ( ChatPlatformConfigurationService.OverrideDatabaseIdentity( string.Empty ) )
+            {
+                PrimeSettingKeys();
+                SeedGatewayKey( GatewayKey );
+
+                var refused = await new SparkConnectedServices().EnableChat();
+
+                Assert.AreEqual( HttpStatusCode.BadRequest, refused.StatusCode );
+                StringAssert.Contains( refused.Error, "could not read which database" );
+                Assert.AreEqual( 0, handler.Requests.Count );
+
+                RockCache.ClearAllCachedItems( false );
+                Assert.IsFalse( ChatPlatformConfigurationService.Read().HasBeenEnabled );
+
+                ChatPlatformConfigurationService.OverrideDatabaseIdentity( "LIVE-SQL/Rock" );
+                Assert.AreEqual( HttpStatusCode.OK, ( await new SparkConnectedServices().EnableChat() ).StatusCode );
+                RockCache.ClearAllCachedItems( false );
+                Assert.AreEqual( "LIVE-SQL/Rock", ChatPlatformConfigurationService.Read().DatabaseIdentity );
+            }
+        }
+
+        [TestMethod]
+        public void SavePlatformCredentials_WithoutANameForTheDatabase_StoresNothing()
+        {
+            using ( TestHelper.CreateScopedRockApp() )
+            using ( ChatPlatformConfigurationService.OverrideDatabaseIdentity( string.Empty ) )
+            {
+                PrimeSettingKeys();
+                var entry = new ConnectedServicesChatEntry { TenantId = Guid.NewGuid(), ProjectUrl = ProjectUrl, PublishableKey = PublishableKey, PrivateKey = ChurchPrivateKey };
+
+                Assert.ThrowsExactly<InvalidOperationException>( () => ChatPlatformConfigurationService.SavePlatformCredentials( entry ) );
+
+                RockCache.ClearAllCachedItems( false );
+                Assert.IsFalse( ChatPlatformConfigurationService.Read().HasBeenEnabled );
             }
         }
 

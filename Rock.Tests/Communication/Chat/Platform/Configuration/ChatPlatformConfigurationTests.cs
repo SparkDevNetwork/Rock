@@ -45,6 +45,21 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
         private const string PrivateKey = "{\"kty\":\"EC\",\"crv\":\"P-256\",\"kid\":\"kid-1\",\"d\":\"secret-part\"}";
         private const string Undecryptable = "not-something-this-installation-can-decrypt";
 
+        // Chat's credentials are only ever stored with the name of the database they are stored in.
+        private IDisposable _database;
+
+        [TestInitialize]
+        public void NameTheDatabase()
+        {
+            _database = ChatPlatformConfigurationService.OverrideDatabaseIdentity( "LIVE-SQL/Rock" );
+        }
+
+        [TestCleanup]
+        public void ForgetTheDatabase()
+        {
+            _database.Dispose();
+        }
+
         #region Round trip
 
         [TestMethod]
