@@ -60,6 +60,19 @@ public partial class RockChatSkillTests
     }
 
     [TestMethod]
+    public async Task AThreadReadWhole_DoesNotSayThatOnlyItsNewestRepliesAreGiven()
+    {
+        var root = Say( Commons, _anna, "Who can drive?" );
+        Say( Commons, _anna, "I can", root );
+        _rooms[Commons][0]["repliers"] = new JArray( new JObject { ["person_alias_guid"] = _anna.PrimaryAliasGuid.ToString(), ["nick_name"] = "Anna" } );
+
+        var answer = Read( await Skill().ListMessages( Key( Commons ), root ) );
+
+        CollectionAssert.AreEqual( new[] { "Who can drive?", "I can" }, Words( answer["messages"] ) );
+        Assert.IsNull( answer["instructions"] );
+    }
+
+    [TestMethod]
     public async Task APage_WithNoReplies_SaysNothingOfThem()
     {
         Say( Commons, _anna, "Hello" );

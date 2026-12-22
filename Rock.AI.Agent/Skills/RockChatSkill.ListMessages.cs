@@ -119,6 +119,9 @@ internal sealed partial class RockChatSkill
             {
                 var result = threadMessageId.HasValue ? ChatMessageResult.From( m, false ) : Describe( reading, m, false );
 
+                // In a thread's own page its replies stand beside its first message, none left out.
+                result.HasReplies = result.HasReplies && !threadMessageId.HasValue;
+
                 // The message a thread starts with is the room's, and read or unread there.
                 result.IsUnread = !m.IsOwn && m.MessageId != threadMessageId && firstUnread.HasValue && m.MessageId >= firstUnread.Value;
                 return result;
