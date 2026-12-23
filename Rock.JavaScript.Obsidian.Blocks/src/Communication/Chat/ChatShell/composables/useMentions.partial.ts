@@ -309,7 +309,10 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
         inbox.rows = inbox.rows.filter(row => row.channel_id !== channelId);
         if (isInboxShown && !isRefused && (inbox.rows.length < held || inbox.isLoading || inbox.isRefreshing)) {
             inbox.isLoading = inbox.rows.length === 0;
-            void refreshInbox();
+            // rooms lost together are each told in one turn, and one read answers for them all
+            inbox.isRefreshing = true;
+            const generation = ++inboxGeneration;
+            queueMicrotask(() => generation === inboxGeneration && void refreshInbox());
         }
     });
 
@@ -515,29 +518,40 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
     }
 
     /**
-     * Fetches the newest page into the inbox. A failure keeps the rows on screen and is handed
-     * back; a page meant for an inbox since replaced is dropped.
+     * Fetches the inbox from its newest, as many mentions as are loaded and at least a page, so a
+     * person reading older ones keeps their place. A failure keeps the rows on screen and is
+     * handed back; a page meant for an inbox since replaced is dropped.
      */
-    async function loadFirstPage(generation: number): Promise<ChatError | null> {
+    async function loadNewest(generation: number): Promise<ChatError | null> {
         const asked = revisions.sequence;
-        const result = await fetchInboxPage(null);
-        if (isStopped || generation !== inboxGeneration) {
-            return null;
-        }
+        const wanted = state.inbox.rows.length;
+        const read: MentionRow[] = [];
+        let hasMore: boolean;
+        do {
+            const result = await fetchInboxPage(read[read.length - 1] ?? null);
+            if (isStopped || generation !== inboxGeneration) {
+                return null;
+            }
 
-        if (!result.ok) {
-            return result.error;
-        }
+            if (!result.ok) {
+                return result.error;
+            }
 
-        const page = result.data as Partial<MentionListPage> | null;
-        state.inbox.rows = shown(page?.mentions ?? [], asked);
-        state.inbox.hasMore = page?.has_more === true;
+            const page = result.data as Partial<MentionListPage> | null;
+            const rows = page?.mentions ?? [];
+            read.push(...rows);
+            // a page of nothing has no last row to ask after
+            hasMore = page?.has_more === true && rows.length > 0;
+        } while (hasMore && read.length < wanted);
+
+        state.inbox.rows = shown(read, asked);
+        state.inbox.hasMore = hasMore;
         state.inbox.olderError = null;
         markNew();
         return null;
     }
 
-    /** Reads the inbox's newest page again over the rows on screen. */
+    /** Reads the inbox again over the rows on screen. */
     async function refreshInbox(): Promise<void> {
         if (isStopped) {
             return;
@@ -547,7 +561,7 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
         const generation = ++inboxGeneration;
         state.inbox.isRefreshing = true;
         state.inbox.isLoadingOlder = false;
-        const error = await loadFirstPage(generation);
+        const error = await loadNewest(generation);
         if (generation === inboxGeneration && !isStopped) {
             // it may have replaced the opening's own read, whose loading it then ends
             state.inbox.isLoading = false;
@@ -664,7 +678,7 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
 
             state.inbox.isLoading = true;
             const generation = inboxGeneration;
-            const error = await loadFirstPage(generation);
+            const error = await loadNewest(generation);
             if (generation === inboxGeneration && !isStopped) {
                 state.inbox.isLoading = false;
                 state.inbox.error = error;

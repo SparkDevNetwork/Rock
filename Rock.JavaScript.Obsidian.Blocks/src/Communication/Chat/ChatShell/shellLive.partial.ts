@@ -289,6 +289,9 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
     /** Whether that read also owes what is on screen one, as a resync since the wait began has not made. */
     let isScreenOwed = false;
 
+    // The room whose facts were asked for and never came, which the next sidebar read asks for again.
+    let factsOwed: string | null = null;
+
     /** Tells the room on screen of its newest message as named outside its topic, so it can tell a lost copy. */
     function noteNamed(channelId: unknown, messageId: unknown): void {
         if (channelId === state.activeChannelId && typeof channelId === "string" && typeof messageId === "number") {
@@ -405,7 +408,33 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         members.rejoined();
         mentions.resync();
         threads.rejoined();
-        void rooms.roomChanged(state.activeChannelId);
+        rereadFacts(state.activeChannelId);
+    }
+
+    /**
+     * Reads a room's facts again. A refusal means the person may no longer read the room, and this
+     * may be all that says so: the sidebar names no loss of a room it never held as theirs. Any
+     * other failure goes as the sidebar's own does: one the connection may have caused is its
+     * owner's to tell, and the next sidebar read asks again for the room still on screen.
+     */
+    function rereadFacts(channelId: string | null): void {
+        if (factsOwed === channelId) {
+            factsOwed = null;
+        }
+        void rooms.roomChanged(channelId).then(error => {
+            if (!error || channelId === null || isStopped()) {
+                return;
+            }
+            if (error.code === "authz.not_readable") {
+                readLost(channelId);
+            }
+            else if (channelId === state.activeChannelId) {
+                factsOwed = channelId;
+                if (!isConnectionCause(error)) {
+                    report(error);
+                }
+            }
+        });
     }
 
     /**
@@ -420,6 +449,9 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             if (isScreenOwed) {
                 rereadMissed();
             }
+        }
+        if (factsOwed !== null && factsOwed === state.activeChannelId) {
+            rereadFacts(factsOwed);
         }
         if (isSidebarQueued) {
             return sidebarAnswer;
@@ -646,7 +678,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             .catch(() => undefined)
             .then(() => {
                 if (channelId && !isUnopened && state.activeChannelId === channelId) {
-                    void rooms.roomChanged(channelId);
+                    rereadFacts(channelId);
                 }
             });
         mentions.resync();
@@ -885,8 +917,12 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
                 if (isUnlisted) {
                     timelines.revisions.lose(changed);
                 }
-                void (isUnlisted && timelines.state(changed).isLoaded ? askIfLost(changed)
-                    : rooms.roomChanged(changed).then(error => error?.code === "authz.not_readable" && readLost(changed)));
+                if (isUnlisted && timelines.state(changed).isLoaded) {
+                    void askIfLost(changed);
+                }
+                else {
+                    rereadFacts(changed);
+                }
             }
             if (event === "channel.updated") {
                 rooms.channelUpdated(typeof changed === "string" ? changed : null);

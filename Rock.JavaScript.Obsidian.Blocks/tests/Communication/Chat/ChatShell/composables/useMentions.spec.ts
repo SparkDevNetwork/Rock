@@ -1022,6 +1022,25 @@ describe("the inbox", () => {
         expect(h.mentions.state.inbox.error?.code).toBe("rpc.transport");
     });
 
+    test("a refresh reads as many pages as are loaded, so a person reading older mentions keeps their place", async () => {
+        const h = setup();
+        h.answers.chat_list_mentions = [
+            inboxAnswer([mentionRow(50, "2026-10-18T09:00:00Z"), mentionRow(40, "2026-10-17T09:00:00Z")], true),
+            inboxAnswer([mentionRow(30, "2026-10-16T09:00:00Z")], true),
+            inboxAnswer([mentionRow(60, "2026-10-18T10:00:00Z"), mentionRow(50, "2026-10-18T09:00:00Z")], true),
+            inboxAnswer([mentionRow(40, "2026-10-17T09:00:00Z"), mentionRow(30, "2026-10-16T09:00:00Z")], true)
+        ];
+        await h.mentions.openInbox();
+        await h.mentions.loadOlder();
+
+        await h.mentions.refreshInbox();
+
+        expect(h.callsTo("chat_list_mentions")).toHaveLength(4);
+        expect(h.callsTo("chat_list_mentions")[3].args).toEqual(expect.objectContaining({ p_before_created_at: "2026-10-18T09:00:00Z", p_before_id: 50 }));
+        expect(h.mentions.state.inbox.rows.map(r => r.message.id)).toEqual([60, 50, 40, 30]);
+        expect(h.mentions.state.inbox.hasMore).toBe(true);
+    });
+
     test("asks for no older mentions while a refresh is on its way, so no old page lands after the refreshed rows", async () => {
         const h = setup();
         const refreshed = deferred<CallResult>();

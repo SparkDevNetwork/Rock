@@ -458,6 +458,32 @@ describe("the threads list is fetched", () => {
         expect(threads.state.list.rows.map(r => r.root.id)).toEqual([40, 30, 20]);
         expect(threads.state.list.hasMore).toBe(false);
     });
+
+    test("a refresh reads as many pages as are loaded, so a person reading older threads keeps their place", async () => {
+        const { threads, callsTo, answers } = await setup();
+        const older = { last_reply_at: "2026-10-13T08:00:00Z" };
+        const oldest = { last_reply_at: "2026-10-13T07:00:00Z" };
+        answers.chat_list_threads = [
+            listAnswer([listRow(40), listRow(30, older)], true),
+            listAnswer([listRow(20, oldest)], true),
+            listAnswer([listRow(50), listRow(40)], true),
+            listAnswer([listRow(30, older), listRow(20, oldest)], true),
+            listAnswer([listRow(10, oldest)])
+        ];
+        await threads.openList(channel);
+        await threads.loadMore();
+
+        await threads.refresh();
+
+        expect(callsTo("chat_list_threads")).toHaveLength(4);
+        expect(threads.state.list.rows.map(r => r.root.id)).toEqual([50, 40, 30, 20]);
+        expect(threads.state.list.hasMore).toBe(true);
+
+        // the next page follows the last row read
+        await threads.loadMore();
+        expect(callsTo("chat_list_threads")[4].args).toEqual(expect.objectContaining({ p_before_last_reply_at: oldest.last_reply_at, p_before_id: 20 }));
+        expect(threads.state.list.rows.map(r => r.root.id)).toEqual([50, 40, 30, 20, 10]);
+    });
 });
 
 describe("an answer overtaken by a newer fetch", () => {

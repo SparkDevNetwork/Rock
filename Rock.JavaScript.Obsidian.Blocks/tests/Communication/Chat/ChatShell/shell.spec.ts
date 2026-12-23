@@ -7207,6 +7207,98 @@ describe("the live sidebar", () => {
             expect(reads).toEqual({ sidebar: 1, facts: 1, mentions: 1, threads: 0 });
         });
 
+        // The list names no loss of a room it never held as the person's own, so only the room's own
+        // read can say she may not see it any more.
+        test.each([
+            ["a channel she never joined", { is_member: false, is_public: true }],
+            ["a conversation she had hidden", { hidden: true }]
+        ])("closes %s, open on screen, that she lost while her line was down", async (_name, row) => {
+            const h = build();
+            const listed = snapshot();
+            listed.channels[0] = sidebarRow(channelA, row);
+            h.bootstrap.value = listed;
+            h.channelFacts[channelA] = memberFacts(channelA, row);
+            void h.shell.start();
+            await settle();
+            const opening = h.shell.selectChannel(channelA);
+            await settle();
+            answerHistory(h, channelA, 10);
+            await opening;
+            await settle();
+            personalStatus(h, "SUBSCRIBED");
+            topicOf(h, channelTopic(tenant, channelA)).status?.("SUBSCRIBED");
+            await settle();
+            expect(h.shell.state.activeChannelId).toBe(channelA);
+            expect(h.shell.timelines.state(channelA).messages).not.toHaveLength(0);
+            jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+
+            h.bootstrap.value = { ...listed, channels: listed.channels.slice(1) };
+            h.heldFacts[channelA] = deferred<Response>();
+            h.heldFacts[channelA].resolve(fakeResponse(403, { code: "42501", message: "authz.not_readable" }));
+            await readsOfRejoin(h);
+
+            expect(h.shell.state.activeChannelId).toBeNull();
+            expect(h.shell.rooms.factsOf(channelA)).toBeFalsy();
+            expect(h.shell.timelines.state(channelA).messages).toHaveLength(0);
+            expect(h.shell.state.errors.map(e => [e.code, e.channelId])).toEqual([["rt.read_revoked", channelA]]);
+        });
+
+        // As the sidebar's own failed read is: the connection's owner tells what may be the
+        // connection, once its check has asked the sidebar, and any other failure is told here.
+        test.each([
+            ["our server's", 500, { code: "XX000", message: "internal" }, 2, 0],
+            ["any other", 400, { code: "P0001", message: "rpc.invalid" }, 1, 1]
+        ])("reads the open room's facts again with the next sidebar after %s failure", async (_name, status, refusal, sidebar, told) => {
+            const h = await startedLive();
+            jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+            h.channelFacts[channelA] = memberFacts(channelA, { member_count: 2 });
+            h.heldFacts[channelA] = deferred<Response>();
+            h.heldFacts[channelA].resolve(fakeResponse(status, refusal));
+
+            expect(await readsOfRejoin(h)).toEqual({ sidebar, facts: 1, mentions: 0, threads: 0 });
+            expect(h.shell.state.activeChannelId).toBe(channelA);
+            expect(h.shell.rooms.factsOf(channelA)?.member_count).toBe(12);
+            expect(h.shell.state.errors).toHaveLength(told);
+
+            delete h.heldFacts[channelA];
+            const facts = h.channelReads.length;
+            askReload(h);
+            await settle();
+            expect(h.channelReads).toHaveLength(facts + 1);
+            expect(h.shell.rooms.factsOf(channelA)?.member_count).toBe(2);
+
+            // read, so nothing is owed to the sidebar after
+            askReload(h);
+            await settle();
+            expect(h.channelReads).toHaveLength(facts + 1);
+        });
+
+        test("reads each of Activity's lists once, however many rooms were lost", async () => {
+            const h = await startedLive();
+            jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+            const lost = [channelB, dmD, channelE];
+            h.listAnswers.chat_list_mentions = { mentions: lost.map((id, i) => ({ channel_id: id, message: page(i + 1).messages?.[0] })), has_more: false };
+            h.listAnswers.chat_list_threads = {
+                threads: lost.map((id, i) => ({ channel_id: id, root: page(i + 1).messages?.[0], reply_count: 1, last_reply_at: "2026-10-19T09:00:00Z", participant_count: 1, following: true, has_unread: false })),
+                has_more: false
+            };
+            void h.shell.mentions.openInbox();
+            void h.shell.threads.openList(channelA, "all");
+            await settle();
+            expect(h.shell.mentions.state.inbox.rows).toHaveLength(3);
+            expect(h.shell.threads.state.list.rows).toHaveLength(3);
+
+            h.bootstrap.value = { ...snapshot(), channels: snapshot().channels.slice(0, 1) };
+            h.listAnswers.chat_list_mentions = { mentions: [], has_more: false };
+            h.listAnswers.chat_list_threads = { threads: [], has_more: false };
+            const before = h.listCalls.length;
+            askReload(h);
+            await settle();
+
+            expect(h.listCalls.slice(before).map(call => call.name).filter(name => /chat_list_(mentions|threads)/.test(name)).sort())
+                .toEqual(["chat_list_mentions", "chat_list_threads"]);
+        });
+
         test("shares its reload with another rejoin and with a reload asked during the wait", async () => {
             const h = await startedLive();
             jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
