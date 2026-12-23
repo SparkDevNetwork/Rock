@@ -1709,10 +1709,9 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 var cy = scene.AddChatPerson( "Cy", isOpenDmAllowed: true );
                 var dee = scene.AddChatPerson( "Dee", isOpenDmAllowed: true );
 
-                // Bo and Cy's conversation is named by a Guid anyone can work out from the two of
-                // them, so its answer must not say it exists.
-                var pair = ChatDoorHelper.DirectMessageGuid( scene.TenantId, new[] { bo, cy } );
-                Assert.AreEqual( pair, scene.Start( bo, scene.Alias( cy ) ).ChannelGuid );
+                // The Guid of a conversation made before each had its own can be worked out from its
+                // people, so no answer may say that Bo and Cy have one.
+                var pair = scene.Start( bo, scene.Alias( cy ) ).ChannelGuid.Value;
                 var group = scene.Start( bo, scene.Alias( cy ), scene.Alias( dee ) ).ChannelGuid.Value;
                 var hidden = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Private room", g =>
                 {

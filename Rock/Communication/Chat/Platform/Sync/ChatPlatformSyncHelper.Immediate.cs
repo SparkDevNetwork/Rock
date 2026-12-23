@@ -565,13 +565,21 @@ namespace Rock.Communication.Chat.Platform.Sync
         internal static void RecordGroupSave( IEntitySaveEntry entry )
         {
             var group = entry?.Entity as Group;
-
-            if ( group == null || !IsGroupInChat( group ) )
+            if ( group == null )
             {
                 return;
             }
 
-            if ( RockRequestContextAccessor.Current == null )
+            // A deleted conversation is pushed from every path, as a ban is: one a workflow the job
+            // engine runs deletes would otherwise be read until the next full sync.
+            var isConversationDeleted = entry.State == EntityContextState.Deleted
+                && group.GroupTypeId == GroupTypeCache.GetId( Rock.SystemGuid.GroupType.GROUPTYPE_CHAT_DIRECT_MESSAGE.AsGuid() );
+            if ( !isConversationDeleted && !IsGroupInChat( group ) )
+            {
+                return;
+            }
+
+            if ( !isConversationDeleted && RockRequestContextAccessor.Current == null )
             {
                 // A room that was never one holds nobody to take out.
                 if ( group.ChatChannelFirstEnabledDateTime.HasValue && IsGroupMembershipChangeInScope( entry ) )
@@ -599,9 +607,9 @@ namespace Rock.Communication.Chat.Platform.Sync
                 changes.ChannelGuids.Add( group.Guid );
             }
 
-            // The same people get the same direct message again, under the same guid, so chat has to
-            // hear who was in a deleted one. They go with the group, so they are read before it does.
-            if ( entry.State == EntityContextState.Deleted && group.GroupTypeId == GroupTypeCache.GetId( Rock.SystemGuid.GroupType.GROUPTYPE_CHAT_DIRECT_MESSAGE.AsGuid() ) )
+            // Chat hears that a deleted conversation is gone and that each person in it is, so nobody
+            // is left with a place in it. They go with the group, so they are read before it does.
+            if ( isConversationDeleted )
             {
                 var personIds = new GroupMemberService( ( RockContext ) entry.DataContext ).AsNoFilter()
                     .Where( m => m.GroupId == group.Id )
@@ -1839,9 +1847,7 @@ namespace Rock.Communication.Chat.Platform.Sync
             }
 
             // A group that is there and is no channel is left as it is: its people are in no room. A
-            // direct message is not asked after, since it may have been started again since. The push
-            // speaks of the moment the projection was read, when it was gone and so was everybody in
-            // it; the start's own push was read later, and the platform keeps the newer word.
+            // direct message is not asked after: once chat no longer has it, nobody is in it.
             var directMessageTypeId = GroupTypeCache.GetId( Rock.SystemGuid.GroupType.GROUPTYPE_CHAT_DIRECT_MESSAGE.AsGuid() );
             var groupGuids = asked.Select( k => k.GroupGuid ).Distinct().ToList();
             var kept = new GroupService( rockContext ).AsNoFilter()

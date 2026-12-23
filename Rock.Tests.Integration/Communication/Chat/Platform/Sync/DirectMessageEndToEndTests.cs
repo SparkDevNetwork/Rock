@@ -156,11 +156,14 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
-        /// Staff delete a group conversation and the same people start it again: somebody who was
-        /// added to the deleted one reads nothing of the new one.
+        /// Staff or a workflow delete a conversation and the same people write again: nobody reads
+        /// the deleted one from then on, whether they were in it to the end or had left, and the new
+        /// one is empty and holds only the people who started it.
         /// </summary>
         [TestMethod]
-        public void AConversationStartedAgainIsNotReadBySomebodyAddedToTheDeletedOne()
+        [DataRow( true )]
+        [DataRow( false )]
+        public void ADeletedConversationIsReadByNobodyAndTheNextOneIsNewAndEmpty( bool isInsideARequest )
         {
             using ( var scene = new Scene() )
             {
@@ -169,29 +172,47 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 var ben = scene.AddChatPerson( "Ben" );
                 var dee = scene.AddChatPerson( "Dee" );
                 var cara = scene.AddChatPerson( "Cara" );
-                var room = scene.Start( ann, ben, dee );
-                Assert.AreEqual( "ok", scene.Add( ann, room, cara ).Code );
+                var deleted = scene.Start( ann, ben, dee );
+                Assert.AreEqual( "ok", scene.Add( ann, deleted, cara ).Code );
+                Assert.AreEqual( "ok", scene.Leave( dee, deleted ).Code );
                 scene.SettlePushes();
-                CollectionAssert.AreEquivalent( new[] { ann, ben, dee, cara }, scene.HeldIn( room ), "chat holds all four to begin with" );
+                CollectionAssert.AreEquivalent( new[] { ann, ben, cara }, scene.HeldIn( deleted ), "chat holds the three left to begin with" );
+                Assert.IsTrue( scene.Send( ann, deleted, "Said before the zebra" ) );
+                StringAssert.Contains( scene.Read( ben, deleted ), "Said before the zebra" );
+                StringAssert.Contains( scene.Search( ben, "zebra" ), "Said before the zebra" );
 
-                using ( ChatSyncProjectionFixture.InsideRequest() )
+                using ( isInsideARequest ? ChatSyncProjectionFixture.InsideRequest() : null )
                 using ( var rockContext = new RockContext() )
                 {
                     var service = new GroupService( rockContext );
-                    Assert.IsTrue( service.Delete( service.Queryable().Single( g => g.Guid == room ) ), "staff may delete the group" );
+                    Assert.IsTrue( service.Delete( service.Queryable().Single( g => g.Guid == deleted ) ), "staff may delete the group" );
                     rockContext.SaveChanges();
                 }
 
                 scene.SettlePushes();
+                foreach ( var person in new[] { ann, ben, dee, cara } )
+                {
+                    Assert.AreEqual( "authz.not_readable", scene.Read( person, deleted ), scene.Name( person ) + " opens the deleted conversation" );
+                    Assert.IsFalse( scene.Search( person, "zebra" ).Contains( "Said before" ), scene.Name( person ) + " finds its words" );
+                }
 
-                Assert.AreEqual( room, scene.Start( ann, ben, dee ), "the same people have the same conversation" );
+                Assert.IsFalse( scene.Send( ann, deleted, "Into the deleted one" ) );
+
+                var next = scene.Start( ann, ben, dee );
                 scene.SettlePushes();
-                Assert.IsTrue( scene.Send( ann, room, "For the three alone" ) );
-                TestContext.WriteLine( "[held] chat holds " + string.Join( ", ", scene.HeldIn( room ).Select( scene.Name ) ) );
+                TestContext.WriteLine( "[held] the same conversation: " + ( next == deleted ) + "; Dee, who had left, reads in it: " + scene.Read( dee, next ).Contains( "zebra" ) );
+                Assert.AreNotEqual( deleted, next, "a new conversation" );
+                Assert.IsTrue( scene.Send( ann, next, "For the three alone" ) );
+                CollectionAssert.AreEquivalent( new[] { ann, ben, dee }, scene.HeldIn( next ) );
+                foreach ( var person in new[] { ann, ben, dee } )
+                {
+                    var read = scene.Read( person, next );
+                    StringAssert.Contains( read, "For the three alone" );
+                    Assert.IsFalse( read.Contains( "zebra" ), "and nothing said before" );
+                    Assert.AreEqual( "authz.not_readable", scene.Read( person, deleted ), "the deleted one stays closed" );
+                }
 
-                Assert.IsFalse( scene.Read( cara, room ).Contains( "For the three alone" ), "somebody of the deleted conversation read the new one" );
-                CollectionAssert.AreEquivalent( new[] { ann, ben, dee }, scene.HeldIn( room ) );
-                StringAssert.Contains( scene.Read( ben, room ), "For the three alone" );
+                Assert.AreEqual( "authz.not_readable", scene.Read( cara, next ), "somebody of the deleted conversation alone is not in the new one" );
             }
         }
 
@@ -857,6 +878,17 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 var answer = Call( personId, "chat_get_history", new JObject { ["p_channel_id"] = channelGuid.ToString() } );
 
                 return answer.IsOk ? answer.Value.ToString() : answer.Code;
+            }
+
+            /// <summary>
+            /// What the platform finds for a person who searches all their messages.
+            /// </summary>
+            public string Search( int personId, string words )
+            {
+                var answer = Call( personId, "chat_search_messages", new JObject { ["p_query"] = words } );
+                Assert.IsTrue( answer.IsOk, "the platform did not search: " + answer.Code );
+
+                return answer.Value.ToString();
             }
 
             private ChatPersonAnswer Call( int personId, string name, JObject arguments )
