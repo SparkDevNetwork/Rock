@@ -966,4 +966,220 @@ describe("the Chat Bots page, posting later", () => {
             expect(wrapper.findAll("[data-testid='bot-post']")).toHaveLength(2);
         });
     });
+
+    describe("after a reload", () => {
+        const tenant = "d0000001-0000-4000-8000-000000000000";
+        const me = "a0000001-0000-4000-8000-000000000000";
+        const chatKey = (organization: string, person: string): string => `rock-chat:draft:${organization}:${person}:c0000001-0000-4000-8000-000000000000`;
+        const chatDraft = (): string => JSON.stringify({ text: "words to Team", mentions: [], at: Date.now() });
+
+        beforeEach(() => signIn(me));
+
+        afterEach(() => {
+            localStorage.clear();
+            document.cookie = "rock_chat_signed_in=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
+            delete mockConfig.tenantId;
+        });
+
+        /** Rock's mark of who is signed in to this browser. */
+        function signIn(person: string): void {
+            document.cookie = `rock_chat_signed_in=${person}.kept; path=/`;
+        }
+
+        async function load(tenantId: string | null = tenant): Promise<void> {
+            Object.assign(mockConfig, { canCreate: true, bots: [chip, github], personAliasGuid: me, personName: "Ted Decker", tenantId });
+            wrapper = mount(ChatBots, { attachTo: document.body });
+            await flushPromises();
+        }
+
+        /** The page goes, as a reload takes it, and comes again. */
+        async function reload(tenantId: string | null = tenant): Promise<void> {
+            window.dispatchEvent(new Event("pagehide"));
+            wrapper.unmount();
+            await load(tenantId);
+        }
+
+        test("the words are back in their own bot's box, with the channel and the time they were written for", async () => {
+            await load();
+            await write("half a post");
+
+            await reload();
+
+            expect(box().props()).toMatchObject({ text: "half a post", at, channel: prayer, refusal: null });
+            await choose(1);
+            expect(box().props()).toMatchObject({ text: "", at: null, channel: null });
+        });
+
+        test("words that were posted do not come back", async () => {
+            answers.PostNow = () => ok(post(2, "Hello"));
+            await load();
+            await write("Hello", null);
+            composer().vm.$emit("send", "Hello");
+            await flushPromises();
+            expect(box().props("text")).toBe("");
+
+            await reload();
+
+            expect(box().props("text")).toBe("");
+        });
+
+        test("words whose post was still out come back saying they may be posted already", async () => {
+            answers.PostNow = () => new Promise(() => undefined);
+            await load();
+            await write("Hello", null);
+            composer().vm.$emit("send", "Hello");
+            await flushPromises();
+            expect(box().props("refusal")).toBeNull();
+
+            await reload();
+
+            expect(box().props()).toMatchObject({ text: "Hello", refusal: expect.stringContaining("could not tell whether that went through") });
+        });
+
+        test("a schedule still out is asked again only under the id it was first given", async () => {
+            answers.SchedulePost = () => new Promise(() => undefined);
+            await load();
+            await write("Hello");
+            await schedule("Hello");
+
+            await reload();
+            answers.SchedulePost = payload => ok(payload.scheduledId);
+            (box().props("retry") as { again: () => void }).again();
+            await flushPromises();
+
+            const [first, second] = idsAsked();
+            expect(second).toBe(first);
+            expect(box().props("text")).toBe("");
+        });
+
+        test("an open page shows nothing of what was written once somebody else has signed in elsewhere", async () => {
+            const reloading = jest.spyOn(console, "error").mockImplementation(() => undefined);
+            await load();
+            await write("half a post");
+
+            signIn("a0000009-0000-4000-8000-000000000000");
+            window.dispatchEvent(new Event("focus"));
+            await flushPromises();
+
+            expect(box().props()).toMatchObject({ text: "", at: null, channel: null });
+            window.dispatchEvent(new Event("pagehide"));
+            expect(Object.keys(localStorage)).toEqual([]);
+            reloading.mockRestore();
+        });
+
+        test("an open page not yet marked keeps its words as the person themselves opens chat", async () => {
+            document.cookie = "rock_chat_signed_in=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
+            await load();
+            await write("half a post");
+
+            signIn(me);
+            window.dispatchEvent(new Event("focus"));
+            await flushPromises();
+
+            expect(box().props("text")).toBe("half a post");
+        });
+
+        /** The page open in another tab, which takes the box's words to another channel. */
+        async function inAnotherTab(act: (there: VueWrapper) => Promise<void>): Promise<void> {
+            const there = mount(ChatBots, { attachTo: document.body });
+            await flushPromises();
+            await act(there);
+            window.dispatchEvent(new Event("pagehide"));
+            there.unmount();
+            await flushPromises();
+        }
+
+        test.each([["post", null], ["schedule", at]])("a late answer to a %s leaves the same words prepared for another channel in another tab", async (_what, time) => {
+            const staff = { ...prayer, channel_id: "c0000009-0000-4000-8000-000000000000", name: "Staff" };
+            answers.GetChannels = () => ok([prayer, staff]);
+            let answer: (value: unknown) => void = () => undefined;
+            answers.PostNow = answers.SchedulePost = () => new Promise(done => answer = done);
+            await load();
+            await write("Hello", time);
+            composer().vm.$emit(...(time ? ["schedule", "Hello", time] : ["send", "Hello"]) as [string]);
+            await flushPromises();
+            await inAnotherTab(async there => {
+                there.findComponent(BotBox).vm.$emit("update:text", "Hello");
+                there.findComponent(BotBox).vm.$emit("update:channel", staff);
+                await flushPromises();
+            });
+
+            answer(ok(time ? idsAsked()[0] : post(2, "Hello")));
+            await flushPromises();
+            await reload();
+
+            expect(box().props()).toMatchObject({ text: "Hello", channel: staff });
+        });
+
+        test("To names the channel as it is offered now, and none that is offered no longer", async () => {
+            await load();
+            await write("half a post");
+            const renamed = { ...prayer, name: "Prayer, leaders", is_public: !prayer.is_public };
+            answers.GetChannels = () => ok([renamed]);
+
+            await reload();
+            expect(box().props("channel")).toEqual(renamed);
+            expect(JSON.stringify(Object.values(localStorage))).not.toContain(prayer.name);
+
+            answers.GetChannels = () => ok([]);
+            await reload();
+            expect(box().props()).toMatchObject({ channel: null, text: "half a post" });
+        });
+
+        test("a refused post comes back as ordinary words, not as one that may be posted", async () => {
+            answers.PostNow = () => refused("No.");
+            await load();
+            await write("Hello", null);
+            composer().vm.$emit("send", "Hello");
+            await flushPromises();
+            expect(box().props("refusal")).toBe("No.");
+
+            await reload();
+
+            expect(box().props()).toMatchObject({ text: "Hello", refusal: null });
+        });
+
+        test("words changed after a lost post are no longer said to be posted", async () => {
+            answers.PostNow = lost;
+            await load();
+            await write("Hello", null);
+            composer().vm.$emit("send", "Hello");
+            await flushPromises();
+            await reload();
+            expect(box().props("refusal")).not.toBeNull();
+
+            composer().vm.$emit("update:text", "Hello again");
+            await flushPromises();
+            expect(box().props("refusal")).toBeNull();
+            await reload();
+
+            expect(box().props()).toMatchObject({ text: "Hello again", refusal: null });
+        });
+
+        test("chat's own drafts stay on the device", async () => {
+            localStorage.setItem(chatKey(tenant, me), chatDraft());
+
+            await load();
+            await write("half a post");
+            await reload();
+
+            expect(localStorage.getItem(chatKey(tenant, me))).toContain("words to Team");
+        });
+
+        test.each([
+            ["the organization's id is not told", null, me],
+            ["the browser is marked as another person's", tenant, "a0000009-0000-4000-8000-000000000000"]
+        ])("where %s, nothing is kept and nothing of chat's is taken", async (_what, tenantId, owner) => {
+            signIn(owner);
+            localStorage.setItem(chatKey(tenant, owner), chatDraft());
+
+            await load(tenantId);
+            await write("half a post");
+            expect(box().props("text")).toBe("half a post");
+            await reload(tenantId);
+
+            expect(box().props("text")).toBe("");
+            expect(Object.keys(localStorage)).toEqual([chatKey(tenant, owner)]);
+        });
+    });
 });

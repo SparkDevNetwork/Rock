@@ -63,7 +63,13 @@ export type ComposerDraft = {
 
     /** The people these words are for and nobody else, once a message before them was refused because others had joined. */
     people?: PersonRow[];
+
+    /** Where a bot's words go and when, which they were written for. A conversation's have their place alone. */
+    plan?: DraftPlan;
 };
+
+/** The channel a bot's words were written for, and the time chosen for them on the organization's clock. */
+export type DraftPlan = { channelId: string | null, at: string | null };
 
 /** One send of a New message's words: its key, the words it stands for, the place of the people it was to, and their names. */
 export type Attempt = { key: string, body: string, to: string, names: string };
@@ -135,6 +141,12 @@ export type Drafts = {
 
     /** Takes sent words out of a place's draft, unless their key is no longer there. */
     settle: (place: string, key: string) => void;
+
+    /** Ends a send that was refused, or that the person has been told of: its words stay, to go under a key of their own. */
+    release: (place: string, key: string) => void;
+
+    /** Says where a place's words go, on the device at once. A send of them on its way elsewhere no longer stands for them. */
+    setPlan: (place: string, plan: DraftPlan) => void;
 
     /** A message reached the page under this key, so the words waiting under it were sent. */
     landed: (key: string) => void;
@@ -212,6 +224,31 @@ const draftPrefix = "rock-chat:draft:";
 
 /** A New message's place starts with this, so it is never taken for a conversation's. */
 const peoplePrefix = "people:";
+
+/** A bot's place starts with this, so chat never counts its words among the person's own. */
+const botPrefix = "bot:";
+
+/** The place the Chat Bots page types into for a bot, by its key. */
+export function botPlace(idKey: string): string {
+    return botPrefix + idKey;
+}
+
+/** Whether words are written for the same channel and time. */
+function isSamePlan(one: DraftPlan | undefined, other: DraftPlan | undefined): boolean {
+    return (one?.channelId ?? null) === (other?.channelId ?? null) && (one?.at ?? null) === (other?.at ?? null);
+}
+
+/**
+ * Where a box's words go once the device's are taken: theirs, with words there. An empty place on
+ * the device holds none, so the box keeps its channel, and its time unless that went with words.
+ */
+function planAfter(draft: ComposerDraft, saved: Pick<ComposerDraft, "text" | "plan"> | null): DraftPlan | undefined {
+    if (saved?.text.trim()) {
+        return saved.plan;
+    }
+
+    return draft.plan && draft.text.trim() ? { ...draft.plan, at: null } : draft.plan;
+}
 
 /**
  * The place New message types into for the people chosen, the same in whatever order they were.
@@ -296,6 +333,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
                 draft.later = undefined;
                 draft.attempt = undefined;
                 draft.people = undefined;
+                draft.plan = undefined;
                 noteWords(place, "");
             });
             written.clear();
@@ -313,6 +351,10 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
 
     /** Every change of a place's words comes here. */
     function noteWords(place: string, text: string): void {
+        // A bot's words wait on their own page, and hold up nothing of chat's.
+        if (place.startsWith(botPrefix)) {
+            return;
+        }
         if (/\S/.test(text)) {
             written.add(place);
         }
@@ -352,7 +394,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             draft.attempt = saved.attempt;
             draft.people = saved.people;
             if (!waiting.has(place)) {
-                Object.assign(draft, { text: saved.text, mentions: saved.mentions, later: saved.later });
+                Object.assign(draft, { plan: planAfter(draft, saved), text: saved.text, mentions: saved.mentions, later: saved.later });
                 noteWords(place, draft.text);
             }
         }
@@ -368,8 +410,19 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         const attempt = attemptOf(place);
         if (attempt?.key === key) {
             // Words taken to these people while it was on its way were put after it.
-            const { text } = latest(place);
+            const draft = latest(place);
+            const { text } = draft;
+            // The time was for the words sent, and the channel stays for the next.
+            if (text === attempt.body && draft.plan) {
+                draft.plan = { ...draft.plan, at: null };
+            }
             setWords(place, text === attempt.body ? "" : text.startsWith(`${attempt.body}\n\n`) ? text.slice(attempt.body.length + 2) : text, undefined);
+        }
+    }
+
+    function release(place: string, key: string): void {
+        if (attemptOf(place)?.key === key) {
+            setWords(place, latest(place).text, undefined);
         }
     }
 
@@ -420,7 +473,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             return empty;
         }
 
-        return { text: draft.text, mentions: draft.mentions, later: draft.later, attempt: draft.attempt, people: draft.people, isAlsoSent: false };
+        return { text: draft.text, mentions: draft.mentions, later: draft.later, attempt: draft.attempt, people: draft.people, plan: draft.plan, isAlsoSent: false };
     }
 
     function isDraftSchedule(later: DraftSchedule): boolean {
@@ -447,6 +500,10 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         return Array.isArray(people) && people.every(person => typeof person?.person_alias_guid === "string" && (person.nick_name === null || typeof person.nick_name === "string"));
     }
 
+    function isPlan(plan: DraftPlan | undefined): plan is DraftPlan {
+        return !!plan && [plan.channelId, plan.at].every(part => part === null || typeof part === "string");
+    }
+
     /** A stored draft, or null for anything else under its key. */
     function parse(value: string): StoredDraft | null {
         try {
@@ -469,7 +526,8 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
                 && row.at >= now() - keptForMs && (!row.mentions || Array.isArray(row.mentions))) : undefined;
             const attempt = draft.attempt && [draft.attempt.key, draft.attempt.body, draft.attempt.to, draft.attempt.names].every(part => typeof part === "string") ? draft.attempt : undefined;
             const people = isPeople(draft.people) ? draft.people : undefined;
-            return { text: draft.text, later, unsent, attempt, people, mentions: Array.isArray(draft.mentions) ? draft.mentions : [], at: draft.at };
+            const plan = isPlan(draft.plan) ? draft.plan : undefined;
+            return { text: draft.text, later, unsent, attempt, people, plan, mentions: Array.isArray(draft.mentions) ? draft.mentions : [], at: draft.at };
         }
         catch {
             return null;
@@ -517,7 +575,8 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             const draft = waiting.has(place) ? drafts.get(place) : undefined;
             waiting.delete(place);
             if (draft && place !== attemptAt && !unkept.has(place)) {
-                draft.attempt = stored?.attempt;
+                // A send another tab began stands for words going where it went, never for the same ones going elsewhere.
+                draft.attempt = isSamePlan(draft.plan, stored?.plan) ? stored?.attempt : undefined;
                 draft.people = draft.text.trim() ? stored?.people : undefined;
             }
             unkept.delete(place);
@@ -526,7 +585,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
                 ended.delete(change.row.localId);
             }
             const value: StoredDraft = draft
-                ? { text: draft.text, mentions: mentionsIn(draft), later: draft.later, attempt: draft.attempt, people: draft.people, unsent: stored?.unsent, at: now() }
+                ? { text: draft.text, mentions: mentionsIn(draft), later: draft.later, attempt: draft.attempt, people: draft.people, plan: draft.plan, unsent: stored?.unsent, at: now() }
                 : stored ? { ...stored } : { text: "", mentions: [], at: now() };
 
             if (change?.place === place) {
@@ -560,8 +619,9 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
                 waiting.add(place);
                 unkept.add(place);
                 // A request that only fits in memory must not leave its words ready to send
-                // again on reload. Another tab's words or request stay its own.
-                if (draft?.attempt || stored && !stored.unsent?.length && !stored.later?.asked && stored.text === draft?.later?.asked?.body) {
+                // again on reload, nor a bot's words where they went before. Another tab's words or
+                // request stay its own.
+                if (draft?.attempt || draft?.plan || stored && !stored.unsent?.length && !stored.later?.asked && stored.text === draft?.later?.asked?.body) {
                     remove(key);
                 }
             }
@@ -695,6 +755,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
                 continue;
             }
 
+            draft.plan = planAfter(draft, fresh);
             draft.text = fresh?.text ?? "";
             draft.mentions = fresh?.mentions ?? [];
             draft.later = fresh?.later;
@@ -801,10 +862,20 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         },
         attempt: attemptOf,
         attempts: () => ownsDrafts()
-            ? Array.from(storedDrafts()).flatMap(([key, { attempt, text }]) => attempt && attempt.body === text && key === personPrefix + attempt.to ? [attempt] : [])
+            ? Array.from(storedDrafts()).flatMap(([key, { attempt, text }]) => attempt?.to.startsWith(peoplePrefix) && attempt.body === text && key === personPrefix + attempt.to ? [attempt] : [])
             : [],
         startAttempt: (place, attempt) => setWords(place, attempt.body, { ...attempt, to: place }),
         settle,
+        release,
+        setPlan: (place, plan) => {
+            const draft = latest(place);
+            if (!isSamePlan(draft.plan, plan)) {
+                draft.attempt = undefined;
+            }
+            draft.plan = plan;
+            scheduleWrite(place);
+            writeWaiting();
+        },
         landed,
         move: (from, to) => {
             const { text, mentions, attempt } = latest(from);

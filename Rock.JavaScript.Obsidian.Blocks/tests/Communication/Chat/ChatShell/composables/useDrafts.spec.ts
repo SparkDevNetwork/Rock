@@ -23,7 +23,7 @@
 // before reading any. Storage that is missing, blocked or full keeps drafts for the page only.
 import { watchEffect } from "vue";
 import { createScheduled } from "../../../../../src/Communication/Chat/ChatShell/composables/useScheduled.partial";
-import { createDrafts, DraftStorage, peoplePlace } from "../../../../../src/Communication/Chat/ChatShell/composables/useDrafts.partial";
+import { botPlace, createDrafts, DraftStorage, peoplePlace } from "../../../../../src/Communication/Chat/ChatShell/composables/useDrafts.partial";
 
 const tenant = "T0000001-0000-4000-8000-000000000000";
 const jordan = "A0000001-0000-4000-8000-000000000000";
@@ -242,6 +242,76 @@ describe("a draft on the device", () => {
         expect(kept).not.toContain(storedKey("room-0"));
         expect(kept).not.toContain(storedKey("stale"));
         expect(storage.items.get("rock-chat:last-channel:x:y")).toBe(team);
+    });
+});
+
+describe("a bot's words, which the Chat Bots page keeps beside chat's own", () => {
+    const place = botPlace("b1");
+    const toTeam = { channelId: team, at: null };
+    const toYouth = { channelId: youth, at: "2026-12-16T09:00" };
+    const attempt = { key: "k1", body: "half a post", names: "" };
+
+    test("come back with where they go, and hold up nothing of chat's", () => {
+        const storage = memoryStorage();
+        const page = drafts(storage);
+        page.write(place, "half a post");
+        page.setPlan(place, toYouth);
+        page.startAttempt(place, attempt);
+
+        const chat = drafts(storage);
+        expect([page.hasWords, chat.hasWords, chat.attempts()]).toEqual([false, false, []]);
+        expect(chat.of(place)).toMatchObject({ text: "half a post", plan: toYouth, attempt: { key: "k1" } });
+    });
+
+    test("never come back going where they went before from a device too full to say so", () => {
+        const storage = memoryStorage();
+        const page = drafts(storage);
+        page.write(place, "half a post");
+        page.setPlan(place, toTeam);
+        storage.setItem = () => {
+            throw new Error("full");
+        };
+
+        page.setPlan(place, toYouth);
+
+        expect(page.of(place)).toMatchObject({ text: "half a post", plan: toYouth });
+        expect(drafts(storage).of(place).text).toBe("");
+    });
+
+    test("sent, take their time with them and leave the channel for the next", () => {
+        const page = drafts(memoryStorage());
+        page.setPlan(place, toYouth);
+        page.startAttempt(place, attempt);
+
+        page.settle(place, "k1");
+
+        expect(page.of(place)).toMatchObject({ text: "", plan: { channelId: youth, at: null } });
+    });
+
+    test("are cleared only by the send of them, by its key", () => {
+        const page = drafts(memoryStorage());
+        page.setPlan(place, toTeam);
+        page.startAttempt(place, attempt);
+        page.release(place, "k1");
+        page.settle(place, "k1");
+        expect(page.of(place)).toMatchObject({ text: "half a post", attempt: undefined });
+
+        page.startAttempt(place, attempt);
+        page.setPlan(place, toYouth);
+        page.settle(place, "k1");
+        expect(page.of(place)).toMatchObject({ text: "half a post", plan: toYouth, attempt: undefined });
+    });
+
+    test("go with the person, where they go too", () => {
+        const signedIn = { owner: jordan.toLowerCase(), kept: true };
+        const page = drafts(memoryStorage(), () => signedIn);
+        page.write(place, "half a post");
+        page.setPlan(place, toTeam);
+        signedIn.owner = anna;
+
+        page.checkOwner();
+
+        expect(page.of(place)).toMatchObject({ text: "", plan: undefined });
     });
 });
 
