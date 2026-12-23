@@ -7424,6 +7424,25 @@ describe("the live sidebar", () => {
             expect(h.shell.mentions.state.hasDot).toBe(true);
         });
 
+        // The bell may be all that tells of rights lost, and the room on screen one the list never held as theirs.
+        test("a bell Realtime closed also asks whether the open room may still be read, and closes one that may not", async () => {
+            const h = await startedRinging();
+            const answer = ringing();
+            answer.channels[0] = sidebarRow(channelA, { hidden: true });
+            h.bootstrap.value = answer;
+            askReload(h);
+            await settle();
+            expect(h.shell.state.activeChannelId).toBe(channelA);
+            h.heldFacts[channelA] = deferred<Response>();
+            h.heldFacts[channelA].resolve(fakeResponse(403, { code: "42501", message: "authz.not_readable" }));
+
+            topicOf(h, bellTopic(tenant, channelB)).status?.("CLOSED");
+            await settle();
+
+            expect(h.shell.state.activeChannelId).toBeNull();
+            expect(h.shell.timelines.state(channelA).messages).toHaveLength(0);
+        });
+
         test("a list read that no longer lists a room as ringing leaves its bell", async () => {
             const h = await startedRinging();
             const answer = ringing();

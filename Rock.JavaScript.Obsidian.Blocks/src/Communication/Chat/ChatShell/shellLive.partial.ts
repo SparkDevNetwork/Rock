@@ -638,10 +638,14 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         }
     }
 
-    /** Reads the sidebar again after a loss, whose row may stay a moment: a wait pending is its read too. */
+    /**
+     * Reads the sidebar again after a loss, whose row may stay a moment, and asks whether the room on
+     * screen may still be read, which the list may not say. A wait pending is their read too.
+     */
     function reloadAfterLoss(): void {
         if (sidebarWait === null) {
             reloadSidebar();
+            rereadFacts(state.activeChannelId);
         }
     }
 
