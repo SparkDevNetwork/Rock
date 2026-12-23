@@ -18,7 +18,7 @@
 // answer is followed by reading what it then has: only that says whether a lost answer was a
 // change made, and whether a refused one has anything left to change. Nothing is asked twice.
 
-import { ComputedRef, ShallowRef, shallowRef } from "vue";
+import { computed, ComputedRef, shallowRef, watch } from "vue";
 import { BotData, editorRefusal } from "./botData.partial";
 import { isWaitingWith } from "./botQueue.partial";
 import { cancelUnconfirmed, QueuedEdit, useQueuedEdit } from "../ChatShell/composables/useQueuedEdit.partial";
@@ -56,8 +56,8 @@ export type BotQueue = {
     /** The scheduled post open in the editor, if any. */
     queuedEdit: ComputedRef<QueuedEdit<QueuedPost> | null>;
 
-    /** The scheduled post whose cancel is being asked about, if any. */
-    canceling: ShallowRef<QueuedPost | null>;
+    /** The scheduled post whose cancel is being asked about, as the queue now has it, if any. */
+    canceling: ComputedRef<QueuedPost | null>;
     cancels: Set<string>;
 
     edit(post: QueuedPost): void;
@@ -99,17 +99,37 @@ export function useBotQueue({ data, reading, isOpen, isFeedShown, readNewest, sa
             if (detail.value) {
                 void readNewest(detail.value.bot.idKey);
             }
+        },
+        ({ post, draft, asked, isSaving }) => {
+            const bot = detail.value?.bot;
+            // A save still out is spoken of by its own answer.
+            if (bot && !isSaving && (asked || draft.at || draft.text !== post.body)) {
+                say(bot.idKey, `change ${post.id}`, asked
+                    ? `You blocked ${bot.name} before your change to its scheduled post could be confirmed.`
+                    : `You blocked ${bot.name}, so your change to its scheduled post wasn't saved.`);
+            }
         });
-    const canceling = shallowRef<QueuedPost | null>(null);
+    const cancelingId = shallowRef<string | null>(null);
+    const canceling = computed(() => comingUp.value.find(one => one.id === cancelingId.value) ?? null);
+
+    // The question goes with its post, and says why.
+    watch(canceling, (now, before) => {
+        if (!now && before && cancelingId.value === before.id) {
+            keep();
+            if (detail.value) {
+                say(detail.value.bot.idKey, `cancel ${before.id}`, "This message was already sent or canceled.");
+            }
+        }
+    });
 
     function askCancel(post: QueuedPost): void {
         if (!cancels.has(post.id)) {
-            canceling.value = post;
+            cancelingId.value = post.id;
         }
     }
 
     function keep(): void {
-        canceling.value = null;
+        cancelingId.value = null;
     }
 
     function close(): void {
