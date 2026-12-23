@@ -13996,7 +13996,7 @@ describe("an answer that arrives after the person has gone on", () => {
         await chooser.pick();
 
         expect([waitingIn(h, channelA), waitingIn(h, channelB)]).toEqual([[], []]);
-        expect(document.querySelector(target("error-toast"))?.textContent).toContain("You left that conversation. Your photo wasn't attached.");
+        expect(document.querySelector(target("error-toast"))?.textContent).toContain("You left that conversation. Your file wasn't attached.");
     });
 
     test("a photo picked after its box has gone with its room is said not to be attached", async () => {
@@ -14010,7 +14010,7 @@ describe("an answer that arrives after the person has gone on", () => {
 
         await chooser.pick();
 
-        expect(document.querySelector(target("error-toast"))?.textContent).toContain("You left that conversation. Your photo wasn't attached.");
+        expect(document.querySelector(target("error-toast"))?.textContent).toContain("You left that conversation. Your file wasn't attached.");
     });
 
     test.each([["Escape"], ["an emoji chosen"]])("the room a leave opens never takes the caret of a person in the emoji picker, closed by %s", async way => {
