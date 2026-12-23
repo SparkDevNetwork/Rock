@@ -452,6 +452,36 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             }
         }
 
+        [TestMethod]
+        public void DeletingAConversationOutsideARequestIsPushedAndDeletingARoomIsNot()
+        {
+            using ( var scene = new Scene() )
+            {
+                var fixture = scene.Fixture;
+                var conversation = fixture.AddChannel( fixture.DirectMessageGroupTypeId, "Chat Direct Message" );
+                var room = fixture.AddChannel( fixture.SharedGroupTypeId, "Deleted by a job" );
+                fixture.MarkChannelDirectly( conversation );
+                fixture.MarkChannelDirectly( room );
+
+                using ( var rockContext = new RockContext() )
+                {
+                    var service = new GroupService( rockContext );
+                    foreach ( var group in service.Queryable().Where( g => g.Guid == conversation || g.Guid == room ).ToList() )
+                    {
+                        Assert.IsTrue( service.Delete( group ), "the fixture's group can be deleted" );
+                    }
+
+                    rockContext.SaveChanges();
+                }
+
+                var pushes = scene.WaitForPushes();
+
+                Assert.AreEqual( 1, pushes.Count );
+                CollectionAssert.AreEquivalent( new[] { conversation }, Absent( pushes[0].Json, "channels" ).Select( k => ( Guid ) k ).ToList(),
+                    "nobody may read a deleted conversation until the next full sync, while a room is left to it" );
+            }
+        }
+
         #endregion Absence
 
         #region Awaited

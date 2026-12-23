@@ -44,9 +44,9 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
     ///         Picking people creates nothing; this door is called by the first message sent.
     ///     </para>
     ///     <para>
-    ///         A new group's Guid is worked out from the church and its people, so two people
-    ///         starting the same conversation at once are refused a second group by Rock's unique
-    ///         index on the Guid rather than by a lock. These tests run against a stand-in for the
+    ///         A new group's Guid is its own and says nothing of its people, so a conversation deleted
+    ///         in Rock is never met again. Two people starting the same one at once wait on a lock
+    ///         every Rock server shares, and the second finds the first's. These tests run against a stand-in for the
     ///         chat platform, which answers every push at once unless a test slows it.
     ///     </para>
     /// </remarks>
@@ -92,7 +92,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         #region Create
 
         [TestMethod]
-        public void ANewOneToOneIsOneGroupWithTheDerivedGuidAndBothPeople()
+        public void ANewOneToOneIsOneGroupWithBothPeople()
         {
             using ( var scene = new ChatDoorScene() )
             {
@@ -103,7 +103,6 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
 
                 Assert.AreEqual( "ok", result.Code, result.Message );
                 Assert.IsFalse( result.IsPending, "the stand-in answered the push at once" );
-                Assert.AreEqual( ChatDoorHelper.DirectMessageGuid( scene.TenantId, new[] { caller, other } ), result.ChannelGuid );
 
                 var group = scene.Group( result.ChannelGuid.Value );
                 Assert.AreEqual( Rock.SystemGuid.GroupType.GROUPTYPE_CHAT_DIRECT_MESSAGE.AsGuid(), GroupTypeCache.Get( group.GroupTypeId ).Guid );
@@ -157,8 +156,94 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
             }
         }
 
+        /// <summary>
+        /// A start that was read before another one saved waits for it and answers the one it made,
+        /// and one that waits too long makes nothing.
+        /// </summary>
         [TestMethod]
-        public void AGroupHoldingTheDerivedGuidWhosePeopleChangedLeavesItAloneAndMakesANewOne()
+        [Timeout( 60000 )]
+        [DataRow( true )]
+        [DataRow( false )]
+        public void AStartBehindAnotherOfTheSamePeopleUsesItsConversationOrMakesNone( bool isOtherFinished )
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var other = new RockContext() )
+            {
+                var ada = scene.AddChatPerson( "Ada" );
+                var bo = scene.AddChatPerson( "Bo", isOpenDmAllowed: true );
+
+                // A separate SQL session stands for another server that is starting the same one.
+                var key = typeof( ChatDoorHelper ).FullName + ":dm:" + Math.Min( ada, bo ) + "-" + Math.Max( ada, bo );
+                other.Database.Connection.Open();
+                Assert.IsTrue( other.Database.SqlQuery<int>(
+                    "DECLARE @result int; EXEC @result = sys.sp_getapplock @Resource = @p0,"
+                    + " @LockMode = 'Exclusive', @LockOwner = 'Session', @LockTimeout = 0; SELECT @result;", key ).Single() >= 0 );
+
+                var start = Task.Run( () => scene.Start( ada, scene.Alias( bo ) ) );
+                Assert.IsTrue( SpinWait.SpinUntil( () => start.IsCompleted || other.Database.SqlQuery<int>(
+                    "SELECT COUNT(*) FROM sys.dm_tran_locks WHERE resource_type = 'APPLICATION'"
+                    + " AND resource_database_id = DB_ID() AND request_status = 'WAIT'"
+                    + " AND resource_description LIKE '%Rock.Communication.Chat.Platform%'" ).Single() > 0, TimeSpan.FromSeconds( 20 ) ) );
+                Assert.IsFalse( start.IsCompleted, "the start waits for the other" );
+
+                if ( !isOtherFinished )
+                {
+                    Assert.AreEqual( "rpc.unavailable", start.Result.Code, "worth asking again" );
+                    Assert.IsNull( start.Result.ChannelGuid );
+                    Assert.AreEqual( 0, scene.DirectMessagesWithExactly( ada, bo ).Count, "nothing was made without the lock" );
+                    return;
+                }
+
+                var made = scene.Fixture.AddChannel( scene.Fixture.DirectMessageGroupTypeId, "Chat Direct Message" );
+                scene.Fixture.AddMember( made, ada );
+                scene.Fixture.AddMember( made, bo );
+                other.Database.ExecuteSqlCommand( "EXEC sys.sp_releaseapplock @Resource = @p0, @LockOwner = 'Session'", key );
+
+                Assert.AreEqual( "ok", start.Result.Code, start.Result.Message );
+                Assert.AreEqual( made, start.Result.ChannelGuid, "the one the other start made" );
+                Assert.AreEqual( 1, scene.DirectMessagesWithExactly( ada, bo ).Count, "and no second one" );
+            }
+        }
+
+        [TestMethod]
+        [DataRow( true )]
+        [DataRow( false )]
+        public void AConversationDeletedInRockIsNotTheOneTheSamePeopleStartNext( bool isStartedByAPerson )
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var ada = scene.AddChatPerson( "Ada" );
+                var bo = scene.AddChatPerson( "Bo", isOpenDmAllowed: true );
+                Guid Next()
+                {
+                    var answer = isStartedByAPerson ? scene.Start( ada, scene.Alias( bo ) ).ChannelGuid : scene.SendWorkflowDirectMessage( ada, bo, "Hello" ).ChannelGuid;
+                    Assert.IsNotNull( answer );
+                    return answer.Value;
+                }
+
+                var deleted = Next();
+                using ( ChatSyncProjectionFixture.InsideRequest() )
+                using ( var rockContext = new RockContext() )
+                {
+                    var service = new GroupService( rockContext );
+                    Assert.IsTrue( service.Delete( service.Queryable().Single( g => g.Guid == deleted ) ), "staff may delete the group" );
+                    rockContext.SaveChanges();
+                }
+
+                var next = Next();
+                Assert.AreNotEqual( deleted, next, "chat still keeps the deleted one's messages under its Guid" );
+                Assert.AreNotEqual( deleted, scene.DirectMessagesWithExactly( ada, bo ).Single() );
+
+                var pushes = scene.WaitForPushes();
+                Assert.AreEqual( 1, pushes.Count( p => p.AbsentChannels.Contains( deleted ) ), "chat is told that the deleted one is gone" );
+                var later = pushes.SkipWhile( p => !p.AbsentChannels.Contains( deleted ) ).SelectMany( p => p.ChannelGuids ).ToList();
+                CollectionAssert.Contains( later, next, "and of the next one" );
+                CollectionAssert.DoesNotContain( later, deleted, "and never of the deleted one again" );
+            }
+        }
+
+        [TestMethod]
+        public void AConversationWhosePeopleChangedIsLeftAloneAndANewOneMade()
         {
             using ( var scene = new ChatDoorScene() )
             {
@@ -167,71 +252,65 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 var cy = scene.AddChatPerson( "Cy", isOpenDmAllowed: true );
 
                 // Ada and Bo's conversation, which Cy has since been added to.
-                var derived = ChatDoorHelper.DirectMessageGuid( scene.TenantId, new[] { ada, bo } );
-                scene.Fixture.AddChannel( scene.Fixture.DirectMessageGroupTypeId, "Chat Direct Message", g => g.Guid = derived );
-                scene.Fixture.AddMember( derived, ada );
-                scene.Fixture.AddMember( derived, bo );
-                scene.Fixture.AddMember( derived, cy );
+                var changed = scene.Start( ada, scene.Alias( bo ) ).ChannelGuid.Value;
+                scene.Fixture.AddMember( changed, cy );
 
                 var result = scene.Start( ada, scene.Alias( bo ) );
 
                 Assert.AreEqual( "ok", result.Code, result.Message );
-                Assert.AreNotEqual( derived, result.ChannelGuid, "a new conversation, under a Guid of its own" );
+                Assert.AreNotEqual( changed, result.ChannelGuid, "a new conversation, under a Guid of its own" );
                 CollectionAssert.AreEquivalent( new[] { ada, bo }, scene.ActiveMembers( result.ChannelGuid.Value ) );
-                CollectionAssert.AreEquivalent( new[] { ada, bo, cy }, scene.ActiveMembers( derived ), "the group of three is untouched" );
+                CollectionAssert.AreEquivalent( new[] { ada, bo, cy }, scene.ActiveMembers( changed ), "the group of three is untouched" );
             }
         }
 
         [TestMethod]
-        public void AnInactiveGroupHoldingTheDerivedGuidWithTheSamePeopleLeavesItAloneAndMakesANewOne()
+        public void AnInactiveConversationOfTheSamePeopleIsLeftAloneAndANewOneMade()
         {
-            AssertADeadHolderIsLeftAlone( "[IsActive] = 0" );
+            AssertAnEndedOneIsLeftAlone( "[IsActive] = 0" );
         }
 
         [TestMethod]
-        public void AnArchivedGroupHoldingTheDerivedGuidWithTheSamePeopleLeavesItAloneAndMakesANewOne()
+        public void AnArchivedConversationOfTheSamePeopleIsLeftAloneAndANewOneMade()
         {
-            AssertADeadHolderIsLeftAlone( "[IsArchived] = 1" );
+            AssertAnEndedOneIsLeftAlone( "[IsArchived] = 1" );
         }
 
         /// <summary>
-        /// Starts Ada and Bo's conversation while the group holding its derived Guid, with exactly
-        /// them as active members, is one the platform does not hold as live.
+        /// Starts Ada and Bo's conversation while the one they had, with exactly them as active
+        /// members, is one the platform does not hold as live.
         /// </summary>
         /// <param name="ending">The column assignment that ends the group.</param>
-        private static void AssertADeadHolderIsLeftAlone( string ending )
+        private static void AssertAnEndedOneIsLeftAlone( string ending )
         {
             using ( var scene = new ChatDoorScene() )
             {
                 var ada = scene.AddChatPerson( "Ada" );
                 var bo = scene.AddChatPerson( "Bo", isOpenDmAllowed: true );
 
-                var derived = ChatDoorHelper.DirectMessageGuid( scene.TenantId, new[] { ada, bo } );
-                scene.Fixture.AddChannel( scene.Fixture.DirectMessageGroupTypeId, "Chat Direct Message", g => g.Guid = derived );
-                scene.Fixture.AddMember( derived, ada );
-                scene.Fixture.AddMember( derived, bo );
+                var ended = scene.Start( ada, scene.Alias( bo ) ).ChannelGuid.Value;
 
                 // Ended in SQL, past the save hook that would end its members too: the group's own
                 // state is what the platform reads, whatever its members still say.
                 using ( var rockContext = new RockContext() )
                 {
-                    rockContext.Database.ExecuteSqlCommand( $"UPDATE [Group] SET {ending} WHERE [Guid] = @p0", derived );
+                    rockContext.Database.ExecuteSqlCommand( $"UPDATE [Group] SET {ending} WHERE [Guid] = @p0", ended );
                 }
 
-                var before = scene.AnyGroup( derived );
+                var before = scene.AnyGroup( ended );
 
                 var result = scene.Start( ada, scene.Alias( bo ) );
 
                 Assert.AreEqual( "ok", result.Code, result.Message );
-                Assert.AreNotEqual( derived, result.ChannelGuid, "a new conversation, since the platform holds the old one as gone" );
+                Assert.AreNotEqual( ended, result.ChannelGuid, "a new conversation, since the platform holds the old one as gone" );
                 Assert.IsTrue( scene.Group( result.ChannelGuid.Value ).IsActive, "the new conversation is live" );
                 CollectionAssert.AreEquivalent( new[] { ada, bo }, scene.ActiveMembers( result.ChannelGuid.Value ) );
 
-                var after = scene.AnyGroup( derived );
+                var after = scene.AnyGroup( ended );
                 Assert.AreEqual( before.IsActive, after.IsActive, "the old group is untouched" );
                 Assert.AreEqual( before.IsArchived, after.IsArchived, "the old group is untouched" );
                 Assert.AreEqual( before.ModifiedDateTime, after.ModifiedDateTime, "the old group is untouched" );
-                CollectionAssert.AreEquivalent( new[] { ada, bo }, scene.ActiveMembers( derived ), "its members are untouched" );
+                CollectionAssert.AreEquivalent( new[] { ada, bo }, scene.ActiveMembers( ended ), "its members are untouched" );
             }
         }
 
@@ -999,7 +1078,6 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 var outcome = scene.SendWorkflowDirectMessage( sender, recipient, "Welcome" );
 
                 Assert.AreEqual( "ok", outcome.Code, outcome.Message );
-                Assert.AreEqual( ChatDoorHelper.DirectMessageGuid( scene.TenantId, new[] { sender, recipient } ), outcome.ChannelGuid );
                 CollectionAssert.AreEquivalent( new[] { sender, recipient }, scene.ActiveMembers( outcome.ChannelGuid.Value ) );
                 Assert.AreEqual( 1, scene.Platform.Posts, "and the message was posted" );
             }
@@ -1113,8 +1191,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         }
 
         /// <summary>
-        /// The same people get the same conversation again after staff deleted it, so chat has to
-        /// hear who was in the deleted one: somebody added to it later is not in the new one.
+        /// The same people get a new conversation after staff deleted theirs: nobody is left in the
+        /// deleted one, and somebody who was added to it later is not in the new one.
         /// </summary>
         [TestMethod]
         public void SomebodyAddedToADeletedConversationIsNotInItWhenItIsStartedAgain()
@@ -1141,9 +1219,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 scene.WaitForPushes();
                 Assert.AreEqual( 0, scene.Platform.HeldIn( room ).Count, "nobody is left in a deleted conversation" );
 
-                Assert.AreEqual( room, scene.Start( ann, scene.Alias( ben ), scene.Alias( dee ) ).ChannelGuid, "the same people have the same conversation" );
+                var next = scene.Start( ann, scene.Alias( ben ), scene.Alias( dee ) ).ChannelGuid.Value;
+                Assert.AreNotEqual( room, next, "the same people have a new conversation" );
                 scene.WaitForPushes();
-                CollectionAssert.AreEquivalent( new[] { scene.Alias( ann ), scene.Alias( ben ), scene.Alias( dee ) }, scene.Platform.HeldIn( room ) );
+                CollectionAssert.AreEquivalent( new[] { scene.Alias( ann ), scene.Alias( ben ), scene.Alias( dee ) }, scene.Platform.HeldIn( next ) );
+                Assert.AreEqual( 0, scene.Platform.HeldIn( room ).Count, "and still nobody is in the deleted one" );
             }
         }
 
@@ -1178,7 +1258,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                         if ( !isStartedAgain && text.Contains( "SELECT" ) )
                         {
                             isStartedAgain = true;
-                            Assert.AreEqual( room, scene.Start( ann, scene.Alias( ben ), scene.Alias( dee ) ).ChannelGuid );
+                            Assert.AreNotEqual( room, scene.Start( ann, scene.Alias( ben ), scene.Alias( dee ) ).ChannelGuid.Value );
                         }
                     };
 

@@ -16,23 +16,24 @@
 //
 using System;
 using System.Collections.Generic;
-using System.Data.Entity;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
-using System.Security.Cryptography;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
 using Humanizer;
 
+using Microsoft.Extensions.DependencyInjection;
+
 using Newtonsoft.Json.Linq;
 
+using Rock.Bus.Locking;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Contract;
 using Rock.Communication.Chat.Platform.Session;
 using Rock.Communication.Chat.Platform.Sync;
+using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatShell;
@@ -71,9 +72,9 @@ namespace Rock.Communication.Chat.Platform.Doors
         // missed chat email does.
         internal const string DirectMessageName = "Chat Direct Message";
 
-        // The namespace every derived direct message Guid is hashed under. Fixed for good: a new
-        // value would give every existing set of people a second Guid.
-        private static readonly Guid DirectMessageNamespace = new Guid( "6F3B2C1A-8D4E-4B7F-9A21-5C0E7D3F4B18" );
+        // How long a start waits for another start of the same people, whose save it then finds. Longer
+        // than a save of nine people takes, and within a workflow's wait. An estimate.
+        private static readonly TimeSpan StartWait = TimeSpan.FromSeconds( 5 );
 
         // The immediate sync's own background timeout, so a workflow waits as long as a push may take.
         private static readonly TimeSpan WorkflowWait = TimeSpan.FromSeconds( 10 );
@@ -233,14 +234,20 @@ namespace Rock.Communication.Chat.Platform.Doors
                 }
 
                 // This door enrols nobody, so no person's own row needs pushing with the conversation.
-                var (channelGuid, isNew) = CreateDirectMessage( rockContext, context.Configuration.TenantId.Value, personIds, Enumerable.Empty<int>() );
-                if ( !channelGuid.HasValue )
+                var (start, channelGuid) = CreateDirectMessage( rockContext, caller.Id, personIds, read, Enumerable.Empty<int>() );
+                if ( start == ConversationStart.Refused )
                 {
                     return Refuse( "door.not_allowed", "This conversation can't be started." );
                 }
 
+                // No sentence, since asking again helps: the page has its own for that.
+                if ( start == ConversationStart.Busy )
+                {
+                    return Refuse( UnavailableCode, null );
+                }
+
                 // One made just now never held anybody else, so chat is asked nothing about it.
-                if ( isNew )
+                if ( start == ConversationStart.Made )
                 {
                     var push = await ChatPlatformSyncHelper.FlushAsync( rockContext ).ConfigureAwait( false );
 
@@ -287,39 +294,6 @@ namespace Rock.Communication.Chat.Platform.Doors
                     // No sentence where asking again may help: the page has its own for that.
                     return Refuse( UnavailableCode, null );
             }
-        }
-
-        /// <summary>
-        /// The Guid a new direct message of these people in this church is given: a name-based
-        /// UUID (version 5, SHA-1) over the church and the people, so the same set always gives the
-        /// same Guid and Rock's unique index on a group's Guid refuses a second create.
-        /// </summary>
-        /// <param name="tenantId">The church.</param>
-        /// <param name="personIds">The people, in any order, the one starting it included.</param>
-        /// <returns>The Guid.</returns>
-        internal static Guid DirectMessageGuid( Guid tenantId, IEnumerable<int> personIds )
-        {
-            // The separator keeps ids 1 and 23 apart from ids 12 and 3.
-            var name = tenantId.ToString( "D" ) + ":" + string.Join( ",", personIds.Distinct().OrderBy( id => id ) );
-
-            // RFC 4122 hashes the namespace in network order, which is not how .NET lays out a Guid.
-            var namespaceBytes = ToNetworkOrder( DirectMessageNamespace.ToByteArray() );
-            var nameBytes = Encoding.UTF8.GetBytes( name );
-
-            byte[] hash;
-            using ( var sha1 = SHA1.Create() )
-            {
-                hash = sha1.ComputeHash( namespaceBytes.Concat( nameBytes ).ToArray() );
-            }
-
-            var bytes = new byte[16];
-            Array.Copy( hash, bytes, 16 );
-
-            // The version in the high nibble of byte 6 and the RFC 4122 variant in byte 8.
-            bytes[6] = ( byte ) ( ( bytes[6] & 0x0F ) | 0x50 );
-            bytes[8] = ( byte ) ( ( bytes[8] & 0x3F ) | 0x80 );
-
-            return new Guid( ToNetworkOrder( bytes ) );
         }
 
         /// <summary>
@@ -781,14 +755,19 @@ namespace Rock.Communication.Chat.Platform.Doors
                     Guid? channelGuid = null;
                     if ( !read.Existing.Any() )
                     {
-                        var made = CreateDirectMessage( rockContext, configuration.TenantId.Value, personIds, personIds );
-                        if ( !made.ChannelGuid.HasValue )
+                        var made = CreateDirectMessage( rockContext, senderPersonId, personIds, read, personIds );
+                        if ( made.Start == ConversationStart.Busy )
+                        {
+                            return Outcome( UnavailableCode, "This conversation is being started by somebody else. Nothing was sent; try again in a few minutes." );
+                        }
+
+                        if ( made.Start == ConversationStart.Refused )
                         {
                             return Outcome( "door.not_allowed", "Rock did not save the conversation. A workflow or one of the group type's rules stopped it." );
                         }
 
                         // One made just now never held anybody else, so it only has to be there.
-                        if ( made.IsNew )
+                        if ( made.Start == ConversationStart.Made )
                         {
                             if ( await ChatPlatformSyncHelper.FlushAsync( rockContext, Remaining( stopwatch ) ).ConfigureAwait( false ) != ChatPlatformSyncHelper.PushOutcome.Applied )
                             {
@@ -987,6 +966,12 @@ namespace Rock.Communication.Chat.Platform.Doors
             public List<ExistingConversation> Existing { get; } = new List<ExistingConversation>();
 
             /// <summary>
+            /// The groups Rock proposed as conversations of these people, whether or not chat counts
+            /// each as one.
+            /// </summary>
+            public HashSet<int> CandidateGroupIds { get; set; }
+
+            /// <summary>
             /// The people who share with the caller a private room whose members the caller may see.
             /// </summary>
             public HashSet<int> SharedPersonIds { get; } = new HashSet<int>();
@@ -1005,6 +990,33 @@ namespace Rock.Communication.Chat.Platform.Doors
             /// Whether the projection holds a ban in force on one of its people.
             /// </summary>
             public bool IsAnyoneBanned { get; set; }
+        }
+
+        /// <summary>
+        /// What came of making some people's conversation.
+        /// </summary>
+        private enum ConversationStart
+        {
+            /// <summary>
+            /// This call made it.
+            /// </summary>
+            Made,
+
+            /// <summary>
+            /// Another start of the same people made one first, to be used as any that was there
+            /// before.
+            /// </summary>
+            MadeByAnother,
+
+            /// <summary>
+            /// The church's own rules do not allow it.
+            /// </summary>
+            Refused,
+
+            /// <summary>
+            /// Another start of the same people had not finished in time, so nothing was made.
+            /// </summary>
+            Busy
         }
 
         /// <summary>
@@ -1146,20 +1158,11 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// <returns>What the projection says.</returns>
         private static DirectMessageRead ReadDirectMessage( RockContext rockContext, ChatPlatformConfiguration configuration, int callerId, IList<int> personIds, bool isSharingRead )
         {
-            var directMessageTypeId = GroupTypeCache.GetId( Rock.SystemGuid.GroupType.GROUPTYPE_CHAT_DIRECT_MESSAGE.AsGuid() ) ?? 0;
             var activeMembers = new GroupMemberService( rockContext ).Queryable()
                 .Where( m => m.GroupMemberStatus == GroupMemberStatus.Active && !m.IsArchived );
             // A list, because Entity Framework translates a list's Contains and not every collection's.
             var people = personIds.ToList();
-            var count = people.Count;
-
-            // The caller's direct messages whose active members are exactly these people, the oldest
-            // first.
-            var candidates = new GroupService( rockContext ).Queryable()
-                .Where( g => g.GroupTypeId == directMessageTypeId && g.IsActive && !g.IsArchived )
-                .Where( g => g.Members.Any( m => m.PersonId == callerId && m.GroupMemberStatus == GroupMemberStatus.Active && !m.IsArchived ) )
-                .Where( g => g.Members.Where( m => m.GroupMemberStatus == GroupMemberStatus.Active && !m.IsArchived ).Select( m => m.PersonId ).Distinct().Count() == count
-                    && !g.Members.Any( m => m.GroupMemberStatus == GroupMemberStatus.Active && !m.IsArchived && !people.Contains( m.PersonId ) ) )
+            var candidates = LiveDirectMessagesOf( rockContext, callerId, personIds )
                 .OrderBy( g => g.Id )
                 .Select( g => new { g.Id, g.Guid } )
                 .ToList();
@@ -1191,7 +1194,11 @@ namespace Rock.Communication.Chat.Platform.Doors
             }
 
             var projection = ChatPlatformSyncHelper.ReadScopedProjection( rockContext, configuration, changes );
-            var read = new DirectMessageRead { People = projection.People };
+            var read = new DirectMessageRead
+            {
+                People = projection.People,
+                CandidateGroupIds = new HashSet<int>( candidates.Select( c => c.Id ) )
+            };
 
             foreach ( var candidate in candidates )
             {
@@ -1227,81 +1234,81 @@ namespace Rock.Communication.Chat.Platform.Doors
         }
 
         /// <summary>
-        /// Creates the direct message group of these people under their derived Guid, falling back
-        /// as a race or a changed group requires, and names it for the context's next commit.
+        /// The caller's live direct message groups whose active members are exactly these people.
+        /// </summary>
+        /// <param name="rockContext">The context read in.</param>
+        /// <param name="callerId">The person starting the conversation.</param>
+        /// <param name="personIds">Everyone in it, the caller included.</param>
+        /// <returns>The groups.</returns>
+        private static IQueryable<Group> LiveDirectMessagesOf( RockContext rockContext, int callerId, IList<int> personIds )
+        {
+            var directMessageTypeId = GroupTypeCache.GetId( Rock.SystemGuid.GroupType.GROUPTYPE_CHAT_DIRECT_MESSAGE.AsGuid() ) ?? 0;
+            // A list, because Entity Framework translates a list's Contains and not every collection's.
+            var people = personIds.ToList();
+            var count = people.Count;
+
+            return new GroupService( rockContext ).Queryable()
+                .Where( g => g.GroupTypeId == directMessageTypeId && g.IsActive && !g.IsArchived )
+                .Where( g => g.Members.Any( m => m.PersonId == callerId && m.GroupMemberStatus == GroupMemberStatus.Active && !m.IsArchived ) )
+                .Where( g => g.Members.Where( m => m.GroupMemberStatus == GroupMemberStatus.Active && !m.IsArchived ).Select( m => m.PersonId ).Distinct().Count() == count
+                    && !g.Members.Any( m => m.GroupMemberStatus == GroupMemberStatus.Active && !m.IsArchived && !people.Contains( m.PersonId ) ) );
+        }
+
+        /// <summary>
+        /// Creates the direct message group of these people under a Guid of its own, unless another
+        /// start of the same people has made one since they were read, and names it for the
+        /// context's next commit.
         /// </summary>
         /// <param name="rockContext">The context the group is saved in, whose push the caller awaits.</param>
-        /// <param name="tenantId">The church.</param>
-        /// <param name="personIds">Everyone in it.</param>
+        /// <param name="callerId">The person starting it.</param>
+        /// <param name="personIds">Everyone in it, the caller included.</param>
+        /// <param name="read">What was read of them, which found no conversation to use.</param>
         /// <param name="enrolledPersonIds">People whose own rows the push carries too, having just been enrolled.</param>
-        /// <returns>
-        /// The conversation's Guid, or null where the church's own rules refuse it, and whether this
-        /// call made it. One another start made first is to be used as any that was there before.
-        /// </returns>
-        private static (Guid? ChannelGuid, bool IsNew) CreateDirectMessage( RockContext rockContext, Guid tenantId, IList<int> personIds, IEnumerable<int> enrolledPersonIds )
+        /// <returns>What came of it, and the conversation's Guid where this call made it.</returns>
+        /// <remarks>
+        /// The Guid says nothing of who is in it, so one deleted in Rock is never met again: the
+        /// platform keeps a deleted conversation's messages for a while, and the same Guid would
+        /// bring them back.
+        /// </remarks>
+        private static (ConversationStart Start, Guid? ChannelGuid) CreateDirectMessage( RockContext rockContext, int callerId, IList<int> personIds, DirectMessageRead read, IEnumerable<int> enrolledPersonIds )
         {
-            var derived = DirectMessageGuid( tenantId, personIds );
+            var lockProvider = RockApp.Current.GetRequiredService<IDistributedLockProvider>();
 
-            // Named before the save, so the push follows the commit whether or not a request made it.
-            ChatPlatformSyncHelper.RecordGroupChange( rockContext, derived );
-            foreach ( var personId in enrolledPersonIds )
+            // Two people starting the same conversation at once, on any of the church's servers, make
+            // one: the second waits here until the first has saved, and then finds it.
+            using ( var startLock = lockProvider.TryAcquire( typeof( ChatDoorHelper ), "dm:" + string.Join( "-", personIds.OrderBy( id => id ) ), StartWait ) )
             {
-                ChatPlatformSyncHelper.RecordPersonChange( rockContext, personId );
-            }
-
-            var group = AddDirectMessageGroup( rockContext, derived, personIds );
-
-            // The unique index on a group's Guid is the lock: two people starting the same
-            // conversation at once both try, and exactly one save wins.
-            try
-            {
-                return (TrySave( rockContext ) ? derived : ( Guid? ) null, true);
-            }
-            catch ( Exception exception ) when ( Rock.SystemGuid.DuplicateSystemGuidException.CatchDuplicateSystemGuidException( exception, DirectMessageName ) != null )
-            {
-                // Taken back out of the context, so the next save does not try them again.
-                foreach ( var member in group.Members.ToList() )
+                if ( !startLock.IsAcquired )
                 {
-                    rockContext.Entry( member ).State = EntityState.Detached;
+                    return (ConversationStart.Busy, null);
                 }
 
-                rockContext.Entry( group ).State = EntityState.Detached;
-            }
-
-            // Read without the archived filter, so an archived holder is seen and passed over rather
-            // than missed and mistaken for one with nobody in it.
-            var directMessageTypeId = group.GroupTypeId;
-            var holder = new GroupService( rockContext ).AsNoFilter().AsNoTracking()
-                .Where( g => g.Guid == derived )
-                .Select( g => new
+                // Only one that was not there at the read counts: the caller has already passed over
+                // the others, which chat does not hold as a conversation of these people.
+                if ( LiveDirectMessagesOf( rockContext, callerId, personIds ).Select( g => g.Id ).ToList().Except( read.CandidateGroupIds ).Any() )
                 {
-                    IsLive = g.IsActive && !g.IsArchived && g.GroupTypeId == directMessageTypeId,
-                    PersonIds = g.Members.Where( m => m.GroupMemberStatus == GroupMemberStatus.Active && !m.IsArchived ).Select( m => m.PersonId )
-                } )
-                .FirstOrDefault();
+                    return (ConversationStart.MadeByAnother, null);
+                }
 
-            // The other half of a race made it, or somebody leaving has just made it theirs. An ended
-            // holder is never handed back, because the platform holds it as gone and every send to it
-            // would fail.
-            var isRaceWon = holder != null && holder.IsLive && new HashSet<int>( holder.PersonIds ).SetEquals( personIds );
-            if ( isRaceWon )
-            {
-                return (derived, false);
+                var channelGuid = Guid.NewGuid();
+
+                // Named before the save, so the push follows the commit whether or not a request made it.
+                ChatPlatformSyncHelper.RecordGroupChange( rockContext, channelGuid );
+                foreach ( var personId in enrolledPersonIds )
+                {
+                    ChatPlatformSyncHelper.RecordPersonChange( rockContext, personId );
+                }
+
+                AddDirectMessageGroup( rockContext, channelGuid, personIds );
+
+                return TrySave( rockContext ) ? (ConversationStart.Made, channelGuid) : (ConversationStart.Refused, ( Guid? ) null);
             }
-
-            // The group holding the Guid has since gained or lost people, or has ended, so it is a
-            // different conversation and this one gets a Guid of its own.
-            var fallback = Guid.NewGuid();
-            ChatPlatformSyncHelper.RecordGroupChange( rockContext, fallback );
-            AddDirectMessageGroup( rockContext, fallback, personIds );
-
-            return (TrySave( rockContext ) ? fallback : ( Guid? ) null, true);
         }
 
         /// <summary>
         /// Adds a direct message group and one active membership per person, unsaved.
         /// </summary>
-        private static Group AddDirectMessageGroup( RockContext rockContext, Guid guid, IList<int> personIds )
+        private static void AddDirectMessageGroup( RockContext rockContext, Guid guid, IList<int> personIds )
         {
             var groupType = GroupTypeCache.Get( Rock.SystemGuid.GroupType.GROUPTYPE_CHAT_DIRECT_MESSAGE.AsGuid() );
 
@@ -1327,8 +1334,6 @@ namespace Rock.Communication.Chat.Platform.Doors
             }
 
             new GroupService( rockContext ).Add( group );
-
-            return group;
         }
 
         #endregion The read and the create
@@ -1384,10 +1389,11 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// <returns>The channel, or null when it is not a live chat channel the caller may know of.</returns>
         /// <remarks>
         /// Any other room is answered exactly as a Guid that names nothing, so no door confirms that
-        /// a room exists, nor who shares a conversation, whose Guid anyone can work out from its
-        /// people. A conversation the caller holds no row in is refused from Rock's own rows before
-        /// the projection is read, so it takes as long as a Guid naming nothing; a private shared
-        /// channel still pays the projection call, which decides whether the caller manages it.
+        /// a room exists, nor who shares a conversation: the Guid of one made before each had its own
+        /// can be worked out from its people. A conversation the caller holds no row in is refused from
+        /// Rock's own rows before the projection is read, so it takes as long as a Guid naming nothing;
+        /// a private shared channel still pays the projection call, which decides whether the caller
+        /// manages it.
         /// </remarks>
         private static RoomRead ReadRoom( RockContext rockContext, ChatPlatformConfiguration configuration, Guid channelGuid, Person caller, IEnumerable<int> otherPersonIds )
         {
@@ -1830,20 +1836,6 @@ namespace Rock.Communication.Chat.Platform.Doors
         #endregion The membership read and writes
 
         #region Support
-
-        /// <summary>
-        /// Swaps a Guid's first three fields between .NET's little-endian layout and the network
-        /// order RFC 4122 hashes and writes, which is the same swap both ways.
-        /// </summary>
-        private static byte[] ToNetworkOrder( byte[] bytes )
-        {
-            var swapped = ( byte[] ) bytes.Clone();
-            Array.Reverse( swapped, 0, 4 );
-            Array.Reverse( swapped, 4, 2 );
-            Array.Reverse( swapped, 6, 2 );
-
-            return swapped;
-        }
 
         /// <summary>
         /// What is left of a workflow's wait, never below zero.
