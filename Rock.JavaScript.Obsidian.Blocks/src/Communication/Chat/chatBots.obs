@@ -691,7 +691,7 @@
     function writePlan(idKey: string, change: Partial<DraftPlan>): void {
         const place = botPlace(idKey);
         sayNotSent(idKey, draft.value.refusal);
-        drafts.setPlan(place, { channelId: null, at: null, ...drafts.of(place).plan, ...change });
+        drafts.setPlan(place, change);
     }
 
     /**

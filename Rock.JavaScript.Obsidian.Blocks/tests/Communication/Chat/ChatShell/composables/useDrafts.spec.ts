@@ -278,6 +278,20 @@ describe("a bot's words, which the Chat Bots page keeps beside chat's own", () =
         expect(drafts(storage).of(place).text).toBe("");
     });
 
+    test("take a new time with the newest words another tab wrote for the same channel", () => {
+        const storage = memoryStorage();
+        const page = drafts(storage);
+        page.write(place, "half a post");
+        page.setPlan(place, toTeam);
+        const other = drafts(storage);
+        other.write(place, "a whole post");
+        other.stop();
+
+        page.setPlan(place, { at: toYouth.at });
+
+        expect(drafts(storage).of(place)).toMatchObject({ text: "a whole post", plan: { channelId: team, at: toYouth.at } });
+    });
+
     test("sent, take their time with them and leave the channel for the next", () => {
         const page = drafts(memoryStorage());
         page.setPlan(place, toYouth);
