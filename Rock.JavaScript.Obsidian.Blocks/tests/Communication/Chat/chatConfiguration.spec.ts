@@ -14,11 +14,11 @@
 // limitations under the License.
 // </copyright>
 //
-import { flushPromises, mount, shallowMount } from "@vue/test-utils";
+import { flushPromises, mount, shallowMount, VueWrapper } from "@vue/test-utils";
 import ChatConfiguration from "../../../src/Communication/Chat/chatConfiguration.obs";
-import CheckBox from "@Obsidian/Controls/checkBox.obs";
+import Switch from "@Obsidian/Controls/switch.obs";
 import { credentialUnreadableSentence as cardSentence } from "../../../src/Administration/SparkConnectedServices/chatViewModel.partial";
-import { anotherDatabaseSentences, credentialUnreadableSentence, hasUnsavedChanges, restoredQuestion, restoredSentences, rockMovedQuestion, toEmptyState, toFormModel, toSaveBox } from "../../../src/Communication/Chat/ChatConfiguration/viewModel.partial";
+import { anotherDatabaseSentences, changedSettings, credentialUnreadableSentence, restoredQuestion, restoredSentences, rockMovedQuestion, toEmptyState, toFormModel, toSaveBox } from "../../../src/Communication/Chat/ChatConfiguration/viewModel.partial";
 
 const mockConfig: Record<string, unknown> = { isChatConfigured: true };
 const mockInvoke = jest.fn();
@@ -41,6 +41,7 @@ jest.mock("@Obsidian/Utility/dialogs", () => ({
 describe("chat configuration access", () => {
     it.each([false, undefined, true])("only enables changes with edit permission (%s)", async isEditable => {
         mockConfig.isEditable = isEditable;
+        mockConfig.configuration = bag();
         mockInvoke.mockResolvedValue({ isSuccess: true });
         mockInvoke.mockClear();
         const wrapper = shallowMount(ChatConfiguration, {
@@ -48,9 +49,10 @@ describe("chat configuration access", () => {
                 renderStubDefaultSlot: true,
                 stubs: {
                     Panel: { template: "<div><slot /></div>" },
+                    "settings.partial": false,
                     RockForm: { template: "<form @submit.prevent='$emit(\"submit\")'><slot /></form>", emits: ["submit"] },
                     RockButton: { template: "<button><slot /></button>" },
-                    CheckBox: { template: "<input type='checkbox'>" }
+                    Switch: { template: "<input type='checkbox'>" }
                 }
             }
         });
@@ -76,29 +78,35 @@ function draw(arePointsEnabled: boolean | null, isEditable = true, settings: Rec
         global: {
             stubs: {
                 Panel: slot, RockForm: slot, NotificationBox: slot, DataViewPicker: true,
-                CodeEditor: true, LavaCommandPicker: !isCommandPickerReal, PagePicker: true,
-                SectionHeader: true, ChatSyncNowButton: true, RockButton: true
+                CodeEditor: true, LavaCommandPicker: !isCommandPickerReal,
+                SectionHeader: true, RockButton: true
             }
         }
     });
 }
 
-function pointsCheckBox(wrapper: ReturnType<typeof draw>): ReturnType<typeof wrapper.get> {
-    const control = wrapper.findAllComponents(CheckBox).find(box => box.props("label") === "Chat Points Are Enabled");
-    expect(control?.vm.$attrs.help).toContain('Each person\'s total is also kept in the Person attribute "Chat Points" for reports.');
-    expect(control?.vm.$attrs.help).toContain("Whether people can give each other points in channels.");
+function switchOf(wrapper: ReturnType<typeof draw>, text: string): VueWrapper & { props(name: string): unknown } {
+    return wrapper.findAllComponents(Switch).find(one => one.props("text") === text) as unknown as ReturnType<typeof switchOf>;
+}
 
-    return control!.get("input");
+/** The template stands folded away until somebody asks for it. */
+async function openTemplate(wrapper: ReturnType<typeof draw>): Promise<void> {
+    await wrapper.get("a[aria-expanded=false]").trigger("click");
+}
+
+function pointsCheckBox(wrapper: ReturnType<typeof draw>): ReturnType<typeof wrapper.get> {
+    const control = switchOf(wrapper, "Chat Points");
+    expect(control.props("help")).toContain('Each person\'s total is also kept in the Person attribute "Chat Points" for reports.');
+    expect(control.props("help")).toContain("People can give each other points in channels.");
+
+    return control.get("input");
 }
 
 it("calls a person's own settings by the name chat's window has", () => {
     const wrapper = draw(true);
-    const missedEmails = wrapper.findAllComponents(CheckBox).find(box => box.props("label") === "Missed Message Emails Are Enabled");
-    const helps = [missedEmails?.vm.$attrs.help, wrapper.get("page-picker-stub").attributes("help")];
-    helps.forEach(help => {
-        expect(help).toContain("Settings in chat");
-        expect(help).not.toContain("Chat settings");
-    });
+    const help = switchOf(wrapper, "Missed Message Emails").props("help");
+    expect(help).toContain("Settings in chat");
+    expect(help).not.toContain("Chat settings");
     wrapper.unmount();
 });
 
@@ -209,10 +217,9 @@ describe("Chat Points", () => {
 });
 
 describe("AI May Connect to Chat", () => {
-    const aiBox = (wrapper: ReturnType<typeof draw>): ReturnType<typeof wrapper.get> => wrapper.findAllComponents(CheckBox)
-        .find(box => box.props("label") === "AI May Connect to Chat")!.get("input");
+    const aiBox = (wrapper: ReturnType<typeof draw>): ReturnType<typeof wrapper.get> => switchOf(wrapper, "AI May Connect to Chat").get("input");
 
-    it("is off for a church that never chose, and saved as it is turned on", async () => {
+    it("is off for an organization that never chose, and saved as it is turned on", async () => {
         const wrapper = draw(false);
         expect((aiBox(wrapper).element as HTMLInputElement).checked).toBe(false);
 
@@ -234,8 +241,7 @@ describe("AI May Connect to Chat", () => {
 
 describe("a page opened before somebody else saved", () => {
     const othersChanged = "Other settings were changed since you opened this page; they are shown now.";
-    const box = (wrapper: ReturnType<typeof draw>, label: string): ReturnType<typeof wrapper.get> => wrapper.findAllComponents(CheckBox)
-        .find(control => control.props("label") === label)!.get("input");
+    const box = (wrapper: ReturnType<typeof draw>, text: string): ReturnType<typeof wrapper.get> => switchOf(wrapper, text).get("input");
     const isOn = (wrapper: ReturnType<typeof draw>, label: string): boolean => (box(wrapper, label).element as HTMLInputElement).checked;
 
     async function save(wrapper: ReturnType<typeof draw>, stored?: Record<string, unknown>): Promise<unknown> {
@@ -250,13 +256,13 @@ describe("a page opened before somebody else saved", () => {
     it("sends only its own change, shows the AI switch somebody turned off, and says so", async () => {
         const wrapper = draw(true, true, { isAiConnectionAllowed: true });
         expect(isOn(wrapper, "AI May Connect to Chat")).toBe(true);
-        await box(wrapper, "GIFs Are Enabled").setValue(false);
+        await box(wrapper, "GIFs").setValue(false);
 
         const stored = { ...bag(), arePointsEnabled: false, areGifsEnabled: false, isAiConnectionAllowed: false };
         expect(await save(wrapper, stored)).toEqual({ bag: { areGifsEnabled: false }, validProperties: ["areGifsEnabled"] });
         expect(isOn(wrapper, "AI May Connect to Chat")).toBe(false);
-        expect(isOn(wrapper, "Chat Points Are Enabled")).toBe(false);
-        expect(isOn(wrapper, "GIFs Are Enabled")).toBe(false);
+        expect(isOn(wrapper, "Chat Points")).toBe(false);
+        expect(isOn(wrapper, "GIFs")).toBe(false);
         expect(wrapper.text()).toContain(othersChanged);
 
         // What was just shown is where the next save starts from.
@@ -268,6 +274,7 @@ describe("a page opened before somebody else saved", () => {
 
     it("says nothing of others when only its own settings moved, or Rock tidied what it sent", async () => {
         const wrapper = draw(true, true, { profileCardLavaTemplate: "x" });
+        await openTemplate(wrapper);
         wrapper.findComponent({ name: "CodeEditor" }).vm.$emit("update:modelValue", "   ");
 
         expect(await save(wrapper, { ...bag(), arePointsEnabled: true, profileCardLavaTemplate: null }))
@@ -279,11 +286,11 @@ describe("a page opened before somebody else saved", () => {
 
     it("does not take Chat Points going unread for a change", async () => {
         const wrapper = draw(true);
-        await box(wrapper, "GIFs Are Enabled").setValue(false);
+        await box(wrapper, "GIFs").setValue(false);
         await save(wrapper, { ...bag(), arePointsEnabled: null, areGifsEnabled: false });
 
         expect(wrapper.text()).toContain("could not reach the chat platform");
-        expect(box(wrapper, "Chat Points Are Enabled").attributes("disabled")).toBeDefined();
+        expect(box(wrapper, "Chat Points").attributes("disabled")).toBeDefined();
         expect(wrapper.text()).not.toContain(othersChanged);
 
         // Drawn unchecked, but no save may turn points off for it.
@@ -325,7 +332,7 @@ describe("a page opened before somebody else saved", () => {
         await saveTo(wrapper, stored, answer);
         expect(stored.isAiConnectionAllowed).toBe(true);
         expect(wrapper.text()).not.toContain("Settings saved.");
-        expect(isOn(wrapper, "GIFs Are Enabled")).toBe(true);
+        expect(isOn(wrapper, "GIFs")).toBe(true);
 
         // Twice unanswered is still unanswered.
         await box(wrapper, "AI May Connect to Chat").setValue(false);
@@ -343,10 +350,10 @@ describe("a page opened before somebody else saved", () => {
     it("marks nothing for a save Rock refused, and forgets nothing an earlier one left unanswered", async () => {
         const refused = (): unknown => ({ isSuccess: false, statusCode: 403, errorMessage: "You are not authorized to change these settings." });
         const wrapper = draw(false, true, { isAiConnectionAllowed: false });
-        await box(wrapper, "GIFs Are Enabled").setValue(false);
+        await box(wrapper, "GIFs").setValue(false);
         await saveTo(wrapper, {}, refused);
         expect(wrapper.text()).toContain("You are not authorized");
-        await box(wrapper, "GIFs Are Enabled").setValue(true);
+        await box(wrapper, "GIFs").setValue(true);
         expect(await saveTo(wrapper, {}, () => ({ isSuccess: false, statusCode: 0 }))).toEqual([]);
 
         await box(wrapper, "AI May Connect to Chat").setValue(true);
@@ -362,6 +369,7 @@ describe("a page opened before somebody else saved", () => {
         mockPost.mockResolvedValue({ isSuccess: true, data: [command("RockEntity"), command("Sql")] });
         const stored = { ...bag(), arePointsEnabled: false };
         const wrapper = draw(false, true, stored, true);
+        await openTemplate(wrapper);
         await flushPromises();
         expect(await saveTo(wrapper, stored)).toEqual([]);
 
@@ -381,8 +389,8 @@ describe("a page opened before somebody else saved", () => {
     it("clears a setting by naming it, since nothing in its place would read as not sent", () => {
         const saved = toFormModel(bag());
 
-        expect(toSaveBox({ ...saved, minimumAge: null, chatPage: null }, saved))
-            .toEqual({ bag: { minimumAge: null, chatPage: null }, validProperties: ["minimumAge", "chatPage"] });
+        expect(toSaveBox({ ...saved, minimumAge: null, directMessageAccessDataView: null }, saved))
+            .toEqual({ bag: { minimumAge: null, directMessageAccessDataView: null }, validProperties: ["minimumAge", "directMessageAccessDataView"] });
     });
 });
 
@@ -397,14 +405,15 @@ function bag(): Record<string, unknown> {
         profileCardEnabledLavaCommands: [{ value: "RockEntity", text: "RockEntity" }],
         areGifsEnabled: true,
         isMissedEmailEnabled: true,
-        chatPage: { page: { value: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", text: "Chat" } },
-        missedEmailStatus: { heading: "Last run 9:41 AM:", message: "3 claimed: 3 sent.", isWarning: false },
-        areLinkPreviewsEnabled: true,
+        chatAddress: "chat",
+        chatAddressRoot: "https://rock.example.com/",
+        isChatAddressFree: false,
+        attention: { missedEmailProblem: "3 claimed: 3 failed." },
+        // What an older Rock sent, which must go nowhere.
         projectUrl: "https://example.supabase.co",
         publishableKey: "sb_publishable_test",
         tenantId: "11111111-1111-4111-8111-111111111111",
-        kid: "platform-kid-1",
-        isChurchKeyPresent: true
+        kid: "platform-kid-1"
     };
 }
 
@@ -416,7 +425,7 @@ describe("chatConfiguration view model", () => {
 
         const saved = toFormModel({ ...bag(), arePointsEnabled: false });
         const form = { ...saved, arePointsEnabled: true };
-        expect(hasUnsavedChanges(form, saved)).toBe(true);
+        expect(changedSettings(form, saved)).toEqual(["arePointsEnabled"]);
         expect(toSaveBox(form, saved)).toEqual({ bag: { arePointsEnabled: true }, validProperties: ["arePointsEnabled"] });
         // The page may have been opened before somebody turned them off, and Rock restores a
         // missing report attribute itself.
@@ -424,7 +433,7 @@ describe("chatConfiguration view model", () => {
         expect(toSaveBox(saved, form)).toEqual({ bag: { arePointsEnabled: false }, validProperties: ["arePointsEnabled"] });
     });
 
-    it("shows every church owned setting the box carried", () => {
+    it("shows every setting of the organization's own the box carried", () => {
         const form = toFormModel(bag());
 
         expect(form.areChatProfilesVisible).toBe(true);
@@ -437,37 +446,37 @@ describe("chatConfiguration view model", () => {
         expect(form.areGifsEnabled).toBe(true);
     });
 
-    it("shows the missed chat email switch and the chat page the box carried", () => {
+    it("shows the missed chat email switch and the chat address the box carried", () => {
         const form = toFormModel({ ...bag(), isMissedEmailEnabled: false });
 
         expect(form.isMissedEmailEnabled).toBe(false);
-        expect(form.chatPage?.page?.value).toBe("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
-        expect(toFormModel({ ...bag(), chatPage: null }).chatPage).toBeNull();
+        expect(form.chatAddress).toBe("chat");
+        expect(toFormModel({ ...bag(), chatAddress: null }).chatAddress).toBe("");
     });
 
-    // The server sends the switch as stored, on unless the church turned it off.
+    // The server sends the switch as stored, on unless the organization turned it off.
     it("starts the missed chat email switch on where the box carried none", () => {
         expect(toFormModel({ ...bag(), isMissedEmailEnabled: undefined }).isMissedEmailEnabled).toBe(true);
     });
 
-    it("sends the missed chat email switch and the chat page as edited", () => {
+    it("sends the missed chat email switch and the chat address as edited", () => {
         const form = toFormModel(bag());
         form.isMissedEmailEnabled = false;
-        form.chatPage = { page: { value: "ffffffff-ffff-4fff-8fff-ffffffffffff", text: "Chat Two" } };
+        form.chatAddress = "talk";
 
         const sent = toBag(form);
 
         expect(sent.isMissedEmailEnabled).toBe(false);
-        expect(sent.chatPage?.page?.value).toBe("ffffffff-ffff-4fff-8fff-ffffffffffff");
+        expect(sent.chatAddress).toBe("talk");
     });
 
-    // The status line is the server's, read only; it is shown from the box and never sent back.
-    it("keeps the missed chat email status out of the form and the save", () => {
-        expect((toFormModel(bag()) as Record<string, unknown>).missedEmailStatus).toBeUndefined();
-        expect((toBag(toFormModel(bag())) as Record<string, unknown>).missedEmailStatus).toBeUndefined();
+    // What needs attention is the server's, read only; it is shown from the box and never sent back.
+    it("keeps what needs attention out of the form and the save", () => {
+        expect((toFormModel(bag()) as Record<string, unknown>).attention).toBeUndefined();
+        expect((toBag(toFormModel(bag())) as Record<string, unknown>).attention).toBeUndefined();
     });
 
-    it("starts a church that never chose with GIFs off", () => {
+    it("starts an organization that never chose with GIFs off", () => {
         expect(toFormModel({ ...bag(), areGifsEnabled: undefined }).areGifsEnabled).toBe(false);
     });
 
@@ -478,28 +487,21 @@ describe("chatConfiguration view model", () => {
         expect(toBag(form).areGifsEnabled).toBe(false);
     });
 
-    it("shows the link preview switch the box carried, and starts a church that never chose with it off", () => {
-        expect(toFormModel(bag()).areLinkPreviewsEnabled).toBe(true);
-        expect(toFormModel({ ...bag(), areLinkPreviewsEnabled: undefined }).areLinkPreviewsEnabled).toBe(false);
+    it("has no link preview setting, since link previews are always on", () => {
+        const form = toFormModel({ ...bag(), areLinkPreviewsEnabled: false } as never);
+
+        expect(form).not.toHaveProperty("areLinkPreviewsEnabled");
+        expect(toBag(form)).not.toHaveProperty("areLinkPreviewsEnabled");
     });
 
-    it("saves the link preview switch as it was toggled, and counts the toggle as an unsaved edit", () => {
-        const saved = toFormModel(bag());
-        const form = toFormModel(bag());
-        form.areLinkPreviewsEnabled = false;
-
-        expect(hasUnsavedChanges(form, saved)).toBe(true);
-        expect(toBag(form).areLinkPreviewsEnabled).toBe(false);
-    });
-
-    it("starts a church with no profile card template on a blank one with no commands", () => {
+    it("starts an organization with no profile card template on a blank one with no commands", () => {
         const form = toFormModel({ ...bag(), profileCardLavaTemplate: null, profileCardEnabledLavaCommands: null });
 
         expect(form.profileCardLavaTemplate).toBe("");
         expect(form.profileCardEnabledLavaCommands).toEqual([]);
     });
 
-    it("sends every church owned setting back, edits included", () => {
+    it("sends every setting of the organization's own back, edits included", () => {
         const form = toFormModel(bag());
         form.areChatProfilesVisible = false;
         form.minimumAge = 16;
@@ -533,9 +535,8 @@ describe("chatConfiguration view model", () => {
         expect(Object.keys(sent).sort()).toEqual([
             "areChatProfilesVisible",
             "areGifsEnabled",
-            "areLinkPreviewsEnabled",
+            "chatAddress",
             "chatBadgeDataViews",
-            "chatPage",
             "directMessageAccessDataView",
             "isAiConnectionAllowed",
             "isMissedEmailEnabled",
@@ -559,7 +560,7 @@ describe("chatConfiguration view model", () => {
 
 describe("chatConfiguration unsaved edits", () => {
     it("reads as saved when the form matches what was loaded", () => {
-        expect(hasUnsavedChanges(toFormModel(bag()), toFormModel(bag()))).toBe(false);
+        expect(changedSettings(toFormModel(bag()), toFormModel(bag()))).toEqual([]);
     });
 
     it("reads as unsaved after an edit to any setting the form owns", () => {
@@ -577,8 +578,8 @@ describe("chatConfiguration unsaved edits", () => {
             form => { form.areGifsEnabled = false; },
             form => { form.isMissedEmailEnabled = false; },
             form => { form.isAiConnectionAllowed = true; },
-            form => { form.chatPage = null; },
-            form => { form.chatPage = { page: { value: "ffffffff-ffff-4fff-8fff-ffffffffffff", text: "Chat Two" } }; },
+            form => { form.chatAddress = ""; },
+            form => { form.chatAddress = "talk"; },
             form => { form.profileCardEnabledLavaCommands = [...form.profileCardEnabledLavaCommands, { value: "Sql", text: "Sql" }]; }
         ];
 
@@ -586,7 +587,7 @@ describe("chatConfiguration unsaved edits", () => {
             const form = toFormModel(bag());
             edit(form);
 
-            expect(hasUnsavedChanges(form, saved)).toBe(true);
+            expect(changedSettings(form, saved)).toHaveLength(1);
         }
     });
 
@@ -597,19 +598,18 @@ describe("chatConfiguration unsaved edits", () => {
 
         const saved = toFormModel(toBag(form));
 
-        expect(hasUnsavedChanges(form, saved)).toBe(false);
+        expect(changedSettings(form, saved)).toEqual([]);
     });
 
     it("does not count a picker's label as an edit, since only the identifier is stored", () => {
         const form = toFormModel(bag());
         form.directMessageAccessDataView = { value: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", text: "" };
 
-        expect(hasUnsavedChanges(form, toFormModel(bag()))).toBe(false);
+        expect(changedSettings(form, toFormModel(bag()))).toEqual([]);
+    });
 
-        const page = toFormModel(bag());
-        page.chatPage = { page: { value: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", text: "" } };
-
-        expect(hasUnsavedChanges(page, toFormModel(bag()))).toBe(false);
+    it("does not count a space around the address as an edit", () => {
+        expect(changedSettings({ ...toFormModel(bag()), chatAddress: " chat " }, toFormModel(bag()))).toEqual([]);
     });
 });
 

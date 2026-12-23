@@ -20,11 +20,11 @@
 // limitations under the License.
 // </copyright>
 //
-import { ChatMissedEmailStatusBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatMissedEmailStatusBag";
-import { PageRouteValueBag } from "@Obsidian/ViewModels/Rest/Controls/pageRouteValueBag";
+
+import { ChatConfigurationAttentionBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationAttentionBag";
 import { ListItemBag } from "@Obsidian/ViewModels/Utility/listItemBag";
 
-/** The church's chat settings as the configuration screen sees them. */
+/** The organization's chat settings as the configuration screen sees them. */
 export type ChatConfigurationBag = {
     /**
      * Gets or sets whether public profile details, email, mobile phone, badges and the
@@ -41,7 +41,7 @@ export type ChatConfigurationBag = {
     /** Gets or sets whether anyone may start a direct message by default. */
     isOpenDirectMessagingAllowed: boolean;
 
-    /** Gets or sets the youngest age that may use chat, or null for no limit. */
+    /** Gets or sets the youngest age that may use chat, or null where an older setting has none. */
     minimumAge?: number | null;
 
     /** Gets or sets the Data View naming who may start a direct message. */
@@ -68,30 +68,30 @@ export type ChatConfigurationBag = {
      */
     isMissedEmailEnabled?: boolean | null;
 
-    /** Gets or sets the page that holds the chat block, which every link in a missed chat email opens. */
-    chatPage?: PageRouteValueBag | null;
-
-    /** Gets or sets what the missed chat email's job last did, or why no email is sent. Read only. */
-    missedEmailStatus?: ChatMissedEmailStatusBag | null;
-
-    /** Gets or sets whether a message's first link shows a preview of the page it opens. */
-    areLinkPreviewsEnabled: boolean;
-
     /** Gets or sets whether a person may let their own AI use their chat. */
     isAiConnectionAllowed: boolean;
 
-    /** Gets or sets the chat project this church talks to. Read only. */
-    projectUrl?: string | null;
+    /**
+     * Gets or sets the address of the page that holds chat, as a route such as "chat", or
+     * null where the page has none.
+     */
+    chatAddress?: string | null;
 
-    /** Gets or sets the key the browser presents to that project. Read only. */
-    publishableKey?: string | null;
+    /**
+     * Gets or sets what stands before the address, such as "https://rock.example.org/".
+     * Read only.
+     */
+    chatAddressRoot?: string | null;
 
-    /** Gets or sets this church's id on the chat platform. Read only. */
-    tenantId?: string | null;
+    /**
+     * Gets or sets whether chat has another address than /chat and nobody holds that one.
+     * Read only.
+     */
+    isChatAddressFree: boolean;
 
-    /** Gets or sets the id of the key pair registered for this church. Read only. */
-    kid?: string | null;
-
-    /** Gets or sets whether a signing key is stored. The key itself never leaves the server. */
-    isChurchKeyPresent: boolean;
+    /**
+     * Gets or sets what keeps part of chat from working. Read only, and answered again
+     * with each save.
+     */
+    attention?: ChatConfigurationAttentionBag | null;
 };

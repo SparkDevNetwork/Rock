@@ -1,93 +1,140 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <div style="border: 1px solid var(--color-interface-soft); border-radius: var(--rounded-xsmall)">
+    <div class="chat-card" style="border: 1px solid var(--color-interface-soft); border-radius: var(--rounded-xsmall)">
         <DisplayCard iconCssClass="ti ti-message-circle"
                      title="Chat"
-                     :description="description">
+                     :description="state.description">
             <template #rightMiddleSection>
                 <div class="service-code-details">
-                    <div v-if="state.isEnabled"
-                         style="display: flex; flex-direction: column; align-items: flex-end;">
-                        <span>Project: {{ state.projectUrl }}</span>
-                        <span>Organization Id: {{ state.tenantId }}</span>
-                    </div>
+                    <span v-if="state.note" class="text-muted">{{ state.note }}</span>
 
-                    <span v-if="state.isEnabled" class="badge badge-info">Enabled</span>
+                    <span v-for="badge in state.badges" :key="badge.text" class="badge" :class="`badge-${badge.type}`">{{ badge.text }}</span>
 
-                    <RockButton v-if="state.isEnableActionShown"
-                                btnType="link"
+                    <RockButton v-if="state.action === 'setUp' && !setupOptions"
+                                :btnType="BtnType.Link"
                                 autoDisable
-                                @click="onEnableClick">
-                        Enable
+                                @click="onSetUp">
+                        Set Up
                     </RockButton>
+
+                    <RockButton v-if="state.action === 'turnOn'"
+                                :btnType="BtnType.Link"
+                                autoDisable
+                                @click="onTurnOn">
+                        Turn On
+                    </RockButton>
+
+                    <a v-if="state.isRenewShown && configuration?.renewUrl"
+                       class="text-info"
+                       :href="configuration.renewUrl"
+                       target="_blank"
+                       rel="noopener noreferrer">Renew</a>
+
+                    <a v-if="state.isConfigurationLinkShown && configuration?.chatConfigurationUrl"
+                       class="text-info"
+                       :href="configuration.chatConfigurationUrl">Chat Configuration</a>
                 </div>
             </template>
         </DisplayCard>
 
-        <NotificationBox v-if="state.credentialUnreadableMessage"
-                         :alertType="AlertType.Warning"
-                         style="margin: 0 var(--spacing-large) var(--spacing-large);">
-            {{ state.credentialUnreadableMessage }}
-        </NotificationBox>
+        <div v-if="!state.isDetailShown && (state.warning || problem)" class="chat-card-warnings" style="padding: var(--spacing-large) var(--spacing-large) 0;">
+            <NotificationBox v-if="state.warning" class="text-interface-stronger" :alertType="AlertType.Warning">{{ state.warning }}</NotificationBox>
+            <NotificationBox v-if="problem" class="text-interface-stronger" :alertType="AlertType.Warning">{{ problem }}</NotificationBox>
+        </div>
 
         <TransitionVerticalCollapse>
-            <div v-if="isPanelShown">
+            <div v-if="setupOptions && state.action === 'setUp'">
                 <div style="padding: var(--spacing-large);">
-                    <p>
-                        Chat gives your congregation a place to talk that lives inside Rock. Conversations follow the groups
-                        you already have, the people in them are the people in your database, and everything a leader needs
-                        to moderate is where they already work.
-                    </p>
-
-                    <p>Approving sets your organization up on the chat platform and sends Rock what it needs to connect:</p>
-
-                    <ul>
-                        <li>The chat project your organization talks to.</li>
-                        <li>A credential only your Rock server holds, which it keeps encrypted and uses to vouch for the people who sign in here.</li>
-                    </ul>
-
-                    <p>
-                        Approving does not turn chat on for your congregation. Who may chat, and what they may see, are
-                        yours to set afterwards on the Chat Configuration page.
-                    </p>
-
-                    <div class="service-actions">
-                        <div class="primary-actions">
-                            <RockButton btnType="primary"
-                                        autoDisable
-                                        autoLoading
-                                        @click="onApproveClick">
-                                Approve
-                            </RockButton>
-
-                            <RockButton type="button"
-                                        btnType="link"
-                                        @click="onCancelClick">
-                                Cancel
-                            </RockButton>
-                        </div>
-                    </div>
+                    <ChatSetup :options="setupOptions"
+                               @enabled="onEnabled"
+                               @cancel="setupOptions = null" />
                 </div>
             </div>
         </TransitionVerticalCollapse>
+
+        <div v-if="state.isDetailShown" class="chat-card-detail" style="padding: var(--spacing-large);">
+            <NotificationBox v-if="state.warning" class="text-interface-stronger" :alertType="AlertType.Warning">{{ state.warning }}</NotificationBox>
+            <NotificationBox v-if="problem" class="text-interface-stronger" :alertType="AlertType.Warning">{{ problem }}</NotificationBox>
+
+            <NotificationBox v-if="state.endsOnText" class="chat-card-ends text-interface-stronger" :alertType="AlertType.Warning">
+                <strong>Chat ends on {{ state.endsOnText }}.</strong> Renew your subscription to keep it.
+                <a v-if="configuration?.renewUrl"
+                   class="text-interface-stronger"
+                   style="text-decoration: underline;"
+                   :href="configuration.renewUrl"
+                   target="_blank"
+                   rel="noopener noreferrer">Renew</a>
+            </NotificationBox>
+
+            <NotificationBox v-if="state.isAttentionShown" class="chat-card-attention text-interface-stronger" :alertType="AlertType.Warning">
+                <strong>Chat needs attention.</strong> Something keeps part of chat from working.
+                <a v-if="configuration?.chatConfigurationUrl"
+                   class="text-interface-stronger"
+                   style="text-decoration: underline;"
+                   :href="configuration.chatConfigurationUrl">See what to do in Chat Configuration</a>
+            </NotificationBox>
+
+            <StaticFormControl v-if="configuration?.chatUrl"
+                               :modelValue="configuration.chatUrl"
+                               label="Chat Address"
+                               help="Share this link on your website, in an email or in your mobile app. Rock adds it nowhere by itself.">
+                <div class="d-flex" style="gap: var(--spacing-small); max-width: 560px;">
+                    <input class="form-control" readonly :value="configuration.chatUrl" aria-label="Chat Address" />
+                    <CopyButton :value="configuration.chatUrl" :btnType="BtnType.Default"><i class="ti ti-clipboard"></i> Copy Link</CopyButton>
+                </div>
+            </StaticFormControl>
+
+            <p v-if="configuration?.chatAddressHolder" class="chat-card-holder" style="margin: 0 0 var(--spacing-medium);">
+                /chat is used by your {{ configuration.isChatAddressHolderShortLink ? "short link" : "page" }}
+                <a v-if="configuration.chatAddressHolderUrl" class="text-info" :href="configuration.chatAddressHolderUrl">{{ configuration.chatAddressHolder }}</a>
+                <template v-else>{{ configuration.chatAddressHolder }}</template>.
+                Remove that {{ configuration.isChatAddressHolderShortLink ? "short link" : "page's address" }} to use it for chat.
+            </p>
+
+            <p v-if="state.progress" class="chat-card-progress d-flex align-items-center" style="gap: var(--spacing-xsmall); margin: 0 0 var(--spacing-large);">
+                <i :class="progressIcon"></i>
+                <span><strong v-if="state.progress.heading">{{ state.progress.heading }}</strong> {{ state.progress.text }}</span>
+            </p>
+
+            <div class="service-actions">
+                <div class="primary-actions">
+                    <a v-if="configuration?.chatUrl" class="btn btn-default" :href="configuration.chatUrl" target="_blank" rel="noopener noreferrer">Open Chat</a>
+                    <a v-if="configuration?.chatConfigurationUrl" class="btn btn-link" :href="configuration.chatConfigurationUrl">Chat Configuration</a>
+                </div>
+                <div v-if="state.isTurnOffShown" class="secondary-actions">
+                    <RockButton :btnType="BtnType.Link" autoDisable @click="onTurnOff">Turn Off</RockButton>
+                </div>
+            </div>
+        </div>
     </div>
 </template>
 
 <script setup lang="ts">
+    import CopyButton from "@Obsidian/Controls/copyButton.obs";
     import DisplayCard from "@Obsidian/Controls/displayCard.obs";
     import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
     import RockButton from "@Obsidian/Controls/rockButton.obs";
+    import StaticFormControl from "@Obsidian/Controls/staticFormControl.obs";
     import TransitionVerticalCollapse from "@Obsidian/Controls/transitionVerticalCollapse.obs";
-    import { useInvokeBlockAction } from "@Obsidian/Utility/block";
-    import { alert } from "@Obsidian/Utility/dialogs";
     import { AlertType } from "@Obsidian/Enums/Controls/alertType";
-    import { computed, PropType, ref } from "vue";
+    import { BtnType } from "@Obsidian/Enums/Controls/btnType";
+    import { useInvokeBlockAction } from "@Obsidian/Utility/block";
+    import { showDialog } from "@Obsidian/Utility/dialogs";
     import { ChatConfigurationBag } from "@Obsidian/ViewModels/Blocks/Administration/SparkConnectedServices/chatConfigurationBag";
-    import { toChatCardState } from "./chatViewModel.partial";
+    import { ChatSetupOptionsBag } from "@Obsidian/ViewModels/Blocks/Administration/SparkConnectedServices/chatSetupOptionsBag";
+    import { computed, onBeforeUnmount, PropType, ref, watch } from "vue";
+    import ChatSetup from "./chatSetup.partial.obs";
+    import { ChatCardBilling, ChatCardState, toChatCardState } from "./chatViewModel.partial";
 
     const props = defineProps({
         configuration: {
             type: Object as PropType<ChatConfigurationBag | null>,
+            required: true
+        },
+
+        /** What the page knows of Spark's billing, which only decides whether chat can be set up. */
+        billing: {
+            type: Object as PropType<ChatCardBilling>,
             required: true
         }
     });
@@ -98,49 +145,164 @@
 
     const invokeBlockAction = useInvokeBlockAction();
 
+    /** How long the card waits before it asks again how far chat is, in milliseconds. */
+    const statusDelay = 5000;
+
     // #region Values
 
-    const isPanelShown = ref(false);
+    /** What the open setup form started from, or null while it is closed. */
+    const setupOptions = ref<ChatSetupOptionsBag | null>(null);
+
+    /** What went wrong with the last press on the card. */
+    const problem = ref("");
+
+    let statusTimer: ReturnType<typeof setTimeout> | undefined;
 
     // #endregion Values
 
     // #region Computed Values
 
-    const state = computed((): ReturnType<typeof toChatCardState> => {
-        return toChatCardState(props.configuration);
-    });
+    const state = computed((): ChatCardState => toChatCardState(props.configuration, props.billing));
 
-    const description = computed((): string => {
-        if (state.value.isEnabled) {
-            return "Your congregation's conversations, inside Rock.";
-        }
-
-        return "Give your congregation a place to talk that lives inside Rock.";
-    });
+    const progressIcon = computed((): string => ({
+        working: "ti ti-loader-2",
+        done: "ti ti-circle-check text-success",
+        late: "ti ti-alert-triangle text-warning"
+    })[state.value.progress?.kind ?? "done"]);
 
     // #endregion Computed Values
 
-    // #region Event Handlers
+    // #region Functions
 
-    function onEnableClick(): void {
-        isPanelShown.value = true;
+    /**
+     * Asks the block for something that answers with the card, and shows that answer.
+     *
+     * @param action The block action.
+     * @param failure Said when Rock did not say why it failed.
+     */
+    async function changeCard(action: string, failure: string): Promise<void> {
+        problem.value = "";
+
+        try {
+            const result = await invokeBlockAction<ChatConfigurationBag>(action);
+
+            if (result.isSuccess && result.data?.state) {
+                emit("update:configuration", result.data);
+                return;
+            }
+
+            problem.value = result.errorMessage || failure;
+        }
+        catch {
+            problem.value = failure;
+        }
     }
 
-    function onCancelClick(): void {
-        isPanelShown.value = false;
-    }
+    /** Reads the card again. A read that fails changes nothing: the next one follows. */
+    async function updateStatus(): Promise<void> {
+        try {
+            const result = await invokeBlockAction<ChatConfigurationBag>("GetChatStatus");
 
-    async function onApproveClick(): Promise<void> {
-        const result = await invokeBlockAction<ChatConfigurationBag>("EnableChat");
-
-        if (!result.isSuccess) {
-            await alert(result.errorMessage || "An unknown error occurred trying to enable chat.");
-            return;
+            if (statusTimer !== undefined && result.isSuccess && result.data?.state) {
+                emit("update:configuration", result.data);
+            }
+        }
+        catch {
+            // The next read may get through.
         }
 
-        emit("update:configuration", result.data ?? null);
-        isPanelShown.value = false;
+        if (statusTimer !== undefined) {
+            statusTimer = setTimeout(updateStatus, statusDelay);
+        }
+    }
+
+    function stopUpdating(): void {
+        clearTimeout(statusTimer);
+        statusTimer = undefined;
+    }
+
+    /** The question before chat is turned off. */
+    function createTurnOffQuestion(): HTMLElement {
+        const body = document.createElement("div");
+        const add = (tag: string, text: string): void => {
+            const element = document.createElement(tag);
+            element.textContent = text;
+            body.appendChild(element);
+        };
+
+        add("h4", "Turn off chat?");
+        add("p", "Everyone who opens chat will read that it is turned off. No messages, emails or alerts go out.");
+        add("p", "Messages scheduled for the time chat is off are not sent. Their writers are told when chat is on again.");
+        add("p", "Nothing is deleted. Turn it on again and the same rooms and messages are back.");
+        (body.firstElementChild as HTMLElement).style.marginTop = "0";
+        (body.lastElementChild as HTMLElement).style.marginBottom = "0";
+
+        return body;
+    }
+
+    // #endregion Functions
+
+    // #region Event Handlers
+
+    async function onSetUp(): Promise<void> {
+        const failure = "The setup form could not be opened. Try again.";
+        problem.value = "";
+
+        try {
+            const result = await invokeBlockAction<ChatSetupOptionsBag>("GetChatSetup");
+
+            if (result.isSuccess && result.data?.setup) {
+                setupOptions.value = result.data;
+                return;
+            }
+
+            problem.value = result.errorMessage || failure;
+        }
+        catch {
+            problem.value = failure;
+        }
+    }
+
+    function onEnabled(bag: ChatConfigurationBag): void {
+        setupOptions.value = null;
+        emit("update:configuration", bag);
+    }
+
+    async function onTurnOff(): Promise<void> {
+        const answer = await showDialog({
+            message: createTurnOffQuestion(),
+            buttons: [
+                { key: "ok", label: "Turn Off Chat", className: "btn btn-warning" },
+                { key: "cancel", label: "Cancel", className: "btn btn-link" }
+            ]
+        });
+
+        if (answer === "ok") {
+            await changeCard("TurnOffChat", "Rock does not know whether chat was turned off. Reload this page to see, and try again.");
+        }
+    }
+
+    async function onTurnOn(): Promise<void> {
+        await changeCard("TurnOnChat", "Rock does not know whether chat was turned on. Reload this page to see, and try again.");
     }
 
     // #endregion Event Handlers
+
+    // #region Watchers
+
+    watch(() => state.value.isWorking, isWorking => {
+        stopUpdating();
+
+        if (isWorking) {
+            statusTimer = setTimeout(updateStatus, statusDelay);
+        }
+    }, { immediate: true });
+
+    // #endregion Watchers
+
+    // #region Lifecycle Hooks
+
+    onBeforeUnmount(stopUpdating);
+
+    // #endregion Lifecycle Hooks
 </script>

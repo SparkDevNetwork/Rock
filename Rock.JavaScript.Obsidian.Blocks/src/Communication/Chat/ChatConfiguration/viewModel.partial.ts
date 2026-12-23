@@ -14,8 +14,9 @@
 // limitations under the License.
 // </copyright>
 //
+import { ChatConfigurationAttentionBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationAttentionBag";
 import { ChatConfigurationBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationBag";
-import { PageRouteValueBag } from "@Obsidian/ViewModels/Rest/Controls/pageRouteValueBag";
+import { ChatConfigurationPeopleBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationPeopleBag";
 import { ListItemBag } from "@Obsidian/ViewModels/Utility/listItemBag";
 
 /**
@@ -24,8 +25,23 @@ import { ListItemBag } from "@Obsidian/ViewModels/Utility/listItemBag";
  */
 export const credentialUnreadableSentence = "Chat was enabled for this organization, but this Rock server cannot read its chat credentials; contact Spark to restore chat.";
 
-/** Said when chat has not been enabled for this organization. */
-export const notEnabledSentence = "Chat is not turned on for this organization yet. It is enabled from Spark Connected Services, which sets up the chat platform and hands Rock the keys it needs. The settings on this page appear once that is done.";
+/** Said wherever a minimum age under 18 is set. The setup form on Spark Connected Services says the same sentences. */
+export const teenSentence = "Chat has no extra protection for people under 18 yet. At this age, any adult in chat can message them, and their email and mobile phone show on their profile unless they turn that off.";
+
+/** The youngest age an administrator may set. */
+export const lowestMinimumAge = 13;
+
+/** The address chat asks for first, offered again once nobody else holds it. */
+export const firstChatAddress = "chat";
+
+/** Said when chat has not been set up for this organization. */
+export const notEnabledSentence = "Chat is not set up for this organization yet. Set it up in Spark Connected Services, and its settings appear here.";
+
+/** Said while chat is turned off. */
+export const turnedOffSentence = "Chat is turned off. Every room and message is kept. Turn it on again in Spark Connected Services, and its settings are back here.";
+
+/** Said while chat is being turned off. */
+export const closingSentence = "Chat is being turned off. Spark Connected Services shows how far it is.";
 
 /** Said when this Rock is not on the database chat was turned on for: a test copy, or a Rock that has moved. */
 export const anotherDatabaseSentences = [
@@ -35,7 +51,7 @@ export const anotherDatabaseSentences = [
 ];
 
 /** What someone is asked before the button turns chat back on, since on a copy it does harm. */
-export const rockMovedQuestion = "Continue only if you moved Rock here: if this is a copy, whatever it changes from now on also changes your live church's chat.";
+export const rockMovedQuestion = "Continue only if you moved Rock here: if this is a copy, whatever it changes from now on also changes your live organization's chat.";
 
 /** Said when this Rock was restored from a backup after chat had gone on without it. */
 export const restoredSentences = [
@@ -54,20 +70,130 @@ export type ChatConfigurationEmptyState = {
 };
 
 /**
- * What the screen says when chat cannot run here, depending on why.
+ * What the screen says when it has no settings to show, depending on why.
  *
  * @param box What the block sent when it opened.
  *
  * @returns The sentence, and whether pointing at Connected Services would help.
  */
-export function toEmptyState(box: { isCredentialUnreadable?: boolean } | null | undefined): ChatConfigurationEmptyState {
+export function toEmptyState(box: { isCredentialUnreadable?: boolean, state?: string | null } | null | undefined): ChatConfigurationEmptyState {
     // Connected Services rightly offers an enabled organization nothing, so pointing back at it
     // would send the administrator round in a loop.
     if (box?.isCredentialUnreadable === true) {
         return { message: credentialUnreadableSentence, isConnectedServicesLinkShown: false };
     }
 
-    return { message: notEnabledSentence, isConnectedServicesLinkShown: true };
+    const messages: Record<string, string> = { Off: turnedOffSentence, Closing: closingSentence };
+
+    return { message: messages[box?.state ?? ""] ?? notEnabledSentence, isConnectedServicesLinkShown: true };
+}
+
+/**
+ * Whether this screen may add to and take from a list of people. One a group sync keeps is not
+ * changed by hand, since the next sync would undo it.
+ *
+ * @param bag The list.
+ */
+export function canChangePeople(bag: ChatConfigurationPeopleBag | null | undefined): boolean {
+    return bag?.isEditable === true && !bag.isSynced;
+}
+
+/** One thing that needs attention: what is wrong, and the button that leads to where it is put right. */
+export type AttentionItem = {
+    key: string;
+    text: string;
+
+    /** What the button says, or null where there is nothing to press. */
+    action: string | null;
+
+    /** Where the button leads, or null where it acts on this screen. */
+    url: string | null;
+};
+
+/**
+ * What needs attention, one item for each cause. Each is there for as long as its own cause is
+ * and for no other reason.
+ *
+ * @param attention What the block found, or nothing where it did not look.
+ * @param screen What this screen knows by itself.
+ *
+ * @returns The items, in the order they are shown.
+ */
+export function toAttentionItems(
+    attention: Partial<ChatConfigurationAttentionBag> | null | undefined,
+    screen: { state?: string | null, hasAdministrator: boolean, canAddAdministrator: boolean, hasAddress: boolean, canEditSettings: boolean }
+): AttentionItem[] {
+    const items: AttentionItem[] = [];
+
+    /** Adds an item whose button leads to another page, and shows no button without that page's address. */
+    const addLinked = (key: string, text: string, action: string, url: string | null | undefined): void => {
+        items.push({ key, text, action: url ? action : null, url: url || null });
+    };
+
+    if (screen.state === "Ended") {
+        addLinked("ended", "Your subscription ended, so nobody can open chat. Every room and message is kept.", "Renew", attention?.renewUrl);
+    }
+    else if (attention?.endsOnText) {
+        addLinked("ends", `Chat ends on ${attention.endsOnText}. Renew your subscription to keep it.`, "Renew", attention.renewUrl);
+    }
+
+    if (!screen.hasAdministrator) {
+        items.push({
+            key: "noAdministrator",
+            text: "Nobody is a Chat Administrator. Reports are kept and Rock administrators can see them, but nobody is emailed.",
+            action: screen.canAddAdministrator ? "Add Person" : null,
+            url: null
+        });
+    }
+
+    if (attention?.isSyncLate) {
+        addLinked("syncLate", `${attention.lastSyncedText ? `The sync has not finished since ${attention.lastSyncedText}.` : "The sync has never finished."} Rooms and people in chat may be out of date.`, "View Job", attention.syncJobUrl);
+    }
+
+    if (attention?.isDatabaseTooOld) {
+        items.push({
+            key: "databaseTooOld",
+            text: "Rock's database is set to an older compatibility level, so rooms and people cannot be copied to chat. Whoever runs your SQL Server has to raise it to 130 or higher.",
+            action: null,
+            url: null
+        });
+    }
+
+    if (attention?.isJobEngineOff) {
+        items.push({
+            key: "jobEngineOff",
+            text: "Rock's job engine is not running. Chat's hourly sync and its emails wait until it is.",
+            action: null,
+            url: null
+        });
+    }
+
+    if (attention?.isSyncJobOff) {
+        addLinked("syncJobOff", "The Chat Platform Sync job is turned off or missing. Changes to groups may not reach chat.", "View Job", attention.syncJobUrl);
+    }
+
+    if (attention?.isEventsJobOff) {
+        addLinked("eventsJobOff", "The Chat Platform Events job is turned off or missing. Nobody is emailed about reports or missed messages.", "View Job", attention.eventsJobUrl);
+    }
+
+    if (attention?.missedEmailProblem) {
+        addLinked("missedEmailProblem", `Missed message emails are not going out. ${attention.missedEmailProblem}`, "View Job", attention.eventsJobUrl);
+    }
+
+    if (!screen.hasAddress) {
+        items.push({
+            key: "noAddress",
+            text: "Chat has no address people can type or be sent. Enter one under Chat Address.",
+            action: screen.canEditSettings ? "Choose Address" : null,
+            url: null
+        });
+    }
+
+    if (attention?.isPublicAddressMissing) {
+        addLinked("publicAddressMissing", "Rock has no public web address. Links in chat's emails do not work until it is set.", "Set Address", attention.publicAddressUrl);
+    }
+
+    return items;
 }
 
 /**
@@ -86,8 +212,7 @@ export type ChatConfigurationFormModel = {
     arePointsEnabled: boolean | null;
     areGifsEnabled: boolean;
     isMissedEmailEnabled: boolean;
-    chatPage: PageRouteValueBag | null;
-    areLinkPreviewsEnabled: boolean;
+    chatAddress: string;
     isAiConnectionAllowed: boolean;
 };
 
@@ -103,10 +228,9 @@ export function toFormModel(bag: Partial<ChatConfigurationBag> | null | undefine
         profileCardEnabledLavaCommands: bag?.profileCardEnabledLavaCommands ?? [],
         arePointsEnabled: bag?.arePointsEnabled ?? null,
         areGifsEnabled: bag?.areGifsEnabled ?? false,
-        // on unless the church turned it off, as the server reads settings stored before it existed
+        // On unless the organization turned it off, as the server reads settings stored before it existed.
         isMissedEmailEnabled: bag?.isMissedEmailEnabled ?? true,
-        chatPage: bag?.chatPage ?? null,
-        areLinkPreviewsEnabled: bag?.areLinkPreviewsEnabled ?? false,
+        chatAddress: bag?.chatAddress ?? "",
         isAiConnectionAllowed: bag?.isAiConnectionAllowed ?? false
     };
 }
@@ -123,28 +247,19 @@ const storedValues: { [K in keyof ChatConfigurationFormModel]: (form: ChatConfig
     arePointsEnabled: form => form.arePointsEnabled,
     areGifsEnabled: form => form.areGifsEnabled,
     isMissedEmailEnabled: form => form.isMissedEmailEnabled,
-    chatPage: form => form.chatPage?.page?.value ?? null,
-    areLinkPreviewsEnabled: form => form.areLinkPreviewsEnabled,
+    chatAddress: form => form.chatAddress.trim(),
     isAiConnectionAllowed: form => form.isAiConnectionAllowed
 };
 
-/** The names of the settings that differ between two forms. */
-function changedSettings(form: ChatConfigurationFormModel, saved: ChatConfigurationFormModel): (keyof ChatConfigurationFormModel)[] {
-    return (Object.keys(storedValues) as (keyof ChatConfigurationFormModel)[])
-        .filter(name => JSON.stringify(storedValues[name](form)) !== JSON.stringify(storedValues[name](saved)));
-}
-
 /**
- * Whether the form holds edits that have not been saved. Sync Now sends what is stored, so while
- * this is true a press would send settings other than the ones on the screen.
+ * The names of the settings that differ between two forms.
  *
  * @param form The form as it stands.
  * @param saved The form as it was when last saved or loaded.
- *
- * @returns True when the two differ in any setting the form edits.
  */
-export function hasUnsavedChanges(form: ChatConfigurationFormModel, saved: ChatConfigurationFormModel): boolean {
-    return changedSettings(form, saved).length > 0;
+export function changedSettings(form: ChatConfigurationFormModel, saved: ChatConfigurationFormModel): (keyof ChatConfigurationFormModel)[] {
+    return (Object.keys(storedValues) as (keyof ChatConfigurationFormModel)[])
+        .filter(name => JSON.stringify(storedValues[name](form)) !== JSON.stringify(storedValues[name](saved)));
 }
 
 /**

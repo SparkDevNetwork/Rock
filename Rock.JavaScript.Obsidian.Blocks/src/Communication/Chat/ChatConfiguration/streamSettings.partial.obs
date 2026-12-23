@@ -1,0 +1,172 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <div class="chat-configuration-stream">
+        <NotificationBox v-if="blockActionMessage" :alertType="blockActionAlertType">
+            {{ blockActionMessage }}
+            <template v-if="isRockChatOffered">
+                Rock Chat can now be set up.
+                <a :href="connectedServicesUrl">Go to Spark Connected Services</a>
+            </template>
+        </NotificationBox>
+
+        <RockForm @submit="onSave">
+
+            <div class="row">
+                <div class="col-md-6">
+                    <TextBox v-model="apiKey"
+                             label="API Key"
+                             help="The API key for Rock to use when interacting with the external chat application."
+                             :rules="['noemojisorspecialfonts']"
+                             :disabled="isSaving || !isEditable" />
+                    <TextBox v-model="apiSecret"
+                             label="API Secret"
+                             help="The API secret for Rock to use when interacting with the external chat application."
+                             type="password"
+                             :rules="['noemojisorspecialfonts']"
+                             :disabled="isSaving || !isEditable" />
+                    <DataViewPicker v-model="chatBadgeDataViews"
+                                    label="Badge Persisted Data Views"
+                                    help="The Persisted Data Views that will be used to populate badges within the external chat application."
+                                    :entityTypeGuid="EntityType.Person"
+                                    :displayPersistedOnly="true"
+                                    :multiple="true"
+                                    :enhanceForLongLists="true"
+                                    :disabled="isSaving || !isEditable" />
+
+                    <DataViewPicker v-model="directMessageAccessDataView"
+                                    label="Direct Message Access Data View"
+                                    help="Optional Data View of people who are allowed to access Direct Message creation. If left blank, all individuals can start new Direct Message conversations."
+                                    :entityTypeGuid="EntityType.Person"
+                                    :displayPersistedOnly="true"
+                                    :multiple="false"
+                                    :enhanceForLongLists="true"
+                                    :disabled="isSaving || !isEditable" />
+                </div>
+                <div class="col-md-6">
+                    <CheckBox v-model="areChatProfilesVisible"
+                              label="Chat Profiles Are Visible"
+                              help="The system default for whether individuals' profiles are visible in the external chat application. This can be overridden per individual."
+                              :disabled="isSaving || !isEditable" />
+                    <CheckBox v-model="isOpenDirectMessagingAllowed"
+                              label="Open Direct Messaging Is Allowed"
+                              help="The system default for whether individuals can receive direct messages from anybody in the system. This can be overridden per individual."
+                              :disabled="isSaving || !isEditable" />
+                </div>
+            </div>
+
+            <div class="actions">
+                <RockButton v-if="isEditable"
+                            :btnType="BtnType.Primary"
+                            type="submit"
+                            :disabled="isSaving">Save</RockButton>
+
+                <RockButton :btnType="BtnType.Link"
+                            :disabled="isSaving"
+                            @click="emit('cancel')">Cancel</RockButton>
+            </div>
+
+        </RockForm>
+    </div>
+</template>
+
+<script setup lang="ts">
+    import { PropType, ref } from "vue";
+    import CheckBox from "@Obsidian/Controls/checkBox.obs";
+    import DataViewPicker from "@Obsidian/Controls/dataViewPicker.obs";
+    import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
+    import RockButton from "@Obsidian/Controls/rockButton.obs";
+    import RockForm from "@Obsidian/Controls/rockForm.obs";
+    import TextBox from "@Obsidian/Controls/textBox.obs";
+    import { AlertType } from "@Obsidian/Enums/Controls/alertType";
+    import { BtnType } from "@Obsidian/Enums/Controls/btnType";
+    import { EntityType } from "@Obsidian/SystemGuids/entityType";
+    import { useInvokeBlockAction } from "@Obsidian/Utility/block";
+    import { StreamChatConfigurationBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/streamChatConfigurationBag";
+    import { ListItemBag } from "@Obsidian/ViewModels/Utility/listItemBag";
+
+    const props = defineProps({
+        /** The settings as stored. */
+        configuration: {
+            type: Object as PropType<StreamChatConfigurationBag>,
+            required: true
+        },
+
+        isEditable: {
+            type: Boolean as PropType<boolean>,
+            default: false
+        },
+
+        /** Where Rock Chat is set up once Stream's key and secret are gone. */
+        connectedServicesUrl: {
+            type: String as PropType<string>,
+            default: ""
+        }
+    });
+
+    const emit = defineEmits<{
+        (e: "cancel"): void;
+    }>();
+
+    const invokeBlockAction = useInvokeBlockAction();
+
+    // #region Values
+
+    const apiKey = ref(props.configuration.apiKey ?? "");
+    const apiSecret = ref(props.configuration.apiSecret ?? "");
+    const areChatProfilesVisible = ref(props.configuration.areChatProfilesVisible ?? false);
+    const isOpenDirectMessagingAllowed = ref(props.configuration.isOpenDirectMessagingAllowed ?? false);
+    const chatBadgeDataViews = ref<ListItemBag[] | null>(props.configuration.chatBadgeDataViews ?? null);
+    const directMessageAccessDataView = ref<ListItemBag | null>(props.configuration.directMessageAccessDataView ?? null);
+
+    const isSaving = ref(false);
+    const blockActionMessage = ref("");
+    const blockActionAlertType = ref<string | undefined>(undefined);
+
+    /** Whether the last save left neither key nor secret, so nothing stands in Rock Chat's way. */
+    const isRockChatOffered = ref(false);
+
+    // #endregion Values
+
+    // #region Event Handlers
+
+    /**
+     * Called when the save button is clicked.
+     */
+    async function onSave(): Promise<void> {
+        if (isSaving.value || !props.isEditable) {
+            return;
+        }
+
+        try {
+            isSaving.value = true;
+            blockActionMessage.value = "";
+            isRockChatOffered.value = false;
+
+            const bag: StreamChatConfigurationBag = {
+                apiKey: apiKey.value,
+                apiSecret: apiSecret.value,
+                areChatProfilesVisible: areChatProfilesVisible.value,
+                isOpenDirectMessagingAllowed: isOpenDirectMessagingAllowed.value,
+                chatBadgeDataViews: chatBadgeDataViews.value,
+                directMessageAccessDataView: directMessageAccessDataView.value
+            };
+
+            const result = await invokeBlockAction("SaveChatConfiguration", { bag });
+
+            if (!result.isSuccess) {
+                blockActionMessage.value = result.errorMessage || "Unknown error while trying to save chat configuration.";
+                blockActionAlertType.value = AlertType.Warning;
+            }
+            else {
+                blockActionMessage.value = "Settings saved successfully.";
+                blockActionAlertType.value = AlertType.Success;
+                isRockChatOffered.value = !apiKey.value && !apiSecret.value;
+            }
+        }
+        finally {
+            isSaving.value = false;
+        }
+    }
+
+    // #endregion Event Handlers
+</script>

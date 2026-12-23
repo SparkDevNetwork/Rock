@@ -1,0 +1,287 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <RockForm ref="setupForm" @submit="onEnable">
+        <p>Each group you choose gets a room in chat, with the group's own members in it. When the group changes in Rock, the room follows.</p>
+
+        <h5 class="margin-t-lg">Which groups get chat?</h5>
+        <p v-if="options.hasStreamSelections">These groups had chat with Stream chat. Take away any that should not get a room.</p>
+        <div class="row">
+            <div class="col-md-6">
+                <GroupTypePicker v-model="groupTypes"
+                                 label="Group Types"
+                                 help="Every group of these types gets a room, new ones too."
+                                 multiple
+                                 enhanceForLongLists
+                                 :disabled="isEnabling" />
+            </div>
+            <div class="col-md-6">
+                <GroupPicker v-model="groups"
+                             label="Single Groups"
+                             help="Choose a few groups here to start small."
+                             multiple
+                             :disabled="isEnabling" />
+            </div>
+        </div>
+
+        <NotificationBox v-if="!hasGroups" class="chat-setup-count text-interface-stronger" :alertType="AlertType.Warning">
+            <strong>No groups chosen.</strong> You can still enable chat, but it will have no rooms until you turn it on for a group.
+        </NotificationBox>
+        <NotificationBox v-else-if="isAgeAllowed" class="chat-setup-count" :alertType="AlertType.Info">
+            <template v-if="isCounting">Counting rooms and people.</template>
+            <template v-else-if="count">
+                <strong>{{ count.heading }}</strong> {{ count.text }}
+                <div v-for="note in count.notes" :key="note">{{ note }}</div>
+            </template>
+            <template v-else>Rock could not count the rooms and people. You can still enable chat.</template>
+        </NotificationBox>
+
+        <h5 class="margin-t-lg">Who looks after chat?</h5>
+        <p v-if="options.isAdministratorListSynced">
+            A group sync keeps the Chat Administrators role, so nobody is added here. {{ administratorsSentence }}
+        </p>
+        <template v-else>
+            <p v-if="administratorsSentence">{{ administratorsSentence }}</p>
+            <div class="row">
+                <div class="col-md-6" :style="{ opacity: isEnabling ? .5 : 1 }" :inert="isEnabling">
+                    <PersonPicker v-model="administrator"
+                                  label="First Chat Administrator"
+                                  help="Can read and moderate every room, and is emailed when a message is reported. You can add more people later in Chat Configuration."
+                                  :rules="administratorsSentence ? '' : 'required'" />
+                </div>
+            </div>
+            <NotificationBox v-if="administratorWarning" class="chat-setup-administrator text-interface-stronger" :alertType="AlertType.Warning">
+                {{ administratorWarning }}
+            </NotificationBox>
+        </template>
+
+        <h5 class="margin-t-lg">Who can open chat?</h5>
+        <template v-if="isAgeOpen">
+            <p>Anyone with a login who is at least this old.</p>
+            <div style="max-width: 200px;">
+                <NumberBox v-model="minimumAge"
+                           label="Minimum Age"
+                           rules="required"
+                           :minimumValue="lowestMinimumAge"
+                           :decimalCount="0"
+                           :disabled="isEnabling" />
+            </div>
+            <NotificationBox v-if="minimumAge !== null && minimumAge < 18" class="text-interface-stronger" :alertType="AlertType.Warning">
+                {{ teenSentence }}
+            </NotificationBox>
+        </template>
+        <p v-else>
+            Anyone with a login who is {{ minimumAge }} or over. You can change the age now or later.
+            <a href="#" class="text-info" role="button" @click.prevent="isAgeOpen = !isEnabling">Change age</a>
+        </p>
+
+        <NotificationBox v-if="problem" class="chat-setup-problem text-interface-stronger" :alertType="AlertType.Warning">
+            {{ problem }}
+        </NotificationBox>
+
+        <div class="service-actions">
+            <div class="primary-actions">
+                <RockButton :btnType="BtnType.Primary"
+                            :disabled="isEnabling || isCounting"
+                            :isLoading="isEnabling"
+                            loadingText="Enabling Chat"
+                            @click="setupForm?.submitForm">
+                    Enable Chat
+                </RockButton>
+                <RockButton v-if="!isEnabling" :btnType="BtnType.Link" @click="emit('cancel')">Cancel</RockButton>
+                <span v-else class="text-muted margin-l-md">Spark is setting up your organization's chat. Keep this page open.</span>
+            </div>
+        </div>
+    </RockForm>
+</template>
+
+<script setup lang="ts">
+    import GroupPicker from "@Obsidian/Controls/groupPicker.obs";
+    import GroupTypePicker from "@Obsidian/Controls/groupTypePicker.obs";
+    import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
+    import NumberBox from "@Obsidian/Controls/numberBox.obs";
+    import PersonPicker from "@Obsidian/Controls/personPicker.obs";
+    import RockButton from "@Obsidian/Controls/rockButton.obs";
+    import RockForm from "@Obsidian/Controls/rockForm.obs";
+    import { AlertType } from "@Obsidian/Enums/Controls/alertType";
+    import { BtnType } from "@Obsidian/Enums/Controls/btnType";
+    import { useInvokeBlockAction } from "@Obsidian/Utility/block";
+    import { asCommaAnd } from "@Obsidian/Utility/stringUtils";
+    import { ChatConfigurationBag } from "@Obsidian/ViewModels/Blocks/Administration/SparkConnectedServices/chatConfigurationBag";
+    import { ChatSetupBag } from "@Obsidian/ViewModels/Blocks/Administration/SparkConnectedServices/chatSetupBag";
+    import { ChatSetupOptionsBag } from "@Obsidian/ViewModels/Blocks/Administration/SparkConnectedServices/chatSetupOptionsBag";
+    import { ChatSetupPreviewBag } from "@Obsidian/ViewModels/Blocks/Administration/SparkConnectedServices/chatSetupPreviewBag";
+    import { ListItemBag } from "@Obsidian/ViewModels/Utility/listItemBag";
+    import { computed, onBeforeUnmount, PropType, ref, watch } from "vue";
+    import { ChatSetupCount, defaultMinimumAge, isMinimumAgeAllowed, lowestMinimumAge, teenSentence, toSetupCount, unansweredSentence } from "./chatViewModel.partial";
+
+    const props = defineProps({
+        /** What the form opens with. */
+        options: {
+            type: Object as PropType<ChatSetupOptionsBag>,
+            required: true
+        }
+    });
+
+    const emit = defineEmits<{
+        /** Chat is set up, or a setup begun before is under way. */
+        (e: "enabled", value: ChatConfigurationBag): void;
+        (e: "cancel"): void;
+    }>();
+
+    const invokeBlockAction = useInvokeBlockAction();
+
+    /** How long the choices have to rest before they are counted, in milliseconds. */
+    const countDelay = 300;
+
+    // #region Values
+
+    const setupForm = ref<InstanceType<typeof RockForm> | null>(null);
+    const groupTypes = ref<ListItemBag[] | null>(props.options.setup?.groupTypes ?? []);
+    const groups = ref<ListItemBag[] | null>(props.options.setup?.groups ?? []);
+    const administrator = ref<ListItemBag | undefined>(props.options.setup?.administrator ?? undefined);
+    const minimumAge = ref<number | null>(props.options.setup?.minimumAge ?? defaultMinimumAge);
+
+    // An age that already needs the warning is never folded away.
+    const isAgeOpen = ref((minimumAge.value ?? 0) < 18);
+    const isEnabling = ref(false);
+    const problem = ref("");
+    const isCounting = ref(false);
+    const count = ref<ChatSetupCount | null>(null);
+    const administratorWarning = ref("");
+
+    let countTimer: ReturnType<typeof setTimeout> | undefined;
+
+    /** Which count was asked for last, so that a slower, older answer is dropped. */
+    let countNumber = 0;
+
+    // #endregion Values
+
+    // #region Computed Values
+
+    const hasGroups = computed((): boolean => !!groupTypes.value?.length || !!groups.value?.length);
+
+    const isAgeAllowed = computed((): boolean => isMinimumAgeAllowed(minimumAge.value));
+
+    /** Who the role holds already, or nothing where it is empty. */
+    const administratorsSentence = computed((): string => {
+        const names = props.options.currentAdministrators ?? [];
+
+        if (!names.length) {
+            return props.options.isAdministratorListSynced ? "Nobody is in it now." : "";
+        }
+
+        return `${asCommaAnd(names)} ${names.length === 1 ? "is a Chat Administrator" : "are Chat Administrators"} already.`;
+    });
+
+    // #endregion Computed Values
+
+    // #region Functions
+
+    function toSetup(): ChatSetupBag {
+        return {
+            groupTypes: groupTypes.value ?? [],
+            groups: groups.value ?? [],
+            administrator: administrator.value ?? null,
+            minimumAge: minimumAge.value,
+            operationId: props.options.setup?.operationId
+        };
+    }
+
+    /** Asks for a count of the choices as they stand once they have rested, and says so meanwhile. */
+    function requestCount(): void {
+        clearTimeout(countTimer);
+        const number = ++countNumber;
+        const age = minimumAge.value;
+        isCounting.value = isMinimumAgeAllowed(age);
+        administratorWarning.value = "";
+
+        if (isMinimumAgeAllowed(age)) {
+            countTimer = setTimeout(() => void updateCount(number, age), countDelay);
+        }
+    }
+
+    async function updateCount(number: number, age: number): Promise<void> {
+        const name = administrator.value?.text;
+        const preview = await askForCount();
+
+        if (number !== countNumber) {
+            return;
+        }
+
+        isCounting.value = false;
+        count.value = preview ? toSetupCount(preview, age) : null;
+
+        if (preview?.isAdministratorTooYoung) {
+            administratorWarning.value = `${name} is under the minimum age, so they cannot open chat or read reports. Choose somebody else.`;
+        }
+        else if (preview?.isAdministratorAgeUnknown) {
+            administratorWarning.value = `Rock does not know ${name}'s birthdate. They are asked for it before they can open chat.`;
+        }
+    }
+
+    async function askForCount(): Promise<ChatSetupPreviewBag | null> {
+        try {
+            const result = await invokeBlockAction<ChatSetupPreviewBag>("GetChatSetupPreview", { setup: toSetup() });
+
+            return result.isSuccess ? result.data : null;
+        }
+        catch {
+            return null;
+        }
+    }
+
+    // #endregion Functions
+
+    // #region Event Handlers
+
+    /** Sets chat up. What was filled in stays when that fails, and pressing again is safe. */
+    async function onEnable(): Promise<void> {
+        if (isEnabling.value) {
+            return;
+        }
+
+        isEnabling.value = true;
+        problem.value = "";
+
+        try {
+            const result = await invokeBlockAction<ChatConfigurationBag>("EnableChat", { setup: toSetup() });
+
+            if (result.isSuccess && result.data?.state) {
+                emit("enabled", result.data);
+                return;
+            }
+
+            const isRefused = result.statusCode >= 400 && result.statusCode < 500;
+            problem.value = isRefused ? result.errorMessage || "Chat could not be enabled." : unansweredSentence;
+
+            // The answer may have been lost after the work was done.
+            const status = isRefused ? null : await invokeBlockAction<ChatConfigurationBag>("GetChatStatus");
+            if (status?.isSuccess && status.data?.state && status.data.state !== "NotSetUp") {
+                emit("enabled", status.data);
+            }
+        }
+        catch {
+            problem.value = unansweredSentence;
+        }
+        finally {
+            isEnabling.value = false;
+        }
+    }
+
+    // #endregion Event Handlers
+
+    // #region Watchers
+
+    watch([groupTypes, groups, administrator, minimumAge], requestCount, { immediate: true });
+
+    // #endregion Watchers
+
+    // #region Lifecycle Hooks
+
+    onBeforeUnmount(() => {
+        clearTimeout(countTimer);
+        countNumber++;
+    });
+
+    // #endregion Lifecycle Hooks
+</script>

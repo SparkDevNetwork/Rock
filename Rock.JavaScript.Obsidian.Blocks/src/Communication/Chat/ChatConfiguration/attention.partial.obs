@@ -1,0 +1,53 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <NotificationBox class="chat-configuration-attention text-interface-stronger" :alertType="AlertType.Warning">
+        <p style="margin-bottom: var(--spacing-xsmall);">
+            <strong>{{ items.length === 1 ? "1 thing needs attention" : `${items.length} things need attention` }}</strong>
+        </p>
+        <div v-for="(item, index) in items"
+             :key="item.key"
+             class="chat-configuration-attention-item d-flex flex-wrap justify-content-between align-items-center"
+             :data-key="item.key"
+             :style="index ? laterItemStyle : itemStyle">
+            <span style="flex: 1 1 240px;">{{ item.text }}</span>
+            <a v-if="item.action && item.url" class="btn btn-default btn-sm" :href="item.url">{{ item.action }}</a>
+            <RockButton v-else-if="item.action" :btnType="BtnType.Default" :btnSize="BtnSize.Small" @click="emit('act', item.key)">{{ item.action }}</RockButton>
+        </div>
+    </NotificationBox>
+</template>
+
+<script setup lang="ts">
+    import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
+    import RockButton from "@Obsidian/Controls/rockButton.obs";
+    import { AlertType } from "@Obsidian/Enums/Controls/alertType";
+    import { BtnSize } from "@Obsidian/Enums/Controls/btnSize";
+    import { BtnType } from "@Obsidian/Enums/Controls/btnType";
+    import { PropType } from "vue";
+    import { AttentionItem } from "./viewModel.partial";
+
+    defineProps({
+        /** What needs attention, at least one item. */
+        items: {
+            type: Array as PropType<AttentionItem[]>,
+            required: true
+        }
+    });
+
+    const emit = defineEmits<{
+        /** The button of an item that is put right on this screen was pressed. */
+        (e: "act", key: string): void;
+    }>();
+
+    // #region Values
+
+    const itemStyle = { gap: "var(--spacing-small)" };
+
+    const laterItemStyle = {
+        ...itemStyle,
+        paddingTop: "var(--spacing-small)",
+        marginTop: "var(--spacing-small)",
+        borderTop: "1px solid var(--color-warning-tint)"
+    };
+
+    // #endregion Values
+</script>

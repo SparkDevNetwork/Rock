@@ -21,17 +21,19 @@
 // </copyright>
 //
 
-/**
- * The missed chat email's state as the configuration screen shows it under its settings: what
- * the job last did, or why no email is sent.
- */
-export type ChatMissedEmailStatusBag = {
-    /** Gets or sets the line's lead in bold, such as when the job last ran, or null for none. */
-    heading?: string | null;
+import { PersonFieldBag } from "@Obsidian/ViewModels/Core/Grid/personFieldBag";
 
-    /** Gets or sets the sentence after the lead. */
-    message?: string | null;
+/** One person on a list of the chat configuration screen. */
+export type ChatConfigurationPersonBag = {
+    /** Gets or sets when the person was put on the list. */
+    addedDateTime?: string | null;
 
-    /** Gets or sets whether the line asks the administrator to act, which draws it as a warning. */
-    isWarning: boolean;
+    /** Gets or sets the hashed identifier of the group member that puts the person on the list. */
+    key?: string | null;
+
+    /** Gets or sets why the person was banned. */
+    note?: string | null;
+
+    /** Gets or sets the person. */
+    person?: PersonFieldBag | null;
 };

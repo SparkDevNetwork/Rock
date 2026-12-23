@@ -21,28 +21,59 @@
 // </copyright>
 //
 
-/**
- * What the chat card shows. The church's signing key is delivered by the
- * same call that fills this in and is deliberately absent from it: a bag
- * that carries a key is a bag that can leak one.
- */
+/** What the chat card shows. The signing key and the ids of the chat platform are not on it. */
 export type ChatConfigurationBag = {
-    /**
-     * Whether this organization was enabled and this Rock server cannot read the
-     * chat credentials it was given, so chat cannot run and enabling again is not
-     * offered.
-     */
-    isCredentialUnreadable: boolean;
+    /** Whether the current person is a Rock administrator, who alone may set chat up, turn it off or turn it on. */
+    canManage: boolean;
 
-    /** Whether this organization has enabled chat. */
-    isEnabled: boolean;
+    /** Why chat cannot be set up on this Rock whoever asks, such as a staging site, or null when it can. */
+    cannotSetUpReason?: string | null;
 
-    /** The chat platform project this organization talks to. */
-    projectUrl?: string | null;
+    /** The name of the page or short link that holds /chat, or null when nobody but chat does. */
+    chatAddressHolder?: string | null;
 
-    /**
-     * The organization's identifier on the chat platform, shown so an
-     * administrator can quote it to support.
-     */
-    tenantId?: string | null;
+    /** Where the page or short link that holds /chat is edited. */
+    chatAddressHolderUrl?: string | null;
+
+    /** The address of the Chat Configuration page. */
+    chatConfigurationUrl?: string | null;
+
+    /** The full public address people open chat at, or null when there is none. */
+    chatUrl?: string | null;
+
+    /** The day the subscription ends, as in "March 14", or null when no end is known. */
+    endsOnText?: string | null;
+
+    /** Whether /chat is held by a short link rather than a page. */
+    isChatAddressHolderShortLink: boolean;
+
+    /** Whether chat is opening for the first time, so its rooms are being made. */
+    isFirstOpening: boolean;
+
+    /** Whether a key or secret for Stream chat is stored. */
+    isStreamChatUsed: boolean;
+
+    /** Whether the sync has not finished for longer than it should take. */
+    isSyncLate: boolean;
+
+    /** When rooms and people were last up to date, as in "today at 9:15 AM", or null when they never were. */
+    lastSyncedText?: string | null;
+
+    /** Whether Chat Configuration has something that needs attention, other than the end of the subscription. */
+    needsAttention: boolean;
+
+    /** How many people the rooms being made have. */
+    personCount: number;
+
+    /** Why turning chat on or off has not finished, or null while nothing is wrong. */
+    problem?: string | null;
+
+    /** Where the subscription is renewed. */
+    renewUrl?: string | null;
+
+    /** How many rooms are being made. */
+    roomCount: number;
+
+    /** Where chat stands: the name of a member of Rock's ChatState. */
+    state?: string | null;
 };

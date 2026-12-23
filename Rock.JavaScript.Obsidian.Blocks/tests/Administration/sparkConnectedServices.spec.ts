@@ -14,61 +14,67 @@
 // limitations under the License.
 // </copyright>
 //
-// The card's own markup is not mounted here. Mounting any component in this project
-// pulls the framework's field type registry, whose packages belong to a sibling
-// project that no build or pipeline step installs, so every mounting spec in this
-// repository fails to run today. What the card shows in each state is this module,
-// and that is what is covered.
-import { credentialUnreadableSentence, toChatCardState } from "../../src/Administration/SparkConnectedServices/chatViewModel.partial";
+// What the chat card shows for each state of chat, read out of the bag alone. The card itself, and
+// what its buttons do, is in chatCard.spec.ts.
+import { ChatCardBilling, ChatCardState, credentialUnreadableSentence, toChatCardState } from "../../src/Administration/SparkConnectedServices/chatViewModel.partial";
+
+const billing: ChatCardBilling = { isReachable: true, isCardOnFile: true, isCardExpired: false };
 
 function enabledBag(): Record<string, unknown> {
     return {
-        isEnabled: true,
-        tenantId: "11111111-1111-4111-8111-111111111111",
-        projectUrl: "https://example.supabase.co"
+        state: "On",
+        canManage: true,
+        chatUrl: "https://rock.example.com/chat"
     };
 }
 
 describe("spark connected services chat card", () => {
-    it("offers to enable a church that has not enabled chat", () => {
-        const state = toChatCardState(null);
+    it("offers to set chat up for an organization that has not", () => {
+        const state = toChatCardState({ state: "NotSetUp", canManage: true }, billing);
 
-        expect(state.isEnabled).toBe(false);
-        expect(state.isEnableActionShown).toBe(true);
-        expect(state.tenantId).toBeNull();
-        expect(state.projectUrl).toBeNull();
+        expect(state.badges).toEqual([]);
+        expect(state.action).toBe("setUp");
+        expect(state.isDetailShown).toBe(false);
     });
 
-    it("shows what a church that has enabled chat got, and offers no action", () => {
-        const state = toChatCardState(enabledBag());
+    it("offers nothing where the block says nothing of who may set chat up", () => {
+        expect(toChatCardState(null, billing).action).toBeNull();
+    });
 
-        expect(state.isEnabled).toBe(true);
-        // Enabling twice would mint a second church key and orphan the first, and
+    it.each(["Opening", "On", "Closing", "Off", "Ended", "Paused", "Unreadable"])("never offers a second setup once chat is %s", chat => {
+        // Setting up twice would mint a second key and orphan the first, and
         // nothing here can rotate one, so there is no second press to make.
-        expect(state.isEnableActionShown).toBe(false);
-        expect(state.tenantId).toBe("11111111-1111-4111-8111-111111111111");
-        expect(state.projectUrl).toBe("https://example.supabase.co");
+        expect(toChatCardState({ ...enabledBag(), state: chat }, billing).action).not.toBe("setUp");
+    });
+
+    it("shows what an organization that has chat got, and offers no action", () => {
+        const state = toChatCardState(enabledBag(), billing);
+
+        expect(state.badges.map(badge => badge.text)).toEqual(["Enabled"]);
+        expect(state.action).toBeNull();
+        expect(state.isDetailShown).toBe(true);
     });
 
     it("says the credentials cannot be read, and still offers no action, when the block says so", () => {
-        const state = toChatCardState({ ...enabledBag(), isCredentialUnreadable: true });
+        const state = toChatCardState({ ...enabledBag(), state: "Unreadable" }, billing);
 
-        expect(state.isEnabled).toBe(true);
-        expect(state.isEnableActionShown).toBe(false);
-        expect(state.credentialUnreadableMessage).toBe(credentialUnreadableSentence);
-        expect(state.credentialUnreadableMessage).toContain("Spark");
+        expect(state.action).toBeNull();
+        expect(state.isTurnOffShown).toBe(false);
+        expect(state.warning).toBe(credentialUnreadableSentence);
+        expect(state.warning).toContain("Spark");
     });
 
     it("says nothing about credentials in every other state", () => {
-        expect(toChatCardState(null).credentialUnreadableMessage).toBeNull();
-        expect(toChatCardState(enabledBag()).credentialUnreadableMessage).toBeNull();
-        expect(toChatCardState({ ...enabledBag(), isCredentialUnreadable: false }).credentialUnreadableMessage).toBeNull();
+        const states: ChatCardState[] = ["NotSetUp", "Opening", "On", "Closing", "Off", "Ended", "Paused"]
+            .map(chat => toChatCardState({ ...enabledBag(), state: chat }, billing));
+
+        expect([toChatCardState(null, billing), ...states].map(state => state.warning)).not.toContain(credentialUnreadableSentence);
     });
 
     it("carries nothing the card was not meant to render", () => {
-        const hostile = { ...enabledBag(), privateKey: "secret-part" };
+        const hostile: Record<string, unknown> = { ...enabledBag(), privateKey: "secret-part" };
 
-        const state = toChatCardState(hostile);
+        const state = toChatCardState(hostile, billing);
 
         expect(JSON.stringify(state)).not.toContain("secret-part");
     });
