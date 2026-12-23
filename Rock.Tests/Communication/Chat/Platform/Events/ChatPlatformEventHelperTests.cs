@@ -1336,6 +1336,27 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
             CollectionAssert.AreEqual( new[] { (CindyPersonId, 3) }, writes );
         }
 
+        /// <summary>
+        /// Chat knows a person whose record names no good primary alias by their oldest one, so
+        /// their total is written and not waited for.
+        /// </summary>
+        [TestMethod]
+        public void Points_APersonWithAStalePrimaryAliasStillReceivesTheirTotal()
+        {
+            var writes = new List<(int PersonId, int Total)>();
+            var world = new World
+            {
+                ReadChatPageUrl = () => null,
+                PointsAttributeGuid = Guid.NewGuid(),
+                ResolvePointsWriter = guid => ( personId, total ) => writes.Add( (personId, total) )
+            };
+            world.Cindy.PrimaryAliasId = 999999;
+            world.Platform.ClaimsInTurn( Claim( Points( Guid.NewGuid(), Cindy, 7 ) ) );
+
+            Assert.AreEqual( 1, world.Run().PointsHandled );
+            CollectionAssert.AreEqual( new[] { (CindyPersonId, 7) }, writes );
+        }
+
         [TestMethod]
         public void Points_WithoutAPluginTheCoreAttributeReceivesTheResendAndCurrentTotal()
         {

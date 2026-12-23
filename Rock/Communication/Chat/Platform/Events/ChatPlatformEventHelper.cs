@@ -1161,11 +1161,8 @@ namespace Rock.Communication.Chat.Platform.Events
                 return EventOutcome.Failed;
             }
 
-            var owner = rockContext.Set<PersonAlias>()
-                .Where( a => a.Guid == alias.Value )
-                .Select( a => new { a.Id, a.PersonId, a.Person.PrimaryAliasId } )
-                .FirstOrDefault();
-            if ( owner == null )
+            var personId = rockContext.Set<PersonAlias>().Where( a => a.Guid == alias.Value ).Select( a => a.PersonId ).FirstOrDefault();
+            if ( personId == 0 )
             {
                 options.Logger.LogWarning( "A Chat Points event is waiting for its person: {EventId}.", platformEvent.EventId );
                 return EventOutcome.Failed;
@@ -1173,13 +1170,13 @@ namespace Rock.Communication.Chat.Platform.Events
 
             // Chat names a person by their primary alias. Any other means it has not heard of a merge
             // yet, and the total is the merged-away record's alone. The next claim asks chat again.
-            if ( owner.PrimaryAliasId.HasValue && owner.PrimaryAliasId.Value != owner.Id )
+            if ( ChatPlatformSyncHelper.PrimaryAliasGuidsOf( rockContext, new[] { personId } )[personId] != alias.Value )
             {
                 options.Logger.LogWarning( "A Chat Points event is waiting for chat to hear of a merge: {EventId}.", platformEvent.EventId );
                 return EventOutcome.Failed;
             }
 
-            write( owner.PersonId, points );
+            write( personId, points );
             return EventOutcome.PointsHandled;
         }
 
