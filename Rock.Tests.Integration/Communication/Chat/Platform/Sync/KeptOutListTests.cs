@@ -86,6 +86,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 scene.SetAge( bo, null );
                 scene.WaitForKeptOut( before, bo, isStillKeptOut, "nor that nobody knows their age any more" );
                 Assert.AreEqual( !isStillKeptOut, scene.Platform.BirthDateOwed.Last().Contains( scene.Alias( bo ) ), "whether they owe a birthdate" );
+                Assert.AreEqual( isStillKeptOut ? 1 : 0, scene.Platform.KeptOut.Last().Count, "the minimum age alone sends who owes one, where it keeps nobody out" );
                 Assert.AreEqual( "age_verification_required", scene.OpenSession( bo ).Gate );
             }
         }
@@ -641,7 +642,7 @@ UPDATE [Group] SET [ChatChannelFirstEnabledDateTime] = GETDATE() WHERE [Guid] = 
                     using ( var client = new ChatPlatformSyncHelper.PlatformClient( configuration ) )
                     {
                         Assert.IsTrue( client.SignIn( out var failure ), failure );
-                        Assert.IsNull( client.SendKeptOut( list.ReadAtUtc, list.PersonAliasGuids ).Problem );
+                        Assert.IsNull( client.SendKeptOut( list.ReadAtUtc, list.PersonAliasGuids, list.BirthDateOwedAliasGuids ).Problem );
                     }
                 }
 
