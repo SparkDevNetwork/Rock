@@ -680,6 +680,16 @@ describe("the Chat Bots page, posting later", () => {
             expect(question()).toContain("It won't be posted.");
         });
 
+        test("asks the same of a bot the reader blocked, with the sentence that covers its words", async () => {
+            held.b1.comingUp = [queued("7", at, { body: null })];
+            await draw();
+            await row("7").get("[aria-label='Cancel post']").trigger("click");
+            await flushPromises();
+
+            expect(question()).toContain("It won't be posted in Prayer Requests.");
+            expect(question()).toContain("Message from someone you blocked");
+        });
+
         test("a cancel in flight hides both tools and leaves another editor alone", async () => {
             let release: (value: unknown) => void = () => undefined;
             answers.CancelScheduledPost = () => new Promise(resolve => release = resolve);
@@ -781,6 +791,111 @@ describe("the Chat Bots page, posting later", () => {
             await choose(1);
             await choose(0);
             expect(wrapper.get("[data-testid='bots-error']").text()).toBe("Already posted.");
+        });
+    });
+
+    // The block is made elsewhere, as in chat in another tab, and arrives with the next reading.
+    describe("a bot blocked while something is open on its scheduled words", () => {
+        const covered = "Message from someone you blocked";
+
+        beforeEach(() => {
+            held.b1.comingUp = [queued("7", at), queued("8", "2026-12-17T09:00")];
+        });
+
+        async function read(rows: QueuedPost[]): Promise<void> {
+            held.b1.comingUp = rows;
+            document.dispatchEvent(new Event("visibilitychange"));
+            await flushPromises();
+        }
+
+        const block = (): Promise<void> => read([queued("7", at, { body: null, revision: 2 }), queued("8", "2026-12-17T09:00", { body: null })]);
+        const type = (words: string): void => {
+            row("7").get("[data-testid='edit-input']").element.replaceChildren(document.createTextNode(words));
+        };
+
+        test("closes the editor, covers the row and says nothing where nothing was typed", async () => {
+            await draw();
+            await edit("7");
+            await block();
+
+            expect(isEditing("7")).toBe(false);
+            expect(row("7").text()).toContain(covered);
+            expect(wrapper.text()).not.toContain("Scheduled 7");
+            expect(wrapper.find("[data-testid='bots-error']").exists()).toBe(false);
+        });
+
+        test("says that what was typed was not saved, and saves nothing", async () => {
+            await draw();
+            await edit("7");
+            type("Half a thought");
+            await flushPromises();
+            await block();
+            await save("7", "Half a thought");
+
+            expect(isEditing("7")).toBe(false);
+            expect(callsOf("EditScheduledPost")).toHaveLength(0);
+            expect(wrapper.get("[data-testid='bots-error']").text()).toBe("You blocked Chip, so your change to its scheduled post wasn't saved.");
+        });
+
+        test("claims nothing of a save whose answer was lost", async () => {
+            answers.EditScheduledPost = lost;
+            await draw();
+            await edit("7");
+            type("My words");
+            await save("7", "My words");
+            expect(isEditing("7")).toBe(true);
+            await block();
+
+            expect(isEditing("7")).toBe(false);
+            expect(wrapper.get("[data-testid='bots-error']").text()).toBe("You blocked Chip before your change to its scheduled post could be confirmed.");
+        });
+
+        test("ends an editor whose save is out, and says only what the answer says", async () => {
+            for (const [answer, said] of [[ok("7"), null], [refused("It could not be changed."), "It could not be changed."]] as const) {
+                let release: (value: unknown) => void = () => undefined;
+                answers.EditScheduledPost = () => new Promise(resolve => release = resolve);
+                held.b1.comingUp = [queued("7", at)];
+                await draw();
+                await edit("7");
+                type("My words");
+                await save("7", "My words");
+                held.b1.comingUp = [queued("7", at, { body: null, revision: 2 })];
+                release(answer);
+                await flushPromises();
+
+                expect(isEditing("7")).toBe(false);
+                expect(row("7").text()).toContain(covered);
+                const error = wrapper.find("[data-testid='bots-error']");
+                expect(error.exists() ? error.text() : null).toBe(said);
+                wrapper.unmount();
+            }
+            await draw();
+        });
+
+        test("covers the words in the open question, and cancels only the post as it was when asked, not a change nobody here has seen", async () => {
+            answers.CancelScheduledPost = () => ok("7");
+            await draw();
+            await row("7").get("[aria-label='Cancel post']").trigger("click");
+            await flushPromises();
+            await block();
+
+            const question = document.querySelector(".chat-dialog")?.textContent ?? "";
+            expect(question).toContain(covered);
+            expect(question).not.toContain("Scheduled 7");
+            document.querySelector<HTMLElement>("[data-testid='cancel-post-confirm']")?.click();
+            await flushPromises();
+            expect(callsOf("CancelScheduledPost")).toEqual([expect.objectContaining({ scheduledId: "7", revision: 1 })]);
+            expect(rowIds()).toEqual(["8"]);
+        });
+
+        test("ends the question with a reason once the post has gone", async () => {
+            await draw();
+            await row("7").get("[aria-label='Cancel post']").trigger("click");
+            await flushPromises();
+            await read([queued("8", "2026-12-17T09:00")]);
+
+            expect(document.querySelector("[data-testid='cancel-post-confirm']")).toBeNull();
+            expect(wrapper.get("[data-testid='bots-error']").text()).toBe("This message was already sent or canceled.");
         });
     });
 

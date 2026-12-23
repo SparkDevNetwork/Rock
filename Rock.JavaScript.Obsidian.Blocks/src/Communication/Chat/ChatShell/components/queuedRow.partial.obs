@@ -29,7 +29,7 @@
                            isCommunity
                            @save="onSave"
                            @cancel="emit('cancelEdit')" />
-            <div v-else class="chat-queued-words" data-testid="queued-words">
+            <div v-else class="chat-queued-words" :class="{ 'is-withheld': queued.isWithheld }" data-testid="queued-words">
                 <MessageBody :text="queued.body" :pieces="queued.pieces" isInline />
             </div>
             <!-- Where it goes and who scheduled it, in the screen's own words. -->
@@ -158,6 +158,12 @@
     overflow-wrap: anywhere;
 }
 
+/* The sentence in place of a blocked sender's words, quiet as that line is among messages. */
+.chat-queued-words.is-withheld {
+    font-size: var(--chat-fs-ui);
+    color: var(--chat-muted);
+}
+
 /* The reason, and the ways out beside it, or under it where the row is narrow. */
 .chat-queued-failed {
     display: flex;
@@ -218,6 +224,9 @@
 
         /** Why it did not go, as the screen says it; null while it waits. */
         reason: string | null;
+
+        /** Whether the body is what stands in place of words the reader is not shown. */
+        isWithheld?: boolean;
     };
 
     const props = defineProps({

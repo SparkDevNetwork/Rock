@@ -435,5 +435,21 @@ describe("a post's Edit and Delete on a phone", () => {
         const viewer = drawOnPhone({ canPost: false, comingUp: [{ ...waiting, canEdit: false }] });
         await viewer.get("[data-testid='bot-queued']").trigger("keydown", { key: "Enter" });
         expect(sheetItems()).toEqual(["Cancel post"]);
+        viewer.unmount();
+
+        // Blocked elsewhere while the sheet is open: it offers what the row now offers, on the row as it now is.
+        const covered = { ...waiting, body: null, revision: 2 };
+        const open = drawOnPhone({ comingUp: [waiting] });
+        await open.get("[data-testid='bot-queued']").trigger("keydown", { key: "Enter" });
+        await open.setProps({ comingUp: [covered] });
+        expect(sheetItems()).toEqual(["Cancel post"]);
+        document.querySelector<HTMLElement>(".chat-sheet-item")?.click();
+        await flushPromises();
+        expect(open.emitted("cancelQueued")).toEqual([[covered]]);
+        open.unmount();
+
+        const blocker = drawOnPhone({ comingUp: [{ ...waiting, body: null }] });
+        await blocker.get("[data-testid='bot-queued']").trigger("keydown", { key: "Enter" });
+        expect(sheetItems()).toEqual(["Cancel post"]);
     });
 });

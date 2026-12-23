@@ -148,7 +148,7 @@
                 :body="canceling?.notPostedReason ? 'It will be removed from Coming up.' : `It won't be posted${canceling?.channel ? ` in ${canceling.channel.name}` : ''}.`"
                 @close="queue.keep">
             <template v-if="canceling" #preview>
-                <MessageBody :text="canceling.body" :pieces="canceling.pieces" />
+                <MessageBody :text="queuedText(canceling)" :pieces="canceling.pieces" />
             </template>
             <template #actions>
                 <Button kind="line" size="lg" data-autofocus data-testid="cancel-post-keep" @click="queue.keep">Keep it</Button>
@@ -304,7 +304,7 @@
     import BotFeed from "./ChatBots/botFeed.partial.obs";
     import BotList from "./ChatBots/botList.partial.obs";
     import BotPanel from "./ChatBots/botPanel.partial.obs";
-    import { withNewest, withPost } from "./ChatBots/botQueue.partial";
+    import { queuedText, withNewest, withPost } from "./ChatBots/botQueue.partial";
     import { BotAnswer, BotDetail, BotFacts, BotPost, BotsPageConfig, ChatBot, FeedReveal, QueuedPost, Refusal, ScheduleAttempt } from "./ChatBots/types.partial";
     import { changedUnreadMessage, useBotQueue } from "./ChatBots/useBotQueue.partial";
     import { useBotReading } from "./ChatBots/useBotReading.partial";
