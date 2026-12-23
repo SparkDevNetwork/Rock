@@ -154,7 +154,7 @@ export function toChatCardState(bag: Partial<ChatConfigurationBag> | null | unde
             break;
 
         case "Ended":
-            state.description = `Your subscription ended. ${keptSentence}, ready for when you renew.`;
+            state.description = `Your subscription ended. ${keptSentence}.`;
             state.badges = [{ text: "Ended", type: "default" }];
             state.isRenewShown = true;
             break;
