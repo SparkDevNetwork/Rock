@@ -1276,6 +1276,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
         onDownloadFailed: () => options.notify?.({ code: "download", text: "Couldn't download this file. Try again.", tone: "failure", icon: "alert" }),
         isPostingLocked: channelId => channels.rowOf(channelId)?.can_post_code === "authz.leaders_only",
         onPostingClosed: refusePosting,
+        isRoomGone: channelId => rooms.leaveOf(channelId).kind === "left" || state.lostRooms.includes(channelId),
+        onRoomGone: () => options.notify?.({ code: "attach-room-gone", text: "You left that conversation. Your photo wasn't attached.", tone: "failure", icon: "alert" }),
         call,
         callFunction,
         projectUrl,

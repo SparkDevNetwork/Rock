@@ -583,6 +583,12 @@ export type Attachments = {
 /** What attachments reach outside themselves. */
 export type AttachmentDependencies = {
     isPostingLocked?: (channelId: string) => boolean;
+
+    /** Whether the person has left a room or can no longer read it, so nothing waiting for it could be found again. */
+    isRoomGone?: (channelId: string) => boolean;
+
+    /** Files were picked for a room that is gone, and none was taken. */
+    onRoomGone?: () => void;
     fetch: (url: string, init: RequestInit) => Promise<Response>;
     onDownloadFailed: () => void;
     onPostingClosed?: (channelId: string, error: ChatError) => void;
@@ -932,6 +938,10 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
                 tray.notice = null;
             },
             add: (picked: File[]): void => {
+                if (dependencies.isRoomGone?.(channelId)) {
+                    dependencies.onRoomGone?.();
+                    return;
+                }
                 if (dependencies.isPostingLocked?.(channelId)) {
                     return;
                 }

@@ -885,8 +885,6 @@
         /** Up in an empty box: the person asks to edit their newest message. */
         (e: "editLast"): void;
         (e: "cancelQuote"): void;
-        /** The browser's file chooser opens for this place, which the page is told nothing of until it closes. */
-        (e: "chooseFiles"): void;
         /** The picker opened, so the shell can fetch the catalog it draws. */
         (e: "emojiPickerOpen"): void;
         /** An emoji went into the box, for the recently used. */
@@ -1288,27 +1286,25 @@
     function chooseFiles(): void {
         if (props.tray) {
             choosing = { place: props.conversationKey, tray: props.tray };
-            emit("chooseFiles");
             fileInput.value?.click();
         }
     }
 
     /**
      * Files chosen in the browser's picker go into the tray of the place it was opened in, since
-     * another may have opened under it; the picker is cleared so the same file can be chosen again.
+     * another may have opened under it, or the box itself have gone; the tray says where it cannot
+     * take them. The picker is cleared so the same file can be chosen again.
      */
-    function onFilesPicked(): void {
-        const input = fileInput.value;
+    function onFilesPicked(event: Event): void {
+        const input = event.target as HTMLInputElement;
         // The box's own lock and time are those of the place it is in now; a tray left behind keeps its own lock.
         const isElsewhere = !!choosing && choosing.place !== props.conversationKey;
         const tray = isElsewhere ? choosing?.tray : props.tray;
-        if (tray && (isElsewhere || !isClosed.value && !props.later?.at) && input?.files?.length) {
+        if (tray && (isElsewhere || !isClosed.value && !props.later?.at) && input.files?.length) {
             tray.add(Array.from(input.files));
         }
         choosing = null;
-        if (input) {
-            input.value = "";
-        }
+        input.value = "";
     }
 
     /** A drag carrying files may be dropped here, where files can go. */

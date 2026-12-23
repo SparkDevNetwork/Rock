@@ -13519,7 +13519,16 @@ describe("an answer that arrives after the person has gone on", () => {
             const pasted = new Event("paste", { bubbles: true, cancelable: true });
             box().dispatchEvent(Object.assign(pasted, { clipboardData: { files: [photo()], types: ["Files"], getData: () => "" } }));
         }],
-        ["opened the file chooser", () => fileChooser().open()]
+        ["opened the file chooser", () => fileChooser().open()],
+        ["chose a time to send at", async () => {
+            await wrapper.get(`${target("frame-main")} ${target("later-clock")}`).trigger("click");
+            await flush(100);
+            Array.from(document.querySelectorAll<HTMLElement>("[role='menuitem']")).find(item => /Tomorrow/.test(item.textContent ?? ""))!.click();
+            await flush(300);
+            expect(document.querySelector("[role='menu']")).toBeNull();
+        }],
+        ["opened the formats", () => wrapper.get(`${target("frame-main")} ${target("composer-format")}`).trigger("click")],
+        ["moved the caret with a key", () => box().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }))]
     ] as [string, (h: ReturnType<typeof build>) => unknown][])("Reply in direct message leaves a person who %s, with nothing typed yet, where they are", async (_what, begin) => {
         const { h, answer } = await replyingToTed();
         if (_what.endsWith("edit")) {
@@ -13960,15 +13969,48 @@ describe("an answer that arrives after the person has gone on", () => {
     });
 
     test("a photo picked after the room changed under the file chooser waits in the room it was opened in", async () => {
-        const { h, answer } = await leavingTeam();
+        const h = await mountChat({}, undefined, ted, 1);
         const chooser = fileChooser();
-        box().focus();
         chooser.open();
 
-        await answer();
+        await go(channelB);
+        expect(h.shell.state.activeChannelId).toBe(channelB);
         await chooser.pick();
 
         expect([waitingIn(h, channelA), waitingIn(h, channelB)]).toEqual([["scan.png"], []]);
+        expect(document.body.textContent).not.toContain("wasn't attached");
+    });
+
+    test.each([["left", false], ["was taken out of", true]])("a photo picked for a room the person %s meanwhile is said not to be attached", async (_what, isLost) => {
+        const { h, answer } = await leavingTeam();
+        const chooser = fileChooser();
+        chooser.open();
+        if (isLost) {
+            h.shell.state.lostRooms.push(channelA);
+            await go(channelB);
+        }
+        else {
+            await answer();
+        }
+
+        await chooser.pick();
+
+        expect([waitingIn(h, channelA), waitingIn(h, channelB)]).toEqual([[], []]);
+        expect(document.querySelector(target("error-toast"))?.textContent).toContain("You left that conversation. Your photo wasn't attached.");
+    });
+
+    test("a photo picked after its box has gone with its room is said not to be attached", async () => {
+        const h = await mountChat({ canStartDm: true }, undefined, ted, 1);
+        const chooser = fileChooser();
+        chooser.open();
+        h.shell.state.lostRooms.push(channelA);
+        h.shell.state.activeChannelId = null;
+        await flush(300);
+        expect(wrapper.find(`${target("frame-main")} ${target("composer-file-input")}`).exists()).toBe(false);
+
+        await chooser.pick();
+
+        expect(document.querySelector(target("error-toast"))?.textContent).toContain("You left that conversation. Your photo wasn't attached.");
     });
 
     test.each([["Escape"], ["an emoji chosen"]])("the room a leave opens never takes the caret of a person in the emoji picker, closed by %s", async way => {
