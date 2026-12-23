@@ -267,6 +267,12 @@ export const conversationTexts: Record<string, string> = {
     "rt.read_revoked": "You no longer have access to this conversation."
 };
 
+/** A room nobody in it can be written to: the box's own line, and a late refusal's. It never says why. */
+export const unavailableSentence = "You can't send messages here.";
+
+/** The refusal of a direct message whose people cannot be written to. */
+export const unavailableCode = "authz.dm_unavailable";
+
 /** The refusals that say the whole chat is closed, and the gate the page stops at for each. */
 const closedGates: Record<string, string> = {
     "rpc.chat_ended": "chat_ended",
@@ -353,6 +359,10 @@ function answeredWords(error: ChatError): FailureWords {
         return finalWords(conversationSentence);
     }
 
+    if (error.code === unavailableCode) {
+        return finalWords(unavailableSentence);
+    }
+
     if (error.code === "rt.read_revoked") {
         return finalWords("You no longer have access to this channel.");
     }
@@ -383,6 +393,22 @@ function answeredWords(error: ChatError): FailureWords {
     }
 
     return finalWords(error.severity === "permission" ? noAccess : wentWrong);
+}
+
+/**
+ * What a refusal says away from the room it met, as in a toast or the Forward dialog, where "here"
+ * would name another place: the server's own sentence, beside the names its caller gives.
+ *
+ * @param error The classified failure.
+ *
+ * @returns The sentence.
+ */
+export function messageElsewhere(error: ChatError): string {
+    if (error.code !== unavailableCode) {
+        return messageForError(error);
+    }
+
+    return isSentence(error.text, error.code) ? error.text : noAccess;
 }
 
 /**

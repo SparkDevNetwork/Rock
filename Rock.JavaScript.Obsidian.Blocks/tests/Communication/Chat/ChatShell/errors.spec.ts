@@ -34,6 +34,7 @@ import {
     isReportedRefusal,
     isUnworded,
     maintenanceSentence,
+    messageElsewhere,
     messageForError,
     placeSentence,
     readOnlySentence
@@ -527,6 +528,20 @@ describe("the refusals and sentences the wire contract publishes", () => {
         }
         expect(messageForError({ code, severity: "permission", text: server, roomKind: "channel" })).toBe(channelWords);
         expect(messageForError({ code, severity: "permission", text: server })).toBe(channelWords);
+    });
+
+    test("a direct message refused because nobody in it can be written to says one neutral line, whatever the server's sentence", () => {
+        const refused = { code: "authz.dm_unavailable", severity: "permission", text: "This person isn't available in chat." } as const;
+        for (const roomKind of ["person", "group", undefined] as const) {
+            expect(failureWords({ ...refused, roomKind })).toEqual(finalWords("You can't send messages here."));
+        }
+    });
+
+    test("told away from its room, that refusal keeps the server's sentence, since here would be another place", () => {
+        const refused = { code: "authz.dm_unavailable", severity: "permission", text: "This person isn't available in chat.", roomKind: "person" } as const;
+        expect(messageElsewhere(refused)).toBe("This person isn't available in chat.");
+        expect(messageElsewhere({ ...refused, text: undefined })).toBe("You do not have access to that.");
+        expect(messageElsewhere({ code: "authz.not_member", severity: "permission", roomKind: "person" })).toBe("You're not in this conversation.");
     });
 
     test("a code with no conversation sentence keeps the server's words in a conversation", () => {

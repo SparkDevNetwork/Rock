@@ -19,8 +19,7 @@
                 <b v-else class="chat-pp-name" data-testid="profile-name">{{ fullName }}</b>
                 <p v-if="isBot && botDescription" class="chat-pp-about" data-testid="profile-about">{{ botDescription }}</p>
                 <ProfilePoints :person="person">
-                    <div v-if="person.is_inactive" class="chat-pp-line" data-testid="profile-line">No longer active here</div>
-                    <div v-else-if="campusName || statusWords" class="chat-pp-line" data-testid="profile-line">
+                    <div v-if="!person.is_inactive && (campusName || statusWords)" class="chat-pp-line" data-testid="profile-line">
                         <span v-if="statusWords" class="chat-pp-status" data-testid="profile-status">{{ statusWords }}</span>
                         <span v-if="statusWords && campusName" class="chat-sr-only">, </span>
                         <span v-if="campusName" class="chat-pp-campus" data-testid="profile-campus"><Icon class="chat-pp-ic" name="pin" size="xs" /><span class="chat-pp-place">{{ campusName }}</span></span>
@@ -39,9 +38,9 @@
                     <Icon class="chat-pp-ic" name="ban" size="xs" />
                     <span><b>You blocked {{ sentenceName }}.</b> You won't see their messages, and they can't message you.</span>
                 </div>
-                <div v-else-if="!person.is_self && !person.can_message && !isBot && !person.is_inactive" class="chat-pp-muted" data-testid="profile-cannot-message">
+                <div v-else-if="!person.is_self && !person.can_message && !isBot" class="chat-pp-muted" data-testid="profile-cannot-message">
                     <Icon class="chat-pp-ic" name="mail" size="xs" />
-                    <span><b>Direct messages aren't available with {{ sentenceName }}.</b> You can still mention them in a channel you share.</span>
+                    <span><b>Direct messages aren't available with {{ sentenceName }}.</b></span>
                 </div>
 
                 <div class="chat-pp-row">

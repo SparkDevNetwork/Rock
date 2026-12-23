@@ -10130,7 +10130,7 @@ describe("a send refused in a conversation", () => {
             expect(h.shell.timelines.state(channelA).messages.map(m => m.body)).toContain("Hello Ben");
         }
         else if (outcome === "refused") {
-            expect(h.shell.sender.pending(channelA)).toMatchObject([{ status: "failed", body: "Hello Ben", reason: { alone: reason } }]);
+            expect(h.shell.sender.pending(channelA)).toMatchObject([{ status: "failed", body: "Hello Ben", reason: { alone: "You can't send messages here." } }]);
         }
         host.unmount();
         await h.shell.stop();
@@ -10156,8 +10156,8 @@ describe("a send refused in a conversation", () => {
         await h.shell.send("hello");
         await settle();
 
-        expect(rowOf(h)).toMatchObject({ can_post: false, can_post_code: "authz.dm_unavailable", can_post_reason: "This person can't be messaged." });
-        expect(lockedReason(rowOf(h))).toBe("This person can't be messaged.");
+        expect(rowOf(h)).toMatchObject({ can_post: false, can_post_code: "authz.dm_unavailable", can_post_reason: "You can't send messages here." });
+        expect(lockedReason(rowOf(h))).toBe("You can't send messages here.");
         expect(h.shell.sender.pending(channelA)[0]).toMatchObject({ status: "failed", refusal: { code: "authz.dm_unavailable" } });
     });
 

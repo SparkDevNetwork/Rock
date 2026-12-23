@@ -797,12 +797,18 @@ describe("the composer and the service state", () => {
 describe("the composer's locked reason", () => {
     const row = (code: string | null, reason: string | null, canPost = false): SidebarRow => ({ can_post: canPost, can_post_code: code, can_post_reason: reason } as SidebarRow);
 
-    test("only an inactive peer gets the historical conversation explanation", () => {
-        const unavailable = row("authz.dm_unavailable", "Unavailable");
-        const peer = { person_alias_guid: "a", nick_name: "Anna", last_name: "Kim", avatar_url: null, is_inactive: true };
-        expect(lockedReason({ ...unavailable, dm_people: [peer] })).toBe("This person is no longer active here.");
-        expect(lockedReason({ ...unavailable, people: [peer] })).toBe("This person is no longer active here.");
-        expect(lockedReason(unavailable)).toBe("Unavailable");
+    test("is one neutral line where nobody in a direct message can be written to, whatever the cause", () => {
+        const unavailable = row("authz.dm_unavailable", "This person isn't available in chat.");
+        const peer = { person_alias_guid: "a", nick_name: "Anna", last_name: "Kim", avatar_url: null };
+        for (const isInactive of [true, false]) {
+            const room: SidebarRow = { ...unavailable, dm_people: [{ ...peer, is_inactive: isInactive }] };
+            expect(lockedReason(room)).toBe("You can't send messages here.");
+        }
+    });
+
+    test("still tells a person that they blocked the other themselves", () => {
+        const own = "You blocked this person. Unblock them in settings to message them.";
+        expect(lockedReason(row("authz.dm_blocked", own))).toBe(own);
     });
 
     test("is the row's sentence where the person cannot post, else a plain one", () => {
@@ -2381,6 +2387,19 @@ describe("a send refused in a room of a kind", () => {
         expect(row.refusal).toMatchObject({ code: "authz.not_member", roomKind });
         expect(row.reason).toEqual({ alone: "You're not in this conversation.", besideRetry: "You're not in this conversation.", canRetry: false });
         expect(sender.lastFailure()).toMatchObject({ reason: "You're not in this conversation.", isRefused: true });
+    });
+
+    test("a forward refused because nobody there can be written to is told in the server's sentence, and its row in the neutral one", async () => {
+        const sentence = "This person isn't available in chat.";
+        const { sender } = await setup([refused("authz.dm_unavailable", sentence)], { roomKind: () => "person" });
+
+        const answer = await sender.sendForward(channel, "", 7, {
+            kind: "forward",
+            quoted: { id: 7, person_alias_guid: null, body: "Meet by the willow", created_at: "2026-12-07T09:00:00Z" }
+        });
+
+        expect(answer).toMatchObject({ ok: false, text: sentence });
+        expect(sender.pending(channel)[0].reason?.alone).toBe("You can't send messages here.");
     });
 
     test("a refusal in a channel, or in a room of no known kind, keeps the server's words", async () => {

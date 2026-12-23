@@ -39,7 +39,7 @@
 // draft. A send to the conversation found names the people chosen, and the platform refuses it if
 // somebody was added or left meanwhile: its words go back to their draft, and the person reads why.
 import { reactive, ref, shallowReactive, toRaw } from "vue";
-import { failedWords, isDoorUndecided, messageForError, peopleSearchFailed } from "../errors.partial";
+import { failedWords, isDoorUndecided, messageElsewhere, messageForError, peopleSearchFailed } from "../errors.partial";
 import { computeBackoff } from "../platformCall.partial";
 import { ChatError, ChatPerson, PersonRow, SidebarRow, TimelineMessage } from "../types.partial";
 import { createDrafts, Drafts, peoplePlace } from "./useDrafts.partial";
@@ -594,7 +594,7 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
         }
         const error = { code: "door.first_message_failed", severity: "failed" } as const;
         if (isFinalRefusal(result.error, true)) {
-            return fail(message, error, messageForError(result.error));
+            return fail(message, error, messageForError(result.error), messageElsewhere(result.error));
         }
         if (isLast) {
             return fail(message, error, notReadySentence, "The conversation is not ready yet. Your text is kept for your next message to them.");

@@ -1197,6 +1197,26 @@ describe("a call that rejects instead of answering", () => {
         expect(sends(calls)).toEqual([]);
     });
 
+    test("a message refused because nobody there can be written to is told in the toast by the server's sentence, once the person has left", async () => {
+        const reports: ChatError[] = [];
+        const { dependencies } = setup();
+        const door = deferred<DoorResult>();
+        dependencies.startConversation = () => door.promise;
+        dependencies.post = async () => ({ ok: false, error: { code: "authz.dm_unavailable", severity: "permission", roomKind: "person", text: "This person isn't available in chat." } });
+        dependencies.report = error => reports.push(error);
+        const dm = createDirectMessages(dependencies);
+        dm.choose(person(1));
+        await dm.open();
+
+        const first = dm.sendFirst("hello");
+        dm.close();
+        door.resolve({ code: "ok", channelGuid: created, isPending: false, message: null, personAliasGuid: null });
+        await first;
+        await settle();
+
+        expect(reports[0].text).toContain("could not be sent. This person isn't available in chat.");
+    });
+
     test("Rock's door rejecting after the person left tells them in the toast and keeps the text", async () => {
         let reject!: (reason: unknown) => void;
         const reports: ChatError[] = [];
