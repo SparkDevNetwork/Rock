@@ -115,9 +115,7 @@ namespace Rock.Blocks.Communication.Chat
         [BlockAction]
         public BlockActionResult EndDesktopSignIns( Guid personGuid )
         {
-            if ( !ChatSessionHelper.MayUseChat( RequestContext )
-                || !BlockCache.IsAuthorized( Authorization.ADMINISTRATE, RequestContext.CurrentPerson )
-                || !IsRockAdministrator() )
+            if ( !BlockCache.IsAuthorized( Authorization.ADMINISTRATE, RequestContext.CurrentPerson ) || !IsRockAdministrator() )
             {
                 return ActionForbidden( "You are not authorized to end desktop sign-ins." );
             }
@@ -194,11 +192,15 @@ namespace Rock.Blocks.Communication.Chat
             return refusal == null ? ActionOk() : ActionBadRequest( refusal );
         }
 
+        /// <summary>
+        /// Whether a Rock administrator is signed in, and not somebody who came by one's emailed link
+        /// or impersonates one.
+        /// </summary>
         private bool IsRockAdministrator()
         {
             var person = RequestContext.CurrentPerson;
 
-            return person != null && RoleCache.Get( Rock.SystemGuid.Group.GROUP_ADMINISTRATORS.AsGuid() )?.IsPersonInRole( person.Guid ) == true;
+            return person != null && ChatSessionHelper.MayUseChat( RequestContext ) && RoleCache.Get( Rock.SystemGuid.Group.GROUP_ADMINISTRATORS.AsGuid() )?.IsPersonInRole( person.Guid ) == true;
         }
 
         /// <summary>

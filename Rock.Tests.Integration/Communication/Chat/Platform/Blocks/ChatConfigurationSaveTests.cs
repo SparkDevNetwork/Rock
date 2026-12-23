@@ -30,6 +30,7 @@ using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Session;
 using Rock.Communication.Chat.Platform.Sync;
 using Rock.Data;
+using Rock.Enums.Security;
 using Rock.Jobs;
 using Rock.Model;
 using Rock.Tests.Integration.Communication.Chat.Platform.Doors;
@@ -389,6 +390,34 @@ DELETE FROM [AuthAuditLog] WHERE [PersonAliasId] IN ( SELECT [Id] FROM [PersonAl
                 Assert.IsTrue( ( ( ChatConfigurationInitializationBox ) block.GetObsidianBlockInitialization() ).MayConfirmRock );
                 Assert.AreEqual( HttpStatusCode.OK, block.ConfirmRockMoved().StatusCode );
                 Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.Read().State );
+            }
+        }
+
+        /// <summary>
+        /// Whoever opened an emailed link of a Rock administrator, or impersonates one, did not sign
+        /// in as that person.
+        /// </summary>
+        [TestMethod]
+        [DataRow( PersonSessionCreationSource.UserToken, false )]
+        [DataRow( PersonSessionCreationSource.UserToken, true )]
+        [DataRow( PersonSessionCreationSource.Impersonation, false )]
+        [DataRow( PersonSessionCreationSource.Impersonation, true )]
+        public void ARockAdministratorWhoDidNotSignInCannotTurnChatBackOn( PersonSessionCreationSource road, bool isMoved )
+        {
+            using ( ChatPlatformConfigurationService.OverrideDatabaseIdentity( "LIVE-SQL/Rock" ) )
+            using ( var scene = new ChatDoorScene() )
+            using ( ChatPlatformConfigurationService.OverrideDatabaseIdentity( isMoved ? "TEST-SQL/Rock" : "LIVE-SQL/Rock" ) )
+            using ( var rockContext = new RockContext() )
+            {
+                ChatPlatformConfigurationService.Change( rockContext, stored => stored.IsPausedAfterRestore = !isMoved );
+                var block = CreateBlock( rockContext );
+                block.RequestContext.PersonSession.CreationSource = road;
+                Assert.IsNotNull( block.RequestContext.CurrentPerson, "Rock takes the request for the administrator" );
+
+                Assert.IsFalse( ( ( ChatConfigurationInitializationBox ) block.GetObsidianBlockInitialization() ).MayConfirmRock );
+                Assert.AreEqual( HttpStatusCode.Forbidden, block.ConfirmRockMoved().StatusCode );
+                Assert.AreEqual( 0, scene.Platform.RockNames.Count );
+                Assert.AreEqual( ChatState.Paused, ChatPlatformConfigurationService.Read().State );
             }
         }
 
