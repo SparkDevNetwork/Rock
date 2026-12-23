@@ -21,6 +21,7 @@
     <Compile Remove="Handler\**\*.cs" />
     <Compile Remove="Swagger\**\*.cs" />
     <Compile Remove="Utility\**\*.cs" />
+    <Compile Include="Utility\RestUrlHelper.cs" />
     <Compile Remove="Validation\**\*.cs" />
   </ItemGroup>
 
