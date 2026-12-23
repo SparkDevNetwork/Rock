@@ -24,16 +24,12 @@ using System.Threading.Tasks;
 
 using Humanizer;
 
-using Microsoft.Extensions.DependencyInjection;
-
 using Newtonsoft.Json.Linq;
 
-using Rock.Bus.Locking;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Contract;
 using Rock.Communication.Chat.Platform.Session;
 using Rock.Communication.Chat.Platform.Sync;
-using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatShell;
@@ -1272,25 +1268,26 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// </remarks>
         private static (ConversationStart Start, Guid? ChannelGuid) CreateDirectMessage( RockContext rockContext, int callerId, IList<int> personIds, DirectMessageRead read, IEnumerable<int> enrolledPersonIds )
         {
-            var lockProvider = RockApp.Current.GetRequiredService<IDistributedLockProvider>();
+            var start = ConversationStart.Busy;
+            var channelGuid = Guid.NewGuid();
 
-            // Two people starting the same conversation at once, on any of the church's servers, make
-            // one: the second waits here until the first has saved, and then finds it.
-            using ( var startLock = lockProvider.TryAcquire( typeof( ChatDoorHelper ), "dm:" + string.Join( "-", personIds.OrderBy( id => id ) ), StartWait ) )
+            // The lock, the read and the save are one transaction. Two people starting the same
+            // conversation at once, on any of the church's servers, make one: the second waits until
+            // the first has committed, and then finds it.
+            rockContext.WrapTransactionIf( () =>
             {
-                if ( !startLock.IsAcquired )
+                if ( !TryLockStart( rockContext, personIds ) )
                 {
-                    return (ConversationStart.Busy, null);
+                    return false;
                 }
 
                 // Only one that was not there at the read counts: the caller has already passed over
                 // the others, which chat does not hold as a conversation of these people.
                 if ( LiveDirectMessagesOf( rockContext, callerId, personIds ).Select( g => g.Id ).ToList().Except( read.CandidateGroupIds ).Any() )
                 {
-                    return (ConversationStart.MadeByAnother, null);
+                    start = ConversationStart.MadeByAnother;
+                    return false;
                 }
-
-                var channelGuid = Guid.NewGuid();
 
                 // Named before the save, so the push follows the commit whether or not a request made it.
                 ChatPlatformSyncHelper.RecordGroupChange( rockContext, channelGuid );
@@ -1300,9 +1297,34 @@ namespace Rock.Communication.Chat.Platform.Doors
                 }
 
                 AddDirectMessageGroup( rockContext, channelGuid, personIds );
+                start = TrySave( rockContext ) ? ConversationStart.Made : ConversationStart.Refused;
 
-                return TrySave( rockContext ) ? (ConversationStart.Made, channelGuid) : (ConversationStart.Refused, ( Guid? ) null);
-            }
+                return start == ConversationStart.Made;
+            } );
+
+            return (start, start == ConversationStart.Made ? channelGuid : ( Guid? ) null);
+        }
+
+        /// <summary>
+        /// Takes the lock on starting a conversation of these people, waiting a short while for
+        /// another start that holds it.
+        /// </summary>
+        /// <param name="rockContext">The context, in the transaction the lock is to end with.</param>
+        /// <param name="personIds">Everyone in the conversation.</param>
+        /// <returns>True when it is held.</returns>
+        /// <remarks>
+        /// It is SQL Server's own and the transaction's, rather than Rock's distributed lock, which a
+        /// church can switch off: then every start would be granted it, and two would make two.
+        /// </remarks>
+        private static bool TryLockStart( RockContext rockContext, IEnumerable<int> personIds )
+        {
+            var key = typeof( ChatDoorHelper ).FullName + ":dm:" + string.Join( "-", personIds.OrderBy( id => id ) );
+
+            // 0 and 1 mean granted; a negative value means it was not in time, or an error.
+            return rockContext.Database.SqlQuery<int>(
+                "DECLARE @Result int; EXEC @Result = sys.sp_getapplock @Resource = @p0, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = @p1; SELECT @Result;",
+                key,
+                ( int ) StartWait.TotalMilliseconds ).Single() >= 0;
         }
 
         /// <summary>

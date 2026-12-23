@@ -22,8 +22,10 @@ using System.Threading.Tasks;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
+using Rock.Bus.Locking;
 using Rock.Communication.Chat.Platform.Doors;
 using Rock.Communication.Chat.Platform.Sync;
+using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
 using Rock.Tests.Integration.Communication.Chat.Platform.Sync;
@@ -45,9 +47,9 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
     ///     </para>
     ///     <para>
     ///         A new group's Guid is its own and says nothing of its people, so a conversation deleted
-    ///         in Rock is never met again. Two people starting the same one at once wait on a lock
-    ///         every Rock server shares, and the second finds the first's. These tests run against a stand-in for the
-    ///         chat platform, which answers every push at once unless a test slows it.
+    ///         in Rock is never met again. Two people starting the same one at once wait on a lock in
+    ///         the database, and the second finds the first's. These tests run against a stand-in for
+    ///         the chat platform, which answers every push at once unless a test slows it.
     ///     </para>
     /// </remarks>
     [TestClass]
@@ -130,9 +132,12 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         }
 
         [TestMethod]
-        public void TwoStartingTheSameConversationAtOnceMakeOneGroup()
+        [DataRow( false )]
+        [DataRow( true )]
+        public void TwoStartingTheSameConversationAtOnceMakeOneGroup( bool isRockLockingOff )
         {
             using ( var scene = new ChatDoorScene() )
+            using ( isRockLockingOff ? new RockLockingOff() : null )
             {
                 var ada = scene.AddChatPerson( "Ada", isOpenDmAllowed: true );
                 var bo = scene.AddChatPerson( "Bo", isOpenDmAllowed: true );
@@ -158,15 +163,19 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
 
         /// <summary>
         /// A start that was read before another one saved waits for it and answers the one it made,
-        /// and one that waits too long makes nothing.
+        /// and one that waits too long makes nothing, also where the church switched Rock's own
+        /// locking off.
         /// </summary>
         [TestMethod]
         [Timeout( 60000 )]
-        [DataRow( true )]
-        [DataRow( false )]
-        public void AStartBehindAnotherOfTheSamePeopleUsesItsConversationOrMakesNone( bool isOtherFinished )
+        [DataRow( true, false )]
+        [DataRow( false, false )]
+        [DataRow( true, true )]
+        [DataRow( false, true )]
+        public void AStartBehindAnotherOfTheSamePeopleUsesItsConversationOrMakesNone( bool isOtherFinished, bool isRockLockingOff )
         {
             using ( var scene = new ChatDoorScene() )
+            using ( isRockLockingOff ? new RockLockingOff() : null )
             using ( var other = new RockContext() )
             {
                 var ada = scene.AddChatPerson( "Ada" );
@@ -1565,6 +1574,30 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         }
 
         #endregion A workflow's channel post
+
+        /// <summary>
+        /// Rock as it runs with its DisableDistributedLocking setting on: the same services, but
+        /// every distributed lock is granted to everyone.
+        /// </summary>
+        private sealed class RockLockingOff : IServiceProvider, IDisposable
+        {
+            private readonly RockApp _app = RockApp.Current;
+
+            public RockLockingOff()
+            {
+                RockApp.Current = new RockApp( this );
+            }
+
+            public object GetService( Type serviceType )
+            {
+                return serviceType == typeof( IDistributedLockProvider ) ? new NoOpDistributedLockProvider() : _app.GetService( serviceType );
+            }
+
+            public void Dispose()
+            {
+                RockApp.Current = _app;
+            }
+        }
 
     }
 }
