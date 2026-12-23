@@ -183,6 +183,7 @@ SELECT @p0, a.[Id], 0, 'View', 'D', 0, g.[Id], NEWID() FROM [AIAgent] a, [Group]
         [IsolatedTestDatabase]
         public void ChatTurnedOffWhileAnotherServerStartsIsNotWokenAgain()
         {
+            using ( ChatSyncProjectionFixture.KeepRouteTable() )
             using ( ChatPlatformConfigurationService.OverrideDatabaseIdentity( "LIVE-SQL/Rock" ) )
             using ( var context = new RockContext() )
             {
@@ -254,6 +255,7 @@ SELECT @p0, a.[Id], 0, 'View', 'D', 0, g.[Id], NEWID() FROM [AIAgent] a, [Group]
         [IsolatedTestDatabase]
         public void AJobStaffGaveOtherWorkIsReportedAtTheNextStart()
         {
+            using ( ChatSyncProjectionFixture.KeepRouteTable() )
             using ( ChatPlatformConfigurationService.OverrideDatabaseIdentity( "LIVE-SQL/Rock" ) )
             using ( var context = new RockContext() )
             {
@@ -297,6 +299,7 @@ SELECT @p0, a.[Id], 0, 'View', 'D', 0, g.[Id], NEWID() FROM [AIAgent] a, [Group]
         [IsolatedTestDatabase]
         public void StaffFindWhatChatShipsInRocksListsOnlyWhileChatIsAwake()
         {
+            using ( ChatSyncProjectionFixture.KeepRouteTable() )
             using ( ChatPlatformConfigurationService.OverrideDatabaseIdentity( "LIVE-SQL/Rock" ) )
             {
                 var chats = new[]
