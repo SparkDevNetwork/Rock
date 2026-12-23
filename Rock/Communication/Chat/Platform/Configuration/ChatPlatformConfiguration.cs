@@ -166,12 +166,30 @@ namespace Rock.Communication.Chat.Platform.Configuration
         /// Whether the organization wants chat on. Only turning chat on or off changes it: neither a
         /// subscription that ends nor a pause does, so nothing but a person turns chat back on.
         /// </summary>
-        public bool IsWanted { get; set; }
+        /// <remarks>
+        /// Settings that name a tenant and say nothing of this are from before it was kept, when an
+        /// organization that was set up had chat on. They still turn up where nothing could read them
+        /// during the update and they were repaired afterwards.
+        /// </remarks>
+        public bool IsWanted
+        {
+            get => _isWanted ?? TenantId.HasValue;
+            set => _isWanted = value;
+        }
+
+        private bool? _isWanted;
 
         /// <summary>
-        /// Whether the chat platform last said that people may use this organization's chat.
+        /// Whether the chat platform last said that people may use this organization's chat. Where
+        /// nothing is stored of it, as for <see cref="IsWanted"/>.
         /// </summary>
-        public bool IsDoorOpen { get; set; }
+        public bool IsDoorOpen
+        {
+            get => _isDoorOpen ?? TenantId.HasValue;
+            set => _isDoorOpen = value;
+        }
+
+        private bool? _isDoorOpen;
 
         /// <summary>
         /// How many times the platform has closed this organization's chat, as it last said. A
