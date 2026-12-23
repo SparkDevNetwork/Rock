@@ -271,7 +271,7 @@ namespace Rock.Communication.Chat.Platform.Doors
             // The client sends its message to whichever conversation is answered here, so none is
             // while chat may still hold somebody there who has left it. Each person is asked for by
             // their primary alias, since chat may not know an older one the client chose them by.
-            var (existing, refusal) = await ConversationHeldAlikeAsync( rockContext, open, caller, others.Select( o => read.People[o.PersonId].PrimaryAliasGuid ), ChatPlatformSyncHelper.AwaitedPushBudget ).ConfigureAwait( false );
+            var (existing, refusal) = await ConversationHeldAlikeAsync( rockContext, open, caller, others.Select( o => read.People[o.PersonId].PrimaryAliasGuid ), () => ChatPlatformSyncHelper.AwaitedPushBudget ).ConfigureAwait( false );
             switch ( refusal )
             {
                 case null:
@@ -808,7 +808,7 @@ namespace Rock.Communication.Chat.Platform.Doors
                         // Both may only just have been enrolled, so their own rows go with the push.
                         personIds.ForEach( id => ChatPlatformSyncHelper.RecordPersonChange( rockContext, id ) );
 
-                        var (conversation, refusal) = await ConversationHeldAlikeAsync( rockContext, read.Existing, people[0], new[] { people[1].PrimaryAliasGuid.Value }, Remaining( stopwatch ) ).ConfigureAwait( false );
+                        var (conversation, refusal) = await ConversationHeldAlikeAsync( rockContext, read.Existing, people[0], new[] { people[1].PrimaryAliasGuid.Value }, () => Remaining( stopwatch ) ).ConfigureAwait( false );
                         if ( refusal.HasValue )
                         {
                             return NotSent( refusal.Value );
@@ -1038,7 +1038,7 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// <param name="conversations">The conversations Rock holds as theirs.</param>
         /// <param name="writer">The person writing, whom the platform is asked as.</param>
         /// <param name="otherAliasGuids">The other people.</param>
-        /// <param name="pushBudget">How long to wait for the push.</param>
+        /// <param name="remaining">How long the caller can still wait, asked before each of the two calls.</param>
         /// <returns>The conversation, or why none may be used.</returns>
         /// <remarks>
         /// Rock's push says who is in a conversation and cannot say who has left it: that is another
@@ -1048,18 +1048,19 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// Rock holds it as theirs too: a guess would put the words where nobody looks for them, or
         /// where somebody who has left still reads.
         /// </remarks>
-        private static async Task<(ExistingConversation Conversation, ConversationRefusal? Refusal)> ConversationHeldAlikeAsync( RockContext rockContext, List<ExistingConversation> conversations, Person writer, IEnumerable<Guid> otherAliasGuids, TimeSpan pushBudget )
+        private static async Task<(ExistingConversation Conversation, ConversationRefusal? Refusal)> ConversationHeldAlikeAsync( RockContext rockContext, List<ExistingConversation> conversations, Person writer, IEnumerable<Guid> otherAliasGuids, Func<TimeSpan> remaining )
         {
             // Named for this context's commit, because nothing about them changed for a save hook to
             // see and a workflow saves outside any request, which the hooks do not push.
             conversations.ForEach( c => ChatPlatformSyncHelper.RecordGroupChange( rockContext, c.Guid ) );
             rockContext.SaveChanges();
-            if ( await ChatPlatformSyncHelper.FlushAsync( rockContext, pushBudget ).ConfigureAwait( false ) != ChatPlatformSyncHelper.PushOutcome.Applied )
+            if ( await ChatPlatformSyncHelper.FlushAsync( rockContext, remaining() ).ConfigureAwait( false ) != ChatPlatformSyncHelper.PushOutcome.Applied )
             {
                 return (null, ConversationRefusal.NotTaken);
             }
 
-            using ( var timeout = new CancellationTokenSource( ChatPlatformSyncHelper.AwaitedPushBudget ) )
+            var left = remaining();
+            using ( var timeout = new CancellationTokenSource( left < ChatPlatformSyncHelper.AwaitedPushBudget ? left : ChatPlatformSyncHelper.AwaitedPushBudget ) )
             {
                 try
                 {
