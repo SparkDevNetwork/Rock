@@ -362,14 +362,27 @@ namespace Rock.Jobs
 
                 // Both before anything is read: the copy then holds what was saved before it began, and
                 // was read after the closing it names.
-                var copy = new ChatSyncCopy { SubmissionId = submissionId, DoorEpoch = client.ReadDoorEpoch() };
-                var previousCopy = Keep( () => ChatPlatformConfigurationService.BeginSyncCopy( configuration.TenantId, copy ) );
+                if ( !client.TryReadDoorEpoch( out var doorEpoch, out failure ) )
+                {
+                    return new RunResult
+                    {
+                        IsFailure = true,
+                        Message = "Nothing was submitted, because " + failure
+                    };
+                }
 
-                var projection = Project( rockContext, configuration );
+                var copy = new ChatSyncCopy { SubmissionId = submissionId, DoorEpoch = doorEpoch };
+                var begun = Keep( () => ChatPlatformConfigurationService.BeginSyncCopy( configuration.TenantId, copy ) );
+                var previousCopy = begun.Previous;
+
+                // One that could not be stored covers nothing, and goes with the settings at hand.
+                var settings = begun.Settings ?? configuration;
+
+                var projection = Project( rockContext, settings );
                 var rowCounts = projection.RowCounts;
 
                 // A first load is the largest copy there is, and never goes ahead of anybody else's.
-                var isUrgent = isManualRun && configuration.AppliedSyncCopy != null;
+                var isUrgent = isManualRun && settings.AppliedSyncCopy != null;
 
                 // Built after the payload, so the counts are the rows actually written.
                 var headers = ChatPlatformSyncHelper.BuildSubmissionHeaders(

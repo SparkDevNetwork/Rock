@@ -294,9 +294,15 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 Run( scene.Platform );
 
                 var progress = ChatPlatformSyncHelper.ReadProgress();
-                Assert.IsNull( progress.RequiredSince, "the copy whose answer was lost was read after they went" );
-                Assert.AreEqual( Guid.Parse( scene.Copies[0].SubmissionId ), progress.SubmissionId );
+                Assert.AreEqual( Guid.Parse( scene.Copies[0].SubmissionId ), progress.SubmissionId, "the copy whose answer was lost" );
                 Assert.AreEqual( scene.Copies[0].SubmissionId, scene.Lists.Last().AfterSubmission );
+                Assert.IsTrue( progress.IsAgeListTaken );
+                Assert.IsNotNull( progress.RequiredSince, "a newer copy was sent, and once it is applied the list belongs to the one before it" );
+
+                scene.Platform.StatusAnswer = null;
+                Run( scene.Platform );
+                Assert.IsNull( ChatPlatformSyncHelper.ReadProgress().RequiredSince );
+                Assert.AreEqual( scene.Copies.Last().SubmissionId, scene.Lists.Last().AfterSubmission );
             }
         }
 
@@ -380,6 +386,96 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
 
                 CollectionAssert.AreEqual( new[] { null, null, "1", null }, scene.Copies.Select( c => c.Urgent ).ToList(),
                     "the first was not applied, so the second is still a first load, and the schedule is never urgent" );
+            }
+        }
+
+        /// <summary>
+        /// A copy covers what was saved before it began, so it must hold the settings of that moment
+        /// and not those the run was started with.
+        /// </summary>
+        [TestMethod]
+        public void ASettingSavedWhileTheRunSignsInIsInTheCopyThatCoversIt()
+        {
+            using ( var scene = new RequiredSyncScene() )
+            {
+                scene.Start( false );
+                scene.Platform.OnExchange = () =>
+                {
+                    scene.Platform.OnExchange = null;
+                    var changed = ChatPlatformConfigurationService.Read();
+                    changed.AreChatProfilesVisible = !changed.AreChatProfilesVisible;
+                    ChatPlatformConfigurationService.SaveChurchSettings( changed, new[] { "AreChatProfilesVisible" } );
+                };
+
+                Run( scene.Platform );
+                Assert.IsNull( ChatPlatformSyncHelper.ReadProgress().RequiredSince, "the copy began after it was saved" );
+
+                Run( scene.Platform );
+                string People( RecordedRequest copy ) => JObject.Parse( copy.Body )["aliases"].ToString();
+                Assert.AreEqual( People( scene.Copies[1] ), People( scene.Copies[0] ), "so it holds it" );
+            }
+        }
+
+        /// <summary>
+        /// A removal is stored a moment after the save it was in, and only Rock's memory holds it
+        /// until then.
+        /// </summary>
+        [TestMethod]
+        public void ARemovalARestartLostFromMemoryIsGoneFromTheCopyEveryStartRequires()
+        {
+            using ( var scene = new RequiredSyncScene() )
+            {
+                scene.Start( false );
+                scene.Fixture.DeleteMember( scene.Room, scene.Leaver );
+                using ( var rockContext = new RockContext() )
+                {
+                    Thread.Sleep( 1000 );
+                    ChatPlatformConfigurationService.Change( rockContext, stored => stored.SyncRequiredSince = null );
+                }
+
+                scene.Start();
+                ChatPlatformSyncHelper.FollowRequiredSync( true );
+                Assert.IsTrue( SpinWait.SpinUntil( () => scene.Copies.Count > 0, TimeSpan.FromSeconds( 20 ) ), "a start is followed by a copy" );
+                WaitUntilApplied();
+
+                Assert.IsFalse( scene.IsLeaverIn( scene.Copies.Single() ) );
+            }
+        }
+
+        /// <summary>
+        /// Taken for a platform that cannot count its closings, it would send a copy that can never
+        /// open a closed chat.
+        /// </summary>
+        [TestMethod]
+        public void ARunThatCannotLearnTheClosingSendsNothingAndIsStillWaitedFor()
+        {
+            using ( var scene = new RequiredSyncScene() )
+            {
+                scene.Start( false );
+                Require();
+                scene.Platform.AccessFailure = "XX000";
+                var result = Run( scene.Platform );
+
+                Assert.IsTrue( result.IsFailure, result.Message );
+                Assert.AreEqual( 0, scene.Copies.Count );
+                Assert.IsNotNull( ChatPlatformSyncHelper.ReadProgress().RequiredSince );
+                Assert.IsNotNull( ChatPlatformSyncHelper.ReadProgress().Failure );
+                Assert.IsNull( ChatPlatformConfigurationService.Read().LastSyncCopy, "nothing of it began" );
+            }
+        }
+
+        [TestMethod]
+        public void SignInsThatAreRefusedAgainAndAgainAreTriedLessAndLessOften()
+        {
+            using ( var scene = new RequiredSyncScene() )
+            {
+                scene.Platform.IsSignInRefused = true;
+                Require();
+                Thread.Sleep( 5000 );
+
+                // Waits of 0.1, 0.2, 0.4 seconds and so on leave room for six; ones that begin again, for dozens.
+                var tries = scene.Results.Count;
+                Assert.IsTrue( tries >= 2 && tries <= 8, "it was tried " + tries + " times" );
             }
         }
 
@@ -943,6 +1039,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 {
                     _results.Add( Run( Platform ) );
                 }
+
+                ChatPlatformSyncHelper.FollowRequiredSync( isRunEnded: true );
             }
 
             public void Dispose()
@@ -1115,6 +1213,21 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             public long? AccessEpoch { get; set; }
 
             /// <summary>
+            /// The database code the platform fails that question with, or null where it does not.
+            /// </summary>
+            public string AccessFailure { get; set; }
+
+            /// <summary>
+            /// Whether the platform refuses the church's credential.
+            /// </summary>
+            public bool IsSignInRefused { get; set; }
+
+            /// <summary>
+            /// What happens in Rock while a run signs in.
+            /// </summary>
+            public Action OnExchange { get; set; }
+
+            /// <summary>
             /// How many more full copies it is too busy to take.
             /// </summary>
             public int BusyAnswers { get; set; }
@@ -1167,11 +1280,29 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
 
                 string answer;
 
+                if ( path == "/functions/v1/token-exchange" && IsSignInRefused )
+                {
+                    return Task.FromResult( new HttpResponseMessage( HttpStatusCode.Unauthorized )
+                    {
+                        Content = new StringContent( "{\"error\":{\"code\":\"auth.invalid_token\"}}", System.Text.Encoding.UTF8, "application/json" )
+                    } );
+                }
+
+                if ( path == AccessPath && ( AccessFailure != null || !AccessEpoch.HasValue ) )
+                {
+                    // The second is what a platform from before the question says of a function it lacks.
+                    return Task.FromResult( new HttpResponseMessage( AccessFailure != null ? HttpStatusCode.InternalServerError : HttpStatusCode.NotFound )
+                    {
+                        Content = new StringContent( "{\"code\":\"" + ( AccessFailure ?? "PGRST202" ) + "\",\"message\":\"made up\"}", System.Text.Encoding.UTF8, "application/json" )
+                    } );
+                }
+
                 if ( path == "/functions/v1/token-exchange" )
                 {
+                    OnExchange?.Invoke();
                     answer = "{\"access_token\":\"" + ExchangedToken + "\",\"token_type\":\"bearer\",\"expires_in\":300}";
                 }
-                else if ( path == AccessPath && AccessEpoch.HasValue )
+                else if ( path == AccessPath )
                 {
                     answer = "{\"is_open\":true,\"reason\":null,\"epoch\":" + AccessEpoch + ",\"settled\":true,\"service_ends_at\":null,\"rock_identity\":null}";
                 }

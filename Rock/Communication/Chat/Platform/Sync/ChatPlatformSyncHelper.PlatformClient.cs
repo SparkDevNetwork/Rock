@@ -110,6 +110,9 @@ namespace Rock.Communication.Chat.Platform.Sync
             // Postgres's code for the call it ended to free another of a deadlock, rolled back whole too.
             private const string DeadlockCode = "40P01";
 
+            // The data API's code for a function the platform does not have.
+            private const string MissingFunctionCode = "PGRST202";
+
             private readonly ChatPlatformConfiguration _configuration;
 
             private readonly HttpMessageHandler _handler;
@@ -423,22 +426,32 @@ namespace Rock.Communication.Chat.Platform.Sync
             /// Asks how many times the platform has closed this church's chat. Asked before a full copy
             /// is read, so that the copy can say which closing it was read after.
             /// </summary>
-            /// <returns>The count, or null where the platform names none. Without it a copy is taken as ever, and only cannot open a closed chat.</returns>
-            public long? ReadDoorEpoch()
+            /// <param name="epoch">The count, or null on a platform from before it was kept, which takes a copy without it.</param>
+            /// <param name="failure">Why it is not known, or null where it is.</param>
+            /// <returns>True where a copy may be read.</returns>
+            public bool TryReadDoorEpoch( out long? epoch, out string failure )
             {
-                long? epoch = null;
+                long? count = null;
+                string problem = null;
 
-                SendWithRetry(
+                var unreached = SendWithRetry(
                     () => BuildDataRequest( AccessPath, new StringContent( "{}", Encoding.UTF8, "application/json" ) ),
                     ( response, statusCode, body ) =>
                     {
                         if ( response.IsSuccessStatusCode && body?["epoch"]?.Type == JTokenType.Integer )
                         {
-                            epoch = ( long ) body["epoch"];
+                            count = ( long ) body["epoch"];
+                        }
+                        else if ( ( string ) body?["code"] != MissingFunctionCode )
+                        {
+                            problem = "the chat platform did not say whether chat is open: " + ( ( string ) body?["message"] ?? "HTTP " + statusCode );
                         }
                     } );
 
-                return epoch;
+                epoch = count;
+                failure = unreached == null ? problem : "the chat platform could not be reached to ask whether chat is open: " + unreached;
+
+                return failure == null;
             }
 
             /// <summary>

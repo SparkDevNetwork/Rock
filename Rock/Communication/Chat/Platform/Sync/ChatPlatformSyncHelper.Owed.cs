@@ -39,8 +39,8 @@ namespace Rock.Communication.Chat.Platform.Sync
     /// </summary>
     /// <remarks>
     /// Only the keys are held, never the rows, so what is sent is always what Rock says now. They
-    /// are held in memory: a restart of Rock loses them, and the next full sync states them. A full
-    /// sync that is itself required is stored instead, and is followed here until it is applied.
+    /// are held in memory: a restart of Rock loses them, and the full sync that every start requires
+    /// states them. A required full sync is stored, and is followed here until it is applied.
     /// </remarks>
     public static partial class ChatPlatformSyncHelper
     {
@@ -328,7 +328,8 @@ namespace Rock.Communication.Chat.Platform.Sync
 
         /// <summary>
         /// The one loop that has full syncs follow each other while the settings say that one is
-        /// required. What is required is stored, never held here, so a restart loses nothing.
+        /// required. What is required is stored, and every start of Rock requires one more, so a
+        /// restart loses nothing.
         /// </summary>
         private sealed class RequiredSync
         {
@@ -456,6 +457,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                 var delay = firstDelay;
                 var sinceRun = new Stopwatch();
                 DateTimeOffset? runFor = null;
+                DateTimeOffset? lastEndedAt = null;
 
                 while ( !_isForgotten )
                 {
@@ -485,9 +487,13 @@ namespace Rock.Communication.Chat.Platform.Sync
                         }
 
                         // A new change is copied at once. One whose run was turned away, because the
-                        // job was still busy with the copy before, soon after that one ends.
+                        // job was still busy with the copy before, soon after that one ends. A run that
+                        // ended before it began a copy, as one that could not sign in, failed.
                         var isNew = required.Since != runFor;
-                        if ( isNew || ( isRunEnded && !required.IsBegun ) )
+                        var isCopyEnded = isRunEnded && required.LastBeganAt != lastEndedAt;
+                        lastEndedAt = isRunEnded ? required.LastBeganAt : lastEndedAt;
+
+                        if ( isNew || ( isCopyEnded && !( required.LastBeganAt > required.Since ) ) )
                         {
                             delay = firstDelay;
                         }
@@ -497,11 +503,11 @@ namespace Rock.Communication.Chat.Platform.Sync
 
                         if ( wait <= TimeSpan.Zero )
                         {
-                            RunOnce();
-
                             delay = isNew ? firstDelay : Shorter( delay + delay, LongestRequiredSyncDelay );
                             runFor = required.Since;
                             sinceRun.Restart();
+
+                            RunOnce();
                             continue;
                         }
                     }
@@ -517,25 +523,25 @@ namespace Rock.Communication.Chat.Platform.Sync
             }
 
             /// <summary>
-            /// Reads since when a full copy is required, whether one was begun since, and how long the
-            /// next must still wait. None is required where nothing may be sent: that ends with a
+            /// Reads since when a full copy is required, when the last one began, and how long the next
+            /// must still wait. None is required where nothing may be sent: that ends with a
             /// request of its own.
             /// </summary>
-            private static (DateTimeOffset? Since, bool IsBegun, TimeSpan Wait) ReadRequired()
+            private static (DateTimeOffset? Since, DateTimeOffset? LastBeganAt, TimeSpan Wait) ReadRequired()
             {
                 using ( var rockContext = RockApp.Current.CreateRockContext() )
                 {
                     var configuration = ChatPlatformConfigurationService.ReadSaved( rockContext );
                     if ( !configuration.SyncRequiredSince.HasValue || !configuration.IsSyncKept )
                     {
-                        return (null, false, TimeSpan.Zero);
+                        return (null, null, TimeSpan.Zero);
                     }
 
                     var untilDue = configuration.SyncDueAt.HasValue ? configuration.SyncDueAt.Value - rockContext.ReadDatabaseTime() : TimeSpan.Zero;
                     var untilAdvised = configuration.SyncBackoffUntil.HasValue ? configuration.SyncBackoffUntil.Value - DateTimeOffset.UtcNow : TimeSpan.Zero;
 
                     return (configuration.SyncRequiredSince,
-                        configuration.LastSyncCopy?.BeganAt > configuration.SyncRequiredSince,
+                        configuration.LastSyncCopy?.BeganAt,
                         untilDue > untilAdvised ? untilDue : untilAdvised);
                 }
             }
@@ -770,14 +776,26 @@ namespace Rock.Communication.Chat.Platform.Sync
         /// Has full syncs follow each other while one is required. Called after each change that
         /// requires one, at the end of each run, and at every start of Rock. Returns at once.
         /// </summary>
-        /// <param name="isRockStarting">Whether Rock is starting, which goes on with what was required before.</param>
+        /// <param name="isRockStarting">Whether Rock is starting, which requires a full sync of its own.</param>
         /// <param name="isRunEnded">Whether a run has just ended.</param>
         internal static void FollowRequiredSync( bool isRockStarting = false, bool isRunEnded = false )
         {
             var held = Volatile.Read( ref _override );
             _isRockUp |= isRockStarting && held == null;
 
-            if ( held == null ? _isRockUp : held.RunRequiredSync != null )
+            var canRun = held == null ? _isRockUp : held.RunRequiredSync != null;
+            if ( !canRun )
+            {
+                return;
+            }
+
+            if ( isRockStarting )
+            {
+                // Whatever is stored, since what the process before held in memory went with it: a
+                // removal just saved, or a change it was still sending. The loop follows once stored.
+                Volatile.Read( ref _requiredSync ).Ask( false );
+            }
+            else
             {
                 Volatile.Read( ref _requiredSync ).Follow( isRunEnded );
             }

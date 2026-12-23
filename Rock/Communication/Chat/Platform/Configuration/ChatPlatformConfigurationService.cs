@@ -496,14 +496,19 @@ SELECT COALESCE(
         /// </summary>
         /// <param name="tenantId">The tenant it is for.</param>
         /// <param name="copy">The copy, which is given the time it begins.</param>
-        /// <returns>The copy begun before it, or null where there was none.</returns>
-        internal static ChatSyncCopy BeginSyncCopy( Guid? tenantId, ChatSyncCopy copy )
+        /// <returns>
+        /// The settings the copy is to be read with, taken in the same step, so that none saved before
+        /// it began is missing from it, and the copy begun before it, or null where there was none.
+        /// The settings are null where they are another tenant's by now, and nothing was stored.
+        /// </returns>
+        internal static (ChatPlatformConfiguration Settings, ChatSyncCopy Previous) BeginSyncCopy( Guid? tenantId, ChatSyncCopy copy )
         {
+            ChatPlatformConfiguration settings;
             ChatSyncCopy previous = null;
 
             using ( var context = RockApp.Current.CreateRockContext() )
             {
-                Change( context, stored =>
+                settings = Change( context, stored =>
                 {
                     copy.BeganAt = After( After( context.ReadDatabaseTime(), stored.LastSyncCopy?.BeganAt ), stored.SyncRequiredSince );
 
@@ -515,7 +520,7 @@ SELECT COALESCE(
                 } );
             }
 
-            return previous;
+            return (settings.TenantId == tenantId ? settings : null, previous);
         }
 
         /// <summary>
@@ -547,8 +552,8 @@ SELECT COALESCE(
         }
 
         /// <summary>
-        /// Stores how a full sync ended. Nothing waits for a full copy any more once one read after the
-        /// last request is applied and the platform holds the age list that belongs to it.
+        /// Stores how a full sync ended. Nothing waits for a full copy any more once the newest one,
+        /// read after the last request, is applied and the platform holds the age list that belongs to it.
         /// </summary>
         /// <param name="tenantId">The tenant it was for.</param>
         /// <param name="listedAfter">The copy the platform's age list was read after, or null where it took none.</param>
@@ -572,7 +577,9 @@ SELECT COALESCE(
 
                 applied.IsAgeListTaken |= applied.SubmissionId == listedAfter;
 
-                if ( applied.IsAgeListTaken && applied.BeganAt > stored.SyncRequiredSince )
+                // Not while a newer copy may still be applied: the list would then belong to the one before.
+                var isNewest = applied.SubmissionId == stored.LastSyncCopy?.SubmissionId;
+                if ( isNewest && applied.IsAgeListTaken && applied.BeganAt > stored.SyncRequiredSince )
                 {
                     stored.SyncRequiredSince = null;
                     stored.SyncDueAt = null;
