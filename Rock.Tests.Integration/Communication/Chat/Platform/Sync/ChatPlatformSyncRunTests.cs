@@ -350,6 +350,67 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 ChatPlatformSyncHelper.FollowRequiredSync();
                 Assert.IsTrue( WaitUntilApplied().IsAgeListTaken );
                 Assert.IsNull( ChatPlatformSyncHelper.ReadProgress().Failure );
+                Assert.AreEqual( 1, scene.Copies.Count, "only the list was missing, so only the list is sent again" );
+            }
+        }
+
+        /// <summary>
+        /// A newer copy each time would begin the platform's work again each time, and none would ever
+        /// be seen applied.
+        /// </summary>
+        [TestMethod]
+        public void APlatformThatAlwaysTakesLongerThanARunWaitsIsSentOneCopyAndAskedAfterIt()
+        {
+            using ( var scene = new RequiredSyncScene() )
+            {
+                // A run asks twenty times at most, and then ends.
+                scene.Platform.ReadsUntilApplied = 23;
+
+                RemoveAndRequire( scene.Room, scene.Leaver );
+                var progress = WaitUntilApplied();
+
+                Assert.AreEqual( 1, scene.Copies.Count );
+                Assert.IsFalse( scene.IsLeaverIn( scene.Copies[0] ) );
+                Assert.AreEqual( Guid.Parse( scene.Copies[0].SubmissionId ), progress.SubmissionId );
+                Assert.AreEqual( scene.Copies[0].SubmissionId, scene.Lists.Last().AfterSubmission );
+                Assert.IsTrue( progress.IsAgeListTaken );
+                Assert.IsTrue( scene.Results.All( r => !r.IsFailure ), "waiting is no failure" );
+                Assert.AreEqual( 5, scene.Results.Count, "one that sent it, three that found it waiting and one that found it applied" );
+            }
+        }
+
+        /// <summary>
+        /// Only a copy that holds the change and may still be applied is worth waiting for.
+        /// </summary>
+        [TestMethod]
+        [DataRow( "failed", false )]
+        [DataRow( "refused", false )]
+        [DataRow( null, false )]
+        [DataRow( "accepted", true )]
+        [DataRow( "applied", true )]
+        public void ACopyThatCannotCoverTheChangeIsFollowedByANewOne( string status, bool isOlderThanTheChange )
+        {
+            using ( var scene = new RequiredSyncScene() )
+            {
+                scene.Start( false );
+                if ( !isOlderThanTheChange )
+                {
+                    Require();
+                }
+
+                var sent = new ChatSyncCopy { SubmissionId = Guid.NewGuid() };
+                ChatPlatformConfigurationService.BeginSyncCopy( ChatPlatformConfigurationService.Read().TenantId, sent );
+                if ( isOlderThanTheChange )
+                {
+                    Require();
+                }
+
+                scene.Platform.StatusAnswer = new JObject { ["submission_id"] = sent.SubmissionId.ToString(), ["status"] = status };
+                Run( scene.Platform, true );
+
+                Assert.AreEqual( 1, scene.Copies.Count );
+                Assert.AreNotEqual( sent.SubmissionId.ToString(), scene.Copies[0].SubmissionId );
+                Assert.IsNotNull( ChatPlatformSyncHelper.ReadProgress().RequiredSince );
             }
         }
 
@@ -1037,7 +1098,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             {
                 lock ( _results )
                 {
-                    _results.Add( Run( Platform ) );
+                    // As Run Now does it, which is how Rock asks for one.
+                    _results.Add( Run( Platform, true ) );
                 }
 
                 ChatPlatformSyncHelper.FollowRequiredSync( isRunEnded: true );
@@ -1070,7 +1132,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         {
             using ( var rockContext = new RockContext() )
             {
-                return ChatPlatformSync.Run( rockContext, ChatPlatformConfigurationService.Read(), isManualRun, handler );
+                return ChatPlatformSync.Run( rockContext, ChatPlatformConfigurationService.Read(), isManualRun, handler, _ => { } );
             }
         }
 
@@ -1205,6 +1267,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             /// </summary>
             private string _previousOutcome = "null";
 
+            private readonly HashSet<string> _recorded = new HashSet<string>();
+
             public bool IsKeptOutSuperseded { get; set; }
 
             /// <summary>
@@ -1253,6 +1317,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             /// What became of the submission, or null where it was applied.
             /// </summary>
             public JObject StatusAnswer { get; set; }
+
+            /// <summary>
+            /// How often it must be asked after each full copy before it has applied it.
+            /// </summary>
+            public int ReadsUntilApplied { get; set; }
 
             /// <summary>
             /// What the acknowledgement says became of the submission before.
@@ -1318,6 +1387,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                     OnSubmit?.Invoke();
 
                     var submissionId = request.Headers.GetValues( "x-sync-submission-id" ).First();
+                    _recorded.Add( submissionId );
                     var outcome = "{\"submission_id\":\"" + submissionId + "\",\"status\":" + ( SubmitRefusal == null ? "\"accepted\",\"error_code\":null" : "\"refused\",\"error_code\":\"" + SubmitRefusal + "\"" );
                     answer = outcome + ",\"previous_outcome\":" + ( PreviousOutcome?.ToString() ?? _previousOutcome ) + ",\"sync_backoff_until\":null}";
                     _previousOutcome = ( IsPreviousApplied ? outcome.Replace( "accepted", "applied" ) : outcome ) + ",\"drained_at\":null}";
@@ -1330,8 +1400,13 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 else if ( path == "/rest/v1/rpc/sync_status" )
                 {
                     var submissionId = ( string ) JObject.Parse( body )["p_submission_id"];
-                    answer = StatusAnswer?.ToString() ?? "{\"submission_id\":\"" + submissionId + "\",\"status\":\"applied\",\"error_code\":null,"
-                        + "\"drained_at\":\"2026-09-28T10:00:00+00:00\"}";
+                    var reads = Requests.Count( r => r.Path == path && r.Body == body );
+
+                    // It knows nothing of one that never reached it, or that it was too busy to take.
+                    answer = StatusAnswer?.ToString()
+                        ?? ( !_recorded.Contains( submissionId ) ? "null"
+                            : "{\"submission_id\":\"" + submissionId + "\",\"status\":\"" + ( reads > ReadsUntilApplied ? "applied" : "accepted" ) + "\",\"error_code\":null,"
+                                + "\"drained_at\":\"2026-09-28T10:00:00+00:00\"}" );
                 }
                 else if ( path == KeptOutPath && KeptOutDeadlocks-- > 0 )
                 {
