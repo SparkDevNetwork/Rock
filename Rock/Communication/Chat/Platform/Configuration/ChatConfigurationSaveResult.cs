@@ -34,6 +34,17 @@ namespace Rock.Communication.Chat.Platform.Configuration
         public string ErrorMessage { get; set; }
 
         /// <summary>
+        /// What is wrong with a setting that was sent, or null. Nothing was changed then, here or
+        /// on the platform.
+        /// </summary>
+        public string RefusalMessage { get; set; }
+
+        /// <summary>
+        /// The address chat's page is to have, or null where it was not changed.
+        /// </summary>
+        public string ChatAddress { get; set; }
+
+        /// <summary>
         /// The settings to store, or null when the save was refused.
         /// </summary>
         public ChatPlatformConfiguration Configuration { get; set; }

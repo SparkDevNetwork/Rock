@@ -16,6 +16,7 @@
 //
 using System;
 using System.Collections.Generic;
+using System.Data.Entity;
 using System.Linq;
 using System.Linq.Expressions;
 using System.Text.RegularExpressions;
@@ -53,6 +54,13 @@ namespace Rock.Communication.Chat.Platform.Shipped
             new ChatAddressPair( "rock-chat", "rock-chat/login" )
         };
 
+        private static readonly Guid[] _shippedPages = { ChatPageGuid.AsGuid(), LoginPageGuid.AsGuid() };
+
+        /// <summary>
+        /// The first words of the addresses Rock registers for itself.
+        /// </summary>
+        private static readonly string[] _rocksOwn = { "api", "page" };
+
         /// <summary>
         /// Gives chat's page and its sign-in page an address each, from the first pair of which nobody
         /// holds either. Where one of the two pages has an address already, whoever gave it, nothing is
@@ -79,18 +87,37 @@ namespace Rock.Communication.Chat.Platform.Shipped
                 return new ChatAddressPair( own.FirstOrDefault( r => r.PageId == chatPage.Id )?.Route, own.FirstOrDefault( r => r.PageId == loginPage.Id )?.Route );
             }
 
-            var variableRoutes = VariableRoutes( context );
-            var free = _choices.FirstOrDefault( c => HolderOf( c.Chat, context, variableRoutes ) == null && HolderOf( c.Login, context, variableRoutes ) == null );
+            var variableRoutes = VariableRoutes( context, _shippedPages );
+            var free = _choices.FirstOrDefault( c => HolderOf( c.Chat, context, variableRoutes, _shippedPages ) == null && HolderOf( c.Login, context, variableRoutes, _shippedPages ) == null );
             if ( free == null )
             {
                 return null;
             }
 
+            Give( context, chatPage.Id, free.Chat, loginPage.Id, free.Login );
+
+            return free;
+        }
+
+        /// <summary>
+        /// Gives a page of chat that has no address its first, and its sign-in page one with it.
+        /// </summary>
+        private static void Give( RockContext context, int chatPageId, string chat, int? loginPageId, string login )
+        {
+            var service = new PageRouteService( context );
+            var taken = new[] { ChatRouteGuid.AsGuid(), LoginRouteGuid.AsGuid() };
+            var held = service.Queryable().Where( r => taken.Contains( r.Guid ) ).Select( r => r.Guid ).ToList();
+
             // Not global, chat would answer only on a domain of its own site, which has none.
-            var chatRoute = new PageRoute { PageId = chatPage.Id, Route = free.Chat, IsGlobal = true, IsSystem = true, Guid = ChatRouteGuid.AsGuid() };
-            var loginRoute = new PageRoute { PageId = loginPage.Id, Route = free.Login, IsGlobal = true, IsSystem = true, Guid = LoginRouteGuid.AsGuid() };
-            service.Add( chatRoute );
-            service.Add( loginRoute );
+            PageRoute Add( int pageId, string route, Guid guid )
+            {
+                var added = new PageRoute { PageId = pageId, Route = route, IsGlobal = true, IsSystem = true, Guid = held.Contains( guid ) ? Guid.NewGuid() : guid };
+                service.Add( added );
+                return added;
+            }
+
+            var chatRoute = Add( chatPageId, chat, taken[0] );
+            var loginRoute = loginPageId.HasValue ? Add( loginPageId.Value, login, taken[1] ) : null;
 
             // Every server answers to the new addresses without a restart.
             context.ExecuteAfterCommit( PageRouteService.RefreshRouteTable );
@@ -99,20 +126,215 @@ namespace Rock.Communication.Chat.Platform.Shipped
             var site = new SiteService( context ).Get( SiteGuid.AsGuid() );
             if ( site != null )
             {
-                if ( site.DefaultPageId == chatPage.Id )
+                if ( site.DefaultPageId == chatPageId )
                 {
                     site.DefaultPageRouteId = chatRoute.Id;
                 }
 
-                if ( site.LoginPageId == loginPage.Id )
+                if ( loginRoute != null && site.LoginPageId == loginPageId )
                 {
                     site.LoginPageRouteId = loginRoute.Id;
                 }
 
                 context.SaveChanges();
             }
+        }
 
-            return free;
+        /// <summary>
+        /// The address of the page that holds chat, as staff type it.
+        /// </summary>
+        /// <param name="configuration">The organization's chat settings.</param>
+        /// <param name="context">The context to read with.</param>
+        /// <returns>The address, or null where the page has none.</returns>
+        internal static string Read( ChatPlatformConfiguration configuration, RockContext context )
+        {
+            return Own( configuration, context ).Chat?.Route;
+        }
+
+        /// <summary>
+        /// Whether chat has another address than the first one it asks for, and could have that one.
+        /// </summary>
+        /// <param name="configuration">The organization's chat settings.</param>
+        /// <param name="context">The context to read with.</param>
+        /// <returns>True when it may be offered.</returns>
+        internal static bool IsFirstChoiceFree( ChatPlatformConfiguration configuration, RockContext context )
+        {
+            var own = Own( configuration, context );
+            var first = _choices[0].Chat;
+
+            return own.PageId.HasValue && !IsSame( own.Chat?.Route, first ) && WhyNot( first, own, context ) == null;
+        }
+
+        /// <summary>
+        /// Why chat's page cannot have an address.
+        /// </summary>
+        /// <param name="route">The address, without slashes around it.</param>
+        /// <param name="configuration">The organization's chat settings.</param>
+        /// <param name="context">The context to read with.</param>
+        /// <returns>A sentence for whoever typed it, or null where the page can have it.</returns>
+        internal static string WhyNot( string route, ChatPlatformConfiguration configuration, RockContext context )
+        {
+            return WhyNot( route, Own( configuration, context ), context );
+        }
+
+        /// <summary>
+        /// Gives chat's page another address in place of the one it has, and moves its sign-in page's
+        /// along where that one stands under it.
+        /// </summary>
+        /// <param name="route">The address, without slashes around it.</param>
+        /// <param name="configuration">The organization's chat settings.</param>
+        /// <param name="context">The context to save in.</param>
+        /// <returns>Null, or why the page cannot have it, and then nothing is changed.</returns>
+        internal static string Change( string route, ChatPlatformConfiguration configuration, RockContext context )
+        {
+            var own = Own( configuration, context, isToBeChanged: true );
+            var refusal = WhyNot( route, own, context );
+            if ( refusal != null || own.Chat?.Route == route )
+            {
+                return refusal;
+            }
+
+            if ( own.Chat == null )
+            {
+                Give( context, own.PageId.Value, route, own.FreeLoginPageId, LoginUnder( route ) );
+                return null;
+            }
+
+            // Edited in place, so whatever names the route by its id, as chat's site does, follows.
+            // An address the page also had is exchanged for the first, so both go on working.
+            var other = own.All.FirstOrDefault( r => r != own.Chat && IsSame( r.Route, route ) );
+            if ( other != null )
+            {
+                other.Route = own.Chat.Route;
+            }
+
+            own.Chat.Route = route;
+            if ( own.LoginUnderChat != null )
+            {
+                own.LoginUnderChat.Route = LoginUnder( route );
+            }
+
+            context.ExecuteAfterCommit( PageRouteService.RefreshRouteTable );
+            context.SaveChanges();
+
+            return null;
+        }
+
+        private static string WhyNot( string route, OwnRoutes own, RockContext context )
+        {
+            if ( !own.PageId.HasValue )
+            {
+                return "Rock has no page for chat, so it cannot have an address.";
+            }
+
+            if ( !Regex.IsMatch( route, "^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$" ) )
+            {
+                return "Enter an address of letters, numbers and dashes, such as chat.";
+            }
+
+            // Rock answers these itself, before any page.
+            if ( _rocksOwn.Contains( route.Split( '/' )[0], StringComparer.OrdinalIgnoreCase ) )
+            {
+                return $"Rock itself uses /{route}. Choose another address.";
+            }
+
+            var pages = new List<Guid> { own.PageGuid };
+            var wanted = new List<string> { route };
+            if ( own.LoginUnderChat != null || own.FreeLoginPageId.HasValue )
+            {
+                pages.Add( LoginPageGuid.AsGuid() );
+                wanted.Add( LoginUnder( route ) );
+            }
+
+            var variableRoutes = VariableRoutes( context, pages );
+            foreach ( var address in wanted )
+            {
+                var holder = HolderOf( address, context, variableRoutes, pages );
+                if ( holder != null )
+                {
+                    return holder.Category == "Page"
+                        ? $"/{address} already opens the page {holder.Text}. Choose another address."
+                        : $"/{address} is already a short link. Choose another address.";
+                }
+            }
+
+            return null;
+        }
+
+        private static string LoginUnder( string route )
+        {
+            return route + "/login";
+        }
+
+        private static bool IsSame( string route, string other )
+        {
+            return string.Equals( route?.Trim( '/', ' ' ), other, StringComparison.OrdinalIgnoreCase );
+        }
+
+        /// <summary>
+        /// The routes of the page that holds chat, and what of its sign-in page's goes with them.
+        /// </summary>
+        /// <param name="configuration">The organization's chat settings.</param>
+        /// <param name="context">The context to read with.</param>
+        /// <param name="isToBeChanged">
+        /// Whether the routes are read to be changed and saved. Otherwise they are read as stored now, not
+        /// as this context saw them before somebody else's save.
+        /// </param>
+        private static OwnRoutes Own( ChatPlatformConfiguration configuration, RockContext context, bool isToBeChanged = false )
+        {
+            var page = Page( configuration, context, out _ );
+            if ( page == null )
+            {
+                return new OwnRoutes { All = new List<PageRoute>() };
+            }
+
+            var routes = new PageRouteService( context ).Queryable();
+            if ( !isToBeChanged )
+            {
+                routes = routes.AsNoTracking();
+            }
+
+            var own = new OwnRoutes
+            {
+                PageId = page.Id,
+                PageGuid = page.Guid,
+                All = routes.Where( r => r.PageId == page.Id ).OrderBy( r => r.Id ).ToList()
+            };
+
+            // A page staff chose for chat has a sign-in page of its own site's, which is not chat's.
+            var loginPage = page.Guid == ChatPageGuid.AsGuid() ? new PageService( context ).Get( LoginPageGuid.AsGuid() ) : null;
+            if ( loginPage != null )
+            {
+                var logins = routes.Where( r => r.PageId == loginPage.Id ).ToList();
+                own.LoginUnderChat = own.Chat == null ? null : logins.FirstOrDefault( r => IsSame( r.Route, LoginUnder( own.Chat.Route.Trim( '/', ' ' ) ) ) );
+                own.FreeLoginPageId = own.Chat == null && !logins.Any() ? loginPage.Id : ( int? ) null;
+            }
+
+            return own;
+        }
+
+        private sealed class OwnRoutes
+        {
+            public int? PageId { get; set; }
+
+            public Guid PageGuid { get; set; }
+
+            public List<PageRoute> All { get; set; }
+
+            /// <summary>
+            /// The route links are written with: the first the page was given.
+            /// </summary>
+            public PageRoute Chat => All.FirstOrDefault();
+
+            /// <summary>
+            /// The sign-in page's route, where it stands under chat's own.
+            /// </summary>
+            public PageRoute LoginUnderChat { get; set; }
+
+            /// <summary>
+            /// The sign-in page, where neither it nor chat has a route yet.
+            /// </summary>
+            public int? FreeLoginPageId { get; set; }
         }
 
         /// <summary>
@@ -133,16 +355,16 @@ namespace Rock.Communication.Chat.Platform.Shipped
         /// <param name="context">The context to read with.</param>
         internal static ListItemBag HolderOf( string route, RockContext context )
         {
-            return HolderOf( route, context, VariableRoutes( context ) );
+            return HolderOf( route, context, VariableRoutes( context, _shippedPages ), _shippedPages );
         }
 
-        private static ListItemBag HolderOf( string route, RockContext context, List<(string Route, ListItemBag Page)> variableRoutes )
+        private static ListItemBag HolderOf( string route, RockContext context, List<(string Route, ListItemBag Page)> variableRoutes, IEnumerable<Guid> ownPages )
         {
             var address = route.Trim( '/', ' ' );
             var first = address.Split( '/' )[0];
             var request = new RouteInfo.InternalHttpContext( new Uri( "http://localhost/" + address ), "/" );
 
-            var holder = OthersRoutes( context, r => r.Route.Contains( first ) )
+            var holder = OthersRoutes( context, ownPages, r => r.Route.Contains( first ) )
                 .Concat( variableRoutes )
                 .FirstOrDefault( r => Answers( r.Route, request ) )
                 .Page;
@@ -165,21 +387,19 @@ namespace Rock.Communication.Chat.Platform.Shipped
         /// The routes with a variable in them, any of which may answer an address without sharing a
         /// word with it. The same for every address, so they are read once for all that are asked about.
         /// </summary>
-        private static List<(string Route, ListItemBag Page)> VariableRoutes( RockContext context )
+        private static List<(string Route, ListItemBag Page)> VariableRoutes( RockContext context, IEnumerable<Guid> ownPages )
         {
-            return OthersRoutes( context, r => r.Route.Contains( "{" ) );
+            return OthersRoutes( context, ownPages, r => r.Route.Contains( "{" ) );
         }
 
         /// <summary>
         /// Routes to pages that are not chat's own, on web sites, since Rock answers only to those.
         /// </summary>
-        private static List<(string Route, ListItemBag Page)> OthersRoutes( RockContext context, Expression<Func<PageRoute, bool>> which )
+        private static List<(string Route, ListItemBag Page)> OthersRoutes( RockContext context, IEnumerable<Guid> ownPages, Expression<Func<PageRoute, bool>> which )
         {
-            var own = new[] { ChatPageGuid.AsGuid(), LoginPageGuid.AsGuid() };
-
             return new PageRouteService( context ).Queryable()
                 .Where( which )
-                .Where( r => !own.Contains( r.Page.Guid ) && r.Page.Layout.Site.SiteType == SiteType.Web )
+                .Where( r => !ownPages.Contains( r.Page.Guid ) && r.Page.Layout.Site.SiteType == SiteType.Web )
                 .OrderBy( r => r.Id )
                 .Select( r => new { r.Route, r.Page.Guid, r.Page.InternalName } )
                 .ToList()

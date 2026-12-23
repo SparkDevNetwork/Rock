@@ -16,15 +16,13 @@
 //
 using System.Collections.Generic;
 
-using Rock.ViewModels.Rest.Controls;
 using Rock.ViewModels.Utility;
 
 namespace Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration
 {
     /// <summary>
-    /// The church's chat settings as the configuration screen sees them. The signing
-    /// key is not here in any form: the browser learns only that one is present, and
-    /// the platform-issued values below are shown but never taken back from here.
+    /// The organization's chat settings as the configuration screen sees them. What was
+    /// issued when chat was set up, the signing key above all, is not here in any form.
     /// </summary>
     public class ChatConfigurationBag
     {
@@ -50,7 +48,7 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration
         public bool IsOpenDirectMessagingAllowed { get; set; }
 
         /// <summary>
-        /// Gets or sets the youngest age that may use chat, or null for no limit.
+        /// Gets or sets the youngest age that may use chat, or null where an older setting has none.
         /// </summary>
         public int? MinimumAge { get; set; }
 
@@ -88,53 +86,32 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration
         public bool? IsMissedEmailEnabled { get; set; }
 
         /// <summary>
-        /// Gets or sets the page that holds the chat block, which every link in a missed
-        /// chat email opens.
-        /// </summary>
-        public PageRouteValueBag ChatPage { get; set; }
-
-        /// <summary>
-        /// Gets or sets what the missed chat email's job last did, or why no email is sent.
-        /// Shown here read only, and never taken back from here.
-        /// </summary>
-        public ChatMissedEmailStatusBag MissedEmailStatus { get; set; }
-
-        /// <summary>
-        /// Gets or sets whether a message's first link shows a preview of the page it opens.
-        /// </summary>
-        public bool AreLinkPreviewsEnabled { get; set; }
-
-        /// <summary>
         /// Gets or sets whether a person may let their own AI use their chat.
         /// </summary>
         public bool IsAiConnectionAllowed { get; set; }
 
         /// <summary>
-        /// Gets or sets the chat project this church talks to. Issued when chat was
-        /// enabled and shown here read only.
+        /// Gets or sets the address of the page that holds chat, as a route such as "chat", or
+        /// null where the page has none.
         /// </summary>
-        public string ProjectUrl { get; set; }
+        public string ChatAddress { get; set; }
 
         /// <summary>
-        /// Gets or sets the key the browser presents to that project. Public by design,
-        /// issued when chat was enabled, shown here read only.
+        /// Gets or sets what stands before the address, such as "https://rock.example.org/".
+        /// Read only.
         /// </summary>
-        public string PublishableKey { get; set; }
+        public string ChatAddressRoot { get; set; }
 
         /// <summary>
-        /// Gets or sets this church's id on the chat platform. Read only.
+        /// Gets or sets whether chat has another address than /chat and nobody holds that one.
+        /// Read only.
         /// </summary>
-        public string TenantId { get; set; }
+        public bool IsChatAddressFree { get; set; }
 
         /// <summary>
-        /// Gets or sets the id of the key pair registered for this church. Read only.
+        /// Gets or sets what keeps part of chat from working. Read only, and answered again
+        /// with each save.
         /// </summary>
-        public string Kid { get; set; }
-
-        /// <summary>
-        /// Gets or sets whether a signing key is stored. The key itself never leaves
-        /// the server, so this is all the screen is told about it.
-        /// </summary>
-        public bool IsChurchKeyPresent { get; set; }
+        public ChatConfigurationAttentionBag Attention { get; set; }
     }
 }

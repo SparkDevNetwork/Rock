@@ -37,7 +37,6 @@ using Rock.Tests.Integration.Communication.Chat.Platform.Doors;
 using Rock.Tests.Integration.Communication.Chat.Platform.Sync;
 using Rock.Tests.Integration.TestFramework.Database;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration;
-using Rock.ViewModels.Rest.Controls;
 using Rock.ViewModels.Utility;
 using Rock.Web.Cache;
 using Authorization = Rock.Security.Authorization;
@@ -47,18 +46,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
     /// <summary>
     /// Chat Configuration's save, driven through the block itself.
     /// </summary>
-    /// <remarks>
-    /// The line under the missed message email's settings is built from the settings as stored and
-    /// the job that sends the emails, which only the block reads together, so a save that changes
-    /// either answer is checked here rather than against the settings service alone.
-    /// </remarks>
     [TestClass]
     public class ChatConfigurationSaveTests : DatabaseTestsBase
     {
-        private const string NoChatPageLine = "Choose a chat page to send these emails.";
-
         [TestMethod]
-        public void ChoosingAChatPageAnswersWithTheLineAsTheSaveLeftIt()
+        public void ASaveAnswersWithWhatIsStoredAndChangesNoSettingItDoesNotName()
         {
             // This platform answers unknown calls with 404. The rest of the form must still work.
             using ( ChatPlatformSyncHelper.OverrideImmediateSync( new PlatformStandIn() ) )
@@ -75,17 +67,12 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                     Kid = kid,
                     PrivateKey = ChatSyncProjectionFixture.CreateSigningKey( kid ).PrivateJwk,
                     IsMissedEmailEnabled = true,
-                    IsAiConnectionAllowed = true,
-
-                    // Chosen once and deleted since. With none ever chosen, emails lead to the page chat ships.
-                    ChatPageGuid = Guid.NewGuid()
+                    IsAiConnectionAllowed = true
                 } );
 
                 var opened = Load();
                 Assert.IsNull( opened.ArePointsEnabled );
-                Assert.AreEqual( NoChatPageLine, opened.MissedEmailStatus?.Message, "the screen opens asking for a chat page" );
-
-                opened.ChatPage = new PageRouteValueBag { Page = new ListItemBag { Value = Rock.SystemGuid.Page.EXTERNAL_HOMEPAGE } };
+                opened.AreGifsEnabled = true;
 
                 // Somebody else turns AI off while this screen is open and still shows it on.
                 Assert.IsTrue( opened.IsAiConnectionAllowed );
@@ -97,22 +84,15 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                     saved = CreateBlock( rockContext ).SaveConfiguration( new ValidPropertiesBox<ChatConfigurationBag>
                     {
                         Bag = opened,
-                        ValidProperties = new List<string> { "chatPage" }
+                        ValidProperties = new List<string> { "areGifsEnabled" }
                     } );
                 }
 
                 Assert.AreEqual( HttpStatusCode.OK, saved.StatusCode, saved.Error );
-                var line = ( saved.Content as ChatConfigurationBag )?.MissedEmailStatus;
-                Assert.IsNotNull( line, "the save answers with no line, so the screen keeps the one it opened with" );
-                Assert.AreNotEqual( NoChatPageLine, line.Message, "the line still asks for the page just chosen" );
-
+                Assert.IsTrue( ( ( ChatConfigurationBag ) saved.Content ).AreGifsEnabled );
+                Assert.IsNotNull( ( ( ChatConfigurationBag ) saved.Content ).Attention, "what needs attention is read again" );
                 Assert.IsFalse( ( ( ChatConfigurationBag ) saved.Content ).IsAiConnectionAllowed, "the save answers with what is stored, not with what the screen showed" );
                 Assert.IsFalse( Load().IsAiConnectionAllowed, "the save turned AI back on" );
-
-                var reopened = Load().MissedEmailStatus;
-                Assert.AreEqual( reopened.Heading, line.Heading, "the save's line is the one the screen would open with" );
-                Assert.AreEqual( reopened.Message, line.Message );
-                Assert.AreEqual( reopened.IsWarning, line.IsWarning );
 
                 // This platform confirms no change to Chat Points, which is not a refusal: the page
                 // must send the switch again.
@@ -523,7 +503,7 @@ DELETE FROM [AuthAuditLog] WHERE [PersonAliasId] IN ( SELECT [Id] FROM [PersonAl
         /// The block reads only its own authorization and the page's site, so any placed block will
         /// do; a Chat Configuration one is preferred when it exists.
         /// </remarks>
-        private static ChatConfiguration CreateBlock( RockContext rockContext, Person person = null )
+        internal static ChatConfiguration CreateBlock( RockContext rockContext, Person person = null )
         {
             var blockTypeGuid = typeof( ChatConfiguration ).GetCustomAttribute<Rock.SystemGuid.BlockTypeGuidAttribute>().Guid;
 

@@ -391,18 +391,15 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
         }
 
         [TestMethod]
-        public void SaveChurchSettings_StoresTheMissedEmailSwitchAndTheChatPage()
+        public void SaveChurchSettings_StoresTheMissedEmailSwitch()
         {
             using ( TestHelper.CreateScopedRockApp() )
             {
                 PrimeSettingKey();
-                var chatPage = Guid.NewGuid();
 
-                SaveChurchSettings( new ChatPlatformConfiguration { IsMissedEmailEnabled = false, ChatPageGuid = chatPage } );
+                SaveChurchSettings( new ChatPlatformConfiguration { IsMissedEmailEnabled = false } );
 
-                var read = ChatPlatformConfigurationService.Read();
-                Assert.IsFalse( read.IsMissedEmailEnabled );
-                Assert.AreEqual( chatPage, read.ChatPageGuid );
+                Assert.IsFalse( ChatPlatformConfigurationService.Read().IsMissedEmailEnabled );
             }
         }
 
@@ -428,16 +425,24 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
             }
         }
 
+        /// <summary>
+        /// The screen has no switch for link previews and no choice of page, so no save from it
+        /// changes what an earlier version stored, whatever a browser names.
+        /// </summary>
         [TestMethod]
-        public void SaveChurchSettings_WithLinkPreviewsEnabled_ReadsBackEnabled()
+        public void SaveChurchSettings_KeepsLinkPreviewsAndTheChatPageAsStored()
         {
             using ( TestHelper.CreateScopedRockApp() )
             {
                 PrimeSettingKey();
+                var page = Guid.NewGuid();
+                SeedStored( new ChatPlatformConfiguration { AreLinkPreviewsEnabled = true, ChatPageGuid = page } );
 
-                SaveChurchSettings( new ChatPlatformConfiguration { AreLinkPreviewsEnabled = true } );
+                ChatPlatformConfigurationService.SaveChurchSettings( new ChatPlatformConfiguration(), ChatPlatformConfigurationService.ChurchSettings.Keys.Concat( new[] { "chatPage", "areLinkPreviewsEnabled" } ) );
+                RockCache.ClearAllCachedItems( false );
 
                 Assert.IsTrue( ChatPlatformConfigurationService.Read().AreLinkPreviewsEnabled );
+                Assert.AreEqual( page, ChatPlatformConfigurationService.Read().ChatPageGuid );
             }
         }
 

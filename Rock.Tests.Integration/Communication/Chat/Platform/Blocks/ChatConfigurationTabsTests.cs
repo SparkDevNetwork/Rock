@@ -1,0 +1,428 @@
+// <copyright>
+// Copyright by the Spark Development Network
+//
+// Licensed under the Rock Community License (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.rockrms.com/license
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+// </copyright>
+//
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net;
+
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+using Rock.Blocks;
+using Rock.Communication.Chat;
+using Rock.Communication.Chat.Platform.Configuration;
+using Rock.Data;
+using Rock.Model;
+using Rock.SystemKey;
+using Rock.Tests.Integration.Communication.Chat.Platform.Doors;
+using Rock.Tests.Integration.Communication.Chat.Platform.Sync;
+using Rock.Tests.Integration.TestFramework.Database;
+using Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration;
+using Rock.ViewModels.Utility;
+using Rock.Web;
+using Rock.Web.Cache;
+
+using Authorization = Rock.Security.Authorization;
+
+namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
+{
+    /// <summary>
+    /// What Chat Configuration's tabs show and change, driven through the block: the two lists of
+    /// people, chat's address, what needs attention, and Stream's own settings.
+    /// </summary>
+    [TestClass]
+    public class ChatConfigurationTabsTests : DatabaseTestsBase
+    {
+        #region People
+
+        [TestMethod]
+        public void ABanAndItsEndCountAtOnce()
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var ada = scene.AddChatPerson( "Ada" );
+
+                var banned = People( scene, block => block.BanPerson( scene.Alias( ada ), " Rude to everybody " ) );
+                var row = banned.People.Single( p => p.Person.LastName == "Ada" );
+                Assert.AreEqual( "Rude to everybody", row.Note );
+                Assert.AreEqual( RockDateTime.Today, row.AddedDateTime?.Date );
+                Assert.AreEqual( "banned", scene.OpenSession( ada ).Gate );
+                Assert.IsTrue( scene.Platform.Pushes.Count > 0, "the answer waited for the platform to have it" );
+
+                Assert.IsFalse( People( scene, block => block.UnbanPerson( row.Key ) ).People.Any( p => p.Person.LastName == "Ada" ) );
+                Assert.AreEqual( "ok", scene.OpenSession( ada ).Gate );
+
+                row = People( scene, block => block.BanPerson( scene.Alias( ada ), null ) ).People.Single( p => p.Person.LastName == "Ada" );
+                Assert.IsTrue( row.Note.IsNullOrWhiteSpace(), "why they were banned before is not why they are now" );
+            }
+        }
+
+        [TestMethod]
+        public void AChatAdministratorIsAddedOnceAndTakenAway()
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var ada = scene.AddChatPerson( "Ada" );
+                var ben = scene.AddChatPerson( "Ben" );
+                scene.AddToBanList( ben );
+
+                People( scene, block => block.AddChatAdministrator( scene.Alias( ada ) ) );
+                var row = People( scene, block => block.AddChatAdministrator( scene.Alias( ada ) ) ).People.Single( p => p.Person.LastName == "Ada" );
+
+                using ( var rockContext = new RockContext() )
+                {
+                    Assert.IsTrue( Rock.Communication.Chat.Platform.Session.ChatSessionHelper.IsChatAdministrator( ada, rockContext ) );
+                }
+
+                // A key of the other list names nobody on this one.
+                var ban = Open( scene ).BannedPeople.People.Single( p => p.Person.LastName == "Ben" );
+                People( scene, block => block.RemoveChatAdministrator( ban.Key ) );
+                Assert.AreEqual( "banned", scene.OpenSession( ben ).Gate );
+
+                Assert.IsFalse( People( scene, block => block.RemoveChatAdministrator( row.Key ) ).People.Any( p => p.Person.LastName == "Ada" ) );
+            }
+        }
+
+        /// <summary>
+        /// The right to edit this screen is not the right to edit the group, nor the other way round.
+        /// </summary>
+        [TestMethod]
+        public void OnlyWhoMayEditTheGroupChangesItsList()
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                var ada = scene.AddChatPerson( "Ada" );
+                var editor = new PersonService( rockContext ).Get( scene.AddChatPerson( "Editor" ) );
+                var block = ChatConfigurationSaveTests.CreateBlock( rockContext, editor );
+                Authorization.AllowPerson( block.BlockCache, Authorization.EDIT, editor, rockContext );
+                Authorization.Clear();
+
+                try
+                {
+                    var box = ( ChatConfigurationInitializationBox ) block.GetObsidianBlockInitialization();
+                    Assert.IsTrue( box.IsEditable );
+                    Assert.AreNotEqual( true, box.BannedPeople?.IsEditable );
+                    Assert.AreEqual( HttpStatusCode.Forbidden, block.BanPerson( scene.Alias( ada ), null ).Result.StatusCode );
+                    Assert.AreEqual( HttpStatusCode.Forbidden, block.AddChatAdministrator( scene.Alias( editor.Id ) ).Result.StatusCode );
+                    Assert.AreEqual( "ok", scene.OpenSession( ada ).Gate );
+
+                    var banList = new GroupService( rockContext ).Get( Rock.SystemGuid.Group.GROUP_CHAT_BAN_LIST.AsGuid() );
+                    Authorization.AllowPerson( banList, Authorization.VIEW, editor, rockContext );
+                    Authorization.AllowPerson( banList, Authorization.EDIT, editor, rockContext );
+                    Authorization.Clear();
+
+                    Assert.AreEqual( HttpStatusCode.OK, block.BanPerson( scene.Alias( ada ), null ).Result.StatusCode );
+                    Assert.AreEqual( HttpStatusCode.Forbidden, block.AddChatAdministrator( scene.Alias( editor.Id ) ).Result.StatusCode, "one group's right is not the other's" );
+                }
+                finally
+                {
+                    ForgetRulesOf( rockContext, editor );
+                }
+            }
+        }
+
+        [TestMethod]
+        public void AListThatAGroupSyncKeepsIsNotChangedByHand()
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                var ada = scene.AddChatPerson( "Ada" );
+                var banList = new GroupService( rockContext ).Get( Rock.SystemGuid.Group.GROUP_CHAT_BAN_LIST.AsGuid() );
+                var sync = new GroupSync
+                {
+                    GroupId = banList.Id,
+                    GroupTypeRoleId = GroupTypeCache.Get( banList.GroupTypeId ).DefaultGroupRoleId.Value,
+                    SyncDataViewId = new DataViewService( rockContext ).Queryable().Select( d => d.Id ).First()
+                };
+                new GroupSyncService( rockContext ).Add( sync );
+                rockContext.SaveChanges();
+
+                try
+                {
+                    Assert.IsTrue( Open( scene ).BannedPeople.IsSynced );
+                    Assert.IsFalse( Open( scene ).Administrators.IsSynced );
+                    Assert.AreEqual( HttpStatusCode.BadRequest, ChatConfigurationSaveTests.CreateBlock( rockContext ).BanPerson( scene.Alias( ada ), null ).Result.StatusCode );
+                    Assert.AreEqual( "ok", scene.OpenSession( ada ).Gate );
+                }
+                finally
+                {
+                    rockContext.Database.ExecuteSqlCommand( "DELETE FROM [GroupSync] WHERE [Id] = @p0", sync.Id );
+                }
+            }
+        }
+
+        #endregion People
+
+        #region Chat's address and the lowest age
+
+        [TestMethod]
+        [IsolatedTestDatabase]
+        public void AnAddressIsSavedWithTheOtherSettingsAndARefusalStoresNone()
+        {
+            using ( ChatSyncProjectionFixture.KeepRouteTable() )
+            using ( var scene = new ChatDoorScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                Assert.AreEqual( "chat", Open( scene ).Configuration.ChatAddress );
+                Assert.IsFalse( Open( scene ).Configuration.IsChatAddressFree, "chat has it" );
+
+                var home = PageCache.Get( Rock.SystemGuid.Page.EXTERNAL_HOMEPAGE.AsGuid() );
+                new PageRouteService( rockContext ).Add( new PageRoute { PageId = home.Id, Route = "welcome-here" } );
+                rockContext.SaveChanges();
+
+                var held = Save( rockContext, new ChatConfigurationBag { ChatAddress = "/Welcome-Here/", AreGifsEnabled = true }, "chatAddress", "areGifsEnabled" );
+                Assert.AreEqual( HttpStatusCode.BadRequest, held.StatusCode );
+                StringAssert.Contains( held.Error, home.InternalName );
+                Assert.IsFalse( ChatPlatformConfigurationService.Read().AreGifsEnabled );
+
+                var young = Save( rockContext, new ChatConfigurationBag { MinimumAge = 12, AreGifsEnabled = true }, "minimumAge", "areGifsEnabled" );
+                Assert.AreEqual( HttpStatusCode.BadRequest, young.StatusCode );
+                Assert.AreEqual( HttpStatusCode.BadRequest, Save( rockContext, new ChatConfigurationBag(), "minimumAge" ).StatusCode, "nor is any age no age" );
+                Assert.IsFalse( ChatPlatformConfigurationService.Read().AreGifsEnabled );
+
+                var saved = Save( rockContext, new ChatConfigurationBag { ChatAddress = " /talk ", AreGifsEnabled = true }, "chatAddress", "areGifsEnabled" );
+                Assert.AreEqual( HttpStatusCode.OK, saved.StatusCode, saved.Error );
+                var bag = ( ChatConfigurationBag ) saved.Content;
+                Assert.AreEqual( "talk", bag.ChatAddress );
+                Assert.IsTrue( bag.AreGifsEnabled );
+                Assert.IsTrue( bag.IsChatAddressFree, "/chat may be taken back" );
+                StringAssert.EndsWith( bag.ChatAddressRoot, "/" );
+            }
+        }
+
+        #endregion Chat's address and the lowest age
+
+        #region What needs attention
+
+        [TestMethod]
+        [IsolatedTestDatabase]
+        public void EachWarningComesFromItsOwnCauseAlone()
+        {
+            using ( ChatSyncProjectionFixture.KeepRouteTable() )
+            using ( var scene = new ChatDoorScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                var level = rockContext.Database.SqlQuery<int>( "SELECT CAST( [compatibility_level] AS INT ) FROM sys.databases WHERE [name] = DB_NAME()" ).Single();
+                var administrator = ChatConfigurationSaveTests.CreateBlock( rockContext ).RequestContext.CurrentPerson;
+                var now = DateTimeOffset.UtcNow;
+
+                // What is broken, how, and how it is mended.
+                var causes = new List<(string Warning, Action Break, Action Mend)>
+                {
+                    (nameof( ChatConfigurationAttentionBag.EndsOnText ), () => Store( rockContext, s => s.ServiceEndsAt = now.AddDays( 20 ) ), () => Store( rockContext, s => s.ServiceEndsAt = null )),
+                    (nameof( ChatConfigurationAttentionBag.IsSyncLate ), () => Store( rockContext, s => s.AppliedSyncCopy.BeganAt = now.AddHours( -4 ) ), () => Store( rockContext, s => s.AppliedSyncCopy.BeganAt = now )),
+                    (nameof( ChatConfigurationAttentionBag.IsSyncJobOff ), () => SetJob( rockContext, Rock.SystemGuid.ServiceJob.CHAT_PLATFORM_SYNC_JOB, "[IsActive] = 0" ), () => SetJob( rockContext, Rock.SystemGuid.ServiceJob.CHAT_PLATFORM_SYNC_JOB, "[IsActive] = 1" )),
+                    (nameof( ChatConfigurationAttentionBag.IsEventsJobOff ), () => SetJob( rockContext, Rock.SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB, "[IsActive] = 0" ), () => SetJob( rockContext, Rock.SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB, "[IsActive] = 1" )),
+                    (nameof( ChatConfigurationAttentionBag.IsJobEngineOff ), () => SetPulse( rockContext, -20 ), () => SetPulse( rockContext, 0 )),
+                    (nameof( ChatConfigurationAttentionBag.MissedEmailProblem ), () => SetTemplate( rockContext, false ), () => SetTemplate( rockContext, true )),
+                    (nameof( ChatConfigurationAttentionBag.IsPublicAddressMissing ), () => SetPublicAddress( string.Empty ), () => SetPublicAddress( "https://rock.example.org/" )),
+                    (nameof( ChatConfigurationAttentionBag.IsDatabaseTooOld ), () => SetLevel( rockContext, 120 ), () => SetLevel( rockContext, level ))
+                };
+
+                Store( rockContext, s =>
+                {
+                    s.AppliedSyncCopy = new ChatSyncCopy { BeganAt = now };
+                    s.IsMissedEmailEnabled = true;
+                } );
+
+                string Warnings()
+                {
+                    var bag = ChatAttention.Read( ChatPlatformConfigurationService.Read(), administrator, new RockContext() );
+
+                    return string.Join( ", ", causes.Select( c => c.Warning ).Where( name =>
+                    {
+                        var value = typeof( ChatConfigurationAttentionBag ).GetProperty( name ).GetValue( bag );
+                        return value is bool isWrong ? isWrong : value != null;
+                    } ) );
+                }
+
+                causes.ForEach( c => c.Mend() );
+                Assert.AreEqual( string.Empty, Warnings(), "nothing is wrong" );
+
+                foreach ( var cause in causes )
+                {
+                    cause.Break();
+                    Assert.AreEqual( cause.Warning, Warnings() );
+                    cause.Mend();
+                    Assert.AreEqual( string.Empty, Warnings(), cause.Warning + " goes away with its cause" );
+                }
+
+                // Whoever turned the emails off is not told that they do not go out.
+                SetTemplate( rockContext, false );
+                Store( rockContext, s => s.IsMissedEmailEnabled = false );
+                Assert.AreEqual( string.Empty, Warnings() );
+
+                var links = ChatAttention.Read( ChatPlatformConfigurationService.Read(), administrator, rockContext );
+                Assert.IsNotNull( links.SyncJobUrl );
+                Assert.IsNotNull( links.EventsJobUrl );
+                Assert.IsNotNull( links.PublicAddressUrl );
+                Assert.IsNotNull( links.RenewUrl );
+
+                var stranger = new PersonService( rockContext ).Get( scene.AddChatPerson( "Stranger" ) );
+                Assert.IsNull( ChatAttention.Read( ChatPlatformConfigurationService.Read(), stranger, rockContext ).SyncJobUrl, "no link to a page they may not open" );
+            }
+        }
+
+        [TestMethod]
+        [IsolatedTestDatabase]
+        public void TheFirstCopyIsLateOnceItWasWaitedForAsLong()
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                bool IsLate() => ChatAttention.Read( ChatPlatformConfigurationService.Read(), null, rockContext ).IsSyncLate;
+
+                Store( rockContext, s => { s.AppliedSyncCopy = null; s.SyncRequiredSince = DateTimeOffset.UtcNow.AddMinutes( -5 ); } );
+                Assert.IsFalse( IsLate() );
+
+                Store( rockContext, s => s.SyncRequiredSince = DateTimeOffset.UtcNow.AddHours( -4 ) );
+                Assert.IsTrue( IsLate() );
+                Assert.IsNull( ChatAttention.Read( ChatPlatformConfigurationService.Read(), null, rockContext ).LastSyncedText );
+            }
+        }
+
+        private static void Store( RockContext rockContext, Action<ChatPlatformConfiguration> change )
+        {
+            ChatPlatformConfigurationService.Change( rockContext, change );
+        }
+
+        private static void SetJob( RockContext rockContext, string guid, string set )
+        {
+            Assert.AreEqual( 1, rockContext.Database.ExecuteSqlCommand( "UPDATE [ServiceJob] SET " + set + " WHERE [Guid] = @p0", guid ) );
+        }
+
+        private static void SetPulse( RockContext rockContext, int minutes )
+        {
+            Assert.AreEqual( 1, rockContext.Database.ExecuteSqlCommand( "UPDATE [ServiceJob] SET [IsActive] = 1, [LastRunDateTime] = @p1 WHERE [Guid] = @p0",
+                Rock.SystemGuid.ServiceJob.JOB_PULSE, RockDateTime.Now.AddMinutes( minutes ) ) );
+        }
+
+        private static void SetTemplate( RockContext rockContext, bool isActive )
+        {
+            Assert.AreEqual( 1, rockContext.Database.ExecuteSqlCommand( "UPDATE [SystemCommunication] SET [IsActive] = @p1 WHERE [Guid] = @p0",
+                Rock.SystemGuid.SystemCommunication.CHAT_MISSED_MESSAGES, isActive ) );
+        }
+
+        private static void SetPublicAddress( string address )
+        {
+            GlobalAttributesCache.Get().SetValue( "PublicApplicationRoot", address, true );
+        }
+
+        private static void SetLevel( RockContext rockContext, int level )
+        {
+            rockContext.Database.ExecuteSqlCommand( System.Data.Entity.TransactionalBehavior.DoNotEnsureTransaction, "ALTER DATABASE CURRENT SET COMPATIBILITY_LEVEL = " + level );
+        }
+
+        #endregion What needs attention
+
+        #region Stream chat
+
+        /// <summary>
+        /// An organization on Stream sees and keeps the settings of that, without its secret.
+        /// </summary>
+        [TestMethod]
+        [IsolatedTestDatabase]
+        public void AnOrganizationOnStreamHasItsOwnScreen()
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                SystemSettings.SetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION, string.Empty );
+
+                // With a secret and no key nothing is sent to Stream, which a test must not reach.
+                ChatHelper.SaveChatConfiguration( new Rock.Communication.Chat.ChatConfiguration { ApiSecret = "stream-secret", AreChatProfilesVisible = true } );
+
+                var block = ChatConfigurationSaveTests.CreateBlock( rockContext );
+                var box = ( ChatConfigurationInitializationBox ) block.GetObsidianBlockInitialization();
+                Assert.IsFalse( box.IsChatConfigured );
+                Assert.AreEqual( "********", box.StreamConfiguration.ApiSecret );
+                Assert.IsFalse( box.ToJson().Contains( "stream-secret" ) );
+
+                box.StreamConfiguration.AreChatProfilesVisible = false;
+                Assert.AreEqual( HttpStatusCode.OK, block.SaveChatConfiguration( box.StreamConfiguration ).StatusCode );
+                var stored = ChatHelper.GetChatConfiguration();
+                Assert.AreEqual( "stream-secret", stored.ApiSecret, "the mask keeps the one stored" );
+                Assert.IsFalse( stored.AreChatProfilesVisible );
+
+                var stranger = new Person { FirstName = "Stream", LastName = "Stranger" };
+                PersonService.SaveNewPerson( stranger, rockContext );
+                Assert.AreEqual( HttpStatusCode.Forbidden, ChatConfigurationSaveTests.CreateBlock( rockContext, stranger ).SaveChatConfiguration( box.StreamConfiguration ).StatusCode );
+
+                box.StreamConfiguration.ApiSecret = string.Empty;
+                Assert.AreEqual( HttpStatusCode.OK, block.SaveChatConfiguration( box.StreamConfiguration ).StatusCode );
+                Assert.IsNull( ( ( ChatConfigurationInitializationBox ) block.GetObsidianBlockInitialization() ).StreamConfiguration, "with no keys left it uses Stream no more" );
+            }
+        }
+
+        [TestMethod]
+        public void WhereRockChatIsSetUpStreamsKeysAreRefused()
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                Assert.IsNull( Open( scene ).StreamConfiguration );
+                Assert.AreEqual( "On", Open( scene ).State );
+
+                var refused = ChatConfigurationSaveTests.CreateBlock( rockContext ).SaveChatConfiguration( new StreamChatConfigurationBag { ApiKey = "key", ApiSecret = "secret" } );
+                Assert.AreEqual( HttpStatusCode.BadRequest, refused.StatusCode );
+                Assert.IsFalse( ChatHelper.HasStoredKeys( rockContext ) );
+            }
+        }
+
+        #endregion Stream chat
+
+        #region Support
+
+        /// <summary>
+        /// Makes one change as a Rock administrator does, on a request of its own.
+        /// </summary>
+        /// <returns>The list the change answered with.</returns>
+        private static ChatConfigurationPeopleBag People( ChatDoorScene scene, Func<Rock.Blocks.Communication.Chat.ChatConfiguration, System.Threading.Tasks.Task<BlockActionResult>> change )
+        {
+            using ( ChatSyncProjectionFixture.InsideRequest() )
+            using ( var rockContext = new RockContext() )
+            {
+                var result = change( ChatConfigurationSaveTests.CreateBlock( rockContext ) ).GetAwaiter().GetResult();
+                Assert.AreEqual( HttpStatusCode.OK, result.StatusCode, result.Error );
+
+                return ( ChatConfigurationPeopleBag ) result.Content;
+            }
+        }
+
+        private static ChatConfigurationInitializationBox Open( ChatDoorScene scene )
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                return ( ChatConfigurationInitializationBox ) ChatConfigurationSaveTests.CreateBlock( rockContext ).GetObsidianBlockInitialization();
+            }
+        }
+
+        private static BlockActionResult Save( RockContext rockContext, ChatConfigurationBag bag, params string[] names )
+        {
+            return ChatConfigurationSaveTests.CreateBlock( rockContext ).SaveConfiguration( new ValidPropertiesBox<ChatConfigurationBag> { Bag = bag, ValidProperties = names.ToList() } );
+        }
+
+        private static void ForgetRulesOf( RockContext rockContext, Person person )
+        {
+            rockContext.Database.ExecuteSqlCommand( @"DELETE FROM [Auth] WHERE [PersonAliasId] IN ( SELECT [Id] FROM [PersonAlias] WHERE [PersonId] = @p0 );
+DELETE FROM [AuthAuditLog] WHERE [PersonAliasId] IN ( SELECT [Id] FROM [PersonAlias] WHERE [PersonId] = @p0 );", person.Id );
+            Authorization.Clear();
+        }
+
+        #endregion Support
+    }
+}

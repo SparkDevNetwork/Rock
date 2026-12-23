@@ -22,13 +22,21 @@
 //
 
 import { ChatConfigurationBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationBag";
+import { ChatConfigurationPeopleBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationPeopleBag";
+import { StreamChatConfigurationBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/streamChatConfigurationBag";
 
 /** What the chat configuration screen is given when it opens. */
 export type ChatConfigurationInitializationBox = {
+    /** Gets or sets the Chat Administrators. */
+    administrators?: ChatConfigurationPeopleBag | null;
+
+    /** Gets or sets the people banned from chat. */
+    bannedPeople?: ChatConfigurationPeopleBag | null;
+
     /** Gets or sets the settings, when there are any to show. */
     configuration?: ChatConfigurationBag | null;
 
-    /** Gets or sets where an administrator goes to enable chat. */
+    /** Gets or sets where an administrator goes to set chat up or turn it on. */
     connectedServicesUrl?: string | null;
 
     /**
@@ -38,15 +46,14 @@ export type ChatConfigurationInitializationBox = {
     errorMessage?: string | null;
 
     /**
-     * Gets or sets whether chat has everything it needs to run. False means the
-     * screen shows how to enable chat rather than settings for it.
+     * Gets or sets whether there are settings to show. False means the
+     * screen says why chat has none here.
      */
     isChatConfigured: boolean;
 
     /**
      * Gets or sets whether this organization was enabled and this Rock server cannot
-     * read the chat credentials it was given. The screen then says so instead of
-     * pointing back at Connected Services, which has nothing to offer it.
+     * read the chat credentials it was given.
      */
     isCredentialUnreadable: boolean;
 
@@ -55,15 +62,13 @@ export type ChatConfigurationInitializationBox = {
 
     /**
      * Gets or sets whether chat is paused because this Rock runs on a different database
-     * than the one chat was turned on for: a test copy, or a Rock that has moved. The
-     * screen then asks which, and a Rock administrator may say it moved.
+     * than the one chat was turned on for: a test copy, or a Rock that has moved.
      */
     isOnAnotherDatabase: boolean;
 
     /**
      * Gets or sets whether chat is paused because this Rock was restored from a backup, so
-     * that people removed since then would be let back in. A Rock administrator may say that
-     * chat goes on from it.
+     * that people removed since then would be let back in.
      */
     isRestoredFromBackup: boolean;
 
@@ -84,4 +89,13 @@ export type ChatConfigurationInitializationBox = {
 
     /** Gets or sets the security grant token. */
     securityGrantToken?: string | null;
+
+    /** Gets or sets where chat stands: the name of a member of Rock's ChatState. */
+    state?: string | null;
+
+    /**
+     * Gets or sets the settings of Stream chat, when this organization uses it. The screen
+     * then shows those instead.
+     */
+    streamConfiguration?: StreamChatConfigurationBag | null;
 };

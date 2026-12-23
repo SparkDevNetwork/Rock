@@ -14,29 +14,28 @@
 // limitations under the License.
 // </copyright>
 //
+using System.Collections.Generic;
 
 namespace Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration
 {
     /// <summary>
-    /// The missed chat email's state as the configuration screen shows it under its settings: what
-    /// the job last did, or why no email is sent. Three values the screen shows together and never
-    /// sends back.
+    /// The Chat Administrators or the banned people.
     /// </summary>
-    public class ChatMissedEmailStatusBag
+    public class ChatConfigurationPeopleBag
     {
         /// <summary>
-        /// Gets or sets the line's lead in bold, such as when the job last ran, or null for none.
+        /// Gets or sets whether the current person may edit the group that keeps this list.
         /// </summary>
-        public string Heading { get; set; }
+        public bool IsEditable { get; set; }
 
         /// <summary>
-        /// Gets or sets the sentence after the lead.
+        /// Gets or sets whether a group sync keeps this list, so it is not changed by hand.
         /// </summary>
-        public string Message { get; set; }
+        public bool IsSynced { get; set; }
 
         /// <summary>
-        /// Gets or sets whether the line asks the administrator to act, which draws it as a warning.
+        /// Gets or sets the people on the list, by name.
         /// </summary>
-        public bool IsWarning { get; set; }
+        public List<ChatConfigurationPersonBag> People { get; set; }
     }
 }

@@ -5,220 +5,90 @@
     </NotificationBox>
 
     <Panel v-else type="block" title="Chat Configuration">
+        <template v-if="config.reportsUrl && isSettingsScreen" #headerActions>
+            <a class="btn btn-default btn-xs" :href="config.reportsUrl">Chat Reports</a>
+        </template>
 
-        <NotificationBox v-if="isPaused" class="text-interface-stronger" :alertType="AlertType.Warning" heading="Chat is paused on this Rock">
+        <StreamSettings v-if="config.streamConfiguration"
+                        :configuration="config.streamConfiguration"
+                        :isEditable="isEditable"
+                        :connectedServicesUrl="connectedServicesUrl"
+                        @cancel="onCancel" />
+
+        <NotificationBox v-else-if="isPaused" class="text-interface-stronger" :alertType="AlertType.Warning" heading="Chat is paused on this Rock">
             <p v-for="sentence in pausedSentences" :key="sentence">{{ sentence }}</p>
             <p v-if="message">{{ message }}</p>
-            <RockButton v-if="config.mayConfirmRock" class="margin-t-md" :btnType="BtnType.Primary" :disabled="isSaving" @click="onRockMoved">{{ config.isOnAnotherDatabase ? "We moved this Rock" : "Turn Chat Back On" }}</RockButton>
+            <RockButton v-if="config.mayConfirmRock" class="margin-t-md" :btnType="BtnType.Primary" :disabled="isConfirming" @click="onRockMoved">{{ config.isOnAnotherDatabase ? "We moved this Rock" : "Turn Chat Back On" }}</RockButton>
             <p v-else>A Rock administrator can do this.</p>
         </NotificationBox>
 
-        <div v-else-if="!config.isChatConfigured" class="chat-configuration-empty-state">
+        <div v-else-if="!isSettingsScreen" class="chat-configuration-empty-state">
             <p>{{ emptyState.message }}</p>
             <a v-if="emptyState.isConnectedServicesLinkShown" :href="connectedServicesUrl">Go to Spark Connected Services</a>
         </div>
 
         <template v-else>
-            <NotificationBox v-if="message" :alertType="messageAlertType">
-                {{ message }}
-            </NotificationBox>
+            <Attention v-if="attentionItems.length" :items="attentionItems" @act="onAttentionAction" />
 
-            <RockForm class="chat-configuration-settings" @submit="onSave">
-                <div class="row">
-                    <div class="col-md-6">
-                        <CheckBox v-model="form.areChatProfilesVisible"
-                                  label="Chat Profiles Are Visible"
-                                  help="Whether a person's public profile details show on their chat profile card by default: their email, mobile phone (unless marked unlisted), badges and the profile card template below. Anyone signed in to chat can read them, up to a limit of people a minute. A person who has set this for themselves keeps their own answer."
-                                  :disabled="isSaving || !isEditable" />
+            <TabbedBar v-model="selectedTab" :tabs="tabs" style="margin-bottom: var(--spacing-large);" />
 
-                        <CheckBox v-model="form.isOpenDirectMessagingAllowed"
-                                  label="Open Direct Messaging Is Allowed"
-                                  help="Whether a person may be direct messaged by anyone. A person who has set this for themselves keeps their own answer. With this off, a person can still be messaged inside a private channel you both belong to."
-                                  :disabled="isSaving || !isEditable" />
+            <Settings v-show="selectedTab === Tab.Settings"
+                      :configuration="settings"
+                      :isEditable="isEditable"
+                      @saved="settings = $event"
+                      @cancel="onCancel" />
 
-                        <CheckBox v-model="form.areGifsEnabled"
-                                  label="GIFs Are Enabled"
-                                  help="Whether people may search for GIFs from KLIPY, filtered to a general audience, and send them in chat. A change reaches each person within about five minutes, without a sync. GIFs already sent stay in the conversation when this is turned off."
-                                  :disabled="isSaving || !isEditable" />
+            <PeopleList v-if="selectedTab === Tab.Administrators"
+                        v-model="administrators"
+                        v-model:isAddOpen="isAddOpen" />
 
-                        <CheckBox v-model="form.areLinkPreviewsEnabled"
-                                  label="Link Previews Are Enabled"
-                                  help="Whether a message's first https link shows a card with the linked page's site, title and description, read once by the chat service and never by a reader's browser. Page titles and descriptions are not filtered, including in rooms with minors. The sender can remove their card. A change reaches each person within about five minutes, without a sync; cards already shown stay when this is turned off."
-                                  :disabled="isSaving || !isEditable" />
-
-                        <CheckBox :modelValue="form.arePointsEnabled === true"
-                                  label="Chat Points Are Enabled"
-                                  help="Whether people can give each other points in channels. Each person's total is also kept in the Person attribute &quot;Chat Points&quot; for reports."
-                                  :disabled="isSaving || !isEditable || form.arePointsEnabled === null"
-                                  @update:modelValue="onPointsChanged" />
-                        <p v-if="form.arePointsEnabled === null" class="text-muted">
-                            {{ config.configuration?.pointsUnavailableReason ?? "Rock could not reach the chat platform or it does not support Chat Points yet." }}
-                        </p>
-
-                        <CheckBox v-model="form.isAiConnectionAllowed"
-                                  label="AI May Connect to Chat"
-                                  help="Whether adults may let their own AI, such as Claude, use chat for them. Each person turns it on for themselves in their chat settings. Their AI then reads what they can read, which goes to the company that runs it, and prepares messages that only they can send."
-                                  :disabled="isSaving || !isEditable" />
-
-                        <div class="chat-configuration-minimum-age">
-                            <NumberBox v-model="form.minimumAge"
-                                       label="Minimum Age"
-                                       help="The youngest age that may use chat at all. Leave blank for no limit. Someone whose birthdate Rock does not know is asked for it once, and is kept out of chat until they give it."
-                                       :minimumValue="0"
-                                       :disabled="isSaving || !isEditable" />
-                        </div>
-                    </div>
-
-                    <div class="col-md-6">
-                        <DataViewPicker v-model="form.directMessageAccessDataView"
-                                        label="Direct Message Access Data View"
-                                        help="The people who may start a direct message. Leave blank and anyone may. This does not change who may reply."
-                                        :entityTypeGuid="EntityType.Person"
-                                        :displayPersistedOnly="true"
-                                        :multiple="false"
-                                        :enhanceForLongLists="true"
-                                        :disabled="isSaving || !isEditable" />
-
-                        <DataViewPicker v-model="form.chatBadgeDataViews"
-                                        label="Badge Persisted Data Views"
-                                        help="Members of these Data Views carry a badge beside their name in chat."
-                                        :entityTypeGuid="EntityType.Person"
-                                        :displayPersistedOnly="true"
-                                        :multiple="true"
-                                        :enhanceForLongLists="true"
-                                        :disabled="isSaving || !isEditable" />
-                    </div>
-                </div>
-
-                <CodeEditor v-model="form.profileCardLavaTemplate"
-                            label="Profile Card Lava Template"
-                            help="Shown on a person's chat profile card below their contact details, only when they show public profile details, to anyone signed in to chat. Merge fields: Person, the person on the card; CurrentPerson, who is looking. The card hides nothing the template prints, an unlisted phone included, so print only what everyone in chat may see, and pass a person's own fields through | Escape. Shown at most 160px tall, scrolling past that."
-                            mode="lava"
-                            :editorHeight="200"
-                            :disabled="isSaving || !isEditable" />
-
-                <LavaCommandPicker v-model="form.profileCardEnabledLavaCommands"
-                                   label="Enabled Lava Commands"
-                                   help="The Lava commands the profile card template may run. The template runs each time a card opens, so keep it light."
-                                   :enhanceForLongLists="false"
-                                   multiple
-                                   :disabled="isSaving || !isEditable" />
-
-                <SectionHeader class="chat-configuration-missed-email margin-t-lg"
-                               title="Missed Message Email"
-                               description="An email to a person who was away when they were mentioned or sent a direct message." />
-
-                <div class="row">
-                    <div class="col-md-6">
-                        <CheckBox v-model="form.isMissedEmailEnabled"
-                                  label="Missed Message Emails Are Enabled"
-                                  help="Each person can still turn their own off under Settings in chat. When this is off, their switch shows greyed and nothing is sent. A change reaches each person within about five minutes."
-                                  :disabled="isSaving || !isEditable" />
-                    </div>
-
-                    <div class="col-md-6">
-                        <PagePicker v-model="form.chatPage"
-                                    label="Chat Page"
-                                    help="The page that holds the chat block. Every link in a missed message email opens it, at the message or at Settings in chat."
-                                    :disabled="isSaving || !isEditable" />
-                    </div>
-                </div>
-
-                <NotificationBox v-if="missedEmailStatus"
-                                 class="chat-configuration-missed-email-status"
-                                 :alertType="missedEmailStatus.isWarning ? AlertType.Warning : AlertType.Info">
-                    <strong v-if="missedEmailStatus.heading">{{ missedEmailStatus.heading }}</strong>
-                    {{ missedEmailStatus.message }}
-                </NotificationBox>
-
-                <div class="actions">
-                    <RockButton v-if="isEditable" :btnType="BtnType.Primary" type="submit" :disabled="isSaving">Save</RockButton>
-                    <RockButton :btnType="BtnType.Link" :disabled="isSaving" @click="onCancel">Cancel</RockButton>
-                </div>
-            </RockForm>
-
-            <div class="chat-configuration-platform well">
-                <h5>Chat Platform</h5>
-                <p class="text-muted">
-                    Set up when chat was enabled on Spark Connected Services. Shown here so it
-                    can be checked against a support request.
-                </p>
-                <dl class="dl-horizontal">
-                    <dt>Project</dt>
-                    <dd>{{ config.configuration?.projectUrl }}</dd>
-                    <dt>Publishable Key</dt>
-                    <dd>{{ config.configuration?.publishableKey }}</dd>
-                    <dt>Organization Id</dt>
-                    <dd>{{ config.configuration?.tenantId }}</dd>
-                    <dt>Key Id</dt>
-                    <dd>{{ config.configuration?.kid }}</dd>
-                    <dt>Signing Key</dt>
-                    <dd>{{ config.configuration?.isChurchKeyPresent ? "Stored" : "Missing" }}</dd>
-                </dl>
-                <p class="text-muted">
-                    Saved settings reach chat at the next scheduled Chat Platform Sync. Sync Now sends
-                    them straight away.
-                </p>
-                <ChatSyncNowButton v-if="isEditable" class="chat-configuration-sync-now"
-                                   :disabled="hasUnsavedEdits || isSaving"
-                                   :disabledReason="hasUnsavedEdits ? 'Save your changes first. Sync Now sends what is saved.' : ''" />
-
-                <div v-if="config.reportsUrl" class="chat-configuration-reports mt-3">
-                    <h5>Chat Reports</h5>
-                    <p class="text-muted">
-                        Messages and people members reported, and messages moderators removed, to review.
-                    </p>
-                    <a :href="config.reportsUrl">View Chat Reports</a>
-                </div>
-            </div>
+            <PeopleList v-if="selectedTab === Tab.BannedPeople"
+                        v-model="bannedPeople"
+                        v-model:isAddOpen="isAddOpen"
+                        isBans />
         </template>
     </Panel>
 </template>
 
 <script setup lang="ts">
-    import { computed, ref } from "vue";
-    import { anotherDatabaseSentences, hasUnsavedChanges, isChangedElsewhere, restoredQuestion, restoredSentences, rockMovedQuestion, toEmptyState, toFormModel, toSaveBox } from "./ChatConfiguration/viewModel.partial";
-    import CheckBox from "@Obsidian/Controls/checkBox.obs";
-    import ChatSyncNowButton from "@Obsidian/Controls/Internal/chatSyncNowButton.obs";
-    import DataViewPicker from "@Obsidian/Controls/dataViewPicker.obs";
-    import CodeEditor from "@Obsidian/Controls/codeEditor.obs";
-    import LavaCommandPicker from "@Obsidian/Controls/lavaCommandPicker.obs";
+    import { computed, nextTick, ref, watch } from "vue";
+    import Attention from "./ChatConfiguration/attention.partial.obs";
+    import PeopleList from "./ChatConfiguration/peopleList.partial.obs";
+    import Settings from "./ChatConfiguration/settings.partial.obs";
+    import StreamSettings from "./ChatConfiguration/streamSettings.partial.obs";
+    import { anotherDatabaseSentences, AttentionItem, canChangePeople, restoredQuestion, restoredSentences, rockMovedQuestion, toAttentionItems, toEmptyState } from "./ChatConfiguration/viewModel.partial";
     import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
-    import NumberBox from "@Obsidian/Controls/numberBox.obs";
-    import PagePicker from "@Obsidian/Controls/pagePicker.obs";
     import Panel from "@Obsidian/Controls/panel.obs";
     import RockButton from "@Obsidian/Controls/rockButton.obs";
-    import RockForm from "@Obsidian/Controls/rockForm.obs";
-    import SectionHeader from "@Obsidian/Controls/sectionHeader.obs";
+    import TabbedBar from "@Obsidian/Controls/tabbedBar.obs";
     import { AlertType } from "@Obsidian/Enums/Controls/alertType";
     import { BtnType } from "@Obsidian/Enums/Controls/btnType";
-    import { EntityType } from "@Obsidian/SystemGuids/entityType";
     import { useConfigurationValues, useInvokeBlockAction } from "@Obsidian/Utility/block";
     import { confirm } from "@Obsidian/Utility/dialogs";
     import { makeUrlRedirectSafe } from "@Obsidian/Utility/url";
-    import { ChatConfigurationInitializationBox } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationInitializationBox";
     import { ChatConfigurationBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationBag";
-    import { ChatMissedEmailStatusBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatMissedEmailStatusBag";
+    import { ChatConfigurationInitializationBox } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationInitializationBox";
+    import { ChatConfigurationPeopleBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationPeopleBag";
+    import { ListItemBag } from "@Obsidian/ViewModels/Utility/listItemBag";
 
-    /** Said when a save was sent and nothing told what became of it. */
-    const unconfirmedSentence = "Rock did not confirm the save. Reload to check your settings and try again.";
+    // #region Types
+
+    enum Tab {
+        Settings = "settings",
+        Administrators = "administrators",
+        BannedPeople = "bannedPeople"
+    }
+
+    // #endregion Types
 
     const config = useConfigurationValues<ChatConfigurationInitializationBox>();
     const invokeBlockAction = useInvokeBlockAction();
 
     // #region Values
 
-    const form = ref(toFormModel(config.configuration));
+    const connectedServicesUrl = config.connectedServicesUrl ?? "";
 
-    // The form as last saved or loaded, which is what Sync Now would send.
-    const savedForm = ref(toFormModel(config.configuration));
-
-    /** The settings the last save sent, where its answer never came: Rock may or may not have stored them. */
-    const unanswered = ref<string[]>([]);
-
-    const connectedServicesUrl = ref(config.connectedServicesUrl ?? "");
-
-    /** What the screen says when chat cannot run here, which depends on why. */
+    /** What the screen says when it has no settings to show, which depends on why. */
     const emptyState = toEmptyState(config);
 
     /** Whether a person has to say that this Rock is the one chat belongs to, before chat goes on. */
@@ -226,88 +96,60 @@
 
     const pausedSentences = config.isOnAnotherDatabase ? anotherDatabaseSentences : restoredSentences;
 
-    /**
-     * What the missed message email's job last did, or why no email is sent. Read only: the server
-     * answers it when the screen opens and again with each save, since a save can change it.
-     */
-    const missedEmailStatus = ref<ChatMissedEmailStatusBag | null>(config.configuration?.missedEmailStatus ?? null);
-
     const isEditable = config.isEditable ?? false;
-    const isSaving = ref(false);
+
+    /** Whether the screen shows the settings of Rock Chat, and not something said in their place. */
+    const isSettingsScreen = !config.streamConfiguration && !isPaused && config.isChatConfigured && !!config.configuration;
+
+    const settings = ref<ChatConfigurationBag>(config.configuration as ChatConfigurationBag);
+    const administrators = ref<ChatConfigurationPeopleBag>(config.administrators ?? { isEditable: false, isSynced: false, people: [] });
+    const bannedPeople = ref<ChatConfigurationPeopleBag>(config.bannedPeople ?? { isEditable: false, isSynced: false, people: [] });
+
+    const selectedTab = ref<string>(Tab.Settings);
+
+    /** Whether somebody is being added to the list on the open tab. */
+    const isAddOpen = ref(false);
+
+    const isConfirming = ref(false);
     const message = ref("");
-    const messageAlertType = ref<string | undefined>(undefined);
 
     // #endregion Values
 
     // #region Computed Values
 
-    /** Whether the form holds edits a Sync Now press would not send. */
-    const hasUnsavedEdits = computed((): boolean => unanswered.value.length > 0 || hasUnsavedChanges(form.value, savedForm.value));
+    const tabs = computed((): ListItemBag[] => [
+        { value: Tab.Settings, text: "Settings" },
+        { value: Tab.Administrators, text: `Chat Administrators (${administrators.value.people?.length ?? 0})` },
+        { value: Tab.BannedPeople, text: `Banned People (${bannedPeople.value.people?.length ?? 0})` }
+    ]);
+
+    const attentionItems = computed((): AttentionItem[] => toAttentionItems(settings.value.attention, {
+        state: config.state,
+        // A list that did not come says nothing about who is on it.
+        hasAdministrator: !config.administrators || !!administrators.value.people?.length,
+        canAddAdministrator: canChangePeople(administrators.value),
+        hasAddress: !!settings.value.chatAddress,
+        canEditSettings: isEditable
+    }));
 
     // #endregion Computed Values
 
     // #region Event Handlers
 
     /**
-     * Stores the settings changed here, then shows them all as they are stored, since somebody
-     * else may have changed others while this page was open.
-     */
-    async function onSave(): Promise<void> {
-        if (isSaving.value || !isEditable) {
-            return;
-        }
-
-        try {
-            isSaving.value = true;
-            message.value = "";
-
-            const box = toSaveBox(form.value, savedForm.value, unanswered.value);
-            const earlier = unanswered.value;
-            unanswered.value = box.validProperties;
-
-            const result = await invokeBlockAction<ChatConfigurationBag>("SaveConfiguration", { box });
-
-            // A page in the answer's place, as a proxy's or a sign-in's, comes back as a success too.
-            if (result.isSuccess && typeof result.data !== "string") {
-                const stored = result.data ? toFormModel(result.data) : { ...form.value };
-                message.value = isChangedElsewhere(stored, savedForm.value, box.validProperties)
-                    ? "Settings saved. Other settings were changed since you opened this page; they are shown now."
-                    : "Settings saved.";
-                messageAlertType.value = AlertType.Success;
-                form.value = stored;
-                savedForm.value = { ...stored };
-                missedEmailStatus.value = result.data?.missedEmailStatus ?? null;
-                unanswered.value = [];
-                return;
-            }
-
-            // Rock refused, so this save stored nothing; one before it may still have.
-            const isRefused = result.statusCode >= 400 && result.statusCode < 500;
-            if (isRefused) {
-                unanswered.value = earlier;
-            }
-
-            message.value = result.errorMessage || (isRefused ? "The settings could not be saved." : unconfirmedSentence);
-            messageAlertType.value = AlertType.Warning;
-        }
-        catch {
-            message.value = unconfirmedSentence;
-            messageAlertType.value = AlertType.Warning;
-        }
-        finally {
-            isSaving.value = false;
-        }
-    }
-
-    /**
-     * Takes the Chat Points switch as it was pressed. The check box also reports its own redraw, which
-     * for a switch that could not be read would otherwise become an off to save.
+     * Leads to where something is put right on this screen.
      *
-     * @param isEnabled Whether the box is checked.
+     * @param key What needs attention.
      */
-    function onPointsChanged(isEnabled: boolean): void {
-        if (form.value.arePointsEnabled !== null) {
-            form.value.arePointsEnabled = isEnabled;
+    async function onAttentionAction(key: string): Promise<void> {
+        if (key === "noAdministrator") {
+            selectedTab.value = Tab.Administrators;
+            // The list opens its search only once it is on the screen.
+            await nextTick();
+            isAddOpen.value = true;
+        }
+        else {
+            selectedTab.value = Tab.Settings;
         }
     }
 
@@ -317,7 +159,7 @@
             return;
         }
 
-        isSaving.value = true;
+        isConfirming.value = true;
         message.value = "";
 
         const result = await invokeBlockAction("ConfirmRockMoved");
@@ -328,7 +170,7 @@
         }
 
         message.value = result.errorMessage || "Chat could not be turned back on. Try again.";
-        isSaving.value = false;
+        isConfirming.value = false;
     }
 
     /**
@@ -343,4 +185,10 @@
     }
 
     // #endregion Event Handlers
+
+    // #region Watchers
+
+    watch(selectedTab, () => isAddOpen.value = false);
+
+    // #endregion Watchers
 </script>

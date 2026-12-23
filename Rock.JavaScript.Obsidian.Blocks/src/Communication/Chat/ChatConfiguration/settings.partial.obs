@@ -1,0 +1,295 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <RockForm class="chat-configuration-settings" @submit="onSave">
+        <SectionHeader title="Who Can Chat" description="Anyone with a login who is old enough." />
+        <div class="row">
+            <div class="col-md-6">
+                <div style="max-width: 200px;">
+                    <NumberBox v-model="form.minimumAge"
+                               label="Minimum Age"
+                               formGroupClasses="margin-b-sm"
+                               :rules="isAgeChanged ? 'required' : ''"
+                               :minimumValue="isAgeChanged ? lowestMinimumAge : null"
+                               :decimalCount="0"
+                               :disabled="isLocked" />
+                </div>
+                <p>
+                    Anyone younger cannot open chat. The lowest you can set is {{ lowestMinimumAge }}. Someone whose birthdate Rock does not know is asked for it first.
+                </p>
+                <NotificationBox v-if="form.minimumAge !== null && form.minimumAge < 18" class="chat-configuration-teens text-interface-stronger" :alertType="AlertType.Warning">
+                    {{ teenSentence }}
+                </NotificationBox>
+            </div>
+
+            <div class="col-md-6">
+                <TextBox v-model="form.chatAddress"
+                         label="Chat Address"
+                         help="Where people open chat in a browser. If you change it, links you already shared stop working."
+                         :rules="isAddressChanged ? 'required' : ''"
+                         :disabled="isLocked">
+                    <template #inputGroupPrepend>
+                        <span class="input-group-addon text-truncate" style="max-width: 60%;" :title="configuration.chatAddressRoot ?? undefined">{{ configuration.chatAddressRoot }}</span>
+                    </template>
+                </TextBox>
+                <NotificationBox v-if="isFirstAddressOffered" class="chat-configuration-address-free" :alertType="AlertType.Info">
+                    <div class="d-flex align-items-center justify-content-between" style="gap: var(--spacing-medium);">
+                        <span>/{{ firstChatAddress }} is free now. You can use it for chat.</span>
+                        <RockButton :btnType="BtnType.Default" :btnSize="BtnSize.Small" :disabled="isSaving" @click="form.chatAddress = firstChatAddress">Use /{{ firstChatAddress }}</RockButton>
+                    </div>
+                </NotificationBox>
+            </div>
+        </div>
+
+        <SectionHeader class="margin-t-lg" title="Messages and Profiles" description="How it starts for everyone. Each person can change both switches for themselves." />
+        <div class="row">
+            <div class="col-md-6">
+                <div class="margin-b-md">
+                    <Switch v-model="form.isOpenDirectMessagingAllowed"
+                            text="Anyone in Chat Can Be Messaged"
+                            help="When off, a person can be messaged only by people in a private channel with them. Each person can change this for themselves."
+                            :disabled="isLocked" />
+                </div>
+                <DataViewPicker v-model="form.directMessageAccessDataView"
+                                label="Who Can Start Direct Messages"
+                                help="Leave blank and everyone can. This does not change who can reply."
+                                :entityTypeGuid="EntityType.Person"
+                                displayPersistedOnly
+                                enhanceForLongLists
+                                :disabled="isLocked" />
+            </div>
+
+            <div class="col-md-6">
+                <div class="margin-b-md">
+                    <Switch v-model="form.areChatProfilesVisible"
+                            text="Show Public Profile Details"
+                            help="Email, mobile phone unless it is unlisted, and badges, on a person's card. Each person can change this for themselves."
+                            :disabled="isLocked" />
+                </div>
+                <DataViewPicker v-model="form.chatBadgeDataViews"
+                                label="Badge Persisted Data Views"
+                                help="People in these Data Views carry a badge beside their name."
+                                :entityTypeGuid="EntityType.Person"
+                                displayPersistedOnly
+                                multiple
+                                enhanceForLongLists
+                                :disabled="isLocked" />
+
+                <p :class="isTemplateShown ? '' : 'margin-b-none'">
+                    <a href="#" class="text-info" role="button" :aria-expanded="isTemplateShown" @click.prevent="isTemplateShown = !isTemplateShown">
+                        <i class="ti" :class="isTemplateShown ? 'ti-chevron-up' : 'ti-chevron-down'"></i> Profile Card Template
+                    </a>
+                </p>
+                <div v-if="isTemplateShown" class="chat-configuration-template">
+                    <CodeEditor v-model="form.profileCardLavaTemplate"
+                                label="Lava Template"
+                                help="Shown on a person's card in chat, under their contact details, to everyone in chat. Merge fields: Person, the person on the card; CurrentPerson, who is looking. The card hides nothing the template prints, an unlisted phone included, so print only what everyone in chat may see, and pass a person's own fields through | Escape."
+                                mode="lava"
+                                :editorHeight="110"
+                                :disabled="isLocked" />
+                    <LavaCommandPicker v-model="form.profileCardEnabledLavaCommands"
+                                       label="Enabled Lava Commands"
+                                       help="The Lava commands the template may run. It runs each time a card opens, so keep it light."
+                                       :enhanceForLongLists="false"
+                                       multiple
+                                       :disabled="isLocked" />
+                </div>
+            </div>
+        </div>
+
+        <SectionHeader class="margin-t-lg" title="Extras" description="All off until you turn them on." />
+        <div class="row">
+            <div class="col-md-6">
+                <div class="margin-b-md">
+                    <Switch v-model="form.areGifsEnabled"
+                            text="GIFs"
+                            help="People can search for GIFs and send them."
+                            :disabled="isLocked" />
+                </div>
+                <div class="margin-b-md">
+                    <Switch :modelValue="form.arePointsEnabled === true"
+                            text="Chat Points"
+                            help="People can give each other points in channels. Each person's total is also kept in the Person attribute &quot;Chat Points&quot; for reports."
+                            :disabled="isLocked || form.arePointsEnabled === null"
+                            @update:modelValue="onPointsChanged" />
+                    <p v-if="form.arePointsEnabled === null" class="text-muted">
+                        {{ configuration.pointsUnavailableReason ?? "Rock could not reach the chat platform, so this cannot be changed now." }}
+                    </p>
+                </div>
+                <div class="margin-b-md">
+                    <Switch v-model="form.isAiConnectionAllowed"
+                            text="AI May Connect to Chat"
+                            help="Adults can let their own AI, such as Claude, read what they can read and prepare messages. What it reads goes to the company that runs it. Only the person can send."
+                            :disabled="isLocked" />
+                </div>
+            </div>
+
+            <div class="col-md-6">
+                <div class="margin-b-md">
+                    <Switch v-model="form.isMissedEmailEnabled"
+                            text="Missed Message Emails"
+                            help="An email to a person who was away when they were mentioned or sent a direct message. Each person can turn their own off under Settings in chat."
+                            :disabled="isLocked" />
+                </div>
+            </div>
+        </div>
+
+        <NotificationBox v-if="message" class="chat-configuration-message" :class="messageAlertType === AlertType.Warning ? 'text-interface-stronger' : ''" :alertType="messageAlertType">
+            {{ message }}
+        </NotificationBox>
+
+        <div class="actions">
+            <RockButton v-if="isEditable" :btnType="BtnType.Primary" type="submit" :disabled="isSaving">Save</RockButton>
+            <RockButton :btnType="BtnType.Link" :disabled="isSaving" @click="emit('cancel')">Cancel</RockButton>
+        </div>
+    </RockForm>
+</template>
+
+<script setup lang="ts">
+    import CodeEditor from "@Obsidian/Controls/codeEditor.obs";
+    import DataViewPicker from "@Obsidian/Controls/dataViewPicker.obs";
+    import LavaCommandPicker from "@Obsidian/Controls/lavaCommandPicker.obs";
+    import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
+    import NumberBox from "@Obsidian/Controls/numberBox.obs";
+    import RockButton from "@Obsidian/Controls/rockButton.obs";
+    import RockForm from "@Obsidian/Controls/rockForm.obs";
+    import SectionHeader from "@Obsidian/Controls/sectionHeader.obs";
+    import Switch from "@Obsidian/Controls/switch.obs";
+    import TextBox from "@Obsidian/Controls/textBox.obs";
+    import { AlertType } from "@Obsidian/Enums/Controls/alertType";
+    import { BtnSize } from "@Obsidian/Enums/Controls/btnSize";
+    import { BtnType } from "@Obsidian/Enums/Controls/btnType";
+    import { EntityType } from "@Obsidian/SystemGuids/entityType";
+    import { useInvokeBlockAction } from "@Obsidian/Utility/block";
+    import { ChatConfigurationBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationBag";
+    import { computed, PropType, ref } from "vue";
+    import { changedSettings, firstChatAddress, isChangedElsewhere, lowestMinimumAge, teenSentence, toFormModel, toSaveBox } from "./viewModel.partial";
+
+    /** Said when a save was sent and nothing told what became of it. */
+    const unconfirmedSentence = "Rock did not confirm the save. Reload to check your settings and try again.";
+
+    const props = defineProps({
+        /** The settings as stored. */
+        configuration: {
+            type: Object as PropType<ChatConfigurationBag>,
+            required: true
+        },
+
+        isEditable: {
+            type: Boolean as PropType<boolean>,
+            default: false
+        }
+    });
+
+    const emit = defineEmits<{
+        /** The settings were saved, and are now stored as given. */
+        (e: "saved", value: ChatConfigurationBag): void;
+        (e: "cancel"): void;
+    }>();
+
+    const invokeBlockAction = useInvokeBlockAction();
+
+    // #region Values
+
+    const form = ref(toFormModel(props.configuration));
+
+    // The form as last saved or loaded.
+    const savedForm = ref(toFormModel(props.configuration));
+
+    /** The settings the last save sent, where its answer never came: Rock may or may not have stored them. */
+    const unanswered = ref<string[]>([]);
+
+    const isTemplateShown = ref(false);
+    const isSaving = ref(false);
+    const message = ref("");
+    const messageAlertType = ref<AlertType>(AlertType.Success);
+
+    // #endregion Values
+
+    // #region Computed Values
+
+    const isLocked = computed((): boolean => isSaving.value || !props.isEditable);
+
+    const changed = computed((): string[] => changedSettings(form.value, savedForm.value));
+
+    // Chat that ran before there was a lowest age, or an address to edit, keeps what it has, and
+    // must not lose the way to save everything else for it.
+    const isAgeChanged = computed((): boolean => changed.value.includes("minimumAge"));
+    const isAddressChanged = computed((): boolean => changed.value.includes("chatAddress"));
+
+    const isFirstAddressOffered = computed((): boolean => props.isEditable
+        && props.configuration.isChatAddressFree
+        && form.value.chatAddress.trim() !== firstChatAddress);
+
+    // #endregion Computed Values
+
+    // #region Event Handlers
+
+    /**
+     * Stores the settings changed here, then shows them all as they are stored, since somebody
+     * else may have changed others while this page was open.
+     */
+    async function onSave(): Promise<void> {
+        if (isLocked.value) {
+            return;
+        }
+
+        try {
+            isSaving.value = true;
+            message.value = "";
+
+            const box = toSaveBox(form.value, savedForm.value, unanswered.value);
+            const earlier = unanswered.value;
+            unanswered.value = box.validProperties;
+
+            const result = await invokeBlockAction<ChatConfigurationBag>("SaveConfiguration", { box });
+
+            // A page in the answer's place, as a proxy's or a sign-in's, comes back as a success too.
+            if (result.isSuccess && typeof result.data !== "string") {
+                const stored = result.data ? toFormModel(result.data) : { ...form.value };
+                message.value = isChangedElsewhere(stored, savedForm.value, box.validProperties)
+                    ? "Settings saved. Other settings were changed since you opened this page; they are shown now."
+                    : "Settings saved.";
+                messageAlertType.value = AlertType.Success;
+                form.value = stored;
+                savedForm.value = { ...stored };
+                unanswered.value = [];
+
+                if (result.data) {
+                    emit("saved", result.data);
+                }
+
+                return;
+            }
+
+            // Rock refused, so this save stored nothing; one before it may still have.
+            const isRefused = result.statusCode >= 400 && result.statusCode < 500;
+            if (isRefused) {
+                unanswered.value = earlier;
+            }
+
+            message.value = result.errorMessage || (isRefused ? "The settings could not be saved." : unconfirmedSentence);
+            messageAlertType.value = AlertType.Warning;
+        }
+        catch {
+            message.value = unconfirmedSentence;
+            messageAlertType.value = AlertType.Warning;
+        }
+        finally {
+            isSaving.value = false;
+        }
+    }
+
+    /**
+     * Takes the Chat Points switch as it was pressed. The switch also reports its own redraw, which
+     * for one that could not be read would otherwise become an off to save.
+     *
+     * @param isEnabled Whether the switch is on.
+     */
+    function onPointsChanged(isEnabled: boolean): void {
+        if (form.value.arePointsEnabled !== null) {
+            form.value.arePointsEnabled = isEnabled;
+        }
+    }
+
+    // #endregion Event Handlers
+</script>

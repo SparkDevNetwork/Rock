@@ -19,11 +19,14 @@ using System.ComponentModel;
 using System.Linq;
 using System.Net;
 using System.Threading;
+using System.Threading.Tasks;
 
+using Rock.Communication.Chat;
 using Rock.Communication.Chat.Platform.Configuration;
-using Rock.Communication.Chat.Platform.Events;
 using Rock.Communication.Chat.Platform.Session;
+using Rock.Communication.Chat.Platform.Shipped;
 using Rock.Communication.Chat.Platform.Sync;
+using Rock.Configuration;
 using Rock.Model;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration;
 using Rock.ViewModels.Utility;
@@ -34,14 +37,14 @@ using Authorization = Rock.Security.Authorization;
 namespace Rock.Blocks.Communication.Chat
 {
     /// <summary>
-    /// The church's own settings for chat. Chat is switched on from Spark Connected
-    /// Services rather than here, so a church that has not done that sees how to,
-    /// and nothing else.
+    /// The organization's own settings for chat, its Chat Administrators and whom it banned. Chat
+    /// is set up from Spark Connected Services rather than here, so an organization that has not
+    /// done that sees how to, and one that uses Stream chat sees the settings of that.
     /// </summary>
 
     [DisplayName( "Chat Configuration" )]
     [Category( "Communication > Chat" )]
-    [Description( "Settings for chat: who is visible to whom, who may be messaged, the youngest age that may take part, the badges members carry, and the missed message email." )]
+    [Description( "Settings for chat, its administrators, the people banned from it, and what keeps part of it from working." )]
     [SupportedSiteTypes( SiteType.Web )]
 
     [Rock.SystemGuid.EntityTypeGuid( "4E1EF8E8-8984-47EA-A6FC-31125C3B6153" )]
@@ -61,6 +64,11 @@ namespace Rock.Blocks.Communication.Chat
         /// </summary>
         private const string ConnectedServicesRoute = "~/admin/settings/spark-connected-services";
 
+        /// <summary>
+        /// Shown for Stream's secret, which never leaves the server. Sent back, it keeps the one stored.
+        /// </summary>
+        private const string ApiSecretMask = "********";
+
         #endregion Keys
 
         #region RockBlockType Implementation
@@ -72,6 +80,7 @@ namespace Rock.Blocks.Communication.Chat
 
             var box = new ChatConfigurationInitializationBox
             {
+                State = configuration.State.ToString(),
                 IsChatConfigured = configuration.AreSettingsShown,
                 IsEditable = BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ),
                 IsCredentialUnreadable = configuration.IsEnabledWithoutCredentials,
@@ -100,6 +109,12 @@ namespace Rock.Blocks.Communication.Chat
                 }
 
                 box.Configuration = bag;
+                box.Administrators = PeopleList( Rock.SystemGuid.Group.GROUP_CHAT_ADMINISTRATORS ).Read();
+                box.BannedPeople = PeopleList( Rock.SystemGuid.Group.GROUP_CHAT_BAN_LIST ).Read();
+            }
+            else if ( configuration.State == ChatState.NotSetUp && ChatHelper.HasStoredKeys( RockContext ) )
+            {
+                box.StreamConfiguration = ReadStreamConfiguration();
             }
 
             return box;
@@ -148,7 +163,13 @@ namespace Rock.Blocks.Communication.Chat
             var person = RequestContext.CurrentPerson;
             var isAuthorizedToEdit = BlockCache.IsAuthorized( Authorization.EDIT, person );
             var result = ChatPlatformConfigurationService.SaveConfiguration( box, isAuthorizedToEdit, IsPersonDataView,
-                enabled => PointsSetting( ChatPlatformConfigurationService.Read(), enabled ) );
+                enabled => PointsSetting( ChatPlatformConfigurationService.Read(), enabled ),
+                address => ChatAddress.WhyNot( address, ChatPlatformConfigurationService.Read(), RockContext ) );
+
+            if ( result.RefusalMessage != null )
+            {
+                return ActionBadRequest( result.RefusalMessage );
+            }
 
             if ( result.ErrorMessage != null )
             {
@@ -162,7 +183,12 @@ namespace Rock.Blocks.Communication.Chat
                 return ActionForbidden( "You are not authorized to change these settings." );
             }
 
-            ChatPlatformConfigurationService.SaveChurchSettings( result.Configuration, result.Changed );
+            var refusal = ChatPlatformConfigurationService.SaveChurchSettings( result.Configuration, result.Changed, result.ChatAddress );
+            if ( refusal != null )
+            {
+                return ActionBadRequest( refusal );
+            }
+
             ChatPlatformSyncHelper.SendKeptOutInBackground();
 
             // Read back from storage as the next opening of the screen would read it, so the screen
@@ -171,6 +197,100 @@ namespace Rock.Blocks.Communication.Chat
             saved.ArePointsEnabled = result.ArePointsEnabled;
 
             return ActionOk( saved );
+        }
+
+        /// <summary>
+        /// Makes somebody a Chat Administrator.
+        /// </summary>
+        /// <param name="personAliasGuid">The person.</param>
+        /// <returns>The Chat Administrators as they are now, or a refusal.</returns>
+        [BlockAction]
+        public Task<BlockActionResult> AddChatAdministrator( Guid personAliasGuid )
+        {
+            return ChangePeople( Rock.SystemGuid.Group.GROUP_CHAT_ADMINISTRATORS, list => list.Add( personAliasGuid, null ) );
+        }
+
+        /// <summary>
+        /// Takes somebody off the Chat Administrators.
+        /// </summary>
+        /// <param name="key">The person's key on the list.</param>
+        /// <returns>The Chat Administrators as they are now, or a refusal.</returns>
+        [BlockAction]
+        public Task<BlockActionResult> RemoveChatAdministrator( string key )
+        {
+            return ChangePeople( Rock.SystemGuid.Group.GROUP_CHAT_ADMINISTRATORS, list => list.Remove( key ) );
+        }
+
+        /// <summary>
+        /// Bans somebody from chat altogether.
+        /// </summary>
+        /// <param name="personAliasGuid">The person.</param>
+        /// <param name="note">Why, for staff alone, or blank.</param>
+        /// <returns>The banned people as they are now, or a refusal.</returns>
+        [BlockAction]
+        public Task<BlockActionResult> BanPerson( Guid personAliasGuid, string note )
+        {
+            return ChangePeople( Rock.SystemGuid.Group.GROUP_CHAT_BAN_LIST, list => list.Add( personAliasGuid, note ) );
+        }
+
+        /// <summary>
+        /// Lets somebody back into chat.
+        /// </summary>
+        /// <param name="key">The person's key on the list.</param>
+        /// <returns>The banned people as they are now, or a refusal.</returns>
+        [BlockAction]
+        public Task<BlockActionResult> UnbanPerson( string key )
+        {
+            return ChangePeople( Rock.SystemGuid.Group.GROUP_CHAT_BAN_LIST, list => list.Remove( key ) );
+        }
+
+        /// <summary>
+        /// Stores the settings of Stream chat, for an organization that uses it.
+        /// </summary>
+        /// <param name="bag">The settings.</param>
+        /// <returns>Success, or a refusal.</returns>
+        [BlockAction]
+        public BlockActionResult SaveChatConfiguration( StreamChatConfigurationBag bag )
+        {
+            if ( bag == null )
+            {
+                return ActionBadRequest( "No settings were supplied." );
+            }
+
+            if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+            {
+                return ActionForbidden( "You are not authorized to edit the chat configuration." );
+            }
+
+            // Asked past this server's cache, since Rock Chat may just have been set up on another.
+            if ( ChatPlatformConfigurationService.ReadSaved( RockContext ).State != ChatState.NotSetUp )
+            {
+                return ActionBadRequest( ChatHelper.RockChatIsSetUpSentence );
+            }
+
+            var stored = ChatHelper.GetChatConfiguration();
+
+            ChatHelper.SaveChatConfiguration( new Rock.Communication.Chat.ChatConfiguration
+            {
+                ApiKey = bag.ApiKey,
+                ApiSecret = bag.ApiSecret == ApiSecretMask ? stored.ApiSecret : bag.ApiSecret,
+                AreChatProfilesVisible = bag.AreChatProfilesVisible,
+                DirectMessageAccessDataViewGuid = DataViewCache.Get( bag.DirectMessageAccessDataView?.Value.AsGuidOrNull() ?? Guid.Empty )?.Guid,
+                IsOpenDirectMessagingAllowed = bag.IsOpenDirectMessagingAllowed,
+                ChatBadgeDataViewGuids = bag.ChatBadgeDataViews?
+                    .Select( d => DataViewCache.Get( d?.Value.AsGuidOrNull() ?? Guid.Empty )?.Guid )
+                    .Where( guid => guid.HasValue )
+                    .Select( guid => guid.Value )
+                    .ToList(),
+
+                // Not on the screen, so it is carried over as stored.
+                SystemUserGuid = stored.SystemUserGuid
+            } );
+
+            // Stream is told in the background, as it could take some time.
+            Task.Run( SendSettingsToStream );
+
+            return ActionOk();
         }
 
         /// <summary>
@@ -220,29 +340,6 @@ namespace Rock.Blocks.Communication.Chat
             }
         }
 
-        /// <summary>
-        /// Asks Rock to run the chat platform sync now, so saved settings reach chat without waiting
-        /// for the schedule. Returns at once; the screen then checks on the run with
-        /// <see cref="GetSyncNowStatus(int)"/>.
-        /// </summary>
-        /// <returns>Where the press has got to, or a refusal.</returns>
-        [BlockAction]
-        public BlockActionResult RequestSyncNow()
-        {
-            return ChatPlatformSyncHelper.RequestSyncNow( RockContext, BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) );
-        }
-
-        /// <summary>
-        /// Reports where a Sync Now press has got to.
-        /// </summary>
-        /// <param name="runMarker">The marker the press returned.</param>
-        /// <returns>Where the press has got to, or a refusal.</returns>
-        [BlockAction]
-        public BlockActionResult GetSyncNowStatus( int runMarker )
-        {
-            return ChatPlatformSyncHelper.GetSyncNowStatus( RockContext, BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ), runMarker );
-        }
-
         #endregion Block Actions
 
         #region Private Methods
@@ -263,6 +360,95 @@ namespace Rock.Blocks.Communication.Chat
             return new Rock.Web.PageReference( page.Guid.ToString() ).BuildUrl();
         }
 
+        private ChatPeopleList PeopleList( string groupGuid )
+        {
+            return new ChatPeopleList( groupGuid, RequestContext.CurrentPerson, RockContext );
+        }
+
+        /// <summary>
+        /// Changes one of the two lists of people, which is up to whoever may edit its group in Rock,
+        /// whatever their rights on this screen.
+        /// </summary>
+        /// <param name="groupGuid">The group that keeps the list.</param>
+        /// <param name="change">Makes the change, and answers why not or null.</param>
+        /// <returns>The list as it is now, or a refusal.</returns>
+        private async Task<BlockActionResult> ChangePeople( string groupGuid, Func<ChatPeopleList, string> change )
+        {
+            var list = PeopleList( groupGuid );
+
+            if ( !ChatPlatformConfigurationService.Read().AreSettingsShown || !list.IsEditable )
+            {
+                return ActionForbidden( "Only somebody who may edit this group in Rock can change the list." );
+            }
+
+            if ( list.IsSynced )
+            {
+                return ActionBadRequest( "A group sync keeps this list, so it is changed there." );
+            }
+
+            var refusal = change( list );
+            if ( refusal != null )
+            {
+                return ActionBadRequest( refusal );
+            }
+
+            // The change is sent as it is saved. Waited for shortly, so that it counts when the list
+            // shows it; where chat is slow, it is sent all the same.
+            await ChatPlatformSyncHelper.FlushAsync( RockContext );
+
+            return ActionOk( list.Read() );
+        }
+
+        /// <summary>
+        /// The settings of Stream chat as the screen shows them, without the secret.
+        /// </summary>
+        /// <returns>The settings.</returns>
+        private static StreamChatConfigurationBag ReadStreamConfiguration()
+        {
+            var stored = ChatHelper.GetChatConfiguration();
+
+            return new StreamChatConfigurationBag
+            {
+                ApiKey = stored.ApiKey,
+                ApiSecret = stored.ApiSecret.IsNotNullOrWhiteSpace() ? ApiSecretMask : string.Empty,
+                AreChatProfilesVisible = stored.AreChatProfilesVisible,
+                IsOpenDirectMessagingAllowed = stored.IsOpenDirectMessagingAllowed,
+                ChatBadgeDataViews = stored.ChatBadgeDataViewGuids?
+                    .Select( guid => DataViewCache.Get( guid )?.ToListItemBag() )
+                    .Where( item => item != null )
+                    .ToList(),
+                DirectMessageAccessDataView = stored.DirectMessageAccessDataViewGuid.HasValue
+                    ? DataViewCache.Get( stored.DirectMessageAccessDataViewGuid.Value )?.ToListItemBag()
+                    : null
+            };
+        }
+
+        /// <summary>
+        /// Gives Stream the settings just stored and the group types that chat. Ones that no longer
+        /// do are left to the job, since nobody could be warned here that their channels go.
+        /// </summary>
+        private static async Task SendSettingsToStream()
+        {
+            try
+            {
+                using ( var rockContext = RockApp.Current.CreateRockContext() )
+                using ( var chatHelper = new ChatHelper( rockContext ) )
+                {
+                    chatHelper.Reinitialize();
+
+                    var isSetUpResult = await chatHelper.EnsureChatProviderAppIsSetUpAsync();
+                    if ( isSetUpResult?.IsSetUp == true )
+                    {
+                        await chatHelper.SyncGroupTypesToChatProviderAsync( new GroupTypeService( rockContext ).GetChatEnabledGroupTypes().ToList() );
+                    }
+                }
+            }
+            catch ( Exception exception )
+            {
+                ExceptionLogService.LogException( exception );
+            }
+        }
+
         /// <summary>
         /// The stored settings as the screen shows them, all but Chat Points, which only the
         /// platform knows.
@@ -272,8 +458,11 @@ namespace Rock.Blocks.Communication.Chat
         private ChatConfigurationBag ToScreenBag( ChatPlatformConfiguration configuration )
         {
             var bag = WithDataViewNames( ChatPlatformConfigurationService.ToConfigurationBag( configuration ) );
-            bag = WithChatPageName( bag );
-            bag.MissedEmailStatus = MissedEmailStatus( configuration );
+            var publicRoot = GlobalAttributesCache.Value( "PublicApplicationRoot" );
+            bag.ChatAddress = ChatAddress.Read( configuration, RockContext );
+            bag.ChatAddressRoot = ( publicRoot.IsNotNullOrWhiteSpace() ? publicRoot : RequestContext.RootUrlPath ?? string.Empty ).TrimEnd( '/' ) + "/";
+            bag.IsChatAddressFree = ChatAddress.IsFirstChoiceFree( configuration, RockContext );
+            bag.Attention = ChatAttention.Read( configuration, RequestContext.CurrentPerson, RockContext );
 
             return bag;
         }
@@ -298,42 +487,6 @@ namespace Rock.Blocks.Communication.Chat
             }
 
             return bag;
-        }
-
-        /// <summary>
-        /// Fills in the name of the chat page the missed chat email links to, which the stored
-        /// value names by its identifier alone.
-        /// </summary>
-        /// <param name="bag">The settings, carrying the page's identifier.</param>
-        /// <returns>The same settings, with the page's name where it still exists.</returns>
-        private static ChatConfigurationBag WithChatPageName( ChatConfigurationBag bag )
-        {
-            var page = bag.ChatPage?.Page;
-            var guid = page?.Value.AsGuidOrNull();
-
-            if ( guid.HasValue )
-            {
-                page.Text = PageCache.Get( guid.Value )?.InternalName ?? string.Empty;
-            }
-
-            return bag;
-        }
-
-        /// <summary>
-        /// The line under the missed chat email's settings, from the switch as stored and the
-        /// job that sends the emails, so the administrator sees why none go out.
-        /// </summary>
-        /// <param name="configuration">The settings as stored.</param>
-        /// <returns>The line.</returns>
-        private ChatMissedEmailStatusBag MissedEmailStatus( ChatPlatformConfiguration configuration )
-        {
-            var jobGuid = Rock.SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB.AsGuid();
-            var job = new ServiceJobService( RockContext ).Get( jobGuid );
-
-            return ChatPlatformConfigurationService.ToMissedEmailStatus(
-                ChatPlatformEventHelper.ReadMissedEmailSwitch( configuration ).State,
-                job,
-                RockDateTime.Now );
         }
 
         /// <summary>

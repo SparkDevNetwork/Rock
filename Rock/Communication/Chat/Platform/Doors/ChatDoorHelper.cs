@@ -1583,7 +1583,11 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// Puts a person in a group in the type's default role, using a row they already hold,
         /// archived or inactive, so a return never leaves two side by side. Unsaved.
         /// </summary>
-        private static void AddOrRestoreMember( RockContext rockContext, int groupId, int personId )
+        /// <param name="rockContext">The context to change.</param>
+        /// <param name="groupId">The group.</param>
+        /// <param name="personId">The person.</param>
+        /// <returns>The person's row.</returns>
+        internal static GroupMember AddOrRestoreMember( RockContext rockContext, int groupId, int personId )
         {
             var service = new GroupMemberService( rockContext );
             var groupTypeId = new GroupService( rockContext ).GetSelect( groupId, g => g.GroupTypeId );
@@ -1609,17 +1613,20 @@ namespace Rock.Communication.Chat.Platform.Doors
                 // added is not a way back into leading, nor into the group rights a role carries.
                 existing.GroupRoleId = defaultRoleId;
                 existing.GroupMemberStatus = GroupMemberStatus.Active;
-                return;
+                return existing;
             }
 
-            service.Add( new GroupMember
+            var added = new GroupMember
             {
                 GroupId = groupId,
                 GroupTypeId = groupTypeId,
                 PersonId = personId,
                 GroupRoleId = defaultRoleId,
                 GroupMemberStatus = GroupMemberStatus.Active
-            } );
+            };
+            service.Add( added );
+
+            return added;
         }
 
         /// <summary>

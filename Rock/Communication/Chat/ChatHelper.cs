@@ -424,7 +424,7 @@ namespace Rock.Communication.Chat
 
                     if ( isRockChatSetUp && ( isKeyNew || isSecretNew ) )
                     {
-                        throw new InvalidOperationException( "This organization uses Rock Chat, so keys for Stream chat cannot be stored." );
+                        throw new InvalidOperationException( RockChatIsSetUpSentence );
                     }
 
                     Rock.Web.SystemSettings.SetValue( SystemSetting.CHAT_CONFIGURATION, chatConfiguration.ToJson(), Guid.NewGuid(), rockContext, setting );
@@ -436,6 +436,11 @@ namespace Rock.Communication.Chat
         /// Why Rock Chat is not set up while Stream's keys are stored.
         /// </summary>
         internal const string OtherProviderHasKeysSentence = "This organization uses Stream chat. Clear Stream's key and secret first, then enable Rock Chat.";
+
+        /// <summary>
+        /// Why Stream's keys are not stored while Rock Chat is set up.
+        /// </summary>
+        internal const string RockChatIsSetUpSentence = "This organization uses Rock Chat, so keys for Stream chat cannot be stored.";
 
         /// <summary>
         /// Whether a key or a secret for Stream is stored. Not <see cref="IsChatEnabled"/>, which also

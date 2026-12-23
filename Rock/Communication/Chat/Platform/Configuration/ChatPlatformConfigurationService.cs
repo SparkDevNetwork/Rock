@@ -60,6 +60,11 @@ namespace Rock.Communication.Chat.Platform.Configuration
         // One server's own guard around making the points attribute, where distributed locks are off.
         private static readonly object _pointsAttributeLock = new object();
 
+        /// <summary>
+        /// The youngest age an administrator may set.
+        /// </summary>
+        internal const int LowestMinimumAge = 13;
+
         // How long after one full copy began a removal made by a job may begin the next. A copy reads
         // the whole organization, and a job can remove people one by one for hours.
         private static readonly TimeSpan RemovalSyncInterval = TimeSpan.FromMinutes( 5 );
@@ -85,8 +90,6 @@ namespace Rock.Communication.Chat.Platform.Configuration
                 [nameof( ChatConfigurationBag.ProfileCardEnabledLavaCommands )] = ( stored, sent ) => stored.ProfileCardEnabledLavaCommands = sent.ProfileCardEnabledLavaCommands,
                 [nameof( ChatConfigurationBag.AreGifsEnabled )] = ( stored, sent ) => stored.AreGifsEnabled = sent.AreGifsEnabled,
                 [nameof( ChatConfigurationBag.IsMissedEmailEnabled )] = ( stored, sent ) => stored.IsMissedEmailEnabled = sent.IsMissedEmailEnabled,
-                [nameof( ChatConfigurationBag.ChatPage )] = ( stored, sent ) => stored.ChatPageGuid = sent.ChatPageGuid,
-                [nameof( ChatConfigurationBag.AreLinkPreviewsEnabled )] = ( stored, sent ) => stored.AreLinkPreviewsEnabled = sent.AreLinkPreviewsEnabled,
                 [nameof( ChatConfigurationBag.IsAiConnectionAllowed )] = ( stored, sent ) => stored.IsAiConnectionAllowed = sent.IsAiConnectionAllowed
             };
 
@@ -360,12 +363,23 @@ SELECT COALESCE(
         /// </summary>
         /// <param name="configuration">The settings to take the changed ones from.</param>
         /// <param name="changed">The names of the changed settings, as <see cref="ChurchSettings"/> has them.</param>
-        public static void SaveChurchSettings( ChatPlatformConfiguration configuration, IEnumerable<string> changed )
+        /// <param name="chatAddress">The address chat's page is to have, or null to leave it.</param>
+        /// <returns>Null, or why the address could not be given, and then nothing was stored.</returns>
+        public static string SaveChurchSettings( ChatPlatformConfiguration configuration, IEnumerable<string> changed, string chatAddress = null )
         {
+            string refusal = null;
+
             using ( var context = RockApp.Current.CreateRockContext() )
             {
                 Change( context, stored =>
                 {
+                    // Asked again under the lock, since somebody may have taken the address meanwhile.
+                    refusal = chatAddress == null ? null : ChatAddress.Change( chatAddress, stored, context );
+                    if ( refusal != null )
+                    {
+                        return;
+                    }
+
                     var before = SettingsInFullCopy( stored );
 
                     foreach ( var name in changed )
@@ -384,6 +398,8 @@ SELECT COALESCE(
             }
 
             ChatPlatformSyncHelper.FollowRequiredSync();
+
+            return refusal;
         }
 
         /// <summary>
@@ -654,16 +670,7 @@ SELECT COALESCE(
                     .ToList(),
                 AreGifsEnabled = configuration.AreGifsEnabled,
                 IsMissedEmailEnabled = configuration.IsMissedEmailEnabled,
-                ChatPage = configuration.ChatPageGuid.HasValue
-                    ? new PageRouteValueBag { Page = new ListItemBag { Value = configuration.ChatPageGuid.Value.ToString() } }
-                    : null,
-                AreLinkPreviewsEnabled = configuration.AreLinkPreviewsEnabled,
-                IsAiConnectionAllowed = configuration.IsAiConnectionAllowed,
-                ProjectUrl = configuration.ProjectUrl,
-                PublishableKey = configuration.PublishableKey,
-                TenantId = configuration.TenantId?.ToString(),
-                Kid = configuration.Kid,
-                IsChurchKeyPresent = configuration.PrivateKey.IsNotNullOrWhiteSpace()
+                IsAiConnectionAllowed = configuration.IsAiConnectionAllowed
             };
         }
 
@@ -678,9 +685,10 @@ SELECT COALESCE(
         /// <param name="isAuthorizedToEdit">Whether the caller may change this block's settings.</param>
         /// <param name="isPersonDataView">Whether a Data View exists and is a Data View of people.</param>
         /// <param name="pointsSetting">Sets the platform's switch, or only reads it when given null, and returns its confirmed state.</param>
+        /// <param name="whyNotAddress">Why chat's page cannot have an address, or null where it can.</param>
         /// <returns>The outcome, carrying the settings to store when the save is allowed.</returns>
         public static ChatConfigurationSaveResult SaveConfiguration( ValidPropertiesBox<ChatConfigurationBag> box, bool isAuthorizedToEdit, Func<Guid, bool> isPersonDataView,
-            Func<bool?, bool?> pointsSetting = null )
+            Func<bool?, bool?> pointsSetting = null, Func<string, string> whyNotAddress = null )
         {
             if ( !isAuthorizedToEdit )
             {
@@ -694,9 +702,24 @@ SELECT COALESCE(
                 .Where( name => name != null && ( sent.IsMissedEmailEnabled.HasValue || !name.Equals( nameof( sent.IsMissedEmailEnabled ), StringComparison.OrdinalIgnoreCase ) ) )
                 .ToList();
 
+            bool IsChanged( string name ) => changed.Contains( name, StringComparer.OrdinalIgnoreCase );
+
+            // Asked before Chat Points changes on the platform, so a refusal has changed nothing. An
+            // age or address kept from before there were rules for them stands until it is changed.
+            var address = IsChanged( nameof( sent.ChatAddress ) ) ? ( sent.ChatAddress ?? string.Empty ).Trim( ' ', '/' ) : null;
+            var refusal = IsChanged( nameof( sent.MinimumAge ) ) && !( sent.MinimumAge >= LowestMinimumAge )
+                ? $"The minimum age has to be {LowestMinimumAge} or older."
+                : address != null ? whyNotAddress?.Invoke( address ) : null;
+
+            if ( refusal != null )
+            {
+                return new ChatConfigurationSaveResult { RefusalMessage = refusal };
+            }
+
             var result = new ChatConfigurationSaveResult
             {
                 IsSaved = true,
+                ChatAddress = address,
                 Changed = changed,
                 Configuration = new ChatPlatformConfiguration
                 {
@@ -721,13 +744,11 @@ SELECT COALESCE(
                         .ToList(),
                     AreGifsEnabled = sent.AreGifsEnabled,
                     IsMissedEmailEnabled = sent.IsMissedEmailEnabled ?? true,
-                    ChatPageGuid = sent.ChatPage?.Page?.Value.AsGuidOrNull(),
-                    AreLinkPreviewsEnabled = sent.AreLinkPreviewsEnabled,
                     IsAiConnectionAllowed = sent.IsAiConnectionAllowed
                 }
             };
 
-            var points = changed.Contains( nameof( sent.ArePointsEnabled ), StringComparer.OrdinalIgnoreCase ) ? sent.ArePointsEnabled : null;
+            var points = IsChanged( nameof( sent.ArePointsEnabled ) ) ? sent.ArePointsEnabled : null;
             result.ArePointsEnabled = pointsSetting?.Invoke( points );
 
             // A timeout can mean the answer was lost. Never infer a switch value from it.
@@ -832,61 +853,6 @@ SELECT COALESCE(
                     return true;
                 }
             }
-        }
-
-        /// <summary>
-        /// The line the Chat Configuration block shows under the missed chat email's settings:
-        /// why no email is sent, or what the job last did.
-        /// </summary>
-        /// <param name="state">Whether missed chat emails go out, and if not, why.</param>
-        /// <param name="job">The Chat Platform Events job, or null where it is missing.</param>
-        /// <param name="now">The organization's time now, which says whether the last run was today.</param>
-        /// <returns>The line.</returns>
-        public static ChatMissedEmailStatusBag ToMissedEmailStatus( ChatPlatformEventHelper.MissedEmailState state, ServiceJob job, DateTime now )
-        {
-            const string noEmail = "No email is sent.";
-
-            // The job does the sending, so a job that cannot run outranks everything else.
-            if ( job == null )
-            {
-                return new ChatMissedEmailStatusBag { Heading = noEmail, Message = "The Chat Platform Events job is missing.", IsWarning = true };
-            }
-
-            if ( job.IsActive != true )
-            {
-                return new ChatMissedEmailStatusBag { Heading = noEmail, Message = "The Chat Platform Events job is inactive.", IsWarning = true };
-            }
-
-            // Asked for only while the switch is on: off is the church's choice, and the job's own
-            // last line already says what became of the events.
-            if ( state == ChatPlatformEventHelper.MissedEmailState.NoChatPage )
-            {
-                return new ChatMissedEmailStatusBag { Heading = noEmail, Message = "Choose a chat page to send these emails.", IsWarning = true };
-            }
-
-            if ( state == ChatPlatformEventHelper.MissedEmailState.NoPublicAddress )
-            {
-                return new ChatMissedEmailStatusBag { Heading = noEmail, Message = "Set the Public Application Root global attribute to send these emails.", IsWarning = true };
-            }
-
-            if ( !job.LastRunDateTime.HasValue )
-            {
-                return new ChatMissedEmailStatusBag { Message = "The Chat Platform Events job has not run yet." };
-            }
-
-            var lastRun = job.LastRunDateTime.Value;
-            var when = lastRun.Date == now.Date
-                ? lastRun.ToString( "h:mm tt", CultureInfo.InvariantCulture )
-                : lastRun.ToString( "MMM d 'at' h:mm tt", CultureInfo.InvariantCulture );
-
-            return new ChatMissedEmailStatusBag
-            {
-                Heading = $"Last run {when}:",
-                Message = job.LastStatusMessage,
-                // The job warns only where someone must act, such as a template that is missing or
-                // inactive; a run under way says Running and is no warning.
-                IsWarning = job.LastStatus == "Warning" || job.LastStatus == "Exception"
-            };
         }
 
         /// <summary>

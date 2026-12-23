@@ -496,6 +496,16 @@ DROP TABLE #Seeded;",
             SystemSettings.SetValue( Rock.SystemKey.SystemSetting.CHAT_PLATFORM_CONFIGURATION, string.Empty );
             ChatPlatformConfigurationService.SaveChurchSettings( configuration, ChatPlatformConfigurationService.ChurchSettings.Keys );
 
+            // No screen sets these.
+            using ( var rockContext = new RockContext() )
+            {
+                ChatPlatformConfigurationService.Change( rockContext, saved =>
+                {
+                    saved.ChatPageGuid = configuration.ChatPageGuid;
+                    saved.AreLinkPreviewsEnabled = configuration.AreLinkPreviewsEnabled;
+                } );
+            }
+
             using ( KeepRouteTable() )
             {
                 ChatPlatformConfigurationService.SavePlatformCredentials( new ConnectedServicesChatEntry

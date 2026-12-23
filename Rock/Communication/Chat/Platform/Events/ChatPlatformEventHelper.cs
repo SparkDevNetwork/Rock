@@ -370,7 +370,7 @@ namespace Rock.Communication.Chat.Platform.Events
             SwitchedOff,
 
             /// <summary>
-            /// No chat page is chosen, or the one chosen no longer exists.
+            /// There is no page that holds chat.
             /// </summary>
             NoChatPage,
 
@@ -691,9 +691,9 @@ namespace Rock.Communication.Chat.Platform.Events
                 return (MissedEmailState.SwitchedOff, null);
             }
 
-            // A page chosen and since deleted is no page: every link would lead nowhere.
-            var page = ChatAddress.Page( configuration, out var isChosenPageGone );
-            if ( page == null || isChosenPageGone )
+            // Links lead where chat is, which is the page chat ships once a chosen one is deleted.
+            var page = ChatAddress.Page( configuration, out _ );
+            if ( page == null )
             {
                 return (MissedEmailState.NoChatPage, null);
             }
@@ -702,6 +702,18 @@ namespace Rock.Communication.Chat.Platform.Events
             var url = ChatAddress.Url( new ChatLink { Page = page, IsPublic = true } );
 
             return url == null ? (MissedEmailState.NoPublicAddress, null) : (MissedEmailState.On, url);
+        }
+
+        /// <summary>
+        /// Why the missed message email's template sends nothing.
+        /// </summary>
+        /// <param name="template">The template, or null where it is missing.</param>
+        /// <returns>A sentence, or null where nothing is wrong with it.</returns>
+        internal static string MissedEmailTemplateProblem( SystemCommunication template )
+        {
+            return template == null ? "The Chat Missed Messages system communication is missing."
+                : template.IsActive != true ? "The Chat Missed Messages system communication is inactive."
+                : null;
         }
 
         /// <summary>
@@ -756,11 +768,7 @@ namespace Rock.Communication.Chat.Platform.Events
             // A template missing or inactive sends nothing, as the switch off does, so its events
             // drain the same way. It warns every run, since a person's switch cannot see it and
             // still says the emails are on.
-            var templateProblem = template == null
-                ? "The Chat Missed Messages system communication is missing."
-                : template.IsActive != true
-                    ? "The Chat Missed Messages system communication is inactive."
-                    : null;
+            var templateProblem = MissedEmailTemplateProblem( template );
 
             if ( templateProblem != null )
             {

@@ -62,6 +62,29 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration
         public bool MayConfirmRock { get; set; }
 
         /// <summary>
+        /// Gets or sets where chat stands: the name of a member of Rock's ChatState.
+        /// </summary>
+        public string State { get; set; }
+
+        /// <summary>
+        /// Gets or sets the Chat Administrators, or null when the person looking may not view
+        /// that group.
+        /// </summary>
+        public ChatConfigurationPeopleBag Administrators { get; set; }
+
+        /// <summary>
+        /// Gets or sets the people banned from chat, or null when the person looking may not view
+        /// that group.
+        /// </summary>
+        public ChatConfigurationPeopleBag BannedPeople { get; set; }
+
+        /// <summary>
+        /// Gets or sets the settings of Stream chat, when this organization uses it. The screen
+        /// then shows those instead.
+        /// </summary>
+        public StreamChatConfigurationBag StreamConfiguration { get; set; }
+
+        /// <summary>
         /// Gets or sets the settings, when there are any to show.
         /// </summary>
         public ChatConfigurationBag Configuration { get; set; }

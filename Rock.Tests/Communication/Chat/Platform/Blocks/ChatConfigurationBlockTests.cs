@@ -24,7 +24,6 @@ using Rock.Communication.Chat;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Model;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration;
-using Rock.ViewModels.Rest.Controls;
 using Rock.ViewModels.Utility;
 
 using MissedEmailState = Rock.Communication.Chat.Platform.Events.ChatPlatformEventHelper.MissedEmailState;
@@ -43,24 +42,14 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
         #region What the browser is sent
 
         [TestMethod]
-        public void ToConfigurationBag_CarriesNoPrivateKey_ButSaysWhetherOneIsPresent()
+        public void ToConfigurationBag_CarriesNothingThatWasIssuedToTheOrganization()
         {
             var bag = ChatPlatformConfigurationService.ToConfigurationBag( Stored() );
-
-            Assert.IsTrue( bag.IsChurchKeyPresent );
 
             var serialized = bag.ToJson();
             Assert.IsFalse( serialized.Contains( "secret-part" ), "the bag carries the church signing key" );
             Assert.IsFalse( serialized.Contains( "\"kty\"" ), "the bag carries the church signing key" );
-        }
-
-        [TestMethod]
-        public void ToConfigurationBag_WithNoKeyStored_SaysSo()
-        {
-            var stored = Stored();
-            stored.PrivateKey = null;
-
-            Assert.IsFalse( ChatPlatformConfigurationService.ToConfigurationBag( stored ).IsChurchKeyPresent );
+            Assert.IsFalse( serialized.Contains( "sb_publishable_test" ) || serialized.Contains( "platform-kid-1" ), "the screen has no use for these" );
         }
 
         [TestMethod]
@@ -91,7 +80,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
                 return enabled;
             }
 
-            var bag = new ChatConfigurationBag { ArePointsEnabled = true };
+            var bag = new ChatConfigurationBag { ArePointsEnabled = true, MinimumAge = 13 };
             Assert.IsFalse( ChatPlatformConfigurationService.SaveConfiguration( EverySettingOf( bag ), false, EveryDataViewIsOfPeople, Confirm ).IsSaved );
             Assert.AreEqual( 0, calls );
             // A plugin destination needs no database setup, even on the first save.
@@ -106,7 +95,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
             }
 
             Assert.AreEqual( 1, calls );
-            Assert.IsTrue( ChatPlatformConfigurationService.SaveConfiguration( EverySettingOf( new ChatConfigurationBag() ), true, EveryDataViewIsOfPeople, Confirm ).IsSaved );
+            Assert.IsTrue( ChatPlatformConfigurationService.SaveConfiguration( EverySettingOf( new ChatConfigurationBag { MinimumAge = 13 } ), true, EveryDataViewIsOfPeople, Confirm ).IsSaved );
             Assert.AreEqual( 1, calls );
             bag.ArePointsEnabled = false;
             Assert.IsTrue( ChatPlatformConfigurationService.SaveConfiguration( EverySettingOf( bag ), true, EveryDataViewIsOfPeople, Confirm ).IsSaved );
@@ -167,10 +156,6 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
             // overwrite, whatever a modified client sends back.
             var stored = Stored();
             var bag = ChatPlatformConfigurationService.ToConfigurationBag( stored );
-            bag.ProjectUrl = "https://attacker.example";
-            bag.PublishableKey = "sb_publishable_attacker";
-            bag.TenantId = Guid.NewGuid().ToString();
-            bag.Kid = "attacker-kid";
 
             var result = ChatPlatformConfigurationService.SaveConfiguration( EverySettingOf( bag ), isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
 
@@ -340,26 +325,6 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
         }
 
         [TestMethod]
-        public void ToConfigurationBag_CarriesWhetherLinkPreviewsAreEnabled()
-        {
-            var stored = Stored();
-            stored.AreLinkPreviewsEnabled = true;
-
-            Assert.IsTrue( ChatPlatformConfigurationService.ToConfigurationBag( stored ).AreLinkPreviewsEnabled );
-        }
-
-        [TestMethod]
-        public void SaveConfiguration_TakesWhetherLinkPreviewsAreEnabled()
-        {
-            var bag = ChatPlatformConfigurationService.ToConfigurationBag( Stored() );
-            bag.AreLinkPreviewsEnabled = true;
-
-            var result = ChatPlatformConfigurationService.SaveConfiguration( EverySettingOf( bag ), isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
-
-            Assert.IsTrue( result.Configuration.AreLinkPreviewsEnabled );
-        }
-
-        [TestMethod]
         public void TheAiSwitch_GoesToTheScreenAndBack()
         {
             var bag = ChatPlatformConfigurationService.ToConfigurationBag( Stored() );
@@ -377,49 +342,42 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
         #region The missed chat email
 
         [TestMethod]
-        public void ToConfigurationBag_CarriesTheMissedEmailSwitchAndTheChatPage()
+        [DataRow( true )]
+        [DataRow( false )]
+        public void TheMissedEmailSwitch_GoesToTheScreenAndBack( bool isOn )
         {
             var stored = Stored();
-            stored.IsMissedEmailEnabled = false;
-            stored.ChatPageGuid = Guid.Parse( "dddddddd-dddd-4ddd-8ddd-dddddddddddd" );
-
+            stored.IsMissedEmailEnabled = isOn;
             var bag = ChatPlatformConfigurationService.ToConfigurationBag( stored );
+            Assert.AreEqual( isOn, bag.IsMissedEmailEnabled );
 
-            Assert.AreEqual( false, bag.IsMissedEmailEnabled );
-            Assert.AreEqual( "dddddddd-dddd-4ddd-8ddd-dddddddddddd", bag.ChatPage?.Page?.Value );
+            bag.IsMissedEmailEnabled = !isOn;
+            var saved = ChatPlatformConfigurationService.SaveConfiguration( EverySettingOf( bag ), isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
 
-            stored.IsMissedEmailEnabled = true;
-            stored.ChatPageGuid = null;
-            bag = ChatPlatformConfigurationService.ToConfigurationBag( stored );
-
-            Assert.AreEqual( true, bag.IsMissedEmailEnabled );
-            Assert.IsNull( bag.ChatPage );
+            Assert.AreEqual( !isOn, saved.Configuration.IsMissedEmailEnabled );
+            CollectionAssert.Contains( saved.Changed, nameof( bag.IsMissedEmailEnabled ) );
         }
 
+        /// <summary>
+        /// An age or an address that is refused is refused before Chat Points changes on the platform.
+        /// </summary>
         [TestMethod]
-        public void SaveConfiguration_TakesTheMissedEmailSwitchAndTheChatPage()
+        [DataRow( 12, "chat" )]
+        [DataRow( null, "chat" )]
+        [DataRow( 13, "taken" )]
+        public void SaveConfiguration_WithAnAgeOrAddressThatIsRefused_ChangesNothing( int? minimumAge, string address )
         {
-            var page = Guid.NewGuid();
-            var stored = Stored();
-            stored.IsMissedEmailEnabled = false;
-            var bag = ChatPlatformConfigurationService.ToConfigurationBag( stored );
-            bag.IsMissedEmailEnabled = true;
-            bag.ChatPage = new PageRouteValueBag { Page = new ListItemBag { Value = page.ToString(), Text = "Chat" } };
+            var bag = new ChatConfigurationBag { MinimumAge = minimumAge, ChatAddress = address, ArePointsEnabled = true };
+            var isPlatformAsked = false;
 
-            var on = ChatPlatformConfigurationService.SaveConfiguration( EverySettingOf( bag ), isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
+            ChatConfigurationSaveResult Save( params string[] names ) => ChatPlatformConfigurationService.SaveConfiguration( Changed( bag, names ), true, EveryDataViewIsOfPeople,
+                enabled => { isPlatformAsked = true; return null; }, route => route == "taken" ? "Taken." : null );
 
-            Assert.IsTrue( on.Configuration.IsMissedEmailEnabled );
-            CollectionAssert.Contains( on.Changed, nameof( bag.IsMissedEmailEnabled ) );
-            Assert.AreEqual( page, on.Configuration.ChatPageGuid );
+            var refused = Save( "minimumAge", "chatAddress", "arePointsEnabled" );
+            Assert.IsNotNull( refused.RefusalMessage );
+            Assert.IsFalse( refused.IsSaved || isPlatformAsked );
 
-            bag.IsMissedEmailEnabled = false;
-            bag.ChatPage = null;
-
-            var off = ChatPlatformConfigurationService.SaveConfiguration( EverySettingOf( bag ), isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
-
-            Assert.IsFalse( off.Configuration.IsMissedEmailEnabled );
-            CollectionAssert.Contains( off.Changed, nameof( bag.IsMissedEmailEnabled ) );
-            Assert.IsNull( off.Configuration.ChatPageGuid );
+            Assert.IsTrue( Save( "areGifsEnabled" ).IsSaved, "one kept from before stands until it is changed" );
         }
 
         [TestMethod]
@@ -433,52 +391,6 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
             var result = ChatPlatformConfigurationService.SaveConfiguration( EverySettingOf( bag ), isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
 
             CollectionAssert.DoesNotContain( result.Changed, nameof( bag.IsMissedEmailEnabled ) );
-        }
-
-        [TestMethod]
-        public void MissedEmailStatus_TheJobInactiveOrMissing_SaysNoEmailIsSent()
-        {
-            var inactive = ChatPlatformConfigurationService.ToMissedEmailStatus( MissedEmailState.On, Job( isActive: false ), Now );
-            var missing = ChatPlatformConfigurationService.ToMissedEmailStatus( MissedEmailState.On, null, Now );
-
-            AssertStatus( inactive, "No email is sent.", "The Chat Platform Events job is inactive.", isWarning: true );
-            AssertStatus( missing, "No email is sent.", "The Chat Platform Events job is missing.", isWarning: true );
-        }
-
-        [TestMethod]
-        public void MissedEmailStatus_OnWithNoPageOrNoPublicAddress_SaysWhatToSet()
-        {
-            AssertStatus( ChatPlatformConfigurationService.ToMissedEmailStatus( MissedEmailState.NoChatPage, Job(), Now ),
-                "No email is sent.", "Choose a chat page to send these emails.", isWarning: true );
-            AssertStatus( ChatPlatformConfigurationService.ToMissedEmailStatus( MissedEmailState.NoPublicAddress, Job(), Now ),
-                "No email is sent.", "Set the Public Application Root global attribute to send these emails.", isWarning: true );
-        }
-
-        [TestMethod]
-        public void MissedEmailStatus_OnOrOff_SaysWhatTheLastRunDid()
-        {
-            var ranToday = Job( lastRun: new DateTime( 2026, 11, 30, 9, 41, 0 ), lastStatus: "Success", lastMessage: "3 claimed: 3 sent, 0 not sent, 0 repeated, 0 of an unhandled kind, 0 failed." );
-            var ranBefore = Job( lastRun: new DateTime( 2026, 11, 28, 16, 5, 0 ), lastStatus: "Success", lastMessage: "Missed message emails are off; 2 were dropped unsent." );
-            var warned = Job( lastRun: new DateTime( 2026, 11, 30, 9, 41, 0 ), lastStatus: "Warning", lastMessage: "The Chat Missed Messages system communication is inactive. Missed message emails are off; 0 were dropped unsent." );
-
-            AssertStatus( ChatPlatformConfigurationService.ToMissedEmailStatus( MissedEmailState.On, ranToday, Now ),
-                "Last run 9:41 AM:", "3 claimed: 3 sent, 0 not sent, 0 repeated, 0 of an unhandled kind, 0 failed.", isWarning: false );
-            AssertStatus( ChatPlatformConfigurationService.ToMissedEmailStatus( MissedEmailState.SwitchedOff, ranBefore, Now ),
-                "Last run Nov 28 at 4:05 PM:", "Missed message emails are off; 2 were dropped unsent.", isWarning: false );
-            AssertStatus( ChatPlatformConfigurationService.ToMissedEmailStatus( MissedEmailState.SwitchedOff, warned, Now ),
-                "Last run 9:41 AM:", "The Chat Missed Messages system communication is inactive. Missed message emails are off; 0 were dropped unsent.", isWarning: true );
-            AssertStatus( ChatPlatformConfigurationService.ToMissedEmailStatus( MissedEmailState.On, Job(), Now ),
-                null, "The Chat Platform Events job has not run yet.", isWarning: false );
-        }
-
-        [TestMethod]
-        public void MissedEmailStatus_SwitchedOffWithNoPage_SaysWhatTheLastRunDid()
-        {
-            // Off is the church's choice, so the missing page it would also need is not asked for.
-            var ran = Job( lastRun: new DateTime( 2026, 11, 30, 9, 41, 0 ), lastStatus: "Success", lastMessage: "Missed message emails are off; 0 were dropped unsent." );
-
-            AssertStatus( ChatPlatformConfigurationService.ToMissedEmailStatus( MissedEmailState.SwitchedOff, ran, Now ),
-                "Last run 9:41 AM:", "Missed message emails are off; 0 were dropped unsent.", isWarning: false );
         }
 
         #endregion The missed chat email
@@ -536,28 +448,6 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
         private static bool EveryDataViewIsOfPeople( Guid dataViewGuid )
         {
             return true;
-        }
-
-        // The organization's time when the screen opens.
-        private static readonly DateTime Now = new DateTime( 2026, 11, 30, 10, 0, 0 );
-
-        private static ServiceJob Job( bool isActive = true, DateTime? lastRun = null, string lastStatus = null, string lastMessage = null )
-        {
-            return new ServiceJob
-            {
-                IsActive = isActive,
-                LastRunDateTime = lastRun,
-                LastStatus = lastStatus,
-                LastStatusMessage = lastMessage
-            };
-        }
-
-        private static void AssertStatus( ChatMissedEmailStatusBag status, string heading, string message, bool isWarning )
-        {
-            Assert.IsNotNull( status, "no status line" );
-            Assert.AreEqual( heading, status.Heading );
-            Assert.AreEqual( message, status.Message );
-            Assert.AreEqual( isWarning, status.IsWarning );
         }
 
         private static ChatPlatformConfiguration Stored()

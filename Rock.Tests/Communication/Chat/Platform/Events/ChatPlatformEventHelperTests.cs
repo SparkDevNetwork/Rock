@@ -947,7 +947,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
         }
 
         [TestMethod]
-        public void MissedEmailSwitch_WithNoPageOrOneDeleted_IsOff()
+        public void MissedEmailSwitch_WithNoPageThatHoldsChat_IsOff()
         {
             using ( TestHelper.CreateScopedRockApp() )
             {

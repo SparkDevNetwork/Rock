@@ -1,0 +1,224 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <div class="chat-configuration-people">
+        <p>{{ words.introduction }} {{ closingSentence }}</p>
+
+        <NotificationBox v-if="problem" class="text-interface-stronger" :alertType="AlertType.Warning">{{ problem }}</NotificationBox>
+
+        <Grid :data="gridData"
+              :definition="gridDefinition"
+              keyField="key"
+              :itemTerm="words.itemTerm"
+              light
+              liveUpdates
+              :onAddItem="canChange ? onAdd : undefined">
+            <PersonColumn name="person" title="Person" field="person" width="34%" visiblePriority="xs" />
+            <TextColumn v-if="isBans" name="note" title="Reason" field="note" visiblePriority="xs" />
+            <DateColumn name="addedDateTime" :title="isBans ? 'Banned' : 'Added'" field="addedDateTime" :visiblePriority="isBans ? 'sm' : 'xs'" width="160px" />
+            <DeleteColumn v-if="canChange" disableConfirmation :onClick="onRemove" />
+        </Grid>
+
+        <PersonPicker v-if="!isBans"
+                      v-model="picked"
+                      v-model:isSearchModeOpen="isAdding"
+                      isInputHidden
+                      excludeDeceased
+                      @update:modelValue="onAdministratorPicked" />
+
+        <Modal v-else
+               v-model="isAdding"
+               title="Ban a Person From Chat"
+               saveText="Ban"
+               :isSaveButtonDisabled="isChanging"
+               @save="onBan">
+            <NotificationBox v-if="banProblem" class="text-interface-stronger" :alertType="AlertType.Warning">{{ banProblem }}</NotificationBox>
+            <PersonPicker v-model="picked" label="Person" rules="required" excludeDeceased />
+            <TextBox v-model="note"
+                     label="Reason"
+                     help="Only people who can open this page and the group see it. The person does not."
+                     textMode="multiline"
+                     :rows="3" />
+        </Modal>
+    </div>
+</template>
+
+<script setup lang="ts">
+    import Grid, { DateColumn, DeleteColumn, PersonColumn, TextColumn } from "@Obsidian/Controls/grid";
+    import Modal from "@Obsidian/Controls/modal.obs";
+    import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
+    import PersonPicker from "@Obsidian/Controls/personPicker.obs";
+    import TextBox from "@Obsidian/Controls/textBox.obs";
+    import { AlertType } from "@Obsidian/Enums/Controls/alertType";
+    import { useInvokeBlockAction } from "@Obsidian/Utility/block";
+    import { useVModelPassthrough } from "@Obsidian/Utility/component";
+    import { confirm } from "@Obsidian/Utility/dialogs";
+    import { ChatConfigurationPeopleBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationPeopleBag";
+    import { GridDataBag } from "@Obsidian/ViewModels/Core/Grid/gridDataBag";
+    import { GridDefinitionBag } from "@Obsidian/ViewModels/Core/Grid/gridDefinitionBag";
+    import { ListItemBag } from "@Obsidian/ViewModels/Utility/listItemBag";
+    import { computed, PropType, reactive, ref, watch } from "vue";
+    import { canChangePeople } from "./viewModel.partial";
+
+    const props = defineProps({
+        /** The list as stored. */
+        modelValue: {
+            type: Object as PropType<ChatConfigurationPeopleBag>,
+            required: true
+        },
+
+        /** Whether this is the list of banned people rather than the Chat Administrators. */
+        isBans: {
+            type: Boolean as PropType<boolean>,
+            default: false
+        },
+
+        /** Whether somebody is being added. */
+        isAddOpen: {
+            type: Boolean as PropType<boolean>,
+            default: false
+        }
+    });
+
+    const emit = defineEmits<{
+        (e: "update:modelValue", value: ChatConfigurationPeopleBag): void;
+        (e: "update:isAddOpen", value: boolean): void;
+    }>();
+
+    const invokeBlockAction = useInvokeBlockAction();
+
+    // #region Values
+
+    const isAdding = useVModelPassthrough(props, "isAddOpen", emit);
+    const picked = ref<ListItemBag | undefined>();
+    const note = ref("");
+    const isChanging = ref(false);
+    const problem = ref("");
+    const banProblem = ref("");
+
+    /** What each of the two lists says and which block actions change it. */
+    const words = props.isBans
+        ? {
+            introduction: "They cannot open chat at all. What they wrote before stays.",
+            itemTerm: "Banned Person",
+            remove: "UnbanPerson"
+        }
+        : {
+            introduction: "They can read and moderate every room, and are emailed when a message is reported.",
+            itemTerm: "Chat Administrator",
+            remove: "RemoveChatAdministrator"
+        };
+
+    const gridDefinition: GridDefinitionBag = { fields: [], attributeFields: [], actionUrls: {}, customColumns: [], enableLaunchWorkflow: false, enableStickyHeader: false };
+
+    // The grid watches the rows of the object it was first given.
+    const gridData = reactive<GridDataBag>({ rows: toRows(props.modelValue) });
+
+    // #endregion Values
+
+    // #region Computed Values
+
+    const canChange = computed((): boolean => canChangePeople(props.modelValue));
+
+    const closingSentence = computed((): string => {
+        if (props.modelValue.isSynced) {
+            return "A group sync keeps this list, so it is changed there.";
+        }
+
+        return props.modelValue.isEditable
+            ? "A change here counts at once."
+            : "Only somebody who may edit this group in Rock can change the list.";
+    });
+
+    // #endregion Computed Values
+
+    // #region Functions
+
+    function toRows(bag: ChatConfigurationPeopleBag): Record<string, unknown>[] {
+        return (bag.people ?? []).map(person => ({ ...person }));
+    }
+
+    /**
+     * Changes the list, and shows it as Rock then has it.
+     *
+     * @param action The block action.
+     * @param data What it is given.
+     *
+     * @returns Nothing when it worked, or else what went wrong.
+     */
+    async function change(action: string, data: Record<string, unknown>): Promise<string> {
+        isChanging.value = true;
+
+        try {
+            const result = await invokeBlockAction<ChatConfigurationPeopleBag>(action, data);
+
+            if (result.isSuccess && result.data?.people) {
+                emit("update:modelValue", result.data);
+                return "";
+            }
+
+            return result.errorMessage || "Rock did not confirm the change. Reload this page to see the list as it is.";
+        }
+        catch {
+            return "Rock did not confirm the change. Reload this page to see the list as it is.";
+        }
+        finally {
+            isChanging.value = false;
+        }
+    }
+
+    // #endregion Functions
+
+    // #region Event Handlers
+
+    function onAdd(): void {
+        isAdding.value = true;
+    }
+
+    async function onAdministratorPicked(person: ListItemBag | undefined): Promise<void> {
+        if (person?.value) {
+            problem.value = await change("AddChatAdministrator", { personAliasGuid: person.value });
+            picked.value = undefined;
+        }
+    }
+
+    async function onBan(): Promise<void> {
+        if (isChanging.value || !picked.value?.value) {
+            return;
+        }
+
+        banProblem.value = await change("BanPerson", { personAliasGuid: picked.value.value, note: note.value.trim() });
+
+        if (!banProblem.value) {
+            isAdding.value = false;
+        }
+    }
+
+    async function onRemove(key: string): Promise<void> {
+        const person = props.modelValue.people?.find(one => one.key === key)?.person;
+        const name = `${person?.nickName ?? ""} ${person?.lastName ?? ""}`.trim() || "this person";
+        const question = props.isBans
+            ? `Let ${name} back into chat?`
+            : `Remove ${name} from the Chat Administrators? They can no longer read or moderate every room.`;
+
+        if (await confirm(question)) {
+            problem.value = await change(words.remove, { key });
+        }
+    }
+
+    // #endregion Event Handlers
+
+    // #region Watchers
+
+    watch(() => props.modelValue, bag => gridData.rows = toRows(bag));
+
+    // However the dialog was opened, it starts empty.
+    watch(isAdding, isOpen => {
+        if (isOpen) {
+            picked.value = undefined;
+            note.value = "";
+            banProblem.value = "";
+        }
+    });
+
+    // #endregion Watchers
+</script>

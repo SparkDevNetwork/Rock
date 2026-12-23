@@ -619,6 +619,63 @@ SELECT @p0, a.[Id], 0, 'View', 'D', 0, g.[Id], NEWID() FROM [AIAgent] a, [Group]
         }
 
         [TestMethod]
+        public void ChatsAddressIsChangedAndItsSignInPageGoesAlong()
+        {
+            InATransaction( scene =>
+            {
+                scene.TurnOn();
+                Assert.IsNull( scene.ChangeAddress( "talk" ) );
+                scene.AssertAwake( "talk", "talk/login" );
+
+                foreach ( var bad in new[] { "", "a b", "{page}", "chat?x=1", "api", "page/12", "Page" } )
+                {
+                    Assert.IsNotNull( scene.ChangeAddress( bad ), bad );
+                }
+
+                scene.Hold( "rooms/login", false );
+                StringAssert.Contains( scene.ChangeAddress( "rooms" ), "/rooms/login", "the two move together or not at all" );
+                scene.Hold( "hello", true );
+                StringAssert.Contains( scene.ChangeAddress( "Hello" ), "short link" );
+                scene.AssertAwake( "talk", "talk/login" );
+
+                Assert.IsNull( scene.ChangeAddress( "Talk" ), "its own address in other letters" );
+                new PageRouteService( scene.Context ).Get( ChatAddress.LoginRouteGuid.AsGuid() ).Route = "our-sign-in";
+                scene.Context.SaveChanges();
+                Assert.IsNotNull( scene.ChangeAddress( "our-sign-in" ), "chat's sign-in page is there" );
+                Assert.IsNull( scene.ChangeAddress( "chat" ) );
+                Assert.AreEqual( "chat, our-sign-in", scene.Routes(), "one that staff named themselves stays" );
+            } );
+        }
+
+        [TestMethod]
+        public void TheFirstAddressIsOfferedOnceItIsFreeAndAPageWithNoneIsGivenOne()
+        {
+            InATransaction( scene =>
+            {
+                scene.Hold( "chat", false );
+                scene.TurnOn();
+                Assert.AreEqual( "rock-chat, rock-chat/login", scene.Routes() );
+                Assert.IsFalse( scene.IsFirstAddressFree() );
+
+                scene.Context.Database.ExecuteSqlCommand( "DELETE FROM [PageRoute] WHERE [Route] = 'chat'" );
+                Assert.IsTrue( scene.IsFirstAddressFree() );
+                Assert.IsNull( scene.ChangeAddress( "chat" ) );
+                scene.AssertAwake( "chat", "chat/login" );
+                Assert.IsFalse( scene.IsFirstAddressFree(), "it has it" );
+            } );
+
+            InATransaction( scene =>
+            {
+                scene.TurnOn();
+                scene.Context.Database.ExecuteSqlCommand( "UPDATE [Site] SET [DefaultPageRouteId] = NULL, [LoginPageRouteId] = NULL WHERE [Guid] = @p0", ChatAddress.SiteGuid );
+                scene.Context.Database.ExecuteSqlCommand( "DELETE FROM [PageRoute] WHERE [Guid] IN ( @p0, @p1 )", ChatAddress.ChatRouteGuid, ChatAddress.LoginRouteGuid );
+
+                Assert.IsNull( scene.ChangeAddress( "talk" ) );
+                scene.AssertAwake( "talk", "talk/login" );
+            } );
+        }
+
+        [TestMethod]
         [IsolatedTestDatabase]
         public void EnablingChatWakesItAndItsAddressesAnswerWithoutARestart()
         {
@@ -652,6 +709,9 @@ SELECT @p0, a.[Id], 0, 'View', 'D', 0, g.[Id], NEWID() FROM [AIAgent] a, [Group]
                 var email = ChatPlatformEventHelper.ReadMissedEmailSwitch( new ChatPlatformConfiguration { IsMissedEmailEnabled = true } );
                 Assert.AreEqual( ChatPlatformEventHelper.MissedEmailState.On, email.State );
                 StringAssert.EndsWith( email.ChatPageUrl, "/chat", "an email leads to the page chat ships" );
+
+                email = ChatPlatformEventHelper.ReadMissedEmailSwitch( new ChatPlatformConfiguration { IsMissedEmailEnabled = true, ChatPageGuid = Guid.NewGuid() } );
+                StringAssert.EndsWith( email.ChatPageUrl, "/chat", "and does so again once a page chosen instead is deleted" );
             }
         }
 
@@ -836,6 +896,16 @@ SELECT @p0, a.[Id], 0, 'View', 'D', 0, g.[Id], NEWID() FROM [AIAgent] a, [Group]
             public string Routes()
             {
                 return Text( "SELECT STRING_AGG( r.[Route], ', ' ) WITHIN GROUP ( ORDER BY r.[Route] ) FROM [PageRoute] r JOIN [Page] p ON p.[Id] = r.[PageId] WHERE p.[Guid] IN ( @p0, @p1 )", ChatAddress.ChatPageGuid, ChatAddress.LoginPageGuid );
+            }
+
+            public string ChangeAddress( string route )
+            {
+                return ChatAddress.Change( route, new ChatPlatformConfiguration(), Context );
+            }
+
+            public bool IsFirstAddressFree()
+            {
+                return ChatAddress.IsFirstChoiceFree( new ChatPlatformConfiguration(), Context );
             }
 
             public string Everything()
