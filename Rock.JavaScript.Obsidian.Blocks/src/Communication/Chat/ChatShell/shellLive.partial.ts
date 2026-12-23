@@ -282,9 +282,12 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
 
     /**
      * The wait before a read every page would otherwise make in the same second. While it is pending
-     * the list and what the members hold are owed a read, which it makes, or any read asked sooner.
+     * the list is owed a read, which it makes, or any read asked sooner.
      */
     let sidebarWait: ReturnType<typeof setTimeout> | null = null;
+
+    /** Whether that read also owes what is on screen one, as a resync since the wait began has not made. */
+    let isScreenOwed = false;
 
     /** Tells the room on screen of its newest message as named outside its topic, so it can tell a lost copy. */
     function noteNamed(channelId: unknown, messageId: unknown): void {
@@ -393,6 +396,19 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
     }
 
     /**
+     * Reads again what the person's own topic tells of beside the list, any word of which may have
+     * been missed: the members panel, Activity's lists while shown, and the facts of the room on
+     * screen, whose member count its header and details show. Any other room's are read as it opens.
+     */
+    function rereadMissed(): void {
+        isScreenOwed = false;
+        members.rejoined();
+        mentions.resync();
+        threads.rejoined();
+        void rooms.roomChanged(state.activeChannelId);
+    }
+
+    /**
      * Fetches the sidebar and replaces the rows with it, or, while a read is out, has one more read
      * follow it. A read a newer ask overtook answers with the newer one's sidebar. Either is asked
      * for from now on, so it settles a read that was waiting, whose reason lies before.
@@ -401,7 +417,9 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         if (sidebarWait !== null) {
             clearTimeout(sidebarWait);
             sidebarWait = null;
-            members.rejoined();
+            if (isScreenOwed) {
+                rereadMissed();
+            }
         }
         if (isSidebarQueued) {
             return sidebarAnswer;
@@ -583,6 +601,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
      */
     function reloadAfterWait(): void {
         if (!isStopped()) {
+            isScreenOwed = true;
             sidebarWait ??= setTimeout(reloadSidebar, Math.random() * channelChangedWaitMs);
         }
     }
@@ -618,6 +637,8 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
      * stands for the sidebar step; null reads the sidebar again.
      */
     function resync(landingSidebar: Promise<unknown> | null = null): void {
+        // everything below is read here, so a wait still pending owes the list alone
+        isScreenOwed = false;
         const channelId = state.activeChannelId;
         // a room chosen while chat could not reach its server has never opened, so it opens now
         const isUnopened = channelId !== null && !timelines.state(channelId).isLoaded;

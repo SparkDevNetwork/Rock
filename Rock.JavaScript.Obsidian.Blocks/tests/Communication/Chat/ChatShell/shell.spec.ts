@@ -7113,6 +7113,65 @@ describe("the live sidebar", () => {
             expect(rejoined).toHaveBeenCalledTimes(1);
         });
 
+        /** What a rejoin reads beside the sidebar: the calls made from the drop until its wait is over. */
+        async function readsOfRejoin(h: ReturnType<typeof build>, during = async (): Promise<void> => undefined): Promise<Record<string, number>> {
+            const lists = h.listCalls.length;
+            const facts = h.channelReads.length;
+            const bootstraps = h.counts.bootstraps;
+            personalStatus(h, "CHANNEL_ERROR");
+            personalStatus(h, "SUBSCRIBED");
+            await settle();
+            await during();
+            jest.advanceTimersByTime(5_000);
+            await settle();
+            const made = h.listCalls.slice(lists).map(call => call.name);
+            return {
+                sidebar: h.counts.bootstraps - bootstraps,
+                facts: h.channelReads.length - facts,
+                mentions: made.filter(name => name === "chat_list_mentions").length,
+                threads: made.filter(name => name === "chat_list_threads").length
+            };
+        }
+
+        test("reads the open room's facts again, so its member count is right in details opened before or after", async () => {
+            const h = await startedLive();
+            jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+            h.channelFacts[channelA] = memberFacts(channelA, { member_count: 2 });
+
+            expect(await readsOfRejoin(h)).toEqual({ sidebar: 1, facts: 1, mentions: 0, threads: 0 });
+            expect(h.shell.rooms.factsOf(channelA)?.member_count).toBe(2);
+        });
+
+        test("reads Activity's lists again while they are shown, and not once they are closed", async () => {
+            const h = await startedLive();
+            jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+            h.listAnswers.chat_list_mentions = { mentions: [], has_more: false };
+            h.listAnswers.chat_list_threads = { threads: [], has_more: false };
+            void h.shell.mentions.openInbox();
+            void h.shell.threads.openList(channelA, "all");
+            await settle();
+
+            expect(await readsOfRejoin(h)).toEqual({ sidebar: 1, facts: 1, mentions: 1, threads: 1 });
+
+            h.shell.mentions.closeInbox();
+            h.shell.threads.closeList();
+            expect(await readsOfRejoin(h)).toEqual({ sidebar: 1, facts: 1, mentions: 0, threads: 0 });
+        });
+
+        test("a resync of everything during the wait has read them already, so each is read once", async () => {
+            const h = await startedLive();
+            jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+            h.listAnswers.chat_list_mentions = { mentions: [], has_more: false };
+            void h.shell.mentions.openInbox();
+            await settle();
+
+            const reads = await readsOfRejoin(h, async () => {
+                personal(h, "resync", {});
+                await settle();
+            });
+            expect(reads).toEqual({ sidebar: 1, facts: 1, mentions: 1, threads: 0 });
+        });
+
         test("shares its reload with another rejoin and with a reload asked during the wait", async () => {
             const h = await startedLive();
             jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
@@ -13252,6 +13311,7 @@ describe("Mark unread in the open conversation", () => {
         personal?.({ event: "channel.mention", payload: { channel_id: channelA, message_id: 12, parent_id: null, in_channel: true, all: true } });
         held.resolve(marked);
         await marking;
+        await settle();
 
         expect(h.shell.channels.rowOf(channelA)).toEqual(expect.objectContaining({ mention_count: 1, all_mention_count: 1 }));
     });
