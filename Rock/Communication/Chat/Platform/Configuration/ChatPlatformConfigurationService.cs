@@ -25,6 +25,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Rock.Bus.Locking;
 using Rock.Communication.Chat.Platform.Events;
 using Rock.Communication.Chat.Platform.Shipped;
+using Rock.Communication.Chat.Platform.Sync;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
@@ -58,6 +59,10 @@ namespace Rock.Communication.Chat.Platform.Configuration
     {
         // One server's own guard around making the points attribute, where distributed locks are off.
         private static readonly object _pointsAttributeLock = new object();
+
+        // How long after one full copy began a removal made by a job may begin the next. A copy reads
+        // the whole organization, and a job can remove people one by one for hours.
+        private static readonly TimeSpan RemovalSyncInterval = TimeSpan.FromMinutes( 5 );
 
         // Kept for the process, which cannot change its database without starting again. Only an
         // answer is kept, so a failed read is asked again.
@@ -337,16 +342,38 @@ SELECT COALESCE(
         /// <param name="changed">The names of the changed settings, as <see cref="ChurchSettings"/> has them.</param>
         public static void SaveChurchSettings( ChatPlatformConfiguration configuration, IEnumerable<string> changed )
         {
-            Change( stored =>
+            using ( var context = RockApp.Current.CreateRockContext() )
             {
-                foreach ( var name in changed )
+                Change( context, stored =>
                 {
-                    if ( ChurchSettings.TryGetValue( name, out var store ) )
+                    var before = SettingsInFullCopy( stored );
+
+                    foreach ( var name in changed )
                     {
-                        store( stored, configuration );
+                        if ( ChurchSettings.TryGetValue( name, out var store ) )
+                        {
+                            store( stored, configuration );
+                        }
                     }
-                }
-            } );
+
+                    if ( SettingsInFullCopy( stored ) != before )
+                    {
+                        StampSyncRequired( context, stored, false );
+                    }
+                } );
+            }
+
+            ChatPlatformSyncHelper.FollowRequiredSync();
+        }
+
+        /// <summary>
+        /// The settings that only a full copy tells the platform, as one value to compare. The minimum
+        /// age is not among them: its list is sent as it is saved.
+        /// </summary>
+        private static string SettingsInFullCopy( ChatPlatformConfiguration settings )
+        {
+            return string.Join( ",", new object[] { settings.AreChatProfilesVisible, settings.IsOpenDirectMessagingAllowed }
+                .Concat( ( settings.ChatBadgeDataViewGuids ?? new List<Guid>() ).Cast<object>() ) );
         }
 
         /// <summary>
@@ -421,6 +448,144 @@ SELECT COALESCE(
         public static void SaveSyncBackoff( DateTimeOffset? until )
         {
             Change( stored => stored.SyncBackoffUntil = until );
+        }
+
+        /// <summary>
+        /// Stores, in the caller's transaction, that the platform must read a full copy of what Rock
+        /// holds once it commits.
+        /// </summary>
+        /// <param name="context">The context to save in.</param>
+        /// <param name="isForRemovalByJob">Whether the copy may wait its turn, as <see cref="RemovalSyncInterval"/> says.</param>
+        internal static void RequireSync( RockContext context, bool isForRemovalByJob )
+        {
+            Change( context, stored => StampSyncRequired( context, stored, isForRemovalByJob ) );
+        }
+
+        /// <summary>
+        /// Marks settings held under their lock as waiting for a full copy.
+        /// </summary>
+        /// <remarks>
+        /// A copy takes its own time under the same lock before it reads, and each time is later than
+        /// the one before whatever the clock did. So a copy with a later time than this one began after
+        /// this transaction ended, and holds what it saved.
+        /// </remarks>
+        private static void StampSyncRequired( RockContext context, ChatPlatformConfiguration stored, bool isForRemovalByJob )
+        {
+            // Turning chat on begins with a full copy anyway.
+            if ( stored.State == ChatState.NotSetUp )
+            {
+                return;
+            }
+
+            var lastBeganAt = stored.LastSyncCopy?.BeganAt;
+            var isAlreadyWaitedFor = stored.SyncRequiredSince.HasValue && !( lastBeganAt > stored.SyncRequiredSince );
+
+            if ( !isAlreadyWaitedFor )
+            {
+                stored.SyncRequiredSince = After( context.ReadDatabaseTime(), lastBeganAt );
+                stored.SyncDueAt = isForRemovalByJob ? lastBeganAt + RemovalSyncInterval : null;
+            }
+            else if ( !isForRemovalByJob )
+            {
+                stored.SyncDueAt = null;
+            }
+        }
+
+        /// <summary>
+        /// Stores that a full copy begins, before anything of it is read.
+        /// </summary>
+        /// <param name="tenantId">The tenant it is for.</param>
+        /// <param name="copy">The copy, which is given the time it begins.</param>
+        /// <returns>The copy begun before it, or null where there was none.</returns>
+        internal static ChatSyncCopy BeginSyncCopy( Guid? tenantId, ChatSyncCopy copy )
+        {
+            ChatSyncCopy previous = null;
+
+            using ( var context = RockApp.Current.CreateRockContext() )
+            {
+                Change( context, stored =>
+                {
+                    copy.BeganAt = After( After( context.ReadDatabaseTime(), stored.LastSyncCopy?.BeganAt ), stored.SyncRequiredSince );
+
+                    if ( stored.TenantId == tenantId )
+                    {
+                        previous = stored.LastSyncCopy;
+                        stored.LastSyncCopy = copy;
+                    }
+                } );
+            }
+
+            return previous;
+        }
+
+        /// <summary>
+        /// Stores that the platform has applied a full copy, unless a newer one is known to be.
+        /// </summary>
+        /// <param name="tenantId">The tenant it was for.</param>
+        /// <param name="copy">The copy, or null where none was seen applied.</param>
+        /// <returns>The newest copy known to be applied, or null where none is.</returns>
+        internal static ChatSyncCopy SaveSyncApplied( Guid? tenantId, ChatSyncCopy copy )
+        {
+            var newest = copy;
+
+            Change( stored =>
+            {
+                if ( stored.TenantId != tenantId )
+                {
+                    return;
+                }
+
+                if ( copy != null && !( stored.AppliedSyncCopy?.BeganAt >= copy.BeganAt ) )
+                {
+                    stored.AppliedSyncCopy = copy;
+                }
+
+                newest = stored.AppliedSyncCopy;
+            } );
+
+            return newest;
+        }
+
+        /// <summary>
+        /// Stores how a full sync ended. Nothing waits for a full copy any more once one read after the
+        /// last request is applied and the platform holds the age list that belongs to it.
+        /// </summary>
+        /// <param name="tenantId">The tenant it was for.</param>
+        /// <param name="listedAfter">The copy the platform's age list was read after, or null where it took none.</param>
+        /// <param name="failure">Why the sync failed, or null where it did not.</param>
+        internal static void SaveSyncEnd( Guid? tenantId, Guid? listedAfter, string failure )
+        {
+            Change( stored =>
+            {
+                if ( stored.TenantId != tenantId )
+                {
+                    return;
+                }
+
+                stored.SyncFailure = failure;
+
+                var applied = stored.AppliedSyncCopy;
+                if ( applied == null )
+                {
+                    return;
+                }
+
+                applied.IsAgeListTaken |= applied.SubmissionId == listedAfter;
+
+                if ( applied.IsAgeListTaken && applied.BeganAt > stored.SyncRequiredSince )
+                {
+                    stored.SyncRequiredSince = null;
+                    stored.SyncDueAt = null;
+                }
+            } );
+        }
+
+        /// <summary>
+        /// The time, or the first moment after an earlier one where the clock is not past that yet.
+        /// </summary>
+        private static DateTimeOffset After( DateTimeOffset now, DateTimeOffset? earlier )
+        {
+            return earlier >= now ? earlier.Value.AddTicks( 1 ) : now;
         }
 
         /// <summary>

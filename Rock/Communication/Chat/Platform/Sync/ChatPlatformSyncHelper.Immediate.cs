@@ -144,6 +144,16 @@ namespace Rock.Communication.Chat.Platform.Sync
             internal bool IsFlushRegistered { get; set; }
 
             /// <summary>
+            /// Whether the save took somebody out of a room and is not pushed, as a job's is not.
+            /// </summary>
+            internal bool IsRemovalLeftToFullSync { get; set; }
+
+            /// <summary>
+            /// Whether the save changed a setting that only a full copy tells the platform.
+            /// </summary>
+            internal bool IsSettingLeftToFullSync { get; set; }
+
+            /// <summary>
             /// The push the context's last committed save began, which a block action may wait on.
             /// </summary>
             internal Task<(PushOutcome Outcome, List<(Guid ChannelGuid, Guid PersonAliasGuid)> Gone)> LastPush { get; set; }
@@ -420,6 +430,12 @@ namespace Rock.Communication.Chat.Platform.Sync
             public TimeSpan ResendDelay { get; set; } = FirstResendDelay;
 
             /// <summary>
+            /// Runs the full sync where one is required, in place of asking Rock to run the job. While
+            /// it is null, none is run.
+            /// </summary>
+            public Action RunRequiredSync { get; set; }
+
+            /// <summary>
             /// Every warning the immediate sync logged while this was held.
             /// </summary>
             public IList<string> Warnings
@@ -538,8 +554,19 @@ namespace Rock.Communication.Chat.Platform.Sync
         {
             var group = entry?.Entity as Group;
 
-            if ( group == null || !IsGroupSavePushed( group ) )
+            if ( group == null || !IsGroupInChat( group ) )
             {
+                return;
+            }
+
+            if ( RockRequestContextAccessor.Current == null )
+            {
+                // A room that was never one holds nobody to take out.
+                if ( group.ChatChannelFirstEnabledDateTime.HasValue && IsGroupMembershipChangeInScope( entry ) )
+                {
+                    LeaveRemovalToFullSync( entry );
+                }
+
                 return;
             }
 
@@ -582,10 +609,18 @@ namespace Rock.Communication.Chat.Platform.Sync
         /// <returns>True where the save is one the immediate sync pushes.</returns>
         internal static bool IsGroupSavePushed( Group group )
         {
-            // The groups that run chat are never channels, so their own saves have nothing to push.
+            return IsGroupInChat( group ) && RockRequestContextAccessor.Current != null;
+        }
+
+        /// <summary>
+        /// Whether a group can be a chat channel or has been one, as when it moves to a type without
+        /// chat.
+        /// </summary>
+        private static bool IsGroupInChat( Group group )
+        {
+            // The groups that run chat are never channels, so their own saves say nothing of one.
             return !IsChatSystemGroup( group.Id )
-                && ( group.ChatChannelFirstEnabledDateTime.HasValue || IsGroupInScope( group.Id, group.GroupTypeId ) )
-                && RockRequestContextAccessor.Current != null;
+                && ( group.ChatChannelFirstEnabledDateTime.HasValue || IsGroupInScope( group.Id, group.GroupTypeId ) );
         }
 
         /// <summary>
@@ -595,32 +630,33 @@ namespace Rock.Communication.Chat.Platform.Sync
         /// </summary>
         /// <param name="entry">The save entry.</param>
         /// <remarks>
-        /// A group that has never been a channel is left to the full sync, which marks and sends it
-        /// as it does for any other setting of a type.
+        /// A group that has never been a channel is left to the full sync, which marks and sends it, and
+        /// so is every other setting of a type. That sync follows at once, whoever made the save.
         /// </remarks>
         internal static void RecordGroupTypeSave( IEntitySaveEntry entry )
         {
             var groupType = entry?.Entity as GroupType;
-            if ( groupType == null || entry.State != EntityContextState.Modified || RockRequestContextAccessor.Current == null )
+            if ( groupType == null || entry.State != EntityContextState.Modified || !IsGroupTypeChangeInScope( entry ) )
             {
                 return;
             }
 
-            var isSwitched = !IsUnchanged( entry.OriginalValues, nameof( GroupType.IsChatAllowed ), groupType.IsChatAllowed )
-                || !IsUnchanged( entry.OriginalValues, nameof( GroupType.IsChatEnabledForAllGroups ), groupType.IsChatEnabledForAllGroups );
-            if ( !isSwitched )
-            {
-                return;
-            }
-
-            var rockContext = entry.DataContext as RockContext;
-            var changes = ChangesFor( rockContext );
+            var changes = ChangesFor( entry.DataContext as RockContext );
             if ( changes == null )
             {
                 return;
             }
 
-            changes.GroupGuids.UnionWith( new GroupService( rockContext ).AsNoFilter()
+            changes.IsSettingLeftToFullSync = true;
+
+            var isSwitched = !IsUnchanged( entry.OriginalValues, nameof( GroupType.IsChatAllowed ), groupType.IsChatAllowed )
+                || !IsUnchanged( entry.OriginalValues, nameof( GroupType.IsChatEnabledForAllGroups ), groupType.IsChatEnabledForAllGroups );
+            if ( !isSwitched || RockRequestContextAccessor.Current == null )
+            {
+                return;
+            }
+
+            changes.GroupGuids.UnionWith( new GroupService( ( RockContext ) entry.DataContext ).AsNoFilter()
                 .Where( g => g.GroupTypeId == groupType.Id && g.ChatChannelFirstEnabledDateTime.HasValue )
                 .Select( g => g.Guid )
                 .ToList() );
@@ -665,6 +701,11 @@ namespace Rock.Communication.Chat.Platform.Sync
                 || IsBanLifted( entry );
             if ( !isPushedFromEveryPath && RockRequestContextAccessor.Current == null )
             {
+                if ( IsRemoval( entry, isFormerInScope || ( !isMoved && isInScope ), isMoved ) )
+                {
+                    LeaveRemovalToFullSync( entry );
+                }
+
                 return;
             }
 
@@ -683,6 +724,85 @@ namespace Rock.Communication.Chat.Platform.Sync
             {
                 AddMembership( changes, null, formerGroupId, formerPersonId );
             }
+        }
+
+        /// <summary>
+        /// Whether a membership's save takes somebody out of a room they were in, read from the entry
+        /// alone so an ordinary save reads and allocates nothing.
+        /// </summary>
+        /// <param name="entry">The save entry.</param>
+        /// <param name="isFormerGroupInScope">Whether the group it was of before is one chat knows.</param>
+        /// <param name="isMoved">Whether it moves to another group or person.</param>
+        /// <returns>True where somebody leaves.</returns>
+        private static bool IsRemoval( IEntitySaveEntry entry, bool isFormerGroupInScope, bool isMoved )
+        {
+            if ( !isFormerGroupInScope || entry.State == EntityContextState.Added )
+            {
+                return false;
+            }
+
+            var member = ( GroupMember ) entry.Entity;
+            var isIn = member.GroupMemberStatus == GroupMemberStatus.Active && !member.IsArchived;
+            var isGone = isMoved || !isIn || entry.State == EntityContextState.Deleted;
+            if ( !isGone )
+            {
+                return false;
+            }
+
+            if ( entry.State == EntityContextState.Deleted )
+            {
+                return isIn;
+            }
+
+            var original = entry.OriginalValues;
+            var wasActive = original.TryGetValue( nameof( GroupMember.GroupMemberStatus ), out var status )
+                ? ( status as GroupMemberStatus? ) == GroupMemberStatus.Active
+                : member.GroupMemberStatus == GroupMemberStatus.Active;
+            var wasArchived = original.TryGetValue( nameof( GroupMember.IsArchived ), out var archived )
+                ? ( archived as bool? ) == true
+                : member.IsArchived;
+
+            return wasActive && !wasArchived;
+        }
+
+        /// <summary>
+        /// Has a full copy follow the context's next commit, for a removal that is not pushed.
+        /// </summary>
+        /// <param name="entry">The save entry.</param>
+        private static void LeaveRemovalToFullSync( IEntitySaveEntry entry )
+        {
+            var changes = ChangesFor( entry.DataContext as RockContext );
+            if ( changes != null )
+            {
+                changes.IsRemovalLeftToFullSync = true;
+            }
+        }
+
+        /// <summary>
+        /// Whether a group type's save changed something the full copy carries of its rooms.
+        /// </summary>
+        /// <param name="entry">The save entry.</param>
+        /// <returns>True where only a full copy tells the platform.</returns>
+        private static bool IsGroupTypeChangeInScope( IEntitySaveEntry entry )
+        {
+            var groupType = ( GroupType ) entry.Entity;
+            var original = entry.OriginalValues;
+
+            if ( !IsUnchanged( original, nameof( GroupType.IsChatAllowed ), groupType.IsChatAllowed ) )
+            {
+                return true;
+            }
+
+            return groupType.IsChatAllowed
+                && ( !IsUnchanged( original, nameof( GroupType.Name ), groupType.Name )
+                    || !IsUnchanged( original, nameof( GroupType.IsChatEnabledForAllGroups ), groupType.IsChatEnabledForAllGroups )
+                    || !IsUnchanged( original, nameof( GroupType.IsLeavingChatChannelAllowed ), groupType.IsLeavingChatChannelAllowed )
+                    || !IsUnchanged( original, nameof( GroupType.IsChatChannelPublic ), groupType.IsChatChannelPublic )
+                    || !IsUnchanged( original, nameof( GroupType.IsChatChannelAlwaysShown ), groupType.IsChatChannelAlwaysShown )
+                    || !IsUnchanged( original, nameof( GroupType.IsChatChannelReadOnly ), groupType.IsChatChannelReadOnly )
+                    || !IsUnchanged( original, nameof( GroupType.CanViewMembers ), groupType.CanViewMembers )
+                    || !IsUnchanged( original, nameof( GroupType.IsChatSearchIndexed ), groupType.IsChatSearchIndexed )
+                    || ( original.TryGetValue( nameof( GroupType.ChatPushNotificationMode ), out var mode ) && !Equals( mode, groupType.ChatPushNotificationMode ) ) );
         }
 
         /// <summary>
@@ -1003,6 +1123,13 @@ namespace Rock.Communication.Chat.Platform.Sync
         {
             changes.IsFlushRegistered = false;
 
+            if ( changes.IsRemovalLeftToFullSync || changes.IsSettingLeftToFullSync )
+            {
+                Volatile.Read( ref _requiredSync ).Ask( !changes.IsSettingLeftToFullSync );
+                changes.IsRemovalLeftToFullSync = false;
+                changes.IsSettingLeftToFullSync = false;
+            }
+
             if ( changes.IsEmpty )
             {
                 return;
@@ -1044,12 +1171,13 @@ namespace Rock.Communication.Chat.Platform.Sync
         /// </summary>
         /// <param name="configuration">The church's chat settings.</param>
         /// <param name="keys">What to read and push.</param>
+        /// <param name="taken">Where each push the platform took is added, for a caller that asks what was in it.</param>
         /// <returns>
         /// The keys the platform did not take, for the caller to send again; whether it refused any,
         /// which are not among them; whether it is out of reach; and the memberships it took as gone.
         /// Never throws.
         /// </returns>
-        private static async Task<(ImmediateChanges Untaken, bool IsAnyRefused, bool IsOutOfReach, List<(Guid ChannelGuid, Guid PersonAliasGuid)> Gone)> SendAsync( ChatPlatformConfiguration configuration, ImmediateChanges keys )
+        private static async Task<(ImmediateChanges Untaken, bool IsAnyRefused, bool IsOutOfReach, List<(Guid ChannelGuid, Guid PersonAliasGuid)> Gone)> SendAsync( ChatPlatformConfiguration configuration, ImmediateChanges keys, List<PushBody> taken = null )
         {
             var untaken = new ImmediateChanges();
             var gone = new List<(Guid ChannelGuid, Guid PersonAliasGuid)>();
@@ -1069,7 +1197,7 @@ namespace Rock.Communication.Chat.Platform.Sync
             while ( parts.Count > 0 )
             {
                 var part = parts.Pop();
-                var outcome = part.KeyCount > PushPartKeys ? null : await SendPartAsync( configuration, part, gone ).ConfigureAwait( false );
+                var outcome = part.KeyCount > PushPartKeys ? null : await SendPartAsync( configuration, part, gone, taken ).ConfigureAwait( false );
 
                 if ( outcome == PushOutcome.OutOfReach )
                 {
@@ -1113,8 +1241,9 @@ namespace Rock.Communication.Chat.Platform.Sync
         /// <param name="configuration">The church's chat settings.</param>
         /// <param name="part">The part's keys.</param>
         /// <param name="gone">Where the memberships the platform took as gone are added.</param>
+        /// <param name="taken">Where the push is added once the platform took it, or null.</param>
         /// <returns>What became of it, or null where its rows are more than one push carries.</returns>
-        private static async Task<PushOutcome?> SendPartAsync( ChatPlatformConfiguration configuration, ImmediateChanges part, List<(Guid ChannelGuid, Guid PersonAliasGuid)> gone )
+        private static async Task<PushOutcome?> SendPartAsync( ChatPlatformConfiguration configuration, ImmediateChanges part, List<(Guid ChannelGuid, Guid PersonAliasGuid)> gone, List<PushBody> taken )
         {
             try
             {
@@ -1146,6 +1275,11 @@ namespace Rock.Communication.Chat.Platform.Sync
                     if ( outcome == PushOutcome.Applied && !push.IsAnyPassedOver )
                     {
                         gone.AddRange( push.Gone() );
+                    }
+
+                    if ( outcome == PushOutcome.Applied )
+                    {
+                        taken?.Add( push );
                     }
 
                     return outcome;
@@ -1449,20 +1583,21 @@ namespace Rock.Communication.Chat.Platform.Sync
         /// </summary>
         /// <param name="client">A signed-in client.</param>
         /// <param name="rockContext">The context read in.</param>
-        /// <returns>Why the platform does not hold this list, or null where it does.</returns>
-        internal static string SendKeptOut( PlatformClient client, RockContext rockContext )
+        /// <param name="afterSubmissionId">The newest full copy known to be applied, or null where none is.</param>
+        /// <returns>What became of the list, and why the platform does not hold it, or null where it does.</returns>
+        internal static (KeptOutStatus Status, string Problem) SendKeptOut( PlatformClient client, RockContext rockContext, Guid? afterSubmissionId )
         {
             try
             {
                 var keptOut = ChatSessionHelper.ReadKeptOutByAge( rockContext );
 
-                return client.SendKeptOut( keptOut.ReadAtUtc, keptOut.PersonAliasGuids );
+                return client.SendKeptOut( keptOut.ReadAtUtc, keptOut.PersonAliasGuids, afterSubmissionId );
             }
             catch ( Exception exception )
             {
                 ExceptionLogService.LogException( exception );
 
-                return "it could not be read, so none was sent";
+                return (KeptOutStatus.Failed, "it could not be read, so none was sent");
             }
         }
 
@@ -1487,7 +1622,9 @@ namespace Rock.Communication.Chat.Platform.Sync
                     using ( var rockContext = new RockContext() )
                     using ( var client = new PlatformClient( configuration, handler ) )
                     {
-                        var problem = client.SignIn( out var failure ) ? SendKeptOut( client, rockContext ) : failure;
+                        // Read before the list is, which is what makes the list one read after it.
+                        var applied = ChatPlatformConfigurationService.ReadSaved( rockContext ).AppliedSyncCopy;
+                        var problem = client.SignIn( out var failure ) ? SendKeptOut( client, rockContext, applied?.SubmissionId ).Problem : failure;
                         if ( problem != null )
                         {
                             ExceptionLogService.LogException( new Exception( "The list of people the minimum age keeps out of chat: " + problem ) );

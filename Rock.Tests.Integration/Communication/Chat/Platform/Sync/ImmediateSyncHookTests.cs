@@ -255,6 +255,167 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             }
         }
 
+        /// <summary>
+        /// A job's saves are not pushed, so a removal it makes waits for a full copy. That is asked
+        /// for once however many it makes, and an ordinary save of a membership asks for nothing.
+        /// </summary>
+        [TestMethod]
+        [DataRow( "delete" )]
+        [DataRow( "inactive" )]
+        [DataRow( "archive" )]
+        [DataRow( "move" )]
+        [DataRow( "close" )]
+        public void ARemovalMadeByAJobRequiresAFullCopyAndNoOtherSaveDoes( string removal )
+        {
+            using ( var scene = new Scene() )
+            {
+                var fixture = scene.Fixture;
+                var room = fixture.AddChannel( fixture.SharedGroupTypeId, "Emptied by a job" );
+                var otherRoom = fixture.AddChannel( fixture.SharedGroupTypeId, "Left alone by it" );
+                var people = Enumerable.Range( 0, 5 ).Select( i => fixture.AddPerson( "Removed" + i ) ).ToList();
+                people.ForEach( id => fixture.AddMember( room, id ) );
+                EditMembers( room, people, ( service, member ) => member.Note = "Nothing chat shows" );
+
+                using ( ChatSyncProjectionFixture.InsideRequest() )
+                {
+                    fixture.DeleteMember( room, people[4] );
+                }
+
+                scene.WaitForPushes();
+                Assert.IsNull( ChatPlatformSyncHelper.ReadProgress().RequiredSince, "an add, a note and a removal that is pushed need no full copy" );
+
+                var before = scene.WaitForPushes().Count;
+                if ( removal == "close" )
+                {
+                    using ( var rockContext = new RockContext() )
+                    {
+                        new GroupService( rockContext ).Queryable().Single( g => g.Guid == room ).IsActive = false;
+                        rockContext.SaveChanges();
+                    }
+                }
+                else
+                {
+                    EditMembers( room, people.Take( 4 ), ( service, member ) =>
+                    {
+                        switch ( removal )
+                        {
+                            case "delete":
+                                service.Delete( member );
+                                break;
+                            case "inactive":
+                                member.GroupMemberStatus = GroupMemberStatus.Inactive;
+                                break;
+                            case "archive":
+                                member.IsArchived = true;
+                                break;
+                            default:
+                                member.GroupId = new GroupService( service.Context as RockContext ).GetId( otherRoom ).Value;
+                                break;
+                        }
+                    } );
+                }
+
+                Assert.AreEqual( before, scene.WaitForPushes().Count, "a job's saves are not pushed" );
+                Assert.IsNotNull( ChatPlatformSyncHelper.ReadProgress().RequiredSince );
+            }
+        }
+
+        [TestMethod]
+        public void RemovalsAJobMakesBeginACopyAtMostOnceInFiveMinutes()
+        {
+            using ( var scene = new Scene() )
+            {
+                var fixture = scene.Fixture;
+                var room = fixture.AddChannel( fixture.SharedGroupTypeId, "Emptied one by one" );
+                var people = Enumerable.Range( 0, 2 ).Select( i => fixture.AddPerson( "OneByOne" + i ) ).ToList();
+                people.ForEach( id => fixture.AddMember( room, id ) );
+                var begun = 0;
+                scene.Override.RunRequiredSync = () =>
+                {
+                    Interlocked.Increment( ref begun );
+                    ChatPlatformConfigurationService.BeginSyncCopy( ChatPlatformConfigurationService.Read().TenantId, new ChatSyncCopy { SubmissionId = Guid.NewGuid() } );
+                    using ( var rockContext = new RockContext() )
+                    {
+                        // As a copy that was applied leaves it.
+                        ChatPlatformConfigurationService.Change( rockContext, stored => stored.SyncRequiredSince = null );
+                    }
+                };
+                scene.Override.ResendDelay = TimeSpan.FromMilliseconds( 50 );
+
+                EditMembers( room, people.Take( 1 ), ( service, member ) => service.Delete( member ) );
+                WaitUntil( () => Volatile.Read( ref begun ) == 1, "the first removal is copied at once" );
+
+                EditMembers( room, people.Skip( 1 ), ( service, member ) => service.Delete( member ) );
+                WaitUntil( () => ChatPlatformSyncHelper.ReadProgress().RequiredSince.HasValue, "the second is waited for" );
+                Thread.Sleep( 1000 );
+                Assert.AreEqual( 1, Volatile.Read( ref begun ), "but not yet copied" );
+
+                var due = ChatPlatformConfigurationService.Read();
+                Assert.AreEqual( TimeSpan.FromMinutes( 5 ), due.SyncDueAt - due.LastSyncCopy.BeganAt );
+
+                // Somebody who changes a setting does not wait for the job's turn.
+                using ( var rockContext = new RockContext() )
+                {
+                    ChatPlatformSyncHelper.RequireSync( rockContext );
+                }
+
+                WaitUntil( () => Volatile.Read( ref begun ) == 2, "a person's own change is copied at once" );
+            }
+        }
+
+        [TestMethod]
+        public void AGroupTypeSettingTheFullCopyCarriesRequiresOneAndAnyOtherDoesNot()
+        {
+            using ( var scene = new Scene() )
+            {
+                void Edit( Action<GroupType> edit )
+                {
+                    using ( ChatSyncProjectionFixture.InsideRequest() )
+                    using ( var rockContext = new RockContext() )
+                    {
+                        edit( new GroupTypeService( rockContext ).Get( scene.Fixture.SharedGroupTypeId ) );
+                        rockContext.SaveChanges();
+                    }
+
+                    scene.WaitForPushes();
+                }
+
+                Edit( type => type.Description = "Nothing chat shows" );
+                Assert.IsNull( ChatPlatformSyncHelper.ReadProgress().RequiredSince );
+
+                Edit( type => type.IsLeavingChatChannelAllowed = !type.IsLeavingChatChannelAllowed );
+                Assert.IsNotNull( ChatPlatformSyncHelper.ReadProgress().RequiredSince );
+            }
+        }
+
+        [TestMethod]
+        public void APersonIsSentWhetherOrNotRockThinksChatHasThemAndIsThereOnlyOnceChatTookThem()
+        {
+            using ( var scene = new Scene() )
+            {
+                var known = scene.Fixture.AddPerson( "Known" );
+                var stranger = scene.Fixture.AddPerson( "Stranger" );
+                EnrolInChat( scene.Fixture, known );
+
+                bool Ensure( int personId )
+                {
+                    using ( var rockContext = new RockContext() )
+                    {
+                        return ChatPlatformSyncHelper.EnsurePersonAsync( new PersonService( rockContext ).Get( personId ), rockContext, TimeSpan.FromSeconds( 10 ) ).GetAwaiter().GetResult();
+                    }
+                }
+
+                Assert.IsTrue( Ensure( known ) );
+                Assert.IsNotNull( Row( scene.Platform.Pushes.Last().Json, "aliases", scene.Fixture.PrimaryAliasGuid( known ) ) );
+                Assert.IsTrue( Ensure( known ) );
+                Assert.AreEqual( 2, scene.Platform.Pushes.Count, "sent again, since only the platform knows whether it has them" );
+                Assert.IsFalse( Ensure( stranger ), "somebody chat leaves out was not sent" );
+
+                scene.Platform.PushStatus = HttpStatusCode.ServiceUnavailable;
+                Assert.IsFalse( Ensure( known ), "nor was somebody the platform did not take" );
+            }
+        }
+
         [TestMethod]
         public void AChatAdministratorsAddOutsideARequestStillPushes()
         {
@@ -1426,6 +1587,23 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                     GroupRoleId = group.GroupType.DefaultGroupRoleId.Value,
                     GroupMemberStatus = GroupMemberStatus.Active
                 } );
+            }
+        }
+
+        /// <summary>
+        /// Changes people's memberships of a group one save each, as a job does: with no request
+        /// around it.
+        /// </summary>
+        private static void EditMembers( Guid groupGuid, IEnumerable<int> personIds, Action<GroupMemberService, GroupMember> edit )
+        {
+            foreach ( var personId in personIds )
+            {
+                using ( var rockContext = new RockContext() )
+                {
+                    var service = new GroupMemberService( rockContext );
+                    edit( service, service.Queryable().Single( m => m.Group.Guid == groupGuid && m.PersonId == personId ) );
+                    rockContext.SaveChanges();
+                }
             }
         }
 

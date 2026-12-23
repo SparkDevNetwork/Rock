@@ -71,6 +71,10 @@ namespace Rock.Communication.Chat.Platform.Sync
 
         private const string UrgentHeader = "x-sync-urgent";
 
+        private const string DoorEpochHeader = "x-sync-door-epoch";
+
+        private const string AfterSubmissionHeader = "x-sync-after-submission";
+
         // Added by the transport, so every attempt of one submission carries the same id.
         private const string SubmissionIdHeader = "x-sync-submission-id";
 
@@ -108,11 +112,11 @@ namespace Rock.Communication.Chat.Platform.Sync
         private static readonly string OvertakenMessage = "The schedule started a sync at the same moment, and it submitted nothing because the chat platform asked for a backoff. Press Sync Now again.";
 
         // The longest a person's run can take, so the screen never gives up on one that will finish:
-        // the projection's timeout, every exchange, submission and kept-out list attempt and one status read at the
-        // request timeout, the longest waits between busy answers, and the manual poll. An estimate
+        // the projection's timeout, every exchange, door question, submission and kept-out list attempt
+        // and one status read at the request timeout, the longest waits between busy answers, and the manual poll. An estimate
         // that leaves out the short retry waits.
         private static readonly int SyncNowBudgetMilliseconds = ( int ) ( TimeSpan.FromSeconds( ChatPlatformSync.ProjectionTimeoutSeconds )
-            + TimeSpan.FromTicks( PlatformClient.RequestTimeout.Ticks * ( ( 3 * PlatformClient.TransportAttempts ) + 1 ) )
+            + TimeSpan.FromTicks( PlatformClient.RequestTimeout.Ticks * ( ( 4 * PlatformClient.TransportAttempts ) + 1 ) )
             + TimeSpan.FromTicks( PlatformClient.BusyRetryCeiling.Ticks * ( PlatformClient.TransportAttempts - 1 ) )
             + PollBudget.Manual.Duration ).TotalMilliseconds;
 
@@ -151,8 +155,9 @@ namespace Rock.Communication.Chat.Platform.Sync
         /// <param name="rowCounts">The rows written, by section.</param>
         /// <param name="rockVersion">The version of Rock producing the payload.</param>
         /// <param name="isUrgent">Whether a person started this run and is waiting on it.</param>
+        /// <param name="doorEpoch">The closing of chat the platform last named before the projection was read, or null where it named none.</param>
         /// <returns>The headers, keyed by name.</returns>
-        internal static IDictionary<string, string> BuildSubmissionHeaders( JObject contract, DateTime readAtUtc, IDictionary<string, long> marks, IDictionary<string, int> rowCounts, string rockVersion, bool isUrgent )
+        internal static IDictionary<string, string> BuildSubmissionHeaders( JObject contract, DateTime readAtUtc, IDictionary<string, long> marks, IDictionary<string, int> rowCounts, string rockVersion, bool isUrgent, long? doorEpoch = null )
         {
             if ( contract == null )
             {
@@ -195,6 +200,12 @@ namespace Rock.Communication.Chat.Platform.Sync
             if ( isUrgent )
             {
                 headers.Add( UrgentHeader, "1" );
+            }
+
+            // Absent where the platform named no closing, as one from before it counted them does.
+            if ( doorEpoch.HasValue )
+            {
+                headers.Add( DoorEpochHeader, doorEpoch.Value.ToString( CultureInfo.InvariantCulture ) );
             }
 
             RequireTheContractsHeaderSet( contract, headers );
@@ -1386,6 +1397,33 @@ namespace Rock.Communication.Chat.Platform.Sync
 
             Applied,
 
+            Failed
+        }
+
+        /// <summary>
+        /// What became of a list of the people the minimum age keeps out.
+        /// </summary>
+        internal enum KeptOutStatus
+        {
+            /// <summary>
+            /// The platform holds it whole.
+            /// </summary>
+            Taken,
+
+            /// <summary>
+            /// The platform took it and does not know everybody on it, as before it has applied the
+            /// full copy that names them.
+            /// </summary>
+            Short,
+
+            /// <summary>
+            /// The platform holds one read later, so it changed nothing.
+            /// </summary>
+            Superseded,
+
+            /// <summary>
+            /// It was not read, did not arrive or was refused.
+            /// </summary>
             Failed
         }
 

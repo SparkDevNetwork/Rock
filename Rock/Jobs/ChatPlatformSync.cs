@@ -123,7 +123,15 @@ namespace Rock.Jobs
             RunResult outcome;
             using ( var rockContext = new RockContext() )
             {
-                outcome = Run( rockContext, configuration, isManualRun );
+                try
+                {
+                    outcome = Run( rockContext, configuration, isManualRun );
+                }
+                finally
+                {
+                    // Whatever became of it, a change made while it read still waits for the next.
+                    ChatPlatformSyncHelper.FollowRequiredSync( isRunEnded: true );
+                }
             }
 
             Result = Join( outcome.Message, scheduleWarning );
@@ -293,6 +301,41 @@ namespace Rock.Jobs
                 throw new ArgumentNullException( nameof( configuration ) );
             }
 
+            RunResult result = null;
+            var failure = "The run ended before it was done.";
+
+            try
+            {
+                result = SendCopy( rockContext, configuration, isManualRun, handler );
+                failure = result.IsFailure ? result.Message : null;
+
+                return result;
+            }
+            catch ( Exception exception )
+            {
+                failure = exception.Message;
+                throw;
+            }
+            finally
+            {
+                Keep( () =>
+                {
+                    ChatPlatformConfigurationService.SaveSyncEnd( configuration.TenantId, result?.ListedAfter, failure );
+                    return true;
+                } );
+            }
+        }
+
+        /// <summary>
+        /// Reads the church and sends the copy, then the list of people the minimum age keeps out.
+        /// </summary>
+        /// <param name="rockContext">The context the projection reads through.</param>
+        /// <param name="configuration">The church's chat settings.</param>
+        /// <param name="isManualRun">Whether a person started this run rather than the schedule.</param>
+        /// <param name="handler">The transport to send through, or null for the network.</param>
+        /// <returns>What the run has to say for itself.</returns>
+        private static RunResult SendCopy( RockContext rockContext, ChatPlatformConfiguration configuration, bool isManualRun, System.Net.Http.HttpMessageHandler handler )
+        {
             // Checked without minting, so an unusable key fails before the projection runs.
             if ( !configuration.MaySync || !ChatSigningKey.IsUsable( configuration.PrivateKey ) )
             {
@@ -304,17 +347,6 @@ namespace Rock.Jobs
             }
 
             var submissionId = Guid.NewGuid();
-            var projection = Project( rockContext, configuration );
-            var rowCounts = projection.RowCounts;
-
-            // Built after the payload, so the counts are the rows actually written.
-            var headers = ChatPlatformSyncHelper.BuildSubmissionHeaders(
-                JObject.Parse( ChatWireContract.Json ),
-                projection.ReadAtUtc,
-                projection.Marks,
-                rowCounts,
-                Rock.VersionInfo.VersionInfo.GetRockSemanticVersionNumber(),
-                isManualRun );
 
             using ( var client = new ChatPlatformSyncHelper.PlatformClient( configuration, handler ) )
             {
@@ -324,9 +356,27 @@ namespace Rock.Jobs
                     return new RunResult
                     {
                         IsFailure = true,
-                        Message = Join( Describe( submissionId, rowCounts, "nothing was submitted, because " + failure ), projection.LeftOutWarning )
+                        Message = "Nothing was submitted, because " + failure
                     };
                 }
+
+                // Both before anything is read: the copy then holds what was saved before it began, and
+                // was read after the closing it names.
+                var copy = new ChatSyncCopy { SubmissionId = submissionId, DoorEpoch = client.ReadDoorEpoch() };
+                var previousCopy = Keep( () => ChatPlatformConfigurationService.BeginSyncCopy( configuration.TenantId, copy ) );
+
+                var projection = Project( rockContext, configuration );
+                var rowCounts = projection.RowCounts;
+
+                // Built after the payload, so the counts are the rows actually written.
+                var headers = ChatPlatformSyncHelper.BuildSubmissionHeaders(
+                    JObject.Parse( ChatWireContract.Json ),
+                    projection.ReadAtUtc,
+                    projection.Marks,
+                    rowCounts,
+                    Rock.VersionInfo.VersionInfo.GetRockSemanticVersionNumber(),
+                    isManualRun,
+                    copy.DoorEpoch );
 
                 if ( configuration.SubmissionsSinceRestore != null )
                 {
@@ -379,15 +429,54 @@ namespace Rock.Jobs
 
                 var resolved = ChatPlatformSyncHelper.Resolve( acknowledgement, polled );
 
+                // The copy before this one counts as well: its answer may have been lost, or it was
+                // still waiting when its own run ended.
+                var isApplied = IsApplied( copy, acknowledgement ) || IsApplied( copy, polled );
+                var seenApplied = isApplied ? copy : IsApplied( previousCopy, acknowledgement.PreviousOutcome ) ? previousCopy : null;
+                var applied = Keep( () => ChatPlatformConfigurationService.SaveSyncApplied( configuration.TenantId, seenApplied ) ) ?? seenApplied;
+
                 // Ages pass the minimum with no save to say so, so every run states the list again.
-                var keptOutFailure = ChatPlatformSyncHelper.SendKeptOut( client, rockContext );
-                var keptOutWarning = keptOutFailure == null ? null : "The list of people the minimum age keeps out: " + keptOutFailure + ".";
+                var keptOut = ChatPlatformSyncHelper.SendKeptOut( client, rockContext, applied?.SubmissionId );
+                var keptOutWarning = keptOut.Problem == null ? null : "The list of people the minimum age keeps out: " + keptOut.Problem + ".";
+
+                // Until this copy is applied the platform may not know everybody on the list.
+                var isListFailed = keptOut.Status == ChatPlatformSyncHelper.KeptOutStatus.Failed
+                    || ( keptOut.Status == ChatPlatformSyncHelper.KeptOutStatus.Short && isApplied );
 
                 return new RunResult
                 {
-                    IsFailure = resolved.IsFailure,
+                    IsFailure = resolved.IsFailure || isListFailed,
+                    ListedAfter = keptOut.Status == ChatPlatformSyncHelper.KeptOutStatus.Taken ? applied?.SubmissionId : null,
                     Message = Join( Join( Describe( submissionId, rowCounts, resolved.Message ), keptOutWarning ), projection.LeftOutWarning )
                 };
+            }
+        }
+
+        /// <summary>
+        /// Whether the platform said that it has applied a copy.
+        /// </summary>
+        private static bool IsApplied( ChatSyncCopy copy, ChatPlatformSyncHelper.Outcome outcome )
+        {
+            return copy != null
+                && outcome?.Status == ChatPlatformSyncHelper.SubmissionStatus.Applied
+                && outcome.SubmissionId == copy.SubmissionId;
+        }
+
+        /// <summary>
+        /// Keeps where a copy stands in the settings. One that could not be kept is no reason to stop
+        /// the copy: it only does not count for a change that waits for one, and another follows.
+        /// </summary>
+        private static T Keep<T>( Func<T> change )
+        {
+            try
+            {
+                return change();
+            }
+            catch ( Exception exception )
+            {
+                Rock.Model.ExceptionLogService.LogException( exception );
+
+                return default( T );
             }
         }
 
@@ -585,6 +674,12 @@ namespace Rock.Jobs
             /// What the run puts on its own result line, in words an administrator can act on.
             /// </summary>
             public string Message { get; set; }
+
+            /// <summary>
+            /// The applied copy the platform's age list was read after, or null where it took no list
+            /// or none was known to be applied.
+            /// </summary>
+            public Guid? ListedAfter { get; set; }
         }
 
         /// <summary>

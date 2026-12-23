@@ -381,6 +381,22 @@ namespace Rock.Tests.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
+        /// The closing a copy was read after is named only where the platform named one, since a zero
+        /// would claim that chat was never closed.
+        /// </summary>
+        [TestMethod]
+        public void DoorEpochHeader_IsTheNumberLearnedAndAbsentWhereNoneWas()
+        {
+            var contract = ShippedContract();
+            var counts = CountsFor( ChatPlatformSyncHelper.GetPayloadSections( contract ) );
+
+            var named = ChatPlatformSyncHelper.BuildSubmissionHeaders( contract, ReadAt, Marks(), counts, "20.0.0", false, 12 );
+
+            Assert.AreEqual( "12", named["x-sync-door-epoch"] );
+            Assert.IsFalse( Build( contract, false ).ContainsKey( "x-sync-door-epoch" ) );
+        }
+
+        /// <summary>
         /// The set is exactly what the contract lists: every required header but the submission id,
         /// which the transport sets, and nothing the contract does not name.
         /// </summary>

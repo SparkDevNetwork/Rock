@@ -64,6 +64,10 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
 
         private const string KeptOutPath = "/rest/v1/rpc/chat_sync_kept_out";
 
+        private const string AccessPath = "/rest/v1/rpc/chat_access";
+
+        private const string SubmitPath = "/rest/v1/rpc/sync_submit";
+
         [TestMethod]
         public void ARunSignsInExchangesSubmitsAndPollsAndSendsTheExchangedTokenNotTheChurchToken()
         {
@@ -86,9 +90,9 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                     }
 
                     CollectionAssert.AreEqual(
-                        new[] { "/functions/v1/token-exchange", "/rest/v1/rpc/sync_submit", "/rest/v1/rpc/sync_status", KeptOutPath },
+                        new[] { "/functions/v1/token-exchange", AccessPath, SubmitPath, "/rest/v1/rpc/sync_status", KeptOutPath },
                         handler.Requests.Select( r => r.Path ).ToList(),
-                        "a run signs in once, submits once, reads its own outcome, and names whom the church's rules keep out" );
+                        "a run signs in once, asks how often chat was closed, submits once, reads its own outcome, and names whom the church's rules keep out" );
 
                     var exchange = handler.Requests[0];
                     var churchToken = exchange.Bearer;
@@ -97,7 +101,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
 
                     Assert.AreEqual( ExchangedToken, handler.Requests[1].Bearer,
                         "the submission carries the token the exchange granted, never the church's own" );
-                    Assert.AreEqual( ExchangedToken, handler.Requests[2].Bearer,
+                    Assert.AreEqual( ExchangedToken, handler.Requests[2].Bearer, "as does the question before it" );
+                    Assert.AreEqual( ExchangedToken, handler.Requests[3].Bearer,
                         "and so does the read of its outcome" );
                     Assert.IsFalse( result.IsFailure, result.Message );
                 }
@@ -214,6 +219,233 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             }
         }
 
+        #region Until a copy is applied
+
+        [TestMethod]
+        public void SomebodyRemovedWhileACopyIsReadIsGoneFromTheOneThatFollowsIt()
+        {
+            using ( var scene = new RequiredSyncScene() )
+            {
+                var moment = default( DateTimeOffset? );
+                scene.Platform.OnSubmit = () =>
+                {
+                    scene.Platform.OnSubmit = null;
+                    RemoveAndRequire( scene.Room, scene.Leaver );
+                    moment = ChatPlatformSyncHelper.ReadProgress().RequiredSince;
+                };
+
+                Require();
+                var progress = WaitUntilApplied();
+
+                Assert.AreEqual( 2, scene.Copies.Count, "the first was read before they went, so one more follows, and only one" );
+                Assert.IsTrue( scene.IsLeaverIn( scene.Copies[0] ) );
+                Assert.IsFalse( scene.IsLeaverIn( scene.Copies[1] ) );
+                Assert.IsTrue( progress.AppliedReadAt > moment, "it was read after they went" );
+                Assert.AreEqual( Guid.Parse( scene.Copies[1].SubmissionId ), progress.SubmissionId );
+                Assert.IsTrue( progress.IsAgeListTaken );
+                Assert.IsNull( progress.Failure );
+            }
+        }
+
+        [TestMethod]
+        public void ACopyThePlatformWasTooBusyToTakeIsFollowedByOneItTakes()
+        {
+            using ( var scene = new RequiredSyncScene() )
+            {
+                scene.Platform.AccessEpoch = 3;
+                scene.Platform.BusyAnswers = 3;
+
+                RemoveAndRequire( scene.Room, scene.Leaver );
+                var progress = WaitUntilApplied();
+
+                Assert.AreEqual( 4, scene.Copies.Count, "one was refused on each of its three attempts" );
+                Assert.AreEqual( 1, scene.Copies.Take( 3 ).Select( c => c.SubmissionId + c.DoorEpoch + c.Body ).Distinct().Count(), "and was the same copy each time" );
+                Assert.AreEqual( Guid.Parse( scene.Copies[3].SubmissionId ), progress.SubmissionId );
+                Assert.IsNull( scene.Lists[0].AfterSubmission, "no copy had been applied when the first list was read" );
+                Assert.AreEqual( scene.Copies[3].SubmissionId, scene.Lists.Last().AfterSubmission );
+            }
+        }
+
+        [TestMethod]
+        public void ACopyWhoseAnswerWasLostIsKnownToBeAppliedOnceThePlatformSaysSo()
+        {
+            using ( var scene = new RequiredSyncScene() )
+            {
+                scene.Platform.AccessEpoch = 7;
+                scene.Platform.IsSubmitAnswerLost = true;
+                scene.Platform.IsPreviousApplied = true;
+                scene.Platform.OnSubmit = () => scene.Platform.AccessEpoch = 8;
+
+                scene.Start( false );
+                RemoveAndRequire( scene.Room, scene.Leaver );
+                var lost = Run( scene.Platform );
+
+                Assert.IsTrue( lost.IsFailure );
+                Assert.IsNotNull( ChatPlatformSyncHelper.ReadProgress().RequiredSince, "nobody knows yet that it arrived" );
+                Assert.IsNotNull( ChatPlatformSyncHelper.ReadProgress().Failure, "and it says so" );
+                Assert.AreEqual( 3, scene.Copies.Count );
+                Assert.AreEqual( 1, scene.Copies.Select( c => c.SubmissionId + "/" + c.DoorEpoch ).Distinct().Count(), "every attempt carries the same markers" );
+                Assert.AreEqual( "7", scene.Copies[0].DoorEpoch, "the closing it was read after, not the one there was when it was sent" );
+
+                // The next copy is overtaken, so only what the platform says of the one before counts.
+                scene.Platform.IsSubmitAnswerLost = false;
+                scene.Platform.OnSubmit = null;
+                scene.Platform.StatusAnswer = new JObject { ["status"] = "failed", ["error_code"] = "sync.superseded" };
+                Run( scene.Platform );
+
+                var progress = ChatPlatformSyncHelper.ReadProgress();
+                Assert.IsNull( progress.RequiredSince, "the copy whose answer was lost was read after they went" );
+                Assert.AreEqual( Guid.Parse( scene.Copies[0].SubmissionId ), progress.SubmissionId );
+                Assert.AreEqual( scene.Copies[0].SubmissionId, scene.Lists.Last().AfterSubmission );
+            }
+        }
+
+        [TestMethod]
+        public void ARestartInTheMiddleOfACopyIsFollowedByAnotherOnceRockIsUp()
+        {
+            using ( var scene = new RequiredSyncScene() )
+            {
+                scene.Start( false );
+                RemoveAndRequire( scene.Room, scene.Leaver );
+
+                // The process ends after it stored that it began and before it sent anything.
+                ChatPlatformConfigurationService.BeginSyncCopy( ChatPlatformConfigurationService.Read().TenantId, new ChatSyncCopy { SubmissionId = Guid.NewGuid() } );
+                Assert.IsNotNull( ChatPlatformSyncHelper.ReadProgress().RequiredSince );
+
+                scene.Start();
+                ChatPlatformSyncHelper.FollowRequiredSync( true );
+                var progress = WaitUntilApplied();
+
+                Assert.AreEqual( 1, scene.Copies.Count );
+                Assert.IsFalse( scene.IsLeaverIn( scene.Copies[0] ) );
+                Assert.AreEqual( Guid.Parse( scene.Copies[0].SubmissionId ), progress.SubmissionId );
+            }
+        }
+
+        [TestMethod]
+        public void AnAgeListThatFailsFailsTheRunAndAnotherRunFollows()
+        {
+            using ( var scene = new RequiredSyncScene() )
+            {
+                scene.Platform.KeptOutAnswer = HttpStatusCode.Forbidden;
+                scene.Start( false );
+                Require();
+                var result = Run( scene.Platform );
+
+                Assert.IsTrue( result.IsFailure, result.Message );
+                var progress = ChatPlatformSyncHelper.ReadProgress();
+                Assert.IsNotNull( progress.RequiredSince, "a copy without its list lets in whom the age keeps out" );
+                Assert.AreEqual( Guid.Parse( scene.Copies[0].SubmissionId ), progress.SubmissionId, "the copy itself was applied" );
+                Assert.IsFalse( progress.IsAgeListTaken );
+                StringAssert.Contains( progress.Failure, "minimum age" );
+
+                scene.Platform.KeptOutAnswer = HttpStatusCode.OK;
+                scene.Start();
+                ChatPlatformSyncHelper.FollowRequiredSync();
+                Assert.IsTrue( WaitUntilApplied().IsAgeListTaken );
+                Assert.IsNull( ChatPlatformSyncHelper.ReadProgress().Failure );
+            }
+        }
+
+        [TestMethod]
+        public void APlatformWithoutTheClosingsIsSyncedAsEver()
+        {
+            using ( var scene = new RequiredSyncScene() )
+            {
+                RemoveAndRequire( scene.Room, scene.Leaver );
+                WaitUntilApplied();
+
+                Assert.AreEqual( 1, scene.Copies.Count );
+                Assert.IsNull( scene.Copies[0].DoorEpoch, "it named no closing, so none is named to it" );
+                Assert.IsFalse( scene.Results.Single().IsFailure, scene.Results.Single().Message );
+            }
+        }
+
+        [TestMethod]
+        public void TenRequestsLeadToOneCopy()
+        {
+            using ( var scene = new RequiredSyncScene() )
+            {
+                scene.Start( false );
+                for ( var i = 0; i < 10; i++ )
+                {
+                    Require();
+                }
+
+                scene.Start();
+                ChatPlatformSyncHelper.FollowRequiredSync();
+                ChatPlatformSyncHelper.FollowRequiredSync();
+                WaitUntilApplied();
+
+                Assert.AreEqual( 1, scene.Copies.Count );
+            }
+        }
+
+        [TestMethod]
+        public void ARequestThatIsRolledBackAsksForNothing()
+        {
+            using ( new RequiredSyncScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                rockContext.WrapTransactionIf( () =>
+                {
+                    ChatPlatformSyncHelper.RequireSync( rockContext );
+                    return false;
+                } );
+
+                Assert.IsNull( ChatPlatformSyncHelper.ReadProgress().RequiredSince );
+            }
+        }
+
+        [TestMethod]
+        public void OnlyASettingTheFullCopyCarriesRequiresOne()
+        {
+            using ( var scene = new RequiredSyncScene() )
+            {
+                scene.Start( false );
+                var changed = ChatPlatformConfigurationService.Read();
+                changed.AreGifsEnabled = !changed.AreGifsEnabled;
+                changed.AreChatProfilesVisible = !changed.AreChatProfilesVisible;
+
+                ChatPlatformConfigurationService.SaveChurchSettings( changed, new[] { "AreGifsEnabled", "IsOpenDirectMessagingAllowed" } );
+                Assert.IsNull( ChatPlatformSyncHelper.ReadProgress().RequiredSince, "nothing the copy carries changed" );
+
+                ChatPlatformConfigurationService.SaveChurchSettings( changed, new[] { "AreChatProfilesVisible" } );
+                Assert.IsNotNull( ChatPlatformSyncHelper.ReadProgress().RequiredSince );
+            }
+        }
+
+        /// <summary>
+        /// A clock that went back, or two asks within one tick, must never let a copy pass for one
+        /// read after a change it does not hold.
+        /// </summary>
+        [TestMethod]
+        public void ACopyBegunBeforeARequestNeverCoversItWhateverTheClockSays()
+        {
+            using ( var scene = new RequiredSyncScene() )
+            {
+                scene.Start( false );
+                var tenantId = ChatPlatformConfigurationService.Read().TenantId;
+                var ahead = DateTimeOffset.UtcNow.AddHours( 1 );
+                var stored = ChatPlatformConfigurationService.Read();
+                stored.LastSyncCopy = new ChatSyncCopy { SubmissionId = Guid.NewGuid(), BeganAt = ahead };
+                using ( var rockContext = new RockContext() )
+                {
+                    ChatPlatformConfigurationService.Change( rockContext, s => s.LastSyncCopy = stored.LastSyncCopy );
+                }
+
+                Require();
+                var required = ChatPlatformSyncHelper.ReadProgress().RequiredSince;
+                Assert.IsTrue( required > ahead, "after the copy that had begun" );
+
+                var copy = new ChatSyncCopy { SubmissionId = Guid.NewGuid() };
+                ChatPlatformConfigurationService.BeginSyncCopy( tenantId, copy );
+                Assert.IsTrue( copy.BeganAt > required, "and before the one that begins next" );
+            }
+        }
+
+        #endregion Until a copy is applied
+
         [TestMethod]
         public void ARunNamesEveryoneInChatTheMinimumAgeKeepsOutAndNobodyWithoutOne()
         {
@@ -282,7 +514,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                     Assert.AreEqual( 0, KeptOutBy( configuration, HttpStatusCode.OK, out _ ).Count, "an empty list lets everyone in again" );
 
                     KeptOutBy( configuration, HttpStatusCode.NotFound, out var result );
-                    Assert.IsFalse( result.IsFailure, "the restatement itself was applied" );
+                    Assert.IsTrue( result.IsFailure, "somebody the list no longer keeps out, or now does, is still let in or kept out wrongly" );
                     StringAssert.Contains( result.Message, "HTTP 404", "the job says the list was not taken" );
                 }
             }
@@ -414,15 +646,15 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                     Assert.IsTrue( client.SignIn( out var failure ), failure );
                     var readAtUtc = DateTime.UtcNow;
 
-                    Assert.IsNull( client.SendKeptOut( readAtUtc, new List<Guid> { alias } ) );
+                    Assert.IsNull( client.SendKeptOut( readAtUtc, new List<Guid> { alias } ).Problem );
                     Assert.IsTrue( IsKeptOut( platform, tenantId, alias ), "the list was not taken" );
 
-                    StringAssert.Contains( client.SendKeptOut( readAtUtc.AddMinutes( -1 ), new List<Guid>() ), "later read time" );
+                    StringAssert.Contains( client.SendKeptOut( readAtUtc.AddMinutes( -1 ), new List<Guid>() ).Problem, "later read time" );
                     Assert.IsTrue( IsKeptOut( platform, tenantId, alias ), "an older list let them back in" );
 
-                    StringAssert.Contains( client.SendKeptOut( readAtUtc.AddSeconds( 1 ), new List<Guid> { alias, Guid.NewGuid() } ), "keeps out 1 of the 2 people sent" );
+                    StringAssert.Contains( client.SendKeptOut( readAtUtc.AddSeconds( 1 ), new List<Guid> { alias, Guid.NewGuid() } ).Problem, "keeps out 1 of the 2 people sent" );
 
-                    Assert.IsNull( client.SendKeptOut( readAtUtc.AddSeconds( 2 ), new List<Guid>() ) );
+                    Assert.IsNull( client.SendKeptOut( readAtUtc.AddSeconds( 2 ), new List<Guid>() ).Problem );
                     Assert.IsFalse( IsKeptOut( platform, tenantId, alias ), "an empty list lets everyone in" );
                 }
             }
@@ -578,6 +810,128 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
+        /// Takes one person out of a room and says, in the same transaction, that a full copy must
+        /// follow.
+        /// </summary>
+        private static void RemoveAndRequire( Guid channelGuid, int personId )
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                rockContext.WrapTransaction( () =>
+                {
+                    var service = new GroupMemberService( rockContext );
+                    service.DeleteRange( service.Queryable().Where( m => m.Group.Guid == channelGuid && m.PersonId == personId ).ToList() );
+                    rockContext.SaveChanges();
+                    ChatPlatformSyncHelper.RequireSync( rockContext );
+                } );
+            }
+        }
+
+        private static void Require()
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                ChatPlatformSyncHelper.RequireSync( rockContext );
+            }
+        }
+
+        /// <summary>
+        /// Waits until nothing waits for a full copy any more.
+        /// </summary>
+        private static ChatPlatformSyncHelper.SyncProgress WaitUntilApplied()
+        {
+            var progress = ChatPlatformSyncHelper.ReadProgress();
+            for ( var i = 0; i < 600 && progress.RequiredSince.HasValue; i++ )
+            {
+                Thread.Sleep( 100 );
+                progress = ChatPlatformSyncHelper.ReadProgress();
+            }
+
+            Assert.IsNull( progress.RequiredSince, "a full copy is still waited for: " + progress.Failure );
+
+            return progress;
+        }
+
+        /// <summary>
+        /// A church with one room and two people in it, a stand-in platform, and Rock running the
+        /// full sync by itself whenever one is required.
+        /// </summary>
+        private sealed class RequiredSyncScene : IDisposable
+        {
+            private ChatPlatformSyncHelper.ImmediateSyncOverride _override;
+
+            public RequiredSyncScene()
+            {
+                Fixture = new ChatSyncProjectionFixture();
+                Room = Fixture.AddChannel( Fixture.SharedGroupTypeId, "Required room" );
+                Leaver = Fixture.AddPerson( "Leaver" );
+                Fixture.AddMember( Room, Leaver );
+                Fixture.AddMember( Room, Fixture.AddPerson( "Stayer" ) );
+                Fixture.StoreConfiguration( Configuration() );
+                Start();
+            }
+
+            public ChatSyncProjectionFixture Fixture { get; }
+
+            public PlatformStandIn Platform { get; } = new PlatformStandIn();
+
+            public Guid Room { get; }
+
+            public int Leaver { get; }
+
+            private readonly List<ChatPlatformSync.RunResult> _results = new List<ChatPlatformSync.RunResult>();
+
+            /// <summary>
+            /// What each run Rock began by itself had to say, once the one under way has ended.
+            /// </summary>
+            public List<ChatPlatformSync.RunResult> Results
+            {
+                get
+                {
+                    lock ( _results )
+                    {
+                        return _results.ToList();
+                    }
+                }
+            }
+
+            public List<RecordedRequest> Copies => Platform.Requests.Where( r => r.Path == SubmitPath ).ToList();
+
+            public List<RecordedRequest> Lists => Platform.Requests.Where( r => r.Path == KeptOutPath ).ToList();
+
+            public bool IsLeaverIn( RecordedRequest copy )
+            {
+                return JObject.Parse( copy.Body )["members"].ToString().Contains( Fixture.PrimaryAliasGuid( Leaver ).ToString() );
+            }
+
+            /// <summary>
+            /// Rock's process begins: what the one before it held in memory is gone.
+            /// </summary>
+            public void Start( bool isRunning = true )
+            {
+                _override?.Dispose();
+                _override = ChatPlatformSyncHelper.OverrideImmediateSync( Platform );
+                _override.ResendDelay = TimeSpan.FromMilliseconds( 100 );
+                _override.RunRequiredSync = isRunning ? RunByItself : ( Action ) null;
+            }
+
+            private void RunByItself()
+            {
+                lock ( _results )
+                {
+                    _results.Add( Run( Platform ) );
+                }
+            }
+
+            public void Dispose()
+            {
+                _override.Dispose();
+                _ = Results;
+                Fixture.Dispose();
+            }
+        }
+
+        /// <summary>
         /// Runs the sync once and returns the list of people kept out that it sent.
         /// </summary>
         private static List<Guid> KeptOutBy( ChatPlatformConfiguration configuration, HttpStatusCode answer, out ChatPlatformSync.RunResult result, int missing = 0, bool isSuperseded = false )
@@ -587,6 +941,17 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             ChatPlatformConfigurationService.SaveChurchSettings( configuration, ChatPlatformConfigurationService.ChurchSettings.Keys );
 
             return Sent( handler, out result );
+        }
+
+        /// <summary>
+        /// Runs the sync once with the settings as they are stored, as the job does.
+        /// </summary>
+        private static ChatPlatformSync.RunResult Run( PlatformStandIn handler )
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                return ChatPlatformSync.Run( rockContext, ChatPlatformConfigurationService.Read(), false, handler );
+            }
         }
 
         /// <summary>
@@ -723,6 +1088,26 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             public bool IsKeptOutSuperseded { get; set; }
 
             /// <summary>
+            /// How often the platform says it has closed chat, or null where it is one that cannot say.
+            /// </summary>
+            public long? AccessEpoch { get; set; }
+
+            /// <summary>
+            /// How many more full copies it is too busy to take.
+            /// </summary>
+            public int BusyAnswers { get; set; }
+
+            /// <summary>
+            /// Whether the copy before is told of as applied.
+            /// </summary>
+            public bool IsPreviousApplied { get; set; }
+
+            /// <summary>
+            /// What happens in Rock while a full copy is under way.
+            /// </summary>
+            public Action OnSubmit { get; set; }
+
+            /// <summary>
             /// How many more of those calls end in a deadlock.
             /// </summary>
             public int KeptOutDeadlocks { get; set; }
@@ -744,12 +1129,16 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 var path = request.RequestUri.AbsolutePath;
                 var body = request.Content == null ? null : request.Content.ReadAsStringAsync().Result;
                 var authorization = request.Headers.Authorization;
+                string Header( string name ) => request.Headers.TryGetValues( name, out var values ) ? values.Single() : null;
 
                 Requests.Add( new RecordedRequest
                 {
                     Path = path,
                     Body = body,
-                    ReadAt = request.Headers.TryGetValues( "x-sync-read-at", out var readAt ) ? readAt.Single() : null,
+                    ReadAt = Header( "x-sync-read-at" ),
+                    SubmissionId = Header( "x-sync-submission-id" ),
+                    DoorEpoch = Header( "x-sync-door-epoch" ),
+                    AfterSubmission = Header( "x-sync-after-submission" ),
                     Bearer = authorization != null && authorization.Scheme == "Bearer" ? authorization.Parameter : null
                 } );
 
@@ -759,12 +1148,25 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 {
                     answer = "{\"access_token\":\"" + ExchangedToken + "\",\"token_type\":\"bearer\",\"expires_in\":300}";
                 }
-                else if ( path == "/rest/v1/rpc/sync_submit" )
+                else if ( path == AccessPath && AccessEpoch.HasValue )
                 {
+                    answer = "{\"is_open\":true,\"reason\":null,\"epoch\":" + AccessEpoch + ",\"settled\":true,\"service_ends_at\":null,\"rock_identity\":null}";
+                }
+                else if ( path == SubmitPath && BusyAnswers-- > 0 )
+                {
+                    return Task.FromResult( new HttpResponseMessage( ( HttpStatusCode ) 422 )
+                    {
+                        Content = new StringContent( "{\"status\":\"refused\",\"error_code\":\"sync.busy\",\"previous_outcome\":null,\"sync_backoff_until\":null}", System.Text.Encoding.UTF8, "application/json" )
+                    } );
+                }
+                else if ( path == SubmitPath )
+                {
+                    OnSubmit?.Invoke();
+
                     var submissionId = request.Headers.GetValues( "x-sync-submission-id" ).First();
                     var outcome = "{\"submission_id\":\"" + submissionId + "\",\"status\":" + ( SubmitRefusal == null ? "\"accepted\",\"error_code\":null" : "\"refused\",\"error_code\":\"" + SubmitRefusal + "\"" );
                     answer = outcome + ",\"previous_outcome\":" + ( PreviousOutcome?.ToString() ?? _previousOutcome ) + ",\"sync_backoff_until\":null}";
-                    _previousOutcome = outcome + ",\"drained_at\":null}";
+                    _previousOutcome = ( IsPreviousApplied ? outcome.Replace( "accepted", "applied" ) : outcome ) + ",\"drained_at\":null}";
 
                     if ( IsSubmitAnswerLost )
                     {
@@ -808,6 +1210,12 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             public string Body { get; set; }
 
             public string ReadAt { get; set; }
+
+            public string SubmissionId { get; set; }
+
+            public string DoorEpoch { get; set; }
+
+            public string AfterSubmission { get; set; }
 
             public string Bearer { get; set; }
         }

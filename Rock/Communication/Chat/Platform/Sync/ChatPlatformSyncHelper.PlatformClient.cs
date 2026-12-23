@@ -68,6 +68,8 @@ namespace Rock.Communication.Chat.Platform.Sync
 
             private const string KeptOutPath = "/rest/v1/rpc/chat_sync_kept_out";
 
+            private const string AccessPath = "/rest/v1/rpc/chat_access";
+
             private const string ClaimEventsPath = "/rest/v1/rpc/chat_rock_events_claim";
 
             private const string AckEventsPath = "/rest/v1/rpc/chat_rock_events_ack";
@@ -167,9 +169,9 @@ namespace Rock.Communication.Chat.Platform.Sync
             /// <param name="failure">Why there is no token, when there is none.</param>
             /// <returns>True where the client now holds a platform token.</returns>
             /// <remarks>
-            /// Called after the church is read, because a church token lasts minutes and the platform
-            /// will not exchange one with under two left, and again by the client itself when the
-            /// platform token is near its end.
+            /// Called before the church is read, since what the platform says of its door must be learned
+            /// first, and again by the client itself when the platform token is near its end, as after
+            /// a long read.
             /// </remarks>
             public bool SignIn( out string failure )
             {
@@ -415,6 +417,28 @@ namespace Rock.Communication.Chat.Platform.Sync
                 }
 
                 return untilAdvised < BusyRetryCeiling ? untilAdvised : BusyRetryCeiling;
+            }
+
+            /// <summary>
+            /// Asks how many times the platform has closed this church's chat. Asked before a full copy
+            /// is read, so that the copy can say which closing it was read after.
+            /// </summary>
+            /// <returns>The count, or null where the platform names none. Without it a copy is taken as ever, and only cannot open a closed chat.</returns>
+            public long? ReadDoorEpoch()
+            {
+                long? epoch = null;
+
+                SendWithRetry(
+                    () => BuildDataRequest( AccessPath, new StringContent( "{}", Encoding.UTF8, "application/json" ) ),
+                    ( response, statusCode, body ) =>
+                    {
+                        if ( response.IsSuccessStatusCode && body?["epoch"]?.Type == JTokenType.Integer )
+                        {
+                            epoch = ( long ) body["epoch"];
+                        }
+                    } );
+
+                return epoch;
             }
 
             /// <summary>
@@ -758,10 +782,12 @@ namespace Rock.Communication.Chat.Platform.Sync
             /// </summary>
             /// <param name="readAtUtc">When the list was read, so an older one arriving late changes nothing.</param>
             /// <param name="personAliasGuids">Their primary aliases.</param>
-            /// <returns>Why the platform does not hold this whole list, or null where it does.</returns>
-            public string SendKeptOut( DateTime readAtUtc, IReadOnlyCollection<Guid> personAliasGuids )
+            /// <param name="afterSubmissionId">The full copy known to be applied before the list was read, or null where none was.</param>
+            /// <returns>What became of the list, and why the platform does not hold it whole, or null where it does.</returns>
+            public (KeptOutStatus Status, string Problem) SendKeptOut( DateTime readAtUtc, IReadOnlyCollection<Guid> personAliasGuids, Guid? afterSubmissionId = null )
             {
                 var people = new JObject { ["p_people"] = new JArray( personAliasGuids.Select( g => g.ToString( "D" ) ) ) }.ToString( Formatting.None );
+                var status = KeptOutStatus.Failed;
                 string problem = null;
 
                 var unreached = SendWithRetry(
@@ -771,6 +797,11 @@ namespace Rock.Communication.Chat.Platform.Sync
 
                         var request = BuildDataRequest( KeptOutPath, new StringContent( people, Encoding.UTF8, "application/json" ) );
                         request.Headers.TryAddWithoutValidation( ReadTimeHeader, FormatReadTime( readAtUtc ) );
+
+                        if ( afterSubmissionId.HasValue )
+                        {
+                            request.Headers.TryAddWithoutValidation( AfterSubmissionHeader, afterSubmissionId.Value.ToString( "D" ) );
+                        }
 
                         return request;
                     },
@@ -785,15 +816,21 @@ namespace Rock.Communication.Chat.Platform.Sync
                         else if ( body["superseded"]?.Type == JTokenType.Boolean && ( bool ) body["superseded"] )
                         {
                             // Right after a save this one should be the newest, so another server's clock may be ahead.
+                            status = KeptOutStatus.Superseded;
                             problem = "a list with a later read time already stands, so this one changed nothing";
                         }
                         else if ( held.Value < personAliasGuids.Count )
                         {
+                            status = KeptOutStatus.Short;
                             problem = $"the chat platform keeps out {held.Value} of the {personAliasGuids.Count} people sent";
+                        }
+                        else
+                        {
+                            status = KeptOutStatus.Taken;
                         }
                     } );
 
-                return unreached == null ? problem : "the chat platform could not be reached: " + unreached;
+                return (status, unreached == null ? problem : "the chat platform could not be reached: " + unreached);
             }
 
             /// <summary>

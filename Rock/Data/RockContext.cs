@@ -133,6 +133,15 @@ namespace Rock.Data
         }
 
         /// <summary>
+        /// What time it is on the database's clock, the one clock every server of a farm shares.
+        /// </summary>
+        /// <returns>The time, in UTC.</returns>
+        internal virtual DateTimeOffset ReadDatabaseTime()
+        {
+            return new DateTimeOffset( DateTime.SpecifyKind( Database.SqlQuery<DateTime>( "SELECT SYSUTCDATETIME()" ).Single(), DateTimeKind.Utc ) );
+        }
+
+        /// <summary>
         /// Locks one system setting until the transaction this context is in ends, and reads it from
         /// the database past the lock. Every other caller, on any server, waits for the same setting
         /// until then.

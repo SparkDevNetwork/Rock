@@ -209,6 +209,28 @@ namespace Rock.Communication.Chat.Platform.Configuration
         public DateTimeOffset? SyncRequiredSince { get; set; }
 
         /// <summary>
+        /// The moment before which nobody begins that copy on its own account, or null where it may
+        /// begin at once. Set where a job asked for it, so a job that removes people all day leads to
+        /// a copy every few minutes and not one after another.
+        /// </summary>
+        public DateTimeOffset? SyncDueAt { get; set; }
+
+        /// <summary>
+        /// The full copy begun last, stored before anything of it is read, or null where none was.
+        /// </summary>
+        public ChatSyncCopy LastSyncCopy { get; set; }
+
+        /// <summary>
+        /// The newest full copy the platform said it has applied, or null where it said so of none.
+        /// </summary>
+        public ChatSyncCopy AppliedSyncCopy { get; set; }
+
+        /// <summary>
+        /// Why the last full sync failed, or null where it did not.
+        /// </summary>
+        public string SyncFailure { get; set; }
+
+        /// <summary>
         /// Whether the platform saw this Rock go back in time, as restoring a backup does, and
         /// nobody has yet said that chat may go on from it. Somebody removed from a room since the
         /// backup is in it again here.
@@ -393,5 +415,34 @@ namespace Rock.Communication.Chat.Platform.Configuration
         {
             return isPreviousProviderEnabled || AreSettingsShown;
         }
+    }
+
+    /// <summary>
+    /// What is kept of one full copy sent to the chat platform.
+    /// </summary>
+    internal sealed class ChatSyncCopy
+    {
+        /// <summary>
+        /// The id it is sent under, the same however often it is sent.
+        /// </summary>
+        public Guid SubmissionId { get; set; }
+
+        /// <summary>
+        /// When Rock began to read it, by the clock <see cref="ChatPlatformConfiguration.SyncRequiredSince"/>
+        /// is set by. It holds everything saved before then.
+        /// </summary>
+        public DateTimeOffset BeganAt { get; set; }
+
+        /// <summary>
+        /// The closing of chat the platform last named before Rock began to read, or null where it
+        /// named none. Never asked again for a copy already begun.
+        /// </summary>
+        public long? DoorEpoch { get; set; }
+
+        /// <summary>
+        /// Whether the platform took a list of the people the minimum age keeps out that was read
+        /// after it had applied this copy.
+        /// </summary>
+        public bool IsAgeListTaken { get; set; }
     }
 }

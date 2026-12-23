@@ -17,11 +17,17 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
+using Newtonsoft.Json.Linq;
+
+using Rock.Bus;
 using Rock.Communication.Chat.Platform.Configuration;
+using Rock.Communication.Chat.Platform.Contract;
+using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
 
@@ -33,7 +39,8 @@ namespace Rock.Communication.Chat.Platform.Sync
     /// </summary>
     /// <remarks>
     /// Only the keys are held, never the rows, so what is sent is always what Rock says now. They
-    /// are held in memory: a restart of Rock loses them, and the next full sync states them.
+    /// are held in memory: a restart of Rock loses them, and the next full sync states them. A full
+    /// sync that is itself required is stored instead, and is followed here until it is applied.
     /// </remarks>
     public static partial class ChatPlatformSyncHelper
     {
@@ -49,6 +56,15 @@ namespace Rock.Communication.Chat.Platform.Sync
         // well under a push's wait, and large enough that an outage does not end in a push for each
         // save made during it. An estimate.
         private const int OwedPackKeys = 100;
+
+        // The first wait is short, because the job may only have been busy with the copy before. The
+        // longest is well under the hour after which the schedule sends a copy anyway. Estimates.
+        private static readonly TimeSpan LongestRequiredSyncDelay = TimeSpan.FromMinutes( 15 );
+
+        // Whether this process is a Rock that runs jobs, which a tool or a test is not.
+        private static volatile bool _isRockUp;
+
+        private static RequiredSync _requiredSync = new RequiredSync();
 
         private static OwedChanges _owed = new OwedChanges();
 
@@ -310,6 +326,287 @@ namespace Rock.Communication.Chat.Platform.Sync
             }
         }
 
+        /// <summary>
+        /// The one loop that has full syncs follow each other while the settings say that one is
+        /// required. What is required is stored, never held here, so a restart loses nothing.
+        /// </summary>
+        private sealed class RequiredSync
+        {
+            private readonly object _asking = new object();
+
+            private readonly SemaphoreSlim _news = new SemaphoreSlim( 0 );
+
+            private bool _isAskLoopRunning;
+
+            private bool _isAsked;
+
+            private bool _isAskedAtOnce;
+
+            private int _isFollowing;
+
+            private volatile bool _isRunEnded;
+
+            private volatile bool _isForgotten;
+
+            /// <summary>
+            /// Stores that a full copy is required for a save that has just committed, in the
+            /// background and once for the many a job makes in a row.
+            /// </summary>
+            /// <param name="isForRemovalByJob">Whether the copy may wait its turn.</param>
+            public void Ask( bool isForRemovalByJob )
+            {
+                lock ( _asking )
+                {
+                    _isAsked = true;
+                    _isAskedAtOnce |= !isForRemovalByJob;
+
+                    if ( _isAskLoopRunning )
+                    {
+                        return;
+                    }
+
+                    _isAskLoopRunning = true;
+                }
+
+                var first = Task.Run( () => StoreAsked() );
+                Volatile.Read( ref _override )?.Began( first );
+                Task.Run( () => StoreWhileAskedAsync( first ) );
+            }
+
+            /// <summary>
+            /// Looks again whether a full copy is required, and runs the sync until none is.
+            /// </summary>
+            /// <param name="isRunEnded">Whether a run has just ended.</param>
+            public void Follow( bool isRunEnded )
+            {
+                _isRunEnded |= isRunEnded;
+                _news.Release();
+
+                if ( Interlocked.CompareExchange( ref _isFollowing, 1, 0 ) == 0 )
+                {
+                    Task.Run( () => RunUntilAppliedAsync() );
+                }
+            }
+
+            /// <summary>
+            /// Stops running syncs. What is required stays stored.
+            /// </summary>
+            public void Forget()
+            {
+                _isForgotten = true;
+                _news.Release();
+            }
+
+            private void StoreAsked()
+            {
+                bool isAtOnce;
+
+                lock ( _asking )
+                {
+                    isAtOnce = _isAskedAtOnce;
+                    _isAsked = false;
+                    _isAskedAtOnce = false;
+                }
+
+                try
+                {
+                    using ( var rockContext = RockApp.Current.CreateRockContext() )
+                    {
+                        RequireSync( rockContext, !isAtOnce );
+                    }
+                }
+                catch ( Exception exception )
+                {
+                    LogPushFailure( exception );
+
+                    lock ( _asking )
+                    {
+                        _isAsked = true;
+                        _isAskedAtOnce |= isAtOnce;
+                    }
+                }
+            }
+
+            private async Task StoreWhileAskedAsync( Task first )
+            {
+                var delay = Volatile.Read( ref _override )?.ResendDelay ?? FirstResendDelay;
+
+                await first.ConfigureAwait( false );
+
+                while ( !_isForgotten )
+                {
+                    await Task.Delay( delay ).ConfigureAwait( false );
+
+                    lock ( _asking )
+                    {
+                        if ( !_isAsked || _isForgotten )
+                        {
+                            _isAskLoopRunning = false;
+                            return;
+                        }
+                    }
+
+                    StoreAsked();
+                }
+            }
+
+            private async Task RunUntilAppliedAsync()
+            {
+                var firstDelay = Volatile.Read( ref _override )?.ResendDelay ?? FirstResendDelay;
+                var delay = firstDelay;
+                var sinceRun = new Stopwatch();
+                DateTimeOffset? runFor = null;
+
+                while ( !_isForgotten )
+                {
+                    // Taken before the settings are read, so news that comes after is not missed.
+                    while ( _news.Wait( 0 ) )
+                    {
+                    }
+
+                    var wait = delay;
+
+                    try
+                    {
+                        var isRunEnded = _isRunEnded;
+                        _isRunEnded = false;
+
+                        var required = ReadRequired();
+                        if ( !required.Since.HasValue )
+                        {
+                            // News after the read found a loop running and started none.
+                            Interlocked.Exchange( ref _isFollowing, 0 );
+                            if ( _news.CurrentCount == 0 || Interlocked.CompareExchange( ref _isFollowing, 1, 0 ) != 0 )
+                            {
+                                return;
+                            }
+
+                            continue;
+                        }
+
+                        // A new change is copied at once. One whose run was turned away, because the
+                        // job was still busy with the copy before, soon after that one ends.
+                        var isNew = required.Since != runFor;
+                        if ( isNew || ( isRunEnded && !required.IsBegun ) )
+                        {
+                            delay = firstDelay;
+                        }
+
+                        var untilNext = isNew ? TimeSpan.Zero : delay - sinceRun.Elapsed;
+                        wait = untilNext > required.Wait ? untilNext : required.Wait;
+
+                        if ( wait <= TimeSpan.Zero )
+                        {
+                            RunOnce();
+
+                            delay = isNew ? firstDelay : Shorter( delay + delay, LongestRequiredSyncDelay );
+                            runFor = required.Since;
+                            sinceRun.Restart();
+                            continue;
+                        }
+                    }
+                    catch ( Exception exception )
+                    {
+                        LogPushFailure( exception );
+                        delay = Shorter( delay + delay, LongestRequiredSyncDelay );
+                    }
+
+                    // Never longer than that, since another server may change what is waited for.
+                    await _news.WaitAsync( Shorter( wait, LongestRequiredSyncDelay ) ).ConfigureAwait( false );
+                }
+            }
+
+            /// <summary>
+            /// Reads since when a full copy is required, whether one was begun since, and how long the
+            /// next must still wait. None is required where nothing may be sent: that ends with a
+            /// request of its own.
+            /// </summary>
+            private static (DateTimeOffset? Since, bool IsBegun, TimeSpan Wait) ReadRequired()
+            {
+                using ( var rockContext = RockApp.Current.CreateRockContext() )
+                {
+                    var configuration = ChatPlatformConfigurationService.ReadSaved( rockContext );
+                    if ( !configuration.SyncRequiredSince.HasValue || !configuration.IsSyncKept )
+                    {
+                        return (null, false, TimeSpan.Zero);
+                    }
+
+                    var untilDue = configuration.SyncDueAt.HasValue ? configuration.SyncDueAt.Value - rockContext.ReadDatabaseTime() : TimeSpan.Zero;
+                    var untilAdvised = configuration.SyncBackoffUntil.HasValue ? configuration.SyncBackoffUntil.Value - DateTimeOffset.UtcNow : TimeSpan.Zero;
+
+                    return (configuration.SyncRequiredSince,
+                        configuration.LastSyncCopy?.BeganAt > configuration.SyncRequiredSince,
+                        untilDue > untilAdvised ? untilDue : untilAdvised);
+                }
+            }
+
+            /// <summary>
+            /// Has the job run now, as a run of its own that its history shows. Rock turns it away where
+            /// a run is under way on any server, and it is asked again after a wait.
+            /// </summary>
+            private static void RunOnce()
+            {
+                var held = Volatile.Read( ref _override );
+                if ( held != null )
+                {
+                    held.RunRequiredSync?.Invoke();
+                    return;
+                }
+
+                // Rock starts its message bus some time after this loop.
+                if ( !RockMessageBus.IsReady() )
+                {
+                    return;
+                }
+
+                using ( var rockContext = RockApp.Current.CreateRockContext() )
+                {
+                    var jobId = new ServiceJobService( rockContext ).GetId( SyncJobGuid );
+                    if ( jobId.HasValue )
+                    {
+                        QueueRunNow( jobId.Value );
+                    }
+                }
+            }
+
+            private static TimeSpan Shorter( TimeSpan one, TimeSpan other )
+            {
+                return one < other ? one : other;
+            }
+        }
+
+        /// <summary>
+        /// Where the full sync stands. Its times are all the one database's, so they may be compared.
+        /// </summary>
+        internal sealed class SyncProgress
+        {
+            /// <summary>
+            /// When something last changed that only a full copy tells the platform, or null where the
+            /// platform has applied a copy read after it and holds the age list that belongs to it.
+            /// </summary>
+            public DateTimeOffset? RequiredSince { get; set; }
+
+            /// <summary>
+            /// When Rock began to read the newest copy known to be applied, or null where none is.
+            /// </summary>
+            public DateTimeOffset? AppliedReadAt { get; set; }
+
+            /// <summary>
+            /// The id of that copy.
+            /// </summary>
+            public Guid? SubmissionId { get; set; }
+
+            /// <summary>
+            /// Whether the platform holds an age list read after it had applied that copy.
+            /// </summary>
+            public bool IsAgeListTaken { get; set; }
+
+            /// <summary>
+            /// Why the last run failed, or null where it did not.
+            /// </summary>
+            public string Failure { get; set; }
+        }
+
         #endregion Owed Types
 
         #region Owed Methods
@@ -418,11 +715,126 @@ namespace Rock.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
-        /// Drops what is owed, when a test changes where pushes go.
+        /// Drops what is owed, and stops following what is required, when a test changes where pushes go.
         /// </summary>
         private static void ForgetOwed()
         {
             Interlocked.Exchange( ref _owed, new OwedChanges() ).Forget();
+            Interlocked.Exchange( ref _requiredSync, new RequiredSync() ).Forget();
+        }
+
+        /// <summary>
+        /// Says, in the caller's own transaction, that the platform must read a full copy of what Rock
+        /// holds once it commits, for a change nothing else tells it. Full syncs then follow each other
+        /// until a copy read after it is applied. Asked many times before that copy begins, it leads
+        /// to one.
+        /// </summary>
+        /// <param name="context">
+        /// The context to save in. Where it is inside a transaction, every other writer of chat's
+        /// settings waits until that ends, so nothing slow may follow in it.
+        /// </param>
+        internal static void RequireSync( RockContext context )
+        {
+            RequireSync( context, false );
+        }
+
+        private static void RequireSync( RockContext context, bool isForRemovalByJob )
+        {
+            context.ExecuteAfterCommit( () => FollowRequiredSync() );
+            ChatPlatformConfigurationService.RequireSync( context, isForRemovalByJob );
+        }
+
+        /// <summary>
+        /// Reads where the full sync stands, from the database rather than this server's cache.
+        /// </summary>
+        /// <returns>Where it stands.</returns>
+        internal static SyncProgress ReadProgress()
+        {
+            using ( var rockContext = RockApp.Current.CreateRockContext() )
+            {
+                var configuration = ChatPlatformConfigurationService.ReadSaved( rockContext );
+                var applied = configuration.AppliedSyncCopy;
+
+                return new SyncProgress
+                {
+                    RequiredSince = configuration.SyncRequiredSince,
+                    AppliedReadAt = applied?.BeganAt,
+                    SubmissionId = applied?.SubmissionId,
+                    IsAgeListTaken = applied?.IsAgeListTaken == true,
+                    Failure = configuration.SyncFailure
+                };
+            }
+        }
+
+        /// <summary>
+        /// Has full syncs follow each other while one is required. Called after each change that
+        /// requires one, at the end of each run, and at every start of Rock. Returns at once.
+        /// </summary>
+        /// <param name="isRockStarting">Whether Rock is starting, which goes on with what was required before.</param>
+        /// <param name="isRunEnded">Whether a run has just ended.</param>
+        internal static void FollowRequiredSync( bool isRockStarting = false, bool isRunEnded = false )
+        {
+            var held = Volatile.Read( ref _override );
+            _isRockUp |= isRockStarting && held == null;
+
+            if ( held == null ? _isRockUp : held.RunRequiredSync != null )
+            {
+                Volatile.Read( ref _requiredSync ).Follow( isRunEnded );
+            }
+        }
+
+        /// <summary>
+        /// Sends one person to the platform with everything chat holds of them, also where Rock has
+        /// noted that it knows them: the platform may have been emptied or restored since.
+        /// </summary>
+        /// <param name="person">The person, as saved.</param>
+        /// <param name="context">The context to read in.</param>
+        /// <param name="budget">How long to wait.</param>
+        /// <returns>
+        /// True where the platform took them within that time. Otherwise they may still arrive, and are
+        /// sent again until they do. Never throws.
+        /// </returns>
+        internal static async Task<bool> EnsurePersonAsync( Person person, RockContext context, TimeSpan budget )
+        {
+            try
+            {
+                var configuration = ChatPlatformConfigurationService.ReadForSession( context );
+                if ( !configuration.IsSyncKept || !PrimaryAliasGuidsOf( context, new[] { person.Id } ).TryGetValue( person.Id, out var aliasGuid ) )
+                {
+                    return false;
+                }
+
+                var keys = new ImmediateChanges();
+                keys.WholePersonIds.Add( person.Id );
+
+                var sending = Task.Run( async () =>
+                {
+                    var taken = new List<PushBody>();
+                    var sent = await SendAsync( configuration, keys, taken ).ConfigureAwait( false );
+                    if ( !sent.Untaken.IsEmpty )
+                    {
+                        Owe( sent.Untaken );
+                    }
+
+                    // The projection leaves out somebody who is not in chat, and a push without them
+                    // lands as well as any other.
+                    var contract = JObject.Parse( ChatWireContract.Json );
+
+                    return taken.Any( push => SectionRows( push.Body, contract, "aliases", "chat_aliases", out var column )
+                        .Any( row => GuidAt( row, column["person_alias_guid"] ) == aliasGuid ) );
+                } );
+
+                Volatile.Read( ref _override )?.Began( sending );
+
+                var finished = await Task.WhenAny( sending, Task.Delay( budget ) ).ConfigureAwait( false );
+
+                return finished == sending && await sending.ConfigureAwait( false );
+            }
+            catch ( Exception exception )
+            {
+                LogPushFailure( exception );
+                return false;
+            }
         }
 
         #endregion Owed Methods
