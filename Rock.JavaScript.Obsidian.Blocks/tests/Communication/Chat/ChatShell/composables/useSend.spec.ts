@@ -800,8 +800,8 @@ describe("the composer's locked reason", () => {
     test("is one neutral line where nobody in a direct message can be written to, whatever the cause", () => {
         const unavailable = row("authz.dm_unavailable", "This person isn't available in chat.");
         const peer = { person_alias_guid: "a", nick_name: "Anna", last_name: "Kim", avatar_url: null };
-        for (const is_inactive of [true, false]) {
-            const room: SidebarRow = { ...unavailable, dm_people: [{ ...peer, is_inactive }] };
+        for (const isInactive of [true, false]) {
+            const room: SidebarRow = { ...unavailable, dm_people: [{ ...peer, is_inactive: isInactive }] };
             expect(lockedReason(room)).toBe("You can't send messages here.");
         }
     });
@@ -2387,6 +2387,19 @@ describe("a send refused in a room of a kind", () => {
         expect(row.refusal).toMatchObject({ code: "authz.not_member", roomKind });
         expect(row.reason).toEqual({ alone: "You're not in this conversation.", besideRetry: "You're not in this conversation.", canRetry: false });
         expect(sender.lastFailure()).toMatchObject({ reason: "You're not in this conversation.", isRefused: true });
+    });
+
+    test("a forward refused because nobody there can be written to is told in the server's sentence, and its row in the neutral one", async () => {
+        const sentence = "This person isn't available in chat.";
+        const { sender } = await setup([refused("authz.dm_unavailable", sentence)], { roomKind: () => "person" });
+
+        const answer = await sender.sendForward(channel, "", 7, {
+            kind: "forward",
+            quoted: { id: 7, person_alias_guid: null, body: "Meet by the willow", created_at: "2026-12-07T09:00:00Z" }
+        });
+
+        expect(answer).toMatchObject({ ok: false, text: sentence });
+        expect(sender.pending(channel)[0].reason?.alone).toBe("You can't send messages here.");
     });
 
     test("a refusal in a channel, or in a room of no known kind, keeps the server's words", async () => {

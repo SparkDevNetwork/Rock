@@ -645,12 +645,13 @@ describe("online status", () => {
         return found.exists() ? found.text().replace(/\s+/g, " ").trim() : null;
     };
 
-    test("an inactive person keeps Details without presence, Message or a suggestion to mention them", () => {
+    test("an inactive person keeps Details without presence or Message, and says no more than for anybody who cannot be written to", () => {
         const w = mountCard(profile({ person_alias_guid: anna, is_inactive: true, can_message: false }));
         expect(badgesIn(identity(w))).toEqual([]);
         expect(line(w)).toBeNull();
         expect(actionIds(w)).toEqual(["profile-details-open", "profile-more"]);
-        expect(w.find("[data-testid='profile-cannot-message']").exists()).toBe(false);
+        const note = (card: VueWrapper): string => card.get("[data-testid='profile-cannot-message']").text();
+        expect(note(w)).toBe(note(mountCard(profile({ person_alias_guid: anna, can_message: false }))));
     });
 
     test("the card draws the person's badge and their words on the campus line", () => {

@@ -35,7 +35,7 @@ import { onBeforeUnmount, reactive, Ref, watch } from "vue";
 import { AttachmentItem, ChatError, DisplayPiece, FailureWords, isFileItem, isGifItem, MessageBlock, PendingMessage, PersonRow, QuotedMessage, QuoteKind, RoomKind, SidebarRow, TimelineMessage } from "../types.partial";
 import { sendingQuietMs, sentHoldMs } from "../feedLayout.partial";
 import { tokenDuration } from "../ui/brand.partial";
-import { closedGateOf, failureWords, finalRefusals, finalWords, inRoomKind, isConnectionCause, isRefusedForGood, messageForError, readOnlySentence } from "../errors.partial";
+import { closedGateOf, failureWords, finalRefusals, finalWords, inRoomKind, isConnectionCause, isRefusedForGood, messageElsewhere, messageForError, readOnlySentence, unavailableCode, unavailableSentence } from "../errors.partial";
 import { Timelines } from "./useHistory.partial";
 import { maskHeld, MessageMask, sendKey } from "../heldMessage.partial";
 import { layOnQuote } from "../revisions.partial";
@@ -330,9 +330,6 @@ export function isComposerOpen(serviceState: string): boolean {
     return serviceState !== "read_only" && serviceState !== "maintenance";
 }
 
-/** What stands in the box's place where nobody in a direct message can be written to. It never says why. */
-const unavailableSentence = "You can't send messages here.";
-
 /**
  * Why the person cannot post in a room, which locks its composer; null where they can. In the
  * server's words, but for a direct message whose people cannot be written to. Refreshed service
@@ -346,7 +343,7 @@ const unavailableSentence = "You can't send messages here.";
  */
 export function lockedReason(row: Pick<SidebarRow, "can_post" | "can_post_code" | "can_post_reason"> | null, service?: ChatSettings["service"]): string | null {
     const code = row?.can_post_code ?? null;
-    if (code === "authz.dm_unavailable") {
+    if (code === unavailableCode) {
         return unavailableSentence;
     }
 
@@ -1151,7 +1148,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
             return {
                 ok: false,
                 key: localId,
-                text: row.reason?.alone ?? null,
+                text: row.refusal?.code === unavailableCode ? messageElsewhere(row.refusal) : row.reason?.alone ?? null,
                 error: row.refusal ?? { code: row.errorCode ?? "rpc.transport", severity: "failed" },
                 isConfirmed: () => row.confirmedId !== undefined
             };

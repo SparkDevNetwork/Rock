@@ -38,7 +38,7 @@
                     <Icon class="chat-pp-ic" name="ban" size="xs" />
                     <span><b>You blocked {{ sentenceName }}.</b> You won't see their messages, and they can't message you.</span>
                 </div>
-                <div v-else-if="!person.is_self && !person.can_message && !isBot && !person.is_inactive" class="chat-pp-muted" data-testid="profile-cannot-message">
+                <div v-else-if="!person.is_self && !person.can_message && !isBot" class="chat-pp-muted" data-testid="profile-cannot-message">
                     <Icon class="chat-pp-ic" name="mail" size="xs" />
                     <span><b>Direct messages aren't available with {{ sentenceName }}.</b> You can still mention them in a channel you share.</span>
                 </div>

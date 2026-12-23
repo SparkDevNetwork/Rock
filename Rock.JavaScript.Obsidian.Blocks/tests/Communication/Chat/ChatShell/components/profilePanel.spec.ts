@@ -145,9 +145,10 @@ describe("the panel", () => {
                 rock: answered({ personProfileUrl: "/person/123", lavaHtml: "<b>Private</b>" })
             });
             expect(badgesIn(w.get("[data-testid='profile-identity']").element)).toEqual([]);
-            for (const part of ["line", "details", "message", "view", "cannot-message", "note", "status"]) {
+            for (const part of ["line", "details", "message", "view", "note", "status"]) {
                 expect(w.find(`[data-testid='profile-${part}']`).exists()).toBe(false);
             }
+            expect(w.get("[data-testid='profile-cannot-message']").text()).toContain("Direct messages aren't available with");
         }
         finally {
             unprovide();
