@@ -25,6 +25,7 @@ using Rock.Model;
 using Rock.SystemKey;
 using Rock.Tests.Shared.TestFramework;
 using Rock.Web;
+using Rock.Tests.Communication.Chat.Platform.Configuration;
 using Rock.Web.Cache;
 
 namespace Rock.Tests.Communication.Chat.Platform.Sync
@@ -249,7 +250,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Sync
 
         private static void SavePlatformCredentials( ConnectedServicesChatEntry entry )
         {
-            ChatPlatformConfigurationService.SavePlatformCredentials( entry );
+            ChatSettingsForTests.EnableAndOpen( entry );
             RockCache.ClearAllCachedItems( false );
         }
 

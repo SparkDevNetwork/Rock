@@ -182,7 +182,7 @@ namespace Rock.Communication.Chat.Platform.Sync
             /// <summary>
             /// The answer of a read of one case or an act on it, which are the same shape.
             /// </summary>
-            private static ModerationCaseRead ReadCaseAnswer( (JToken Body, string Failure, string RefusalCode) answer )
+            private static ModerationCaseRead ReadCaseAnswer( (JToken Body, string Failure, string RefusalCode, string RefusalDetail) answer )
             {
                 if ( answer.Failure != null )
                 {

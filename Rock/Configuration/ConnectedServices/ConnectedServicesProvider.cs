@@ -67,6 +67,11 @@ namespace Rock.Configuration.ConnectedServices
         private const string ChatServiceId = "chat";
 
         /// <summary>
+        /// The code the gateway passes on where a service belongs to another Rock of this organization.
+        /// </summary>
+        private const string OtherRockCode = "auth.other_rock";
+
+        /// <summary>
         /// The gateway address used when nothing else is configured. Every
         /// installation that has never set an address talks to this one.
         /// </summary>
@@ -617,8 +622,10 @@ namespace Rock.Configuration.ConnectedServices
         /// <param name="serviceId">The identifier of the target service on the connected services API.</param>
         /// <param name="enabled">A value indicating whether the service should be enabled.</param>
         /// <param name="cancellationToken">The cancellation token.</param>
+        /// <param name="operationId">Names one attempt, however often it is sent, or null for a service that needs no name for it.</param>
+        /// <param name="rockIdentity">The database Rock runs on, or null for a service that does not ask.</param>
         /// <returns>A <see cref="ConfigurationResult"/> indicating the success or failure of the operation.</returns>
-        private async Task<ConfigurationResult<SetEnabledResponse>> SetEnabled( string serviceId, bool enabled, CancellationToken cancellationToken )
+        private async Task<ConfigurationResult<SetEnabledResponse>> SetEnabled( string serviceId, bool enabled, CancellationToken cancellationToken, Guid? operationId = null, string rockIdentity = null )
         {
             var apiKey = GetAuthToken();
 
@@ -635,11 +642,23 @@ namespace Rock.Configuration.ConnectedServices
                 var data = new SetEnabledRequest
                 {
                     Enabled = enabled,
+                    OperationId = operationId,
+                    RockIdentity = rockIdentity,
                 };
 
                 request.Content = new StringContent( Serialize( data ), Encoding.UTF8, "application/json" );
 
                 var response = await _httpClient.SendAsync( request, cancellationToken );
+
+                if ( response.StatusCode == HttpStatusCode.Conflict && ( await response.Content.ReadAsStringAsync() ).Contains( OtherRockCode ) )
+                {
+                    return new ConfigurationResult<SetEnabledResponse>
+                    {
+                        IsSuccess = false,
+                        ErrorMessage = "This organization's service already belongs to another Rock. If you moved Rock to this server, contact Spark."
+                    };
+                }
+
                 response.EnsureSuccessStatusCode();
 
                 var responseJson = await response.Content.ReadAsStringAsync();
@@ -1111,11 +1130,13 @@ namespace Rock.Configuration.ConnectedServices
         /// clear, and the church's signing key rides on this entry, so the caller puts
         /// it where it is encrypted at rest instead.
         /// </remarks>
+        /// <param name="operationId">Names one filling in of the setup form. Sent again under the same id, the gateway sets nothing up twice.</param>
+        /// <param name="rockIdentity">The database Rock runs on, the only one chat then belongs to.</param>
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns>A <see cref="ConfigurationResult"/> carrying the chat service entry.</returns>
-        internal async Task<ConfigurationResult<ServiceEntry>> EnableChatAsync( CancellationToken cancellationToken )
+        internal async Task<ConfigurationResult<ServiceEntry>> EnableChatAsync( Guid operationId, string rockIdentity, CancellationToken cancellationToken )
         {
-            var result = await SetEnabled( ChatServiceId, true, cancellationToken );
+            var result = await SetEnabled( ChatServiceId, true, cancellationToken, operationId, rockIdentity );
 
             return new ConfigurationResult<ServiceEntry>
             {

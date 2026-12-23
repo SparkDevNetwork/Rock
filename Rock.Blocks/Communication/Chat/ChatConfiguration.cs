@@ -19,6 +19,7 @@ using System.ComponentModel;
 using System.Linq;
 using System.Net;
 using System.Threading;
+using System.Threading.Tasks;
 
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Events;
@@ -75,7 +76,7 @@ namespace Rock.Blocks.Communication.Chat
                 IsChatConfigured = configuration.AreSettingsShown,
                 IsEditable = BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ),
                 IsCredentialUnreadable = configuration.IsEnabledWithoutCredentials,
-                IsOnAnotherDatabase = configuration.IsOnAnotherDatabase,
+                IsOnAnotherDatabase = configuration.IsOnAnotherDatabase || configuration.IsHeldByAnotherRock,
                 IsRestoredFromBackup = configuration.IsPausedAfterRestore,
                 MayConfirmRock = IsRockAdministrator(),
                 ConnectedServicesUrl = RequestContext.ResolveRockUrl( ConnectedServicesRoute ),
@@ -180,16 +181,16 @@ namespace Rock.Blocks.Communication.Chat
         /// </summary>
         /// <returns>Success, or a refusal.</returns>
         [BlockAction]
-        public BlockActionResult ConfirmRockMoved()
+        public async Task<BlockActionResult> ConfirmRockMoved()
         {
             if ( !IsRockAdministrator() )
             {
                 return ActionForbidden( "Only a Rock administrator can turn chat back on." );
             }
 
-            var refusal = ChatPlatformSyncHelper.ConfirmRock();
+            var result = await ChatLifecycle.ConfirmMovedAsync( RequestContext.CurrentPerson );
 
-            return refusal == null ? ActionOk() : ActionBadRequest( refusal );
+            return result.IsSuccess ? ActionOk() : ActionBadRequest( result.Message );
         }
 
         /// <summary>
@@ -198,9 +199,7 @@ namespace Rock.Blocks.Communication.Chat
         /// </summary>
         private bool IsRockAdministrator()
         {
-            var person = RequestContext.CurrentPerson;
-
-            return person != null && ChatSessionHelper.MayUseChat( RequestContext ) && RoleCache.Get( Rock.SystemGuid.Group.GROUP_ADMINISTRATORS.AsGuid() )?.IsPersonInRole( person.Guid ) == true;
+            return ChatLifecycle.MayManage( RequestContext.CurrentPerson ) && ChatSessionHelper.MayUseChat( RequestContext );
         }
 
         /// <summary>

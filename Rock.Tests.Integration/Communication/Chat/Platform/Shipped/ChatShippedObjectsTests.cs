@@ -625,7 +625,7 @@ SELECT @p0, a.[Id], 0, 'View', 'D', 0, g.[Id], NEWID() FROM [AIAgent] a, [Group]
             using ( ChatSyncProjectionFixture.KeepRouteTable() )
             using ( ChatPlatformConfigurationService.OverrideDatabaseIdentity( "LIVE-SQL/Rock" ) )
             {
-                ChatPlatformConfigurationService.SavePlatformCredentials( new ConnectedServicesChatEntry
+                ChatSyncProjectionFixture.Enable( new ConnectedServicesChatEntry
                 {
                     TenantId = Guid.NewGuid(),
                     ProjectUrl = "https://example.supabase.co",
@@ -666,7 +666,7 @@ SELECT @p0, a.[Id], 0, 'View', 'D', 0, g.[Id], NEWID() FROM [AIAgent] a, [Group]
 
                 try
                 {
-                    ChatPlatformConfigurationService.SavePlatformCredentials( new ConnectedServicesChatEntry
+                    ChatSyncProjectionFixture.Enable( new ConnectedServicesChatEntry
                     {
                         TenantId = Guid.NewGuid(),
                         ProjectUrl = "https://example.supabase.co",
@@ -691,7 +691,7 @@ SELECT @p0, a.[Id], 0, 'View', 'D', 0, g.[Id], NEWID() FROM [AIAgent] a, [Group]
             {
                 SystemSettings.SetValue( SystemSetting.CHAT_CONFIGURATION, "{\"ApiKey\":\"key\"}" );
 
-                Assert.ThrowsExactly<InvalidOperationException>( () => ChatPlatformConfigurationService.SavePlatformCredentials( new ConnectedServicesChatEntry
+                Assert.ThrowsExactly<InvalidOperationException>( () => ChatSyncProjectionFixture.Enable( new ConnectedServicesChatEntry
                 {
                     TenantId = Guid.NewGuid(),
                     ProjectUrl = "https://example.supabase.co",

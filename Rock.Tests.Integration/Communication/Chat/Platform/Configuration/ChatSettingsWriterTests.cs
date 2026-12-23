@@ -153,7 +153,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Configuration
                 using ( ChatSyncProjectionFixture.KeepRouteTable() )
                 using ( var start = new Barrier( 2 ) )
                 {
-                    var rockChat = Task.Run( () => Succeeds( start, () => ChatPlatformConfigurationService.SavePlatformCredentials( new ConnectedServicesChatEntry
+                    var rockChat = Task.Run( () => Succeeds( start, () => ChatSyncProjectionFixture.Enable( new ConnectedServicesChatEntry
                     {
                         TenantId = Guid.NewGuid(),
                         ProjectUrl = "https://example.supabase.co",
@@ -180,7 +180,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Configuration
                 {
                     var people = new[] { "first", "second" }.Select( key => Task.Run( () =>
                     {
-                        var isSaved = Succeeds( start, () => ChatPlatformConfigurationService.SavePlatformCredentials( new ConnectedServicesChatEntry
+                        var isSaved = Succeeds( start, () => ChatSyncProjectionFixture.Enable( new ConnectedServicesChatEntry
                         {
                             TenantId = Guid.NewGuid(),
                             ProjectUrl = "https://example.supabase.co",

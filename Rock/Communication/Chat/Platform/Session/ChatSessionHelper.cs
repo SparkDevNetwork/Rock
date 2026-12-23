@@ -1224,6 +1224,28 @@ namespace Rock.Communication.Chat.Platform.Session
         }
 
         /// <summary>
+        /// Counts who of these people chat would let in: by their record, the ban list and their age.
+        /// </summary>
+        /// <param name="personIds">The people, by id.</param>
+        /// <param name="minimumAge">The youngest age to let in, or null for any.</param>
+        /// <param name="rockContext">The context read in.</param>
+        /// <returns>The count.</returns>
+        internal static int CountMayEnter( IQueryable<int> personIds, int? minimumAge, RockContext rockContext )
+        {
+            var inactiveGuid = Rock.SystemGuid.DefinedValue.PERSON_RECORD_STATUS_INACTIVE.AsGuid();
+            var inactiveId = rockContext.Set<DefinedValue>().Where( v => v.Guid == inactiveGuid ).Select( v => ( int? ) v.Id ).FirstOrDefault();
+            var bannedIds = GetBannedPersonIds( rockContext ) ?? Enumerable.Empty<int>().AsQueryable();
+
+            return rockContext.Set<Person>().AsExpandable()
+                .Where( p => personIds.Contains( p.Id ) && !bannedIds.Contains( p.Id ) && RecordGate( p, inactiveId ) == ChatMintGate.Ok )
+                .GroupBy( p => p.Age )
+                .Select( g => new { Age = g.Key, Count = g.Count() } )
+                .ToList()
+                .Where( g => EvaluateAge( g.Age, minimumAge ) == ChatMintGate.Ok )
+                .Sum( g => g.Count );
+        }
+
+        /// <summary>
         /// Whether a request may open Chat Reports through its page or block: its person must
         /// have signed in themselves, as for chat itself, and may open the page.
         /// </summary>
@@ -1324,6 +1346,13 @@ namespace Rock.Communication.Chat.Platform.Session
                 if ( subject.HasValue )
                 {
                     claims.Add( new Claim( JwtRegisteredClaimNames.Sub, subject.Value.ToString() ) );
+                }
+
+                // Which closing of chat this follows, by the settings as saved now. One signed before chat
+                // was last closed carries a lower number, and the platform refuses it.
+                if ( scope == PersonScope && config.DoorEpoch > 0 )
+                {
+                    claims.Add( new Claim( "ep", config.DoorEpoch.ToString( CultureInfo.InvariantCulture ), ClaimValueTypes.Integer64 ) );
                 }
 
                 // The church's GIF switch rides with the person, refreshed with every token, so a

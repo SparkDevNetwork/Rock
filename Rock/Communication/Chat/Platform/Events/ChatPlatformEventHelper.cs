@@ -221,6 +221,18 @@ namespace Rock.Communication.Chat.Platform.Events
             /// </summary>
             public Func<RockEmailMessage, bool> Send { get; set; } = message => message.Send( out _ );
 
+            /// <summary>
+            /// Whether chat is open, asked as saved now before each email: a run of many takes minutes,
+            /// and chat may be turned off on another server meanwhile.
+            /// </summary>
+            public Func<bool> IsChatOpen { get; set; } = () =>
+            {
+                using ( var rockContext = new RockContext() )
+                {
+                    return ChatPlatformConfigurationService.ReadSaved( rockContext ).IsOpenToPeople;
+                }
+            };
+
             private ILogger _logger;
 
             /// <summary>
@@ -1253,6 +1265,12 @@ namespace Rock.Communication.Chat.Platform.Events
 
             PrepareMissedMessage( message, template, options.OrganizationEmail, options.SafeSenderDomains );
 
+            if ( !options.IsChatOpen() )
+            {
+                options.Logger.LogInformation( "A missed chat email was not sent, because chat is not open: {EventId}.", platformEvent.EventId );
+                return EventOutcome.Failed;
+            }
+
             if ( !options.Send( message ) )
             {
                 options.Logger.LogWarning( "A missed chat email failed and comes back after its lease: {EventId}.", platformEvent.EventId );
@@ -1822,6 +1840,12 @@ namespace Rock.Communication.Chat.Platform.Events
                 }
 
                 PrepareMissedMessage( message, template, options.OrganizationEmail, options.SafeSenderDomains );
+
+                if ( !options.IsChatOpen() )
+                {
+                    break;
+                }
+
                 if ( options.Send( message ) )
                 {
                     sent++;

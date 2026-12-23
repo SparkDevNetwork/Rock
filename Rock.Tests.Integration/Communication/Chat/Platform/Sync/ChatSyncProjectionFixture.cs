@@ -25,6 +25,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 using Rock.Communication.Chat.Platform.Configuration;
+using Rock.Communication.Chat.Platform.Shipped;
 using Rock.Communication.Chat.Platform.Contract;
 using Rock.Communication.Chat.Platform.Sync;
 using Rock.Configuration;
@@ -498,7 +499,7 @@ DROP TABLE #Seeded;",
 
             using ( KeepRouteTable() )
             {
-                ChatPlatformConfigurationService.SavePlatformCredentials( new ConnectedServicesChatEntry
+                EnableAndOpen( new ConnectedServicesChatEntry
                 {
                     TenantId = configuration.TenantId.Value,
                     ProjectUrl = configuration.ProjectUrl,
@@ -511,6 +512,59 @@ DROP TABLE #Seeded;",
             // Both jobs are installed asleep, and turning chat on wakes them.
             SetJobsActive( true );
             _restores.Add( context => SetJobsActive( false ) );
+        }
+
+        /// <summary>
+        /// Somebody in Rock's own administrators role.
+        /// </summary>
+        /// <param name="context">The context to read with.</param>
+        public static Person RockAdministrator( RockContext context )
+        {
+            var guid = Rock.SystemGuid.Group.GROUP_ADMINISTRATORS.AsGuid();
+
+            return new GroupMemberService( context ).Queryable().Where( m => m.Group.Guid == guid ).OrderBy( m => m.Id ).Select( m => m.Person ).First();
+        }
+
+        /// <summary>
+        /// Stores what enabling chat returned and wakes what chat ships, as enabling does.
+        /// </summary>
+        /// <param name="entry">The credentials.</param>
+        /// <returns>True where chat was not set up before.</returns>
+        public static bool Enable( ConnectedServicesChatEntry entry )
+        {
+            using ( var context = new RockContext() )
+            {
+                var isFirst = false;
+                context.WrapTransaction( () =>
+                {
+                    isFirst = ChatPlatformConfigurationService.SavePlatformCredentials( context, entry );
+                    if ( isFirst )
+                    {
+                        ChatShippedObjects.Wake( context );
+                    }
+                } );
+
+                return isFirst;
+            }
+        }
+
+        /// <summary>
+        /// Enables chat, and opens it as the platform would once it holds a copy.
+        /// </summary>
+        /// <param name="entry">The credentials.</param>
+        public static void EnableAndOpen( ConnectedServicesChatEntry entry )
+        {
+            Enable( entry );
+
+            using ( var context = new RockContext() )
+            {
+                ChatPlatformConfigurationService.Change( context, stored =>
+                {
+                    stored.IsDoorOpen = true;
+                    stored.OpeningSince = null;
+                    stored.SyncRequiredSince = null;
+                } );
+            }
         }
 
         /// <summary>

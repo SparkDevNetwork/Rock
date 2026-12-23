@@ -100,6 +100,15 @@ namespace Rock.Jobs
                 throw new RockJobWarningException( Result );
             }
 
+            if ( !configuration.IsAwake )
+            {
+                // Turning chat on again, or renewing, asks for a copy of its own. Asked here too, since
+                // nothing else runs while chat sleeps.
+                ChatLifecycle.Continue();
+                Result = "Nothing was sent. " + ( configuration.IsWanted ? "The chat subscription has ended." : "Chat is turned off." );
+                return;
+            }
+
             if ( configuration.DatabaseIdentity.IsNullOrWhiteSpace() )
             {
                 ChatPlatformConfigurationService.SaveDatabaseIdentity();
@@ -132,6 +141,7 @@ namespace Rock.Jobs
                 {
                     // Whatever became of it, a change made while it read still waits for the next.
                     ChatPlatformSyncHelper.FollowRequiredSync( isRunEnded: true );
+                    ChatLifecycle.Continue();
                 }
             }
 
@@ -396,13 +406,27 @@ namespace Rock.Jobs
                 var begun = Keep( () => ChatPlatformConfigurationService.BeginSyncCopy( configuration.TenantId, copy ) );
                 var previousCopy = begun.Previous;
 
-                if ( !client.TryReadDoorEpoch( out var doorEpoch, out failure ) )
+                if ( !client.TryReadDoor( out var door, out failure ) )
                 {
                     return new RunResult
                     {
                         IsFailure = true,
                         Message = "Nothing was submitted, because " + failure
                     };
+                }
+
+                if ( door != null )
+                {
+                    var noted = ChatLifecycle.NoteDoor( configuration, door );
+
+                    if ( noted.State == ChatState.Paused || !noted.IsAwake )
+                    {
+                        return new RunResult
+                        {
+                            IsFailure = true,
+                            Message = "Nothing was submitted. " + ( noted.State == ChatState.Paused ? noted.PausedSentence : "Chat is turned off, or its subscription has ended." )
+                        };
+                    }
                 }
 
                 // One that could not be stored covers nothing, and goes with the settings at hand.
@@ -422,7 +446,7 @@ namespace Rock.Jobs
                     rowCounts,
                     Rock.VersionInfo.VersionInfo.GetRockSemanticVersionNumber(),
                     isUrgent,
-                    doorEpoch );
+                    door?.Epoch );
 
                 var acknowledgement = client.Submit( submissionId, projection.Payload, headers );
 
@@ -450,6 +474,12 @@ namespace Rock.Jobs
                         IsFailure = true,
                         Message = Join( Describe( submissionId, rowCounts, ChatPlatformSyncHelper.Resolve( acknowledgement, null ).Message ), ChatPlatformConfiguration.RestoredSentence )
                     };
+                }
+
+                // Only once the copy was taken, since naming this Rock forgets what a restored one is told by.
+                if ( acknowledgement.Status == ChatPlatformSyncHelper.SubmissionStatus.Accepted && door != null && door.RockIdentity.IsNullOrWhiteSpace() )
+                {
+                    client.NameRock( ChatPlatformConfigurationService.ReadDatabaseIdentity() );
                 }
 
                 ChatPlatformSyncHelper.Outcome polled = null;

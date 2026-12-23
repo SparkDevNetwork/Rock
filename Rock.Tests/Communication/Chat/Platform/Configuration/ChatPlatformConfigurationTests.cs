@@ -545,11 +545,11 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
                         ChatPlatformConfigurationService.SaveChurchSettings( new ChatPlatformConfiguration { IsAiConnectionAllowed = true, MinimumAge = 16 }, ChatPlatformConfigurationService.ChurchSettings.Keys );
                         break;
                     case "platform credentials":
-                        ChatPlatformConfigurationService.SavePlatformCredentials( Credentials() );
+                        ChatPlatformConfigurationService.SavePlatformCredentials( RockApp.Current.CreateRockContext(), Credentials() );
                         break;
                     case "database identity":
                         // The same database again would write what is there and prove nothing, so this one also moves.
-                        ChatPlatformConfigurationService.ConfirmDatabaseIdentity( "NEW-SQL/Rock" );
+                        ConfirmDatabaseIdentity( "NEW-SQL/Rock" );
                         break;
                     case "sync backoff":
                         ChatPlatformConfigurationService.SaveSyncBackoff( DateTimeOffset.UtcNow.AddMinutes( 5 ) );
@@ -609,12 +609,12 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
 
                 ChatPlatformConfigurationService.OverrideDatabaseIdentity( "NEW-SQL/Rock" );
                 Assert.IsTrue( ChatPlatformConfigurationService.Read().IsOnAnotherDatabase );
-                ChatPlatformConfigurationService.ConfirmDatabaseIdentity( "NEW-SQL/Rock" );
+                ConfirmDatabaseIdentity( "NEW-SQL/Rock" );
                 RockCache.ClearAllCachedItems( false );
 
                 var read = ChatPlatformConfigurationService.Read();
                 Assert.AreEqual( "NEW-SQL/Rock", read.DatabaseIdentity );
-                Assert.AreEqual( ChatState.On, read.State );
+                Assert.AreEqual( ChatState.Opening, read.State, "it opens with a copy read after somebody confirmed it" );
                 Assert.IsTrue( read.IsAiConnectionAllowed );
 
                 SavePlatformCredentials( Credentials() );
@@ -903,9 +903,13 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
                     RockCache.ClearAllCachedItems( false );
                     Assert.AreEqual( ChatState.Paused, ChatPlatformConfigurationService.Read().State );
 
-                    ChatPlatformConfigurationService.ConfirmDatabaseIdentity( "LIVE-SQL/Rock" );
+                    ConfirmDatabaseIdentity( "LIVE-SQL/Rock" );
                     RockCache.ClearAllCachedItems( false );
-                    Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.Read().State );
+                    Assert.AreEqual( ChatState.Opening, ChatPlatformConfigurationService.Read().State, "it opens with a copy read after somebody confirmed it" );
+
+                    var copy = new ChatSyncCopy { SubmissionId = Guid.NewGuid() };
+                    ChatPlatformConfigurationService.BeginSyncCopy( tenantId, copy );
+                    Assert.IsTrue( copy.BeganAt > StoredForm().OpeningSince && copy.BeganAt > StoredForm().SyncRequiredSince, "the next copy answers both" );
                 }
             }
         }
@@ -978,7 +982,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
                 ChatHelper.SaveChatConfiguration( new ChatConfiguration { ApiKey = "key", ApiSecret = "secret" } );
                 RockCache.ClearAllCachedItems( false );
 
-                var refused = Assert.ThrowsExactly<InvalidOperationException>( () => ChatPlatformConfigurationService.SavePlatformCredentials( Credentials() ) );
+                var refused = Assert.ThrowsExactly<InvalidOperationException>( () => ChatPlatformConfigurationService.SavePlatformCredentials( RockApp.Current.CreateRockContext(), Credentials() ) );
                 StringAssert.Contains( refused.Message, "Stream" );
                 RockCache.ClearAllCachedItems( false );
                 Assert.AreEqual( ChatState.NotSetUp, ChatPlatformConfigurationService.Read().State );
@@ -1087,10 +1091,15 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
             RockCache.ClearAllCachedItems( false );
         }
 
+        private static void ConfirmDatabaseIdentity( string identity )
+        {
+            ChatPlatformConfigurationService.ConfirmDatabaseIdentity( RockApp.Current.CreateRockContext(), identity, new ChatDoorAnswer { Epoch = 1 } );
+        }
+
         /// <inheritdoc cref="SaveChurchSettings" />
         private static void SavePlatformCredentials( ConnectedServicesChatEntry entry )
         {
-            ChatPlatformConfigurationService.SavePlatformCredentials( entry );
+            ChatSettingsForTests.EnableAndOpen( entry );
             RockCache.ClearAllCachedItems( false );
         }
 

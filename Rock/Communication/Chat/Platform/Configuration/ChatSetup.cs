@@ -30,6 +30,11 @@ namespace Rock.Communication.Chat.Platform.Configuration
         internal const int DefaultMinimumAge = 18;
 
         /// <summary>
+        /// The youngest age an organization may let into chat.
+        /// </summary>
+        internal const int LowestMinimumAge = 13;
+
+        /// <summary>
         /// The group types whose every group gets a room, or null for the ones chat was already
         /// switched on for, which is how the form starts.
         /// </summary>
@@ -41,12 +46,13 @@ namespace Rock.Communication.Chat.Platform.Configuration
         public List<int> GroupIds { get; set; }
 
         /// <summary>
-        /// The first Chat Administrator, or null for whoever enables chat.
+        /// The first Chat Administrator, or null to leave them as they are. Where there is none at all,
+        /// whoever enables chat becomes it.
         /// </summary>
         public int? AdministratorPersonId { get; set; }
 
         /// <summary>
-        /// The youngest age that may use chat, or null for no limit.
+        /// The youngest age that may use chat, at least <see cref="LowestMinimumAge"/>.
         /// </summary>
         public int? MinimumAge { get; set; } = DefaultMinimumAge;
 
@@ -119,6 +125,11 @@ namespace Rock.Communication.Chat.Platform.Configuration
         /// Its id.
         /// </summary>
         public int Id { get; set; }
+
+        /// <summary>
+        /// Its Guid.
+        /// </summary>
+        public Guid Guid { get; set; }
 
         /// <summary>
         /// Its name.

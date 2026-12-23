@@ -73,6 +73,8 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
 
         private const string PublishableKey = "sb_publishable_test";
 
+        private static readonly Guid OperationId = new Guid( "5C8B1F0A-7C3C-4B0B-9F2E-6C9B1D9A0E11" );
+
         /// <summary>
         /// Mirrors the address the provider has always used. Written out here rather
         /// than read from the provider so that changing the shipped default fails a
@@ -95,7 +97,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
                 var handler = new RecordingMessageHandler();
                 handler.SetResponse( HttpMethod.Post, EnabledPath, HttpStatusCode.OK, EnableResponse() );
 
-                var result = await ProviderFor( handler ).EnableChatAsync( CancellationToken.None );
+                var result = await ProviderFor( handler ).EnableChatAsync( OperationId, "LIVE-SQL/Rock", CancellationToken.None );
 
                 Assert.IsTrue( result.IsSuccess, result.ErrorMessage );
 
@@ -105,6 +107,8 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
                 Assert.AreEqual( EnabledPath, request.Path );
                 Assert.AreEqual( GatewayKey, request.Headers["X-Gateway-Api-Key"].First() );
                 Assert.IsTrue( request.Body.Contains( "\"enabled\":true" ), "the enable request did not ask for enabled: " + request.Body );
+                Assert.IsTrue( request.Body.Contains( "\"operationId\":\"" + OperationId + "\"" ), "sent again, it would be another setup: " + request.Body );
+                Assert.IsTrue( request.Body.Contains( "\"rockIdentity\":\"LIVE-SQL/Rock\"" ), "a copy of this Rock could take chat over: " + request.Body );
             }
         }
 
@@ -120,7 +124,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
                 var handler = new RecordingMessageHandler();
                 handler.SetResponse( HttpMethod.Post, EnabledPath, HttpStatusCode.OK, EnableResponse( tenantId ) );
 
-                var result = await ProviderFor( handler ).EnableChatAsync( CancellationToken.None );
+                var result = await ProviderFor( handler ).EnableChatAsync( OperationId, "LIVE-SQL/Rock", CancellationToken.None );
 
                 Assert.IsTrue( result.IsSuccess, result.ErrorMessage );
                 Assert.IsNotNull( result.Data, "enable returned no service entry" );
@@ -152,8 +156,8 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
                 var handler = new RecordingMessageHandler();
                 handler.SetResponse( HttpMethod.Post, EnabledPath, HttpStatusCode.OK, EnableResponse( tenantId ) );
 
-                var result = await ProviderFor( handler ).EnableChatAsync( CancellationToken.None );
-                ChatPlatformConfigurationService.SavePlatformCredentials( ConnectedServicesChatEntry.FromEntry( result.Data ) );
+                var result = await ProviderFor( handler ).EnableChatAsync( OperationId, "LIVE-SQL/Rock", CancellationToken.None );
+                ChatSettingsForTests.EnableAndOpen( ConnectedServicesChatEntry.FromEntry( result.Data ) );
                 RockCache.ClearAllCachedItems( false );
 
                 var stored = SystemSettings.GetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION );
@@ -167,56 +171,19 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
         }
 
         [TestMethod]
-        public async Task EnableChat_WhileStreamsKeysAreStored_AsksThePlatformForNothing()
+        public async Task EnableChat_ForAnotherRockOfTheSameOrganization_SaysSo()
         {
-            var handler = new RecordingMessageHandler();
-            handler.SetResponse( HttpMethod.Post, EnabledPath, HttpStatusCode.OK, EnableResponse() );
-
-            using ( TestHelper.CreateScopedRockApp( services => services.AddSingleton( ProviderFor( handler ) ) ) )
-            using ( ChatPlatformConfigurationService.OverrideDatabaseIdentity( "LIVE-SQL/Rock" ) )
+            using ( TestHelper.CreateScopedRockApp() )
             {
                 PrimeSettingKeys();
                 SeedGatewayKey( GatewayKey );
-                SystemSettings.SetValue( SystemSetting.CHAT_CONFIGURATION, "{\"ApiKey\":\"key\"}" );
-                RockCache.ClearAllCachedItems( false );
+                var handler = new RecordingMessageHandler();
+                handler.SetResponse( HttpMethod.Post, EnabledPath, HttpStatusCode.Conflict, "{\"error\":{\"code\":\"auth.other_rock\"}}" );
 
-                var refused = await new SparkConnectedServices().EnableChat();
+                var result = await ProviderFor( handler ).EnableChatAsync( OperationId, "LIVE-SQL/Rock", CancellationToken.None );
 
-                Assert.AreEqual( HttpStatusCode.BadRequest, refused.StatusCode );
-                StringAssert.Contains( refused.Error, "Stream" );
-                Assert.AreEqual( 0, handler.Requests.Count );
-            }
-        }
-
-        /// <summary>
-        /// Chat turned on for a database without a name could not be told from a copy of it later.
-        /// Refused before the platform is asked, because what it sets up cannot be undone here.
-        /// </summary>
-        [TestMethod]
-        public async Task EnableChat_WhileTheDatabaseCannotBeNamed_AsksThePlatformForNothingAndStoresNothing()
-        {
-            var handler = new RecordingMessageHandler();
-            handler.SetResponse( HttpMethod.Post, EnabledPath, HttpStatusCode.OK, EnableResponse() );
-
-            using ( TestHelper.CreateScopedRockApp( services => services.AddSingleton( ProviderFor( handler ) ) ) )
-            using ( ChatPlatformConfigurationService.OverrideDatabaseIdentity( string.Empty ) )
-            {
-                PrimeSettingKeys();
-                SeedGatewayKey( GatewayKey );
-
-                var refused = await new SparkConnectedServices().EnableChat();
-
-                Assert.AreEqual( HttpStatusCode.BadRequest, refused.StatusCode );
-                StringAssert.Contains( refused.Error, "could not read which database" );
-                Assert.AreEqual( 0, handler.Requests.Count );
-
-                RockCache.ClearAllCachedItems( false );
-                Assert.AreEqual( ChatState.NotSetUp, ChatPlatformConfigurationService.Read().State );
-
-                ChatPlatformConfigurationService.OverrideDatabaseIdentity( "LIVE-SQL/Rock" );
-                Assert.AreEqual( HttpStatusCode.OK, ( await new SparkConnectedServices().EnableChat() ).StatusCode );
-                RockCache.ClearAllCachedItems( false );
-                Assert.AreEqual( "LIVE-SQL/Rock", ChatPlatformConfigurationService.Read().DatabaseIdentity );
+                Assert.IsFalse( result.IsSuccess );
+                StringAssert.Contains( result.ErrorMessage, "another Rock" );
             }
         }
 
@@ -229,7 +196,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
                 PrimeSettingKeys();
                 var entry = new ConnectedServicesChatEntry { TenantId = Guid.NewGuid(), ProjectUrl = ProjectUrl, PublishableKey = PublishableKey, PrivateKey = ChurchPrivateKey };
 
-                Assert.ThrowsExactly<InvalidOperationException>( () => ChatPlatformConfigurationService.SavePlatformCredentials( entry ) );
+                Assert.ThrowsExactly<InvalidOperationException>( () => ChatPlatformConfigurationService.SavePlatformCredentials( RockApp.Current.CreateRockContext(), entry ) );
 
                 RockCache.ClearAllCachedItems( false );
                 Assert.AreEqual( ChatState.NotSetUp, ChatPlatformConfigurationService.Read().State );
@@ -250,7 +217,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
                 handler.SetResponse( HttpMethod.Post, EnabledPath, HttpStatusCode.OK, EnableResponse() );
                 var provider = ProviderFor( handler );
 
-                await Assert.ThrowsExactlyAsync<InvalidOperationException>( () => provider.EnableChatAsync( CancellationToken.None ) );
+                await Assert.ThrowsExactlyAsync<InvalidOperationException>( () => provider.EnableChatAsync( OperationId, "LIVE-SQL/Rock", CancellationToken.None ) );
 
                 Assert.AreEqual( 0, handler.Requests.Count, "enable reached the network without a gateway key" );
             }
@@ -270,7 +237,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
                 var handler = new RecordingMessageHandler();
                 handler.SetResponse( HttpMethod.Post, EnabledPath, HttpStatusCode.OK, EnableResponse() );
 
-                await ProviderFor( handler ).EnableChatAsync( CancellationToken.None );
+                await ProviderFor( handler ).EnableChatAsync( OperationId, "LIVE-SQL/Rock", CancellationToken.None );
 
                 RockCache.ClearAllCachedItems( false );
                 Assert.IsTrue( SystemSettings.GetValue( SystemSetting.CONNECTED_SERVICES_CONFIGURATION ).IsNullOrWhiteSpace(), "the old plain text setting was not cleared" );
