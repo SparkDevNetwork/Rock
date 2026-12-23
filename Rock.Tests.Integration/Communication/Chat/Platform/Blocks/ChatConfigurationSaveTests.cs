@@ -272,6 +272,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                         Assert.IsFalse( box.IsCredentialUnreadable );
 
                         Assert.AreEqual( HttpStatusCode.OK, block.ConfirmRockMoved().StatusCode );
+                        Assert.AreEqual( "TEST-SQL/Rock", scene.Platform.RockNames.Single(), "the platform knows which Rock it is now" );
                         box = ( ChatConfigurationInitializationBox ) block.GetObsidianBlockInitialization();
                         Assert.IsTrue( box.IsChatConfigured && !box.IsOnAnotherDatabase, "and shows the settings again once staff say Rock moved" );
                     }
@@ -386,6 +387,36 @@ DELETE FROM [AuthAuditLog] WHERE [PersonAliasId] IN ( SELECT [Id] FROM [PersonAl
 
                 block = CreateBlock( rockContext );
                 Assert.IsTrue( ( ( ChatConfigurationInitializationBox ) block.GetObsidianBlockInitialization() ).MayConfirmRock );
+                Assert.AreEqual( HttpStatusCode.OK, block.ConfirmRockMoved().StatusCode );
+                Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.Read().State );
+            }
+        }
+
+        [TestMethod]
+        public void ChatGoesOnOnlyOnceThePlatformKnows()
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                ChatPlatformConfigurationService.Change( rockContext, stored => stored.IsPausedAfterRestore = true );
+                var block = CreateBlock( rockContext );
+
+                foreach ( var refusal in new[]
+                {
+                    (HttpStatusCode.ServiceUnavailable, string.Empty),
+                    (HttpStatusCode.NotFound, "<html>not the platform</html>"),
+                    (HttpStatusCode.Forbidden, "{\"code\":\"42501\",\"message\":\"rpc.forbidden\"}")
+                } )
+                {
+                    scene.Platform.SetRockRefusal = refusal;
+                    var refused = block.ConfirmRockMoved();
+                    Assert.AreEqual( HttpStatusCode.BadRequest, refused.StatusCode );
+                    StringAssert.Contains( refused.Error, "Try again" );
+                    Assert.AreEqual( ChatState.Paused, ChatPlatformConfigurationService.Read().State, refusal.ToString() );
+                }
+
+                // A platform from before it kept which Rock it belongs to.
+                scene.Platform.SetRockRefusal = (HttpStatusCode.NotFound, "{\"code\":\"PGRST202\",\"message\":\"Could not find the function public.chat_set_rock(p_rock_identity) in the schema cache\"}");
                 Assert.AreEqual( HttpStatusCode.OK, block.ConfirmRockMoved().StatusCode );
                 Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.Read().State );
             }

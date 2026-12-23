@@ -328,11 +328,6 @@ namespace Rock.Jobs
                     };
                 }
 
-                if ( configuration.SubmissionsSinceRestore != null )
-                {
-                    ChatPlatformConfigurationService.NoteSubmissionSinceRestore( submissionId );
-                }
-
                 var acknowledgement = client.Submit( submissionId, projection.Payload, headers );
 
                 if ( acknowledgement.CarriesBackoffAdvice )
@@ -350,7 +345,7 @@ namespace Rock.Jobs
                 }
 
                 if ( acknowledgement.ErrorCode == ChatPlatformSyncHelper.RestoredCode
-                    && ChatPlatformConfigurationService.PauseAfterRestore( configuration.TenantId, submissionId, acknowledgement.PreviousOutcome?.SubmissionId ) )
+                    && ChatPlatformConfigurationService.PauseAfterRestore( configuration.TenantId ) )
                 {
                     // Nothing more is said from this Rock until somebody confirms it, the list of
                     // people kept out included.
@@ -359,11 +354,6 @@ namespace Rock.Jobs
                         IsFailure = true,
                         Message = Join( Describe( submissionId, rowCounts, ChatPlatformSyncHelper.Resolve( acknowledgement, null ).Message ), ChatPlatformConfiguration.RestoredSentence )
                     };
-                }
-
-                if ( acknowledgement.Status == ChatPlatformSyncHelper.SubmissionStatus.Accepted && configuration.SubmissionsSinceRestore != null )
-                {
-                    ChatPlatformConfigurationService.ForgetRestore();
                 }
 
                 ChatPlatformSyncHelper.Outcome polled = null;

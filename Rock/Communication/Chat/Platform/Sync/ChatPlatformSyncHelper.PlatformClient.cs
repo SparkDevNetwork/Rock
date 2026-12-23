@@ -72,6 +72,14 @@ namespace Rock.Communication.Chat.Platform.Sync
 
             private const string AckEventsPath = "/rest/v1/rpc/chat_rock_events_ack";
 
+            private const string SetRockPath = "/rest/v1/rpc/chat_set_rock";
+
+            // The data API's own code for a function the project does not have.
+            private const string UnknownFunctionCode = "PGRST202";
+
+            // An administrator waits for it, a sign-in included.
+            internal static readonly TimeSpan SetRockTimeout = TimeSpan.FromSeconds( 15 );
+
             // The platform refuses more than these in one call, so a caller never sends more.
             internal const int MaximumClaim = 50;
 
@@ -752,6 +760,29 @@ namespace Rock.Communication.Chat.Platform.Sync
             }
 
             /// <summary>
+            /// Names the Rock this church belongs to, after staff said that it moved or was restored,
+            /// which also makes the platform take its next full copy whatever came before it.
+            /// </summary>
+            /// <param name="identity">The database Rock runs on.</param>
+            /// <param name="cancellationToken">Ends the call when its time is up.</param>
+            /// <returns>
+            /// Why the platform does not know it, or null where it does, and where the platform is one
+            /// from before it was asked to.
+            /// </returns>
+            public async Task<string> SetRockAsync( string identity, CancellationToken cancellationToken )
+            {
+                var answer = await PostAsync( SetRockPath, new JObject { ["p_rock_identity"] = identity }, cancellationToken ).ConfigureAwait( false );
+                if ( answer.Failure != null )
+                {
+                    return answer.RefusalCode == UnknownFunctionCode ? null : answer.Failure;
+                }
+
+                return ( string ) ( answer.Body as JObject )?["rock_identity"] == identity
+                    ? null
+                    : "the chat platform did not answer with the Rock it was given";
+            }
+
+            /// <summary>
             /// Gives the platform everyone the church's own rules keep out of chat, the whole list
             /// each time, so whoever is missing from it is let in again. Sent again, the same list
             /// under the same read time, where the call did not complete.
@@ -935,11 +966,12 @@ namespace Rock.Communication.Chat.Platform.Sync
                             return (body, null, null);
                         }
 
-                        // A refusal names its code in the message, as the data API reports a raise.
+                        // A refusal names its code in the message, as the data API reports a raise. For
+                        // a function the project does not have, the message is a sentence.
                         var refusal = ( string ) ( body as JObject )?["message"];
-                        var code = refusal ?? "HTTP " + ( int ) response.StatusCode;
+                        var isUnknownFunction = ( string ) ( body as JObject )?["code"] == UnknownFunctionCode;
 
-                        return (null, "the chat platform refused the call: " + code, refusal);
+                        return (null, "the chat platform refused the call: " + ( refusal ?? "HTTP " + ( int ) response.StatusCode ), isUnknownFunction ? UnknownFunctionCode : refusal);
                     }
                 }
                 catch ( Exception exception )

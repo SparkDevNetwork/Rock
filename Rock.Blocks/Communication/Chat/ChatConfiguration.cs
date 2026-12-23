@@ -189,12 +189,9 @@ namespace Rock.Blocks.Communication.Chat
                 return ActionForbidden( "Only a Rock administrator can turn chat back on." );
             }
 
-            if ( !ChatPlatformConfigurationService.SaveDatabaseIdentity() )
-            {
-                return ActionBadRequest( "Rock could not read which database it runs on, so nothing was changed. Try again." );
-            }
+            var refusal = ChatPlatformSyncHelper.ConfirmRock();
 
-            return ActionOk();
+            return refusal == null ? ActionOk() : ActionBadRequest( refusal );
         }
 
         private bool IsRockAdministrator()
