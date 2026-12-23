@@ -346,7 +346,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
             }
 
             _configuration.IsAiConnectionAllowed = false;
-            Assert.AreEqual( "Your church does not let AI use chat.", Reason( PersonSessionCreationSource.Component ) );
+            Assert.AreEqual( "Your organization does not let AI use chat.", Reason( PersonSessionCreationSource.Component ) );
 
             _configuration.IsAiConnectionAllowed = true;
             _person.BirthYear = RockDateTime.Now.Year - 17;

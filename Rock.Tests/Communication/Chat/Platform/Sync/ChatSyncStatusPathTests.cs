@@ -305,7 +305,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Sync
             var result = ChatPlatformSyncHelper.Resolve( ack, null );
 
             Assert.IsTrue( result.IsFailure );
-            StringAssert.Contains( result.Message, "the chat platform refused this church's credential" );
+            StringAssert.Contains( result.Message, "the chat platform refused this organization's credential" );
             StringAssert.Contains( result.Message, "No suitable key or wrong key type" );
         }
 

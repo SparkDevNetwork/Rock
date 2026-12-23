@@ -119,7 +119,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Sync
 
                 Assert.IsFalse( exchanged );
                 Assert.IsNull( client.PlatformToken );
-                StringAssert.Contains( failure, "the chat platform refused this church's credential" );
+                StringAssert.Contains( failure, "the chat platform refused this organization's credential" );
                 StringAssert.Contains( failure, "auth.invalid_token" );
             }
         }

@@ -612,7 +612,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 CollectionAssert.AreEqual( new[] { posters, viewers, mergedOnes }, queue.Value.ComingUp.Select( row => row.Id ).ToList() );
                 Assert.IsTrue( queue.Value.ComingUp.All( row => row.CanEdit ) );
                 Assert.IsTrue( queue.Value.ComingUp.All( row => row.Revision == 3 ), "a change or a cancel names the revision the person was sent" );
-                StringAssert.EndsWith( queue.Value.ChurchZoneNote, ", the church's time zone" );
+                StringAssert.EndsWith( queue.Value.ChurchZoneNote, ", the organization's time zone" );
             }
         }
 

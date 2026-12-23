@@ -209,7 +209,7 @@ namespace Rock.Jobs
             return string.Format(
                 CultureInfo.InvariantCulture,
                 "This schedule leaves up to {0} between runs. Chat is meant to be restated at least every 24 hours, "
-                    + "and a longer gap leaves the chat platform holding a stale picture of this church and reading it as offline. "
+                    + "and a longer gap leaves the chat platform holding a stale picture of this organization and reading it as offline. "
                     + "The schedule has not been changed.",
                 DescribeGap( longest.Value ) );
         }
@@ -355,7 +355,7 @@ namespace Rock.Jobs
                 return new RunResult
                 {
                     IsFailure = true,
-                    Message = "Nothing was submitted. This church could not sign a request to the chat platform."
+                    Message = "Nothing was submitted. This organization could not sign a request to the chat platform."
                 };
             }
 

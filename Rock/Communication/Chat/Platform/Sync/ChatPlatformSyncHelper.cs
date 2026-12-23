@@ -95,9 +95,9 @@ namespace Rock.Communication.Chat.Platform.Sync
         // A tick is a hundred nanoseconds and the platform stores microseconds.
         private const long TicksPerMicrosecond = 10L;
 
-        private static readonly string NeverEnabledMessage = "Chat is not set up for this church, so there is nothing to sync.";
+        private static readonly string NeverEnabledMessage = "Chat is not set up for this organization, so there is nothing to sync.";
 
-        private static readonly string UnreadableKeyMessage = "Chat is set up for this church, but this installation cannot read the signing key it was given, so it cannot sync.";
+        private static readonly string UnreadableKeyMessage = "Chat is set up for this organization, but this installation cannot read the signing key it was given, so it cannot sync.";
 
         private static readonly string ForbiddenMessage = "You are not authorized to sync chat from here.";
 
@@ -402,7 +402,7 @@ namespace Rock.Communication.Chat.Platform.Sync
             // that is about this church's credential, not this version of Rock.
             if ( !acknowledgement.Status.HasValue && ( acknowledgement.HttpStatusCode == 401 || acknowledgement.HttpStatusCode == 403 ) )
             {
-                return (true, "the chat platform refused this church's credential" + Reason( acknowledgement.ErrorCode ));
+                return (true, "the chat platform refused this organization's credential" + Reason( acknowledgement.ErrorCode ));
             }
 
             if ( !acknowledgement.Status.HasValue )
@@ -415,7 +415,7 @@ namespace Rock.Communication.Chat.Platform.Sync
             var isBusy = acknowledgement.Status.Value == SubmissionStatus.Refused && acknowledgement.ErrorCode == BusyCode;
             if ( isBusy )
             {
-                return (false, "the chat platform was still applying this church's previous submission on every attempt, so this restatement was not taken and the next sync sends a fresh one" + Reason( BusyCode ));
+                return (false, "the chat platform was still applying this organization's previous submission on every attempt, so this restatement was not taken and the next sync sends a fresh one" + Reason( BusyCode ));
             }
 
             // A refused submission never reaches the queue, so there is nothing to poll for.
@@ -607,7 +607,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                 if ( time.Kind != DateTimeKind.Utc )
                 {
                     throw new InvalidOperationException( string.Format(
-                        "a {0} row carries a time that is not UTC, so the platform would read it in its own zone and the value would be wrong by this church's offset",
+                        "a {0} row carries a time that is not UTC, so the platform would read it in its own zone and the value would be wrong by this organization's offset",
                         section ) );
                 }
 

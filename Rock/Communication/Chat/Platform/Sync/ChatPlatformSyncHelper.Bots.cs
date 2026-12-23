@@ -494,7 +494,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                 {
                     if ( !await EnsureSignedInAsync( cancellationToken ).ConfigureAwait( false ) )
                     {
-                        return BotCall<JToken>.Failed( "this church could not sign in to the chat platform" );
+                        return BotCall<JToken>.Failed( "this organization could not sign in to the chat platform" );
                     }
 
                     var content = new StringContent( request.ToString( Formatting.None ), Encoding.UTF8, "application/json" );

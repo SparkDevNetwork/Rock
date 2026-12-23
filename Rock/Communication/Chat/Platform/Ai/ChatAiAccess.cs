@@ -243,7 +243,7 @@ namespace Rock.Communication.Chat.Platform.Ai
 
             if ( configuration?.IsAiConnectionAllowed != true )
             {
-                return Refuse( "ai.church_off", "Your church does not let AI use chat." );
+                return Refuse( "ai.church_off", "Your organization does not let AI use chat." );
             }
 
             if ( !ChatKeptOut.MayOpenChatPage( person, configuration, rockContext ) )

@@ -269,7 +269,7 @@ public partial class RockChatSkillTests
     public async Task ATool_TheGateRefuses_ReadsNothing( string tool )
     {
         _configuration.IsAiConnectionAllowed = false;
-        AssertRefused( "Your church does not let AI use chat.", await CallAsync( tool ) );
+        AssertRefused( "Your organization does not let AI use chat.", await CallAsync( tool ) );
         Assert.AreEqual( 0, _platform.Calls.Count );
 
         _configuration.IsAiConnectionAllowed = true;

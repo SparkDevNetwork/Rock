@@ -122,7 +122,7 @@ namespace Rock.Communication.Chat.Platform.Doors
             // The offset is dropped: it is the winter's all year round, so in summer it would be wrong.
             var name = zoneName.Substring( zoneName.IndexOf( ')' ) + 1 ).Trim();
 
-            return ( name.IndexOf( "time", StringComparison.OrdinalIgnoreCase ) >= 0 ? name : name + " time" ) + ", the church's time zone";
+            return ( name.IndexOf( "time", StringComparison.OrdinalIgnoreCase ) >= 0 ? name : name + " time" ) + ", the organization's time zone";
         }
 
         #endregion The church's time

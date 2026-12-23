@@ -858,8 +858,8 @@ namespace Rock.Tests.Communication.Chat.Platform.Doors
         [TestMethod]
         public void TheZoneIsNamedAsThePickerSaysIt()
         {
-            Assert.AreEqual( "Arizona time, the church's time zone", ChatDoorHelper.ChurchZoneNote( "(UTC-07:00) Arizona" ) );
-            Assert.AreEqual( "Eastern Time (US & Canada), the church's time zone", ChatDoorHelper.ChurchZoneNote( "(UTC-05:00) Eastern Time (US & Canada)" ) );
+            Assert.AreEqual( "Arizona time, the organization's time zone", ChatDoorHelper.ChurchZoneNote( "(UTC-07:00) Arizona" ) );
+            Assert.AreEqual( "Eastern Time (US & Canada), the organization's time zone", ChatDoorHelper.ChurchZoneNote( "(UTC-05:00) Eastern Time (US & Canada)" ) );
         }
 
         [TestMethod]
@@ -983,7 +983,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Doors
             Assert.AreEqual( "We could not tell whether it was canceled. Look under Coming up before trying again.", ChatDoorHelper.ToScheduleAnswer( ChatPlatformSyncHelper.BotCall<Guid>.Lost( "timed out" ), "canceled" ).Refusal );
 
             // Nothing was asked of the platform this time, which says nothing of an earlier try: the page asks again under the same id.
-            var unreached = ChatDoorHelper.ToScheduleAnswer( ChatPlatformSyncHelper.BotCall<Guid>.Failed( "this church could not sign in to the chat platform" ), "scheduled" );
+            var unreached = ChatDoorHelper.ToScheduleAnswer( ChatPlatformSyncHelper.BotCall<Guid>.Failed( "this organization could not sign in to the chat platform" ), "scheduled" );
             Assert.IsFalse( unreached.IsUnsure );
             Assert.AreEqual( ChatDoorHelper.BotUnreachableMessage, unreached.Refusal );
 

@@ -186,7 +186,7 @@ namespace Rock.Rest.v2
                 // the way removed it. Trying again as before cannot work.
                 return DesktopOpenFailed( HttpStatusCode.Unauthorized,
                     "This browser may be too old to open Rock Chat. Update it or make a newer browser your default, then press Sign in in Rock Chat.</p>"
-                    + "<p>If it is up to date, your network may be removing the Sec-Fetch headers it sends. Try another network, or show this page to whoever runs your church's Rock." );
+                    + "<p>If it is up to date, your network may be removing the Sec-Fetch headers it sends. Try another network, or show this page to whoever runs your organization's Rock." );
             }
 
             // A browser's prefetch would spend the approval before the person's own visit.

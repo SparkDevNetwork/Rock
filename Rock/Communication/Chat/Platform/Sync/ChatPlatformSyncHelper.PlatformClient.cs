@@ -203,7 +203,7 @@ namespace Rock.Communication.Chat.Platform.Sync
 
                 if ( churchToken.IsNullOrWhiteSpace() )
                 {
-                    failure = "this church could not sign a request to the chat platform";
+                    failure = "this organization could not sign a request to the chat platform";
                     return false;
                 }
 
@@ -221,12 +221,12 @@ namespace Rock.Communication.Chat.Platform.Sync
                         }
 
                         var code = ( string ) body?["error"]?["code"];
-                        refusal = "the chat platform refused this church's credential: "
+                        refusal = "the chat platform refused this organization's credential: "
                             + ( code.IsNotNullOrWhiteSpace() ? code : "HTTP " + statusCode )
                             + DescribeClockSkew( code, response.Headers.Date );
                     } );
 
-                failure = unreached == null ? refusal : "the chat platform could not be reached to exchange this church's credential: " + unreached;
+                failure = unreached == null ? refusal : "the chat platform could not be reached to exchange this organization's credential: " + unreached;
                 return PlatformToken != null;
             }
 
@@ -785,7 +785,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                 {
                     if ( !await EnsureSignedInAsync( cancellationToken ).ConfigureAwait( false ) )
                     {
-                        return (null, "rpc.unavailable", "this church could not sign in to the chat platform");
+                        return (null, "rpc.unavailable", "this organization could not sign in to the chat platform");
                     }
 
                     var request = new JObject
@@ -1067,7 +1067,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                 {
                     if ( !await EnsureSignedInAsync( cancellationToken ).ConfigureAwait( false ) )
                     {
-                        return (null, "this church could not sign in to the chat platform", null, null);
+                        return (null, "this organization could not sign in to the chat platform", null, null);
                     }
 
                     var content = new StringContent( request.ToString( Formatting.None ), Encoding.UTF8, "application/json" );
@@ -1174,7 +1174,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                     var churchToken = MintChurchToken();
                     if ( churchToken == null )
                     {
-                        LogPushFailure( new InvalidOperationException( "This church could not sign a request to the chat platform, so an immediate chat sync push was not sent." ) );
+                        LogPushFailure( new InvalidOperationException( "This organization could not sign a request to the chat platform, so an immediate chat sync push was not sent." ) );
                         return false;
                     }
 
@@ -1188,7 +1188,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                         }
 
                         var code = ( string ) body?["error"]?["code"] ?? "HTTP " + ( int ) response.StatusCode;
-                        LogPushFailure( new InvalidOperationException( "The chat platform refused this church's credential for an immediate chat sync push: " + code ) );
+                        LogPushFailure( new InvalidOperationException( "The chat platform refused this organization's credential for an immediate chat sync push: " + code ) );
                         return false;
                     }
                 }
