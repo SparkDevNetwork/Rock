@@ -811,16 +811,29 @@ public partial class RockChatSkillTests
     }
 
     [TestMethod]
-    public async Task AWordThatIsNobodysName_IsLookedForInTheMessages()
+    public async Task AWordThatIsNobodysName_IsSentToTheMessages()
     {
         Say( Commons, _anna, "Biscuit ate a sock" );
-        Say( Commons, _anna, "He is my dog" );
 
-        var answer = Read( await Skill().SearchConversations( "Biscuit" ) );
+        var answer = Json( await Skill().SearchConversations( "Biscuit" ) );
 
-        CollectionAssert.AreEqual( new[] { "Biscuit ate a sock", "He is my dog" }, Around( answer, "messages" ) );
-        StringAssert.Contains( Instructions( answer ), "This looks at names alone." );
-        Assert.IsNull( Read( await Skill().SearchConversations( "Commons" ) )["messages"] );
+        StringAssert.Contains( answer, "Search for the word with SearchMessages." );
+        Assert.AreEqual( Json( await Skill().SearchConversations( "Zeppelin" ) ), answer, "the answer tells nothing of who wrote the word" );
+    }
+
+    [TestMethod]
+    public async Task ASearchOfSomebodyWhoIsGivenNothing_AnswersAsForNobody()
+    {
+        // Somebody the person blocked exists and may be named, and the platform gives none of their words.
+        var blocked = SeedPerson( "Bea", 40 );
+        Say( Commons, _anna, "hello" );
+
+        foreach ( var words in new[] { "hello", "zeppelin" } )
+        {
+            Assert.AreEqual( Json( await Skill().SearchMessages( words, personIdKey: "nobody" ) ), Json( await Skill().SearchMessages( words, personIdKey: Key( blocked ) ) ) );
+        }
+
+        Assert.AreEqual( Json( await Skill().SearchMessages( mentionsMe: true, personIdKey: "nobody" ) ), Json( await Skill().SearchMessages( mentionsMe: true, personIdKey: Key( blocked ) ) ) );
     }
 
     [TestMethod]

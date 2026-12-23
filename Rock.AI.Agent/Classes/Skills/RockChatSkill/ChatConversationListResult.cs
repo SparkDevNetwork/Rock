@@ -55,12 +55,6 @@ internal class ChatConversationListResult
     public List<ChatConversationMessagesResult> Unread { get; set; }
 
     /// <summary>
-    /// Gets or sets the messages that hold the word where no conversation and nobody has it for a
-    /// name, by conversation, or null.
-    /// </summary>
-    public List<ChatConversationMessagesResult> Messages { get; set; }
-
-    /// <summary>
     /// Gets or sets what an empty answer means, or null where something was found.
     /// </summary>
     public string NothingFound { get; set; }

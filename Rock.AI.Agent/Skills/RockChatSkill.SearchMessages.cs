@@ -102,7 +102,8 @@ internal sealed partial class RockChatSkill
 
             var writer = personIdKey.IsNotNullOrWhiteSpace() ? FindPerson( reading, personIdKey ) : null;
 
-            // Somebody who is withheld and somebody who does not exist wrote the same: nothing.
+            // Somebody who is withheld, somebody who does not exist and somebody the person blocked
+            // wrote the same: nothing. From here on the three must be answered alike.
             var isNobody = personIdKey.IsNotNullOrWhiteSpace() && writer == null;
             var besideName = mentionsMe ? null : ReadWordsBesideOwnName( words );
             var page = isNobody
@@ -124,7 +125,7 @@ internal sealed partial class RockChatSkill
                 page = (page.Messages.Where( m => !m.IsOwn ).ToList(), null);
             }
 
-            var isByOthers = writer != null && start == null && !mentionsMe && page.Messages.Count == 0 && page.Next == null;
+            var isByOthers = personIdKey.IsNotNullOrWhiteSpace() && start == null && !mentionsMe && page.Messages.Count == 0 && page.Next == null;
             if ( isByOthers )
             {
                 // An answer seldom says again what was asked, so somebody's reply stands under another's words.
@@ -133,7 +134,7 @@ internal sealed partial class RockChatSkill
                 writer = null;
             }
 
-            var nearWords = !isNobody && !mentionsMe && start == null && page.Messages.Count == 0 && page.Next == null ? ReadNearWords( words ) : null;
+            var nearWords = !mentionsMe && start == null && page.Messages.Count == 0 && page.Next == null ? ReadNearWords( words ) : null;
             if ( nearWords != null )
             {
                 var near = await FillPageAsync( reading, MaxPageSize, null, position => ReadSearchAsync( reading, nearWords, writer, since, until, position ) );
@@ -145,13 +146,13 @@ internal sealed partial class RockChatSkill
             page.Messages.ForEach( m => reading.MayGive( m ) );
 
             // Only where the person did not say in which conversation.
-            var own = start == null && !isNobody && !mentionsMe && !reading.ChannelGuid.HasValue ? await ReadOwnConversationsAsync( reading ) : new List<ChatAiConversation>();
+            var own = start == null && !mentionsMe && !reading.ChannelGuid.HasValue ? await ReadOwnConversationsAsync( reading ) : new List<ChatAiConversation>();
 
             var isNothing = page.Messages.Count == 0 && page.Next == null && readOn == null;
             var answer = ListOf( reading, new ChatMessageListResult
             {
                 Messages = page.Messages.Select( m => Describe( reading, m, true, page.Messages ) ).ToList(),
-                WrittenAround = start == null && !isNobody ? await ReadAroundAsync( reading, page.Messages, FindNamed( own, words ) ) : null,
+                WrittenAround = start == null ? await ReadAroundAsync( reading, page.Messages, FindNamed( own, words ) ) : null,
                 YourConversations = own.Count > 0 ? own.Take( MaxConversationsNamed ).Select( ChatConversationResult.From ).ToList() : null,
                 WrittenLast = isNothing && !mentionsMe ? DescribeRecent( reading, await ReadRecentAsync( reading ) ) : null,
                 NextCursor = SealCursor( nameof( SearchMessages ), arguments, page.Next )

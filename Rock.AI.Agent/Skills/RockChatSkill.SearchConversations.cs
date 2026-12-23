@@ -56,7 +56,7 @@ internal sealed partial class RockChatSkill
 
     private const string LookFirst = "The person has no direct or group message with any of these people, and none of them wrote lately, in what AI may see. Search for what is asked with SearchMessages.";
 
-    private const string OnlyNames = "This looks at names alone. No conversation and nobody has this one, so what is asked is something people wrote about: the messages given hold the word, isFound marks them, and the latest word counts. Without any, use SearchMessages with other words. Do not say that nothing was found before that.";
+    private const string OnlyNames = "This looks at names alone. No conversation and nobody has this one, so what is asked is something people wrote about. Search for the word with SearchMessages. Do not say that nothing was found before that.";
 
     private const string NoConversationFound = "Nothing of that name was found in what AI may see. That does not mean that there is none.";
 
@@ -159,8 +159,7 @@ internal sealed partial class RockChatSkill
             people = await AddLatestMessagesAsync( reading, sidebar, people, name );
             var isNobody = people.Count == 0 && conversations.Count == 0;
 
-            var holding = isNobody ? await FindHoldingAsync( reading, name ) : null;
-            var result = ListOf( conversations, null, people, NoConversationFound, $"Only the first {MaxConversations} are listed. Search with more of the name to see others.", holding )
+            var result = ListOf( conversations, null, people, NoConversationFound, $"Only the first {MaxConversations} are listed. Search with more of the name to see others." )
                 .WithInstructions( $"At most {MaxPeople} people are looked up. Search with a full name when the person is not among them." );
 
             if ( people.Count > 1 )
@@ -181,25 +180,6 @@ internal sealed partial class RockChatSkill
     #endregion
 
     #region Helper Methods
-
-    /// <summary>
-    /// The messages that hold a word nobody and no conversation has for a name, with what stands around them.
-    /// </summary>
-    private async Task<List<ChatConversationMessagesResult>> FindHoldingAsync( ChatReading reading, string words )
-    {
-        var isSearchable = words.Length >= 2 && words.Any( char.IsLetterOrDigit ) && words.Split( ' ' ).Length <= MaxQueryWords;
-
-        foreach ( var query in new[] { words, isSearchable ? ReadNearWords( words ) : null }.Where( q => isSearchable && q != null ) )
-        {
-            var found = await FillPageAsync( reading, MaxNearMessages, null, position => ReadSearchAsync( reading, query, null, null, null, position ) );
-            if ( found.Messages.Count > 0 )
-            {
-                return await ReadAroundAsync( reading, found.Messages );
-            }
-        }
-
-        return null;
-    }
 
     /// <summary>
     /// Gives each person what they wrote last where the current person reads, and puts those first who

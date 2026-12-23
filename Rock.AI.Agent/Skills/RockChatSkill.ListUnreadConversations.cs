@@ -283,7 +283,7 @@ internal sealed partial class RockChatSkill
     /// The answer of a tool that lists conversations. One too long says so, and an empty one says
     /// what was looked at.
     /// </summary>
-    private AgentToolResult ListOf( List<ChatConversationResult> conversations, List<ChatThreadResult> threads, List<ChatPersonResult> people, string nothingFound, string tooMany, List<ChatConversationMessagesResult> messages = null, List<ChatConversationMessagesResult> unread = null )
+    private AgentToolResult ListOf( List<ChatConversationResult> conversations, List<ChatThreadResult> threads, List<ChatPersonResult> people, string nothingFound, string tooMany, List<ChatConversationMessagesResult> unread = null )
     {
         var isEmpty = conversations.Count == 0 && !( threads?.Count > 0 ) && !( people?.Count > 0 );
         var result = Success( new ChatConversationListResult
@@ -291,7 +291,6 @@ internal sealed partial class RockChatSkill
             Conversations = conversations.Take( MaxConversations ).ToList(),
             Threads = threads?.Count > 0 ? threads : null,
             People = people,
-            Messages = messages?.Count > 0 ? messages : null,
             Unread = unread?.Count > 0 ? unread : null,
             NothingFound = isEmpty ? nothingFound : null,
             Notice = ChatAiFilter.WithheldNotice,
