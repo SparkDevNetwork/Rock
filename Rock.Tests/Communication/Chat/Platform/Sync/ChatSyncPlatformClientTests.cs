@@ -386,7 +386,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Sync
                 {
                     Assert.IsNotNull( client.CloseDoorAsync( CancellationToken.None ).GetAwaiter().GetResult().Failure );
                     Assert.IsNotNull( client.OpenDoorAsync( Guid.NewGuid(), CancellationToken.None ).GetAwaiter().GetResult().Failure );
-                    Assert.IsNotNull( client.SendKeptOut( DateTime.UtcNow, new List<Guid>() ).Problem );
+                    Assert.IsNotNull( client.SendKeptOut( DateTime.UtcNow, new List<Guid>(), new List<Guid>() ).Problem );
                     Assert.IsTrue( client.Submit( Guid.NewGuid(), new ArraySegment<byte>( new byte[1] ), new Dictionary<string, string>() ).IsTransportFailure );
                 }
 

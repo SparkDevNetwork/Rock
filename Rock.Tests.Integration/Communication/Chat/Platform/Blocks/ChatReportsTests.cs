@@ -262,7 +262,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
         /// <summary>
         /// Nobody known to be under the minimum age reads reports, a Chat Administrator or a Rock
         /// administrator included, and no alert reaches them. Somebody whose birthdate Rock does not
-        /// hold is let in, since most staff records have none.
+        /// hold is let in, since most staff records have none, unless Rock marks them as a child.
         /// </summary>
         [TestMethod]
         public void NobodyKnownToBeUnderTheMinimumAgeReadsReports()
@@ -274,12 +274,14 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 var adult = scene.AddChatAdministrator( "Adult" );
                 var youngRockAdministrator = scene.Fixture.AddPerson( "YoungRockAdministrator" );
                 scene.Fixture.AddMember( Rock.SystemGuid.Group.GROUP_ADMINISTRATORS.AsGuid(), youngRockAdministrator );
+                var marked = scene.AddChatAdministrator( "Marked" );
                 scene.SetAge( young, 12 );
                 scene.SetAge( youngRockAdministrator, 12 );
+                scene.LockAsChild( marked );
                 scene.SetAge( adult, 40 );
                 Authorization.Clear();
 
-                foreach ( var personId in new[] { young, youngRockAdministrator } )
+                foreach ( var personId in new[] { young, youngRockAdministrator, marked } )
                 {
                     Assert.AreEqual( HttpStatusCode.Forbidden, scene.CreateList( personId ).GetGridData().StatusCode );
                     Assert.AreEqual( HttpStatusCode.Forbidden, scene.CreateDetail( personId ).GetCase( 1 ).StatusCode );
@@ -299,6 +301,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                     bool MayRead( int personId ) => ChatSessionHelper.MayOpenStaffPage( page, new PersonService( rockContext ).Get( personId ), rockContext );
 
                     Assert.IsFalse( MayRead( young ), "the alert's own question" );
+                    Assert.IsFalse( MayRead( marked ), "a child whose age nobody knows" );
                     Assert.IsTrue( MayRead( unknown ) );
                 }
             }
@@ -803,6 +806,15 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 using ( var rockContext = new RockContext() )
                 {
                     new PersonService( rockContext ).Get( personId ).SetBirthDate( RockDateTime.Today.AddYears( -years ) );
+                    rockContext.SaveChanges();
+                }
+            }
+
+            public void LockAsChild( int personId )
+            {
+                using ( var rockContext = new RockContext() )
+                {
+                    new PersonService( rockContext ).Get( personId ).IsLockedAsChild = true;
                     rockContext.SaveChanges();
                 }
             }

@@ -894,16 +894,22 @@ namespace Rock.Communication.Chat.Platform.Sync
 
             /// <summary>
             /// Gives the platform everyone the church's own rules keep out of chat, the whole list
-            /// each time, so whoever is missing from it is let in again. Sent again, the same list
-            /// under the same read time, where the call did not complete.
+            /// each time, so whoever is missing from it is let in again, and beside it everyone who
+            /// still owes a birthdate, whose devices it forgets. Sent again, the same lists under the
+            /// same read time, where the call did not complete.
             /// </summary>
             /// <param name="readAtUtc">When the list was read, so an older one arriving late changes nothing.</param>
-            /// <param name="personAliasGuids">Their primary aliases.</param>
+            /// <param name="personAliasGuids">The primary aliases of the people kept out.</param>
+            /// <param name="birthDateOwedAliasGuids">The primary aliases of the people who owe a birthdate.</param>
             /// <param name="afterSubmissionId">The full copy known to be applied before the list was read, or null where none was.</param>
             /// <returns>What became of the list, and why the platform does not hold it whole, or null where it does.</returns>
-            public (KeptOutStatus Status, string Problem) SendKeptOut( DateTime readAtUtc, IReadOnlyCollection<Guid> personAliasGuids, Guid? afterSubmissionId = null )
+            public (KeptOutStatus Status, string Problem) SendKeptOut( DateTime readAtUtc, IReadOnlyCollection<Guid> personAliasGuids, IReadOnlyCollection<Guid> birthDateOwedAliasGuids, Guid? afterSubmissionId = null )
             {
-                var people = new JObject { ["p_people"] = new JArray( personAliasGuids.Select( g => g.ToString( "D" ) ) ) }.ToString( Formatting.None );
+                var people = new JObject
+                {
+                    ["p_people"] = new JArray( personAliasGuids.Select( g => g.ToString( "D" ) ) ),
+                    ["p_owing"] = new JArray( birthDateOwedAliasGuids.Select( g => g.ToString( "D" ) ) )
+                }.ToString( Formatting.None );
                 var status = KeptOutStatus.Failed;
                 string problem = null;
 

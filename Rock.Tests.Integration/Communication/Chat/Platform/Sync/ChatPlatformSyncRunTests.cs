@@ -853,7 +853,13 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
 
                     var configuration = Configuration();
                     configuration.MinimumAge = 18;
-                    var keptOut = KeptOutBy( configuration, HttpStatusCode.OK, out _ );
+                    var keptOut = KeptOutBy( configuration, HttpStatusCode.OK, out _, out var owing );
+
+                    CollectionAssert.Contains( owing, fixture.PrimaryAliasGuid( noBirthDate ), "chat is told who owes a birthdate" );
+                    foreach ( var person in new[] { tooYoung, oldEnough, notInChat } )
+                    {
+                        CollectionAssert.DoesNotContain( owing, fixture.PrimaryAliasGuid( person ) );
+                    }
 
                     CollectionAssert.Contains( keptOut, fixture.PrimaryAliasGuid( tooYoung ) );
                     CollectionAssert.DoesNotContain( keptOut, fixture.PrimaryAliasGuid( noBirthDate ), "an unknown age alone keeps nobody out" );
@@ -894,7 +900,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                     StoreBehindTheCache( configuration.ToJson() );
 
                     configuration.MinimumAge = null;
-                    Assert.AreEqual( 0, KeptOutBy( configuration, HttpStatusCode.OK, out _ ).Count, "an empty list lets everyone in again" );
+                    Assert.AreEqual( 0, KeptOutBy( configuration, HttpStatusCode.OK, out _, out owing ).Count, "an empty list lets everyone in again" );
+                    Assert.AreEqual( 0, owing.Count, "and nobody owes a birthdate" );
 
                     KeptOutBy( configuration, HttpStatusCode.NotFound, out var result );
                     Assert.IsTrue( result.IsFailure, "somebody the list no longer keeps out, or now does, is still let in or kept out wrongly" );
@@ -982,7 +989,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
 
                 using ( var reads = new MembershipReads() )
                 {
-                    Assert.AreEqual( 0, ChatKeptOut.Read( rockContext ).PersonAliasGuids.Count );
+                    var read = ChatKeptOut.Read( rockContext );
+                    Assert.AreEqual( 0, read.PersonAliasGuids.Count + read.BirthDateOwedAliasGuids.Count );
                     Assert.AreEqual( 0, reads.Count, "nobody was asked for" );
                 }
             }
@@ -1023,22 +1031,28 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 }
 
                 Assert.IsNotNull( platform.WaitForAlias( tenantId, alias, r => r != null ), "the person never reached the platform" );
+                platform.RunSql( $"insert into public.chat_devices (tenant_id, token, person_alias_guid, platform) values ('{tenantId}', 'device-{alias}', '{alias}', 'ios')" );
 
                 using ( var client = new ChatPlatformSyncHelper.PlatformClient( configuration ) )
                 {
                     Assert.IsTrue( client.SignIn( out var failure ), failure );
                     var readAtUtc = DateTime.UtcNow;
 
-                    Assert.IsNull( client.SendKeptOut( readAtUtc, new List<Guid> { alias } ).Problem );
+                    Assert.IsNull( client.SendKeptOut( readAtUtc, new List<Guid> { alias }, new List<Guid>() ).Problem );
                     Assert.IsTrue( IsKeptOut( platform, tenantId, alias ), "the list was not taken" );
 
-                    StringAssert.Contains( client.SendKeptOut( readAtUtc.AddMinutes( -1 ), new List<Guid>() ).Problem, "later read time" );
+                    StringAssert.Contains( client.SendKeptOut( readAtUtc.AddMinutes( -1 ), new List<Guid>(), new List<Guid> { alias } ).Problem, "later read time" );
                     Assert.IsTrue( IsKeptOut( platform, tenantId, alias ), "an older list let them back in" );
 
-                    StringAssert.Contains( client.SendKeptOut( readAtUtc.AddSeconds( 1 ), new List<Guid> { alias, Guid.NewGuid() } ).Problem, "keeps out 1 of the 2 people sent" );
+                    StringAssert.Contains( client.SendKeptOut( readAtUtc.AddSeconds( 1 ), new List<Guid> { alias, Guid.NewGuid() }, new List<Guid>() ).Problem, "keeps out 1 of the 2 people sent" );
 
-                    Assert.IsNull( client.SendKeptOut( readAtUtc.AddSeconds( 2 ), new List<Guid>() ).Problem );
+                    Assert.IsNull( client.SendKeptOut( readAtUtc.AddSeconds( 2 ), new List<Guid>(), new List<Guid>() ).Problem );
                     Assert.IsFalse( IsKeptOut( platform, tenantId, alias ), "an empty list lets everyone in" );
+                    Assert.AreEqual( 1, Devices( platform, tenantId ), "neither an older list nor being kept out takes their device" );
+
+                    Assert.IsNull( client.SendKeptOut( readAtUtc.AddSeconds( 3 ), new List<Guid>(), new List<Guid> { alias } ).Problem );
+                    Assert.AreEqual( 0, Devices( platform, tenantId ), "who owes a birthdate gets no more alerts on the device they had" );
+                    Assert.IsFalse( IsKeptOut( platform, tenantId, alias ), "and is not kept out for it" );
                 }
             }
         }
@@ -1089,7 +1103,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 using ( var client = new ChatPlatformSyncHelper.PlatformClient( configuration ) )
                 {
                     Assert.IsTrue( client.SignIn( out var failure ), failure );
-                    Assert.IsNull( client.SendKeptOut( DateTime.UtcNow, new List<Guid>() ).Problem, "the Rock the copy came from is taken" );
+                    Assert.IsNull( client.SendKeptOut( DateTime.UtcNow, new List<Guid>(), new List<Guid>() ).Problem, "the Rock the copy came from is taken" );
                 }
 
                 Assert.AreNotEqual( ChatState.Paused, ChatPlatformConfigurationService.Read().State );
@@ -1097,7 +1111,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 using ( var client = new ChatPlatformSyncHelper.PlatformClient( configuration, new RoadThatNamesNoRock() ) )
                 {
                     Assert.IsTrue( client.SignIn( out var failure ), failure );
-                    StringAssert.Contains( client.SendKeptOut( DateTime.UtcNow, new List<Guid>() ).Problem, "sync.other_rock" );
+                    StringAssert.Contains( client.SendKeptOut( DateTime.UtcNow, new List<Guid>(), new List<Guid>() ).Problem, "sync.other_rock" );
                 }
 
                 Assert.AreEqual( ChatState.Paused, ChatPlatformConfigurationService.Read().State, "a refused Rock sends nothing more" );
@@ -1416,6 +1430,14 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
+        /// How many phones and browsers a church's people get alerts on.
+        /// </summary>
+        private static int Devices( LocalChatPlatform platform, Guid tenantId )
+        {
+            return ( int ) platform.RunSql( $"select count(*)::int as devices from public.chat_devices where tenant_id = '{tenantId}'" ).Single()["devices"];
+        }
+
+        /// <summary>
         /// Takes one person out of a room and says, in the same transaction, that a full copy must
         /// follow.
         /// </summary>
@@ -1545,11 +1567,19 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         /// </summary>
         private static List<Guid> KeptOutBy( ChatPlatformConfiguration configuration, HttpStatusCode answer, out ChatPlatformSync.RunResult result, int missing = 0, bool isSuperseded = false )
         {
+            return KeptOutBy( configuration, answer, out result, out _, missing, isSuperseded );
+        }
+
+        private static List<Guid> KeptOutBy( ChatPlatformConfiguration configuration, HttpStatusCode answer, out ChatPlatformSync.RunResult result, out List<Guid> owing, int missing = 0, bool isSuperseded = false )
+        {
             var handler = new SyncPlatformStandIn { KeptOutAnswer = answer, KeptOutMissing = missing, IsKeptOutSuperseded = isSuperseded };
 
             ChatPlatformConfigurationService.SaveChurchSettings( configuration, ChatPlatformConfigurationService.ChurchSettings.Keys );
 
-            return Sent( handler, out result );
+            var keptOut = Sent( handler, out result );
+            owing = JObject.Parse( handler.Requests.Last( r => r.Path == KeptOutPath ).Body )["p_owing"].Select( g => ( Guid ) g ).ToList();
+
+            return keptOut;
         }
 
         /// <summary>

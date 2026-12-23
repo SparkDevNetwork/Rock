@@ -913,7 +913,7 @@ namespace Rock.Communication.Chat.Platform.Sync
             if ( personId.HasValue )
             {
                 // Everybody new to Rock is classed, and hardly any of them are in chat.
-                RecordKeptOutChange( rockContext, configuration => configuration.MinimumAge > 0 && ChatKeptOut.IsInChat( personId.Value, rockContext ) );
+                RecordKeptOutChange( rockContext, configuration => configuration.MinimumAge > 0 && MayBeInChat( personId.Value, rockContext ) );
                 return;
             }
 
@@ -922,6 +922,25 @@ namespace Rock.Communication.Chat.Platform.Sync
             if ( saved.IsSyncKept && saved.MinimumAge > 0 )
             {
                 SendKeptOutInBackground();
+            }
+        }
+
+        /// <summary>
+        /// Whether chat holds the person, or that could not be read. It is asked inside Rock's own save
+        /// of a person or a family, which a failure here may not break.
+        /// </summary>
+        private static bool MayBeInChat( int personId, RockContext rockContext )
+        {
+            try
+            {
+                return ChatKeptOut.IsInChat( personId, rockContext );
+            }
+            catch ( Exception exception )
+            {
+                // Whether the list is another is not known, so it goes to be sure.
+                ExceptionLogService.LogException( exception );
+
+                return true;
             }
         }
 
@@ -1718,8 +1737,8 @@ namespace Rock.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
-        /// Reads whom the organization's own rules keep out and gives the platform the list. One that could not
-        /// be read is never sent, since an empty list would let everyone in again.
+        /// Reads whom the organization's own rules keep out, and who owes a birthdate, and gives the platform
+        /// both lists. What could not be read is never sent, since an empty list would let everyone in again.
         /// </summary>
         /// <param name="client">A signed-in client.</param>
         /// <param name="rockContext">The context read in.</param>
@@ -1731,7 +1750,7 @@ namespace Rock.Communication.Chat.Platform.Sync
             {
                 var keptOut = ChatKeptOut.Read( rockContext );
 
-                return client.SendKeptOut( keptOut.ReadAtUtc, keptOut.PersonAliasGuids, afterSubmissionId );
+                return client.SendKeptOut( keptOut.ReadAtUtc, keptOut.PersonAliasGuids, keptOut.BirthDateOwedAliasGuids, afterSubmissionId );
             }
             catch ( Exception exception )
             {
@@ -1751,8 +1770,8 @@ namespace Rock.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
-        /// Sends the list where a push the platform took holds somebody who is kept out, as
-        /// when a child is added to a room: until then the platform has no reason to keep them out.
+        /// Sends the list where a push the platform took holds somebody who may not enter, as when
+        /// a child is added to a room: until then the platform does not know them to be refused.
         /// </summary>
         /// <param name="configuration">The church's chat settings.</param>
         /// <param name="push">The push.</param>

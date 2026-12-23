@@ -715,6 +715,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         public ConcurrentQueue<List<Guid>> KeptOut { get; } = new ConcurrentQueue<List<Guid>>();
 
         /// <summary>
+        /// The people who owe a birthdate, as each of those lists named them beside it.
+        /// </summary>
+        public ConcurrentQueue<List<Guid>> BirthDateOwed { get; } = new ConcurrentQueue<List<Guid>>();
+
+        /// <summary>
         /// Whether the platform refuses every list of people kept out of chat.
         /// </summary>
         public bool IsKeptOutRefused { get; set; }
@@ -833,6 +838,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
             if ( path == ChatDoorScene.KeptOutPath )
             {
                 var list = Newtonsoft.Json.Linq.JObject.Parse( await request.Content.ReadAsStringAsync() );
+                BirthDateOwed.Enqueue( list["p_owing"].Select( g => ( Guid ) g ).ToList() );
                 KeptOut.Enqueue( list["p_people"].Select( g => ( Guid ) g ).ToList() );
 
                 if ( IsKeptOutRefused )

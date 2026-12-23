@@ -36,7 +36,8 @@ namespace Rock.Communication.Chat.Platform.Session
     /// a birthdate, and until then others find them, write to them and have them alerted like anybody.
     /// One rule, asked by sessions, by the doors and by the list the platform is given for where it
     /// acts for somebody with no sign-in: a scheduled message, an alert, a search. The list says who
-    /// is kept out and never why.
+    /// is kept out and never why. Beside it goes who owes a birthdate, so that a phone or browser they
+    /// used chat on before shows them no more alerts, which hold the words of a message.
     /// </remarks>
     internal static class ChatKeptOut
     {
@@ -91,15 +92,16 @@ namespace Rock.Communication.Chat.Platform.Session
         }
 
         /// <summary>
-        /// Everyone chat holds whom the rules keep out now, by primary alias.
+        /// Everyone chat holds whom the rules keep out now, and everyone else who may not enter until
+        /// they give a birthdate, by primary alias. Nobody is in both.
         /// </summary>
         /// <remarks>
         /// Reads the settings as saved now, not as its caller last knew them: a full sync takes
         /// minutes, and its list would otherwise undo one sent for a save made meanwhile.
         /// </remarks>
         /// <param name="rockContext">The context read in.</param>
-        /// <returns>The whole list, empty where the rules let everybody in, and when it was read.</returns>
-        internal static (DateTime ReadAtUtc, List<Guid> PersonAliasGuids) Read( RockContext rockContext )
+        /// <returns>Both lists whole, empty where the rules let everybody in, and when they were read.</returns>
+        internal static (DateTime ReadAtUtc, List<Guid> PersonAliasGuids, List<Guid> BirthDateOwedAliasGuids) Read( RockContext rockContext )
         {
             // The database's clock, since two web servers' clocks differ, and taken before anything
             // is read, so a list is never called newer than what it says.
@@ -108,10 +110,14 @@ namespace Rock.Communication.Chat.Platform.Session
 
             if ( !rules.MayKeepAnybodyOut )
             {
-                return (readAtUtc, new List<Guid>());
+                return (readAtUtc, new List<Guid>(), new List<Guid>());
             }
 
-            return (readAtUtc, KeptOutOf( MembershipsInChat( rockContext ).Select( m => m.Person ), rules ));
+            var refused = RefusedOf( MembershipsInChat( rockContext ).Select( m => m.Person ), rules );
+
+            return (readAtUtc,
+                refused.Where( p => p.IsKeptOut ).Select( p => p.AliasGuid ).ToList(),
+                refused.Where( p => !p.IsKeptOut ).Select( p => p.AliasGuid ).ToList());
         }
 
         /// <summary>
@@ -126,12 +132,12 @@ namespace Rock.Communication.Chat.Platform.Session
         }
 
         /// <summary>
-        /// Whether the rules keep out any of these people now.
+        /// Whether the rules refuse any of these people now, so that one of the lists names them.
         /// </summary>
         /// <param name="personAliasGuids">The people, by primary alias.</param>
         /// <param name="configuration">The organization's chat settings.</param>
         /// <param name="rockContext">The context read in.</param>
-        /// <returns>True where they keep out one of them or more.</returns>
+        /// <returns>True where one of them or more may not enter.</returns>
         internal static bool IsAny( List<Guid> personAliasGuids, ChatPlatformConfiguration configuration, RockContext rockContext )
         {
             // An empty question is not asked of the database.
@@ -139,7 +145,7 @@ namespace Rock.Communication.Chat.Platform.Session
 
             return personAliasGuids.Any()
                 && rules.MayKeepAnybodyOut
-                && KeptOutOf( new PersonService( rockContext ).Queryable( true, true ).Where( p => personAliasGuids.Contains( p.PrimaryAliasGuid.Value ) ), rules ).Any();
+                && RefusedOf( new PersonService( rockContext ).Queryable( true, true ).Where( p => personAliasGuids.Contains( p.PrimaryAliasGuid.Value ) ), rules ).Any();
         }
 
         /// <summary>
@@ -189,15 +195,19 @@ namespace Rock.Communication.Chat.Platform.Session
                         && ( m.Group.ChatChannelFirstEnabledDateTime.HasValue || staffListGuids.Contains( m.Group.Guid ) ) ) );
         }
 
-        private static List<Guid> KeptOutOf( IQueryable<Person> people, Rules rules )
+        /// <summary>
+        /// Whom of these people the rules do not let enter now, and whether that keeps them out.
+        /// </summary>
+        private static List<(Guid AliasGuid, bool IsKeptOut)> RefusedOf( IQueryable<Person> people, Rules rules )
         {
             return people
                 .Where( p => p.PrimaryAliasGuid.HasValue )
                 .Select( p => new { p.Id, p.Guid, p.PrimaryAliasGuid, p.Age, p.AgeClassification, p.IsLockedAsChild } )
                 .Distinct()
                 .ToList()
-                .Where( p => rules.IsKeptOut( p.Id, p.Guid, p.Age, ChatSessionHelper.IsMarkedAsChild( p.AgeClassification, p.IsLockedAsChild ) ) )
-                .Select( p => p.PrimaryAliasGuid.Value )
+                .Select( p => new { Person = p, Gate = rules.Evaluate( p.Id, p.Guid, p.Age ) } )
+                .Where( p => p.Gate != ChatMintGate.Ok )
+                .Select( p => (p.Person.PrimaryAliasGuid.Value, IsKeptOut( p.Gate, ChatSessionHelper.IsMarkedAsChild( p.Person.AgeClassification, p.Person.IsLockedAsChild ) )) )
                 .ToList();
         }
 
@@ -290,11 +300,12 @@ namespace Rock.Communication.Chat.Platform.Session
             public bool MayKeepAnybodyOut { get; }
 
             /// <summary>
-            /// Whether the rules keep this person out.
+            /// Whether the rules let this person enter now, as <see cref="ChatKeptOut.Evaluate"/> has
+            /// it for one person.
             /// </summary>
-            public bool IsKeptOut( int personId, Guid personGuid, int? age, bool isMarkedAsChild )
+            public ChatMintGate Evaluate( int personId, Guid personGuid, int? age )
             {
-                return ChatKeptOut.IsKeptOut( ChatSessionHelper.EvaluateAge( age, _minimumAge ), isMarkedAsChild ) || !MayViewPage( personId, personGuid );
+                return MayViewPage( personId, personGuid ) ? ChatSessionHelper.EvaluateAge( age, _minimumAge ) : ChatMintGate.NoPageAccess;
             }
 
             private bool MayViewPage( int personId, Guid personGuid )

@@ -15,7 +15,10 @@
 // </copyright>
 //
 using System;
+using System.Data.Common;
+using System.Data.Entity.Infrastructure.Interception;
 using System.Linq;
+using System.Threading;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -82,6 +85,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 before = Sent( scene );
                 scene.SetAge( bo, null );
                 scene.WaitForKeptOut( before, bo, isStillKeptOut, "nor that nobody knows their age any more" );
+                Assert.AreEqual( !isStillKeptOut, scene.Platform.BirthDateOwed.Last().Contains( scene.Alias( bo ) ), "whether they owe a birthdate" );
                 Assert.AreEqual( "age_verification_required", scene.OpenSession( bo ).Gate );
             }
         }
@@ -152,6 +156,29 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             }
         }
 
+        /// <summary>
+        /// Rock classes people inside the save of a person or a family, which chat may not break.
+        /// </summary>
+        [TestMethod]
+        public void AMarkIsSavedAndReachesChatWhereWhetherTheyAreInChatCouldNotBeRead()
+        {
+            using ( var scene = new ChatDoorScene( minimumAge: 13 ) )
+            {
+                var bo = scene.Fixture.AddPerson( "Bo" );
+                scene.Fixture.AddMember( Rock.SystemGuid.Group.GROUP_CHAT_PEOPLE.AsGuid(), bo );
+                var before = Sent( scene );
+
+                using ( var failing = new FailingChatPeopleRead() )
+                {
+                    scene.MarkAsChild( bo, true, true );
+                    Assert.AreEqual( 1, failing.Count, "the read did fail" );
+                }
+
+                Assert.AreEqual( AgeClassification.Child, scene.Person( bo ).AgeClassification, "the save went through" );
+                scene.WaitForKeptOut( before, bo, true, "chat was not told that they are a child" );
+            }
+        }
+
         [TestMethod]
         public void SomebodyNewToChatWhomTheAgeKeepsOutIsOnTheListAtOnce()
         {
@@ -166,9 +193,13 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 var before = Sent( scene );
 
                 Join( room, adult );
-                Join( room, unknown );
-                Assert.AreEqual( before, Sent( scene ), "somebody chat lets in, or knows no age of, changes nothing on the list" );
+                Assert.AreEqual( before, Sent( scene ), "somebody chat lets in changes nothing on the list" );
 
+                Join( room, unknown );
+                scene.WaitForKeptOut( before, unknown, false, "chat was sent no list" );
+                CollectionAssert.Contains( scene.Platform.BirthDateOwed.Last(), scene.Alias( unknown ), "chat was not told that they owe a birthdate" );
+
+                before = Sent( scene );
                 Join( room, child );
                 scene.WaitForKeptOut( before, child, true, "chat was not told that they are kept out" );
             }
@@ -401,10 +432,14 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                     }
 
                     var expected = people.Keys.Where( n => n == "Child" || n == "Marked" || barred.Contains( n ) ).OrderBy( n => n );
-                    var list = ChatKeptOut.Read( rockContext ).PersonAliasGuids;
+                    var read = ChatKeptOut.Read( rockContext );
+                    var list = read.PersonAliasGuids;
                     var page = Rock.Web.Cache.PageCache.Get( Rock.Communication.Chat.Platform.Shipped.ChatAddress.ChatPageGuid.AsGuid() );
 
                     Assert.AreEqual( string.Join( ", ", expected ), string.Join( ", ", people.Where( p => list.Contains( scene.Alias( p.Value ) ) ).Select( p => p.Key ).OrderBy( n => n ) ) );
+
+                    var owing = new[] { "Unknown" }.Where( n => !barred.Contains( n ) );
+                    Assert.AreEqual( string.Join( ", ", owing ), string.Join( ", ", people.Where( p => read.BirthDateOwedAliasGuids.Contains( scene.Alias( p.Value ) ) ).Select( p => p.Key ).OrderBy( n => n ) ), "whom only a birthdate keeps from entering, and nobody else" );
 
                     foreach ( var person in people )
                     {
@@ -664,6 +699,39 @@ UPDATE [Group] SET [ChatChannelFirstEnabledDateTime] = GETDATE() WHERE [Guid] = 
 
             protected override void Dispose( bool disposing )
             {
+            }
+        }
+
+        /// <summary>
+        /// Fails what this thread reads of who is in chat, as a database error inside a save would.
+        /// </summary>
+        private sealed class FailingChatPeopleRead : DbCommandInterceptor, IDisposable
+        {
+            private readonly int _threadId = Thread.CurrentThread.ManagedThreadId;
+
+            public FailingChatPeopleRead()
+            {
+                DbInterception.Add( this );
+            }
+
+            public int Count { get; private set; }
+
+            public override void ReaderExecuting( DbCommand command, DbCommandInterceptionContext<DbDataReader> interceptionContext )
+            {
+                var chatPeopleGuid = Rock.SystemGuid.Group.GROUP_CHAT_PEOPLE.AsGuid();
+
+                if ( Thread.CurrentThread.ManagedThreadId == _threadId
+                    && command.CommandText.Contains( "[GroupMember]" )
+                    && command.Parameters.Cast<DbParameter>().Any( p => p.Value is Guid guid && guid == chatPeopleGuid ) )
+                {
+                    Count++;
+                    throw new InvalidOperationException( "The test fails this read." );
+                }
+            }
+
+            public void Dispose()
+            {
+                DbInterception.Remove( this );
             }
         }
 

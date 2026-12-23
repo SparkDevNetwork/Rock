@@ -1297,9 +1297,9 @@ namespace Rock.Communication.Chat.Platform.Session
 
         /// <summary>
         /// Whether the person may open Chat Reports through its page or block. They need View
-        /// and a confirmed absence from the Chat Ban List, and may not be known to be under the
-        /// minimum age, whatever their role. Somebody whose birthdate Rock does not hold may, since
-        /// most staff records have none. This is the whole question only where
+        /// and a confirmed absence from the Chat Ban List, and may not be kept out by the minimum age,
+        /// whatever their role. Somebody whose birthdate Rock does not hold may, since most staff
+        /// records have none, unless Rock marks them as a child. This is the whole question only where
         /// there is no request, as for report alerts: a page asks by its request, since whoever
         /// opened it may not be the person.
         /// </summary>
@@ -1312,7 +1312,7 @@ namespace Rock.Communication.Chat.Platform.Session
             return person != null
                 && entry != null
                 && entry.IsAuthorized( Rock.Security.Authorization.VIEW, person )
-                && EvaluateAge( person, ChatPlatformConfigurationService.Read().MinimumAge ) != ChatMintGate.AgeRestricted
+                && !ChatKeptOut.IsKeptOut( EvaluateAge( person, ChatPlatformConfigurationService.Read().MinimumAge ), person )
                 && IsOnBanList( person, rockContext ) == false;
         }
 
