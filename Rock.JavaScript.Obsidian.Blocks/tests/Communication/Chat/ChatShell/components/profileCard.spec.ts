@@ -472,7 +472,7 @@ describe("Message", () => {
 
         expect(w.find("[data-testid='profile-message']").exists()).toBe(false);
         expect(w.get("[data-testid='profile-cannot-message']").text().replace(/\s+/g, " ").trim())
-            .toBe("Direct messages aren't available with Luis. You can still mention them in a channel you share.");
+            .toBe("Direct messages aren't available with Luis.");
     });
 
     test("is left out of the person's own card, with no box in its place", () => {

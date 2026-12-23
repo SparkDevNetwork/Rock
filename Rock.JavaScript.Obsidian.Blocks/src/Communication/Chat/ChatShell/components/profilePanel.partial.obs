@@ -40,7 +40,7 @@
                 </div>
                 <div v-else-if="!person.is_self && !person.can_message && !isBot" class="chat-pp-muted" data-testid="profile-cannot-message">
                     <Icon class="chat-pp-ic" name="mail" size="xs" />
-                    <span><b>Direct messages aren't available with {{ sentenceName }}.</b> You can still mention them in a channel you share.</span>
+                    <span><b>Direct messages aren't available with {{ sentenceName }}.</b></span>
                 </div>
 
                 <div class="chat-pp-row">
