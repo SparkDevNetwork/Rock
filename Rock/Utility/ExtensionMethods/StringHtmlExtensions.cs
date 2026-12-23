@@ -23,7 +23,6 @@ using System.Web;
 
 using HtmlAgilityPack;
 
-using Rock.Attribute;
 using Rock.Utility.HtmlSanitization;
 
 namespace Rock
@@ -445,7 +444,6 @@ namespace Rock
         /// </remarks>
         /// <param name="markdown">The Markdown.</param>
         /// <returns>The sanitized HTML, or an empty string when <paramref name="markdown"/> is <c>null</c>.</returns>
-        [RockInternal( "17.13" )]
         public static string ConvertMarkdownToSanitizedHtml( this string markdown )
         {
             return markdown.ConvertMarkdownToHtml().SanitizeHtml( MarkdownSanitizeOptions );

@@ -36,7 +36,7 @@ namespace Rock.Data
     /// <see cref="ClearValues(DbContext, object, Type)"/> sets the value to null.
     /// </remarks>
     [AttributeUsage( AttributeTargets.Property, Inherited = true, AllowMultiple = false )]
-    internal sealed class NotClientWritableAttribute : System.Attribute
+    public sealed class NotClientWritableAttribute : System.Attribute
     {
         /// <summary>
         /// The names of the marked properties, cached by model type.

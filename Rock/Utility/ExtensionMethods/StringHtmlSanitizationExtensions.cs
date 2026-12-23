@@ -18,7 +18,6 @@ using System;
 
 using Microsoft.Extensions.DependencyInjection;
 
-using Rock.Attribute;
 using Rock.Configuration;
 using Rock.Utility.HtmlSanitization;
 
@@ -39,7 +38,6 @@ namespace Rock
         /// <returns>The sanitized HTML, or <paramref name="html"/> itself when it is <c>null</c> or empty.</returns>
         /// <exception cref="ArgumentNullException"><paramref name="options"/> is <c>null</c>.</exception>
         /// <exception cref="InvalidOperationException">No <see cref="IHtmlAllowListSanitizer"/> is registered.</exception>
-        [RockInternal( "17.12" )]
         public static string SanitizeHtml( this string html, HtmlSanitizeOptions options )
         {
             return RockApp.Current.GetRequiredService<IHtmlAllowListSanitizer>().Sanitize( html, options );

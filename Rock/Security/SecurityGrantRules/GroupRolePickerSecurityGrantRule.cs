@@ -24,7 +24,7 @@ namespace Rock.Security.SecurityGrantRules
     /// be limited to the roles of a single group type.
     /// </summary>
     [Rock.SystemGuid.SecurityGrantRuleGuid( "7b9f13f3-98c3-47ec-9c7a-36fd1d6e1c85" )]
-    internal sealed class GroupRolePickerSecurityGrantRule : SecurityGrantRule
+    public sealed class GroupRolePickerSecurityGrantRule : SecurityGrantRule
     {
         #region Properties
 

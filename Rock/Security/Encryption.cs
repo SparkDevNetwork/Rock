@@ -454,7 +454,7 @@ namespace Rock.Security
         /// <param name="plainText">The text to encrypt.</param>
         /// <param name="purpose">The purpose the encrypted text will be used for.</param>
         /// <returns>The encrypted text.</returns>
-        internal static string EncryptStringForPurpose( string plainText, string purpose )
+        public static string EncryptStringForPurpose( string plainText, string purpose )
         {
             var keyBytes = _dataEncryptionKeyBytes;
             var cipherText = EncryptString( plainText, GetPurposeKeyBytes( "DataEncryptionKey", keyBytes, PurposeEncryptionKeyUse, purpose ) );
@@ -478,7 +478,7 @@ namespace Rock.Security
         /// <param name="cipherText">The text to decrypt.</param>
         /// <param name="purpose">The purpose the encrypted text is being used for.</param>
         /// <returns>The decrypted text; otherwise <c>null</c>.</returns>
-        internal static string DecryptStringForPurpose( string cipherText, string purpose )
+        public static string DecryptStringForPurpose( string cipherText, string purpose )
         {
             if ( string.IsNullOrWhiteSpace( cipherText ) )
             {
