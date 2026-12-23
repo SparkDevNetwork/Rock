@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+using System;
 using System.Collections.Generic;
 
 using Rock.AI.Agent.Classes.Common;
@@ -42,6 +43,12 @@ internal class ChatConversationResult : KeyNameResult
     /// Gets or sets a value indicating whether somebody mentioned the person in words not read yet.
     /// </summary>
     public bool? MentionsYou { get; set; }
+
+    /// <summary>
+    /// Gets or sets when the newest message of a direct or group message was sent, in the church's
+    /// time, or null. Never of a channel, where the one who wrote it may be withheld.
+    /// </summary>
+    public DateTimeOffset? LastMessageDateTime { get; set; }
 
     #endregion
 

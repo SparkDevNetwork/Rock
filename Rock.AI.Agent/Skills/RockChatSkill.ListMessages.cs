@@ -15,6 +15,7 @@
 // </copyright>
 //
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
@@ -31,6 +32,13 @@ namespace Rock.AI.Agent.Skills;
 
 internal sealed partial class RockChatSkill
 {
+    #region Constants
+
+    // The most older messages with new replies one page names.
+    private const int MaxEarlierThreads = 10;
+
+    #endregion
+
     #region Tool(s)
 
     /// <summary>
@@ -45,6 +53,8 @@ internal sealed partial class RockChatSkill
     [Description( "Reads the messages of one of the current person's chat conversations, or of a thread in it. The first page is the newest; nextCursor reads older ones." )]
     [AgentPurpose( "Reads a chat conversation without marking anything as read." )]
     [AgentToolPrerequisite( "Call ListUnreadConversations or SearchConversations to determine the conversationIdKey." )]
+    [AgentUsage( "A message holds its newest replies, and earlierThreads holds older messages that were replied to in the time of the page. Tell of both." )]
+    [AgentUsage( "The newest word counts. A later message or reply may change a time, a number or whether something is still needed." )]
     [AgentUsage( "Within a page the oldest message is first. Read on with nextCursor while the oldest message is still unread, to see everything the person missed." )]
     [AgentToolGuid( "4c1a008c-db94-496b-a761-0d97ec9c5213" )]
     public Task<AgentToolResult> ListMessages(
@@ -54,11 +64,18 @@ internal sealed partial class RockChatSkill
         [Description( "The nextCursor of the page before, with the same other arguments." )] string cursor = null,
         [Description( "How many messages, 1 to 50. The default is 20." )] int? limit = null )
     {
-        return RunAsync( "read_messages", BoundLimit( limit ), conversationIdKey, async reading =>
+        return RunAsync( "read_messages", BoundLimit( limit ) + MaxRepliesInAnswer, conversationIdKey, async reading =>
         {
             var size = ReadLimit( limit );
             var arguments = string.Join( "|", conversationIdKey, threadMessageId, WriteTime( since ) );
             var start = OpenCursor( nameof( ListMessages ), arguments, cursor );
+
+            // One sealed before a place held its time says nowhere to look for earlier threads from.
+            if ( start != null && ( start["before"]?.Type != JTokenType.Integer || start["at"]?.Type != JTokenType.String ) )
+            {
+                throw new ChatRefusal( CursorRefused );
+            }
+
             var conversation = await reading.RequireConversationAsync();
 
             if ( threadMessageId.HasValue )
@@ -98,24 +115,40 @@ internal sealed partial class RockChatSkill
                 };
             } );
 
+            reading.GivenCount = page.Messages.Count;
+
+            // The newest first, so its replies are the ones given where not all of them fit.
             var messages = page.Messages.Select( m =>
             {
-                var result = ChatMessageResult.From( m, false );
+                var result = threadMessageId.HasValue ? ChatMessageResult.From( m, false ) : Describe( reading, m, false, page.Messages, firstUnread );
+
+                // In a thread's own page its replies stand beside its first message, none left out.
+                result.HasReplies = result.HasReplies && !threadMessageId.HasValue;
 
                 // The message a thread starts with is the room's, and read or unread there.
                 result.IsUnread = !m.IsOwn && m.MessageId != threadMessageId && firstUnread.HasValue && m.MessageId >= firstUnread.Value;
                 return result;
             } ).Reverse().ToList();
 
-            reading.GivenCount = messages.Count;
+            // Back to where the page ends, or to the time asked for. A page that holds the whole room
+            // holds every message that was replied to.
+            var from = page.Next != null ? ReadTime( page.Next["at"] ) : since.HasValue ? ToChurchTime( since.Value ) : ( DateTimeOffset? ) null;
+            var earlier = threadMessageId.HasValue || !from.HasValue ? new List<ChatAiMessage>() : await ReadEarlierThreadsAsync( reading, page.Messages, start, from.Value );
+            var earlierThreads = earlier.Take( MaxEarlierThreads ).TakeWhile( m => reading.GivenCount < reading.Access.MaxMessages ).Select( m =>
+            {
+                reading.GivenCount++;
+                return Describe( reading, m, false, page.Messages, firstUnread );
+            } ).ToList();
 
-            return Success( new ChatMessageListResult
+            var answer = ListOf( reading, new ChatMessageListResult
             {
                 Conversation = ChatConversationResult.From( conversation ),
                 Messages = messages,
-                NextCursor = SealCursor( nameof( ListMessages ), arguments, page.Next ),
-                Notice = ChatAiFilter.WithheldNotice
-            } );
+                EarlierThreads = earlierThreads.Count > 0 ? earlierThreads : null,
+                NextCursor = SealCursor( nameof( ListMessages ), arguments, page.Next )
+            }, "No message was found here in what AI may see." );
+
+            return earlier.Count > earlierThreads.Count ? answer.WithInstructions( "More older messages were replied to in this time. Ask with a smaller limit or a later since to see them." ) : answer;
         } );
     }
 
@@ -131,15 +164,78 @@ internal sealed partial class RockChatSkill
     /// </summary>
     private static async Task RequireThreadAsync( ChatReading reading, long threadMessageId )
     {
-        if ( !await IsThreadGivenAsync( reading, reading.ChannelGuid.Value, threadMessageId ) )
+        await ReadThreadsAsync( reading, new[] { threadMessageId } );
+
+        if ( FindThread( reading, reading.ChannelGuid.Value, threadMessageId ) == null )
         {
             throw new ChatRefusal( ThreadNotFound );
         }
     }
 
+    /// <summary>
+    /// The older messages of the room that were replied to in the time of a page. Without them a new
+    /// reply under a message of last week is nowhere in what the AI reads.
+    /// </summary>
+    /// <param name="reading">The call.</param>
+    /// <param name="page">The messages of the page.</param>
+    /// <param name="start">Where the page started, or null for the newest messages.</param>
+    /// <param name="from">The time the page goes back to.</param>
+    /// <returns>The messages, the one replied to last first. One more than an answer holds tells that there are more.</returns>
+    private static async Task<List<ChatAiMessage>> ReadEarlierThreadsAsync( ChatReading reading, List<ChatAiMessage> page, JObject start, DateTimeOffset from )
+    {
+        var onPage = new HashSet<long>( page.Select( m => m.MessageId ) );
+        var earlier = new List<ChatAiMessage>();
+        var beforeTime = start?["at"];
+        var beforeId = start?["before"];
+
+        try
+        {
+            for ( var reads = 0; earlier.Count <= MaxEarlierThreads; reads++ )
+            {
+                if ( reads == MaxReads )
+                {
+                    reading.IsCutShort = true;
+                    break;
+                }
+
+                var answer = await reading.CallAsync( "chat_list_threads", new JObject
+                {
+                    ["p_channel_id"] = reading.ChannelGuid.ToString(),
+                    ["p_before_last_reply_at"] = beforeTime,
+                    ["p_before_id"] = beforeId,
+                    ["p_limit"] = ReadSize
+                }, ConversationNotFound );
+                var rows = Rows( answer["threads"] ).Where( r => r["root"] is JObject ).ToList();
+                var ids = rows.Where( r => ReadTime( r["last_reply_at"] ) >= from ).Select( r => ( long ) r["root"]["id"] ).Where( id => !onPage.Contains( id ) ).ToList();
+                await ReadThreadsAsync( reading, ids );
+
+                // Named for a reply that may be given and not for the thread's newest one, which
+                // somebody withheld may have written.
+                earlier.AddRange( ids
+                    .Select( id => FindThread( reading, reading.ChannelGuid.Value, id ) )
+                    .Where( t => t?.Replies.Any( r => r.SentDateTime >= from ) == true )
+                    .Select( t => t.First ) );
+
+                if ( ( bool? ) answer["has_more"] != true || rows.Count == 0 || ReadTime( rows.Last()["last_reply_at"] ) < from )
+                {
+                    break;
+                }
+
+                beforeTime = rows.Last()["last_reply_at"];
+                beforeId = rows.Last()["root"]["id"];
+            }
+        }
+        catch ( OperationCanceledException )
+        {
+            reading.IsCutShort = true;
+        }
+
+        return earlier;
+    }
+
     private static JObject Before( JObject message )
     {
-        return new JObject { ["before"] = message["id"] };
+        return new JObject { ["before"] = message["id"], ["at"] = message["created_at"] };
     }
 
     private static DateTimeOffset ReadTime( JToken token )

@@ -262,11 +262,14 @@ public partial class RockChatSkillTests
     {
         var root = Say( Commons, _anna, "Who comes?" );
         _readTime = new CancellationTokenSource();
-        _platform.On( "chat_get_history", _ =>
+        foreach ( var name in new[] { "chat_get_history", "chat_ai_get_threads" } )
         {
-            _readTime.Cancel();
-            throw new System.Net.Http.HttpRequestException();
-        } );
+            _platform.On( name, _ =>
+            {
+                _readTime.Cancel();
+                throw new System.Net.Http.HttpRequestException();
+            } );
+        }
 
         AssertRefused( "Chat took too long to answer. Try again in a minute, or ask for less.", await Skill().ListMessages( Key( Commons ), root ) );
     }

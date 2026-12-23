@@ -45,7 +45,7 @@ public partial class RockChatSkillTests
         AssertSuccess( result );
         var prepared = ( ChatPreparedMessageResult ) result.GetContent();
         Assert.AreEqual( "ready", prepared.Status );
-        Assert.AreEqual( "Commons", prepared.For );
+        Assert.AreEqual( "channel Commons", prepared.For );
         Assert.AreEqual( "I am coming", prepared.Text );
         Assert.AreEqual( new DateTimeOffset( 2026, 12, 21, 10, 10, 0, TimeSpan.Zero ), prepared.ExpiresDateTime );
         Assert.IsTrue( prepared.NextStep.StartsWith( "It is not sent." ) );

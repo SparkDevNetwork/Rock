@@ -36,6 +36,17 @@ internal class ChatMessageListResult
     public List<ChatMessageResult> Messages { get; set; }
 
     /// <summary>
+    /// Gets or sets the older messages that were replied to in the time of this page, each with its
+    /// replies, or null where there are none.
+    /// </summary>
+    public List<ChatMessageResult> EarlierThreads { get; set; }
+
+    /// <summary>
+    /// Gets or sets what an empty answer means, or null where something was found.
+    /// </summary>
+    public string NothingFound { get; set; }
+
+    /// <summary>
     /// Gets or sets where the next page starts, or null at the end.
     /// </summary>
     public string NextCursor { get; set; }

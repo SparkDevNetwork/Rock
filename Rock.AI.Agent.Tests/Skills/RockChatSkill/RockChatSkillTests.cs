@@ -18,6 +18,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -45,6 +46,7 @@ using Rock.Utility;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatShell;
 
 using ChatSkill = Rock.AI.Agent.Skills.RockChatSkill;
+using Group = Rock.Model.Group;
 
 namespace Rock.AI.Agent.Tests.Skills.RockChatSkill;
 
@@ -96,6 +98,12 @@ public partial class RockChatSkillTests
 
     // Who the platform says was ever in a direct message, where it is not who Rock has in it.
     private Dictionary<Guid, JObject> _pastPeople;
+
+    // Whom the person blocked, whom the platform leaves out of its own search.
+    private readonly List<Person> _blocked = new List<Person>();
+
+    // The threads the person follows, by their first message, each with the last reply they read.
+    private readonly Dictionary<long, long> _threadsReadTo = new Dictionary<long, long>();
 
     private int _nextId = 100;
 
@@ -169,7 +177,7 @@ public partial class RockChatSkillTests
         var allowed = new[]
         {
             "chat_ai_begin_call", "chat_ai_finish_call", "chat_ai_prepare_message", "chat_get_bootstrap", "chat_get_history",
-            "chat_get_thread_history", "chat_ai_get_past_people", "chat_list_mentions", "chat_search_messages", "chat_search_people", "chat_list_directory", "chat_get_person"
+            "chat_get_thread_history", "chat_ai_get_past_people", "chat_ai_get_threads", "chat_ai_list_unread_threads", "chat_list_threads", "chat_list_mentions", "chat_search_messages","chat_search_people", "chat_list_directory", "chat_get_person"
         };
         Assert.AreEqual( 0, called.Except( allowed ).Count(), string.Join( ", ", called.Except( allowed ) ) );
     }
@@ -296,7 +304,8 @@ public partial class RockChatSkillTests
 
         await CallAsync( "read" );
 
-        Assert.AreEqual( 20, ( int ) _platform.CallsOf( "chat_ai_begin_call" ).Single()["p_max_messages"] );
+        // Twenty messages, and room for thirty replies beside them.
+        Assert.AreEqual( 50, ( int ) _platform.CallsOf( "chat_ai_begin_call" ).Single()["p_max_messages"] );
         Assert.AreEqual( Commons.ToString(), ( string ) _platform.CallsOf( "chat_ai_begin_call" ).Single()["p_channel_id"] );
         Assert.AreEqual( 2, ( int ) _platform.CallsOf( "chat_ai_finish_call" ).Single()["p_message_count"] );
     }
@@ -466,7 +475,101 @@ public partial class RockChatSkillTests
             ["mentions_me"] = isMention
         } );
 
+        var root = All( m => ( long ) m["id"] == threadMessageId ).FirstOrDefault().Message;
+        if ( root != null )
+        {
+            root["reply_count"] = ( ( int? ) root["reply_count"] ?? 0 ) + 1;
+        }
+
         return id;
+    }
+
+    /// <summary>
+    /// Has the platform hold a message that mentions the person, who stands in it as a token and
+    /// not as a word.
+    /// </summary>
+    /// <returns>The message's id.</returns>
+    private long SayTo( Guid room, Person sender, string words, long? threadMessageId = null )
+    {
+        var id = Say( room, sender, $"<@{_me.PrimaryAliasGuid}> {words}", threadMessageId, isMention: true );
+
+        _rooms[room].Last()["pieces"] = new JArray(
+            new JObject { ["type"] = "mention", ["person_alias_guid"] = _me.PrimaryAliasGuid.ToString(), ["nick_name"] = "Ted", ["last_name"] = "Decker", ["text"] = "@Ted Decker" },
+            new JObject { ["type"] = "text", ["text"] = " " + words } );
+
+        return id;
+    }
+
+    /// <summary>
+    /// The threads of these first messages, as the platform lists them: by their newest reply.
+    /// </summary>
+    private JObject ThreadList( IEnumerable<(Guid Room, JObject Message)> roots, JObject arguments )
+    {
+        var before = arguments["p_before_last_reply_at"]?.Type == JTokenType.String ? DateTimeOffset.Parse( ( string ) arguments["p_before_last_reply_at"] ) : DateTimeOffset.MaxValue;
+        var limit = ( int ) arguments["p_limit"];
+        var rows = roots
+            .Select( r => new { r.Room, Root = r.Message, Last = All( m => ( long? ) m["parent_id"] == ( long ) r.Message["id"] ).LastOrDefault().Message } )
+            .Where( r => r.Last != null && DateTimeOffset.Parse( ( string ) r.Last["created_at"] ) < before )
+            .OrderByDescending( r => DateTimeOffset.Parse( ( string ) r.Last["created_at"] ) )
+            .ToList();
+
+        return new JObject
+        {
+            ["threads"] = new JArray( rows.Take( limit ).Select( r => new JObject
+            {
+                ["channel_id"] = r.Room.ToString(),
+                ["root"] = r.Root.DeepClone(),
+                ["last_reply_at"] = r.Last["created_at"],
+                ["has_unread"] = _threadsReadTo.TryGetValue( ( long ) r.Root["id"], out var cursor ) && ( long ) r.Last["id"] > cursor
+            } ) ),
+            ["has_more"] = rows.Count > limit
+        };
+    }
+
+    /// <summary>
+    /// The followed threads with something new, as the platform lists them: each with the newest new
+    /// reply of every other writer and their newest one that mentions the person.
+    /// </summary>
+    private JObject UnreadThreadList( JObject arguments )
+    {
+        var list = ThreadList( All( m => _threadsReadTo.ContainsKey( ( long ) m["id"] ) ), new JObject { ["p_before_last_reply_at"] = arguments["p_before_last_reply_at"], ["p_limit"] = int.MaxValue } );
+        var threads = new List<JObject>();
+
+        foreach ( var row in list["threads"] )
+        {
+            var id = ( long ) row["root"]["id"];
+            var news = All( m => ( long? ) m["parent_id"] == id && ( long ) m["id"] > _threadsReadTo[id] && ( string ) m["person_alias_guid"] != _me.PrimaryAliasGuid.ToString() ).Select( f => f.Message ).ToList();
+            var given = news.Where( m => ( bool ) arguments["p_mentions_only"] == false ).GroupBy( m => ( string ) m["person_alias_guid"] ).Select( g => g.Last() )
+                .Union( news.Where( m => ( bool ) m["mentions_me"] ).GroupBy( m => ( string ) m["person_alias_guid"] ).Select( g => g.Last() ) )
+                .OrderByDescending( m => ( long ) m["id"] ).ToList();
+
+            if ( given.Count > 0 )
+            {
+                threads.Add( new JObject
+                {
+                    ["root_id"] = id,
+                    ["channel_id"] = row["channel_id"],
+                    ["root"] = row["root"],
+                    ["last_reply_at"] = row["last_reply_at"],
+                    ["messages"] = new JArray( given.Select( m => m.DeepClone() ) )
+                } );
+            }
+        }
+
+        var limit = ( int ) arguments["p_limit"];
+        return new JObject { ["threads"] = new JArray( threads.Take( limit ) ), ["has_more"] = threads.Count > limit };
+    }
+
+    /// <summary>
+    /// Whether the platform's search finds words in a message: whole words, all of them or those of
+    /// one side of an "or", and never the id a mention stands as.
+    /// </summary>
+    private static bool Holds( string body, string query )
+    {
+        var text = Regex.Replace( body, "<@[^>]*>", string.Empty );
+
+        return Regex.Split( query, @"\s+or\s+", RegexOptions.IgnoreCase ).Any( side => side.Split( ' ' ).All( w =>
+            Regex.IsMatch( text, @"(?<!\w)" + Regex.Escape( w.Trim( '"', '@', '-' ) ) + @"(?!\w)", RegexOptions.IgnoreCase ) != w.StartsWith( "-" ) ) );
     }
 
     private void SeedPlatform()
@@ -476,7 +579,7 @@ public partial class RockChatSkillTests
             .On( "chat_get_bootstrap", _ => new JObject
             {
                 ["channels"] = new JArray( _sidebar ),
-                ["me"] = new JObject { ["unread_mentions"] = new JArray( All( m => ( bool ) m["mentions_me"] ).Select( f => new JObject { ["channel_id"] = f.Room.ToString(), ["message_id"] = f.Message["id"] } ) ) }
+                ["me"] = new JObject { ["unread_mentions"] = new JArray( All( m => ( bool ) m["mentions_me"] ).Select( f => new JObject { ["channel_id"] = f.Room.ToString(), ["message_id"] = f.Message["id"] } ) ), ["blocked_aliases"] = new JArray( _blocked.Select( p => p.PrimaryAliasGuid.ToString() ) ) }
             } )
             .On( "chat_get_history", a => Page( Readable( a )[ReadRoom( a["p_channel_id"] )].Where( m => m["parent_id"].Type == JTokenType.Null ), a ) )
             .On( "chat_get_thread_history", a =>
@@ -486,6 +589,23 @@ public partial class RockChatSkillTests
                 page["root"] = root.DeepClone();
                 page["read_cursor"] = null;
                 return page;
+            } )
+            .On( "chat_ai_get_threads", a => new JObject
+            {
+                ["threads"] = new JArray( All( m => m["parent_id"].Type == JTokenType.Null && a["p_root_ids"].Any( id => ( long ) id == ( long ) m["id"] ) ).Select( r => new JObject
+                {
+                    ["root_id"] = r.Message["id"],
+                    ["channel_id"] = r.Room.ToString(),
+                    ["root"] = r.Message.DeepClone(),
+                    ["read_cursor"] = _threadsReadTo.TryGetValue( ( long ) r.Message["id"], out var cursor ) ? cursor : ( long? ) null,
+                    ["messages"] = new JArray( All( m => ( long? ) m["parent_id"] == ( long ) r.Message["id"] ).Select( f => f.Message.DeepClone() ).Reverse().Take( 10 ) )
+                } ) )
+            } )
+            .On( "chat_ai_list_unread_threads", a => UnreadThreadList( a ) )
+            .On( "chat_list_threads", a =>
+            {
+                var room = ( string ) a["p_channel_id"];
+                return ThreadList( All( m => m["parent_id"].Type == JTokenType.Null ).Where( r => room == null ? _threadsReadTo.ContainsKey( ( long ) r.Message["id"] ) : room == r.Room.ToString() ), a );
             } )
             .On( "chat_ai_get_past_people", a => new JObject
             {
@@ -502,7 +622,7 @@ public partial class RockChatSkillTests
                 var words = ( string ) a["p_query"];
                 var from = ( string ) a["p_from"];
                 var room = ( string ) a["p_channel_id"];
-                var matches = All( m => ( ( string ) m["body"] ).IndexOf( words, StringComparison.OrdinalIgnoreCase ) >= 0 && ( from == null || from == ( string ) m["person_alias_guid"] ) )
+                var matches = All( m => Holds( ( string ) m["body"], words ) && ( from == null || from == ( string ) m["person_alias_guid"] ) )
                     .Where( f => room == null || room == f.Room.ToString() );
                 var found = Newest( matches, a, "p_cursor" );
                 return new JObject { ["results"] = Rows( found.Rows ), ["has_more"] = found.HasMore, ["cursor"] = found.HasMore ? found.Rows.Last().Message["id"].ToString() : null };

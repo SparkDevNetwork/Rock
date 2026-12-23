@@ -218,7 +218,12 @@ namespace Rock.Blocks.AI
             return await GetConfigurationBag();
         }
 
-        private AIAgentCache GetConfiguredAgent()
+        /// <summary>
+        /// Gets the agent the block runs for the person asking.
+        /// </summary>
+        /// <param name="refusal">On return, what the person reads where there is none.</param>
+        /// <returns>The agent, or <c>null</c> where none is configured or this person may not use it.</returns>
+        private AIAgentCache GetConfiguredAgent( out string refusal )
         {
             var agentGuid = GetAttributeValue( AttributeKey.DefaultAgent ).AsGuidOrNull();
 
@@ -226,9 +231,11 @@ namespace Rock.Blocks.AI
                 ? AIAgentCache.Get( agentGuid.Value, RockContext )
                 : GetFallbackAgent( RequestContext.CurrentPerson, RockContext );
 
-            return agent != null && ChatAiAccess.MayRunAgent( agent, RequestContext, ChatPlatformConfigurationService.Read, RockContext )
-                ? agent
-                : null;
+            refusal = agent == null
+                ? "No agent has been configured."
+                : ChatAiAccess.RefuseAgent( agent, RequestContext, ChatPlatformConfigurationService.Read, RockContext )?.Message;
+
+            return refusal == null ? agent : null;
         }
 
         /// <summary>
@@ -250,13 +257,13 @@ namespace Rock.Blocks.AI
 
         private bool TryGetConfiguredAgent( out AIAgentCache agentCache, out object errorConfiguration )
         {
-            agentCache = GetConfiguredAgent();
+            agentCache = GetConfiguredAgent( out var refusal );
 
             if ( agentCache == null )
             {
                 errorConfiguration = new Dictionary<string, object>
                 {
-                    ["error"] = "No agent has been configured.",
+                    ["error"] = refusal,
                     ["isDockedMode"] = IsDockedMode,
                 };
 
@@ -771,11 +778,11 @@ namespace Rock.Blocks.AI
         [BlockAction]
         public async Task<BlockActionResult> SendMessage( SendMessageRequestBag request )
         {
-            var agentCache = GetConfiguredAgent();
+            var agentCache = GetConfiguredAgent( out var refusal );
 
             if ( agentCache == null )
             {
-                return ActionBadRequest( "No agent has been configured." );
+                return ActionBadRequest( refusal );
             }
 
             if ( !agentCache.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
@@ -818,11 +825,11 @@ namespace Rock.Blocks.AI
         [BlockAction]
         public async Task<BlockActionResult> StartNewSession()
         {
-            var agentCache = GetConfiguredAgent();
+            var agentCache = GetConfiguredAgent( out var refusal );
 
             if ( agentCache == null )
             {
-                return ActionBadRequest( "No agent has been configured." );
+                return ActionBadRequest( refusal );
             }
 
             if ( !agentCache.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
@@ -850,12 +857,12 @@ namespace Rock.Blocks.AI
         [BlockAction]
         public BlockActionResult LoadSession( string sessionIdKey )
         {
-            var agentCache = GetConfiguredAgent();
+            var agentCache = GetConfiguredAgent( out var refusal );
             var sessionId = IdHasher.Instance.GetId( sessionIdKey ) ?? 0;
 
             if ( agentCache == null )
             {
-                return ActionBadRequest( "No agent has been configured." );
+                return ActionBadRequest( refusal );
             }
 
             if ( !agentCache.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
@@ -886,12 +893,12 @@ namespace Rock.Blocks.AI
         [BlockAction]
         public BlockActionResult ClearSession( string sessionIdKey )
         {
-            var agentCache = GetConfiguredAgent();
+            var agentCache = GetConfiguredAgent( out var refusal );
             var sessionId = IdHasher.Instance.GetId( sessionIdKey ) ?? 0;
 
             if ( agentCache == null )
             {
-                return ActionBadRequest( "No agent has been configured." );
+                return ActionBadRequest( refusal );
             }
 
             if ( !agentCache.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
@@ -933,12 +940,12 @@ namespace Rock.Blocks.AI
         [BlockAction]
         public BlockActionResult DeleteSession( string sessionIdKey )
         {
-            var agentCache = GetConfiguredAgent();
+            var agentCache = GetConfiguredAgent( out var refusal );
             var sessionId = IdHasher.Instance.GetId( sessionIdKey ) ?? 0;
 
             if ( agentCache == null )
             {
-                return ActionBadRequest( "No agent has been configured." );
+                return ActionBadRequest( refusal );
             }
 
             if ( !agentCache.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
@@ -975,12 +982,12 @@ namespace Rock.Blocks.AI
         [BlockAction]
         public async Task<BlockActionResult> CreateAnchor( string sessionIdKey, string entityTypeName, int entityId )
         {
-            var agentCache = GetConfiguredAgent();
+            var agentCache = GetConfiguredAgent( out var refusal );
             var sessionId = IdHasher.Instance.GetId( sessionIdKey ) ?? 0;
 
             if ( agentCache == null )
             {
-                return ActionBadRequest( "No agent has been configured." );
+                return ActionBadRequest( refusal );
             }
 
             if ( !agentCache.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
@@ -1025,12 +1032,12 @@ namespace Rock.Blocks.AI
         [BlockAction]
         public async Task<BlockActionResult> DeleteAnchor( string sessionIdKey, int entityTypeId )
         {
-            var agentCache = GetConfiguredAgent();
+            var agentCache = GetConfiguredAgent( out var refusal );
             var sessionId = IdHasher.Instance.GetId( sessionIdKey ) ?? 0;
 
             if ( agentCache == null )
             {
-                return ActionBadRequest( "No agent has been configured." );
+                return ActionBadRequest( refusal );
             }
 
             if ( !agentCache.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )

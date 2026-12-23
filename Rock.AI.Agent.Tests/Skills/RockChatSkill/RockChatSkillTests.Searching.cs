@@ -181,6 +181,12 @@ public partial class RockChatSkillTests
         _platform.On( "chat_list_directory", a => new JObject { ["channels"] = new JArray( new JObject { ["channel_id"] = garden.ToString(), ["name"] = "Garden" } ) } );
 
         Assert.AreEqual( "Garden", Conversations( await Skill().SearchConversations( "gard" ) ).Single().Name );
+
+        // A full page of the church's channels is not all of them.
+        const string more = "There may be more channels of that name.";
+        Assert.IsFalse( Json( await Skill().SearchConversations( "gard" ) ).Contains( more ) );
+        _platform.On( "chat_list_directory", a => new JObject { ["channels"] = new JArray( Enumerable.Range( 0, 100 ).Select( i => new JObject { ["channel_id"] = Guid.NewGuid().ToString() } ) ) } );
+        StringAssert.Contains( Json( await Skill().SearchConversations( "gard" ) ), more );
     }
 
     [TestMethod]
