@@ -48,6 +48,23 @@ namespace Rock.Tests.Communication.Chat.Platform.Doors
     [TestClass]
     public class ChatBotDoorTests
     {
+        /// <summary>
+        /// The database each call says it comes from, which no test here has.
+        /// </summary>
+        private IDisposable _database;
+
+        [TestInitialize]
+        public void NameTheDatabase()
+        {
+            _database = ChatPlatformConfigurationService.OverrideDatabaseIdentity( "LIVE-SQL/Rock" );
+        }
+
+        [TestCleanup]
+        public void ForgetTheDatabase()
+        {
+            _database.Dispose();
+        }
+
         private const int BotPersonId = 77;
 
         private static readonly Guid FirstQueued = new Guid( "c0000001-0000-4000-8000-000000000001" );

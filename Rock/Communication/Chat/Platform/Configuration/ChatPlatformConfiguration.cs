@@ -210,7 +210,9 @@ namespace Rock.Communication.Chat.Platform.Configuration
         public DateTimeOffset? OpeningSince { get; set; }
 
         /// <summary>
-        /// Whether the platform must still be told to close chat before anything else is asked of it.
+        /// Whether the platform must still be told to close chat before anything else is asked of it. It is
+        /// told once for each closing, since each ends the proof of the copies read before. Whether
+        /// everything begun before has ended is then only asked.
         /// </summary>
         public bool IsClosingOwed { get; set; }
 

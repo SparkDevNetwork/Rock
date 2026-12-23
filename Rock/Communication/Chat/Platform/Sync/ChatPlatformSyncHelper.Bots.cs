@@ -499,23 +499,26 @@ namespace Rock.Communication.Chat.Platform.Sync
 
                     var content = new StringContent( request.ToString( Formatting.None ), Encoding.UTF8, "application/json" );
 
-                    isSent = true;
-
-                    using ( var message = BuildDataRequest( path, content ) )
-                    using ( var response = await _httpClient.SendAsync( message, cancellationToken ).ConfigureAwait( false ) )
+                    using ( var message = BuildSyncRequest( path, content ) )
                     {
-                        var text = response.Content == null ? null : await response.Content.ReadAsStringAsync().ConfigureAwait( false );
-                        var body = ReadJson( text );
+                        isSent = true;
 
-                        if ( response.IsSuccessStatusCode )
+                        using ( var response = await _httpClient.SendAsync( message, cancellationToken ).ConfigureAwait( false ) )
                         {
-                            return BotCall<JToken>.Ok( body );
+                            var text = response.Content == null ? null : await response.Content.ReadAsStringAsync().ConfigureAwait( false );
+                            var body = ReadJson( text );
+
+                            if ( response.IsSuccessStatusCode )
+                            {
+                                return BotCall<JToken>.Ok( body );
+                            }
+
+                            NoteRefusal( ( string ) ( body as JObject )?["message"] );
+                            var failure = "the chat platform refused the call: HTTP " + ( int ) response.StatusCode;
+
+                            // A gateway that gave up waiting says nothing of what the platform behind it did.
+                            return ReadBotRefusal( body ) ?? ( ( int ) response.StatusCode >= 500 ? BotCall<JToken>.Lost( failure ) : BotCall<JToken>.Failed( failure ) );
                         }
-
-                        var failure = "the chat platform refused the call: HTTP " + ( int ) response.StatusCode;
-
-                        // A gateway that gave up waiting says nothing of what the platform behind it did.
-                        return ReadBotRefusal( body ) ?? ( ( int ) response.StatusCode >= 500 ? BotCall<JToken>.Lost( failure ) : BotCall<JToken>.Failed( failure ) );
                     }
                 }
                 catch ( Exception exception )

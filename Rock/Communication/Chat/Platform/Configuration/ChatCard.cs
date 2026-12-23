@@ -99,6 +99,10 @@ namespace Rock.Communication.Chat.Platform.Configuration
             {
                 bag.Problem = configuration.DoorFailure == null ? null : UnansweredSentence;
             }
+            else if ( state == ChatState.Paused )
+            {
+                bag.Problem = configuration.PausedSentence;
+            }
 
             return bag;
         }

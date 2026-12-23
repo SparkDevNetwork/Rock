@@ -87,6 +87,10 @@ namespace Rock.Communication.Chat.Platform.Configuration
         // Also how often an ended subscription is asked about, since nothing else runs then.
         private static readonly TimeSpan LongestDelay = TimeSpan.FromMinutes( 15 );
 
+        // How long after chat was asked to open a copy must begin to open it although Rock has changed
+        // since. A person's patience; an estimate.
+        private static readonly TimeSpan LongestWaitForQuiet = TimeSpan.FromMinutes( 30 );
+
         #endregion Constants
 
         #region Fields
@@ -308,8 +312,10 @@ namespace Rock.Communication.Chat.Platform.Configuration
                     stored.OpeningSince = null;
                     stored.DoorFailure = null;
 
-                    // Whatever Rock believed, an opening may be on its way to the platform.
+                    // Whatever Rock believed, an opening may be on its way to the platform, and only a
+                    // closing keeps it out.
                     stored.IsDoorOpen = true;
+                    stored.IsClosingOwed = true;
                 } );
 
                 ChatShippedObjects.Sleep( context );
@@ -349,8 +355,7 @@ namespace Rock.Communication.Chat.Platform.Configuration
                     stored.IsWanted = true;
                     stored.DoorFailure = null;
 
-                    // Where the platform has not confirmed the closing yet, that comes first.
-                    stored.IsClosingOwed |= stored.IsDoorOpen;
+                    // A closing the platform was not told of yet stays owed, and comes first.
                     ChatPlatformConfigurationService.BeginOpening( context, stored );
                 } );
 
@@ -366,10 +371,11 @@ namespace Rock.Communication.Chat.Platform.Configuration
         /// restored backup.
         /// </summary>
         /// <remarks>
-        /// In this order. The platform closes chat, so that nobody reads and nothing is sent on what it
-        /// held before. It is told this Rock's name, forgets how far Rock had come and stops listening to
-        /// any other Rock. Then a full copy is required, and chat opens only with one read after that:
-        /// the platform itself does not ask when a copy was read.
+        /// In this order. The platform is told this Rock's name, forgets how far Rock had come and stops
+        /// listening to any other Rock; before that it would not take a closing from this one. It closes
+        /// chat, so that nobody reads and nothing is sent on what it held before. Then a full copy is
+        /// required, and chat opens only with one read after that. Until both calls were answered this
+        /// Rock stays paused and sends nothing.
         /// </remarks>
         /// <param name="by">Who presses.</param>
         /// <returns>What became of it. Safe to repeat.</returns>
@@ -388,23 +394,31 @@ namespace Rock.Communication.Chat.Platform.Configuration
 
             var saved = ReadSaved();
 
-            // Somebody else confirmed it since this screen was opened. Telling the platform again would
-            // make it forget the copy it took since, and with it what a later restore is measured against.
-            if ( !saved.IsPaused )
-            {
-                return Joined( saved );
-            }
-
             using ( var client = ClientFor( saved ) )
             using ( var timeout = new CancellationTokenSource( ChatPlatformSyncHelper.PlatformClient.DoorTimeout ) )
             {
+                if ( client != null && !saved.IsPaused )
+                {
+                    // Rock may not have heard yet that the platform names another.
+                    var look = await client.ReadDoorAsync( timeout.Token ).ConfigureAwait( false );
+                    saved = look.Failure == null ? NoteDoor( saved, look.Door ) : saved;
+                }
+
+                // Somebody else confirmed it since this screen was opened. Telling the platform again would
+                // make it forget the copy it took since, and with it what a later restore is measured against.
+                if ( !saved.IsPaused )
+                {
+                    return Joined( saved );
+                }
+
                 if ( client == null )
                 {
                     return Refuse( "Chat is still paused, because this Rock cannot read the signing key it was given for chat. That happens when Rock moves without its encryption key." );
                 }
 
-                var closed = await client.CloseDoorAsync( timeout.Token ).ConfigureAwait( false );
-                var failure = closed.Failure ?? await client.SetRockAsync( identity, timeout.Token ).ConfigureAwait( false );
+                var failure = await client.SetRockAsync( identity, timeout.Token ).ConfigureAwait( false );
+                var closed = failure == null ? await client.CloseDoorAsync( timeout.Token ).ConfigureAwait( false ) : null;
+                failure = failure ?? closed.Failure;
 
                 if ( failure != null )
                 {
@@ -474,7 +488,10 @@ namespace Rock.Communication.Chat.Platform.Configuration
 
             Continue();
 
-            return Joined( ReadSaved() );
+            // The platform may have answered that chat belongs to another Rock by now.
+            var now = ReadSaved();
+
+            return now.State == ChatState.Paused ? Refuse( now.PausedSentence ) : Joined( now );
         }
 
         #endregion What a person presses
@@ -564,7 +581,7 @@ namespace Rock.Communication.Chat.Platform.Configuration
                         return (true, null);
                     }
 
-                    if ( saved.IsClosingOwed || saved.State == ChatState.Closing )
+                    if ( saved.IsClosingOwed )
                     {
                         return await CloseAsync( client, saved, timeout.Token ).ConfigureAwait( false );
                     }
@@ -574,6 +591,7 @@ namespace Rock.Communication.Chat.Platform.Configuration
                         case ChatState.Opening:
                             return await OpenAsync( client, saved, timeout.Token ).ConfigureAwait( false );
 
+                        case ChatState.Closing:
                         case ChatState.Off:
                         case ChatState.Ended:
                             return await LookAsync( client, saved, timeout.Token ).ConfigureAwait( false );
@@ -631,7 +649,14 @@ namespace Rock.Communication.Chat.Platform.Configuration
             var applied = saved.AppliedSyncCopy;
             var isReady = applied != null && applied.IsAgeListTaken && !( applied.BeganAt <= saved.OpeningSince );
 
-            if ( !isReady )
+            // Somebody removed since that copy began is still in it, so the next one is waited for. A Rock
+            // that changes during every copy would wait for ever: a copy begun this long after chat was
+            // asked to open does open it, and what changed since follows with the next, as it does
+            // whenever chat is on.
+            var isCovered = !( applied?.BeganAt <= saved.SyncRequiredSince )
+                || applied.BeganAt >= saved.OpeningSince + LongestWaitForQuiet;
+
+            if ( !isReady || !isCovered )
             {
                 // The sync calls again when a run ends.
                 return (true, null);
@@ -680,7 +705,8 @@ namespace Rock.Communication.Chat.Platform.Configuration
             {
                 ChatPlatformConfigurationService.Change( context, stored =>
                 {
-                    if ( stored.TenantId != asked.TenantId )
+                    // The second is an answer from before the last closing, which ended what it opened.
+                    if ( stored.TenantId != asked.TenantId || door.Epoch < stored.DoorEpoch )
                     {
                         return;
                     }
@@ -701,13 +727,14 @@ namespace Rock.Communication.Chat.Platform.Configuration
                     else
                     {
                         stored.IsDoorOpen = true;
+                        stored.IsClosingOwed = true;
                     }
                 } );
             }
         }
 
         /// <summary>
-        /// Asks the platform where chat stands while it is off or its subscription has ended.
+        /// Asks the platform where chat stands while it closes, is off or its subscription has ended.
         /// </summary>
         private static async Task<(bool IsDone, TimeSpan? After)> LookAsync( ChatPlatformSyncHelper.PlatformClient client, ChatPlatformConfiguration saved, CancellationToken token )
         {
@@ -758,6 +785,9 @@ namespace Rock.Communication.Chat.Platform.Configuration
                             return;
                         }
 
+                        // An answer from before the last closing says nothing of what came after it.
+                        var isCurrent = door.Epoch >= stored.DoorEpoch;
+
                         wasEnded = stored.State == ChatState.Ended;
                         stored.DoorEpoch = door.Epoch;
                         stored.ServiceEndsAt = door.ServiceEndsAt;
@@ -765,8 +795,16 @@ namespace Rock.Communication.Chat.Platform.Configuration
 
                         if ( !stored.IsWanted )
                         {
-                            // An opening that was on its way when chat was turned off arrived after all.
-                            stored.IsDoorOpen |= door.IsOpen;
+                            if ( door.IsOpen && isCurrent )
+                            {
+                                stored.IsDoorOpen = true;
+                                stored.IsClosingOwed = true;
+                            }
+                            else if ( door.IsSettled && isCurrent && !stored.IsClosingOwed )
+                            {
+                                // Off is only said once nothing begun before the closing is left.
+                                stored.IsDoorOpen = false;
+                            }
                         }
                         else if ( wasEnded ? !door.IsEnded : !door.IsOpen && asked.IsDoorOpen && stored.IsDoorOpen )
                         {

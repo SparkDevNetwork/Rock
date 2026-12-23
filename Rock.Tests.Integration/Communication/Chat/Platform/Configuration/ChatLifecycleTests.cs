@@ -62,7 +62,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Configuration
                 Assert.AreEqual( ChatState.Off, scene.Press( ChatLifecycle.TurnOffAsync ).State );
 
                 Assert.IsFalse( scene.Platform.IsOpen );
-                Assert.AreEqual( 2, scene.Count( SyncPlatformStandIn.ClosePath ), "the first answer said that calls from before it may still run" );
+                Assert.AreEqual( 1, scene.Count( SyncPlatformStandIn.ClosePath ), "each one ends the proof of a copy taken since the one before" );
+                scene.AssertOrder( SyncPlatformStandIn.ClosePath, SyncPlatformStandIn.AccessPath );
                 Assert.IsFalse( Saved().IsOpenToPeople );
                 Assert.AreEqual( 1, Saved().DoorEpoch );
                 Assert.AreEqual( 0, ActiveJobs() );
@@ -156,7 +157,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Configuration
                 using ( var context = new RockContext() )
                 {
                     // As the press leaves it where its server stops at once.
-                    ChatPlatformConfigurationService.Change( context, stored => stored.IsWanted = false );
+                    ChatPlatformConfigurationService.Change( context, stored =>
+                    {
+                        stored.IsWanted = false;
+                        stored.IsClosingOwed = true;
+                    } );
                 }
 
                 scene.Platform.LostPaths.Add( SyncPlatformStandIn.ClosePath );
@@ -213,6 +218,118 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Configuration
 
                 Assert.AreEqual( ChatState.Opening, Saved().State );
                 Assert.IsNotNull( Saved().SyncRequiredSince );
+            }
+        }
+
+        /// <summary>
+        /// A job removes somebody after the copy that is to open chat was read. That copy still has them
+        /// in the room.
+        /// </summary>
+        [TestMethod]
+        public void SomebodyRemovedWhileTheOpeningCopyIsUnderWayIsGoneBeforeChatOpens()
+        {
+            using ( var scene = new Scene() )
+            {
+                scene.Press( ChatLifecycle.TurnOffAsync );
+                scene.Press( ChatLifecycle.TurnOnAsync );
+
+                scene.Platform.OnSubmit = () =>
+                {
+                    scene.Fixture.DeleteMember( scene.Room, scene.Leaver );
+                    RequireSync();
+                };
+                Assert.IsFalse( scene.Run().IsFailure );
+                scene.Platform.OnSubmit = null;
+                var leaver = scene.Fixture.PrimaryAliasGuid( scene.Leaver ).ToString();
+                Assert.IsTrue( scene.LastCopy().Body.Contains( leaver ), "it was read before the removal" );
+
+                Step();
+                Assert.AreEqual( 0, scene.Count( SyncPlatformStandIn.OpenPath ) );
+                Assert.AreEqual( ChatState.Opening, Saved().State );
+
+                Assert.IsFalse( scene.Run().IsFailure );
+                Step();
+                Assert.AreEqual( ChatState.On, Saved().State );
+                Assert.IsFalse( scene.LastCopy().Body.Contains( leaver ) );
+            }
+        }
+
+        /// <summary>
+        /// A job that removes people for hours asks for another copy during each one.
+        /// </summary>
+        [TestMethod]
+        public void ARockThatChangesDuringEveryCopyOpensWithOneBegunHalfAnHourAfterItWasAsked()
+        {
+            using ( var scene = new Scene() )
+            {
+                scene.Press( ChatLifecycle.TurnOffAsync );
+                scene.Press( ChatLifecycle.TurnOnAsync );
+                scene.Platform.OnSubmit = RequireSync;
+
+                for ( var copies = 0; copies < 2; copies++ )
+                {
+                    Assert.IsFalse( scene.Run().IsFailure );
+                    Step();
+                    Assert.AreEqual( ChatState.Opening, Saved().State );
+                }
+
+                using ( var context = new RockContext() )
+                {
+                    ChatPlatformConfigurationService.Change( context, stored => stored.OpeningSince = stored.OpeningSince.Value.AddMinutes( -31 ) );
+                }
+
+                Assert.IsFalse( scene.Run().IsFailure );
+                Step();
+                Assert.AreEqual( ChatState.On, Saved().State );
+                Assert.IsNotNull( Saved().SyncRequiredSince, "what changed during the last copy still follows" );
+            }
+        }
+
+        /// <summary>
+        /// One server sends an opening, and chat is turned off on another before it arrives, or before its
+        /// answer does.
+        /// </summary>
+        [TestMethod]
+        [DataRow( false, false )]
+        [DataRow( false, true )]
+        [DataRow( true, false )]
+        [DataRow( true, true )]
+        public void AnOpeningThatCrossesATurnOffLeavesChatClosed( bool isOnlyTheAnswerLate, bool isTurnedOnAgain )
+        {
+            using ( var scene = new Scene() )
+            {
+                scene.Press( ChatLifecycle.TurnOffAsync );
+                scene.Press( ChatLifecycle.TurnOnAsync );
+                Assert.IsFalse( scene.Run().IsFailure );
+
+                Action turnOff = () =>
+                {
+                    scene.Platform.OnOpen = scene.Platform.OnOpened = null;
+                    Assert.AreEqual( ChatState.Off, scene.Press( ChatLifecycle.TurnOffAsync ).State );
+
+                    if ( isTurnedOnAgain )
+                    {
+                        scene.Press( ChatLifecycle.TurnOnAsync );
+                    }
+                };
+
+                scene.Platform.OnOpen = isOnlyTheAnswerLate ? null : turnOff;
+                scene.Platform.OnOpened = isOnlyTheAnswerLate ? turnOff : null;
+                Step();
+
+                Assert.IsFalse( scene.Platform.IsOpen );
+                Assert.AreEqual( isTurnedOnAgain ? ChatState.Opening : ChatState.Off, Saved().State );
+                Step();
+                Assert.AreEqual( 2, scene.Count( SyncPlatformStandIn.ClosePath ), "once for each time chat was turned off" );
+                Assert.IsFalse( scene.Platform.IsOpen );
+
+                if ( isTurnedOnAgain )
+                {
+                    Assert.IsFalse( scene.Run().IsFailure );
+                    Step();
+                    Assert.AreEqual( ChatState.On, Saved().State );
+                    Assert.AreEqual( "2", scene.LastCopy().DoorEpoch );
+                }
             }
         }
 
@@ -280,11 +397,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Configuration
         #region A Rock that moved, was restored or is another
 
         /// <summary>
-        /// The platform does not ask for this order, so only Rock keeps it: closed before the name
-        /// changes, and opened with a copy read after that alone.
+        /// The platform takes a closing only from the Rock it knows, so the name comes first. Chat opens
+        /// with a copy read after both.
         /// </summary>
         [TestMethod]
-        public void ConfirmedAfterARestoreItClosesThenNamesThisRockThenCopiesThenOpens()
+        public void ConfirmedAfterARestoreItNamesThisRockThenClosesThenCopiesThenOpens()
         {
             using ( var scene = new Scene() )
             {
@@ -303,14 +420,14 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Configuration
                 Assert.IsFalse( scene.Run().IsFailure );
                 Step();
                 Assert.AreEqual( ChatState.On, Saved().State );
-                scene.AssertOrder( SyncPlatformStandIn.ClosePath, SyncPlatformStandIn.SetRockPath, SyncPlatformStandIn.SubmitPath, SyncPlatformStandIn.OpenPath );
+                scene.AssertOrder( SyncPlatformStandIn.SetRockPath, SyncPlatformStandIn.ClosePath, SyncPlatformStandIn.SubmitPath, SyncPlatformStandIn.OpenPath );
             }
         }
 
         [TestMethod]
-        [DataRow( SyncPlatformStandIn.ClosePath, 0 )]
-        [DataRow( SyncPlatformStandIn.SetRockPath, 1 )]
-        public void AConfirmationThePlatformDidNotTakeLeavesChatPaused( string lost, int namings )
+        [DataRow( SyncPlatformStandIn.SetRockPath, 0 )]
+        [DataRow( SyncPlatformStandIn.ClosePath, 1 )]
+        public void AConfirmationThePlatformDidNotTakeLeavesChatPaused( string lost, int closings )
         {
             using ( var scene = new Scene() )
             {
@@ -322,7 +439,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Configuration
                 var pressed = scene.Press( ChatLifecycle.ConfirmMovedAsync );
                 Assert.IsFalse( pressed.IsSuccess );
                 Assert.AreEqual( ChatState.Paused, pressed.State );
-                Assert.AreEqual( namings, scene.Count( SyncPlatformStandIn.SetRockPath ), "it is never named while chat may be open" );
+                Assert.AreEqual( closings, scene.Count( SyncPlatformStandIn.ClosePath ) );
 
                 scene.Platform.LostPaths.Clear();
                 Assert.AreEqual( ChatState.Opening, scene.Press( ChatLifecycle.ConfirmMovedAsync ).State );
@@ -379,18 +496,169 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Configuration
             }
         }
 
+        /// <summary>
+        /// Rock moves and is confirmed on its new server. The old one, still running, has not synced since
+        /// and saves a change of its own.
+        /// </summary>
         [TestMethod]
-        public void AnOrganizationThatNamesNoRockIsOursAndIsNamedOnceACopyWasTaken()
+        public void TheFirstPushOfAnOldRockAfterAMoveIsRefusedAndItsLast()
+        {
+            using ( var scene = new Scene() )
+            {
+                Assert.IsFalse( scene.Run().IsFailure );
+                var old = Stored();
+
+                using ( ChatPlatformConfigurationService.OverrideDatabaseIdentity( "NEW-SQL/Rock" ) )
+                {
+                    Assert.AreEqual( ChatState.Opening, scene.Press( ChatLifecycle.ConfirmMovedAsync ).State );
+                    Assert.IsFalse( scene.Run().IsFailure );
+                    Step();
+                    Assert.AreEqual( ChatState.On, Saved().State );
+                }
+
+                SystemSettings.SetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION, old );
+                Assert.AreEqual( ChatState.On, Saved().State, "the old one has not heard of it" );
+                scene.Override.ResendDelay = TimeSpan.FromMilliseconds( 50 );
+                scene.Platform.Requests.Clear();
+
+                for ( var saves = 0; saves < 2; saves++ )
+                {
+                    using ( ChatSyncProjectionFixture.InsideRequest() )
+                    {
+                        scene.Fixture.AddMember( scene.Room, scene.Fixture.AddPerson( "Returner" ) );
+                    }
+
+                    Assert.IsTrue( scene.Override.WaitForPushes( TimeSpan.FromSeconds( 10 ) ) );
+                    Thread.Sleep( 500 );
+                    Assert.AreEqual( ChatState.Paused, Saved().State );
+                    Assert.IsTrue( Saved().IsHeldByAnotherRock );
+                }
+
+                var pushes = scene.Platform.Requests.Where( r => r.Path == SyncPlatformStandIn.PushPath ).ToList();
+                Assert.AreEqual( ChatPlatformConfigurationService.ReadDatabaseIdentity(), pushes.First().Rock );
+                Assert.IsTrue( pushes.Count <= 2, "one save pushes a person and their membership, and nothing is sent again" );
+                Assert.IsTrue( scene.Run().IsFailure );
+                Assert.IsTrue( scene.Platform.IsOpen, "the other Rock's chat goes on" );
+            }
+        }
+
+        /// <summary>
+        /// The other calls an old Rock may make before it hears of the move.
+        /// </summary>
+        [TestMethod]
+        public void AnOldRockThatTurnsChatOffAfterAMoveIsToldThatChatIsAnothers()
+        {
+            using ( var scene = new Scene() )
+            {
+                scene.Platform.RockIdentity = "NEW-SQL/Rock";
+
+                var pressed = scene.Press( ChatLifecycle.TurnOffAsync );
+
+                Assert.IsFalse( pressed.IsSuccess );
+                Assert.AreEqual( ChatPlatformConfiguration.HeldByAnotherRockSentence, pressed.Message );
+                Assert.AreEqual( ChatState.Paused, pressed.State );
+                Assert.IsTrue( Step().IsDone );
+                Assert.AreEqual( 1, scene.Count( SyncPlatformStandIn.ClosePath ) );
+                Assert.IsTrue( scene.Platform.IsOpen );
+            }
+        }
+
+        /// <summary>
+        /// The old server's events job would claim reports and emails that wait for the new one.
+        /// </summary>
+        [TestMethod]
+        public void TheEventsJobOfAnOldRockClaimsOnceIsRefusedAndStopsQuietly()
+        {
+            using ( var scene = new Scene() )
+            {
+                scene.Platform.RockIdentity = "NEW-SQL/Rock";
+
+                for ( var runs = 0; runs < 2; runs++ )
+                {
+                    var job = new ChatPlatformEvents();
+                    job.Execute();
+                    StringAssert.Contains( job.Result, ChatPlatformConfiguration.HeldByAnotherRockSentence );
+                }
+
+                Assert.AreEqual( 1, scene.Platform.Requests.Count( r => r.Path == "/rest/v1/rpc/chat_rock_events_claim" ) );
+
+                using ( var context = new RockContext() )
+                {
+                    var card = ChatCard.Read( context, true );
+                    Assert.AreEqual( "Paused", card.State );
+                    Assert.AreEqual( ChatPlatformConfiguration.HeldByAnotherRockSentence, card.Problem );
+                }
+            }
+        }
+
+        /// <summary>
+        /// The platform names another Rock although this one never moved, so nothing here but the refusal
+        /// says that there is something to confirm.
+        /// </summary>
+        [TestMethod]
+        public void ARockRefusedAlthoughItNeverMovedMayBeConfirmedAndGoesOn()
+        {
+            using ( var scene = new Scene() )
+            {
+                scene.Platform.RockIdentity = "OTHER-SQL/Rock";
+                Assert.IsFalse( Saved().IsPaused );
+
+                Assert.AreEqual( ChatState.Opening, scene.Press( ChatLifecycle.ConfirmMovedAsync ).State, "before any call was refused" );
+                Assert.AreEqual( ChatPlatformConfigurationService.ReadDatabaseIdentity(), scene.Platform.RockIdentity );
+                Assert.IsFalse( scene.Run().IsFailure );
+                Step();
+                Assert.AreEqual( ChatState.On, Saved().State );
+
+                scene.Platform.RockIdentity = "OTHER-SQL/Rock";
+                Assert.IsFalse( scene.Press( ChatLifecycle.TurnOffAsync ).IsSuccess );
+                Assert.AreEqual( ChatState.Paused, Saved().State );
+                Assert.AreEqual( ChatState.Closing, scene.Press( ChatLifecycle.ConfirmMovedAsync ).State, "it was turned off meanwhile" );
+                Step();
+                Assert.AreEqual( ChatState.Off, Saved().State );
+                Assert.IsFalse( scene.Platform.IsOpen );
+            }
+        }
+
+        /// <summary>
+        /// The move is confirmed after the old Rock asked whose chat it is, and before its copy arrives.
+        /// </summary>
+        [TestMethod]
+        public void ACopyThatCrossesAMoveIsRefused()
+        {
+            using ( var scene = new Scene() )
+            {
+                scene.Platform.IsRockLearnedFirst = true;
+                scene.Platform.OnAccess = () => scene.Platform.RockIdentity = "NEW-SQL/Rock";
+
+                var run = scene.Run();
+
+                Assert.IsTrue( run.IsFailure );
+                StringAssert.Contains( run.Message, ChatPlatformConfiguration.HeldByAnotherRockSentence );
+                Assert.AreEqual( 1, scene.Count( SyncPlatformStandIn.SubmitPath ) );
+                Assert.AreEqual( 0, scene.Count( SyncPlatformStandIn.KeptOutPath ) );
+                Assert.AreEqual( ChatState.Paused, Saved().State );
+            }
+        }
+
+        /// <summary>
+        /// The first copy names this Rock, and a backup is restored before the next.
+        /// </summary>
+        [TestMethod]
+        public void ABackupRestoredRightAfterTheCopyThatNamedThisRockIsNoticed()
         {
             using ( var scene = new Scene() )
             {
                 scene.Platform.RockIdentity = null;
 
                 Assert.IsFalse( scene.Run().IsFailure );
-
                 Assert.AreEqual( ChatPlatformConfigurationService.ReadDatabaseIdentity(), scene.Platform.RockIdentity );
-                scene.AssertOrder( SyncPlatformStandIn.SubmitPath, SyncPlatformStandIn.SetRockPath );
+                Assert.AreEqual( 0, scene.Count( SyncPlatformStandIn.SetRockPath ), "only an administrator's word makes the platform forget how far Rock had come" );
                 Assert.AreEqual( ChatState.On, Saved().State );
+
+                scene.Platform.RockGoesOn();
+                Assert.IsTrue( scene.Run().IsFailure );
+                Assert.AreEqual( ChatState.Paused, Saved().State );
+                Assert.IsTrue( Saved().IsPausedAfterRestore );
             }
         }
 
@@ -558,6 +826,14 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Configuration
             }
         }
 
+        private static void RequireSync()
+        {
+            using ( var context = new RockContext() )
+            {
+                ChatPlatformSyncHelper.RequireSync( context );
+            }
+        }
+
         private static string Stored()
         {
             return SystemSettings.GetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION );
@@ -650,6 +926,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Configuration
             public int Count( string path )
             {
                 return Platform.Requests.Count( r => r.Path == path );
+            }
+
+            public RecordedRequest LastCopy()
+            {
+                return Platform.Requests.Last( r => r.Path == SyncPlatformStandIn.SubmitPath );
             }
 
             /// <summary>

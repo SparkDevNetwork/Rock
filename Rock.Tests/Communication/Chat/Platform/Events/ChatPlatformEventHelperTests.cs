@@ -102,7 +102,19 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
         public void ForgetHandledIds()
         {
             ChatPlatformEventHelper.ForgetHandledIds();
+            _database = ChatPlatformConfigurationService.OverrideDatabaseIdentity( "LIVE-SQL/Rock" );
         }
+
+        [TestCleanup]
+        public void ForgetTheDatabase()
+        {
+            _database.Dispose();
+        }
+
+        /// <summary>
+        /// The database each call says it comes from, which no test here has.
+        /// </summary>
+        private IDisposable _database;
 
         #endregion Setup
 

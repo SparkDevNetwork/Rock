@@ -364,10 +364,10 @@ SELECT COALESCE(
                 stored.IsHeldByAnotherRock = false;
                 stored.DoorEpoch = door.Epoch;
                 stored.DoorFailure = null;
+                stored.IsClosingOwed = false;
 
                 if ( stored.IsWanted )
                 {
-                    stored.IsClosingOwed = false;
                     BeginOpening( context, stored );
                 }
                 else
@@ -669,6 +669,16 @@ SELECT COALESCE(
                     stored.IsClosingOwed = true;
                 }
             } ).IsPausedAfterRestore;
+        }
+
+        /// <summary>
+        /// Pauses chat where the platform refused a call because the organization's chat belongs to another
+        /// Rock. Nothing is owed to the platform from then on, a closing included: it is the other's.
+        /// </summary>
+        /// <param name="tenantId">The tenant the call was made for.</param>
+        internal static void PauseForAnotherRock( Guid? tenantId )
+        {
+            Change( stored => stored.IsHeldByAnotherRock |= stored.TenantId == tenantId );
         }
 
         /// <summary>

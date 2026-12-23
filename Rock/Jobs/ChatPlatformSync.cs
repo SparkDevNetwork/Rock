@@ -476,10 +476,14 @@ namespace Rock.Jobs
                     };
                 }
 
-                // Only once the copy was taken, since naming this Rock forgets what a restored one is told by.
-                if ( acknowledgement.Status == ChatPlatformSyncHelper.SubmissionStatus.Accepted && door != null && door.RockIdentity.IsNullOrWhiteSpace() )
+                // The client has paused chat already. The list of people kept out is the other Rock's too.
+                if ( acknowledgement.ErrorCode == ChatPlatformSyncHelper.OtherRockCode )
                 {
-                    client.NameRock( ChatPlatformConfigurationService.ReadDatabaseIdentity() );
+                    return new RunResult
+                    {
+                        IsFailure = true,
+                        Message = "Nothing was taken. " + ChatPlatformConfiguration.HeldByAnotherRockSentence
+                    };
                 }
 
                 ChatPlatformSyncHelper.Outcome polled = null;

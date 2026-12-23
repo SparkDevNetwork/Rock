@@ -325,6 +325,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                             continue;
                         }
 
+                        NoteRefusal( ( string ) body?["error_code"] ?? ( string ) body?["message"] );
                         read( response, statusCode, body );
                         return null;
                     }
@@ -444,7 +445,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                 string problem = null;
 
                 var unreached = SendWithRetry(
-                    () => BuildDataRequest( AccessPath, new StringContent( "{}", Encoding.UTF8, "application/json" ) ),
+                    () => BuildSyncRequest( AccessPath, new StringContent( "{}", Encoding.UTF8, "application/json" ) ),
                     ( response, statusCode, body ) =>
                     {
                         answer = response.IsSuccessStatusCode ? ReadDoorAnswer( body ) : null;
@@ -472,7 +473,9 @@ namespace Rock.Communication.Chat.Platform.Sync
             }
 
             /// <summary>
-            /// Closes the church's chat to people and stops what it sends. Safe to repeat.
+            /// Closes the church's chat to people and stops what it sends. Each call counts as a closing
+            /// and ends the proof of every copy read before it, so it is made again only where its answer
+            /// was lost. <see cref="ReadDoorAsync"/> says when nothing begun before is left.
             /// </summary>
             /// <param name="cancellationToken">Ends the call.</param>
             /// <returns>The door, closed, or why it is not known to be.</returns>
@@ -551,7 +554,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                         var content = new ByteArrayContent( payload.Array, payload.Offset, payload.Count );
                         content.Headers.ContentType = new MediaTypeHeaderValue( "text/plain" ) { CharSet = "utf-8" };
 
-                        var request = BuildDataRequest( SubmitPath, content );
+                        var request = BuildSyncRequest( SubmitPath, content );
 
                         foreach ( var header in headers )
                         {
@@ -618,13 +621,13 @@ namespace Rock.Communication.Chat.Platform.Sync
             {
                 RefreshTokenIfExpiring();
 
-                var body = new JObject { ["p_submission_id"] = submissionId.ToString() };
-                var content = new StringContent( body.ToString( Formatting.None ), Encoding.UTF8, "application/json" );
+                var question = new JObject { ["p_submission_id"] = submissionId.ToString() };
+                var content = new StringContent( question.ToString( Formatting.None ), Encoding.UTF8, "application/json" );
 
                 HttpResponseMessage response;
                 try
                 {
-                    response = _httpClient.SendAsync( BuildDataRequest( StatusPath, content ) ).GetAwaiter().GetResult();
+                    response = _httpClient.SendAsync( BuildSyncRequest( StatusPath, content ) ).GetAwaiter().GetResult();
                 }
                 catch
                 {
@@ -634,8 +637,14 @@ namespace Rock.Communication.Chat.Platform.Sync
 
                 using ( response )
                 {
+                    var body = ReadBody( response );
+                    if ( !response.IsSuccessStatusCode )
+                    {
+                        NoteRefusal( ( string ) body?["message"] );
+                    }
+
                     // A status this build does not know is no read at all.
-                    var outcome = ReadOutcome( ReadBody( response ), submissionId );
+                    var outcome = ReadOutcome( body, submissionId );
 
                     return outcome != null && outcome.Status.HasValue ? outcome : null;
                 }
@@ -669,7 +678,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                     // platform parses it on the way in.
                     var content = new StringContent( push.Body.ToString( Formatting.None ), Encoding.UTF8, "application/json" );
 
-                    using ( var request = BuildDataRequest( PushPath, content ) )
+                    using ( var request = BuildSyncRequest( PushPath, content ) )
                     {
                         request.Headers.TryAddWithoutValidation( ReadTimeHeader, FormatReadTime( push.ReadAtUtc ) );
                         request.Headers.TryAddWithoutValidation( ContractHeader, ChatWireContract.ComputedHash );
@@ -690,6 +699,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                             var code = ( string ) body?["message"] ?? ( string ) body?["code"] ?? "HTTP " + ( int ) response.StatusCode;
 
                             LogPushFailure( new InvalidOperationException( "The chat platform refused an immediate chat sync push: " + code ) );
+                            NoteRefusal( code );
 
                             if ( code == "sync.bad_header" || code == "sync.stale_read" )
                             {
@@ -720,8 +730,8 @@ namespace Rock.Communication.Chat.Platform.Sync
 
             /// <summary>
             /// Whether an answer says that no push would be taken now: nothing behind the gateway
-            /// answers, or the platform takes nothing from this church until a setting, a release or
-            /// a clock is put right.
+            /// answers, or the platform takes nothing from this Rock until a setting, a release or a
+            /// clock is put right, or somebody confirms that chat belongs to it.
             /// </summary>
             /// <param name="status">The response's status.</param>
             /// <param name="code">The code the platform named.</param>
@@ -733,6 +743,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                     case "sync.kill_switch":
                     case "sync.contract_mismatch":
                     case "sync.future_read":
+                    case OtherRockCode:
                         return true;
                 }
 
@@ -804,7 +815,7 @@ namespace Rock.Communication.Chat.Platform.Sync
 
                     var content = new StringContent( request.ToString( Formatting.None ), Encoding.UTF8, "application/json" );
 
-                    using ( var message = BuildDataRequest( SystemMessagePath, content ) )
+                    using ( var message = BuildSyncRequest( SystemMessagePath, content ) )
                     using ( var response = await _httpClient.SendAsync( message, cancellationToken ).ConfigureAwait( false ) )
                     {
                         var answer = await ReadBodyAsync( response ).ConfigureAwait( false );
@@ -818,6 +829,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                         // A refusal names its code in the message, its sentence in the hint and the
                         // text for a log in the details, as the data API reports a raise.
                         var code = ( string ) answer?["message"] ?? "HTTP " + ( int ) response.StatusCode;
+                        NoteRefusal( code );
                         var sentence = ( string ) answer?["hint"] ?? ( string ) answer?["details"] ?? "the chat platform refused the post";
 
                         return (null, code, sentence);
@@ -860,8 +872,9 @@ namespace Rock.Communication.Chat.Platform.Sync
             }
 
             /// <summary>
-            /// Names the Rock this church belongs to, after staff said that it moved or was restored,
-            /// which also makes the platform take its next full copy whatever came before it.
+            /// Names the Rock this church belongs to, after a Rock administrator said that it moved or was
+            /// restored, which also makes the platform take its next full copy whatever came before it.
+            /// Never without that word: a restore would then go unnoticed.
             /// </summary>
             /// <param name="identity">The database Rock runs on.</param>
             /// <param name="cancellationToken">Ends the call when its time is up.</param>
@@ -877,28 +890,6 @@ namespace Rock.Communication.Chat.Platform.Sync
                 return ( string ) ( answer.Body as JObject )?["rock_identity"] == identity
                     ? null
                     : "the chat platform did not answer with the Rock it was given";
-            }
-
-            /// <summary>
-            /// Names the Rock of an organization the platform holds no name for, as one set up before it
-            /// kept them. Where the call fails, the next full copy finds it unnamed and tries again.
-            /// </summary>
-            /// <param name="identity">The database Rock runs on, or null where it could not be read.</param>
-            public void NameRock( string identity )
-            {
-                if ( identity.IsNullOrWhiteSpace() )
-                {
-                    return;
-                }
-
-                using ( var timeout = new CancellationTokenSource( DoorTimeout ) )
-                {
-                    var failure = Task.Run( () => SetRockAsync( identity, timeout.Token ) ).GetAwaiter().GetResult();
-                    if ( failure != null )
-                    {
-                        Rock.Model.ExceptionLogService.LogException( new InvalidOperationException( "Rock could not tell the chat platform which Rock this is, because " + failure ) );
-                    }
-                }
             }
 
             /// <summary>
@@ -921,7 +912,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                     {
                         RefreshTokenIfExpiring();
 
-                        var request = BuildDataRequest( KeptOutPath, new StringContent( people, Encoding.UTF8, "application/json" ) );
+                        var request = BuildSyncRequest( KeptOutPath, new StringContent( people, Encoding.UTF8, "application/json" ) );
                         request.Headers.TryAddWithoutValidation( ReadTimeHeader, FormatReadTime( readAtUtc ) );
 
                         if ( afterSubmissionId.HasValue )
@@ -1072,7 +1063,7 @@ namespace Rock.Communication.Chat.Platform.Sync
 
                     var content = new StringContent( request.ToString( Formatting.None ), Encoding.UTF8, "application/json" );
 
-                    using ( var message = BuildDataRequest( path, content ) )
+                    using ( var message = BuildSyncRequest( path, content ) )
                     using ( var response = await _httpClient.SendAsync( message, cancellationToken ).ConfigureAwait( false ) )
                     {
                         var text = response.Content == null ? null : await response.Content.ReadAsStringAsync().ConfigureAwait( false );
@@ -1101,6 +1092,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                         // A refusal names its code in the message, as the data API reports a raise.
                         var refusal = ( string ) ( body as JObject )?["message"];
                         var code = refusal ?? "HTTP " + ( int ) response.StatusCode;
+                        NoteRefusal( refusal );
 
                         return (null, "the chat platform refused the call: " + code, refusal, ( string ) ( body as JObject )?["details"]);
                     }
@@ -1262,6 +1254,48 @@ namespace Rock.Communication.Chat.Platform.Sync
                 var request = new HttpRequestMessage( HttpMethod.Post, Url( ExchangePath ) );
                 request.Headers.TryAddWithoutValidation( "Authorization", "Bearer " + churchToken );
                 request.Headers.TryAddWithoutValidation( "apikey", _configuration.PublishableKey );
+
+                return request;
+            }
+
+            /// <summary>
+            /// Pauses chat where the platform refused a call because the organization's chat belongs to
+            /// another Rock, so this one sends nothing more and drops what it still owed. One that could
+            /// not be stored is learned again from the next refusal.
+            /// </summary>
+            /// <param name="code">The code the platform refused with, or null.</param>
+            private void NoteRefusal( string code )
+            {
+                if ( code != OtherRockCode )
+                {
+                    return;
+                }
+
+                try
+                {
+                    ChatPlatformConfigurationService.PauseForAnotherRock( _configuration.TenantId );
+                }
+                catch ( Exception exception )
+                {
+                    Rock.Model.ExceptionLogService.LogException( exception );
+                }
+            }
+
+            /// <summary>
+            /// A data call made as the church rather than as a person, which says which Rock it comes
+            /// from: the platform takes nothing from one that chat no longer belongs to.
+            /// </summary>
+            /// <exception cref="InvalidOperationException">Rock cannot say which it is, so nothing may be sent.</exception>
+            private HttpRequestMessage BuildSyncRequest( string path, HttpContent content )
+            {
+                var identity = ChatPlatformConfigurationService.ReadDatabaseIdentity();
+                if ( identity.IsNullOrWhiteSpace() )
+                {
+                    throw new InvalidOperationException( "Rock could not read which database it runs on, so nothing was sent." );
+                }
+
+                var request = BuildDataRequest( path, content );
+                request.Headers.TryAddWithoutValidation( RockHeader, Uri.EscapeDataString( identity ) );
 
                 return request;
             }

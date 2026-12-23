@@ -88,6 +88,13 @@ namespace Rock.Jobs
                     } );
             }
 
+            if ( report.IsFailure && ChatPlatformConfigurationService.Read().IsHeldByAnotherRock )
+            {
+                // Learned from the platform's answer just now. The events are the other Rock's to deliver.
+                Result = ChatPlatformConfiguration.HeldByAnotherRockSentence;
+                return;
+            }
+
             Result = report.Describe();
 
             if ( report.IsFailure )
