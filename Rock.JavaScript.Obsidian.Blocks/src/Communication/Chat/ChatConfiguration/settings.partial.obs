@@ -74,7 +74,7 @@
                                 enhanceForLongLists
                                 :disabled="isLocked" />
 
-                <p>
+                <p :class="isTemplateShown ? '' : 'margin-b-none'">
                     <a href="#" class="text-info" role="button" :aria-expanded="isTemplateShown" @click.prevent="isTemplateShown = !isTemplateShown">
                         <i class="ti" :class="isTemplateShown ? 'ti-chevron-up' : 'ti-chevron-down'"></i> Profile Card Template
                     </a>

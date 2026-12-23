@@ -10,7 +10,7 @@
              :data-key="item.key"
              :style="index ? laterItemStyle : itemStyle">
             <span style="flex: 1 1 240px;">{{ item.text }}</span>
-            <a v-if="item.action && item.url" class="btn btn-default btn-sm" :href="item.url">{{ item.action }}</a>
+            <a v-if="item.action && item.url" class="btn btn-default btn-sm" style="color: var(--color-interface-strong);" :href="item.url">{{ item.action }}</a>
             <RockButton v-else-if="item.action" :btnType="BtnType.Default" :btnSize="BtnSize.Small" @click="emit('act', item.key)">{{ item.action }}</RockButton>
         </div>
     </NotificationBox>

@@ -78,8 +78,8 @@
                                :modelValue="configuration.chatUrl"
                                label="Chat Address"
                                help="Share this link on your website, in an email or in your mobile app. Rock adds it nowhere by itself.">
-                <div class="d-flex" style="gap: var(--spacing-small); max-width: 560px;">
-                    <input class="form-control" readonly :value="configuration.chatUrl" aria-label="Chat Address" />
+                <div class="d-flex flex-wrap" style="gap: var(--spacing-small); max-width: 560px;">
+                    <input class="form-control" style="flex: 1 1 200px; width: auto;" readonly :value="configuration.chatUrl" aria-label="Chat Address" />
                     <CopyButton :value="configuration.chatUrl" :btnType="BtnType.Default"><i class="ti ti-clipboard"></i> Copy Link</CopyButton>
                 </div>
             </StaticFormControl>
