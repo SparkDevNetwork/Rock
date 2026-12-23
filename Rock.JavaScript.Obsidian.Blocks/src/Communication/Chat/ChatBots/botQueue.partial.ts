@@ -95,6 +95,8 @@ export function notPostedWords(post: QueuedPost, botName: string): string | null
             return "It has a word that isn't allowed in chat.";
         case "late":
             return "It was over an hour late.";
+        case "chat_was_off":
+            return "Chat was turned off.";
     }
 }
 

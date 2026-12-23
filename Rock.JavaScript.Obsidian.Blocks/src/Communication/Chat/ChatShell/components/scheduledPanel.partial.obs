@@ -145,6 +145,7 @@
     function reason(row: ScheduledRow): string | null {
         switch (row.not_posted_reason) {
             case "late": return "It was over an hour late.";
+            case "chat_was_off": return "Chat was turned off.";
             case "listed_word": return "It has a word that isn't allowed in chat.";
             case "cannot_post": return row.channel
                 ? `You can no longer post in ${row.channel.name || props.roomTitles[row.channel.channel_id] || "this conversation"}.`

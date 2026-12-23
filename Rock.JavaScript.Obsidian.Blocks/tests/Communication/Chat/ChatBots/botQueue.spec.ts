@@ -69,7 +69,8 @@ describe("why a scheduled post did not go out", () => {
         ["off", "Chip was turned off."],
         ["cannot_post", "Ted Decker can no longer post in Prayer Requests."],
         ["listed_word", "It has a word that isn't allowed in chat."],
-        ["late", "It was over an hour late."]
+        ["late", "It was over an hour late."],
+        ["chat_was_off", "Chat was turned off."]
     ];
 
     test.each(reasons)("%s", (notPostedReason, words) => {

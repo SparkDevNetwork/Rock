@@ -67,7 +67,7 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatBots
         public string ScheduledBy { get; set; }
 
         /// <summary>
-        /// Gets or sets why it did not post, one of off, cannot_post, listed_word and late; null while it waits.
+        /// Gets or sets why it did not post, one of off, cannot_post, listed_word, late and chat_was_off; null while it waits.
         /// </summary>
         public string NotPostedReason { get; set; }
 

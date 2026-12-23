@@ -70,7 +70,7 @@ export type BotPost = {
 };
 
 /** Why a scheduled post did not go out at its time. */
-export type NotPostedReason = "off" | "cannot_post" | "listed_word" | "late";
+export type NotPostedReason = "off" | "cannot_post" | "listed_word" | "late" | "chat_was_off";
 
 /** One post scheduled as the bot: waiting for its time, or one that did not post. */
 export type QueuedPost = {
