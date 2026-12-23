@@ -136,9 +136,22 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                     Run( handler );
                     Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.Read().State, "somebody answered, and the platform catches up over the next runs" );
 
+                    handler.IsSubmitAnswerLost = true;
+                    Run( handler );
+                    handler.IsSubmitAnswerLost = false;
+                    Run( handler );
+                    Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.Read().State, "a copy whose answer never arrived was this Rock's own too" );
+                    var backup = SystemSettings.GetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION );
+
                     handler.SubmitRefusal = null;
                     Assert.IsFalse( Run( handler ).IsFailure );
-                    Assert.IsFalse( ChatPlatformConfigurationService.Read().IsRestoreConfirmed, "a later restore is asked about again" );
+                    Assert.IsNull( ChatPlatformConfigurationService.Read().SubmissionsSinceRestore, "a later restore is asked about again" );
+
+                    // The backup was taken while the platform still refused, after somebody had answered.
+                    SystemSettings.SetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION, backup );
+                    handler.SubmitRefusal = "sync.marks_regressed";
+                    Run( handler );
+                    Assert.AreEqual( ChatState.Paused, ChatPlatformConfigurationService.Read().State, "what they answered was about an earlier restore" );
                 }
             }
             finally
@@ -553,6 +566,16 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             /// </summary>
             public string SubmitRefusal { get; set; }
 
+            /// <summary>
+            /// Whether the platform records a full copy and its answer never arrives.
+            /// </summary>
+            public bool IsSubmitAnswerLost { get; set; }
+
+            /// <summary>
+            /// The last full copy recorded, as the platform tells of it with the next one.
+            /// </summary>
+            private string _previousOutcome = "null";
+
             public bool IsKeptOutSuperseded { get; set; }
 
             /// <summary>
@@ -585,8 +608,14 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 else if ( path == "/rest/v1/rpc/sync_submit" )
                 {
                     var submissionId = request.Headers.GetValues( "x-sync-submission-id" ).First();
-                    answer = "{\"submission_id\":\"" + submissionId + "\",\"status\":" + ( SubmitRefusal == null ? "\"accepted\",\"error_code\":null," : "\"refused\",\"error_code\":\"" + SubmitRefusal + "\"," )
-                        + "\"previous_outcome\":null,\"sync_backoff_until\":null}";
+                    var outcome = "{\"submission_id\":\"" + submissionId + "\",\"status\":" + ( SubmitRefusal == null ? "\"accepted\",\"error_code\":null" : "\"refused\",\"error_code\":\"" + SubmitRefusal + "\"" );
+                    answer = outcome + ",\"previous_outcome\":" + _previousOutcome + ",\"sync_backoff_until\":null}";
+                    _previousOutcome = outcome + ",\"drained_at\":null}";
+
+                    if ( IsSubmitAnswerLost )
+                    {
+                        throw new HttpRequestException( "The connection was closed." );
+                    }
                 }
                 else if ( path == "/rest/v1/rpc/sync_status" )
                 {

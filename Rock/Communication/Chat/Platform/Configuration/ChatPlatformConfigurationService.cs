@@ -322,7 +322,6 @@ SELECT COALESCE(
             Change( stored =>
             {
                 stored.DatabaseIdentity = identity;
-                stored.IsRestoreConfirmed |= stored.IsPausedAfterRestore;
                 stored.IsPausedAfterRestore = false;
             } );
 
@@ -425,13 +424,37 @@ SELECT COALESCE(
         }
 
         /// <summary>
+        /// Notes a full copy about to be sent while the platform still refuses them after a restore, so
+        /// that it is known as this Rock's own even where its answer never arrives.
+        /// </summary>
+        /// <param name="submissionId">The copy's id.</param>
+        internal static void NoteSubmissionSinceRestore( Guid submissionId )
+        {
+            Change( stored => stored.SubmissionsSinceRestore?.Add( submissionId ) );
+        }
+
+        /// <summary>
         /// Pauses chat where the platform refused a full copy because this Rock went back in time, as
-        /// restoring a backup does, unless somebody already said that chat may go on from it.
+        /// restoring a backup does, unless somebody already said that chat may go on from this restore.
         /// </summary>
         /// <param name="tenantId">The tenant the copy was sent for.</param>
-        internal static void PauseAfterRestore( Guid? tenantId )
+        /// <param name="submissionId">The refused copy's id.</param>
+        /// <param name="previousSubmissionId">The copy the platform had before it, or null where it named none.</param>
+        /// <returns><c>true</c> when chat is paused.</returns>
+        internal static bool PauseAfterRestore( Guid? tenantId, Guid submissionId, Guid? previousSubmissionId )
         {
-            Change( stored => stored.IsPausedAfterRestore |= stored.TenantId == tenantId && !stored.IsRestoreConfirmed );
+            return Change( stored =>
+            {
+                if ( stored.TenantId != tenantId )
+                {
+                    return;
+                }
+
+                var isAnswered = previousSubmissionId.HasValue && stored.SubmissionsSinceRestore?.Contains( previousSubmissionId.Value ) == true;
+
+                stored.IsPausedAfterRestore |= !isAnswered;
+                stored.SubmissionsSinceRestore = new List<Guid> { submissionId };
+            } ).IsPausedAfterRestore;
         }
 
         /// <summary>
@@ -440,7 +463,7 @@ SELECT COALESCE(
         /// </summary>
         internal static void ForgetRestore()
         {
-            Change( stored => stored.IsRestoreConfirmed = false );
+            Change( stored => stored.SubmissionsSinceRestore = null );
         }
 
         /// <summary>
