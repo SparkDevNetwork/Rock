@@ -109,12 +109,13 @@ export function useBotQueue({ data, reading, isOpen, isFeedShown, readNewest, sa
                     : `You blocked ${bot.name}, so your change to its scheduled post wasn't saved.`);
             }
         });
-    const cancelingId = shallowRef<string | null>(null);
-    const canceling = computed(() => comingUp.value.find(one => one.id === cancelingId.value) ?? null);
+    // The version asked about, as a change made since is refused rather than canceled unseen.
+    const cancelAsked = shallowRef<{ id: string, revision: number } | null>(null);
+    const canceling = computed(() => comingUp.value.find(one => one.id === cancelAsked.value?.id) ?? null);
 
     // The question goes with its post, and says why.
     watch(canceling, (now, before) => {
-        if (!now && before && cancelingId.value === before.id) {
+        if (!now && before && cancelAsked.value?.id === before.id) {
             keep();
             if (detail.value) {
                 say(detail.value.bot.idKey, `cancel ${before.id}`, "This message was already sent or canceled.");
@@ -124,12 +125,12 @@ export function useBotQueue({ data, reading, isOpen, isFeedShown, readNewest, sa
 
     function askCancel(post: QueuedPost): void {
         if (!cancels.has(post.id)) {
-            cancelingId.value = post.id;
+            cancelAsked.value = { id: post.id, revision: post.revision };
         }
     }
 
     function keep(): void {
-        cancelingId.value = null;
+        cancelAsked.value = null;
     }
 
     function close(): void {
@@ -179,7 +180,7 @@ export function useBotQueue({ data, reading, isOpen, isFeedShown, readNewest, sa
     /** Cancels the post asked about; a refusal, or an answer that was lost, is said beside what the server then has. */
     async function confirmCancel(): Promise<void> {
         const botIdKey = detail.value?.bot.idKey;
-        const post = canceling.value;
+        const post = canceling.value && cancelAsked.value;
         keep();
         if (!botIdKey || !post || !beginCancel(post.id)) {
             return;

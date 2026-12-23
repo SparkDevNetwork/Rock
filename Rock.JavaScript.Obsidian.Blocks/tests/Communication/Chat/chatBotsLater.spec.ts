@@ -872,7 +872,7 @@ describe("the Chat Bots page, posting later", () => {
             await draw();
         });
 
-        test("covers the words in the open question, and still cancels the post as it now is", async () => {
+        test("covers the words in the open question, and cancels only the post as it was when asked, not a change nobody here has seen", async () => {
             answers.CancelScheduledPost = () => ok("7");
             await draw();
             await row("7").get("[aria-label='Cancel post']").trigger("click");
@@ -884,7 +884,7 @@ describe("the Chat Bots page, posting later", () => {
             expect(question).not.toContain("Scheduled 7");
             document.querySelector<HTMLElement>("[data-testid='cancel-post-confirm']")?.click();
             await flushPromises();
-            expect(callsOf("CancelScheduledPost")).toEqual([expect.objectContaining({ scheduledId: "7", revision: 2 })]);
+            expect(callsOf("CancelScheduledPost")).toEqual([expect.objectContaining({ scheduledId: "7", revision: 1 })]);
             expect(rowIds()).toEqual(["8"]);
         });
 
