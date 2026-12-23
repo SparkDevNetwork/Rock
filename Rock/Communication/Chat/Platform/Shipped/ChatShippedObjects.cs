@@ -64,10 +64,14 @@ namespace Rock.Communication.Chat.Platform.Shipped
         /// </summary>
         private const string AssistantAsleepGuid = "B3C1A0D4-6E0F-4C0B-9C35-0F5E7B7C2D61";
 
-        private static readonly Guid[] _jobs =
+        /// <summary>
+        /// The jobs, each with the class it runs. Staff can give either another one, and it is then
+        /// theirs and no longer chat's.
+        /// </summary>
+        private static readonly Dictionary<Guid, string> _jobs = new Dictionary<Guid, string>
         {
-            SystemGuid.ServiceJob.CHAT_PLATFORM_SYNC_JOB.AsGuid(),
-            SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB.AsGuid()
+            [SystemGuid.ServiceJob.CHAT_PLATFORM_SYNC_JOB.AsGuid()] = typeof( Jobs.ChatPlatformSync ).FullName,
+            [SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB.AsGuid()] = typeof( Jobs.ChatPlatformEvents ).FullName
         };
 
         /// <summary>
@@ -124,7 +128,7 @@ namespace Rock.Communication.Chat.Platform.Shipped
                 var woken = stored.WokenObjectGuids ?? new List<Guid>();
                 var before = stored.StatesBeforeSleep ?? new Dictionary<Guid, int>();
 
-                foreach ( var job in Jobs( context ) )
+                foreach ( var job in ShippedJobs( context ).Where( IsChatsOwn ) )
                 {
                     if ( before.Remove( job.Guid ) || !woken.Contains( job.Guid ) )
                     {
@@ -177,7 +181,7 @@ namespace Rock.Communication.Chat.Platform.Shipped
             {
                 var before = stored.StatesBeforeSleep ?? new Dictionary<Guid, int>();
 
-                foreach ( var job in Jobs( context ).Where( j => j.IsActive == true && !before.ContainsKey( j.Guid ) ) )
+                foreach ( var job in ShippedJobs( context ).Where( j => IsChatsOwn( j ) && j.IsActive == true && !before.ContainsKey( j.Guid ) ) )
                 {
                     before[job.Guid] = 1;
                     job.IsActive = false;
@@ -277,7 +281,8 @@ namespace Rock.Communication.Chat.Platform.Shipped
 
         /// <summary>
         /// Says which of chat's own pages are gone. They are not made anew, since the rules for who may
-        /// open them would be guessed at. A job staff deleted is their choice and is not named.
+        /// open them would be guessed at. A job staff deleted is their choice and is not named. One they
+        /// gave other work is, since chat then goes without it and the list of jobs still shows it.
         /// </summary>
         private static void ReportMissing( RockContext context )
         {
@@ -289,11 +294,21 @@ namespace Rock.Communication.Chat.Platform.Shipped
             {
                 ExceptionLogService.LogException( new Exception( "Chat is on, and pages it ships are missing from this Rock: " + missing.AsDelimited( ", " ) + "." ) );
             }
+
+            foreach ( var job in ShippedJobs( context ).Where( j => !IsChatsOwn( j ) ) )
+            {
+                ExceptionLogService.LogException( new Exception( $"Chat is on, and a job it ships, {job.Guid}, was set to run {job.Class} in place of {_jobs[job.Guid]}. Chat leaves that job alone and goes without it." ) );
+            }
         }
 
-        private static List<ServiceJob> Jobs( RockContext context )
+        private static List<ServiceJob> ShippedJobs( RockContext context )
         {
-            return new ServiceJobService( context ).Queryable().Where( j => _jobs.Contains( j.Guid ) ).ToList();
+            return new ServiceJobService( context ).Queryable().Where( j => _jobs.Keys.Contains( j.Guid ) ).ToList();
+        }
+
+        private static bool IsChatsOwn( ServiceJob job )
+        {
+            return job.Class == _jobs[job.Guid];
         }
 
         private static List<Page> MenuPages( RockContext context )

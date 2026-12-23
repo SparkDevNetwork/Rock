@@ -217,6 +217,44 @@ SELECT @p0, a.[Id], -5, 'View', 'A', 0, g.[Id], NEWID() FROM [AIAgent] a, [Group
         }
 
         [TestMethod]
+        public void AJobStaffGaveOtherWorkIsNeitherStartedNorStopped()
+        {
+            InATransaction( scene =>
+            {
+                scene.Job( EventsJob ).Class = "Rock.Jobs.RockCleanup";
+                scene.Context.SaveChanges();
+
+                scene.TurnOn();
+                Assert.AreEqual( false, scene.Job( EventsJob ).IsActive, "it is not chat's any more" );
+                Assert.AreEqual( true, scene.Job( SyncJob ).IsActive );
+
+                scene.Job( EventsJob ).IsActive = true;
+                scene.Context.SaveChanges();
+                scene.TurnOff();
+                Assert.AreEqual( true, scene.Job( EventsJob ).IsActive );
+            } );
+        }
+
+        [TestMethod]
+        [IsolatedTestDatabase]
+        public void AJobStaffGaveOtherWorkIsReportedAtTheNextStart()
+        {
+            using ( ChatPlatformConfigurationService.OverrideDatabaseIdentity( "LIVE-SQL/Rock" ) )
+            using ( var context = new RockContext() )
+            {
+                var scene = new Scene( context );
+                scene.Job( EventsJob ).Class = "Rock.Jobs.RockCleanup";
+                context.SaveChanges();
+                scene.TurnOn();
+
+                ChatShippedObjects.Reconcile();
+
+                var isReported = System.Threading.SpinWait.SpinUntil( () => scene.Count( "[ExceptionLog] WHERE [Description] LIKE '%chat%' + @p0 + '%'", EventsJob.ToString() ) > 0, TimeSpan.FromSeconds( 20 ) );
+                Assert.IsTrue( isReported, "nobody was told that chat's job does something else" );
+            }
+        }
+
+        [TestMethod]
         public void WhatAnUpdateAddedIsWokenAtTheNextStartOnlyWhereChatIsOn()
         {
             InATransaction( scene =>
