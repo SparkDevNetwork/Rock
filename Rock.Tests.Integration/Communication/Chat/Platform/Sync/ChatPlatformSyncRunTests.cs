@@ -417,7 +417,105 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             }
         }
 
+        /// <summary>
+        /// A row a real platform refuses, told by the run that sent it, whether its answer arrived or
+        /// was lost and the copy sent again after the platform had refused it.
+        /// </summary>
+        [TestMethod]
+        [TestCategory( "ChatPlatformEndToEnd" )]
+        [DataRow( false )]
+        [DataRow( true )]
+        public void ARowARealPlatformRefusesFailsTheRunAndIsNamedEvenWhereTheFirstAnswerWasLost( bool isAnswerLost )
+        {
+            var platform = LocalChatPlatform.FromEnvironment();
+
+            using ( var fixture = new ChatSyncProjectionFixture() )
+            {
+                var configuration = platform.ProvisionChurch();
+                fixture.StoreConfiguration( configuration );
+
+                var channel = fixture.AddChannel( fixture.SharedGroupTypeId, "Hidden room" );
+                var personId = fixture.AddPerson( "HiddenSurname" );
+                fixture.AddMember( channel, personId );
+
+                var road = new RoadWithABadRow( platform, fixture.PrimaryAliasGuid( personId ), isAnswerLost );
+                ChatPlatformSync.RunResult result;
+                using ( var rockContext = new RockContext() )
+                {
+                    result = ChatPlatformSync.Run( rockContext, configuration, true, road );
+                }
+
+                TestContext.WriteLine( result.Message );
+                Assert.AreEqual( isAnswerLost ? 2 : 1, road.Submissions );
+                Assert.IsTrue( result.IsFailure, result.Message );
+                StringAssert.Contains( result.Message, "nick_name is blank (person " + personId + ")" );
+                Assert.IsFalse( result.Message.Contains( "Hidden" ), result.Message );
+            }
+        }
+
         #region Support
+
+        /// <summary>
+        /// The road to a real platform. It blanks one person's name in the copy, which the platform
+        /// refuses and Rock no longer sends by itself, waits until the platform has refused it, and
+        /// can then lose the answer.
+        /// </summary>
+        private sealed class RoadWithABadRow : DelegatingHandler
+        {
+            private readonly LocalChatPlatform _platform;
+
+            private readonly Guid _aliasGuid;
+
+            private readonly bool _isAnswerLost;
+
+            public RoadWithABadRow( LocalChatPlatform platform, Guid aliasGuid, bool isAnswerLost ) : base( new HttpClientHandler() )
+            {
+                _platform = platform;
+                _aliasGuid = aliasGuid;
+                _isAnswerLost = isAnswerLost;
+            }
+
+            public int Submissions { get; private set; }
+
+            protected override async Task<HttpResponseMessage> SendAsync( HttpRequestMessage request, CancellationToken cancellationToken )
+            {
+                if ( !request.RequestUri.AbsolutePath.EndsWith( "/sync_submit" ) )
+                {
+                    return await base.SendAsync( request, cancellationToken );
+                }
+
+                Submissions++;
+                var body = JsonConvert.DeserializeObject<JObject>( await request.Content.ReadAsStringAsync(), new JsonSerializerSettings { DateParseHandling = DateParseHandling.None } );
+                body["aliases"].Single( r => ( Guid ) r[0] == _aliasGuid )[2] = string.Empty;
+                request.Content = new StringContent( body.ToString( Formatting.None ), System.Text.Encoding.UTF8, "text/plain" );
+
+                var response = await base.SendAsync( request, cancellationToken );
+                if ( Submissions > 1 )
+                {
+                    return response;
+                }
+
+                // By hand, since a local stack's seed switches the drain's schedule off. More than one
+                // pass, since another church's copy may be waiting there too.
+                var submissionId = request.Headers.GetValues( "x-sync-submission-id" ).Single();
+                var isDrained = false;
+                for ( var pass = 0; pass < 20 && !isDrained; pass++ )
+                {
+                    _platform.RunSql( "select private.chat_sync_drain()" );
+                    isDrained = ( string ) _platform.RunSql( $"select status::text as status from private.chat_sync_history where submission_id = '{submissionId}'" ).Single()["status"] != "accepted";
+                }
+
+                Assert.IsTrue( isDrained, "the platform never reached the copy" );
+
+                if ( _isAnswerLost )
+                {
+                    response.Dispose();
+                    throw new HttpRequestException( "the answer was lost" );
+                }
+
+                return response;
+            }
+        }
 
         private static bool IsKeptOut( LocalChatPlatform platform, Guid tenantId, Guid aliasGuid )
         {

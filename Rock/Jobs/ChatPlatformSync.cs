@@ -391,6 +391,7 @@ namespace Rock.Jobs
                         isManualRun ? ChatPlatformSyncHelper.PollBudget.Manual : ChatPlatformSyncHelper.PollBudget.Scheduled );
                 }
 
+                ChatPlatformSyncHelper.NameRefusedRow( rockContext, acknowledgement );
                 ChatPlatformSyncHelper.NameRefusedRow( rockContext, polled );
                 ChatPlatformSyncHelper.NameRefusedRow( rockContext, acknowledgement.PreviousOutcome );
 

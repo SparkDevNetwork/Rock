@@ -410,17 +410,20 @@ namespace Rock.Communication.Chat.Platform.Sync
                 return (true, "the chat platform refused this restatement" + Reason( acknowledgement.ErrorCode ));
             }
 
-            if ( polled != null && polled.Status.HasValue && polled.Status.Value != SubmissionStatus.Accepted )
+            // A copy sent again because its answer was lost is answered with what became of it since,
+            // which is its outcome exactly as a status read would have found it.
+            var outcome = acknowledgement.Status.Value == SubmissionStatus.Accepted ? polled : acknowledgement;
+            if ( outcome != null && outcome.Status.HasValue && outcome.Status.Value != SubmissionStatus.Accepted )
             {
                 // Replaced inside the poll window, usually by the schedule: the newer submission
                 // carries everything this one would have, so the run did not fail.
-                if ( polled.ErrorCode == SupersededCode )
+                if ( outcome.ErrorCode == SupersededCode )
                 {
-                    return (false, "this restatement was replaced by a newer submission before it was applied" + Reason( polled.ErrorCode ));
+                    return (false, "this restatement was replaced by a newer submission before it was applied" + Reason( outcome.ErrorCode ));
                 }
 
-                return (!IsJobSuccess( polled.Status.Value ),
-                    "this restatement was " + WireValueFor( polled.Status.Value ) + Reason( polled.ErrorCode, polled.ErrorDetail ));
+                return (!IsJobSuccess( outcome.Status.Value ),
+                    "this restatement was " + WireValueFor( outcome.Status.Value ) + Reason( outcome.ErrorCode, outcome.ErrorDetail ));
             }
 
             // Named, so the previous cycle's result is never read as this one's. A previous one still

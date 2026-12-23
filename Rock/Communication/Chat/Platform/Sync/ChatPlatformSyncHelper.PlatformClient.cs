@@ -1152,6 +1152,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                     SubmissionId = ReadGuid( body["submission_id"] ) ?? submissionId,
                     Status = ParseStatus( ( string ) body["status"] ),
                     ErrorCode = errorCode.IsNullOrWhiteSpace() ? null : errorCode,
+                    ErrorDetail = ( string ) body["error_detail"],
                     HttpStatusCode = statusCode,
                     PreviousOutcome = ReadOutcome( body["previous_outcome"] as JObject, Guid.Empty ),
                     SyncBackoffUntil = ReadTime( body["sync_backoff_until"] )
