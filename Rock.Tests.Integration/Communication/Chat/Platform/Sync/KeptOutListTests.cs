@@ -471,7 +471,7 @@ UPDATE [Group] SET [ChatChannelFirstEnabledDateTime] = GETDATE() WHERE [Guid] = 
             var platform = LocalChatPlatform.FromEnvironment();
 
             using ( var fixture = new ChatSyncProjectionFixture() )
-            using ( ChatPlatformSyncHelper.OverrideImmediateSync( new System.Net.Http.HttpClientHandler() ) )
+            using ( ChatPlatformSyncHelper.OverrideImmediateSync( new SharedRoad() ) )
             {
                 var configuration = platform.ProvisionChurch();
                 configuration.MinimumAge = 13;
@@ -552,6 +552,21 @@ UPDATE [Group] SET [ChatChannelFirstEnabledDateTime] = GETDATE() WHERE [Guid] = 
             using ( isInRequest ? ChatSyncProjectionFixture.InsideRequest() : null )
             {
                 scene.SetAge( personId, years );
+            }
+        }
+
+        /// <summary>
+        /// The ordinary transport, left open. The list goes through a client of its own, which closes
+        /// its transport, and the pushes after it share this one.
+        /// </summary>
+        private sealed class SharedRoad : System.Net.Http.DelegatingHandler
+        {
+            public SharedRoad() : base( new System.Net.Http.HttpClientHandler() )
+            {
+            }
+
+            protected override void Dispose( bool disposing )
+            {
             }
         }
 
