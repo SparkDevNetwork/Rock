@@ -521,7 +521,79 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 Assert.AreEqual( 0, scene.Copies.Count );
                 Assert.IsNotNull( ChatPlatformSyncHelper.ReadProgress().RequiredSince );
                 Assert.IsNotNull( ChatPlatformSyncHelper.ReadProgress().Failure );
-                Assert.IsNull( ChatPlatformConfigurationService.Read().LastSyncCopy, "nothing of it began" );
+                Assert.IsNull( ChatPlatformSyncHelper.ReadProgress().AppliedReadAt );
+
+                scene.Platform.AccessFailure = null;
+                Run( scene.Platform, true );
+                Assert.AreEqual( 1, scene.Copies.Count, "the platform knows nothing of the one before, so it is not waited for" );
+                Assert.IsNull( ChatPlatformSyncHelper.ReadProgress().RequiredSince );
+            }
+        }
+
+        /// <summary>
+        /// A copy that names an older closing cannot open chat, so it must never count for a request
+        /// made after that closing.
+        /// </summary>
+        [TestMethod]
+        [DataRow( true )]
+        [DataRow( false )]
+        public void ChatClosedAndTurnedOnWhileARunLearnsTheClosingIsOpenedByACopyThatNamesTheNewOne( bool isLearnedFirst )
+        {
+            using ( var scene = new RequiredSyncScene() )
+            {
+                var moment = default( DateTimeOffset? );
+                scene.Platform.AccessEpoch = 7;
+                scene.Platform.IsAccessLearnedFirst = isLearnedFirst;
+                scene.Platform.OnAccess = () =>
+                {
+                    scene.Platform.OnAccess = null;
+                    scene.Platform.AccessEpoch = 8;
+                    Require();
+                    moment = ChatPlatformSyncHelper.ReadProgress().RequiredSince;
+                };
+
+                scene.Start( false );
+                Run( scene.Platform );
+                Assert.AreEqual( isLearnedFirst ? "7" : "8", scene.Copies.Single().DoorEpoch );
+
+                scene.Start();
+                ChatPlatformSyncHelper.FollowRequiredSync();
+                var progress = WaitUntilApplied();
+
+                Assert.AreEqual( "8", scene.Copies.Last().DoorEpoch );
+                Assert.AreEqual( Guid.Parse( scene.Copies.Last().SubmissionId ), progress.SubmissionId );
+                Assert.IsTrue( progress.AppliedReadAt > moment );
+            }
+        }
+
+        /// <summary>
+        /// The platform may lose a copy it took, and the hourly run that would replace it may be
+        /// switched off.
+        /// </summary>
+        [TestMethod]
+        [DataRow( 20, 0 )]
+        [DataRow( 31, 1 )]
+        public void ACopyNotAppliedAfterTheLongestWaitIsFollowedByANewOne( int minutes, int copies )
+        {
+            using ( var scene = new RequiredSyncScene() )
+            {
+                scene.Start( false );
+                Require();
+                ChatPlatformConfigurationService.BeginSyncCopy( ChatPlatformConfigurationService.Read().TenantId, new ChatSyncCopy { SubmissionId = Guid.NewGuid() } );
+                using ( var rockContext = new RockContext() )
+                {
+                    ChatPlatformConfigurationService.Change( rockContext, stored =>
+                    {
+                        stored.SyncRequiredSince = stored.SyncRequiredSince.Value.AddMinutes( -minutes );
+                        stored.LastSyncCopy.BeganAt = stored.LastSyncCopy.BeganAt.AddMinutes( -minutes );
+                    } );
+                }
+
+                scene.Platform.StatusAnswer = new JObject { ["status"] = "accepted" };
+                Run( scene.Platform, true );
+
+                Assert.AreEqual( copies, scene.Copies.Count );
+                Assert.IsNotNull( ChatPlatformSyncHelper.ReadProgress().RequiredSince );
             }
         }
 
@@ -1282,6 +1354,13 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             public string AccessFailure { get; set; }
 
             /// <summary>
+            /// What happens while it is asked, and whether its answer is from before that.
+            /// </summary>
+            public Action OnAccess { get; set; }
+
+            public bool IsAccessLearnedFirst { get; set; }
+
+            /// <summary>
             /// Whether the platform refuses the church's credential.
             /// </summary>
             public bool IsSignInRefused { get; set; }
@@ -1373,7 +1452,9 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 }
                 else if ( path == AccessPath )
                 {
-                    answer = "{\"is_open\":true,\"reason\":null,\"epoch\":" + AccessEpoch + ",\"settled\":true,\"service_ends_at\":null,\"rock_identity\":null}";
+                    var learned = AccessEpoch;
+                    OnAccess?.Invoke();
+                    answer = "{\"is_open\":true,\"reason\":null,\"epoch\":" + ( IsAccessLearnedFirst ? learned : AccessEpoch ) + ",\"settled\":true,\"service_ends_at\":null,\"rock_identity\":null}";
                 }
                 else if ( path == SubmitPath && BusyAnswers-- > 0 )
                 {

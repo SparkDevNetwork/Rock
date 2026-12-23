@@ -434,12 +434,6 @@ namespace Rock.Communication.Chat.Platform.Configuration
         public DateTimeOffset BeganAt { get; set; }
 
         /// <summary>
-        /// The closing of chat the platform last named before Rock began to read, or null where it
-        /// named none. Never asked again for a copy already begun.
-        /// </summary>
-        public long? DoorEpoch { get; set; }
-
-        /// <summary>
         /// Whether the platform took a list of the people the minimum age keeps out that was read
         /// after it had applied this copy.
         /// </summary>

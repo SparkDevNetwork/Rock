@@ -61,6 +61,11 @@ namespace Rock.Communication.Chat.Platform.Sync
         // longest is well under the hour after which the schedule sends a copy anyway. Estimates.
         private static readonly TimeSpan LongestRequiredSyncDelay = TimeSpan.FromMinutes( 15 );
 
+        // How old a copy may get before a new one is sent though the platform still says it waits, since
+        // the platform can lose one. The shorter waits take 21 minutes, so the next look after them, one
+        // longest wait later, is the first past this. Counted from the copy, so any server can tell.
+        internal static readonly TimeSpan LongestWaitForCopy = LongestRequiredSyncDelay + LongestRequiredSyncDelay;
+
         // Whether this process is a Rock that runs jobs, which a tool or a test is not.
         private static volatile bool _isRockUp;
 

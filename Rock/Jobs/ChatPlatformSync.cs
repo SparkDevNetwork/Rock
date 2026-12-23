@@ -365,33 +365,37 @@ namespace Rock.Jobs
                     };
                 }
 
-                // The schedule sends a copy whatever is waited for, so one the platform lost cannot
-                // hold chat up for longer than that.
-                var covering = isManualRun ? ReadCoveringCopy( configuration.TenantId ) : null;
-                if ( covering != null )
+                // The schedule sends a copy whatever is waited for.
+                var covering = isManualRun ? ReadCoveringCopy( configuration.TenantId ) : default( (ChatSyncCopy Copy, bool IsOverdue) );
+                if ( covering.Copy != null )
                 {
-                    var outcome = client.ReadStatus( covering.SubmissionId );
+                    var outcome = client.ReadStatus( covering.Copy.SubmissionId );
 
-                    if ( IsApplied( covering, outcome ) )
+                    if ( IsApplied( covering.Copy, outcome ) )
                     {
-                        return SendAgeList( client, rockContext, configuration.TenantId, covering, true, new RunResult
+                        return SendAgeList( client, rockContext, configuration.TenantId, covering.Copy, true, new RunResult
                         {
-                            Message = "Submission " + covering.SubmissionId + ", sent by an earlier run, was applied and holds every change that waited for it, so no newer one was sent."
+                            Message = "Submission " + covering.Copy.SubmissionId + ", sent by an earlier run, was applied and holds every change that waited for it, so no newer one was sent."
                         } );
                     }
 
-                    if ( outcome?.Status == ChatPlatformSyncHelper.SubmissionStatus.Accepted )
+                    if ( outcome?.Status == ChatPlatformSyncHelper.SubmissionStatus.Accepted && !covering.IsOverdue )
                     {
                         // A newer one would take its place and begin the platform's work again.
                         return new RunResult
                         {
-                            Message = "Submission " + covering.SubmissionId + ", sent by an earlier run, is not yet applied and holds every change that waits for it, so no newer one was sent."
+                            Message = "Submission " + covering.Copy.SubmissionId + ", sent by an earlier run, is not yet applied and holds every change that waits for it, so no newer one was sent."
                         };
                     }
                 }
 
-                // Both before anything is read: the copy then holds what was saved before it began, and
-                // was read after the closing it names.
+                // In this order: the copy is dated, learns the last closing of chat, and is read. It then
+                // holds what was saved before its date, and turning chat on after a closing it does not
+                // name asks for a copy with a later one.
+                var copy = new ChatSyncCopy { SubmissionId = submissionId };
+                var begun = Keep( () => ChatPlatformConfigurationService.BeginSyncCopy( configuration.TenantId, copy ) );
+                var previousCopy = begun.Previous;
+
                 if ( !client.TryReadDoorEpoch( out var doorEpoch, out failure ) )
                 {
                     return new RunResult
@@ -400,10 +404,6 @@ namespace Rock.Jobs
                         Message = "Nothing was submitted, because " + failure
                     };
                 }
-
-                var copy = new ChatSyncCopy { SubmissionId = submissionId, DoorEpoch = doorEpoch };
-                var begun = Keep( () => ChatPlatformConfigurationService.BeginSyncCopy( configuration.TenantId, copy ) );
-                var previousCopy = begun.Previous;
 
                 // One that could not be stored covers nothing, and goes with the settings at hand.
                 var settings = begun.Settings ?? configuration;
@@ -422,7 +422,7 @@ namespace Rock.Jobs
                     rowCounts,
                     Rock.VersionInfo.VersionInfo.GetRockSemanticVersionNumber(),
                     isUrgent,
-                    copy.DoorEpoch );
+                    doorEpoch );
 
                 if ( configuration.SubmissionsSinceRestore != null )
                 {
@@ -493,8 +493,8 @@ namespace Rock.Jobs
         /// that waits for one.
         /// </summary>
         /// <param name="tenantId">The tenant it is for.</param>
-        /// <returns>The copy, or null where nothing waits, or what waits needs a new one.</returns>
-        private static ChatSyncCopy ReadCoveringCopy( Guid? tenantId )
+        /// <returns>The copy, or null where nothing waits, or what waits needs a new one, and whether it has been waited for long enough.</returns>
+        private static (ChatSyncCopy Copy, bool IsOverdue) ReadCoveringCopy( Guid? tenantId )
         {
             return Keep( () =>
             {
@@ -502,7 +502,9 @@ namespace Rock.Jobs
                 {
                     var saved = ChatPlatformConfigurationService.ReadSaved( rockContext );
 
-                    return saved.TenantId == tenantId && saved.LastSyncCopy?.BeganAt > saved.SyncRequiredSince ? saved.LastSyncCopy : null;
+                    var copy = saved.TenantId == tenantId && saved.LastSyncCopy?.BeganAt > saved.SyncRequiredSince ? saved.LastSyncCopy : null;
+
+                    return (copy, copy != null && rockContext.ReadDatabaseTime() - copy.BeganAt > ChatPlatformSyncHelper.LongestWaitForCopy);
                 }
             } );
         }
