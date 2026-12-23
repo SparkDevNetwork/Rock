@@ -303,9 +303,12 @@ WHERE [FieldTypeId] = @FieldTypeId AND [DefaultValue] LIKE '%{from}%';" );
 
     private void PutToSleep( bool isOldSite )
     {
+        // A job staff gave other work is theirs, whichever Guid it has.
         Sql( $@"
 UPDATE [ServiceJob] SET [IsActive] = 0
-WHERE [IsActive] = 1 AND [Guid] IN ( '{SystemGuid.ServiceJob.CHAT_PLATFORM_SYNC_JOB}', '{SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB}' );
+WHERE [IsActive] = 1
+    AND ( ( [Guid] = '{SystemGuid.ServiceJob.CHAT_PLATFORM_SYNC_JOB}' AND [Class] = 'Rock.Jobs.ChatPlatformSync' )
+        OR ( [Guid] = '{SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB}' AND [Class] = 'Rock.Jobs.ChatPlatformEvents' ) );
 
 UPDATE [Page] SET [DisplayInNavWhen] = {( int ) DisplayInNavWhen.Never}
 WHERE [Guid] IN ( '{SystemGuid.Page.CHAT_REPORTS}', '{SystemGuid.Page.CHAT_BOTS}' );
