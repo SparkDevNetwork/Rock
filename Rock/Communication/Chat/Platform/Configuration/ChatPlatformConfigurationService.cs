@@ -349,7 +349,8 @@ SELECT COALESCE(
         /// <summary>
         /// Stores what the platform issued when chat was enabled, encrypting the signing
         /// key on the way, lets people in and wakes what chat ships, all or nothing. The church's own
-        /// settings are left exactly as they are.
+        /// settings are left exactly as they are. Where somebody else finished setting chat up
+        /// meanwhile, theirs stays and nothing is changed.
         /// </summary>
         /// <param name="entry">The credentials enabling chat returned.</param>
         /// <exception cref="InvalidOperationException">The database could not be named. Stored without its name, a copy of it could not be told from the church's own.</exception>
@@ -370,8 +371,18 @@ SELECT COALESCE(
             {
                 context.WrapTransaction( () =>
                 {
+                    var isFirst = false;
+
                     Change( context, stored =>
                     {
+                        // Asked under the lock: two people may press Enable at once, and the platform
+                        // gives each a tenant and a key of their own.
+                        isFirst = stored.State == ChatState.NotSetUp;
+                        if ( !isFirst )
+                        {
+                            return;
+                        }
+
                         stored.DatabaseIdentity = identity;
                         stored.TenantId = entry.TenantId;
                         stored.ProjectUrl = entry.ProjectUrl;
@@ -382,7 +393,10 @@ SELECT COALESCE(
                         stored.IsDoorOpen = true;
                     } );
 
-                    ChatShippedObjects.Wake( context );
+                    if ( isFirst )
+                    {
+                        ChatShippedObjects.Wake( context );
+                    }
                 } );
             }
         }

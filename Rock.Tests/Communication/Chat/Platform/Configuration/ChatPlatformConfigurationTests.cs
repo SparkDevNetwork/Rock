@@ -932,6 +932,25 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
             return changed;
         }
 
+        [TestMethod]
+        public void SavePlatformCredentials_WhereChatIsSetUpAlready_KeepsTheFirstTenantAndKey()
+        {
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                PrimeSettingKey();
+                var first = Guid.NewGuid();
+                SavePlatformCredentials( Credentials( first ) );
+                var stored = SystemSettings.GetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION );
+
+                var second = Credentials();
+                second.PrivateKey = "{\"kty\":\"EC\",\"kid\":\"kid-2\"}";
+                SavePlatformCredentials( second );
+
+                Assert.AreEqual( first, ChatPlatformConfigurationService.Read().TenantId, "somebody pressed Enable at the same time" );
+                Assert.AreEqual( stored, SystemSettings.GetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION ) );
+            }
+        }
+
         #endregion One way to change what is stored
 
         #region Stream and Rock Chat

@@ -168,6 +168,37 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Configuration
             }
         }
 
+        [TestMethod]
+        public void TwoPeopleEnablingAtOnceBothGetTheFirstOnesResult()
+        {
+            for ( var round = 0; round < 5; round++ )
+            {
+                SystemSettings.SetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION, string.Empty );
+
+                using ( ChatSyncProjectionFixture.KeepRouteTable() )
+                using ( var start = new Barrier( 2 ) )
+                {
+                    var people = new[] { "first", "second" }.Select( key => Task.Run( () =>
+                    {
+                        var isSaved = Succeeds( start, () => ChatPlatformConfigurationService.SavePlatformCredentials( new ConnectedServicesChatEntry
+                        {
+                            TenantId = Guid.NewGuid(),
+                            ProjectUrl = "https://example.supabase.co",
+                            PublishableKey = "sb_publishable_test",
+                            PrivateKey = key
+                        } ) );
+                        Assert.IsTrue( isSaved );
+
+                        var seen = Saved();
+                        return seen.TenantId + " " + seen.PrivateKey;
+                    } ) ).ToArray();
+
+                    Assert.IsTrue( Task.WaitAll( people, Patience ), "the two block each other" );
+                    Assert.AreEqual( people[0].Result, people[1].Result, "one wrote over the other's signing key" );
+                }
+            }
+        }
+
         private static bool Succeeds( Barrier start, Action save )
         {
             start.SignalAndWait( Patience );

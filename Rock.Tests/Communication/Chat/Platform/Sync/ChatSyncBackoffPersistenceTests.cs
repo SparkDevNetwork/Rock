@@ -215,7 +215,6 @@ namespace Rock.Tests.Communication.Chat.Platform.Sync
             using ( TestHelper.CreateScopedRockApp() )
             {
                 PrimeSettingKey();
-                SavePlatformCredentials( Credentials() );
 
                 var until = new DateTimeOffset( 2026, 9, 21, 11, 30, 0, TimeSpan.Zero );
                 SaveSyncBackoff( until );

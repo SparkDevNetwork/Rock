@@ -492,6 +492,8 @@ DROP TABLE #Seeded;",
             var stored = SystemSettings.GetValue( Rock.SystemKey.SystemSetting.CHAT_PLATFORM_CONFIGURATION );
             _restores.Add( context => SystemSettings.SetValue( Rock.SystemKey.SystemSetting.CHAT_PLATFORM_CONFIGURATION, stored ) );
 
+            // Chat is set up only once, so what an earlier call or test left goes first.
+            SystemSettings.SetValue( Rock.SystemKey.SystemSetting.CHAT_PLATFORM_CONFIGURATION, string.Empty );
             ChatPlatformConfigurationService.SaveChurchSettings( configuration, ChatPlatformConfigurationService.ChurchSettings.Keys );
 
             using ( KeepRouteTable() )
