@@ -49,7 +49,7 @@ namespace Rock.Communication.Chat.Platform.Shipped
         /// The page of chat's settings. Older than Rock Chat: it holds Stream's settings where an
         /// organization uses Stream.
         /// </summary>
-        private const string ConfigurationPageGuid = "03FA9A18-545E-4158-AEA8-2C78AE582C50";
+        internal const string ConfigurationPageGuid = "03FA9A18-545E-4158-AEA8-2C78AE582C50";
 
         private const string ConfigurationBlockTypeGuid = "D5BE6AAE-70A2-4021-93F7-DD66A09B08CB";
 

@@ -135,8 +135,12 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         /// Provisions a new church with a key made on the spot, and returns the settings Rock
         /// would hold for it after enabling chat.
         /// </summary>
+        /// <param name="isOpen">
+        /// Whether its chat is open to people, which on a new church it only is once a full copy was
+        /// applied. A test that sends no copy has it opened by hand.
+        /// </param>
         /// <returns>The church's settings.</returns>
-        public ChatPlatformConfiguration ProvisionChurch()
+        public ChatPlatformConfiguration ProvisionChurch( bool isOpen = true )
         {
             var tenantId = Guid.NewGuid();
             var kid = "kid-" + tenantId.ToString( "N" ).Substring( 0, 12 );
@@ -162,11 +166,16 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 }
             }
 
+            if ( isOpen )
+            {
+                RunSql( $"update private.chat_tenants set is_open = true where tenant_id = '{tenantId}'" );
+            }
+
             return new ChatPlatformConfiguration
             {
                 TenantId = tenantId,
                 IsWanted = true,
-                IsDoorOpen = true,
+                IsDoorOpen = isOpen,
                 ProjectUrl = _url,
                 PublishableKey = _publishableKey,
                 Kid = kid,

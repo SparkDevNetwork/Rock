@@ -640,7 +640,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                 using ( var rockContext = RockApp.Current.CreateRockContext() )
                 {
                     var configuration = ChatPlatformConfigurationService.ReadSaved( rockContext );
-                    if ( !configuration.SyncRequiredSince.HasValue || !configuration.IsSyncKept )
+                    if ( !configuration.SyncRequiredSince.HasValue || !configuration.IsSyncKept || !configuration.IsAwake )
                     {
                         return (null, null, TimeSpan.Zero);
                     }
@@ -880,6 +880,12 @@ namespace Rock.Communication.Chat.Platform.Sync
                 };
             }
         }
+
+        /// <summary>
+        /// Whether this process may go on with chat's work by itself: a Rock that has started, and not a
+        /// test, which takes each step when it wants it.
+        /// </summary>
+        internal static bool MayRunInBackground => _isRockUp && Volatile.Read( ref _override ) == null;
 
         /// <summary>
         /// Has full syncs follow each other while one is required. Called after each change that

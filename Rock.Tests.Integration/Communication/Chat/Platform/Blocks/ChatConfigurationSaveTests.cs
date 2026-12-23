@@ -252,7 +252,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                         Assert.IsTrue( box.IsOnAnotherDatabase, "the settings page says so" );
                         Assert.IsFalse( box.IsCredentialUnreadable );
 
-                        Assert.AreEqual( HttpStatusCode.OK, block.ConfirmRockMoved().StatusCode );
+                        Assert.AreEqual( HttpStatusCode.OK, block.ConfirmRockMoved().Result.StatusCode );
                         Assert.AreEqual( "TEST-SQL/Rock", scene.Platform.RockNames.Single(), "the platform knows which Rock it is now" );
                         box = ( ChatConfigurationInitializationBox ) block.GetObsidianBlockInitialization();
                         Assert.IsTrue( box.IsChatConfigured && !box.IsOnAnotherDatabase, "and shows the settings again once staff say Rock moved" );
@@ -293,7 +293,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
 
                 using ( var rockContext = new RockContext() )
                 {
-                    Assert.AreNotEqual( HttpStatusCode.OK, CreateBlock( rockContext ).ConfirmRockMoved().StatusCode, "and nothing can be tied to a database without a name" );
+                    Assert.AreNotEqual( HttpStatusCode.OK, CreateBlock( rockContext ).ConfirmRockMoved().Result.StatusCode, "and nothing can be tied to a database without a name" );
                 }
 
                 ChatPlatformConfigurationService.OverrideDatabaseIdentity( "LIVE-SQL/Rock" );
@@ -356,7 +356,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                     var box = ( ChatConfigurationInitializationBox ) block.GetObsidianBlockInitialization();
                     Assert.IsTrue( box.IsEditable && box.IsRestoredFromBackup );
                     Assert.IsFalse( box.MayConfirmRock, "the page offers them no button" );
-                    Assert.AreEqual( HttpStatusCode.Forbidden, block.ConfirmRockMoved().StatusCode, "they may edit the settings, and no more" );
+                    Assert.AreEqual( HttpStatusCode.Forbidden, block.ConfirmRockMoved().Result.StatusCode, "they may edit the settings, and no more" );
                     Assert.AreEqual( ChatState.Paused, ChatPlatformConfigurationService.Read().State );
                 }
                 finally
@@ -368,8 +368,8 @@ DELETE FROM [AuthAuditLog] WHERE [PersonAliasId] IN ( SELECT [Id] FROM [PersonAl
 
                 block = CreateBlock( rockContext );
                 Assert.IsTrue( ( ( ChatConfigurationInitializationBox ) block.GetObsidianBlockInitialization() ).MayConfirmRock );
-                Assert.AreEqual( HttpStatusCode.OK, block.ConfirmRockMoved().StatusCode );
-                Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.Read().State );
+                Assert.AreEqual( HttpStatusCode.OK, block.ConfirmRockMoved().Result.StatusCode );
+                Assert.AreEqual( ChatState.Opening, ChatPlatformConfigurationService.Read().State, "chat opens with a copy read after this" );
             }
         }
 
@@ -395,7 +395,7 @@ DELETE FROM [AuthAuditLog] WHERE [PersonAliasId] IN ( SELECT [Id] FROM [PersonAl
                 Assert.IsNotNull( block.RequestContext.CurrentPerson, "Rock takes the request for the administrator" );
 
                 Assert.IsFalse( ( ( ChatConfigurationInitializationBox ) block.GetObsidianBlockInitialization() ).MayConfirmRock );
-                Assert.AreEqual( HttpStatusCode.Forbidden, block.ConfirmRockMoved().StatusCode );
+                Assert.AreEqual( HttpStatusCode.Forbidden, block.ConfirmRockMoved().Result.StatusCode );
                 Assert.AreEqual( 0, scene.Platform.RockNames.Count );
                 Assert.AreEqual( ChatState.Paused, ChatPlatformConfigurationService.Read().State );
             }
@@ -419,15 +419,15 @@ DELETE FROM [AuthAuditLog] WHERE [PersonAliasId] IN ( SELECT [Id] FROM [PersonAl
                 } )
                 {
                     scene.Platform.SetRockRefusal = refusal;
-                    var refused = block.ConfirmRockMoved();
+                    var refused = block.ConfirmRockMoved().Result;
                     Assert.AreEqual( HttpStatusCode.BadRequest, refused.StatusCode );
                     StringAssert.Contains( refused.Error, "Try again" );
                     Assert.AreEqual( ChatState.Paused, ChatPlatformConfigurationService.Read().State, refusal.ToString() );
                 }
 
                 scene.Platform.SetRockRefusal = null;
-                Assert.AreEqual( HttpStatusCode.OK, block.ConfirmRockMoved().StatusCode );
-                Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.Read().State );
+                Assert.AreEqual( HttpStatusCode.OK, block.ConfirmRockMoved().Result.StatusCode );
+                Assert.AreEqual( ChatState.Opening, ChatPlatformConfigurationService.Read().State, "chat opens with a copy read after this" );
             }
         }
 

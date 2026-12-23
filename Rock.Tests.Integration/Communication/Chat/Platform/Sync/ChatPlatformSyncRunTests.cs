@@ -60,13 +60,13 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
 
         private const string PublishableKey = "sb_publishable_test";
 
-        private const string ExchangedToken = "exchanged.platform.token";
+        private const string ExchangedToken = SyncPlatformStandIn.ExchangedToken;
 
-        private const string KeptOutPath = "/rest/v1/rpc/chat_sync_kept_out";
+        private const string KeptOutPath = SyncPlatformStandIn.KeptOutPath;
 
-        private const string AccessPath = "/rest/v1/rpc/chat_access";
+        private const string AccessPath = SyncPlatformStandIn.AccessPath;
 
-        private const string SubmitPath = "/rest/v1/rpc/sync_submit";
+        private const string SubmitPath = SyncPlatformStandIn.SubmitPath;
 
         [TestMethod]
         public void ARunSignsInExchangesSubmitsAndPollsAndSendsTheExchangedTokenNotTheChurchToken()
@@ -80,7 +80,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                     var channel = fixture.AddChannel( fixture.SharedGroupTypeId, "Run channel" );
                     fixture.AddMember( channel, fixture.AddPerson( "Runner" ) );
 
-                    var handler = new PlatformStandIn();
+                    var handler = new SyncPlatformStandIn();
                     ChatPlatformSync.RunResult result;
                     ChatPlatformConfigurationService.SaveChurchSettings( Configuration(), ChatPlatformConfigurationService.ChurchSettings.Keys );
 
@@ -136,8 +136,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 Assert.AreEqual( ChatState.Paused, ChatPlatformConfigurationService.Read().State );
                 var paused = StoredSettings();
 
-                Assert.IsNull( ChatPlatformSyncHelper.ConfirmRock() );
-                Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.Read().State );
+                Assert.IsNull( Confirm() );
+                Assert.AreEqual( ChatState.Opening, ChatPlatformConfigurationService.Read().State, "the platform holds no copy read since" );
                 var answered = StoredSettings();
 
                 Assert.IsFalse( Run( handler ).IsFailure, "the platform takes the next copy" );
@@ -151,7 +151,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                     Run( handler );
                     Assert.AreEqual( ChatState.Paused, ChatPlatformConfigurationService.Read().State, "it was restored once more, and what they answered was about an earlier restore" );
 
-                    Assert.IsNull( ChatPlatformSyncHelper.ConfirmRock() );
+                    Assert.IsNull( Confirm() );
                     Assert.IsFalse( Run( handler ).IsFailure );
                     Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.Read().State );
                 }
@@ -177,13 +177,13 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 {
                     handler.IsSetRockLost = true;
                     handler.IsSetRockDoneThoughLost = hasForgotten;
-                    StringAssert.Contains( ChatPlatformSyncHelper.ConfirmRock(), "Try again" );
+                    StringAssert.Contains( Confirm(), "Try again" );
                     Assert.AreEqual( ChatState.Paused, ChatPlatformConfigurationService.Read().State, "the platform did not say that it knows" );
                 }
 
                 handler.IsSetRockLost = false;
-                Assert.IsNull( ChatPlatformSyncHelper.ConfirmRock() );
-                Assert.IsNull( ChatPlatformSyncHelper.ConfirmRock(), "saying it twice is harmless" );
+                Assert.IsNull( Confirm() );
+                Assert.IsNull( Confirm(), "saying it twice is harmless" );
 
                 handler.IsSubmitAnswerLost = true;
                 Run( handler );
@@ -208,7 +208,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 Run( handler );
                 handler.IsSubmitAnswerLost = false;
                 Run( handler );
-                Assert.IsNull( ChatPlatformSyncHelper.ConfirmRock() );
+                Assert.IsNull( Confirm() );
 
                 Assert.IsFalse( Run( handler ).IsFailure );
                 Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.Read().State );
@@ -226,11 +226,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 Run( handler );
                 handler.RockGoesOn();
                 Run( handler );
-                Assert.IsNull( ChatPlatformSyncHelper.ConfirmRock() );
+                Assert.IsNull( Confirm() );
                 Assert.IsFalse( Run( handler ).IsFailure );
 
                 handler.RockGoesOn();
-                Assert.IsNull( ChatPlatformSyncHelper.ConfirmRock(), "chat is on, as they asked" );
+                Assert.IsNull( Confirm(), "chat goes on, as they asked" );
                 Assert.AreEqual( 1, handler.Requests.Count( r => r.Path == "/rest/v1/rpc/chat_set_rock" ), "there is nothing to confirm" );
 
                 Assert.IsTrue( Run( handler ).IsFailure, "a restore since is still noticed" );
@@ -254,18 +254,20 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 }
 
                 Assert.AreEqual( ChatState.Paused, ChatPlatformConfigurationService.Read().State );
-                Assert.IsNull( ChatPlatformSyncHelper.ConfirmRock() );
+                Assert.IsNull( Confirm() );
 
                 using ( var rockContext = new RockContext() )
                 {
                     Assert.IsFalse( ChatPlatformSync.Run( rockContext, others, false, handler ).IsFailure );
                 }
 
+                GoOn();
+
                 Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.Read().State );
             } );
         }
 
-        private static void WithARockThatSyncs( Action<PlatformStandIn> test )
+        private static void WithARockThatSyncs( Action<SyncPlatformStandIn> test )
         {
             var storedSetting = StoredSettings();
 
@@ -275,7 +277,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 {
                     fixture.AddMember( fixture.AddChannel( fixture.SharedGroupTypeId, "Restored channel" ), fixture.AddPerson( "Restored" ) );
                     fixture.StoreConfiguration( Configuration() );
-                    var handler = new PlatformStandIn();
+                    var handler = new SyncPlatformStandIn();
 
                     using ( ChatPlatformSyncHelper.OverrideImmediateSync( handler ) )
                     {
@@ -326,7 +328,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                         ["error_detail"] = $"members row 7 (key {channel} {fixture.PrimaryAliasGuid( personId )}): is_leader is not a boolean"
                     };
 
-                    var handler = new PlatformStandIn { StatusAnswer = refusal };
+                    var handler = new SyncPlatformStandIn { StatusAnswer = refusal };
                     if ( isPrevious )
                     {
                         // This copy is still waiting, so the run reports what became of the one before.
@@ -870,9 +872,9 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                     configuration.MinimumAge = 18;
                     StoreBehindTheCache( configuration.ToJson() );
                     Assert.IsNull( ChatPlatformConfigurationService.Read().MinimumAge, "the cache is stale" );
-                    CollectionAssert.Contains( Sent( new PlatformStandIn(), out _ ), fixture.PrimaryAliasGuid( tooYoung ), "the list is made from the database, not a stale cache" );
+                    CollectionAssert.Contains( Sent( new SyncPlatformStandIn(), out _ ), fixture.PrimaryAliasGuid( tooYoung ), "the list is made from the database, not a stale cache" );
 
-                    var deadlocked = new PlatformStandIn { KeptOutDeadlocks = 1 };
+                    var deadlocked = new SyncPlatformStandIn { KeptOutDeadlocks = 1 };
                     Sent( deadlocked, out var retried );
                     var attempts = deadlocked.Requests.Where( r => r.Path == KeptOutPath ).ToList();
                     Assert.AreEqual( 2, attempts.Count, "a call ended by a deadlock is sent once more" );
@@ -881,7 +883,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                     Assert.IsFalse( retried.Message.Contains( "keeps out" ), retried.Message );
 
                     StoreBehindTheCache( "not settings" );
-                    var unread = new PlatformStandIn();
+                    var unread = new SyncPlatformStandIn();
                     var unreadResult = RunOnce( unread );
                     Assert.IsFalse( unread.Requests.Any( r => r.Path == KeptOutPath ), "settings that can't be read never let everyone in" );
                     StringAssert.Contains( unreadResult.Message, "could not be read" );
@@ -1120,7 +1122,196 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             }
         }
 
+        /// <summary>
+        /// The whole way against a real platform: a new organization is refused until a copy and its list
+        /// are applied, turning chat off refuses a session signed before it, and turning it on again
+        /// waits for a new copy and for the sessions from before.
+        /// </summary>
+        [TestMethod]
+        [TestCategory( "ChatPlatformEndToEnd" )]
+        public void ARealPlatformOpensOnlyOnACopyAndItsListAndAgainAfterChatWasTurnedOff()
+        {
+            var platform = LocalChatPlatform.FromEnvironment();
+            var road = new RecordingRoad();
+
+            using ( var fixture = new ChatSyncProjectionFixture() )
+            using ( ChatPlatformSyncHelper.OverrideImmediateSync( road ) )
+            {
+                fixture.StoreConfiguration( platform.ProvisionChurch( isOpen: false ) );
+                var tenantId = ChatPlatformConfigurationService.Read().TenantId.Value;
+                var room = fixture.AddChannel( fixture.SharedGroupTypeId, "Door room" );
+                var personId = fixture.AddPerson( "Door" );
+                fixture.AddMember( room, personId );
+                SetAge( personId, 40 );
+
+                using ( var rockContext = new RockContext() )
+                {
+                    // As it is once chat was enabled.
+                    ChatPlatformConfigurationService.Change( rockContext, stored => ChatPlatformConfigurationService.BeginOpening( rockContext, stored ) );
+                }
+
+                using ( var client = ChatPlatformSyncHelper.NewClient( ChatPlatformConfigurationService.Read() ) )
+                {
+                    var look = client.ReadDoorAsync( CancellationToken.None ).GetAwaiter().GetResult();
+                    Assert.IsNull( look.Failure, look.Failure );
+                    Assert.IsFalse( look.Door.IsOpen );
+
+                    Assert.AreEqual( "sync.not_applied", client.OpenDoorAsync( Guid.NewGuid(), CancellationToken.None ).GetAwaiter().GetResult().RefusalCode );
+                }
+
+                Assert.AreEqual( "rpc.chat_off", SignIn( personId ) );
+
+                RunReally( road );
+                AssertDoorHeaders( road, "0" );
+                Assert.AreEqual( ChatState.Opening, ChatPlatformConfigurationService.Read().State );
+                GoOn();
+                Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.Read().State );
+                Assert.IsNull( SignIn( personId ) );
+
+                Assert.AreEqual( ChatState.Off, Press( ChatLifecycle.TurnOffAsync ).State, "the platform says that nothing from before is left" );
+                Assert.AreEqual( 1, ChatPlatformConfigurationService.Read().DoorEpoch );
+                Assert.AreEqual( "rpc.chat_off", SignIn( personId ) );
+
+                Assert.AreEqual( ChatState.Opening, Press( ChatLifecycle.TurnOnAsync ).State );
+                road.Sent.Clear();
+                RunReally( road );
+                AssertDoorHeaders( road, "1" );
+
+                var step = ChatLifecycle.StepAsync().GetAwaiter().GetResult();
+                Assert.IsFalse( step.IsDone );
+                Assert.IsTrue( step.After > TimeSpan.FromMinutes( 3 ) && step.After <= TimeSpan.FromMinutes( 5 ), "the sessions from before run out first: " + step.After );
+                Assert.AreEqual( "rpc.chat_off", SignIn( personId ) );
+
+                platform.RunSql( $"update private.chat_tenants set closed_at = closed_at - interval '6 minutes' where tenant_id = '{tenantId}'" );
+                GoOn();
+                Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.Read().State );
+
+                // The exchange looks at a door it just read again only once that is a second old.
+                Thread.Sleep( 1100 );
+                Assert.AreEqual( null, SignIn( personId ), "a session signed now names the closing" );
+            }
+        }
+
         #region Support
+
+        private static LifecycleResult Press( Func<Person, Task<LifecycleResult>> press )
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                var result = press( ChatSyncProjectionFixture.RockAdministrator( rockContext ) ).GetAwaiter().GetResult();
+                Assert.IsTrue( result.IsSuccess, result.Message );
+
+                return result;
+            }
+        }
+
+        /// <summary>
+        /// Runs the sync as the job does, until the platform has applied the copy.
+        /// </summary>
+        private static void RunReally( RecordingRoad road )
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                var result = ChatPlatformSync.Run( rockContext, ChatPlatformConfigurationService.Read(), true, road );
+
+                Assert.IsFalse( result.IsFailure, result.Message );
+                StringAssert.Contains( result.Message, "this restatement was applied", "is the platform's drain job running?" );
+            }
+        }
+
+        private static void AssertDoorHeaders( RecordingRoad road, string epoch )
+        {
+            var copy = road.Sent.Single( r => r.Path == SubmitPath );
+            Assert.AreEqual( HttpStatusCode.OK, copy.Status );
+            Assert.AreEqual( epoch, copy.DoorEpoch );
+
+            var list = road.Sent.Single( r => r.Path == KeptOutPath );
+            Assert.AreEqual( HttpStatusCode.OK, list.Status );
+            Assert.AreEqual( copy.SubmissionId, list.AfterSubmission );
+        }
+
+        /// <summary>
+        /// Exchanges a session Rock signs for somebody now, whatever Rock itself says of chat.
+        /// </summary>
+        /// <returns>The code the platform refuses it with, or null.</returns>
+        private static string SignIn( int personId )
+        {
+            using ( var rockContext = new RockContext() )
+            using ( var http = new HttpClient() )
+            {
+                var configuration = ChatPlatformConfigurationService.Read();
+                configuration.IsWanted = true;
+                configuration.IsDoorOpen = true;
+                var minted = ChatSessionHelper.TryMintChurchToken( new PersonService( rockContext ).Get( personId ), new ChatSessionContext { Configuration = configuration }, rockContext );
+                Assert.AreEqual( ChatMintGate.Ok, minted.Gate );
+
+                using ( var request = new HttpRequestMessage( HttpMethod.Post, configuration.ProjectUrl + SyncPlatformStandIn.ExchangePath ) )
+                {
+                    request.Headers.TryAddWithoutValidation( "apikey", configuration.PublishableKey );
+                    request.Headers.TryAddWithoutValidation( "Authorization", "Bearer " + minted.ChurchToken );
+
+                    using ( var response = http.SendAsync( request ).GetAwaiter().GetResult() )
+                    {
+                        var text = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+
+                        return response.IsSuccessStatusCode ? null : ( string ) JObject.Parse( text )["error"]["code"];
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// The road to a real platform, which keeps what was sent on it and how it was answered.
+        /// </summary>
+        private sealed class RecordingRoad : DelegatingHandler
+        {
+            public RecordingRoad() : base( new HttpClientHandler() )
+            {
+            }
+
+            public List<SentCall> Sent { get; } = new List<SentCall>();
+
+            protected override void Dispose( bool disposing )
+            {
+                // Each client closes its transport, and the whole test shares this one.
+            }
+
+            protected override async Task<HttpResponseMessage> SendAsync( HttpRequestMessage request, CancellationToken cancellationToken )
+            {
+                string Header( string name ) => request.Headers.TryGetValues( name, out var values ) ? values.Single() : null;
+
+                var call = new SentCall
+                {
+                    Path = request.RequestUri.AbsolutePath,
+                    SubmissionId = Header( "x-sync-submission-id" ),
+                    DoorEpoch = Header( "x-sync-door-epoch" ),
+                    AfterSubmission = Header( "x-sync-after-submission" )
+                };
+
+                var response = await base.SendAsync( request, cancellationToken );
+                call.Status = response.StatusCode;
+
+                lock ( Sent )
+                {
+                    Sent.Add( call );
+                }
+
+                return response;
+            }
+        }
+
+        private sealed class SentCall
+        {
+            public string Path { get; set; }
+
+            public string SubmissionId { get; set; }
+
+            public string DoorEpoch { get; set; }
+
+            public string AfterSubmission { get; set; }
+
+            public HttpStatusCode Status { get; set; }
+        }
 
         /// <summary>
         /// The road to a real platform. It blanks one person's name in the copy, which the platform
@@ -1253,7 +1444,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
 
             public ChatSyncProjectionFixture Fixture { get; }
 
-            public PlatformStandIn Platform { get; } = new PlatformStandIn();
+            public SyncPlatformStandIn Platform { get; } = new SyncPlatformStandIn();
 
             public Guid Room { get; }
 
@@ -1319,7 +1510,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         /// </summary>
         private static List<Guid> KeptOutBy( ChatPlatformConfiguration configuration, HttpStatusCode answer, out ChatPlatformSync.RunResult result, int missing = 0, bool isSuperseded = false )
         {
-            var handler = new PlatformStandIn { KeptOutAnswer = answer, KeptOutMissing = missing, IsKeptOutSuperseded = isSuperseded };
+            var handler = new SyncPlatformStandIn { KeptOutAnswer = answer, KeptOutMissing = missing, IsKeptOutSuperseded = isSuperseded };
 
             ChatPlatformConfigurationService.SaveChurchSettings( configuration, ChatPlatformConfigurationService.ChurchSettings.Keys );
 
@@ -1329,11 +1520,38 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         /// <summary>
         /// Runs the sync once with the settings as they are stored, as the job does.
         /// </summary>
-        private static ChatPlatformSync.RunResult Run( PlatformStandIn handler, bool isManualRun = false )
+        private static ChatPlatformSync.RunResult Run( SyncPlatformStandIn handler, bool isManualRun = false )
         {
             using ( var rockContext = new RockContext() )
             {
-                return ChatPlatformSync.Run( rockContext, ChatPlatformConfigurationService.Read(), isManualRun, handler, _ => { } );
+                var result = ChatPlatformSync.Run( rockContext, ChatPlatformConfigurationService.Read(), isManualRun, handler, _ => { } );
+
+                if ( ChatPlatformConfigurationService.Read().State == ChatState.Opening )
+                {
+                    GoOn();
+                }
+
+                return result;
+            }
+        }
+
+        /// <summary>
+        /// Has chat go on opening, as the job does once its run ends.
+        /// </summary>
+        private static void GoOn()
+        {
+            ChatLifecycle.StepAsync().GetAwaiter().GetResult();
+        }
+
+        /// <summary>
+        /// A Rock administrator says that chat may go on from this Rock.
+        /// </summary>
+        /// <returns>Why it does not, or null.</returns>
+        private static string Confirm()
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                return ChatLifecycle.ConfirmMovedAsync( ChatSyncProjectionFixture.RockAdministrator( rockContext ) ).GetAwaiter().GetResult().Message;
             }
         }
 
@@ -1341,7 +1559,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         /// Runs the sync once, handed the settings as they were before the age was saved, as one
         /// that was already under way would be.
         /// </summary>
-        private static ChatPlatformSync.RunResult RunOnce( PlatformStandIn handler )
+        private static ChatPlatformSync.RunResult RunOnce( SyncPlatformStandIn handler )
         {
             using ( var rockContext = new RockContext() )
             {
@@ -1361,7 +1579,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             }
         }
 
-        private static List<Guid> Sent( PlatformStandIn handler, out ChatPlatformSync.RunResult result )
+        private static List<Guid> Sent( SyncPlatformStandIn handler, out ChatPlatformSync.RunResult result )
         {
             result = RunOnce( handler );
             var sent = handler.Requests.Last( r => r.Path == KeptOutPath );
@@ -1439,267 +1657,6 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             {
                 DbInterception.Remove( this );
             }
-        }
-
-        /// <summary>
-        /// Answers each platform call by its path, the way the platform would, and records it.
-        /// </summary>
-        private sealed class PlatformStandIn : HttpMessageHandler
-        {
-            public List<RecordedRequest> Requests { get; } = new List<RecordedRequest>();
-
-            /// <summary>
-            /// How many of the people sent the platform answers that it does not hold.
-            /// </summary>
-            public int KeptOutMissing { get; set; }
-
-            /// <summary>
-            /// The highest identity marks a full copy brought, or null where the next one sets them.
-            /// </summary>
-            private Dictionary<string, long> _marks;
-
-            /// <summary>
-            /// Whether the call that names this Rock is never answered.
-            /// </summary>
-            public bool IsSetRockLost { get; set; }
-
-            /// <summary>
-            /// Whether the platform did what that call asks before its answer was lost.
-            /// </summary>
-            public bool IsSetRockDoneThoughLost { get; set; }
-
-            /// <summary>
-            /// Whether the platform records a full copy and its answer never arrives.
-            /// </summary>
-            public bool IsSubmitAnswerLost { get; set; }
-
-            /// <summary>
-            /// The last full copy recorded, as the platform tells of it with the next one.
-            /// </summary>
-            private string _previousOutcome = "null";
-
-            private readonly HashSet<string> _recorded = new HashSet<string>();
-
-            /// <summary>
-            /// The organization's Rock adds people and sends another copy, so a database saved before
-            /// that is behind.
-            /// </summary>
-            public void RockGoesOn()
-            {
-                _marks = _marks.ToDictionary( m => m.Key, m => m.Value + 1 );
-            }
-
-            public bool IsKeptOutSuperseded { get; set; }
-
-            /// <summary>
-            /// How often the platform says it has closed chat, or null where it is one that cannot say.
-            /// </summary>
-            public long? AccessEpoch { get; set; }
-
-            /// <summary>
-            /// The database code the platform fails that question with, or null where it does not.
-            /// </summary>
-            public string AccessFailure { get; set; }
-
-            /// <summary>
-            /// What happens while it is asked, and whether its answer is from before that.
-            /// </summary>
-            public Action OnAccess { get; set; }
-
-            public bool IsAccessLearnedFirst { get; set; }
-
-            /// <summary>
-            /// Whether the platform refuses the church's credential.
-            /// </summary>
-            public bool IsSignInRefused { get; set; }
-
-            /// <summary>
-            /// What happens in Rock while a run signs in.
-            /// </summary>
-            public Action OnExchange { get; set; }
-
-            /// <summary>
-            /// How many more full copies it is too busy to take.
-            /// </summary>
-            public int BusyAnswers { get; set; }
-
-            /// <summary>
-            /// Whether the copy before is told of as applied.
-            /// </summary>
-            public bool IsPreviousApplied { get; set; }
-
-            /// <summary>
-            /// What happens in Rock while a full copy is under way.
-            /// </summary>
-            public Action OnSubmit { get; set; }
-
-            /// <summary>
-            /// How many more of those calls end in a deadlock.
-            /// </summary>
-            public int KeptOutDeadlocks { get; set; }
-
-            public HttpStatusCode KeptOutAnswer { get; set; } = HttpStatusCode.OK;
-
-            /// <summary>
-            /// What became of the submission, or null where it was applied.
-            /// </summary>
-            public JObject StatusAnswer { get; set; }
-
-            /// <summary>
-            /// How often it must be asked after each full copy before it has applied it.
-            /// </summary>
-            public int ReadsUntilApplied { get; set; }
-
-            /// <summary>
-            /// What the acknowledgement says became of the submission before.
-            /// </summary>
-            public JObject PreviousOutcome { get; set; }
-
-            protected override Task<HttpResponseMessage> SendAsync( HttpRequestMessage request, CancellationToken cancellationToken )
-            {
-                var path = request.RequestUri.AbsolutePath;
-                var body = request.Content == null ? null : request.Content.ReadAsStringAsync().Result;
-                var authorization = request.Headers.Authorization;
-                string Header( string name ) => request.Headers.TryGetValues( name, out var values ) ? values.Single() : null;
-
-                Requests.Add( new RecordedRequest
-                {
-                    Path = path,
-                    Body = body,
-                    ReadAt = Header( "x-sync-read-at" ),
-                    SubmissionId = Header( "x-sync-submission-id" ),
-                    DoorEpoch = Header( "x-sync-door-epoch" ),
-                    AfterSubmission = Header( "x-sync-after-submission" ),
-                    Urgent = Header( "x-sync-urgent" ),
-                    Bearer = authorization != null && authorization.Scheme == "Bearer" ? authorization.Parameter : null
-                } );
-
-                string answer;
-
-                if ( path == "/functions/v1/token-exchange" && IsSignInRefused )
-                {
-                    return Task.FromResult( new HttpResponseMessage( HttpStatusCode.Unauthorized )
-                    {
-                        Content = new StringContent( "{\"error\":{\"code\":\"auth.invalid_token\"}}", System.Text.Encoding.UTF8, "application/json" )
-                    } );
-                }
-
-                if ( path == AccessPath && ( AccessFailure != null || !AccessEpoch.HasValue ) )
-                {
-                    // The second is what a platform from before the question says of a function it lacks.
-                    return Task.FromResult( new HttpResponseMessage( AccessFailure != null ? HttpStatusCode.InternalServerError : HttpStatusCode.NotFound )
-                    {
-                        Content = new StringContent( "{\"code\":\"" + ( AccessFailure ?? "PGRST202" ) + "\",\"message\":\"made up\"}", System.Text.Encoding.UTF8, "application/json" )
-                    } );
-                }
-
-                if ( path == "/functions/v1/token-exchange" )
-                {
-                    OnExchange?.Invoke();
-                    answer = "{\"access_token\":\"" + ExchangedToken + "\",\"token_type\":\"bearer\",\"expires_in\":300}";
-                }
-                else if ( path == AccessPath )
-                {
-                    var learned = AccessEpoch;
-                    OnAccess?.Invoke();
-                    answer = "{\"is_open\":true,\"reason\":null,\"epoch\":" + ( IsAccessLearnedFirst ? learned : AccessEpoch ) + ",\"settled\":true,\"service_ends_at\":null,\"rock_identity\":null}";
-                }
-                else if ( path == SubmitPath && BusyAnswers-- > 0 )
-                {
-                    return Task.FromResult( new HttpResponseMessage( ( HttpStatusCode ) 422 )
-                    {
-                        Content = new StringContent( "{\"status\":\"refused\",\"error_code\":\"sync.busy\",\"previous_outcome\":null,\"sync_backoff_until\":null}", System.Text.Encoding.UTF8, "application/json" )
-                    } );
-                }
-                else if ( path == SubmitPath )
-                {
-                    OnSubmit?.Invoke();
-
-                    var submissionId = request.Headers.GetValues( "x-sync-submission-id" ).First();
-                    var marks = JsonConvert.DeserializeObject<Dictionary<string, long>>( request.Headers.GetValues( "x-sync-marks" ).Single() );
-                    var isBehind = _marks != null && marks.Any( m => m.Value < _marks[m.Key] );
-                    _marks = isBehind ? _marks : marks;
-
-                    if ( !isBehind )
-                    {
-                        _recorded.Add( submissionId );
-                    }
-
-                    var outcome = "{\"submission_id\":\"" + submissionId + "\",\"status\":" + ( isBehind ? "\"refused\",\"error_code\":\"sync.marks_regressed\"" : "\"accepted\",\"error_code\":null" );
-                    answer = outcome + ",\"previous_outcome\":" + ( PreviousOutcome?.ToString() ?? _previousOutcome ) + ",\"sync_backoff_until\":null}";
-                    _previousOutcome = ( IsPreviousApplied && !isBehind ? outcome.Replace( "accepted", "applied" ) : outcome ) + ",\"drained_at\":null}";
-
-                    if ( IsSubmitAnswerLost )
-                    {
-                        throw new HttpRequestException( "The connection was closed." );
-                    }
-                }
-                else if ( path == "/rest/v1/rpc/chat_set_rock" )
-                {
-                    if ( !IsSetRockLost || IsSetRockDoneThoughLost )
-                    {
-                        _marks = null;
-                    }
-
-                    if ( IsSetRockLost )
-                    {
-                        throw new HttpRequestException( "The connection was closed." );
-                    }
-
-                    answer = new JObject { ["rock_identity"] = JObject.Parse( body )["p_rock_identity"] }.ToString( Formatting.None );
-                }
-                else if ( path == "/rest/v1/rpc/sync_status" )
-                {
-                    var submissionId = ( string ) JObject.Parse( body )["p_submission_id"];
-                    var reads = Requests.Count( r => r.Path == path && r.Body == body );
-
-                    // It knows nothing of one that never reached it, or that it was too busy to take.
-                    answer = StatusAnswer?.ToString()
-                        ?? ( !_recorded.Contains( submissionId ) ? "null"
-                            : "{\"submission_id\":\"" + submissionId + "\",\"status\":\"" + ( reads > ReadsUntilApplied ? "applied" : "accepted" ) + "\",\"error_code\":null,"
-                                + "\"drained_at\":\"2026-09-28T10:00:00+00:00\"}" );
-                }
-                else if ( path == KeptOutPath && KeptOutDeadlocks-- > 0 )
-                {
-                    return Task.FromResult( new HttpResponseMessage( HttpStatusCode.InternalServerError )
-                    {
-                        Content = new StringContent( "{\"code\":\"40P01\",\"message\":\"deadlock detected\"}", System.Text.Encoding.UTF8, "application/json" )
-                    } );
-                }
-                else if ( path == KeptOutPath && KeptOutAnswer == HttpStatusCode.OK )
-                {
-                    answer = "{\"kept_out\":" + ( JObject.Parse( body )["p_people"].Count() - KeptOutMissing )
-                        + ( IsKeptOutSuperseded ? ",\"superseded\":true}" : "}" );
-                }
-                else
-                {
-                    return Task.FromResult( new HttpResponseMessage( HttpStatusCode.NotFound ) );
-                }
-
-                return Task.FromResult( new HttpResponseMessage( HttpStatusCode.OK )
-                {
-                    Content = new StringContent( answer, System.Text.Encoding.UTF8, "application/json" )
-                } );
-            }
-        }
-
-        private sealed class RecordedRequest
-        {
-            public string Path { get; set; }
-
-            public string Body { get; set; }
-
-            public string ReadAt { get; set; }
-
-            public string SubmissionId { get; set; }
-
-            public string DoorEpoch { get; set; }
-
-            public string AfterSubmission { get; set; }
-
-            public string Urgent { get; set; }
-
-            public string Bearer { get; set; }
         }
 
         #endregion Support

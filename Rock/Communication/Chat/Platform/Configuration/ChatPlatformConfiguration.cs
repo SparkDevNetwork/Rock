@@ -203,6 +203,23 @@ namespace Rock.Communication.Chat.Platform.Configuration
         public DateTimeOffset? ServiceEndsAt { get; set; }
 
         /// <summary>
+        /// When somebody last asked for chat to open, or null where nobody waits for it. Only a full copy
+        /// begun after this opens it: somebody taken out of a room while chat was closed is still in the
+        /// one before.
+        /// </summary>
+        public DateTimeOffset? OpeningSince { get; set; }
+
+        /// <summary>
+        /// Whether the platform must still be told to close chat before anything else is asked of it.
+        /// </summary>
+        public bool IsClosingOwed { get; set; }
+
+        /// <summary>
+        /// Why the platform has not yet opened or closed chat as asked, or null where nothing went wrong.
+        /// </summary>
+        public string DoorFailure { get; set; }
+
+        /// <summary>
         /// When something last changed that the platform must read a full copy after, or null where
         /// nothing waits for one.
         /// </summary>
@@ -236,6 +253,13 @@ namespace Rock.Communication.Chat.Platform.Configuration
         /// backup is in it again here.
         /// </summary>
         public bool IsPausedAfterRestore { get; set; }
+
+        /// <summary>
+        /// Whether the platform names another Rock as the one this organization's chat belongs to, as it
+        /// does to an old server left running after a move. What it sent would bring back people the
+        /// new one has removed.
+        /// </summary>
+        public bool IsHeldByAnotherRock { get; set; }
 
         /// <summary>
         /// What chat ships that was already shown to this organization once. One that staff then
@@ -274,7 +298,7 @@ namespace Rock.Communication.Chat.Platform.Configuration
                     return ChatState.NotSetUp;
                 }
 
-                if ( IsOnAnotherDatabase || IsPausedAfterRestore )
+                if ( IsPaused )
                 {
                     return ChatState.Paused;
                 }
@@ -311,7 +335,7 @@ namespace Rock.Communication.Chat.Platform.Configuration
         /// not true as well, only the database's name is missing, and the change waits for it.
         /// </summary>
         [Newtonsoft.Json.JsonIgnore]
-        public bool IsSyncKept => HasCredentials && !IsOnAnotherDatabase && !IsPausedAfterRestore;
+        public bool IsSyncKept => HasCredentials && !IsPaused;
 
         /// <summary>
         /// True when people may use chat, and what chat posts or sends for them may go out.
@@ -345,6 +369,13 @@ namespace Rock.Communication.Chat.Platform.Configuration
         public bool IsOnAnotherDatabase { get; set; }
 
         /// <summary>
+        /// True when a person has to say whether this is the Rock chat belongs to, or may go on from
+        /// here. Until then nothing is sent and nobody comes in.
+        /// </summary>
+        [Newtonsoft.Json.JsonIgnore]
+        public bool IsPaused => IsOnAnotherDatabase || IsPausedAfterRestore || IsHeldByAnotherRock;
+
+        /// <summary>
         /// What a job or Sync Now says where <see cref="IsOnAnotherDatabase"/> is true.
         /// </summary>
         internal const string OnAnotherDatabaseSentence = "Chat is paused, because this Rock runs on a different database than the one chat was turned on for. Chat Configuration says what to do.";
@@ -355,10 +386,17 @@ namespace Rock.Communication.Chat.Platform.Configuration
         internal const string RestoredSentence = "Chat is paused, because this Rock looks like it was restored from a backup, and people removed since then would be let back in. Chat Configuration says what to do.";
 
         /// <summary>
+        /// What a job or Sync Now says where <see cref="IsHeldByAnotherRock"/> is true.
+        /// </summary>
+        internal const string HeldByAnotherRockSentence = "Chat is paused, because somebody confirmed that this organization's chat moved to another Rock. Chat Configuration says what to do.";
+
+        /// <summary>
         /// What a job or Sync Now says where <see cref="State"/> is <see cref="ChatState.Paused"/>.
         /// </summary>
         [Newtonsoft.Json.JsonIgnore]
-        internal string PausedSentence => IsOnAnotherDatabase ? OnAnotherDatabaseSentence : RestoredSentence;
+        internal string PausedSentence => IsOnAnotherDatabase ? OnAnotherDatabaseSentence
+            : IsHeldByAnotherRock ? HeldByAnotherRockSentence
+            : RestoredSentence;
 
         /// <summary>
         /// True when Rock could not read which database it is running on, so whether this is a copy

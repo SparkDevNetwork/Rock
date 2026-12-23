@@ -17,33 +17,98 @@
 namespace Rock.ViewModels.Blocks.Administration.SparkConnectedServices
 {
     /// <summary>
-    /// What the chat card shows. The church's signing key is delivered by the
-    /// same call that fills this in and is deliberately absent from it: a bag
-    /// that carries a key is a bag that can leak one.
+    /// What the chat card shows. The signing key and the ids of the chat platform are not on it.
     /// </summary>
     public class ChatConfigurationBag
     {
         /// <summary>
-        /// Whether this organization has enabled chat.
+        /// Whether the current person is a Rock administrator, who alone may set chat up, turn it off or turn it on.
         /// </summary>
-        public bool IsEnabled { get; set; }
+        public bool CanManage { get; set; }
 
         /// <summary>
-        /// The organization's identifier on the chat platform, shown so an
-        /// administrator can quote it to support.
+        /// Why chat cannot be set up on this Rock whoever asks, such as a staging site, or null when it can.
         /// </summary>
-        public string TenantId { get; set; }
+        public string CannotSetUpReason { get; set; }
 
         /// <summary>
-        /// The chat platform project this organization talks to.
+        /// The name of the page or short link that holds /chat, or null when nobody but chat does.
         /// </summary>
-        public string ProjectUrl { get; set; }
+        public string ChatAddressHolder { get; set; }
 
         /// <summary>
-        /// Whether this organization was enabled and this Rock server cannot read the
-        /// chat credentials it was given, so chat cannot run and enabling again is not
-        /// offered.
+        /// Where the page or short link that holds /chat is edited.
         /// </summary>
-        public bool IsCredentialUnreadable { get; set; }
+        public string ChatAddressHolderUrl { get; set; }
+
+        /// <summary>
+        /// The address of the Chat Configuration page.
+        /// </summary>
+        public string ChatConfigurationUrl { get; set; }
+
+        /// <summary>
+        /// The full public address people open chat at, or null when there is none.
+        /// </summary>
+        public string ChatUrl { get; set; }
+
+        /// <summary>
+        /// The day the subscription ends, as in "March 14", or null when no end is near.
+        /// </summary>
+        public string EndsOnText { get; set; }
+
+        /// <summary>
+        /// Whether /chat is held by a short link rather than a page.
+        /// </summary>
+        public bool IsChatAddressHolderShortLink { get; set; }
+
+        /// <summary>
+        /// Whether chat is opening for the first time, so its rooms are being made.
+        /// </summary>
+        public bool IsFirstOpening { get; set; }
+
+        /// <summary>
+        /// Whether a key or secret for Stream chat is stored.
+        /// </summary>
+        public bool IsStreamChatUsed { get; set; }
+
+        /// <summary>
+        /// Whether the sync has not finished for longer than it should take.
+        /// </summary>
+        public bool IsSyncLate { get; set; }
+
+        /// <summary>
+        /// When rooms and people were last up to date, as in "today at 9:15 AM", or null when they never were.
+        /// </summary>
+        public string LastSyncedText { get; set; }
+
+        /// <summary>
+        /// Whether Chat Configuration has something that needs attention, other than the end of the subscription.
+        /// </summary>
+        public bool NeedsAttention { get; set; }
+
+        /// <summary>
+        /// How many people the rooms being made have.
+        /// </summary>
+        public int PersonCount { get; set; }
+
+        /// <summary>
+        /// Why turning chat on or off has not finished, or null while nothing is wrong.
+        /// </summary>
+        public string Problem { get; set; }
+
+        /// <summary>
+        /// Where the subscription is renewed.
+        /// </summary>
+        public string RenewUrl { get; set; }
+
+        /// <summary>
+        /// How many rooms are being made.
+        /// </summary>
+        public int RoomCount { get; set; }
+
+        /// <summary>
+        /// Where chat stands: the name of a member of Rock's ChatState.
+        /// </summary>
+        public string State { get; set; }
     }
 }

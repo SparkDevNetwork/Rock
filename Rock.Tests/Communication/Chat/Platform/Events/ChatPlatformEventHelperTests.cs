@@ -561,6 +561,22 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
             Assert.AreEqual( 0, world.Platform.AckedIds().Length, "a failed email was acknowledged, so it would never be sent" );
         }
 
+        /// <summary>
+        /// A run of many emails takes minutes, and chat may be turned off on another server meanwhile.
+        /// </summary>
+        [TestMethod]
+        public void Run_ChatTurnedOffBeforeTheEmailGoes_SendsNoneAndAcknowledgesNothing()
+        {
+            var world = new World { IsChatOpen = false };
+            world.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), Payload( Pair( messages: 1 ) ) ) ) );
+
+            var report = world.Run();
+
+            Assert.AreEqual( 0, world.Sent.Count );
+            Assert.AreEqual( 1, report.Failed );
+            Assert.AreEqual( 0, world.Platform.AckedIds().Length );
+        }
+
         [TestMethod]
         public void Run_AnEmailThatThrows_IsNotAcknowledged()
         {
@@ -1713,6 +1729,11 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
             // 9:00 AM in Phoenix on the day of every event's last message.
             public Func<DateTime> Clock { get; set; } = () => new DateTime( 2026, 11, 28, 16, 0, 0, DateTimeKind.Utc );
 
+            /// <summary>
+            /// Whether chat is open by the settings as saved when an email is about to go.
+            /// </summary>
+            public bool IsChatOpen { get; set; } = true;
+
             public ChatPlatformEventHelper.RunReport Run()
             {
                 var configuration = new ChatPlatformConfiguration
@@ -1753,6 +1774,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
                         SafeSenderDomains = SafeSenderDomains,
                         Clock = Clock,
                         Logger = Logger,
+                        IsChatOpen = () => IsChatOpen,
                         Send = message =>
                         {
                             Steps.Add( "send" );

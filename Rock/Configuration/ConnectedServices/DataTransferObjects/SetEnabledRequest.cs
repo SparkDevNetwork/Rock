@@ -14,6 +14,8 @@
 // limitations under the License.
 // </copyright>
 
+using System;
+
 namespace Rock.Configuration.ConnectedServices.DataTransferObjects
 {
     /// <summary>
@@ -25,5 +27,17 @@ namespace Rock.Configuration.ConnectedServices.DataTransferObjects
         /// A value indicating whether the service should be enabled.
         /// </summary>
         public bool Enabled { get; set; }
+
+        /// <summary>
+        /// Names one attempt, however often it is sent, so that a service is set up once although an
+        /// answer was lost. Left out for a service that needs none.
+        /// </summary>
+        public Guid? OperationId { get; set; }
+
+        /// <summary>
+        /// The database Rock runs on, so that an organization's service is not handed to a copy of its
+        /// Rock. Left out for a service that does not ask.
+        /// </summary>
+        public string RockIdentity { get; set; }
     }
 }

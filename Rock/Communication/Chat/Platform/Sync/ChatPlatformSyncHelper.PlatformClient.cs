@@ -70,6 +70,10 @@ namespace Rock.Communication.Chat.Platform.Sync
 
             private const string AccessPath = "/rest/v1/rpc/chat_access";
 
+            private const string ClosePath = "/rest/v1/rpc/chat_close";
+
+            private const string OpenPath = "/rest/v1/rpc/chat_open";
+
             private const string ClaimEventsPath = "/rest/v1/rpc/chat_rock_events_claim";
 
             private const string AckEventsPath = "/rest/v1/rpc/chat_rock_events_ack";
@@ -77,7 +81,7 @@ namespace Rock.Communication.Chat.Platform.Sync
             private const string SetRockPath = "/rest/v1/rpc/chat_set_rock";
 
             // An administrator waits for it, a sign-in included.
-            internal static readonly TimeSpan SetRockTimeout = TimeSpan.FromSeconds( 15 );
+            internal static readonly TimeSpan DoorTimeout = TimeSpan.FromSeconds( 15 );
 
             // The platform refuses more than these in one call, so a caller never sends more.
             internal const int MaximumClaim = 50;
@@ -428,35 +432,97 @@ namespace Rock.Communication.Chat.Platform.Sync
             }
 
             /// <summary>
-            /// Asks how many times the platform has closed this church's chat. Asked before a full copy
-            /// is read, so that the copy can say which closing it was read after.
+            /// Asks whether the church's chat is open and how often it was closed, before a full copy is
+            /// read, so that the copy can say which closing it was read after.
             /// </summary>
-            /// <param name="epoch">The count, or null on a platform from before it was kept, which takes a copy without it.</param>
+            /// <param name="door">The answer, or null on a platform from before it kept one, which takes a copy without it.</param>
             /// <param name="failure">Why it is not known, or null where it is.</param>
             /// <returns>True where a copy may be read.</returns>
-            public bool TryReadDoorEpoch( out long? epoch, out string failure )
+            public bool TryReadDoor( out ChatDoorAnswer door, out string failure )
             {
-                long? count = null;
+                ChatDoorAnswer answer = null;
                 string problem = null;
 
                 var unreached = SendWithRetry(
                     () => BuildDataRequest( AccessPath, new StringContent( "{}", Encoding.UTF8, "application/json" ) ),
                     ( response, statusCode, body ) =>
                     {
-                        if ( response.IsSuccessStatusCode && body?["epoch"]?.Type == JTokenType.Integer )
-                        {
-                            count = ( long ) body["epoch"];
-                        }
-                        else if ( ( string ) body?["code"] != MissingFunctionCode )
+                        answer = response.IsSuccessStatusCode ? ReadDoorAnswer( body ) : null;
+
+                        if ( answer == null && ( string ) body?["code"] != MissingFunctionCode )
                         {
                             problem = "the chat platform did not say whether chat is open: " + ( ( string ) body?["message"] ?? "HTTP " + statusCode );
                         }
                     } );
 
-                epoch = count;
+                door = answer;
                 failure = unreached == null ? problem : "the chat platform could not be reached to ask whether chat is open: " + unreached;
 
                 return failure == null;
+            }
+
+            /// <summary>
+            /// Asks where the church's chat stands.
+            /// </summary>
+            /// <param name="cancellationToken">Ends the call.</param>
+            /// <returns>The door, or why it is not known.</returns>
+            public Task<DoorCall> ReadDoorAsync( CancellationToken cancellationToken )
+            {
+                return CallDoorAsync( AccessPath, new JObject(), cancellationToken );
+            }
+
+            /// <summary>
+            /// Closes the church's chat to people and stops what it sends. Safe to repeat.
+            /// </summary>
+            /// <param name="cancellationToken">Ends the call.</param>
+            /// <returns>The door, closed, or why it is not known to be.</returns>
+            public Task<DoorCall> CloseDoorAsync( CancellationToken cancellationToken )
+            {
+                return CallDoorAsync( ClosePath, new JObject(), cancellationToken );
+            }
+
+            /// <summary>
+            /// Opens the church's chat on the proof of a full copy that was applied. Safe to repeat.
+            /// </summary>
+            /// <param name="submissionId">The copy.</param>
+            /// <param name="cancellationToken">Ends the call.</param>
+            /// <returns>The door, open, or why it is not.</returns>
+            public Task<DoorCall> OpenDoorAsync( Guid submissionId, CancellationToken cancellationToken )
+            {
+                return CallDoorAsync( OpenPath, new JObject { ["p_submission_id"] = submissionId.ToString( "D" ) }, cancellationToken );
+            }
+
+            private async Task<DoorCall> CallDoorAsync( string path, JObject request, CancellationToken cancellationToken )
+            {
+                var answer = await PostAsync( path, request, cancellationToken ).ConfigureAwait( false );
+                var door = answer.Failure == null ? ReadDoorAnswer( answer.Body as JObject ) : null;
+
+                return new DoorCall
+                {
+                    Door = door,
+                    Failure = door != null ? null : answer.Failure ?? "the chat platform gave an answer that could not be read",
+                    RefusalCode = answer.RefusalCode,
+                    RefusalDetail = answer.RefusalDetail
+                };
+            }
+
+            private static ChatDoorAnswer ReadDoorAnswer( JObject body )
+            {
+                if ( body?["epoch"]?.Type != JTokenType.Integer || body["is_open"]?.Type != JTokenType.Boolean )
+                {
+                    return null;
+                }
+
+                return new ChatDoorAnswer
+                {
+                    IsOpen = ( bool ) body["is_open"],
+                    Epoch = ( long ) body["epoch"],
+                    IsSettled = body["settled"]?.Type == JTokenType.Boolean && ( bool ) body["settled"],
+                    IsWhole = body["reason"] != null,
+                    IsEnded = ( string ) body["reason"] == "ended",
+                    ServiceEndsAt = ReadTime( body["service_ends_at"] ),
+                    RockIdentity = ( string ) body["rock_identity"]
+                };
             }
 
             /// <summary>
@@ -814,6 +880,28 @@ namespace Rock.Communication.Chat.Platform.Sync
             }
 
             /// <summary>
+            /// Names the Rock of an organization the platform holds no name for, as one set up before it
+            /// kept them. Where the call fails, the next full copy finds it unnamed and tries again.
+            /// </summary>
+            /// <param name="identity">The database Rock runs on, or null where it could not be read.</param>
+            public void NameRock( string identity )
+            {
+                if ( identity.IsNullOrWhiteSpace() )
+                {
+                    return;
+                }
+
+                using ( var timeout = new CancellationTokenSource( DoorTimeout ) )
+                {
+                    var failure = Task.Run( () => SetRockAsync( identity, timeout.Token ) ).GetAwaiter().GetResult();
+                    if ( failure != null )
+                    {
+                        Rock.Model.ExceptionLogService.LogException( new InvalidOperationException( "Rock could not tell the chat platform which Rock this is, because " + failure ) );
+                    }
+                }
+            }
+
+            /// <summary>
             /// Gives the platform everyone the church's own rules keep out of chat, the whole list
             /// each time, so whoever is missing from it is let in again. Sent again, the same list
             /// under the same read time, where the call did not complete.
@@ -973,13 +1061,13 @@ namespace Rock.Communication.Chat.Platform.Sync
             /// The answer's body, or why there is no answer to read and, for a refusal, the code the
             /// platform refused with, for a caller that answers each refusal its own way.
             /// </returns>
-            private async Task<(JToken Body, string Failure, string RefusalCode)> PostAsync( string path, JObject request, CancellationToken cancellationToken )
+            private async Task<(JToken Body, string Failure, string RefusalCode, string RefusalDetail)> PostAsync( string path, JObject request, CancellationToken cancellationToken )
             {
                 try
                 {
                     if ( !await EnsureSignedInAsync( cancellationToken ).ConfigureAwait( false ) )
                     {
-                        return (null, "this church could not sign in to the chat platform", null);
+                        return (null, "this church could not sign in to the chat platform", null, null);
                     }
 
                     var content = new StringContent( request.ToString( Formatting.None ), Encoding.UTF8, "application/json" );
@@ -1007,19 +1095,19 @@ namespace Rock.Communication.Chat.Platform.Sync
 
                         if ( response.IsSuccessStatusCode )
                         {
-                            return (body, null, null);
+                            return (body, null, null, null);
                         }
 
                         // A refusal names its code in the message, as the data API reports a raise.
                         var refusal = ( string ) ( body as JObject )?["message"];
                         var code = refusal ?? "HTTP " + ( int ) response.StatusCode;
 
-                        return (null, "the chat platform refused the call: " + code, refusal);
+                        return (null, "the chat platform refused the call: " + code, refusal, ( string ) ( body as JObject )?["details"]);
                     }
                 }
                 catch ( Exception exception )
                 {
-                    return (null, "the chat platform could not be reached: " + exception.GetBaseException().Message, null);
+                    return (null, "the chat platform could not be reached: " + exception.GetBaseException().Message, null, null);
                 }
             }
 
@@ -1292,6 +1380,32 @@ namespace Rock.Communication.Chat.Platform.Sync
 
                 return isParsed ? parsed : ( DateTimeOffset? ) null;
             }
+        }
+
+        /// <summary>
+        /// What a call about the church's door came to.
+        /// </summary>
+        internal sealed class DoorCall
+        {
+            /// <summary>
+            /// The door as the platform answered, or null where the call failed or was refused.
+            /// </summary>
+            public ChatDoorAnswer Door { get; set; }
+
+            /// <summary>
+            /// Why there is no answer, or null.
+            /// </summary>
+            public string Failure { get; set; }
+
+            /// <summary>
+            /// The code the platform refused with, or null.
+            /// </summary>
+            public string RefusalCode { get; set; }
+
+            /// <summary>
+            /// What the platform added to that code, or null.
+            /// </summary>
+            public string RefusalDetail { get; set; }
         }
 
         /// <summary>

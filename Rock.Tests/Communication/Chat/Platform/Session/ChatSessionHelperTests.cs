@@ -552,6 +552,38 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
             Assert.AreEqual( global::Rock.VersionInfo.VersionInfo.GetRockSemanticVersionNumber(), token.Payload["cv"].ToString() );
         }
 
+        /// <summary>
+        /// The platform refuses a session signed before chat was last closed by this number, and only
+        /// takes it as a JSON number.
+        /// </summary>
+        [TestMethod]
+        public void TryMintChurchToken_AfterAClosing_NamesItAsAJsonNumber()
+        {
+            var config = SigningConfig();
+            config.Configuration.DoorEpoch = 3;
+
+            var payload = SignedPayload( ChatSessionHelper.TryMintChurchToken( Adult(), config, _rockContext ).ChurchToken );
+
+            Assert.AreEqual( JTokenType.Integer, payload["ep"]?.Type );
+            Assert.AreEqual( 3, payload["ep"].Value<long>() );
+        }
+
+        [TestMethod]
+        public void TryMintChurchToken_NeverClosed_NamesNoClosing()
+        {
+            Assert.IsNull( SignedPayload( ChatSessionHelper.TryMintChurchToken( Adult(), SigningConfig(), _rockContext ).ChurchToken ).Property( "ep" ) );
+        }
+
+        [TestMethod]
+        public void TryMintSyncToken_AfterAClosing_NamesNone()
+        {
+            // Rock's own calls go on while chat is closed.
+            var config = SigningConfig();
+            config.Configuration.DoorEpoch = 3;
+
+            Assert.IsNull( SignedPayload( ChatSessionHelper.TryMintSyncToken( config ).ChurchToken ).Property( "ep" ) );
+        }
+
         [TestMethod]
         public void TryMintChurchToken_GifsEnabled_CarriesGifsAsAJsonBoolean()
         {

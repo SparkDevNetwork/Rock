@@ -25,8 +25,8 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 
 using Rock.Attribute;
-using Rock.Communication.Chat;
 using Rock.Communication.Chat.Platform.Configuration;
+using Rock.Communication.Chat.Platform.Session;
 using Rock.Configuration;
 using Rock.Configuration.ConnectedServices;
 using Rock.Configuration.ConnectedServices.DataTransferObjects;
@@ -51,7 +51,10 @@ namespace Rock.Blocks.Administration
         public override async Task<object> GetObsidianBlockInitializationAsync()
         {
             var provider = RockApp.Current.GetRequiredService<ConnectedServicesProvider>();
-            var initializationBag = new InitializationBag();
+
+            // Read from Rock alone, so it is there whatever Spark answers.
+            var initializationBag = new InitializationBag { Chat = GetChatConfiguration() };
+            ChatLifecycle.Continue();
 
             if ( !provider.IsOrganizationLinked() )
             {
@@ -68,7 +71,6 @@ namespace Rock.Blocks.Administration
                 initializationBag.OrganizationIdentifier = provider.GetLegacyOrganizationIdentifier();
                 initializationBag.CreditCardSummary = await GetCreditCardSummaryBagAsync( provider );
                 initializationBag.RockIntelligence = await GetRockIntelligenceConfigurationAsync( provider );
-                initializationBag.Chat = GetChatConfiguration();
                 initializationBag.ManifestLastRefreshedDateTime = GetManifestLastRefreshedDateTime( provider );
             }
             catch ( Exception ex )
@@ -183,105 +185,110 @@ namespace Rock.Blocks.Administration
         }
 
         /// <summary>
-        /// What to tell an administrator when chat was set up on the platform and Rock
-        /// could not keep what came back. Pressing Enable again would set the
-        /// organization up a second time and leave the first one stranded, which is
-        /// worse than waiting, so the message does not offer that.
+        /// Reads what the chat card shows.
         /// </summary>
-        /// <param name="what">What went wrong, as a clause.</param>
-        /// <returns>The message to show.</returns>
-        private static string StrandedMessage( string what )
+        /// <returns>The chat card's state.</returns>
+        private ChatConfigurationBag GetChatConfiguration()
         {
-            return $"Chat was enabled for this organization but {what}. Contact support rather than enabling again: enabling again sets this organization up a second time and strands the first.";
+            return ChatCard.Read( RockContext, MayManageChat() );
         }
 
         /// <summary>
-        /// Reads what the chat card shows out of the organization's chat settings.
-        /// The signing key that arrived with them is not on the bag.
+        /// Whether a Rock administrator is signed in, and not somebody who came by one's emailed link or
+        /// impersonates one.
         /// </summary>
-        /// <returns>The chat card's state.</returns>
-        private static ChatConfigurationBag GetChatConfiguration()
+        private bool MayManageChat()
         {
-            return ChatPlatformConfigurationService.ToCardBag( ChatPlatformConfigurationService.Read() );
+            return ChatLifecycle.MayManage( RequestContext.CurrentPerson ) && ChatSessionHelper.MayUseChat( RequestContext );
+        }
+
+        /// <summary>
+        /// Does what somebody pressed on the chat card and answers with the card as it then is.
+        /// </summary>
+        /// <param name="press">What they pressed.</param>
+        private async Task<BlockActionResult> ChangeChatAsync( Func<Person, Task<LifecycleResult>> press )
+        {
+            if ( !MayManageChat() )
+            {
+                return ActionForbidden( ChatLifecycle.NotAdministratorMessage );
+            }
+
+            var result = await press( RequestContext.CurrentPerson );
+
+            return result.IsSuccess ? ActionOk( GetChatConfiguration() ) : ActionBadRequest( result.Message );
         }
 
         #region Block Actions
 
         /// <summary>
-        /// Enables chat for this organization and stores what comes back.
+        /// Reads the chat card again, and has an opening or a closing that is not confirmed go on.
         /// </summary>
-        /// <remarks>
-        /// Enabling again would mint a second signing key and orphan the first, and
-        /// nothing here can rotate one, so a church that already has chat is refused.
-        /// </remarks>
-        /// <returns>The chat card's state, or a refusal.</returns>
+        /// <returns>The chat card's state.</returns>
         [BlockAction]
-        public async Task<BlockActionResult> EnableChat()
+        public BlockActionResult GetChatStatus()
         {
-            var provider = RockApp.Current.GetRequiredService<ConnectedServicesProvider>();
-
-            if ( !ChatPlatformConfigurationService.MayEnable( ChatPlatformConfigurationService.Read() ) )
-            {
-                return ActionBadRequest( "Chat is already enabled for this organization." );
-            }
-
-            // Asked before the platform sets anything up, and again when the credentials are saved.
-            using ( var rockContext = RockApp.Current.CreateRockContext() )
-            {
-                if ( ChatHelper.HasStoredKeys( rockContext ) )
-                {
-                    return ActionBadRequest( ChatHelper.OtherProviderHasKeysSentence );
-                }
-            }
-
-            // Asked first, because the credentials cannot be stored without it and what the platform
-            // sets up cannot be undone here. Once read, the name is kept, so the save has it too.
-            if ( ChatPlatformConfigurationService.ReadDatabaseIdentity().IsNullOrWhiteSpace() )
-            {
-                return ActionBadRequest( "Chat was not enabled, because Rock could not read which database it runs on. Try again in a moment. If this keeps happening, open Exception List for the cause, and check that the login Rock uses for SQL Server may read sys.databases." );
-            }
-
-            ConfigurationResult<ServiceEntry> result;
-
-            try
-            {
-                result = await provider.EnableChatAsync( CancellationToken.None );
-            }
-            catch ( Exception ex )
-            {
-                if ( ex is HttpRequestException httpEx && httpEx.InnerException != null )
-                {
-                    ex = httpEx.InnerException;
-                }
-
-                return ActionBadRequest( $"There was an error enabling chat: {ex.Message}" );
-            }
-
-            if ( !result.IsSuccess )
-            {
-                return ActionBadRequest( result.ErrorMessage );
-            }
-
-            var entry = ConnectedServicesChatEntry.FromEntry( result.Data );
-
-            if ( entry == null )
-            {
-                return ActionBadRequest( StrandedMessage( "the credentials that came back could not be used, so nothing was stored" ) );
-            }
-
-            // Inside its own catch, because by now the organization is set up on the chat
-            // platform. An installation with no data encryption key throws here, and an
-            // unhandled error would tell an administrator nothing about what already happened.
-            try
-            {
-                ChatPlatformConfigurationService.SavePlatformCredentials( entry );
-            }
-            catch ( Exception ex )
-            {
-                return ActionBadRequest( StrandedMessage( $"its credentials could not be stored: {ex.Message}" ) );
-            }
+            ChatLifecycle.Continue();
 
             return ActionOk( GetChatConfiguration() );
+        }
+
+        /// <summary>
+        /// Reads what the chat setup form opens with.
+        /// </summary>
+        /// <returns>The form's options, or a refusal.</returns>
+        [BlockAction]
+        public BlockActionResult GetChatSetup()
+        {
+            return MayManageChat()
+                ? ActionOk( ChatCard.ReadSetup( RockContext, RequestContext.CurrentPerson ) )
+                : ActionForbidden( ChatLifecycle.NotAdministratorMessage );
+        }
+
+        /// <summary>
+        /// Counts what enabling chat with these choices would make.
+        /// </summary>
+        /// <param name="setup">The choices.</param>
+        /// <returns>The counts, or a refusal.</returns>
+        [BlockAction]
+        public BlockActionResult GetChatSetupPreview( ChatSetupBag setup )
+        {
+            if ( !MayManageChat() )
+            {
+                return ActionForbidden( ChatLifecycle.NotAdministratorMessage );
+            }
+
+            return setup == null ? ActionBadRequest( "No choices were supplied." ) : ActionOk( ChatCard.ReadPreview( RockContext, setup ) );
+        }
+
+        /// <summary>
+        /// Enables chat for this organization. Safe to send again: nothing is set up twice.
+        /// </summary>
+        /// <param name="setup">The choices.</param>
+        /// <returns>The chat card's state, or a refusal.</returns>
+        [BlockAction]
+        public Task<BlockActionResult> EnableChat( ChatSetupBag setup )
+        {
+            return ChangeChatAsync( person => ChatLifecycle.EnableAsync( ChatCard.ToSetup( RockContext, setup ?? new ChatSetupBag() ), person, CancellationToken.None ) );
+        }
+
+        /// <summary>
+        /// Turns chat off for everybody. Nothing is deleted.
+        /// </summary>
+        /// <returns>The chat card's state, or a refusal.</returns>
+        [BlockAction]
+        public Task<BlockActionResult> TurnOffChat()
+        {
+            return ChangeChatAsync( ChatLifecycle.TurnOffAsync );
+        }
+
+        /// <summary>
+        /// Turns chat on again. It opens once rooms and people are up to date.
+        /// </summary>
+        /// <returns>The chat card's state, or a refusal.</returns>
+        [BlockAction]
+        public Task<BlockActionResult> TurnOnChat()
+        {
+            return ChangeChatAsync( ChatLifecycle.TurnOnAsync );
         }
 
         [BlockAction]

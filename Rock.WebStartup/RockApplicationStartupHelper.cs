@@ -38,6 +38,7 @@ using Microsoft.Extensions.Logging;
 
 using Rock.Bus;
 using Rock.Communication.Chat;
+using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Shipped;
 using Rock.Communication.Chat.Platform.Sync;
 using Rock.Configuration;
@@ -355,6 +356,7 @@ namespace Rock.WebStartup
             LogStartupMessage( "Checking Chat" );
             ChatShippedObjects.Reconcile();
             ChatPlatformSyncHelper.FollowRequiredSync( isRockStarting: true );
+            ChatLifecycle.Continue();
             ShowDebugTimingMessage( "Chat" );
 
             // setup and launch the jobs infrastructure if running under IIS

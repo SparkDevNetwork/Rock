@@ -780,6 +780,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 return Answer( "{\"kept_out\":" + list["p_people"].Count() + ( IsKeptOutSuperseded ? ",\"superseded\":true}" : "}" ) );
             }
 
+            if ( path == "/rest/v1/rpc/chat_close" )
+            {
+                return Answer( "{\"is_open\":false,\"epoch\":1,\"settled\":true}" );
+            }
+
             if ( path == "/rest/v1/rpc/chat_set_rock" )
             {
                 if ( SetRockRefusal.HasValue )

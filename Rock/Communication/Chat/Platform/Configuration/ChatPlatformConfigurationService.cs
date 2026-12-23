@@ -37,7 +37,6 @@ using Rock.ViewModels.Utility;
 using Rock.Web;
 using Rock.Web.Cache;
 
-using ConnectedServicesChatBag = Rock.ViewModels.Blocks.Administration.SparkConnectedServices.ChatConfigurationBag;
 
 namespace Rock.Communication.Chat.Platform.Configuration
 {
@@ -344,15 +343,37 @@ SELECT COALESCE(
 
         /// <summary>
         /// Ties the chat settings to this database and ends the pause, once staff said that Rock moved
-        /// or that chat may go on from a restored backup, and the platform knows it.
+        /// or that chat may go on from a restored backup, and the platform has closed chat and knows it.
+        /// Where chat is wanted, it opens again with a copy read from now on.
         /// </summary>
+        /// <param name="context">The context to save in.</param>
         /// <param name="identity">The database, as the platform was told it.</param>
-        internal static void ConfirmDatabaseIdentity( string identity )
+        /// <param name="door">What the platform answered when it was told to close.</param>
+        internal static void ConfirmDatabaseIdentity( RockContext context, string identity, ChatDoorAnswer door )
         {
-            Change( stored =>
+            Change( context, stored =>
             {
+                // Somebody else confirmed it meanwhile, and what they began goes on.
+                if ( !stored.IsPausedAfterRestore && !stored.IsHeldByAnotherRock && string.Equals( stored.DatabaseIdentity, identity, StringComparison.OrdinalIgnoreCase ) )
+                {
+                    return;
+                }
+
                 stored.DatabaseIdentity = identity;
                 stored.IsPausedAfterRestore = false;
+                stored.IsHeldByAnotherRock = false;
+                stored.DoorEpoch = door.Epoch;
+                stored.DoorFailure = null;
+
+                if ( stored.IsWanted )
+                {
+                    stored.IsClosingOwed = false;
+                    BeginOpening( context, stored );
+                }
+                else
+                {
+                    stored.IsDoorOpen = true;
+                }
             } );
         }
 
@@ -421,58 +442,57 @@ SELECT COALESCE(
         }
 
         /// <summary>
-        /// Stores what the platform issued when chat was enabled, encrypting the signing
-        /// key on the way, lets people in and wakes what chat ships, all or nothing. The church's own
-        /// settings are left exactly as they are. Where somebody else finished setting chat up
-        /// meanwhile, theirs stays and nothing is changed.
+        /// Stores what the platform issued when chat was enabled, encrypting the signing key on the way,
+        /// and asks for chat to open. The church's own settings are left exactly as they are. Where
+        /// somebody else finished setting chat up meanwhile, theirs stays and nothing is changed.
         /// </summary>
+        /// <param name="context">The context to save in, in whose transaction the rest of the setup follows.</param>
         /// <param name="entry">The credentials enabling chat returned.</param>
+        /// <returns>True where these are the ones stored.</returns>
         /// <exception cref="InvalidOperationException">The database could not be named. Stored without its name, a copy of it could not be told from the church's own.</exception>
-        public static void SavePlatformCredentials( ConnectedServicesChatEntry entry )
+        internal static bool SavePlatformCredentials( RockContext context, ConnectedServicesChatEntry entry )
         {
-            if ( entry == null )
-            {
-                return;
-            }
-
             var identity = ReadDatabaseIdentity();
             if ( identity.IsNullOrWhiteSpace() )
             {
                 throw new InvalidOperationException( "Rock could not read which database it runs on." );
             }
 
-            using ( var context = RockApp.Current.CreateRockContext() )
+            var isFirst = false;
+
+            Change( context, stored =>
             {
-                context.WrapTransaction( () =>
+                // Asked under the lock: two people may press Enable at once.
+                isFirst = stored.State == ChatState.NotSetUp;
+                if ( !isFirst )
                 {
-                    var isFirst = false;
+                    return;
+                }
 
-                    Change( context, stored =>
-                    {
-                        // Asked under the lock: two people may press Enable at once, and the platform
-                        // gives each a tenant and a key of their own.
-                        isFirst = stored.State == ChatState.NotSetUp;
-                        if ( !isFirst )
-                        {
-                            return;
-                        }
+                stored.DatabaseIdentity = identity;
+                stored.TenantId = entry.TenantId;
+                stored.ProjectUrl = entry.ProjectUrl;
+                stored.PublishableKey = entry.PublishableKey;
+                stored.Kid = entry.Kid;
+                stored.PrivateKey = entry.PrivateKey;
+                stored.IsWanted = true;
+                BeginOpening( context, stored );
+            } );
 
-                        stored.DatabaseIdentity = identity;
-                        stored.TenantId = entry.TenantId;
-                        stored.ProjectUrl = entry.ProjectUrl;
-                        stored.PublishableKey = entry.PublishableKey;
-                        stored.Kid = entry.Kid;
-                        stored.PrivateKey = entry.PrivateKey;
-                        stored.IsWanted = true;
-                        stored.IsDoorOpen = true;
-                    } );
+            return isFirst;
+        }
 
-                    if ( isFirst )
-                    {
-                        ChatShippedObjects.Wake( context );
-                    }
-                } );
-            }
+        /// <summary>
+        /// Marks settings held under their lock as waiting to open. The door stays shut until a full copy
+        /// begun after this is applied, whatever the platform holds already.
+        /// </summary>
+        /// <param name="context">The context to save in.</param>
+        /// <param name="stored">The settings.</param>
+        internal static void BeginOpening( RockContext context, ChatPlatformConfiguration stored )
+        {
+            stored.IsDoorOpen = false;
+            stored.OpeningSince = After( context.ReadDatabaseTime(), stored.LastSyncCopy?.BeganAt );
+            StampSyncRequired( context, stored, false );
         }
 
         /// <summary>
@@ -546,7 +566,7 @@ SELECT COALESCE(
             {
                 settings = Change( context, stored =>
                 {
-                    copy.BeganAt = After( After( context.ReadDatabaseTime(), stored.LastSyncCopy?.BeganAt ), stored.SyncRequiredSince );
+                    copy.BeganAt = After( After( After( context.ReadDatabaseTime(), stored.LastSyncCopy?.BeganAt ), stored.SyncRequiredSince ), stored.OpeningSince );
 
                     if ( stored.TenantId == tenantId )
                     {
@@ -634,13 +654,21 @@ SELECT COALESCE(
         /// <summary>
         /// Pauses chat where the platform refused a full copy because this Rock went back in time, as
         /// restoring a backup does. Every such refusal does, since the platform forgets what came
-        /// before once somebody says that chat may go on.
+        /// before once somebody says that chat may go on. The platform is to close chat meanwhile, so
+        /// that nothing scheduled goes out to somebody removed since the backup.
         /// </summary>
         /// <param name="tenantId">The tenant the copy was sent for.</param>
         /// <returns><c>true</c> when chat is paused.</returns>
         internal static bool PauseAfterRestore( Guid? tenantId )
         {
-            return Change( stored => stored.IsPausedAfterRestore |= stored.TenantId == tenantId ).IsPausedAfterRestore;
+            return Change( stored =>
+            {
+                if ( stored.TenantId == tenantId && !stored.IsPausedAfterRestore )
+                {
+                    stored.IsPausedAfterRestore = true;
+                    stored.IsClosingOwed = true;
+                }
+            } ).IsPausedAfterRestore;
         }
 
         /// <summary>
@@ -853,50 +881,6 @@ SELECT COALESCE(
                     return true;
                 }
             }
-        }
-
-        /// <summary>
-        /// The chat card's state on the Connected Services page as the browser may see it.
-        /// The signing key that arrived with these settings is absent, because a bag that
-        /// carries a key is a bag that can leak one; nothing on the card needs it.
-        /// </summary>
-        /// <remarks>
-        /// This and <see cref="MayEnable"/> read whether the organization has been set up,
-        /// never whether chat can run. The two disagree on the organization whose stored
-        /// signing key this installation cannot decrypt, and reading the second would offer
-        /// that organization an Enable that mints a new key and strands the tenant it
-        /// already has.
-        /// </remarks>
-        /// <param name="stored">The settings as stored.</param>
-        /// <returns>A bag safe to hand to a browser.</returns>
-        public static ConnectedServicesChatBag ToCardBag( ChatPlatformConfiguration stored )
-        {
-            var configuration = stored ?? new ChatPlatformConfiguration();
-
-            if ( configuration.State == ChatState.NotSetUp )
-            {
-                return new ConnectedServicesChatBag { IsEnabled = false };
-            }
-
-            return new ConnectedServicesChatBag
-            {
-                IsEnabled = true,
-                TenantId = configuration.TenantId?.ToString(),
-                ProjectUrl = configuration.ProjectUrl,
-                IsCredentialUnreadable = configuration.IsEnabledWithoutCredentials
-            };
-        }
-
-        /// <summary>
-        /// Whether this organization may be set up on the chat platform. False once it
-        /// has been, because enabling a second time mints a second signing key and
-        /// orphans the first, and nothing here can rotate or retire one.
-        /// </summary>
-        /// <param name="stored">The settings as stored.</param>
-        /// <returns><c>true</c> when Enable may be offered and acted on.</returns>
-        public static bool MayEnable( ChatPlatformConfiguration stored )
-        {
-            return ( stored ?? new ChatPlatformConfiguration() ).State == ChatState.NotSetUp;
         }
 
         /// <summary>
