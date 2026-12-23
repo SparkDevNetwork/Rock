@@ -535,15 +535,15 @@ namespace Rock.Communication.Chat.Platform.Sync
         #region Methods
 
         /// <summary>
-        /// Records a person's save when it changed something chat shows, or their birthdate. Called
-        /// at the end of the person save hook's pre-save, on every person save in Rock.
+        /// Records a person's save when it changed something chat shows, or their age. Called at the
+        /// end of the person save hook's pre-save, on every person save in Rock.
         /// </summary>
         /// <param name="entry">The save entry.</param>
         internal static void RecordPersonSave( IEntitySaveEntry entry )
         {
             // From a job or an import as well: unlike a name, a wrong list lets a child in, or keeps
             // out somebody who may come in.
-            if ( IsBirthDateChanged( entry ) )
+            if ( IsAgeChanged( entry ) )
             {
                 RecordKeptOutChange( entry.DataContext as RockContext, configuration => configuration.MinimumAge > 0 );
             }
@@ -879,12 +879,13 @@ namespace Rock.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
-        /// Whether a save changed the birthdate of somebody Rock already held, read from the entry
-        /// alone so an ordinary save reads and allocates nothing. A new person is in no chat yet.
+        /// Whether a save changed the birthdate of somebody Rock already held, or locked their record
+        /// as a child's, read from the entry alone so an ordinary save reads and allocates nothing. A
+        /// new person is in no chat yet.
         /// </summary>
         /// <param name="entry">The save entry.</param>
-        /// <returns>True where their age may be another now.</returns>
-        private static bool IsBirthDateChanged( IEntitySaveEntry entry )
+        /// <returns>True where their age, or whether they are a child, may be another now.</returns>
+        private static bool IsAgeChanged( IEntitySaveEntry entry )
         {
             var person = entry?.Entity as Person;
             if ( person == null || entry.State != EntityContextState.Modified )
@@ -896,7 +897,32 @@ namespace Rock.Communication.Chat.Platform.Sync
 
             return !IsUnchanged( original, nameof( Person.BirthYear ), person.BirthYear )
                 || !IsUnchanged( original, nameof( Person.BirthMonth ), person.BirthMonth )
-                || !IsUnchanged( original, nameof( Person.BirthDay ), person.BirthDay );
+                || !IsUnchanged( original, nameof( Person.BirthDay ), person.BirthDay )
+                || !IsUnchanged( original, nameof( Person.IsLockedAsChild ), person.IsLockedAsChild );
+        }
+
+        /// <summary>
+        /// Records that Rock classed people anew as adults or children, which it writes past Entity
+        /// Framework where no save hook sees it. Somebody of no known age is kept out while they are
+        /// a child.
+        /// </summary>
+        /// <param name="rockContext">The context it was written in.</param>
+        /// <param name="personId">The person whose save it was part of, or null where everybody was looked at.</param>
+        internal static void RecordAgeClassificationChange( RockContext rockContext, int? personId )
+        {
+            if ( personId.HasValue )
+            {
+                // Everybody new to Rock is classed, and hardly any of them are in chat.
+                RecordKeptOutChange( rockContext, configuration => configuration.MinimumAge > 0 && ChatKeptOut.IsInChat( personId.Value, rockContext ) );
+                return;
+            }
+
+            // No save follows that would send it.
+            var saved = ChatPlatformConfigurationService.Read();
+            if ( saved.IsSyncKept && saved.MinimumAge > 0 )
+            {
+                SendKeptOutInBackground();
+            }
         }
 
         /// <summary>

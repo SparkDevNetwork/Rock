@@ -355,7 +355,7 @@ namespace Rock.Communication.Chat.Platform.Ai
 
         private static bool IsMarkedAsChild( Person person )
         {
-            return person.AgeClassification == AgeClassification.Child || person.IsLockedAsChild;
+            return ChatSessionHelper.IsMarkedAsChild( person.AgeClassification, person.IsLockedAsChild );
         }
 
         /// <summary>

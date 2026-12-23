@@ -209,6 +209,8 @@ namespace Rock.Communication.Chat.Platform.Doors
             var people = isNewStart ? new PersonService( rockContext ).Queryable( true ).Where( p => otherPersonIds.Contains( p.Id ) ).ToList() : null;
             var gateContext = new ChatSessionContext { Configuration = context.Configuration };
 
+            bool IsKeptOut( Person person ) => ChatKeptOut.IsKeptOut( ChatSessionHelper.Evaluate( person, gateContext, rockContext ).Gate, person );
+
             // Every reason is worked out for everybody, and then the first refused in the order asked is
             // named. Named by reason, one person beside another would tell why chat refuses them.
             var refused = others.Where( other =>
@@ -227,7 +229,7 @@ namespace Rock.Communication.Chat.Platform.Doors
                 // private room they share.
                 return isNewStart
                     && ( other.PersonId == keptBanPersonId
-                        || ChatKeptOut.IsKeptOut( ChatSessionHelper.Evaluate( people.First( p => p.Id == other.PersonId ), gateContext, rockContext ).Gate )
+                        || IsKeptOut( people.First( p => p.Id == other.PersonId ) )
                         || ( !person.IsOpenDmAllowed && !read.SharedPersonIds.Contains( other.PersonId ) ) );
             } ).ToList().FirstOrDefault();
 
@@ -555,13 +557,15 @@ namespace Rock.Communication.Chat.Platform.Doors
                 ? ReadDirectMessage( rockContext, context.Configuration, caller.Id, newcomerIds.Concat( new[] { caller.Id } ).ToList(), true )
                 : null;
 
+            bool IsKeptOut( Person person ) => ChatKeptOut.IsKeptOut( ChatSessionHelper.Evaluate( person, gateContext, rockContext ).Gate, person );
+
             // Every reason is worked out for everybody, and then the first refused in the order asked is
             // named. Named by reason, one person beside another would tell why chat refuses them.
             var refused = newcomers.Where( newcomer =>
             {
                 if ( room.BannedPersonIds.Contains( newcomer.PersonId )
                     || HoldsBannedRow( rockContext, room.GroupId, newcomer.PersonId )
-                    || ChatKeptOut.IsKeptOut( ChatSessionHelper.Evaluate( people.First( p => p.Id == newcomer.PersonId ), gateContext, rockContext ).Gate ) )
+                    || IsKeptOut( people.First( p => p.Id == newcomer.PersonId ) ) )
                 {
                     return true;
                 }
@@ -928,7 +932,7 @@ namespace Rock.Communication.Chat.Platform.Doors
                 // Every gate a session obeys, the minimum age included, or a workflow becomes the
                 // way around them: a person chat keeps out is neither written to nor written as, and
                 // nobody is written as before they may write themselves.
-                if ( person == sender ? gate != ChatMintGate.Ok : ChatKeptOut.IsKeptOut( gate ) )
+                if ( person == sender ? gate != ChatMintGate.Ok : ChatKeptOut.IsKeptOut( gate, person ) )
                 {
                     return Outcome( "door.target_not_eligible", string.Format( "{0} cannot be messaged in chat ({1}).", person.FullName, ChatSessionHelper.ToGateCode( gate ) ) );
                 }

@@ -125,6 +125,17 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
             return personId;
         }
 
+        /// <summary>
+        /// A person of 40 whom anybody in chat may write to.
+        /// </summary>
+        public int AddGrownUp( string lastName )
+        {
+            var personId = AddChatPerson( lastName, isOpenDmAllowed: true );
+            SetAge( personId, 40 );
+
+            return personId;
+        }
+
         public void SetOpenDm( int personId, bool isOpenDmAllowed )
         {
             using ( var rockContext = new RockContext() )
@@ -185,6 +196,29 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
             {
                 var person = new PersonService( rockContext ).Get( personId );
                 person.SetBirthDate( years.HasValue ? RockDateTime.Today.AddYears( -years.Value ) : ( DateTime? ) null );
+                rockContext.SaveChanges();
+            }
+        }
+
+        /// <summary>
+        /// Marks a person as a child, or no longer, as staff do on the person's record: by the
+        /// lock, or by their role in their family.
+        /// </summary>
+        public void MarkAsChild( int personId, bool isChild = true, bool isByRole = false )
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                if ( isByRole )
+                {
+                    var family = GroupTypeCache.GetFamilyGroupType();
+                    var role = ( isChild ? Rock.SystemGuid.GroupRole.GROUPROLE_FAMILY_MEMBER_CHILD : Rock.SystemGuid.GroupRole.GROUPROLE_FAMILY_MEMBER_ADULT ).AsGuid();
+                    new GroupMemberService( rockContext ).Queryable().Single( m => m.PersonId == personId && m.GroupTypeId == family.Id ).GroupRoleId = family.Roles.Single( r => r.Guid == role ).Id;
+                }
+                else
+                {
+                    new PersonService( rockContext ).Get( personId ).IsLockedAsChild = isChild;
+                }
+
                 rockContext.SaveChanges();
             }
         }

@@ -1168,7 +1168,7 @@ namespace Rock.Communication.Chat.Platform.Session
 
         /// <summary>
         /// The one age gate. Whether its answer also keeps the person out is
-        /// <see cref="ChatKeptOut.IsKeptOut(ChatMintGate)"/>.
+        /// <see cref="ChatKeptOut.IsKeptOut(ChatMintGate, Person)"/>.
         /// </summary>
         /// <param name="person">The person.</param>
         /// <param name="minimumAge">The youngest age the church lets into chat, or null for any.</param>
@@ -1197,6 +1197,18 @@ namespace Rock.Communication.Chat.Platform.Session
             }
 
             return age.Value < minimumAge.Value ? ChatMintGate.AgeRestricted : ChatMintGate.Ok;
+        }
+
+        /// <summary>
+        /// Whether Rock marks somebody as a child, whatever their birthdate says: by what it makes of
+        /// their role in their family, or by the lock staff put on their record.
+        /// </summary>
+        /// <param name="ageClassification">What Rock classes them as.</param>
+        /// <param name="isLockedAsChild">Whether their record is locked as a child's.</param>
+        /// <returns>True where either says so.</returns>
+        internal static bool IsMarkedAsChild( AgeClassification ageClassification, bool isLockedAsChild )
+        {
+            return ageClassification == AgeClassification.Child || isLockedAsChild;
         }
 
         /// <summary>
@@ -1300,7 +1312,7 @@ namespace Rock.Communication.Chat.Platform.Session
             return person != null
                 && entry != null
                 && entry.IsAuthorized( Rock.Security.Authorization.VIEW, person )
-                && !ChatKeptOut.IsKeptOut( EvaluateAge( person, ChatPlatformConfigurationService.Read().MinimumAge ) )
+                && EvaluateAge( person, ChatPlatformConfigurationService.Read().MinimumAge ) != ChatMintGate.AgeRestricted
                 && IsOnBanList( person, rockContext ) == false;
         }
 

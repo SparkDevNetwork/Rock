@@ -778,7 +778,9 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         }
 
         [TestMethod]
-        public void NobodyStartsAConversationWithSomebodyTheMinimumAgeKeepsOut()
+        [DataRow( false, DisplayName = "under the minimum age" )]
+        [DataRow( true, DisplayName = "marked as a child, with no birthdate" )]
+        public void NobodyStartsAConversationWithSomebodyTheMinimumAgeKeepsOut( bool isMarked )
         {
             using ( var scene = new ChatDoorScene( minimumAge: 13 ) )
             {
@@ -787,7 +789,14 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 var kept = scene.AddChatPerson( "Kept", isOpenDmAllowed: true );
                 scene.SetAge( ada, 40 );
                 scene.SetAge( bo, 40 );
-                scene.SetAge( kept, 12 );
+                if ( isMarked )
+                {
+                    scene.MarkAsChild( kept );
+                }
+                else
+                {
+                    scene.SetAge( kept, 12 );
+                }
 
                 // Neither their own setting nor a private room the two share opens a way to them.
                 var room = scene.AddPrivateRoom( "Small group" );
@@ -803,7 +812,13 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 }
 
                 Assert.AreEqual( 0, scene.DirectMessagesWithExactly( ada, kept ).Count + scene.DirectMessagesWithExactly( ada, bo, kept ).Count, "and nothing was made" );
-                Assert.AreEqual( "ok", scene.Start( ada, scene.Alias( bo ) ).Code );
+                Assert.AreEqual( "door.target_not_eligible", scene.SendWorkflowDirectMessage( ada, kept, "Hello" ).Code, "nor does a workflow" );
+                var held = scene.Start( ada, scene.Alias( bo ) );
+                Assert.AreEqual( "ok", held.Code );
+
+                var group = scene.Start( ada, scene.Alias( bo ), scene.Alias( scene.AddGrownUp( "Cy" ) ) ).ChannelGuid.Value;
+                Assert.AreNotEqual( "ok", scene.Add( ada, group, scene.Alias( kept ) ).Code, "nor are they added to one" );
+                CollectionAssert.DoesNotContain( scene.ActiveMembers( group ), kept );
             }
         }
 

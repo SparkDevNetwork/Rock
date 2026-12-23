@@ -379,6 +379,22 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
             Assert.AreEqual( emails, world.Sent.Count );
         }
 
+        [TestMethod]
+        [DataRow( AgeClassification.Child, 0 )]
+        [DataRow( AgeClassification.Adult, 1 )]
+        [DataRow( AgeClassification.Unknown, 1 )]
+        public void Run_EmailsNobodyMarkedAsAChildWhoseAgeIsNotKnown( AgeClassification mark, int emails )
+        {
+            var world = new World { MinimumAge = 13 };
+            world.Cindy.SetBirthDate( null );
+            world.Cindy.AgeClassification = mark;
+            world.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), Payload( Pair( messages: 1 ) ) ) ) );
+
+            world.Run();
+
+            Assert.AreEqual( emails, world.Sent.Count );
+        }
+
         /// <summary>
         /// Whoever may not see chat's page is not emailed a link to it.
         /// </summary>
