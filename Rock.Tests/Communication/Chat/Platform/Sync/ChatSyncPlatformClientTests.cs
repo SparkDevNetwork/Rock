@@ -29,6 +29,7 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Sync;
@@ -381,6 +382,37 @@ namespace Rock.Tests.Communication.Chat.Platform.Sync
 
                 Assert.IsNotNull( ack.SyncBackoffUntil );
                 Assert.AreEqual( new DateTimeOffset( 2026, 9, 21, 11, 30, 0, TimeSpan.Zero ), ack.SyncBackoffUntil.Value );
+            }
+        }
+
+        /// <summary>
+        /// A copy sent again because its answer was lost is answered with what became of it since. That
+        /// is this run's own outcome, so it is told as one: nothing is left to wait for.
+        /// </summary>
+        [TestMethod]
+        [DataRow( "failed", "sync.bad_row", "aliases row 12 (key 4a000002-0000-4000-8000-000000000000): nick_name is blank", true, "this restatement was failed: sync.bad_row, aliases row 12 (key 4a000002-0000-4000-8000-000000000000): nick_name is blank" )]
+        [DataRow( "failed", "sync.superseded", null, false, "this restatement was replaced by a newer submission before it was applied: sync.superseded" )]
+        [DataRow( "applied", null, null, false, "this restatement was applied" )]
+        public void Submit_WhenAnsweredWithWhatBecameOfTheCopy_IsToldAsThatOutcome( string status, string errorCode, string errorDetail, bool isFailure, string message )
+        {
+            var submissionId = Guid.NewGuid();
+            var answer = new JObject
+            {
+                ["submission_id"] = submissionId.ToString(),
+                ["status"] = status,
+                ["error_code"] = errorCode,
+                ["error_detail"] = errorDetail,
+                ["previous_outcome"] = null,
+                ["sync_backoff_until"] = null
+            };
+            var handler = StubHandler.Returning( isFailure ? UnprocessableEntity : HttpStatusCode.OK, answer.ToString() );
+
+            using ( var client = Client( handler ) )
+            {
+                var result = ChatPlatformSyncHelper.Resolve( client.Submit( submissionId, Body( "{}" ), Headers() ), null );
+
+                Assert.AreEqual( message, result.Message );
+                Assert.AreEqual( isFailure, result.IsFailure );
             }
         }
 
