@@ -858,9 +858,13 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             else {
                 channels.applyPersonalEvent(event, payload, receivedAt);
             }
-            mentions.applyPersonalEvent(event, payload);
+            const isMentionUnnamed = mentions.applyPersonalEvent(event, payload);
             if (replayedEvents.has(event)) {
                 sidebarJournal?.push({ event, payload, receivedAt });
+            }
+            // asked after the journal took it, since the answer to this read already holds it
+            if (isMentionUnnamed) {
+                reloadSidebar();
             }
 
             if (event === "dm.preview" || event === "channel.unread") {

@@ -7052,6 +7052,41 @@ describe("the live sidebar", () => {
         jest.restoreAllMocks();
     });
 
+    // The page lets go of a mention once it is read, and a mark unread names only how many it takes
+    // back, so the dot is right again only by the sidebar's list of them.
+    describe("Activity's dot after a mark unread", () => {
+        const mark = { channel_id: channelE, read_cursor: 11, last_message_id: 12, is_marked_unread: true, first_unread_id: 12, unread_count: 1, mention_count: 1, all_mention_count: 0 };
+
+        test.each([
+            ["taking back a mention read here lights it again, by one sidebar read", true, 1],
+            ["over a mention never read keeps it lit, and reads nothing", false, 0]
+        ])("%s", async (_name, isRead, reads) => {
+            const h = await startedLive();
+            expect(h.shell.mentions.state.hasDot).toBe(true);
+            if (isRead) {
+                personal(h, "channel.read", { channel_id: channelE, read_cursor: 12, last_message_id: 12, is_marked_unread: false });
+                expect(h.shell.mentions.state.hasDot).toBe(false);
+            }
+            const before = h.counts.bootstraps;
+
+            personal(h, "channel.read", mark);
+            await settle();
+
+            expect(h.shell.mentions.state.hasDot).toBe(true);
+            expect(h.counts.bootstraps).toBe(before + reads);
+        });
+
+        test("a mark that takes back no mention reads nothing", async () => {
+            const h = await startedLive();
+            const before = h.counts.bootstraps;
+
+            personal(h, "channel.read", { ...mark, channel_id: channelB, mention_count: 0 });
+            await settle();
+
+            expect(h.counts.bootstraps).toBe(before);
+        });
+    });
+
     describe("a rejoin of the personal topic", () => {
         test("reloads the sidebar once, after a random wait of up to five seconds", async () => {
             const h = await startedLive();
@@ -13298,8 +13333,17 @@ describe("Mark unread in the open conversation", () => {
         expect(h.counts.bootstraps).toBe(before + 1);
     });
 
-    test("an answer that comes back after a newer mention was counted keeps it", async () => {
+    // The mark takes back a mention the page let go of, so the sidebar is read, before or after the
+    // newer mention reached the platform; its answer lists every mention it counts.
+    test.each([
+        ["read before it", [10]],
+        ["read after it", [10, 12]]
+    ])("an answer that comes back after a newer mention was counted keeps it, the sidebar %s", async (_name, ids) => {
         const h = await startedOnRow();
+        h.bootstrap.value = {
+            channels: [{ channel_id: channelA, name: "a", room_kind: "channel", is_member: true, is_unread: true, is_marked_unread: true, mention_count: 1, all_mention_count: ids.length - 1, read_cursor: 9, last_message_id: ids[ids.length - 1] }],
+            me: { unread_mentions: ids.map(id => ({ channel_id: channelA, parent_id: null, message_id: id, created_at: "2026-10-19T10:00:00Z", in_channel: true })) }
+        };
         const held = deferred<unknown>();
         h.listAnswers.chat_mark_unread = () => held.promise;
         const marking = h.shell.messageActions.markUnread(channelA, h.shell.timelines.state(channelA).messages[0]);
