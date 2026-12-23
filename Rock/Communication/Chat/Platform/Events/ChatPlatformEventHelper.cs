@@ -89,11 +89,12 @@ namespace Rock.Communication.Chat.Platform.Events
         internal const int PagesPerRun = 4;
 
         /// <summary>
-        /// How long a handled event's id is remembered while its acknowledgement has not landed.
-        /// Past the longest an event lives on the platform, an hour for a missed email, so a repeat
-        /// is always recognised.
+        /// How long a handled event's id is remembered while its acknowledgement has not landed. The
+        /// platform offers a missed email for an hour and a report's alert, the longest, for a day;
+        /// twice that leaves room for its cleanup running late and for clocks that differ, so a
+        /// repeat is always recognised.
         /// </summary>
-        internal static readonly TimeSpan HandledMemory = TimeSpan.FromHours( 2 );
+        internal static readonly TimeSpan HandledMemory = TimeSpan.FromDays( 2 );
 
         // A call that hangs ends inside the minute between runs. An estimate.
         private static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds( 30 );

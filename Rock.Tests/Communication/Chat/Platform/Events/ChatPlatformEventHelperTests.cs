@@ -624,6 +624,35 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
             Assert.IsTrue( world.Platform.AckedIds().Contains( eventId.ToString( "D" ) ) );
         }
 
+        /// <summary>
+        /// The platform offers an event for up to a day, so what was handled is known for longer.
+        /// </summary>
+        [TestMethod]
+        [DataRow( false )]
+        [DataRow( true )]
+        public void Run_AnEventOfferedAgainALongOutageLater_SendsNoSecondEmail( bool isRestarted )
+        {
+            var claim = Claim( Event( Guid.NewGuid(), Payload( Pair( messages: 1 ) ) ) );
+            var world = new World();
+            var start = world.Clock();
+            world.Platform.AckFails = true;
+            world.Platform.ClaimsInTurn( claim );
+            world.Run();
+            Assert.AreEqual( 1, world.Sent.Count );
+
+            if ( isRestarted )
+            {
+                ChatPlatformEventHelper.ForgetHandledIds();
+            }
+
+            world.Clock = () => start.AddHours( 24 );
+            world.Platform.AckFails = false;
+            world.Platform.ClaimsInTurn( claim );
+
+            Assert.AreEqual( 1, world.Run().Repeated );
+            Assert.AreEqual( 1, world.Sent.Count, "the email went out again" );
+        }
+
         [TestMethod]
         public void Run_EveryAcknowledgementLanded_StoresNothing()
         {
