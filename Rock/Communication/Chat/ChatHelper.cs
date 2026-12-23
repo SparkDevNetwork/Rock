@@ -410,8 +410,11 @@ namespace Rock.Communication.Chat
                 {
                     // Rock Chat's settings are locked first, as setting it up locks them, so the two
                     // cannot both find the other without keys.
-                    var isRockChatSetUp = rockContext.LockSystemSetting( SystemSetting.CHAT_PLATFORM_CONFIGURATION )
-                        ?.DefaultValue.FromJsonOrNull<Platform.Configuration.ChatPlatformConfiguration>()?.TenantId != null;
+                    var rockChat = rockContext.LockSystemSetting( SystemSetting.CHAT_PLATFORM_CONFIGURATION )?.DefaultValue;
+
+                    // Settings that cannot be read may be those of an organization that is set up.
+                    var isRockChatSetUp = rockChat.IsNotNullOrWhiteSpace()
+                        && rockChat.FromJsonOrNull<Platform.Configuration.ChatPlatformConfiguration>()?.State != Platform.Configuration.ChatState.NotSetUp;
                     var setting = rockContext.LockSystemSetting( SystemSetting.CHAT_CONFIGURATION );
                     var stored = setting?.DefaultValue.FromJsonOrNull<ChatConfiguration>();
 

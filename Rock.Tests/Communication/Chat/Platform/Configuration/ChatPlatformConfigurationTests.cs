@@ -1017,6 +1017,22 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
             }
         }
 
+        [TestMethod]
+        public void SaveStreamsKeys_WhereRockChatsSettingsCannotBeRead_IsRefused()
+        {
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                PrimeSettingKey();
+                PrimeSettingKey( SystemSetting.CHAT_CONFIGURATION, 2 );
+                SystemSettings.SetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION, "{ not json" );
+                RockCache.ClearAllCachedItems( false );
+
+                Assert.ThrowsExactly<InvalidOperationException>( () => ChatHelper.SaveChatConfiguration( new ChatConfiguration { ApiKey = "key", ApiSecret = "secret" } ) );
+                RockCache.ClearAllCachedItems( false );
+                Assert.IsFalse( ChatHelper.HasStoredKeys( RockApp.Current.CreateRockContext() ), "Rock Chat may be set up here, so Stream is not set up beside it" );
+            }
+        }
+
         #endregion Stream and Rock Chat
 
         #region Group Type Detail
