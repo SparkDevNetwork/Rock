@@ -341,6 +341,21 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         }
 
         /// <summary>
+        /// Has the caller sent to chat, as a page whose person chat does not hold asks, inside a
+        /// request of its own.
+        /// </summary>
+        public bool EnsurePerson( int callerId )
+        {
+            using ( ChatSyncProjectionFixture.InsideRequest() )
+            using ( var rockContext = new RockContext() )
+            {
+                var caller = new PersonService( rockContext ).Get( callerId );
+
+                return ChatSessionHelper.EnsurePersonAsync( caller, rockContext ).GetAwaiter().GetResult();
+            }
+        }
+
+        /// <summary>
         /// Renames a conversation as the caller, inside a request of its own.
         /// </summary>
         public ChatMembershipResultBag Rename( int callerId, Guid channelGuid, string name )
@@ -562,6 +577,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
 
         private readonly List<PostedLine> _lines = new List<PostedLine>();
 
+        private readonly HashSet<Guid> _people = new HashSet<Guid>();
+
         private readonly HashSet<Guid> _directMessages = new HashSet<Guid>();
 
         private readonly HashSet<(Guid ChannelGuid, Guid AliasGuid)> _held = new HashSet<(Guid ChannelGuid, Guid AliasGuid)>();
@@ -705,6 +722,17 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
             lock ( _sync )
             {
                 return _held.Where( m => m.ChannelGuid == channelGuid ).Select( m => m.AliasGuid ).ToList();
+            }
+        }
+
+        /// <summary>
+        /// Whether the platform has taken a push with this person in it.
+        /// </summary>
+        public bool HasTaken( Guid aliasGuid )
+        {
+            lock ( _sync )
+            {
+                return _people.Contains( aliasGuid );
             }
         }
 
@@ -905,6 +933,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         {
             lock ( _sync )
             {
+                _people.UnionWith( push["aliases"].Select( r => ( Guid ) r[0] ) );
                 _directMessages.UnionWith( push["channels"].Where( r => ( string ) r[3] == "dm" ).Select( r => ( Guid ) r[0] ) );
                 _held.UnionWith( push["members"].Select( r => (( Guid ) r[0], ( Guid ) r[1]) ) );
                 _held.ExceptWith( ( push["absent"]?["members"] ?? new Newtonsoft.Json.Linq.JArray() ).Select( k => (( Guid ) k[0], ( Guid ) k[1]) ) );

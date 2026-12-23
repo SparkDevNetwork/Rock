@@ -280,7 +280,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
 
                 var configuration = ChatPlatformConfigurationService.Read();
                 Assert.AreEqual( ChatState.Unreadable, configuration.State );
-                Assert.AreEqual( ChatMintGate.GateUnavailable, ChatSessionHelper.Evaluate( new PersonService( new RockContext() ).Get( member ), new ChatSessionContext { Configuration = configuration }, new RockContext() ).Gate,
+                Assert.AreEqual( ChatMintGate.ChatPaused, ChatSessionHelper.Evaluate( new PersonService( new RockContext() ).Get( member ), new ChatSessionContext { Configuration = configuration }, new RockContext() ).Gate,
                     "this may be a copy, so nobody uses chat until the database can be named" );
                 Assert.IsNull( ChatSessionHelper.TryMintSyncToken( new ChatSessionContext { Configuration = configuration } ).ChurchToken,
                     "and nothing is sent as the church" );

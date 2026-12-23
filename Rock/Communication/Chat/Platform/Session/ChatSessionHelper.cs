@@ -23,6 +23,7 @@ using System.Linq.Expressions;
 using System.Net;
 using System.Security.Claims;
 using System.Security.Principal;
+using System.Threading.Tasks;
 
 using Microsoft.IdentityModel.Tokens;
 
@@ -92,6 +93,17 @@ namespace Rock.Communication.Chat.Platform.Session
         /// </summary>
         public const string NotificationsSettingsSection = "notifications";
 
+        /// <summary>
+        /// How long somebody's first page may wait until chat holds them. Past it the page opens and
+        /// asks for itself.
+        /// </summary>
+        private static readonly TimeSpan FirstVisitWait = TimeSpan.FromSeconds( 2 );
+
+        /// <summary>
+        /// How long a page that asks whether chat holds its person is kept waiting.
+        /// </summary>
+        private static readonly TimeSpan EnsurePersonWait = TimeSpan.FromSeconds( 10 );
+
         #endregion Constants
 
         #region Methods
@@ -119,9 +131,10 @@ namespace Rock.Communication.Chat.Platform.Session
                 return Fail( ChatMintGate.SignInRequired );
             }
 
+            // Before anything about the person, so nobody is told they are banned from a chat that is off.
             if ( !configuration.IsOpenToPeople )
             {
-                return Fail( configuration.IsSyncKept && configuration.IsDatabaseUnreadable ? ChatMintGate.GateUnavailable : ChatMintGate.NotConfigured );
+                return Fail( WhyNotOpen( configuration ) );
             }
 
             // A bot's person posts only through the Chat Bots page and the send action, each
@@ -167,6 +180,35 @@ namespace Rock.Communication.Chat.Platform.Session
                 TenantId = configuration.TenantId,
                 CanStartDm = CanStartDirectMessage( person, context )
             };
+        }
+
+        /// <summary>
+        /// Why chat is open to nobody.
+        /// </summary>
+        /// <param name="configuration">The organization's chat settings.</param>
+        /// <returns>The gate everybody is refused at.</returns>
+        private static ChatMintGate WhyNotOpen( ChatPlatformConfiguration configuration )
+        {
+            switch ( configuration.State )
+            {
+                case ChatState.Off:
+                case ChatState.Closing:
+                    return ChatMintGate.ChatOff;
+
+                // Once chat was closed, somebody has used it, and it stays off for them until it opens.
+                case ChatState.Opening:
+                    return configuration.DoorEpoch > 0 ? ChatMintGate.ChatOff : ChatMintGate.NotConfigured;
+
+                case ChatState.Ended:
+                    return ChatMintGate.ChatEnded;
+
+                case ChatState.Paused:
+                case ChatState.Unreadable:
+                    return ChatMintGate.ChatPaused;
+
+                default:
+                    return ChatMintGate.NotConfigured;
+            }
         }
 
         /// <summary>
@@ -301,6 +343,13 @@ namespace Rock.Communication.Chat.Platform.Session
                 return new ChatShellSessionBag { Gate = ToGateCode( result.Gate ) };
             }
 
+            // The page reads from the platform as soon as it has loaded, and there somebody it does not
+            // hold is nobody. A platform that is slow or away is no reason to refuse them.
+            if ( result.IsNewlyEnrolled )
+            {
+                Sync.ChatPlatformSyncHelper.EnsurePersonAsync( person, rockContext, FirstVisitWait ).GetAwaiter().GetResult();
+            }
+
             var configuration = context.Configuration;
             var aiState = ChatAiAccess.ReadPersonState( person, configuration, rockContext );
             var isAiHidden = aiState == ChatAiAccess.HiddenState;
@@ -330,6 +379,20 @@ namespace Rock.Communication.Chat.Platform.Session
                 // that there is none.
                 AiAssistantUrl = isAiHidden || !AgentProviderContainer.IsReady() ? null : ChatAiAccess.ReadAssistantUrl( person, rockContext )
             };
+        }
+
+        /// <summary>
+        /// Has the platform hold the person, for a page it answered that it does not.
+        /// </summary>
+        /// <param name="person">The person who has chat open, or null when nobody is signed in.</param>
+        /// <param name="rockContext">Used by the gates and the enrolment write.</param>
+        /// <returns>True only once the platform holds them. False where that is not known.</returns>
+        public static async Task<bool> EnsurePersonAsync( Person person, RockContext rockContext )
+        {
+            var context = new ChatSessionContext { Configuration = ChatPlatformConfigurationService.ReadForSession( rockContext ) };
+
+            return EnsureEnrollment( person, context, rockContext ).Success
+                && await Sync.ChatPlatformSyncHelper.EnsurePersonAsync( person, rockContext, EnsurePersonWait ).ConfigureAwait( false );
         }
 
         /// <summary>
@@ -1517,6 +1580,22 @@ namespace Rock.Communication.Chat.Platform.Session
         Ok,
         SignInRequired,
         NotConfigured,
+
+        /// <summary>
+        /// The organization turned chat off, or is turning it off or on again.
+        /// </summary>
+        ChatOff,
+
+        /// <summary>
+        /// The organization's chat subscription has ended.
+        /// </summary>
+        ChatEnded,
+
+        /// <summary>
+        /// Rock may be a copy or a restored backup, or cannot read what it was set up with, so chat
+        /// waits for staff.
+        /// </summary>
+        ChatPaused,
         Deceased,
         Inactive,
         Banned,

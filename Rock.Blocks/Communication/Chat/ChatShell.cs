@@ -219,6 +219,17 @@ namespace Rock.Blocks.Communication.Chat
         }
 
         /// <summary>
+        /// Sends the person signed in to the chat platform, for a page it answered that it does not
+        /// hold them.
+        /// </summary>
+        /// <returns>True only once the platform holds them.</returns>
+        [BlockAction]
+        public async Task<BlockActionResult> EnsurePerson()
+        {
+            return ActionOk( await ChatSessionHelper.EnsurePersonAsync( GetChatPerson(), RockContext ) );
+        }
+
+        /// <summary>
         /// Records the birthdate chat asked the person for, when Rock holds none, and describes
         /// the session as it now stands so the shell can carry on without reloading.
         /// </summary>

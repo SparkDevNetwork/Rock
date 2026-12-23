@@ -89,37 +89,63 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
             Assert.AreEqual( ChatMintGate.NotConfigured, result.Gate );
         }
 
+        /// <summary>
+        /// Whoever comes while chat is closed is told why, and never anything about themselves.
+        /// </summary>
         [TestMethod]
-        public void Evaluate_MissingPrivateKey_IsNotConfigured()
+        [DataRow( "turned off", "chat_off" )]
+        [DataRow( "being turned off", "chat_off" )]
+        [DataRow( "being turned on again", "chat_off" )]
+        [DataRow( "being set up", "not_configured" )]
+        [DataRow( "ended", "chat_ended" )]
+        [DataRow( "restored", "chat_paused" )]
+        [DataRow( "without a signing key", "chat_paused" )]
+        [DataRow( "without a project", "chat_paused" )]
+        [DataRow( "without a publishable key", "chat_paused" )]
+        public void Evaluate_ClosedChat_SaysWhyBeforeAnythingAboutThePerson( string chat, string gate )
         {
             var config = ValidConfig();
-            config.Configuration.PrivateKey = null;
+            var configuration = config.Configuration;
 
-            var result = ChatSessionHelper.Evaluate( Adult(), config, _rockContext );
+            switch ( chat )
+            {
+                case "turned off":
+                    configuration.IsWanted = configuration.IsDoorOpen = false;
+                    break;
+                case "being turned off":
+                    configuration.IsWanted = false;
+                    break;
+                case "being turned on again":
+                    configuration.IsDoorOpen = false;
+                    configuration.DoorEpoch = 1;
+                    break;
+                case "being set up":
+                    configuration.IsDoorOpen = false;
+                    break;
+                case "ended":
+                    configuration.ServiceEndsAt = DateTimeOffset.UtcNow.AddMinutes( -1 );
+                    break;
+                case "restored":
+                    configuration.IsPausedAfterRestore = true;
+                    break;
+                case "without a signing key":
+                    configuration.PrivateKey = null;
+                    break;
+                case "without a project":
+                    configuration.ProjectUrl = " ";
+                    break;
+                case "without a publishable key":
+                    configuration.PublishableKey = null;
+                    break;
+            }
 
-            Assert.AreEqual( ChatMintGate.NotConfigured, result.Gate );
-        }
+            var deceased = Adult();
+            deceased.IsDeceased = true;
 
-        [TestMethod]
-        public void Evaluate_MissingProjectUrl_IsNotConfigured()
-        {
-            var config = ValidConfig();
-            config.Configuration.ProjectUrl = " ";
-
-            var result = ChatSessionHelper.Evaluate( Adult(), config, _rockContext );
-
-            Assert.AreEqual( ChatMintGate.NotConfigured, result.Gate );
-        }
-
-        [TestMethod]
-        public void Evaluate_MissingPublishableKey_IsNotConfigured()
-        {
-            var config = ValidConfig();
-            config.Configuration.PublishableKey = null;
-
-            var result = ChatSessionHelper.Evaluate( Adult(), config, _rockContext );
-
-            Assert.AreEqual( ChatMintGate.NotConfigured, result.Gate );
+            Assert.AreEqual( gate, ChatSessionHelper.OpenSession( Adult(), config, _rockContext ).Gate );
+            Assert.AreEqual( gate, ChatSessionHelper.OpenSession( deceased, config, _rockContext ).Gate );
+            Assert.AreEqual( gate, ChatSessionHelper.MintToken( Adult(), config, _rockContext ).Gate, "a page left open learns it with its next token" );
+            Assert.AreEqual( "sign_in_required", ChatSessionHelper.OpenSession( null, config, _rockContext ).Gate );
         }
 
         [TestMethod]
