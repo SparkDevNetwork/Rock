@@ -20,6 +20,8 @@ import { createSender, isComposerOpen, mediaArgs, useSlowSend, isInConversation,
 import { mount } from "@vue/test-utils";
 import { computed, defineComponent, reactive, ref } from "vue";
 import { sendingQuietMs } from "../../../../../src/Communication/Chat/ChatShell/feedLayout.partial";
+import { createDrafts, Drafts, DraftStorage } from "../../../../../src/Communication/Chat/ChatShell/composables/useDrafts.partial";
+import { quoteKey } from "../../../../../src/Communication/Chat/ChatShell/composables/useMessageActions.partial";
 import { createTimelines } from "../../../../../src/Communication/Chat/ChatShell/composables/useHistory.partial";
 import { platformMask } from "../../../../../src/Communication/Chat/ChatShell/heldMessage.partial";
 import { createMessageMotion } from "../../../../../src/Communication/Chat/ChatShell/messageMotion.partial";
@@ -582,6 +584,37 @@ describe("a send refused for good", () => {
 
         sender.discard("local-1");
         expect(sender.pending(channel)).toEqual([]);
+    });
+
+    // Chat turned off as Send is pressed ends the page, and with it the row that held the words.
+    test.each([
+        ["rpc.chat_off", "failed", 1],
+        ["rpc.chat_ended", "failed", 1],
+        ["auth.expired", "session", 1],
+        ["rpc.bad_body", "failed", 0],
+        ["authz.not_member", "permission", 0]
+    ] as const)("%s (%s) leaves the words to a new page %i times", async (code, severity, times) => {
+        const items = new Map<string, string>();
+        const storage: DraftStorage = {
+            get length() {
+                return items.size;
+            },
+            key: index => Array.from(items.keys())[index] ?? null,
+            getItem: key => items.get(key) ?? null,
+            setItem: (key, value) => void items.set(key, value),
+            removeItem: key => void items.delete(key)
+        };
+        const page = (): Drafts => createDrafts({ storage, tenantId: "tenant", personAliasGuid: me, signInMark: () => ({ owner: me, kept: true }) });
+        const { sender } = await setup([{ ok: false, error: { code, severity, text: "No." } }], { drafts: page(), newLocalId });
+
+        expect(await sender.send(channel, "see you at six")).toBe(false);
+        sender.stop();
+
+        const drafts = page();
+        const { sender: next } = await setup([], { drafts, newLocalId });
+        const offered = [drafts.of(quoteKey(channel)).text, ...next.pending(channel).map(row => row.body)];
+        expect(offered.filter(text => text === "see you at six")).toHaveLength(times);
+        next.stop();
     });
 
     test.each([

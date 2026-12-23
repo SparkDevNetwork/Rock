@@ -36,7 +36,7 @@ type Post = { key: string, room: string, body: string };
 type Tab = { dm: DirectMessages, drafts: Drafts, sender: Sender, stop: () => void };
 
 /** How the first ask and the first post answer. Rock may answer in time, say the conversation is still coming, refuse, or never answer. */
-type Answers = { rock: "ok" | "pending" | "refused" | "lost", post: "ok" | "lost" | "failed", areReadsLost?: boolean, isFull?: boolean };
+type Answers = { rock: "ok" | "pending" | "refused" | "lost", post: "ok" | "lost" | "failed", areReadsLost?: boolean, isFull?: boolean, refusal?: string };
 
 function gate(): { opened: Promise<void>, open: () => void } {
     let open!: () => void;
@@ -109,6 +109,9 @@ function world(answers: Answers, stored: Record<string, string> = {}, posted: Po
             drafts,
             send: async (room, body, key): Promise<SendResult> => {
                 const isFirst = sends++ === 0;
+                if (answers.refusal) {
+                    return { ok: false, error: { code: answers.refusal, severity: "failed" } };
+                }
                 if (!isFirst || answers.post !== "failed") {
                     if (!posted.some(post => post.key === key)) {
                         posted.push({ key: key as string, room, body });
@@ -356,6 +359,26 @@ describe.each(["ok", "pending"] as const)("a first message posted with its answe
         await act(tab, room, "adds a person");
         await settle();
         expect(postedTo(w, [ann, bob], words)).toBe(1);
+    });
+});
+
+// The page ends with chat, so only the device still holds the words.
+describe.each(["rpc.chat_off", "rpc.chat_ended"])("a first message refused as %s", refusal => {
+    test.each([["with its people on screen", false], ["after the person left it", true]])("is held for the next page, %s", async (_name, hasLeft) => {
+        const w = world({ rock: "ok", post: "ok", refusal });
+        const tab = w.tab();
+        await write(tab, [ann]);
+        tab.dm.edit(words);
+        void tab.dm.sendFirst(words);
+        await settle();
+        if (hasLeft) {
+            tab.dm.close();
+        }
+        w.asking.open();
+        await settle();
+        tab.stop();
+        expect(w.posted).toEqual([]);
+        expect(await heldBy(w, [ann], words)).toBe(1);
     });
 });
 

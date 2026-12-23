@@ -35,7 +35,7 @@ import { onBeforeUnmount, reactive, Ref, watch } from "vue";
 import { AttachmentItem, ChatError, ChatPerson, DisplayPiece, FailureWords, isFileItem, isGifItem, MessageBlock, PendingMessage, PersonRow, QuotedMessage, QuoteKind, RoomKind, SidebarRow, TimelineMessage } from "../types.partial";
 import { sendingQuietMs, sentHoldMs } from "../feedLayout.partial";
 import { tokenDuration } from "../ui/brand.partial";
-import { failureWords, finalRefusals, finalWords, inRoomKind, isConnectionCause, isRefusedForGood, messageForError, readOnlySentence } from "../errors.partial";
+import { closedGateOf, failureWords, finalRefusals, finalWords, inRoomKind, isConnectionCause, isRefusedForGood, messageForError, readOnlySentence } from "../errors.partial";
 import { Timelines } from "./useHistory.partial";
 import { maskHeld, MessageMask, sendKey } from "../heldMessage.partial";
 import { layOnQuote } from "../revisions.partial";
@@ -936,7 +936,9 @@ export function createSender(dependencies: SenderDependencies): Sender {
             const isFinal = isFinalRefusal(error, row.isFirstMessage === true);
             if (isFinal) {
                 row.refusal = error;
-                if (error.severity !== "session") {
+                // An ended session or a closed chat takes the page and this row with it, and the
+                // words are not what was refused: the device keeps them for the next page.
+                if (error.severity !== "session" && closedGateOf(error.code) === null) {
                     dependencies.drafts?.updateSend(row, "remove");
                 }
                 // It can never go, so it keeps its place in time from here on; a row that can
