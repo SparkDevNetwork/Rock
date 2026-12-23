@@ -35,6 +35,12 @@ namespace Rock.Rest.Utility
     public class RockFormatterParameterBinding : FormatterParameterBinding
     {
         /// <summary>
+        /// The formatter that reads v2 bodies for a parameter that accepts some
+        /// related records, or <c>null</c> to use the shared v2 formatter.
+        /// </summary>
+        private readonly MediaTypeFormatter _relatedRecordsV2Formatter;
+
+        /// <summary>
         /// Initializes a new instance of the <see cref="RockFormatterParameterBinding"/> class.
         /// </summary>
         /// <param name="descriptor">The descriptor.</param>
@@ -43,6 +49,12 @@ namespace Rock.Rest.Utility
         public RockFormatterParameterBinding( HttpParameterDescriptor descriptor, IEnumerable<MediaTypeFormatter> formatters, IBodyModelValidator bodyModelValidator )
             : base( descriptor, formatters, bodyModelValidator )
         {
+            var includeRelatedRecords = descriptor.GetCustomAttributes<IncludeRelatedRecordsAttribute>().FirstOrDefault();
+
+            if ( includeRelatedRecords != null )
+            {
+                _relatedRecordsV2Formatter = ApiPickerJsonMediaTypeFormatter.CreateV2Formatter( descriptor.ParameterType, includeRelatedRecords );
+            }
         }
 
         /// <inheritdoc/>
@@ -59,7 +71,7 @@ namespace Rock.Rest.Utility
                 {
                     if ( request.RequestUri.AbsolutePath.StartsWith( "/api/v2/", StringComparison.OrdinalIgnoreCase ) )
                     {
-                        apiVersionFormatters[i] = apiPicker.ApiV2Formatter;
+                        apiVersionFormatters[i] = _relatedRecordsV2Formatter ?? apiPicker.ApiV2Formatter;
                     }
                     else
                     {

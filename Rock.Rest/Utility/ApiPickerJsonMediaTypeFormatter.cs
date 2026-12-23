@@ -61,7 +61,7 @@ namespace Rock.Rest.Utility
             ApiV1Formatter.SerializerSettings.DateTimeZoneHandling = DateTimeZoneHandling.Unspecified;
 
             // Configure the v2 formatter.
-            ApiV2Formatter = CreateV2Formatter<ExcludeNavigationPropertiesContractResolver>();
+            ApiV2Formatter = CreateV2Formatter();
         }
 
         /// <inheritdoc/>
@@ -83,30 +83,40 @@ namespace Rock.Rest.Utility
         /// <returns>A new instance of <see cref="JsonMediaTypeFormatter"/>.</returns>
         internal static JsonMediaTypeFormatter CreateV2Formatter()
         {
-            return CreateV2Formatter<ExcludeNavigationPropertiesContractResolver>();
+            return CreateV2Formatter( new ExcludeNavigationPropertiesContractResolver() );
+        }
+
+        /// <summary>
+        /// Creates a new formatter that can be used to read v2 API request
+        /// bodies that may contain some related records.
+        /// </summary>
+        /// <param name="bodyType">The type of the request body.</param>
+        /// <param name="includeRelatedRecords">The attribute that names the related records to accept.</param>
+        /// <returns>A new instance of <see cref="JsonMediaTypeFormatter"/>.</returns>
+        internal static JsonMediaTypeFormatter CreateV2Formatter( Type bodyType, IncludeRelatedRecordsAttribute includeRelatedRecords )
+        {
+            return CreateV2Formatter( new ExcludeNavigationPropertiesContractResolver( bodyType, includeRelatedRecords.PropertyNames ) );
         }
 
         /// <summary>
         /// Creates a new v2 formatter instance with the specified resolver.
         /// </summary>
-        /// <typeparam name="TResolver">The type of the contract resolver.</typeparam>
+        /// <param name="resolver">The contract resolver.</param>
         /// <returns>A new instance of <see cref="JsonMediaTypeFormatter"/>.</returns>
-        private static JsonMediaTypeFormatter CreateV2Formatter<TResolver>()
-            where TResolver : DefaultContractResolver, new()
+        private static JsonMediaTypeFormatter CreateV2Formatter( DefaultContractResolver resolver )
         {
             var formatter = new JsonMediaTypeFormatter();
 
-            formatter.SerializerSettings.ContractResolver = new TResolver
+            resolver.NamingStrategy = new CamelCaseNamingStrategy
             {
-                NamingStrategy = new CamelCaseNamingStrategy
-                {
-                    // Do not process dictionaries, this messes up attribute keys
-                    // and generally with a dictionary they are specifying a specific
-                    // key that it should be anyway.
-                    ProcessDictionaryKeys = false,
-                    OverrideSpecifiedNames = true
-                }
+                // Do not process dictionaries, this messes up attribute keys
+                // and generally with a dictionary they are specifying a specific
+                // key that it should be anyway.
+                ProcessDictionaryKeys = false,
+                OverrideSpecifiedNames = true
             };
+
+            formatter.SerializerSettings.ContractResolver = resolver;
 
             formatter.SerializerSettings.Converters.Add( new RockOrganizationDateTimeJsonConverter() );
 

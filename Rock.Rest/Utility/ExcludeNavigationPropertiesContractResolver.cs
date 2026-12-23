@@ -36,13 +36,55 @@ namespace Rock.Rest.Utility
     /// </summary>
     internal class ExcludeNavigationPropertiesContractResolver : DefaultContractResolver
     {
+        /// <summary>
+        /// The type whose related records are included, or <c>null</c> when all
+        /// navigation properties are removed.
+        /// </summary>
+        private readonly Type _bodyType;
+
+        /// <summary>
+        /// The names of the navigation properties to keep on <see cref="_bodyType"/>.
+        /// </summary>
+        private readonly HashSet<string> _includedPropertyNames = new HashSet<string>();
+
+        /// <summary>
+        /// The types of the records in the included navigation properties.
+        /// </summary>
+        private readonly HashSet<Type> _includedRecordTypes = new HashSet<Type>();
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="ExcludeNavigationPropertiesContractResolver"/>
+        /// class that removes all navigation properties.
+        /// </summary>
+        public ExcludeNavigationPropertiesContractResolver()
+        {
+        }
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="ExcludeNavigationPropertiesContractResolver"/>
+        /// class that keeps some collections of related records on one type.
+        /// This is meant for reading a request body, not for responses.
+        /// </summary>
+        /// <param name="bodyType">The type of the request body.</param>
+        /// <param name="includedPropertyNames">The names of the collection properties to keep on <paramref name="bodyType"/>.</param>
+        public ExcludeNavigationPropertiesContractResolver( Type bodyType, IEnumerable<string> includedPropertyNames )
+        {
+            _bodyType = bodyType;
+
+            foreach ( var name in includedPropertyNames )
+            {
+                _includedPropertyNames.Add( name );
+                _includedRecordTypes.Add( bodyType.GetProperty( name ).PropertyType.GetGenericArguments()[0] );
+            }
+        }
+
         /// <inheritdoc/>
         protected override IList<JsonProperty> CreateProperties( Type type, MemberSerialization memberSerialization )
         {
             var props = base.CreateProperties( type, memberSerialization );
 
             props = props
-                .Where( p => !IsNavigationPropertyType( p.PropertyType ) )
+                .Where( p => !IsNavigationPropertyType( p.PropertyType ) || IsIncludedProperty( type, p ) )
                 .ToList();
 
             // Rock discards what a client sends for these, so a body that leaves
@@ -54,7 +96,38 @@ namespace Rock.Rest.Utility
                 prop.Required = Required.Default;
             }
 
+            if ( _includedRecordTypes.Contains( type ) )
+            {
+                /*
+                    12/23/2026 - CLAUDE
+
+                    A client that posts a phone number inside a new person can't
+                    know the PersonId, and before these records were read at all a
+                    body without IsSystem or IsMessagingEnabled was accepted. Models
+                    mark such values as required only because the column does not
+                    allow null, so a missing one gets the default for its type.
+
+                    Reason: Don't reject a body that the endpoint used to accept.
+                */
+                foreach ( var prop in props.Where( p => p.PropertyType.IsValueType ) )
+                {
+                    prop.Required = Required.Default;
+                }
+            }
+
             return props;
+        }
+
+        /// <summary>
+        /// Determines if the property is a navigation property that should be
+        /// kept because the endpoint accepts it in the request body.
+        /// </summary>
+        /// <param name="type">The type the contract is being created for.</param>
+        /// <param name="property">The property to check.</param>
+        /// <returns><c>true</c> if the property should be kept; otherwise <c>false</c>.</returns>
+        private bool IsIncludedProperty( Type type, JsonProperty property )
+        {
+            return type == _bodyType && _includedPropertyNames.Contains( property.UnderlyingName );
         }
 
         /// <summary>
