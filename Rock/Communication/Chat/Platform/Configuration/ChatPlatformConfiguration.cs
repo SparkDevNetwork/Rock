@@ -238,19 +238,6 @@ namespace Rock.Communication.Chat.Platform.Configuration
         public bool IsPausedAfterRestore { get; set; }
 
         /// <summary>
-        /// The full copies sent since the platform refused one because this Rock went back in time, or
-        /// null where it takes them. Once somebody says that chat may go on, the platform goes on
-        /// refusing for a while, and tells with each refusal which copy came before. While that is one
-        /// of these, the refusals are about the restore they answered for. Any other was sent by this
-        /// organization's Rock after this database was saved, so it was restored once more.
-        /// </summary>
-        /// <remarks>
-        /// Not a yes: a backup taken after somebody answered would hold that yes, and restoring it would
-        /// ask nobody.
-        /// </remarks>
-        public List<Guid> SubmissionsSinceRestore { get; set; }
-
-        /// <summary>
         /// What chat ships that was already shown to this organization once. One that staff then
         /// hid, stopped or closed is never brought back.
         /// </summary>

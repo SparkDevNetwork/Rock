@@ -645,6 +645,16 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         public bool IsKeptOutSuperseded { get; set; }
 
         /// <summary>
+        /// What Rock named itself to the platform, in order.
+        /// </summary>
+        public ConcurrentQueue<string> RockNames { get; } = new ConcurrentQueue<string>();
+
+        /// <summary>
+        /// The refusal of the call that names this Rock, or null where the platform takes it.
+        /// </summary>
+        public (HttpStatusCode Status, string Body)? SetRockRefusal { get; set; }
+
+        /// <summary>
         /// How many posts Rock has made through the system post.
         /// </summary>
         public int Posts { get; private set; }
@@ -735,6 +745,19 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 KeptOut.Enqueue( list["p_people"].Select( g => ( Guid ) g ).ToList() );
 
                 return Answer( "{\"kept_out\":" + list["p_people"].Count() + ( IsKeptOutSuperseded ? ",\"superseded\":true}" : "}" ) );
+            }
+
+            if ( path == "/rest/v1/rpc/chat_set_rock" )
+            {
+                if ( SetRockRefusal.HasValue )
+                {
+                    return new HttpResponseMessage( SetRockRefusal.Value.Status ) { Content = new StringContent( SetRockRefusal.Value.Body, Encoding.UTF8, "application/json" ) };
+                }
+
+                var name = ( string ) Newtonsoft.Json.Linq.JObject.Parse( await request.Content.ReadAsStringAsync() )["p_rock_identity"];
+                RockNames.Enqueue( name );
+
+                return Answer( new Newtonsoft.Json.Linq.JObject { ["rock_identity"] = name }.ToString( Newtonsoft.Json.Formatting.None ) );
             }
 
             if ( path == ChatDoorScene.FindConversationPath )

@@ -1464,6 +1464,60 @@ namespace Rock.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
+        /// Takes chat out of its pause once staff said that this Rock moved, or that chat may go on
+        /// from a restored backup. The platform is told first: it forgets how far Rock had come, so it
+        /// takes the next full copy, and it alone remembers what a later restore is measured against.
+        /// </summary>
+        /// <returns>Why chat is still paused, or null where it goes on. Safe to repeat.</returns>
+        internal static string ConfirmRock()
+        {
+            var identity = ChatPlatformConfigurationService.ReadDatabaseIdentity();
+            if ( identity.IsNullOrWhiteSpace() )
+            {
+                return "Rock could not read which database it runs on, so nothing was changed. Try again.";
+            }
+
+            ChatPlatformConfiguration configuration;
+            using ( var rockContext = new RockContext() )
+            {
+                configuration = ChatPlatformConfigurationService.ReadSaved( rockContext );
+            }
+
+            // Somebody else confirmed it since this screen was opened. Telling the platform again would
+            // make it forget the copy it took since, and with it what a later restore is measured against.
+            if ( !configuration.IsPausedAfterRestore && !configuration.IsOnAnotherDatabase )
+            {
+                return null;
+            }
+
+            // Nothing is signed while chat is paused, and this one call has to be, so it goes out
+            // under a client of its own, with the settings as they are to be.
+            configuration.IsPausedAfterRestore = false;
+            configuration.IsOnAnotherDatabase = false;
+
+            if ( !configuration.MaySync )
+            {
+                return "Chat is still paused, because this Rock cannot read the signing key it was given for chat. That happens when Rock moves without its encryption key.";
+            }
+
+            using ( var client = new PlatformClient( configuration, Volatile.Read( ref _override )?.Handler ) )
+            using ( var timeout = new CancellationTokenSource( PlatformClient.SetRockTimeout ) )
+            {
+                var failure = client.SetRockAsync( identity, timeout.Token ).GetAwaiter().GetResult();
+                if ( failure != null )
+                {
+                    ExceptionLogService.LogException( new InvalidOperationException( "Chat was not turned back on, because " + failure ) );
+
+                    return "Chat is still paused, because the chat platform did not confirm the change. Try again.";
+                }
+            }
+
+            ChatPlatformConfigurationService.ConfirmDatabaseIdentity( identity );
+
+            return null;
+        }
+
+        /// <summary>
         /// Whether a group is one of the groups that run chat.
         /// </summary>
         private static bool IsChatSystemGroup( int groupId )

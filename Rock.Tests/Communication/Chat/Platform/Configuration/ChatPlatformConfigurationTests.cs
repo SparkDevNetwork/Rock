@@ -549,10 +549,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
                         break;
                     case "database identity":
                         // The same database again would write what is there and prove nothing, so this one also moves.
-                        using ( ChatPlatformConfigurationService.OverrideDatabaseIdentity( "NEW-SQL/Rock" ) )
-                        {
-                            ChatPlatformConfigurationService.SaveDatabaseIdentity();
-                        }
+                        ChatPlatformConfigurationService.ConfirmDatabaseIdentity( "NEW-SQL/Rock" );
                         break;
                     case "sync backoff":
                         ChatPlatformConfigurationService.SaveSyncBackoff( DateTimeOffset.UtcNow.AddMinutes( 5 ) );
@@ -612,7 +609,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
 
                 ChatPlatformConfigurationService.OverrideDatabaseIdentity( "NEW-SQL/Rock" );
                 Assert.IsTrue( ChatPlatformConfigurationService.Read().IsOnAnotherDatabase );
-                Assert.IsTrue( ChatPlatformConfigurationService.SaveDatabaseIdentity() );
+                ChatPlatformConfigurationService.ConfirmDatabaseIdentity( "NEW-SQL/Rock" );
                 RockCache.ClearAllCachedItems( false );
 
                 var read = ChatPlatformConfigurationService.Read();
@@ -801,7 +798,6 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
             yield return Row( "waits for a full copy", c => c.SyncRequiredSince = Past, ChatState.On, true, true, true );
             yield return Row( "on another database", c => c.IsOnAnotherDatabase = true, ChatState.Paused, false, false, false );
             yield return Row( "restored from a backup", c => c.IsPausedAfterRestore = true, ChatState.Paused, false, false, false );
-            yield return Row( "restored, and confirmed", c => c.SubmissionsSinceRestore = new List<Guid> { Guid.NewGuid() }, ChatState.On, true, true, true );
             yield return Row( "a copy while turned off", c => { c.IsOnAnotherDatabase = true; c.IsWanted = false; }, ChatState.Paused, false, false, false );
             yield return Row( "a copy with a key it cannot read", c => { c.IsOnAnotherDatabase = true; c.PrivateKey = null; }, ChatState.Paused, false, false, false );
             yield return Row( "database not named", c => c.IsDatabaseUnreadable = true, ChatState.Unreadable, false, true, true );
@@ -890,51 +886,54 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
         }
 
         [TestMethod]
-        public void ARestoredBackup_PausesUntilSomebodyConfirms_AndNotAgainUntilACopyIsTaken()
+        public void PauseAfterRestore_PausesOnEveryRefusal_ForItsOwnTenantOnly()
         {
             using ( TestHelper.CreateScopedRockApp() )
+            using ( ChatPlatformConfigurationService.OverrideDatabaseIdentity( "LIVE-SQL/Rock" ) )
             {
                 PrimeSettingKey();
                 var tenantId = Guid.NewGuid();
                 SavePlatformCredentials( Credentials( tenantId ) );
 
-                var before = Guid.NewGuid();
-                var first = Guid.NewGuid();
-                Refuse( Guid.NewGuid(), first, before );
-                Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.Read().State, "the answer was for another tenant" );
+                Assert.IsFalse( ChatPlatformConfigurationService.PauseAfterRestore( Guid.NewGuid() ), "the answer was for another tenant" );
 
-                Refuse( tenantId, first, before );
-                Assert.AreEqual( ChatState.Paused, ChatPlatformConfigurationService.Read().State );
+                for ( var i = 0; i < 2; i++ )
+                {
+                    Assert.IsTrue( ChatPlatformConfigurationService.PauseAfterRestore( tenantId ) );
+                    RockCache.ClearAllCachedItems( false );
+                    Assert.AreEqual( ChatState.Paused, ChatPlatformConfigurationService.Read().State );
 
-                Assert.IsTrue( ChatPlatformConfigurationService.SaveDatabaseIdentity() );
-                RockCache.ClearAllCachedItems( false );
-                Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.Read().State );
-
-                var second = Guid.NewGuid();
-                Refuse( tenantId, second, first );
-                Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.Read().State, "the platform still refuses for a while, and somebody already answered" );
-
-                var unanswered = Guid.NewGuid();
-                ChatPlatformConfigurationService.NoteSubmissionSinceRestore( unanswered );
-                RockCache.ClearAllCachedItems( false );
-                Refuse( tenantId, Guid.NewGuid(), unanswered );
-                Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.Read().State, "the copy before was this Rock's own, though its answer never arrived" );
-
-                Refuse( tenantId, Guid.NewGuid(), Guid.NewGuid() );
-                Assert.AreEqual( ChatState.Paused, ChatPlatformConfigurationService.Read().State, "a copy this database knows nothing of came between, so it was restored once more" );
-                ChatPlatformConfigurationService.SaveDatabaseIdentity();
-
-                ChatPlatformConfigurationService.ForgetRestore();
-                RockCache.ClearAllCachedItems( false );
-                Refuse( tenantId, Guid.NewGuid(), Guid.NewGuid() );
-                Assert.AreEqual( ChatState.Paused, ChatPlatformConfigurationService.Read().State, "a later restore is asked about again" );
+                    ChatPlatformConfigurationService.ConfirmDatabaseIdentity( "LIVE-SQL/Rock" );
+                    RockCache.ClearAllCachedItems( false );
+                    Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.Read().State );
+                }
             }
         }
 
-        private static void Refuse( Guid tenantId, Guid submissionId, Guid previousSubmissionId )
+        [TestMethod]
+        public void SaveDatabaseIdentity_FillsInAMissingOneAndAnswersNothingForStaff()
         {
-            ChatPlatformConfigurationService.PauseAfterRestore( tenantId, submissionId, previousSubmissionId );
-            RockCache.ClearAllCachedItems( false );
+            using ( TestHelper.CreateScopedRockApp() )
+            using ( ChatPlatformConfigurationService.OverrideDatabaseIdentity( "LIVE-SQL/Rock" ) )
+            {
+                PrimeSettingKey();
+                SavePlatformCredentials( Credentials() );
+                Change( stored =>
+                {
+                    stored.DatabaseIdentity = null;
+                    stored.IsPausedAfterRestore = true;
+                } );
+
+                ChatPlatformConfigurationService.SaveDatabaseIdentity();
+                RockCache.ClearAllCachedItems( false );
+                Assert.AreEqual( "LIVE-SQL/Rock", StoredForm().DatabaseIdentity );
+                Assert.IsTrue( StoredForm().IsPausedAfterRestore, "another server saw the restore, and nobody has answered" );
+
+                ChatPlatformConfigurationService.OverrideDatabaseIdentity( "TEST-SQL/Rock" );
+                ChatPlatformConfigurationService.SaveDatabaseIdentity();
+                RockCache.ClearAllCachedItems( false );
+                Assert.AreEqual( "LIVE-SQL/Rock", StoredForm().DatabaseIdentity, "a copy stays a copy until somebody says that Rock moved" );
+            }
         }
 
         private static ChatPlatformConfiguration Change( Action<ChatPlatformConfiguration> change )

@@ -331,6 +331,20 @@ UPDATE [AIAgent] SET [Instructions] = 'Ours', [ModifiedDateTime] = GETDATE() WHE
     }
 
     [TestMethod]
+    public void AJobStaffGaveOtherWorkKeepsRunning()
+    {
+        using var scene = new Scene();
+        scene.MakeEarlierShape();
+        scene.Migration.Sql( $"UPDATE [ServiceJob] SET [Class] = 'Rock.Jobs.RockCleanup' WHERE [Guid] = '{SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB}';" );
+        scene.Store( null );
+
+        scene.Correct();
+
+        Assert.AreEqual( 1, scene.Count( $"[ServiceJob] WHERE [IsActive] = 1 AND [Guid] = '{SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB}'" ), "it is not chat's any more" );
+        Assert.AreEqual( 1, scene.Count( $"[ServiceJob] WHERE [IsActive] = 0 AND [Guid] = '{SystemGuid.ServiceJob.CHAT_PLATFORM_SYNC_JOB}'" ) );
+    }
+
+    [TestMethod]
     public void APageAnEarlierPreviewPutChatOnKeepsItsAddressAndLosesOnlyWhatIsChats()
     {
         using var scene = new Scene();

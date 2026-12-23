@@ -74,6 +74,11 @@ namespace Rock.Communication.Chat.Platform.Sync
 
             private const string AckEventsPath = "/rest/v1/rpc/chat_rock_events_ack";
 
+            private const string SetRockPath = "/rest/v1/rpc/chat_set_rock";
+
+            // An administrator waits for it, a sign-in included.
+            internal static readonly TimeSpan SetRockTimeout = TimeSpan.FromSeconds( 15 );
+
             // The platform refuses more than these in one call, so a caller never sends more.
             internal const int MaximumClaim = 50;
 
@@ -786,6 +791,26 @@ namespace Rock.Communication.Chat.Platform.Sync
                 var value = ( answer.Body as JObject )?["enabled"];
 
                 return value?.Type == JTokenType.Boolean ? ( bool? ) value : null;
+            }
+
+            /// <summary>
+            /// Names the Rock this church belongs to, after staff said that it moved or was restored,
+            /// which also makes the platform take its next full copy whatever came before it.
+            /// </summary>
+            /// <param name="identity">The database Rock runs on.</param>
+            /// <param name="cancellationToken">Ends the call when its time is up.</param>
+            /// <returns>Why the platform does not know it, or null where it does.</returns>
+            public async Task<string> SetRockAsync( string identity, CancellationToken cancellationToken )
+            {
+                var answer = await PostAsync( SetRockPath, new JObject { ["p_rock_identity"] = identity }, cancellationToken ).ConfigureAwait( false );
+                if ( answer.Failure != null )
+                {
+                    return answer.Failure;
+                }
+
+                return ( string ) ( answer.Body as JObject )?["rock_identity"] == identity
+                    ? null
+                    : "the chat platform did not answer with the Rock it was given";
             }
 
             /// <summary>

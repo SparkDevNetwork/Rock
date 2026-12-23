@@ -311,26 +311,38 @@ SELECT COALESCE(
         }
 
         /// <summary>
-        /// Ties the chat settings to the database Rock is running on now: when staff say Rock moved, or
-        /// that chat may go on from a restored backup, and once for a church that turned chat on
-        /// before this was kept.
+        /// Ties the chat settings to the database Rock is running on now, for a church that turned chat
+        /// on before this was kept. One already tied stays as it is, and so does a pause.
         /// </summary>
-        /// <returns>False where the database could not be named, and nothing was changed.</returns>
-        public static bool SaveDatabaseIdentity()
+        public static void SaveDatabaseIdentity()
         {
             var identity = ReadDatabaseIdentity();
             if ( identity.IsNullOrWhiteSpace() )
             {
-                return false;
+                return;
             }
 
+            Change( stored =>
+            {
+                if ( stored.DatabaseIdentity.IsNullOrWhiteSpace() )
+                {
+                    stored.DatabaseIdentity = identity;
+                }
+            } );
+        }
+
+        /// <summary>
+        /// Ties the chat settings to this database and ends the pause, once staff said that Rock moved
+        /// or that chat may go on from a restored backup, and the platform knows it.
+        /// </summary>
+        /// <param name="identity">The database, as the platform was told it.</param>
+        internal static void ConfirmDatabaseIdentity( string identity )
+        {
             Change( stored =>
             {
                 stored.DatabaseIdentity = identity;
                 stored.IsPausedAfterRestore = false;
             } );
-
-            return true;
         }
 
         /// <summary>
@@ -596,46 +608,15 @@ SELECT COALESCE(
         }
 
         /// <summary>
-        /// Notes a full copy about to be sent while the platform still refuses them after a restore, so
-        /// that it is known as this Rock's own even where its answer never arrives.
-        /// </summary>
-        /// <param name="submissionId">The copy's id.</param>
-        internal static void NoteSubmissionSinceRestore( Guid submissionId )
-        {
-            Change( stored => stored.SubmissionsSinceRestore?.Add( submissionId ) );
-        }
-
-        /// <summary>
         /// Pauses chat where the platform refused a full copy because this Rock went back in time, as
-        /// restoring a backup does, unless somebody already said that chat may go on from this restore.
+        /// restoring a backup does. Every such refusal does, since the platform forgets what came
+        /// before once somebody says that chat may go on.
         /// </summary>
         /// <param name="tenantId">The tenant the copy was sent for.</param>
-        /// <param name="submissionId">The refused copy's id.</param>
-        /// <param name="previousSubmissionId">The copy the platform had before it, or null where it named none.</param>
         /// <returns><c>true</c> when chat is paused.</returns>
-        internal static bool PauseAfterRestore( Guid? tenantId, Guid submissionId, Guid? previousSubmissionId )
+        internal static bool PauseAfterRestore( Guid? tenantId )
         {
-            return Change( stored =>
-            {
-                if ( stored.TenantId != tenantId )
-                {
-                    return;
-                }
-
-                var isAnswered = previousSubmissionId.HasValue && stored.SubmissionsSinceRestore?.Contains( previousSubmissionId.Value ) == true;
-
-                stored.IsPausedAfterRestore |= !isAnswered;
-                stored.SubmissionsSinceRestore = new List<Guid> { submissionId };
-            } ).IsPausedAfterRestore;
-        }
-
-        /// <summary>
-        /// Notes that the platform takes this Rock's full copies again, so a later restore pauses
-        /// chat anew.
-        /// </summary>
-        internal static void ForgetRestore()
-        {
-            Change( stored => stored.SubmissionsSinceRestore = null );
+            return Change( stored => stored.IsPausedAfterRestore |= stored.TenantId == tenantId ).IsPausedAfterRestore;
         }
 
         /// <summary>

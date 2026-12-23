@@ -116,12 +116,158 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
 
         /// <summary>
         /// A restored backup holds people removed since, so nothing of it is sent, and nobody uses
-        /// chat, until somebody says that chat may go on from it.
+        /// chat, until somebody says that chat may go on from it. Restored again, from whichever
+        /// backup, it asks again.
         /// </summary>
         [TestMethod]
         public void ARockRestoredFromABackupPausesChatUntilSomebodySaysItMayGoOn()
         {
-            var storedSetting = SystemSettings.GetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION );
+            WithARockThatSyncs( handler =>
+            {
+                var older = StoredSettings();
+                Assert.IsFalse( Run( handler ).IsFailure );
+                var same = StoredSettings();
+                handler.RockGoesOn();
+
+                var refused = Run( handler );
+                Assert.IsTrue( refused.IsFailure );
+                StringAssert.Contains( refused.Message, "restored from a backup" );
+                Assert.AreEqual( "/rest/v1/rpc/sync_submit", handler.Requests.Last().Path, "nothing more is said from it" );
+                Assert.AreEqual( ChatState.Paused, ChatPlatformConfigurationService.Read().State );
+                var paused = StoredSettings();
+
+                Assert.IsNull( ChatPlatformSyncHelper.ConfirmRock() );
+                Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.Read().State );
+                var answered = StoredSettings();
+
+                Assert.IsFalse( Run( handler ).IsFailure, "the platform takes the next copy" );
+                Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.Read().State );
+                var newer = StoredSettings();
+
+                foreach ( var backup in new[] { same, older, paused, answered, newer, same } )
+                {
+                    handler.RockGoesOn();
+                    SystemSettings.SetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION, backup );
+                    Run( handler );
+                    Assert.AreEqual( ChatState.Paused, ChatPlatformConfigurationService.Read().State, "it was restored once more, and what they answered was about an earlier restore" );
+
+                    Assert.IsNull( ChatPlatformSyncHelper.ConfirmRock() );
+                    Assert.IsFalse( Run( handler ).IsFailure );
+                    Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.Read().State );
+                }
+            } );
+        }
+
+        [TestMethod]
+        public void AnAnswerLostOnTheWayNeverLetsARestoredRockGoOnUnasked()
+        {
+            WithARockThatSyncs( handler =>
+            {
+                Run( handler );
+                handler.RockGoesOn();
+
+                handler.IsSubmitAnswerLost = true;
+                Run( handler );
+                Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.Read().State, "nobody has told it yet" );
+                handler.IsSubmitAnswerLost = false;
+                Run( handler );
+                Assert.AreEqual( ChatState.Paused, ChatPlatformConfigurationService.Read().State, "the next copy is refused too" );
+
+                foreach ( var hasForgotten in new[] { false, true } )
+                {
+                    handler.IsSetRockLost = true;
+                    handler.IsSetRockDoneThoughLost = hasForgotten;
+                    StringAssert.Contains( ChatPlatformSyncHelper.ConfirmRock(), "Try again" );
+                    Assert.AreEqual( ChatState.Paused, ChatPlatformConfigurationService.Read().State, "the platform did not say that it knows" );
+                }
+
+                handler.IsSetRockLost = false;
+                Assert.IsNull( ChatPlatformSyncHelper.ConfirmRock() );
+                Assert.IsNull( ChatPlatformSyncHelper.ConfirmRock(), "saying it twice is harmless" );
+
+                handler.IsSubmitAnswerLost = true;
+                Run( handler );
+                handler.IsSubmitAnswerLost = false;
+                Assert.IsFalse( Run( handler ).IsFailure, "the copy was taken, and so is the one after it" );
+                Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.Read().State );
+            } );
+        }
+
+        /// <summary>
+        /// A refusal whose answer was lost is told beside the next answer. Only the next answer
+        /// says whether this Rock is behind.
+        /// </summary>
+        [TestMethod]
+        public void AnEarlierRefusalToldBesideATakenCopyPausesNothing()
+        {
+            WithARockThatSyncs( handler =>
+            {
+                Run( handler );
+                handler.RockGoesOn();
+                handler.IsSubmitAnswerLost = true;
+                Run( handler );
+                handler.IsSubmitAnswerLost = false;
+                Run( handler );
+                Assert.IsNull( ChatPlatformSyncHelper.ConfirmRock() );
+
+                Assert.IsFalse( Run( handler ).IsFailure );
+                Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.Read().State );
+            } );
+        }
+
+        /// <summary>
+        /// A second administrator may press the button of a screen opened before the first one did.
+        /// </summary>
+        [TestMethod]
+        public void ConfirmingFromAnOldScreenLeavesTheMarksOfTheNewCopy()
+        {
+            WithARockThatSyncs( handler =>
+            {
+                Run( handler );
+                handler.RockGoesOn();
+                Run( handler );
+                Assert.IsNull( ChatPlatformSyncHelper.ConfirmRock() );
+                Assert.IsFalse( Run( handler ).IsFailure );
+
+                handler.RockGoesOn();
+                Assert.IsNull( ChatPlatformSyncHelper.ConfirmRock(), "chat is on, as they asked" );
+                Assert.AreEqual( 1, handler.Requests.Count( r => r.Path == "/rest/v1/rpc/chat_set_rock" ), "there is nothing to confirm" );
+
+                Assert.IsTrue( Run( handler ).IsFailure, "a restore since is still noticed" );
+                Assert.AreEqual( ChatState.Paused, ChatPlatformConfigurationService.Read().State );
+            } );
+        }
+
+        [TestMethod]
+        public void AWebServerWithOlderSettingsNeitherEndsAPauseNorStartsOneAnew()
+        {
+            WithARockThatSyncs( handler =>
+            {
+                Run( handler );
+                handler.RockGoesOn();
+                var others = ChatPlatformConfigurationService.Read();
+                Run( handler );
+
+                using ( var rockContext = new RockContext() )
+                {
+                    Assert.IsTrue( ChatPlatformSync.Run( rockContext, others, false, handler ).IsFailure );
+                }
+
+                Assert.AreEqual( ChatState.Paused, ChatPlatformConfigurationService.Read().State );
+                Assert.IsNull( ChatPlatformSyncHelper.ConfirmRock() );
+
+                using ( var rockContext = new RockContext() )
+                {
+                    Assert.IsFalse( ChatPlatformSync.Run( rockContext, others, false, handler ).IsFailure );
+                }
+
+                Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.Read().State );
+            } );
+        }
+
+        private static void WithARockThatSyncs( Action<PlatformStandIn> test )
+        {
+            var storedSetting = StoredSettings();
 
             try
             {
@@ -129,40 +275,23 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 {
                     fixture.AddMember( fixture.AddChannel( fixture.SharedGroupTypeId, "Restored channel" ), fixture.AddPerson( "Restored" ) );
                     fixture.StoreConfiguration( Configuration() );
-                    var handler = new PlatformStandIn { SubmitRefusal = "sync.marks_regressed" };
+                    var handler = new PlatformStandIn();
 
-                    var refused = Run( handler );
-                    Assert.IsTrue( refused.IsFailure );
-                    StringAssert.Contains( refused.Message, "restored from a backup" );
-                    Assert.IsFalse( handler.Requests.Any( r => r.Path == KeptOutPath ), "nothing more is said from it" );
-                    Assert.AreEqual( ChatState.Paused, ChatPlatformConfigurationService.Read().State );
-
-                    Assert.IsTrue( ChatPlatformConfigurationService.SaveDatabaseIdentity() );
-                    Run( handler );
-                    Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.Read().State, "somebody answered, and the platform catches up over the next runs" );
-
-                    handler.IsSubmitAnswerLost = true;
-                    Run( handler );
-                    handler.IsSubmitAnswerLost = false;
-                    Run( handler );
-                    Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.Read().State, "a copy whose answer never arrived was this Rock's own too" );
-                    var backup = SystemSettings.GetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION );
-
-                    handler.SubmitRefusal = null;
-                    Assert.IsFalse( Run( handler ).IsFailure );
-                    Assert.IsNull( ChatPlatformConfigurationService.Read().SubmissionsSinceRestore, "a later restore is asked about again" );
-
-                    // The backup was taken while the platform still refused, after somebody had answered.
-                    SystemSettings.SetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION, backup );
-                    handler.SubmitRefusal = "sync.marks_regressed";
-                    Run( handler );
-                    Assert.AreEqual( ChatState.Paused, ChatPlatformConfigurationService.Read().State, "what they answered was about an earlier restore" );
+                    using ( ChatPlatformSyncHelper.OverrideImmediateSync( handler ) )
+                    {
+                        test( handler );
+                    }
                 }
             }
             finally
             {
                 SystemSettings.SetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION, storedSetting );
             }
+        }
+
+        private static string StoredSettings()
+        {
+            return SystemSettings.GetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION );
         }
 
         /// <summary>
@@ -1325,9 +1454,19 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             public int KeptOutMissing { get; set; }
 
             /// <summary>
-            /// Why the platform refuses the full copy, or null where it takes it.
+            /// The highest identity marks a full copy brought, or null where the next one sets them.
             /// </summary>
-            public string SubmitRefusal { get; set; }
+            private Dictionary<string, long> _marks;
+
+            /// <summary>
+            /// Whether the call that names this Rock is never answered.
+            /// </summary>
+            public bool IsSetRockLost { get; set; }
+
+            /// <summary>
+            /// Whether the platform did what that call asks before its answer was lost.
+            /// </summary>
+            public bool IsSetRockDoneThoughLost { get; set; }
 
             /// <summary>
             /// Whether the platform records a full copy and its answer never arrives.
@@ -1340,6 +1479,15 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             private string _previousOutcome = "null";
 
             private readonly HashSet<string> _recorded = new HashSet<string>();
+
+            /// <summary>
+            /// The organization's Rock adds people and sends another copy, so a database saved before
+            /// that is behind.
+            /// </summary>
+            public void RockGoesOn()
+            {
+                _marks = _marks.ToDictionary( m => m.Key, m => m.Value + 1 );
+            }
 
             public bool IsKeptOutSuperseded { get; set; }
 
@@ -1468,15 +1616,37 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                     OnSubmit?.Invoke();
 
                     var submissionId = request.Headers.GetValues( "x-sync-submission-id" ).First();
-                    _recorded.Add( submissionId );
-                    var outcome = "{\"submission_id\":\"" + submissionId + "\",\"status\":" + ( SubmitRefusal == null ? "\"accepted\",\"error_code\":null" : "\"refused\",\"error_code\":\"" + SubmitRefusal + "\"" );
+                    var marks = JsonConvert.DeserializeObject<Dictionary<string, long>>( request.Headers.GetValues( "x-sync-marks" ).Single() );
+                    var isBehind = _marks != null && marks.Any( m => m.Value < _marks[m.Key] );
+                    _marks = isBehind ? _marks : marks;
+
+                    if ( !isBehind )
+                    {
+                        _recorded.Add( submissionId );
+                    }
+
+                    var outcome = "{\"submission_id\":\"" + submissionId + "\",\"status\":" + ( isBehind ? "\"refused\",\"error_code\":\"sync.marks_regressed\"" : "\"accepted\",\"error_code\":null" );
                     answer = outcome + ",\"previous_outcome\":" + ( PreviousOutcome?.ToString() ?? _previousOutcome ) + ",\"sync_backoff_until\":null}";
-                    _previousOutcome = ( IsPreviousApplied ? outcome.Replace( "accepted", "applied" ) : outcome ) + ",\"drained_at\":null}";
+                    _previousOutcome = ( IsPreviousApplied && !isBehind ? outcome.Replace( "accepted", "applied" ) : outcome ) + ",\"drained_at\":null}";
 
                     if ( IsSubmitAnswerLost )
                     {
                         throw new HttpRequestException( "The connection was closed." );
                     }
+                }
+                else if ( path == "/rest/v1/rpc/chat_set_rock" )
+                {
+                    if ( !IsSetRockLost || IsSetRockDoneThoughLost )
+                    {
+                        _marks = null;
+                    }
+
+                    if ( IsSetRockLost )
+                    {
+                        throw new HttpRequestException( "The connection was closed." );
+                    }
+
+                    answer = new JObject { ["rock_identity"] = JObject.Parse( body )["p_rock_identity"] }.ToString( Formatting.None );
                 }
                 else if ( path == "/rest/v1/rpc/sync_status" )
                 {
