@@ -74,9 +74,6 @@ namespace Rock.Communication.Chat.Platform.Sync
 
             private const string SetRockPath = "/rest/v1/rpc/chat_set_rock";
 
-            // The data API's own code for a function the project does not have.
-            private const string UnknownFunctionCode = "PGRST202";
-
             // An administrator waits for it, a sign-in included.
             internal static readonly TimeSpan SetRockTimeout = TimeSpan.FromSeconds( 15 );
 
@@ -765,16 +762,13 @@ namespace Rock.Communication.Chat.Platform.Sync
             /// </summary>
             /// <param name="identity">The database Rock runs on.</param>
             /// <param name="cancellationToken">Ends the call when its time is up.</param>
-            /// <returns>
-            /// Why the platform does not know it, or null where it does, and where the platform is one
-            /// from before it was asked to.
-            /// </returns>
+            /// <returns>Why the platform does not know it, or null where it does.</returns>
             public async Task<string> SetRockAsync( string identity, CancellationToken cancellationToken )
             {
                 var answer = await PostAsync( SetRockPath, new JObject { ["p_rock_identity"] = identity }, cancellationToken ).ConfigureAwait( false );
                 if ( answer.Failure != null )
                 {
-                    return answer.RefusalCode == UnknownFunctionCode ? null : answer.Failure;
+                    return answer.Failure;
                 }
 
                 return ( string ) ( answer.Body as JObject )?["rock_identity"] == identity
@@ -966,12 +960,11 @@ namespace Rock.Communication.Chat.Platform.Sync
                             return (body, null, null);
                         }
 
-                        // A refusal names its code in the message, as the data API reports a raise. For
-                        // a function the project does not have, the message is a sentence.
+                        // A refusal names its code in the message, as the data API reports a raise.
                         var refusal = ( string ) ( body as JObject )?["message"];
-                        var isUnknownFunction = ( string ) ( body as JObject )?["code"] == UnknownFunctionCode;
+                        var code = refusal ?? "HTTP " + ( int ) response.StatusCode;
 
-                        return (null, "the chat platform refused the call: " + ( refusal ?? "HTTP " + ( int ) response.StatusCode ), isUnknownFunction ? UnknownFunctionCode : refusal);
+                        return (null, "the chat platform refused the call: " + code, refusal);
                     }
                 }
                 catch ( Exception exception )

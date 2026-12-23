@@ -202,10 +202,34 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 handler.IsSubmitAnswerLost = true;
                 Run( handler );
                 handler.IsSubmitAnswerLost = false;
+                Run( handler );
                 Assert.IsNull( ChatPlatformSyncHelper.ConfirmRock() );
 
                 Assert.IsFalse( Run( handler ).IsFailure );
                 Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.Read().State );
+            } );
+        }
+
+        /// <summary>
+        /// A second administrator may press the button of a screen opened before the first one did.
+        /// </summary>
+        [TestMethod]
+        public void ConfirmingFromAnOldScreenLeavesTheMarksOfTheNewCopy()
+        {
+            WithARockThatSyncs( handler =>
+            {
+                Run( handler );
+                handler.RockGoesOn();
+                Run( handler );
+                Assert.IsNull( ChatPlatformSyncHelper.ConfirmRock() );
+                Assert.IsFalse( Run( handler ).IsFailure );
+
+                handler.RockGoesOn();
+                Assert.IsNull( ChatPlatformSyncHelper.ConfirmRock(), "chat is on, as they asked" );
+                Assert.AreEqual( 1, handler.Requests.Count( r => r.Path == "/rest/v1/rpc/chat_set_rock" ), "there is nothing to confirm" );
+
+                Assert.IsTrue( Run( handler ).IsFailure, "a restore since is still noticed" );
+                Assert.AreEqual( ChatState.Paused, ChatPlatformConfigurationService.Read().State );
             } );
         }
 

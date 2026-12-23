@@ -1330,9 +1330,21 @@ namespace Rock.Communication.Chat.Platform.Sync
                 return "Rock could not read which database it runs on, so nothing was changed. Try again.";
             }
 
+            ChatPlatformConfiguration configuration;
+            using ( var rockContext = new RockContext() )
+            {
+                configuration = ChatPlatformConfigurationService.ReadSaved( rockContext );
+            }
+
+            // Somebody else confirmed it since this screen was opened. Telling the platform again would
+            // make it forget the copy it took since, and with it what a later restore is measured against.
+            if ( !configuration.IsPausedAfterRestore && !configuration.IsOnAnotherDatabase )
+            {
+                return null;
+            }
+
             // Nothing is signed while chat is paused, and this one call has to be, so it goes out
             // under a client of its own, with the settings as they are to be.
-            var configuration = ChatPlatformConfigurationService.Read();
             configuration.IsPausedAfterRestore = false;
             configuration.IsOnAnotherDatabase = false;
 

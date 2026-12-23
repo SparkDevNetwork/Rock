@@ -434,6 +434,7 @@ DELETE FROM [AuthAuditLog] WHERE [PersonAliasId] IN ( SELECT [Id] FROM [PersonAl
                 {
                     (HttpStatusCode.ServiceUnavailable, string.Empty),
                     (HttpStatusCode.NotFound, "<html>not the platform</html>"),
+                    (HttpStatusCode.NotFound, "{\"code\":\"PGRST202\",\"message\":\"Could not find the function public.chat_set_rock(p_rock_identity) in the schema cache\"}"),
                     (HttpStatusCode.Forbidden, "{\"code\":\"42501\",\"message\":\"rpc.forbidden\"}")
                 } )
                 {
@@ -444,8 +445,7 @@ DELETE FROM [AuthAuditLog] WHERE [PersonAliasId] IN ( SELECT [Id] FROM [PersonAl
                     Assert.AreEqual( ChatState.Paused, ChatPlatformConfigurationService.Read().State, refusal.ToString() );
                 }
 
-                // A platform from before it kept which Rock it belongs to.
-                scene.Platform.SetRockRefusal = (HttpStatusCode.NotFound, "{\"code\":\"PGRST202\",\"message\":\"Could not find the function public.chat_set_rock(p_rock_identity) in the schema cache\"}");
+                scene.Platform.SetRockRefusal = null;
                 Assert.AreEqual( HttpStatusCode.OK, block.ConfirmRockMoved().StatusCode );
                 Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.Read().State );
             }
