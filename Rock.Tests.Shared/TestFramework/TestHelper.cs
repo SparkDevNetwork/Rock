@@ -178,6 +178,8 @@ namespace Rock.Tests.Shared.TestFramework
             sc.AddSingleton<IUserAgentParser, UserAgentParser>();
             sc.AddSingleton( hostingMock.Object );
             sc.AddSingleton<IHtmlAllowListSanitizer, HtmlAllowListSanitizer>();
+            // A block that links a stylesheet asks for it by this. It reads nothing until then.
+            sc.AddSingleton<Rock.Web.CssProcessor>();
 
             sc.AddSingleton<IRockContextFactory, RockContextFactory>();
 
