@@ -88,6 +88,7 @@ namespace Rock.Model
         [Required]
         [DataMember( IsRequired = true )]
         [EnableAttributeQualification]
+        [NotClientWritable]
         public int GroupTypeId { get; set; }
 
         /// <summary>
