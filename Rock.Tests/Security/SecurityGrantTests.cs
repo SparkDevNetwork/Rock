@@ -13,11 +13,14 @@ namespace Rock.Tests.Security
     [TestClass]
     public class SecurityGrantTests
     {
-        [ClassInitialize]
-        public static void ClassInitialize( TestContext context )
+        [TestInitialize]
+        public void TestInitialize()
         {
             // Security grants read their lifetime from the system settings.
             // Provide empty settings so the defaults are used without a database.
+            // This runs before each test because disposing a scoped RockApp
+            // clears the cache, and some tests here need a scoped RockApp for
+            // the encryption keys on .NET Core.
             RockCache.AddOrUpdate( "Rock:SystemSettings", new SystemSettings() );
         }
 
@@ -40,6 +43,8 @@ namespace Rock.Tests.Security
         [TestMethod]
         public void FromTokenReturnsGrantCreatedByToToken()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var token = CreateGrant().ToToken();
 
             var grant = SecurityGrant.FromToken( token );
@@ -51,6 +56,8 @@ namespace Rock.Tests.Security
         [TestMethod]
         public void FromTokenReturnsGrantCreatedByRawToToken()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var token = CreateGrant().ToToken( true );
 
             var grant = SecurityGrant.FromToken( token );
@@ -62,6 +69,8 @@ namespace Rock.Tests.Security
         [TestMethod]
         public void FromTokenRejectsGrantEncryptedWithGeneralKey()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             // Text encrypted by Encryption.EncryptString must never be
             // accepted as a security grant token, even if something that
             // looks like an authentication code is added to it.
@@ -77,6 +86,8 @@ namespace Rock.Tests.Security
         [TestMethod]
         public void FromTokenRejectsModifiedToken()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var token = CreateGrant().ToToken();
             var segments = token.Split( ';' );
             var payload = segments[2];
@@ -178,6 +189,8 @@ namespace Rock.Tests.Security
         [TestMethod]
         public void FileUploadRuleSurvivesTokenRoundTrip()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var token = new SecurityGrant()
                 .AddRule( new FileUploadSecurityGrantRule( "~/Content/Uploads" ) )
                 .AddRule( FileUploadSecurityGrantRule.ForAssetStorageProviders() )
@@ -267,6 +280,8 @@ namespace Rock.Tests.Security
         [TestMethod]
         public void SaveFinancialAccountRuleSurvivesTokenRoundTrip()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var token = new SecurityGrant()
                 .AddRule( new SaveFinancialAccountSecurityGrantRule( GatewayGuid, "T100", "P100" ) )
                 .ToToken();
@@ -323,6 +338,8 @@ namespace Rock.Tests.Security
         [TestMethod]
         public void SaveFinancialAccountRuleWithScheduledTransactionSurvivesTokenRoundTrip()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var scheduledTransactionGuid = System.Guid.NewGuid();
             var token = new SecurityGrant()
                 .AddRule( new SaveFinancialAccountSecurityGrantRule( GatewayGuid, "T100", "P100", scheduledTransactionGuid ) )

@@ -24,6 +24,7 @@ using Rock.Data;
 using Rock.Lava;
 using Rock.Model;
 using Rock.Security;
+using Rock.Tests.Shared.TestFramework;
 using Rock.Utility;
 
 namespace Rock.Tests.Security
@@ -93,6 +94,8 @@ namespace Rock.Tests.Security
         [TestMethod]
         public void DecryptString_EncryptedSecretKey_RoundTrips()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var plainText = "sk-proj-TH164_test-key";
             var encrypted = Encryption.EncryptString( plainText );
 
@@ -103,6 +106,8 @@ namespace Rock.Tests.Security
         [TestMethod]
         public void IsRockCiphertextShape_EncryptedValue_ReturnsTrue()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var encrypted = Encryption.EncryptString( "sk-proj-TH164_test-key" );
 
 #pragma warning disable CS0618 // Type or member is obsolete
@@ -113,6 +118,8 @@ namespace Rock.Tests.Security
         [TestMethod]
         public void IsRockCiphertextShape_ValueEncryptedWithUnknownKey_IsSkipped()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             // A value encrypted with a key this server does not have must
             // not decrypt to the original text, but must still be recognized
             // so start-up does not encrypt it a second time. There is no

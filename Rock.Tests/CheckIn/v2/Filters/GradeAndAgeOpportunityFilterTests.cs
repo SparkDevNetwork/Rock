@@ -8,6 +8,9 @@ using Moq;
 using Rock.CheckIn.v2;
 using Rock.CheckIn.v2.Filters;
 using Rock.Enums.CheckIn;
+#if NET
+using Rock.Enums.Group;
+#endif
 using Rock.Model;
 using Rock.ViewModels.CheckIn;
 

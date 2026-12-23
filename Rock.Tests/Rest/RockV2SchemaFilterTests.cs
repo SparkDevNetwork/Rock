@@ -14,6 +14,8 @@
 // limitations under the License.
 // </copyright>
 //
+#if REVIEW_NETFRAMEWORK
+// Rock.Rest.Swagger and Swashbuckle are only built for WebForms.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -191,3 +193,4 @@ namespace Rock.Tests.Rest
         #endregion
     }
 }
+#endif

@@ -5,13 +5,16 @@ using System.IO;
 using System.Linq;
 using System.Security.Principal;
 using System.Threading.Tasks;
+#if REVIEW_NETFRAMEWORK
 using System.Web;
+#endif
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Lava;
 using Rock.Model;
 using Rock.Security;
+using Rock.Tests.Shared.TestFramework;
 
 namespace Rock.Tests.Security
 {
@@ -24,6 +27,26 @@ namespace Rock.Tests.Security
         private static readonly Person _allowedPerson = new Person { Id = 1001 };
 
         private static readonly Person _otherPerson = new Person { Id = 1002 };
+
+        private TestHelper.RockAppScope _appScope;
+
+        /// <summary>
+        /// Creates the application, which provides the encryption key on .NET.
+        /// </summary>
+        [TestInitialize]
+        public void TestInitialize()
+        {
+            _appScope = TestHelper.CreateScopedRockApp();
+        }
+
+        /// <summary>
+        /// Removes the application.
+        /// </summary>
+        [TestCleanup]
+        public void TestCleanup()
+        {
+            _appScope?.Dispose();
+        }
 
         [TestMethod]
         public void IsTokenAllowed_WithNoActiveScope_AllowsAnyone()
@@ -167,6 +190,8 @@ namespace Rock.Tests.Security
             Assert.AreEqual( "Text", LavaFilters.Decrypt( encryptedText ) );
         }
 
+#if REVIEW_NETFRAMEWORK
+        // The ReadCookie and Client filters are not implemented on .NET yet.
         [TestMethod]
         public void ReadCookieFilter_InsideScope_ReturnsNull()
         {
@@ -214,6 +239,7 @@ namespace Rock.Tests.Security
                 HttpContext.Current = previousContext;
             }
         }
+#endif
 
         [TestMethod]
         [DataRow( "ApiKey.StartsWith(\"a\")" )]

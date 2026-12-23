@@ -134,32 +134,42 @@ namespace Rock.Tests.Shared.Utility
             T result = default( T );
             Exception capturedException = null;
 
+            // Create the culture here so an invalid name still throws on the caller's thread.
+            var culture = new System.Globalization.CultureInfo( cultureName );
+
+            /*
+                11/17/26 - CLAUDE
+
+                The culture is set inside the thread. .NET Core only lets a
+                thread change its own CurrentCulture; setting it on another
+                Thread instance throws InvalidOperationException. .NET Framework
+                allowed it, so this used to be set from the calling thread.
+
+                Reason: Make the culture helpers work on .NET Core.
+            */
             var thread = new System.Threading.Thread( () =>
             {
+                // We MUST preserve the original CurrentCulture otherwise
+                // this thread will infect the pool and other tests will fail.
+                var originalCulture = System.Threading.Thread.CurrentThread.CurrentCulture;
+
                 try
                 {
+                    System.Threading.Thread.CurrentThread.CurrentCulture = culture;
                     result = methodFunc();
                 }
                 catch ( Exception ex )
                 {
                     capturedException = ex;
                 }
+                finally
+                {
+                    System.Threading.Thread.CurrentThread.CurrentCulture = originalCulture;
+                }
             } );
 
-            // We MUST preserve the original CurrentCulture otherwise
-            // this thread will infect the pool and other tests will fail.
-            var originalCulture = thread.CurrentCulture;
-
-            try
-            {
-                thread.CurrentCulture = new System.Globalization.CultureInfo( cultureName );
-                thread.Start();
-                thread.Join();
-            }
-            finally
-            {
-                thread.CurrentCulture = originalCulture;
-            }
+            thread.Start();
+            thread.Join();
 
             if ( capturedException != null )
             {
@@ -186,36 +196,38 @@ namespace Rock.Tests.Shared.Utility
         {
             Exception caughtException = null;
 
+            // Create the culture here so an invalid name still throws on the caller's thread.
+            var culture = new System.Globalization.CultureInfo( cultureName );
+
+            // The culture is set inside the thread; see the note in the
+            // ExecuteWithCulture<T> overload above.
             var thread = new System.Threading.Thread( () =>
             {
+                // We MUST preserve the original CurrentCulture otherwise
+                // this thread will infect the pool and other tests will fail.
+                var originalCulture = System.Threading.Thread.CurrentThread.CurrentCulture;
+
                 try
                 {
+                    System.Threading.Thread.CurrentThread.CurrentCulture = culture;
                     action();
                 }
                 catch ( Exception ex )
                 {
                     caughtException = ex;
                 }
+                finally
+                {
+                    System.Threading.Thread.CurrentThread.CurrentCulture = originalCulture;
+                }
             } );
 
-            // We MUST preserve the original CurrentCulture otherwise
-            // this thread will infect the pool and other tests will fail.
-            var originalCulture = thread.CurrentCulture;
+            thread.Start();
+            thread.Join();
 
-            try
+            if ( caughtException != null )
             {
-                thread.CurrentCulture = new System.Globalization.CultureInfo( cultureName );
-                thread.Start();
-                thread.Join();
-
-                if ( caughtException != null )
-                {
-                    throw new Exception( "Exception occurred in culture-specific test thread.", caughtException );
-                }
-            }
-            finally
-            {
-                thread.CurrentCulture = originalCulture;
+                throw new Exception( "Exception occurred in culture-specific test thread.", caughtException );
             }
         }
 

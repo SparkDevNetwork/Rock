@@ -20,6 +20,9 @@ using Rock.Tests.Lava.Shared;
 
 using Rock.Lava;
 using Rock.Lava.Fluid;
+#if NET
+using Rock.Enums.Cms;
+#endif
 using Rock.Model;
 using Rock.Tests.Shared;
 using Rock.Tests.Shared.Constants;

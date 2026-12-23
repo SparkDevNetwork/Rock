@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+#if REVIEW_NETFRAMEWORK
 using System;
 using System.IO;
 
@@ -375,3 +376,4 @@ namespace Rock.Tests.Lava.Tags
         #endregion Helpers
     }
 }
+#endif

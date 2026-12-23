@@ -1,3 +1,4 @@
+#if NETFRAMEWORK
 using System.Collections.Generic;
 using System.Linq;
 
@@ -243,3 +244,4 @@ namespace Rock.Tests.Web.UI.Controls
         }
     }
 }
+#endif

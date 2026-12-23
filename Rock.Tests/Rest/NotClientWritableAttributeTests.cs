@@ -125,6 +125,8 @@ namespace Rock.Tests.Rest
             Assert.IsNull( NotClientWritableAttribute.GetDefaultValue( typeof( string ) ) );
         }
 
+#if REVIEW_NETFRAMEWORK
+        // The v2 formatter is only used on .NET Framework so far.
         [TestMethod]
         [DataRow( typeof( PhoneNumber ), "{ \"isSystem\": false, \"personId\": 1, \"number\": \"6235550100\", \"isMessagingEnabled\": false }" )]
         [DataRow( typeof( RegistrationRegistrant ), "{ \"registrationId\": 1 }" )]
@@ -155,6 +157,7 @@ namespace Rock.Tests.Rest
         {
             return ApiPickerJsonMediaTypeFormatter.CreateV2Formatter().SerializerSettings;
         }
+#endif
 
         [TestMethod]
         public void RequiredMarkedProperties_AreOnlyTheOnesFilledInByRock()

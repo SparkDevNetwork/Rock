@@ -17,7 +17,9 @@
 
 using System;
 using System.Collections.Generic;
+#if NETFRAMEWORK
 using System.Web.UI;
+#endif
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -58,6 +60,7 @@ namespace Rock.Tests.Field
 
         #region Obsolete Control Overloads
 
+#if NETFRAMEWORK
 #pragma warning disable CS0618 // Type or member is obsolete
 
         [TestMethod]
@@ -133,6 +136,7 @@ namespace Rock.Tests.Field
         }
 
 #pragma warning restore CS0618 // Type or member is obsolete
+#endif
 
         #endregion
 
@@ -181,6 +185,7 @@ namespace Rock.Tests.Field
         {
         }
 
+#if NETFRAMEWORK
         /// <summary>
         /// Mimics a legacy plugin field type that only overrides the
         /// obsolete FormatValue that takes a Control.
@@ -240,6 +245,7 @@ namespace Rock.Tests.Field
                 return "outer(" + new LegacyPluginFieldType().FormatValue( value, new Dictionary<string, string>(), condensed ) + ")";
             }
         }
+#endif
 
         #endregion
     }

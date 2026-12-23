@@ -1,6 +1,9 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.ElectronicSignature;
+#if NET
+using Rock.Enums.Core;
+#endif
 using Rock.Model;
 
 namespace Rock.Tests.Core.ElectronicSignature

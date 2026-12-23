@@ -186,6 +186,7 @@ namespace Rock.Tests.Rest
             Assert.AreEqual( "TransactionDetails.Account", propertyName );
         }
 
+#if NETFRAMEWORK
         [TestMethod]
         public void ScheduledTransactionsController_AllowsOnlyScheduledTransactionDetails()
         {
@@ -209,6 +210,7 @@ namespace Rock.Tests.Rest
             schedule.Transactions.Add( new FinancialTransaction() );
             Assert.AreEqual( nameof( FinancialScheduledTransaction.Transactions ), GetUntrackedRelatedEntityPropertyName( schedule, isAllowed ) );
         }
+#endif
 
         [TestMethod]
         public void ScheduledTransactionDetail_ParentAuthority_IsItsScheduledTransaction()
@@ -289,6 +291,7 @@ namespace Rock.Tests.Rest
             Assert.AreEqual( nameof( GroupMember.Person ), GetUntrackedRelatedEntityPath( new GroupMember { Person = new Person() }, ( path, isCollection ) => isCollection ) );
         }
 
+#if NETFRAMEWORK
         [TestMethod]
         public void ExistingCollectionOverrides_BehaveTheSame_ThroughPathCheck()
         {
@@ -324,7 +327,9 @@ namespace Rock.Tests.Rest
             attribute.AttributeQualifiers.Add( new AttributeQualifier { Key = "values", Value = "A,B" } );
             Assert.AreEqual( nameof( Rock.Model.Attribute.AttributeQualifiers ), GetUntrackedRelatedEntityPath( attribute, isAttributeAllowed ) );
         }
+#endif
 
+#if NETFRAMEWORK
         [TestMethod]
         public void RefundsController_AllowsOnlyTransactionAndItsDetails()
         {
@@ -355,6 +360,7 @@ namespace Rock.Tests.Rest
             Assert.IsFalse( isAllowed( "FinancialTransaction.TransactionDetails", false ) );
             Assert.IsFalse( isAllowed( "TransactionDetails", true ) );
         }
+#endif
 
         /// <summary>
         /// Every table in the Rock model must be seen as a mapped entity type,

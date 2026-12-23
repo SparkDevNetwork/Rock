@@ -16,6 +16,12 @@
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
+#if NET
+using Moq;
+
+using Rock.Model;
+using Rock.Net;
+#endif
 using Rock.Lava;
 using Rock.Tests.Shared.Constants;
 
@@ -313,5 +319,30 @@ Line 3<br>
             Assert.IsFalse( LavaHelper.IsLavaTemplate( "{% This is not a Lava template." ) );
             Assert.IsFalse( LavaHelper.IsLavaTemplate( "... nor is this %}" ) );
         }
+
+#if NET
+        [TestMethod]
+        public void GetCurrentPerson_WithoutMergeField_ReturnsPersonFromRequest()
+        {
+            var person = new Person { Id = 100 };
+            var requestContext = new RockRequestContext();
+            var accessor = new RockRequestContextAccessor();
+            var lavaContext = new Mock<ILavaRenderContext>();
+            requestContext.SetCurrentIdentity( person, null );
+
+            var holder = accessor.AttachRequest( requestContext );
+
+            try
+            {
+                Assert.AreSame( person, LavaHelper.GetCurrentPerson( lavaContext.Object ) );
+            }
+            finally
+            {
+                accessor.DetachRequest( holder );
+            }
+
+            Assert.IsNull( LavaHelper.GetCurrentPerson( lavaContext.Object ) );
+        }
+#endif
     }
 }

@@ -28,6 +28,9 @@ using Moq;
 using Rock.Communication.Chat;
 using Rock.Communication.Chat.DTO;
 using Rock.Data;
+#if NET
+using Rock.Enums.Group;
+#endif
 using Rock.Model;
 using Rock.Security;
 using Rock.Tests.Shared.Constants;

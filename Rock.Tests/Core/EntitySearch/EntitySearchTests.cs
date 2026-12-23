@@ -5,6 +5,9 @@ using System.Linq;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Core.EntitySearch;
+#if NET
+using Rock.Enums.Group;
+#endif
 using Rock.Model;
 using Rock.ViewModels.Core;
 

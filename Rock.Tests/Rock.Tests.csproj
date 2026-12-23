@@ -2,12 +2,12 @@
 
   <PropertyGroup>
     <OutputType>Library</OutputType>
-    <TargetFramework>net472</TargetFramework>
+    <TargetFrameworks>net472;net10.0</TargetFrameworks>
     <IsPackable>False</IsPackable>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="HttpSimulator" Version="2.3.0" />
+    <PackageReference Condition="'$(TargetFramework)' == 'net472'" Include="HttpSimulator" Version="2.3.0" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.1" />
     <PackageReference Include="Moq" Version="4.20.72" />
     <PackageReference Include="MSTest" Version="4.0.2" />
@@ -22,6 +22,7 @@
     <ProjectReference Include="..\Rock.Lava\Rock.Lava.csproj" />
     <ProjectReference Include="..\Rock.Mailgun\Rock.Mailgun.csproj" />
     <ProjectReference Include="..\Rock.SendGrid\Rock.SendGrid.csproj" />
+    <ProjectReference Include="..\Rock.NCOA\Rock.NCOA.csproj" />
     <ProjectReference Include="..\Rock.Rest\Rock.Rest.csproj" />
     <ProjectReference Include="..\Rock.Blocks\Rock.Blocks.csproj" />
     <ProjectReference Include="..\Rock.Slingshot.Model\Rock.Slingshot.Model.csproj" />
@@ -33,9 +34,18 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!--
+        Rock references this assembly from RockWeb without copying it. On
+        net10.0 a missing Rock.Common.Mobile makes reflection over Rock.dll
+        come back without Rock's types (for example, no Lava blocks are found),
+        so it is referenced on both target frameworks.
+    -->
     <Reference Include="Rock.Common.Mobile">
       <HintPath>..\RockWeb\Bin\Rock.Common.Mobile.dll</HintPath>
     </Reference>
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net472'">
     <Reference Include="Slingshot.Core">
       <HintPath>..\libs\Slingshot\net472\Slingshot.Core.dll</HintPath>
     </Reference>

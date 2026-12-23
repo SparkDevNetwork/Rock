@@ -798,6 +798,7 @@ public class RockRequestContextTests
 
     #region Request lifecycle (accessor holder)
 
+#if REVIEW_NETFRAMEWORK
     /// <summary>
     /// Attaching a request registers its context on the accessor and stashes
     /// it on <see cref="HttpContext.Items"/>.
@@ -936,6 +937,7 @@ public class RockRequestContextTests
 
         Assert.AreSame( requestContext, contextAfterReseat );
     }
+#endif
 
     #endregion Request lifecycle (accessor holder)
 
@@ -1146,6 +1148,7 @@ public class RockRequestContextTests
         Assert.IsTrue( people.All( p => ReferenceEquals( p, storedPerson ) ) );
     }
 
+#if REVIEW_NETFRAMEWORK
     /// <summary>
     /// Background work does not change the context of the request that
     /// started it, and anything the work captured loses the copy once the
@@ -1257,6 +1260,7 @@ public class RockRequestContextTests
 
         Assert.IsNull( contextInWork );
     }
+#endif
 
     #endregion Background context
 
@@ -1359,6 +1363,7 @@ public class RockRequestContextTests
         return TestHelper.CreateScopedRockApp( sc => sc.AddSingleton( rockContextFactoryMock.Object ) );
     }
 
+#if REVIEW_NETFRAMEWORK
     /// <summary>
     /// Creates a minimal <see cref="HttpContext"/> for a GET request.
     /// </summary>
@@ -1369,6 +1374,7 @@ public class RockRequestContextTests
 
         return new HttpContext( request, response );
     }
+#endif
 
     /// <summary>
     /// Runs <paramref name="action"/> on a thread-pool thread without

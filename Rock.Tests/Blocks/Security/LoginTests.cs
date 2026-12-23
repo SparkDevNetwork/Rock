@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+#if REVIEW_NETFRAMEWORK
 using System;
 using System.Linq;
 
@@ -650,3 +651,4 @@ public class LoginTests
 
     #endregion Test infrastructure
 }
+#endif

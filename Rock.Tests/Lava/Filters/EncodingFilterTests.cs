@@ -23,6 +23,7 @@ using Rock.Tests.Lava.Shared;
 using Rock.Lava;
 using Rock.Lava.Fluid;
 using Rock.Tests.Shared.Constants;
+using Rock.Tests.Shared.TestFramework;
 
 namespace Rock.Tests.Lava.Filters
 {
@@ -387,6 +388,8 @@ Have you read &#39;The Lion, The Witch &amp; the Wardrobe by C.S. Lewis&#39;?
         [TestMethod]
         public void Decrypt_DocumentationExample_ReturnsExpectedOutput()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var text = "Hello there!";
             var encryptedString = Rock.Security.Encryption.EncryptString( text );
 

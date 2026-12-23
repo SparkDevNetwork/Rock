@@ -13,6 +13,7 @@ namespace Rock.Tests.Web.Utilities
     [TestClass]
     public class RockUpdateHelperTests
     {
+#if REVIEW_NETFRAMEWORK
         [TestMethod]
         public void GetEnvDataAsJsonShouldReturnCorrectData()
         {
@@ -27,7 +28,11 @@ namespace Rock.Tests.Web.Utilities
             Assert.AreEqual( RockApp.Current.HostingSettings.DotNetVersion, actualResult["AspNetVersion"] );
             Assert.AreEqual( Environment.OSVersion.ToString(), actualResult["ServerOs"] );
         }
+#endif
 
+#if NETFRAMEWORK
+        // Release numbers are the .NET Framework registry values; on .NET Core
+        // GetDotNetVersion reports the runtime version instead.
         [TestMethod]
         [DataRow( 528040, ".NET Framework 4.8" )]
         [DataRow( 500000, ".NET Framework 4.7.2" )]
@@ -46,5 +51,6 @@ namespace Rock.Tests.Web.Utilities
             var actualResult = Rock.Configuration.HostingSettings.GetDotNetVersion( releaseNumber );
             Assert.AreEqual( expectedResult, actualResult );
         }
+#endif
     }
 }

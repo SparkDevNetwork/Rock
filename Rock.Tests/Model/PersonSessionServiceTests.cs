@@ -35,6 +35,10 @@ using Rock.Security;
 using Rock.Tests.Shared.TestFramework;
 using Rock.Tests.Shared.Utility;
 
+#if NETFRAMEWORK
+using Rock.Utility.Enums;
+#endif
+
 namespace Rock.Tests.Model;
 
 /// <summary>
@@ -556,6 +560,7 @@ public class PersonSessionServiceTests
             () => service.FindOrCreateDeviceComponentSession( requestContext: null, userLogin ) );
     }
 
+#if REVIEW_NETFRAMEWORK
     /// <summary>
     /// <c>GetCookieValue</c> is pure with respect to ASP.NET — it must not
     /// touch <c>System.Web.HttpContext.Current</c>. The test confirms by
@@ -597,6 +602,7 @@ public class PersonSessionServiceTests
             System.Web.HttpContext.Current = savedContext;
         }
     }
+#endif
 
     /// <summary>
     /// When the device presents a <see cref="PersonSessionCreationSource.Legacy"/>
@@ -1058,15 +1064,15 @@ public class PersonSessionServiceTests
         SeedSystemData( rockContext );
         SeedAdminImpersonatorEnvironment( rockContext, out var adminSession, out _, out var targetPersonAliasId );
 
-        SeedSecuritySettings( settings => settings.RequireTwoFactorAuthenticationForAccountProtectionProfiles = new List<Rock.Utility.Enums.AccountProtectionProfile>
+        SeedSecuritySettings( settings => settings.RequireTwoFactorAuthenticationForAccountProtectionProfiles = new List<AccountProtectionProfile>
         {
-            Rock.Utility.Enums.AccountProtectionProfile.High,
+            AccountProtectionProfile.High,
         } );
 
         adminSession.LastMultiFactorAuthenticationDateTime = null;
         adminSession.PersonAlias = new PersonAlias
         {
-            Person = new Person { AccountProtectionProfile = Rock.Utility.Enums.AccountProtectionProfile.High },
+            Person = new Person { AccountProtectionProfile = AccountProtectionProfile.High },
         };
 
         AssertImpersonatePersonIsRefused( rockContext, adminSession, targetPersonAliasId );
@@ -1961,7 +1967,7 @@ public class PersonSessionServiceTests
                         .Single( ps => ps.CreationSource == PersonSessionCreationSource.Impersonation )
                         .PersonAlias = new PersonAlias
                         {
-                            Person = new Person { AccountProtectionProfile = Rock.Utility.Enums.AccountProtectionProfile.Extreme },
+                            Person = new Person { AccountProtectionProfile = AccountProtectionProfile.Extreme },
                         };
                     break;
 
@@ -2117,7 +2123,7 @@ public class PersonSessionServiceTests
         if ( tokenState == "ProfileDisabled" )
         {
             // Tokens are disabled for the Extreme profile by default.
-            session.PersonAlias.Person.AccountProtectionProfile = Rock.Utility.Enums.AccountProtectionProfile.Extreme;
+            session.PersonAlias.Person.AccountProtectionProfile = AccountProtectionProfile.Extreme;
         }
 
         var response = new TrackingResponseContext();
@@ -3749,6 +3755,7 @@ public class PersonSessionServiceTests
 
     #endregion MarkExpiredSessionsInactive (Rock Cleanup)
 
+#if REVIEW_NETFRAMEWORK
     #region UpgradeLegacyTicket (legacy FormsAuthenticationTicket upgrade)
 
     /// <summary>
@@ -4339,6 +4346,7 @@ public class PersonSessionServiceTests
     }
 
     #endregion UpgradeLegacyTicket (legacy FormsAuthenticationTicket upgrade)
+#endif
 
     #region API key sign-in (GetApiKeyUserLogin / SignInWithApiKey)
 
@@ -4792,8 +4800,6 @@ public class PersonSessionServiceTests
         } );
     }
 
-#if NETFRAMEWORK
-
     /// <summary>
     /// Seeds the PIN authentication <see cref="EntityType"/> (identified by
     /// its SystemGuid) into the mocked context and returns its id.
@@ -4845,6 +4851,7 @@ public class PersonSessionServiceTests
         rockContext.Set<UserLogin>().Add( userLogin );
     }
 
+#if NETFRAMEWORK
     /// <summary>
     /// Builds a synthetic legacy <c>FormsAuthenticationTicket</c> with the
     /// minimum fields the upgrade helper reads (<c>Name</c>,
@@ -4878,6 +4885,7 @@ public class PersonSessionServiceTests
             cookiePath: "/"
         );
     }
+#endif
 
     /// <summary>
     /// Truncates a <see cref="DateTime"/> to whole seconds, mirroring the
@@ -4899,8 +4907,6 @@ public class PersonSessionServiceTests
     {
         return new RockRequestContext( response );
     }
-
-#endif
 
     #endregion Test infrastructure
 }

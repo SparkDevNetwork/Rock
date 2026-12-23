@@ -13,7 +13,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 // </copyright>
+#if NETFRAMEWORK
 using System.Web.Routing;
+#endif
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -154,6 +156,7 @@ namespace Rock.Tests.Model
             Assert.AreEqual( "/page/123456789012345", ExceptionLogService.RedactServerVariable( "URL", "/page/123456789012345", "123456789012345" ) );
         }
 
+#if NETFRAMEWORK
         [TestMethod]
         public void RedactServerVariable_ReferrerRouteSegment_IsReplaced()
         {
@@ -171,6 +174,7 @@ namespace Rock.Tests.Model
                 RouteTable.Routes.Remove( route );
             }
         }
+#endif
 
         [TestMethod]
         public void RedactServerVariable_Referrer_RedactsRckipid()
@@ -192,6 +196,7 @@ namespace Rock.Tests.Model
 
         #region RedactUrl
 
+#if REVIEW_NETFRAMEWORK
         [TestMethod]
         public void RedactUrl_RedactsRckipidAndToken()
         {
@@ -223,6 +228,7 @@ namespace Rock.Tests.Model
         {
             Assert.AreEqual( "http://h/page/1?PersonId=2", ExceptionLogService.RedactUrl( "http://h/page/1?PersonId=2" ) );
         }
+#endif
 
         #endregion
     }

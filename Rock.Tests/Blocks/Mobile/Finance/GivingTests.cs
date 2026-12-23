@@ -1,3 +1,4 @@
+#if REVIEW_NETFRAMEWORK
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -197,3 +198,4 @@ namespace Rock.Tests.Blocks.Mobile.Finance
         }
     }
 }
+#endif

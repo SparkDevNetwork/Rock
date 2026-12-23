@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+#if NETFRAMEWORK
 using System.IO;
 using System.Web.UI;
 
@@ -157,3 +158,4 @@ namespace Rock.Tests.Web.UI.Controls
         }
     }
 }
+#endif

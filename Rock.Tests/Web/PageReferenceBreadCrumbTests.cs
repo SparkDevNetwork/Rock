@@ -14,6 +14,8 @@
 // limitations under the License.
 // </copyright>
 //
+#if REVIEW_NETFRAMEWORK
+// PageReference only builds breadcrumbs on .NET Framework so far.
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -329,3 +331,4 @@ public class PageReferenceBreadCrumbTests
         }
     }
 }
+#endif

@@ -19,6 +19,7 @@ using System.Collections.Generic;
 using System.Configuration;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 
 using Microsoft.Extensions.DependencyInjection;
 
@@ -255,7 +256,11 @@ namespace Rock.Tests.Shared.TestFramework
             {
                 // This should probably be updated to hard code most of these values
                 // rather than trying to pull them from the app.config.
+#if NET
+                var settings = LoadTestAssemblyAppSettings();
+#else
                 var settings = ConfigurationManager.AppSettings;
+#endif
 
                 IsRunScheduledJobsEnabled = settings["RunJobsInIISContext"]?.AsBoolean() ?? false;
                 OrganizationTimeZone = settings["OrgTimeZone"]?.ToStringSafe();
@@ -269,7 +274,51 @@ namespace Rock.Tests.Shared.TestFramework
                 AzureSignalRAccessKey = settings["AzureSignalRAccessKey"]?.ToStringSafe();
                 SparkApiUrl = settings["SparkApiUrl"]?.ToStringSafe();
                 NodeName = settings["NodeName"]?.ToStringSafe();
+                OldPasswordKeys = GetNumberedValues( key => settings[key], "OldPasswordKey" );
+                OldDataEncryptionKeys = GetNumberedValues( key => settings[key], "OldDataEncryptionKey" );
             }
+
+#if NET
+            /// <summary>
+            /// Reads the appSettings of the test assembly's own config file.
+            /// </summary>
+            /// <returns>The appSettings, or an empty collection if there is no config file.</returns>
+            private static System.Collections.Specialized.NameValueCollection LoadTestAssemblyAppSettings()
+            {
+                /*
+                    11/17/26 - CLAUDE
+
+                    On .NET Core, ConfigurationManager reads the config file of
+                    the process, which for tests is the test host
+                    (testhost.dll.config), not the test assembly's
+                    Rock.Tests.dll.config. So the test assembly's config file is
+                    read explicitly from the output folder.
+
+                    Reason: Give tests their app.config settings on .NET Core.
+                */
+                var settings = new System.Collections.Specialized.NameValueCollection();
+                var configFile = Directory.GetFiles( AppContext.BaseDirectory, "*.dll.config" )
+                    .Where( f => !Path.GetFileName( f ).StartsWith( "testhost", StringComparison.OrdinalIgnoreCase ) )
+                    .OrderBy( f => f )
+                    .FirstOrDefault();
+
+                if ( configFile == null )
+                {
+                    return settings;
+                }
+
+                var configuration = ConfigurationManager.OpenMappedExeConfiguration(
+                    new ExeConfigurationFileMap { ExeConfigFilename = configFile },
+                    ConfigurationUserLevel.None );
+
+                foreach ( KeyValueConfigurationElement setting in configuration.AppSettings.Settings )
+                {
+                    settings[setting.Key] = setting.Value;
+                }
+
+                return settings;
+            }
+#endif
 
             /// <inheritdoc/>
             public override void Save()

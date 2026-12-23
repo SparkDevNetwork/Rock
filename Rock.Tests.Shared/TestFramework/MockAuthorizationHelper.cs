@@ -17,6 +17,9 @@
 
 using System.Linq;
 
+#if NET
+using Rock.Enums.Core;
+#endif
 using Rock.Data;
 using Rock.Model;
 using Rock.Security;

@@ -3206,7 +3206,19 @@ namespace Rock.Tests.CheckIn.v2.Labels.Renderers
         [TestMethod]
         public void WriteBarcodeField_WithQRCodeAndDynamicContent_EmitsCodeData()
         {
-            var expectedPattern = new Regex( @"\^GFA,[0-9]+,[0-9]+,4,:Z64:eJxjYEAF\/O\/2M3BoLGDgXruOgXsFEK\/UY\+BQXsDA\/2o\/UJKBgW27PgMHTwAD2\/MiBr6pdxjYn3xmYOBTZuB\/y8HAobKIgXvVKgbuxaFA\/WUMHJp3GPifljGgAwBDFRbe:1798\^FS" );
+            /*
+                11/17/26 - CLAUDE
+
+                The :Z64: data is zlib-compressed, and .NET Framework and .NET
+                Core compress the same bitmap to different bytes (with a
+                different CRC). So the field's layout is checked with a pattern
+                and the decompressed bitmap is compared, instead of the exact
+                compressed text.
+
+                Reason: Compare the QR code bitmap, not the compressor output.
+            */
+            var fieldPattern = new Regex( @"\^GFA,[0-9]+,[0-9]+,4,:Z64:([A-Za-z0-9+/=]+):[0-9A-F]+\^FS" );
+            var expectedBitmap = DecompressZ64( "eJxjYEAF/O/2M3BoLGDgXruOgXsFEK/UY+BQXsDA/2o/UJKBgW27PgMHTwAD2/MiBr6pdxjYn3xmYOBTZuB/y8HAobKIgXvVKgbuxaFA/WUMHJp3GPifljGgAwBDFRbe" );
 
             var request = new PrintLabelRequest
             {
@@ -3244,7 +3256,10 @@ namespace Rock.Tests.CheckIn.v2.Labels.Renderers
                 renderer.Dispose();
             } );
 
-            Assert.MatchesRegex( expectedPattern, zpl );
+            var match = fieldPattern.Match( zpl );
+
+            Assert.IsTrue( match.Success, $"The QR code field was not in the expected format: {zpl}" );
+            CollectionAssert.AreEqual( expectedBitmap, DecompressZ64( match.Groups[1].Value ) );
         }
 
         [TestMethod]
@@ -3480,6 +3495,27 @@ namespace Rock.Tests.CheckIn.v2.Labels.Renderers
                 stream.Position = 0;
                 var bytes = stream.ReadBytesToEnd();
                 return Encoding.UTF8.GetString( bytes );
+            }
+        }
+
+        /// <summary>
+        /// Decodes the base64 data of a ZPL <c>:Z64:</c> graphic and inflates it
+        /// back to the raw bitmap bytes.
+        /// </summary>
+        /// <param name="base64">The base64 text between <c>:Z64:</c> and the CRC.</param>
+        /// <returns>The uncompressed bitmap bytes.</returns>
+        private static byte[] DecompressZ64( string base64 )
+        {
+            var compressed = Convert.FromBase64String( base64 );
+
+            // Z64 is zlib data. Skip the 2 byte zlib header so DeflateStream,
+            // which exists on both .NET Framework and .NET Core, can read it.
+            using ( var input = new MemoryStream( compressed, 2, compressed.Length - 2 ) )
+            using ( var deflate = new System.IO.Compression.DeflateStream( input, System.IO.Compression.CompressionMode.Decompress ) )
+            using ( var output = new MemoryStream() )
+            {
+                deflate.CopyTo( output );
+                return output.ToArray();
             }
         }
 

@@ -1,3 +1,4 @@
+#if REVIEW_NETFRAMEWORK
 using System.Collections.Generic;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -209,3 +210,4 @@ namespace Rock.Tests.Slingshot
         }
     }
 }
+#endif

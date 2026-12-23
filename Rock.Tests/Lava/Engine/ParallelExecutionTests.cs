@@ -38,6 +38,10 @@ namespace Rock.Tests.Lava.Engine
     [TestCategory( TestFeatures.Lava )]
     public class ParallelExecutionTests
     {
+#if NETFRAMEWORK
+        // Thread.Abort is not supported on .NET Core, so a thread can't be
+        // aborted while rendering there.
+
         /// <summary>
         /// Verify that when a thread is aborted while the Lava Engine is rendering a template, the ThreadAbortException is propagated correctly.
         /// </summary>
@@ -81,6 +85,7 @@ namespace Rock.Tests.Lava.Engine
 
             return string.Empty;
         }
+#endif
 
         [TestMethod]
         public void ParallelExecution_ShortcodeWithParameters_ResolvesParameterCorrectly()

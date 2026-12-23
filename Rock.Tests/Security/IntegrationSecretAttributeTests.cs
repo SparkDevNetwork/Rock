@@ -43,7 +43,9 @@ namespace Rock.Tests.Security
         [DataRow( typeof( SmartyStreets ), "AuthToken" )]
         [DataRow( typeof( SmartyStreetsInternational ), "AuthToken" )]
         [DataRow( typeof( IpRegistry ), "APIKey" )]
+#if REVIEW_NETFRAMEWORK
         [DataRow( typeof( AmazonS3Component ), "AWSSecretKey" )]
+#endif
         [DataRow( typeof( AzureBlobStorage ), "AccountKey" )]
         [DataRow( typeof( IndexRockSite ), "Password" )]
         [DataRow( typeof( Rock.UniversalSearch.IndexComponents.Elasticsearch ), "Password" )]

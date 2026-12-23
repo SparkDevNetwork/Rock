@@ -331,7 +331,7 @@ namespace Rock.Tests.CheckIn.v2
         public void Constructor_WithSingleAttributeValue_InitializesDisplayBirthdateForAdultsProperty( string propertyName, string attributeKey )
         {
             var expectedValue = RequirementLevel.Required;
-            var attributeValue = global::Rock.CheckIn.ControlOptions.REQUIRED;
+            var attributeValue = ControlOptions.REQUIRED;
 
             using var app = TestHelper.CreateScopedRockApp();
             var rockContext = app.App.CreateRockContext();
@@ -496,9 +496,9 @@ namespace Rock.Tests.CheckIn.v2
 
         [TestMethod]
         [DataRow( RequirementLevel.Unavailable, "" )]
-        [DataRow( RequirementLevel.Optional, global::Rock.CheckIn.ControlOptions.OPTIONAL )]
-        [DataRow( RequirementLevel.Required, global::Rock.CheckIn.ControlOptions.REQUIRED )]
-        [DataRow( RequirementLevel.Unavailable, global::Rock.CheckIn.ControlOptions.HIDE )]
+        [DataRow( RequirementLevel.Optional, ControlOptions.OPTIONAL )]
+        [DataRow( RequirementLevel.Required, ControlOptions.REQUIRED )]
+        [DataRow( RequirementLevel.Unavailable, ControlOptions.HIDE )]
         public void Constructor_WithControlOption_ConvertsToRequirementLevel( RequirementLevel expectedRequirementLevel, string controlOption )
         {
             using var app = TestHelper.CreateScopedRockApp();

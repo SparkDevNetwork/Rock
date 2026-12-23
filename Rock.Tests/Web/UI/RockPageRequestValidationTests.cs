@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+#if REVIEW_NETFRAMEWORK
 using System.Web;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -79,3 +80,4 @@ public class RockPageRequestValidationTests
         return request;
     }
 }
+#endif

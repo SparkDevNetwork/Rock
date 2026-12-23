@@ -16,6 +16,9 @@ using Rock.Configuration;
 using Rock.Data;
 using Rock.Enums.AI.Agent;
 using Rock.Field.Types;
+#if NET
+using Rock.Enums.Core;
+#endif
 using Rock.Model;
 using Rock.Security;
 using Rock.Tests.Shared.TestFramework;

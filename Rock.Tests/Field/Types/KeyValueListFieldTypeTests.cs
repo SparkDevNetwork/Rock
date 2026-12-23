@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+#if NETFRAMEWORK
 using System.Collections.Generic;
 using System.Web.UI;
 
@@ -100,3 +101,4 @@ namespace Rock.Tests.Field.Types
         #endregion
     }
 }
+#endif

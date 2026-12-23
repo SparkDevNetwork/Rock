@@ -15,11 +15,16 @@
 // </copyright>
 //
 using System;
+#if NETFRAMEWORK
 using System.Data.Entity.Core;
 using System.Data.Entity.Infrastructure;
+#endif
 using System.Linq;
 using System.Reflection;
 
+#if NET
+using Microsoft.EntityFrameworkCore;
+#endif
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Jobs;
@@ -35,6 +40,8 @@ public class RockJobStatusHelperTests
 
     #region Entity Framework Wrappers
 
+#if NETFRAMEWORK
+    // EF Core does not wrap errors from queries.
     [TestMethod]
     public void GetExceptionDetails_WithEntityCommandExecutionException_ShowsInnerMessageOnly()
     {
@@ -100,6 +107,41 @@ public class RockJobStatusHelperTests
         Assert.HasCount( 1, details );
         Assert.AreEqual( $"Error indexing Content Channel Item. {TimeoutMessage}", details[0] );
     }
+#else
+    [TestMethod]
+    public void GetExceptionDetails_WithDbUpdateException_ShowsInnerMessageOnly()
+    {
+        var innerMessage = "Cannot insert duplicate key row in object 'dbo.Person' with unique index 'IX_Guid'.";
+        var exception = new DbUpdateException( UpdateEntriesWrapperMessage, new Exception( innerMessage ) );
+
+        var details = RockJobStatusHelper.GetExceptionDetails( exception );
+
+        Assert.HasCount( 1, details );
+        Assert.AreEqual( innerMessage, details[0] );
+    }
+
+    [TestMethod]
+    public void GetExceptionDetails_WithDbUpdateExceptionAndNoInnerException_ShowsWrapperMessage()
+    {
+        var details = RockJobStatusHelper.GetExceptionDetails( new DbUpdateException( UpdateEntriesWrapperMessage ) );
+
+        Assert.HasCount( 1, details );
+        Assert.AreEqual( UpdateEntriesWrapperMessage, details[0] );
+    }
+
+    [TestMethod]
+    public void GetExceptionDetails_WithJobMessageAboveDbUpdateException_KeepsJobMessage()
+    {
+        var exception = new Exception(
+            "Error indexing Content Channel Item.",
+            new DbUpdateException( UpdateEntriesWrapperMessage, new TimeoutException( TimeoutMessage ) ) );
+
+        var details = RockJobStatusHelper.GetExceptionDetails( exception );
+
+        Assert.HasCount( 1, details );
+        Assert.AreEqual( $"Error indexing Content Channel Item. {TimeoutMessage}", details[0] );
+    }
+#endif
 
     #endregion Entity Framework Wrappers
 
