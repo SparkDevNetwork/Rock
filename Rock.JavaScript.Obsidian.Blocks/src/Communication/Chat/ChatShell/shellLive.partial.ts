@@ -282,9 +282,15 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
 
     /**
      * The wait before a read every page would otherwise make in the same second. While it is pending
-     * the list and what the members hold are owed a read, which it makes, or any read asked sooner.
+     * the list is owed a read, which it makes, or any read asked sooner.
      */
     let sidebarWait: ReturnType<typeof setTimeout> | null = null;
+
+    /** Whether that read also owes what is on screen one, as a resync since the wait began has not made. */
+    let isScreenOwed = false;
+
+    // The room whose facts were asked for and never came, which the next sidebar read asks for again.
+    let factsOwed: string | null = null;
 
     /** Tells the room on screen of its newest message as named outside its topic, so it can tell a lost copy. */
     function noteNamed(channelId: unknown, messageId: unknown): void {
@@ -393,6 +399,45 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
     }
 
     /**
+     * Reads again what the person's own topic tells of beside the list, any word of which may have
+     * been missed: the members panel, Activity's lists while shown, and the facts of the room on
+     * screen, whose member count its header and details show. Any other room's are read as it opens.
+     */
+    function rereadMissed(): void {
+        isScreenOwed = false;
+        members.rejoined();
+        mentions.resync();
+        threads.rejoined();
+        rereadFacts(state.activeChannelId);
+    }
+
+    /**
+     * Reads a room's facts again. A refusal means the person may no longer read the room, and this
+     * may be all that says so: the sidebar names no loss of a room it never held as theirs. Any
+     * other failure goes as the sidebar's own does: one the connection may have caused is its
+     * owner's to tell, and the next sidebar read asks again for the room still on screen.
+     */
+    function rereadFacts(channelId: string | null): void {
+        if (factsOwed === channelId) {
+            factsOwed = null;
+        }
+        void rooms.roomChanged(channelId).then(error => {
+            if (!error || channelId === null || isStopped()) {
+                return;
+            }
+            if (error.code === "authz.not_readable") {
+                readLost(channelId);
+            }
+            else if (channelId === state.activeChannelId) {
+                factsOwed = channelId;
+                if (!isConnectionCause(error)) {
+                    report(error);
+                }
+            }
+        });
+    }
+
+    /**
      * Fetches the sidebar and replaces the rows with it, or, while a read is out, has one more read
      * follow it. A read a newer ask overtook answers with the newer one's sidebar. Either is asked
      * for from now on, so it settles a read that was waiting, whose reason lies before.
@@ -401,7 +446,12 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         if (sidebarWait !== null) {
             clearTimeout(sidebarWait);
             sidebarWait = null;
-            members.rejoined();
+            if (isScreenOwed) {
+                rereadMissed();
+            }
+        }
+        if (factsOwed !== null && factsOwed === state.activeChannelId) {
+            rereadFacts(factsOwed);
         }
         if (isSidebarQueued) {
             return sidebarAnswer;
@@ -583,14 +633,19 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
      */
     function reloadAfterWait(): void {
         if (!isStopped()) {
+            isScreenOwed = true;
             sidebarWait ??= setTimeout(reloadSidebar, Math.random() * channelChangedWaitMs);
         }
     }
 
-    /** Reads the sidebar again after a loss, whose row may stay a moment: a wait pending is its read too. */
+    /**
+     * Reads the sidebar again after a loss, whose row may stay a moment, and asks whether the room on
+     * screen may still be read, which the list may not say. A wait pending is their read too.
+     */
     function reloadAfterLoss(): void {
         if (sidebarWait === null) {
             reloadSidebar();
+            rereadFacts(state.activeChannelId);
         }
     }
 
@@ -618,6 +673,8 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
      * stands for the sidebar step; null reads the sidebar again.
      */
     function resync(landingSidebar: Promise<unknown> | null = null): void {
+        // everything below is read here, so a wait still pending owes the list alone
+        isScreenOwed = false;
         const channelId = state.activeChannelId;
         // a room chosen while chat could not reach its server has never opened, so it opens now
         const isUnopened = channelId !== null && !timelines.state(channelId).isLoaded;
@@ -625,7 +682,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             .catch(() => undefined)
             .then(() => {
                 if (channelId && !isUnopened && state.activeChannelId === channelId) {
-                    void rooms.roomChanged(channelId);
+                    rereadFacts(channelId);
                 }
             });
         mentions.resync();
@@ -837,9 +894,13 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             else {
                 channels.applyPersonalEvent(event, payload, receivedAt);
             }
-            mentions.applyPersonalEvent(event, payload);
+            const isMentionUnnamed = mentions.applyPersonalEvent(event, payload);
             if (replayedEvents.has(event)) {
                 sidebarJournal?.push({ event, payload, receivedAt });
+            }
+            // asked after the journal took it, since the answer to this read already holds it
+            if (isMentionUnnamed) {
+                reloadSidebar();
             }
 
             if (event === "dm.preview" || event === "channel.unread") {
@@ -860,8 +921,12 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
                 if (isUnlisted) {
                     timelines.revisions.lose(changed);
                 }
-                void (isUnlisted && timelines.state(changed).isLoaded ? askIfLost(changed)
-                    : rooms.roomChanged(changed).then(error => error?.code === "authz.not_readable" && readLost(changed)));
+                if (isUnlisted && timelines.state(changed).isLoaded) {
+                    void askIfLost(changed);
+                }
+                else {
+                    rereadFacts(changed);
+                }
             }
             if (event === "channel.updated") {
                 rooms.channelUpdated(typeof changed === "string" ? changed : null);

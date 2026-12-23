@@ -28,7 +28,7 @@
 /* eslint-disable @typescript-eslint/naming-convention */
 import { reactive } from "vue";
 import { CallResult } from "../platformCall.partial";
-import { ChannelMentionEvent, ChatError, MentionListPage, MentionPerson, MentionRow, MentionSearchAnswer, RoomRangEvent, SidebarRow, UnreadMention } from "../types.partial";
+import { ChannelMentionEvent, ChannelReadEvent, ChatError, MentionListPage, MentionPerson, MentionRow, MentionSearchAnswer, RoomRangEvent, SidebarRow, UnreadMention } from "../types.partial";
 import { MessageRevisions } from "../revisions.partial";
 import { maskHeld, MessageMask } from "../heldMessage.partial";
 import { LandingCheck } from "./useLandings.partial";
@@ -172,7 +172,12 @@ export type Mentions = {
     remask: () => void;
     jump: (row: MentionRow) => Promise<void>;
     setUnread: (entries: UnreadMention[]) => void;
-    applyPersonalEvent: (event: string, payload: unknown) => void;
+
+    /**
+     * A word on the person's own topic. True when it says more mentions are unread than are held,
+     * without naming them, so only the sidebar's list of them can tell the dot.
+     */
+    applyPersonalEvent: (event: string, payload: unknown) => boolean;
     channelRead: (channelId: string, readCursor: number) => void;
     threadOpened: (channelId: string, rootId: number) => void;
     stop: () => void;
@@ -304,7 +309,10 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
         inbox.rows = inbox.rows.filter(row => row.channel_id !== channelId);
         if (isInboxShown && !isRefused && (inbox.rows.length < held || inbox.isLoading || inbox.isRefreshing)) {
             inbox.isLoading = inbox.rows.length === 0;
-            void refreshInbox();
+            // rooms lost together are each told in one turn, and one read answers for them all
+            inbox.isRefreshing = true;
+            const generation = ++inboxGeneration;
+            queueMicrotask(() => generation === inboxGeneration && void refreshInbox());
         }
     });
 
@@ -510,29 +518,40 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
     }
 
     /**
-     * Fetches the newest page into the inbox. A failure keeps the rows on screen and is handed
-     * back; a page meant for an inbox since replaced is dropped.
+     * Fetches the inbox from its newest, as many mentions as are loaded and at least a page, so a
+     * person reading older ones keeps their place. A failure keeps the rows on screen and is
+     * handed back; a page meant for an inbox since replaced is dropped.
      */
-    async function loadFirstPage(generation: number): Promise<ChatError | null> {
+    async function loadNewest(generation: number): Promise<ChatError | null> {
         const asked = revisions.sequence;
-        const result = await fetchInboxPage(null);
-        if (isStopped || generation !== inboxGeneration) {
-            return null;
-        }
+        const wanted = state.inbox.rows.length;
+        const read: MentionRow[] = [];
+        let hasMore: boolean;
+        do {
+            const result = await fetchInboxPage(read[read.length - 1] ?? null);
+            if (isStopped || generation !== inboxGeneration) {
+                return null;
+            }
 
-        if (!result.ok) {
-            return result.error;
-        }
+            if (!result.ok) {
+                return result.error;
+            }
 
-        const page = result.data as Partial<MentionListPage> | null;
-        state.inbox.rows = shown(page?.mentions ?? [], asked);
-        state.inbox.hasMore = page?.has_more === true;
+            const page = result.data as Partial<MentionListPage> | null;
+            const rows = page?.mentions ?? [];
+            read.push(...rows);
+            // a page of nothing has no last row to ask after
+            hasMore = page?.has_more === true && rows.length > 0;
+        } while (hasMore && read.length < wanted);
+
+        state.inbox.rows = shown(read, asked);
+        state.inbox.hasMore = hasMore;
         state.inbox.olderError = null;
         markNew();
         return null;
     }
 
-    /** Reads the inbox's newest page again over the rows on screen. */
+    /** Reads the inbox again over the rows on screen. */
     async function refreshInbox(): Promise<void> {
         if (isStopped) {
             return;
@@ -542,7 +561,7 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
         const generation = ++inboxGeneration;
         state.inbox.isRefreshing = true;
         state.inbox.isLoadingOlder = false;
-        const error = await loadFirstPage(generation);
+        const error = await loadNewest(generation);
         if (generation === inboxGeneration && !isStopped) {
             // it may have replaced the opening's own read, whose loading it then ends
             state.inbox.isLoading = false;
@@ -659,7 +678,7 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
 
             state.inbox.isLoading = true;
             const generation = inboxGeneration;
-            const error = await loadFirstPage(generation);
+            const error = await loadNewest(generation);
             if (generation === inboxGeneration && !isStopped) {
                 state.inbox.isLoading = false;
                 state.inbox.error = error;
@@ -742,23 +761,27 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
             refreshDot();
         },
 
-        applyPersonalEvent: (event, payload): void => {
+        applyPersonalEvent: (event, payload): boolean => {
             if (isStopped) {
-                return;
+                return false;
             }
 
-            // a read saved on another of the person's devices reads what a save here would
-            const read = payload as { channel_id?: unknown, read_cursor?: unknown } | null;
+            // A read saved on another of the person's devices reads what a save here would. A mark
+            // unread, theirs here or there, is told the same way and may take back mentions let go
+            // when they were read: it counts them and names none.
+            const read = payload as Partial<Record<keyof ChannelReadEvent, unknown>> | null;
             if (event === "channel.read" && typeof read?.channel_id === "string" && typeof read.read_cursor === "number") {
                 channelRead(read.channel_id, read.read_cursor);
-                return;
+                const held = unread.filter(entry => entry.channel_id === read.channel_id && entry.in_channel).length;
+                return typeof read.mention_count === "number" && typeof read.all_mention_count === "number"
+                    && read.mention_count + read.all_mention_count > held;
             }
 
             // A membership or a room that changed may list other people now, or hide its roster,
             // so its held people are not drawn again: someone just banned must not be offered.
             if ((event === "membership.changed" || event === "channel.updated") && typeof read?.channel_id === "string") {
                 forgetConversation(read.channel_id);
-                return;
+                return false;
             }
             // A room past 100 members carries each @all in its ring, with the thread it is a reply
             // in and its author; every message a ring covers shows in the conversation, as a reply
@@ -768,7 +791,7 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
             if (event === "room.rang") {
                 const ring = payload as Partial<Record<keyof RoomRangEvent, unknown>> | null;
                 if (typeof ring?.channel_id !== "string" || !Array.isArray(ring.all_ids)) {
-                    return;
+                    return false;
                 }
                 const me = dependencies.personAliasGuid.toLowerCase();
                 for (const entry of ring.all_ids as Array<Partial<RoomRangEvent["all_ids"][number]>>) {
@@ -777,16 +800,17 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
                         applyMention({ channel_id: ring.channel_id, message_id: entry.message_id, parent_id: typeof entry.parent_id === "number" ? entry.parent_id : null, in_channel: true, all: true });
                     }
                 }
-                return;
+                return false;
             }
             if (event !== "channel.mention") {
-                return;
+                return false;
             }
 
             const mention = readMentionEvent(payload);
             if (mention) {
                 applyMention(mention);
             }
+            return false;
         },
 
         channelRead,

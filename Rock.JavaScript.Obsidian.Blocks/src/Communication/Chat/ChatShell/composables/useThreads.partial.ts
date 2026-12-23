@@ -248,6 +248,12 @@ export type Threads = {
     whenLoaded: (channelId: string, change: () => void) => void;
 
     /**
+     * The person's topic was joined again, so replies in any room may have been missed: the list,
+     * while shown, is read again. The open thread is read by its own room's catch-up.
+     */
+    rejoined: () => void;
+
+    /**
      * What the threads hold on screen may be out of date in a way no event describes, as when the
      * people the person blocked change: the list, while shown, and the open thread read again.
      */
@@ -624,7 +630,10 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         tellTyping(open.channelId, open.rootId, read, typing, askedAt);
     }
 
-    /** Fetches the list, replacing its rows, or adding the next page after them. */
+    /**
+     * Fetches the list, replacing its rows, or adding the next page after them. A refresh reads as
+     * many threads as are loaded and at least a page, so a person reading older ones keeps their place.
+     */
     async function fetchList(mode: "fresh" | "refresh" | "more"): Promise<void> {
         const list = state.list;
         if (isStopped || list.channelId === null) {
@@ -637,6 +646,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
             listCursor = null;
         }
         const cursor = mode === "more" ? listCursor : null;
+        const wanted = mode === "refresh" ? list.rows.length : 0;
         const asked = revisions.sequence;
         if (mode === "more") {
             isLoadingMore = true;
@@ -646,47 +656,57 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
             list.isRefreshing = mode === "refresh";
         }
 
-        let result: CallResult;
-        try {
-            result = await dependencies.call("chat_list_threads", {
-                p_channel_id: list.tab === "channel" ? list.channelId : null,
-                // both cursor values together, as the platform's keyset reads them
-                p_before_last_reply_at: cursor?.last_reply_at ?? null,
-                p_before_id: cursor?.id ?? null,
-                p_limit: dependencies.limits().thread_page_size
-            });
-        }
-        finally {
-            if (mode === "more") {
-                isLoadingMore = false;
+        const rows: ThreadListRow[] = [];
+        let after = cursor;
+        let hasMore: boolean;
+        do {
+            let result: CallResult;
+            try {
+                result = await dependencies.call("chat_list_threads", {
+                    p_channel_id: list.tab === "channel" ? list.channelId : null,
+                    // both cursor values together, as the platform's keyset reads them
+                    p_before_last_reply_at: after?.last_reply_at ?? null,
+                    p_before_id: after?.id ?? null,
+                    p_limit: dependencies.limits().thread_page_size
+                });
             }
-        }
+            finally {
+                if (mode === "more") {
+                    isLoadingMore = false;
+                }
+            }
 
-        // overtaken by a newer fetch, the panel closed, or the threads stopped
-        if (isStopped || thisFetch !== listFetch) {
-            return;
-        }
-        // a page after a cursor the list has since replaced would leave a gap or repeat rows
-        if (mode === "more" && listCursor !== cursor) {
-            return;
-        }
+            // overtaken by a newer fetch, the panel closed, or the threads stopped
+            if (isStopped || thisFetch !== listFetch) {
+                return;
+            }
+            // a page after a cursor the list has since replaced would leave a gap or repeat rows
+            if (mode === "more" && listCursor !== cursor) {
+                return;
+            }
+
+            if (!result.ok) {
+                // the rows on screen stay, with the failure said beside them
+                list.isLoading = false;
+                list.isRefreshing = false;
+                list.error = result.error;
+                return;
+            }
+
+            const page = body<ThreadListPage>(result);
+            const threads = page.threads ?? [];
+            const last = threads[threads.length - 1];
+            // a page with no rows leaves the cursor where it was, and nothing to ask after
+            after = last ? { last_reply_at: last.last_reply_at, id: last.root.id } : after;
+            hasMore = page.has_more === true && last !== undefined;
+            rows.push(...threads);
+        } while (hasMore && rows.length < wanted);
 
         list.isLoading = false;
         list.isRefreshing = false;
-        if (!result.ok) {
-            // the rows on screen stay, with the failure said beside them
-            list.error = result.error;
-            return;
-        }
-
-        const page = body<ThreadListPage>(result);
-        const rows = page.threads ?? [];
-        const last = rows[rows.length - 1];
         // A fetched list follows its own last row, or none when empty, so no page asked after the
-        // old rows can land under it; a next page with no rows leaves the cursor where it was.
-        if (mode !== "more" || last) {
-            listCursor = last ? { last_reply_at: last.last_reply_at, id: last.root.id } : null;
-        }
+        // old rows can land under it.
+        listCursor = after;
         // Rows hold their place while their times change, so the platform can list a thread held
         // above the cursor again below it; the row held stays.
         const held = new Set(mode === "more" ? list.rows.map(rowKey) : []);
@@ -694,7 +714,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         const landed = revisions.readRows(rows.filter(row => !held.has(rowKey(row))), asked, listed, landRow).filter(isListed);
         list.error = null;
         list.rows = mode === "more" ? [...list.rows, ...landed] : landed;
-        list.hasMore = page.has_more === true;
+        list.hasMore = hasMore;
     }
 
     /**
@@ -1031,9 +1051,21 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         const { rows, isLoading, isRefreshing } = state.list;
         state.list.rows = rows.filter(row => row.channel_id !== channelId);
         if (isListShown && !isRefused && (state.list.rows.length < rows.length || isLoading || isRefreshing)) {
-            void fetchList(state.list.rows.length > 0 ? "refresh" : "fresh");
+            // rooms lost together are each told in one turn, and one read answers for them all
+            const mode = state.list.rows.length > 0 ? "refresh" : "fresh";
+            state.list.isLoading = mode === "fresh";
+            state.list.isRefreshing = mode === "refresh";
+            const thisFetch = ++listFetch;
+            queueMicrotask(() => thisFetch === listFetch && void fetchList(mode));
         }
     });
+
+    /** Reads the list again, in place, while it is shown. */
+    function rereadList(): void {
+        if (isListShown) {
+            void fetchList("refresh");
+        }
+    }
 
     return {
         state,
@@ -1327,13 +1359,13 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
             change();
         },
 
+        rejoined: rereadList,
+
         resync: (): void => {
             if (isStopped) {
                 return;
             }
-            if (isListShown) {
-                void fetchList("refresh");
-            }
+            rereadList();
             // a first page the connection failed has nothing to lay over, so the thread opens again
             const open = state.thread;
             if (open?.error && isConnectionCause(open.error)) {
