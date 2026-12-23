@@ -18,7 +18,6 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 
-using Rock.Attribute;
 using Rock.Model;
 
 namespace Rock.Security
@@ -41,7 +40,6 @@ namespace Rock.Security
     /// and the Where Lava filter rejects an expression that uses a login's stored credentials.
     /// </para>
     /// </remarks>
-    [RockInternal( "17.12" )]
     public sealed class PersonTokenScope : IDisposable
     {
         #region Fields

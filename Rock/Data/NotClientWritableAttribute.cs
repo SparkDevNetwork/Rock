@@ -38,7 +38,7 @@ namespace Rock.Data
     /// foreign key) must be filled in by a save hook when it has that value.
     /// </remarks>
     [AttributeUsage( AttributeTargets.Property, Inherited = true, AllowMultiple = false )]
-    internal sealed class NotClientWritableAttribute : System.Attribute
+    public sealed class NotClientWritableAttribute : System.Attribute
     {
         /// <summary>
         /// The names of the marked properties, cached by model type.

@@ -24,7 +24,7 @@ namespace Rock.Security.SecurityGrantRules
     /// members of a single group.
     /// </summary>
     [Rock.SystemGuid.SecurityGrantRuleGuid( "9815c9d2-a89f-4537-b54f-5188c4315245" )]
-    internal sealed class GroupMemberPickerSecurityGrantRule : SecurityGrantRule
+    public sealed class GroupMemberPickerSecurityGrantRule : SecurityGrantRule
     {
         #region Properties
 

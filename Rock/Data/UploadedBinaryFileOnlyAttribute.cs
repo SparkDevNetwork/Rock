@@ -37,7 +37,7 @@ namespace Rock.Data
     /// Only place this on <c>int</c> or <c>int?</c> properties that hold a binary file identifier.
     /// </remarks>
     [AttributeUsage( AttributeTargets.Property, Inherited = true, AllowMultiple = false )]
-    internal sealed class UploadedBinaryFileOnlyAttribute : System.Attribute
+    public sealed class UploadedBinaryFileOnlyAttribute : System.Attribute
     {
         /// <summary>
         /// The names of the marked properties, cached by model type.

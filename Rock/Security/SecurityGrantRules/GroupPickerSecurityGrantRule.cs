@@ -22,7 +22,7 @@ namespace Rock.Security.SecurityGrantRules
     /// by the endpoint to groups whose group type is shown in navigation.
     /// </summary>
     [Rock.SystemGuid.SecurityGrantRuleGuid( "4a58fb92-eb47-4bea-b2b3-b841616b6e31" )]
-    internal sealed class GroupPickerSecurityGrantRule : SecurityGrantRule
+    public sealed class GroupPickerSecurityGrantRule : SecurityGrantRule
     {
         #region Properties
 

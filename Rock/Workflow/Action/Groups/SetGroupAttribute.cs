@@ -120,7 +120,9 @@ namespace Rock.Workflow.Action
                     {
                         var attribute = group.Attributes[attributeKey];
                         SetWorkflowAttributeValue( action, attribute.Guid, attributeValue );
-                        Rock.Attribute.Helper.SaveAttributeValue( group, attribute, GetStoredAttributeValue( attribute, attributeValue, valueIsEncrypted ), rockContext );
+                        // A value copied from an encrypted workflow attribute is already encrypted.
+                        var storedValue = valueIsEncrypted ? attributeValue : GetStoredAttributeValue( attribute, attributeValue );
+                        Rock.Attribute.Helper.SaveAttributeValue( group, attribute, storedValue, rockContext );
                     }
                     else
                     {

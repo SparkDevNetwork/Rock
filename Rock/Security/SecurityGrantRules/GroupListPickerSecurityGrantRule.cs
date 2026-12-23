@@ -23,7 +23,7 @@ namespace Rock.Security.SecurityGrantRules
     /// types that are configured to show in the group list.
     /// </summary>
     [Rock.SystemGuid.SecurityGrantRuleGuid( "0601c4ec-b42f-407e-becc-865779717a1d" )]
-    internal sealed class GroupListPickerSecurityGrantRule : SecurityGrantRule
+    public sealed class GroupListPickerSecurityGrantRule : SecurityGrantRule
     {
         #region Properties
 
