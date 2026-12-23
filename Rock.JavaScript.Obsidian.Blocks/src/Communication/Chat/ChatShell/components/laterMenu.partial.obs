@@ -169,7 +169,7 @@
     const noteId = `chat-later-note-${newGuid()}`;
 
     const menu = ref<InstanceType<typeof Menu>>();
-    defineExpose({ open: () => menu.value?.open() });
+    defineExpose({ open: () => menu.value?.open(), close: () => { menu.value?.close(); picker.close(); } });
     const dateField = ref<InstanceType<typeof Field>>();
 
     const picker = usePopover(computed(() => menu.value?.buttonElement ?? undefined), ref<HTMLElement>(), {

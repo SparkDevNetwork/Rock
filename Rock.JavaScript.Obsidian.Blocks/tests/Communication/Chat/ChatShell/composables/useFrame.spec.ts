@@ -187,6 +187,9 @@ function fakeShell(calls: Calls): { shell: ChatShell, state: { activeChannelId: 
             stopOpening: jest.fn()
         },
         loadOlder: jest.fn(async () => undefined),
+        // no quote, edit, file or GIF begun anywhere
+        messageActions: { state: { quotes: {}, editing: null } },
+        trayOf: () => ({ files: [], gif: null }),
         directMessages: {
             begin: jest.fn((people?: Array<{ nick_name: string }>) => {
                 calls.push(`directMessages.begin:${(people ?? []).map(p => p.nick_name).join(",")}`);

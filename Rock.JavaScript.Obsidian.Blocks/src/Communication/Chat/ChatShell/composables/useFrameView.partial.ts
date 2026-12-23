@@ -1291,6 +1291,29 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         wentOnCount++;
     }
 
+    /** What the person has begun beside words in the conversation and the thread on screen, each by a name of its own. */
+    function begunHere(): string[] {
+        const { quotes, editing } = shell.value.messageActions.state;
+        const thread = drawnThread.value;
+        const places: [string, number?][] = activeChannelId.value ? [[activeChannelId.value]] : [];
+        if (thread) {
+            places.push([thread.channelId, thread.rootId]);
+        }
+
+        return [
+            ...editing ? [`edit ${editing.messageId}`] : [],
+            ...places.flatMap(([channelId, rootId]) => {
+                const key = quoteKey(channelId, rootId);
+                const tray = shell.value.trayOf(channelId, rootId);
+                return [
+                    ...quotes[key] ? [`quote ${key} ${quotes[key].id}`] : [],
+                    ...tray.files.map(file => file.localId),
+                    ...tray.gif ? [tray.gif.id] : []
+                ];
+            })
+        ];
+    }
+
     /** The width under which the block shows one pane at a time: the sidebar and the conversation's least width, as the sheet names them. */
     function phoneWidth(): number {
         return phoneWidthOf(rootElement.value);
@@ -1630,6 +1653,14 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     // #endregion Functions
 
     // #region Watchers
+
+    // A quote, an edit, a file or a GIF begins a message as words do, though the box tells of no
+    // change: the next words go with it. Only what comes counts, as what goes was sent or let go.
+    watch(begunHere, (now, was) => {
+        if (now.some(item => !was.includes(item))) {
+            wentOn();
+        }
+    }, { flush: "sync" });
 
     // At each change rather than after a draw, so a place left and come back to is still a move.
     watch([shell, activeChannelId, () => shell.value.state.conversationChoice, mainView, previewId, panelKind, paneOrder], wentOn, { flush: "sync" });
