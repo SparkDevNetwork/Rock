@@ -15,6 +15,7 @@
 // </copyright>
 //
 using System;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Threading;
@@ -93,6 +94,9 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
             config.PrivateKey = Rock.Security.Encryption.EncryptString( config.PrivateKey );
             Rock.Web.SystemSettings.SetValue( SystemKey.SystemSetting.CHAT_PLATFORM_CONFIGURATION, config.ToJson() );
             Rock.Web.SystemSettings.Remove();
+
+            // A session is opened on the settings as the block's own context reads them.
+            _rockContext.Set<Rock.Model.Attribute>().AddRange( settings.Set<Rock.Model.Attribute>().ToList() );
 
             var person = Stored( null, null, null );
             var response = new TrackingResponseContext();

@@ -109,6 +109,18 @@ namespace Rock.Communication.Chat.Platform.Configuration
         }
 
         /// <summary>
+        /// The settings as the database holds them now, for letting a person in: another server may
+        /// have paused or closed chat, and this one's cached settings not know it yet. Asked once for
+        /// each page load and each renewal of a session, never for a message.
+        /// </summary>
+        /// <param name="context">The context read in.</param>
+        /// <returns>The settings as <see cref="Read"/> gives them. Ones that cannot be read let nobody in.</returns>
+        internal static ChatPlatformConfiguration ReadForSession( RockContext context )
+        {
+            return ToRead( new AttributeService( context ).GetSystemSettingValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION ).FromJsonOrNull<ChatPlatformConfiguration>() );
+        }
+
+        /// <summary>
         /// Changes chat's settings. The only way they are written.
         /// </summary>
         /// <param name="context">

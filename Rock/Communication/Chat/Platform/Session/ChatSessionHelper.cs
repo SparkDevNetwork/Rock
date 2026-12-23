@@ -542,7 +542,7 @@ namespace Rock.Communication.Chat.Platform.Session
         /// <returns>The gate outcome and, when it passed, the public platform settings.</returns>
         public static ChatShellSessionBag OpenSession( Person person, RockContext rockContext )
         {
-            return OpenSession( person, BuildSessionContext( person, ChatPlatformConfigurationService.Read(), rockContext ), rockContext );
+            return OpenSession( person, BuildSessionContext( person, ChatPlatformConfigurationService.ReadForSession( rockContext ), rockContext ), rockContext );
         }
 
         /// <summary>
@@ -557,7 +557,7 @@ namespace Rock.Communication.Chat.Platform.Session
             // Whether the person may start a direct message is not in the token, so the data
             // view is left out: every open person asks for a token every few minutes, and a data
             // view that fails must not stop chat for everyone.
-            var context = new ChatSessionContext { Configuration = ChatPlatformConfigurationService.Read() };
+            var context = new ChatSessionContext { Configuration = ChatPlatformConfigurationService.ReadForSession( rockContext ) };
 
             return MintToken( person, context, rockContext );
         }
@@ -574,7 +574,7 @@ namespace Rock.Communication.Chat.Platform.Session
         /// <returns>What happened, and the session after it.</returns>
         public static ChatBirthdateResultBag SaveBirthdate( Person person, int year, int month, int day, RockContext rockContext )
         {
-            var context = BuildSessionContext( person, ChatPlatformConfigurationService.Read(), rockContext );
+            var context = BuildSessionContext( person, ChatPlatformConfigurationService.ReadForSession( rockContext ), rockContext );
 
             return SaveBirthdate( person?.Id, year, month, day, context, rockContext );
         }
@@ -590,7 +590,7 @@ namespace Rock.Communication.Chat.Platform.Session
         {
             return OpenMobileSession(
                 person,
-                BuildSessionContext( person, ChatPlatformConfigurationService.Read(), rockContext ),
+                BuildSessionContext( person, ChatPlatformConfigurationService.ReadForSession( rockContext ), rockContext ),
                 GlobalAttributesCache.Value( Rock.SystemKey.GlobalAttributeKey.ORGANIZATION_NAME ),
                 ListActiveCampuses( CampusCache.All( rockContext ) ),
                 GlobalAttributesCache.Value( "PublicApplicationRoot" ),

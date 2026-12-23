@@ -25,6 +25,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Blocks;
 using Rock.Blocks.Communication.Chat;
+using Rock.Communication.Chat.Platform.Ai;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Session;
 using Rock.Communication.Chat.Platform.Sync;
@@ -317,6 +318,42 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 Assert.IsTrue( SpinWait.SpinUntil( () => { Thread.Sleep( 50 ); return scene.WaitForPushes().Count > before; }, TimeSpan.FromSeconds( 20 ) ),
                     "the save was owed, and reaches chat once the database can be named" );
             }
+        }
+
+        [TestMethod]
+        public void APauseThatAnotherServerRecordedLetsNobodyInThoughThisOnesCacheSaysOn()
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( ChatSyncProjectionFixture.InsideRequest() )
+            using ( var rockContext = new RockContext() )
+            {
+                var person = new PersonService( rockContext ).Get( scene.AddChatPerson( "Restored" ) );
+                var saved = Rock.Web.SystemSettings.GetValue( Rock.SystemKey.SystemSetting.CHAT_PLATFORM_CONFIGURATION );
+                Assert.AreEqual( "ok", ChatSessionHelper.OpenSession( person, rockContext ).Gate );
+                Assert.IsNotNull( ChatSessionHelper.MintToken( person, rockContext ).ChurchToken );
+
+                var paused = saved.FromJsonOrThrow<ChatPlatformConfiguration>();
+                paused.IsPausedAfterRestore = true;
+                foreach ( var stored in new[] { paused.ToJson(), "not settings" } )
+                {
+                    StoreBehindTheCache( rockContext, stored );
+                    Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.Read().State, "the cache is stale" );
+
+                    Assert.AreNotEqual( "ok", ChatSessionHelper.OpenSession( person, rockContext ).Gate, "a page load" );
+                    Assert.IsNull( ChatSessionHelper.MintToken( person, rockContext ).ChurchToken, "a renewal" );
+                    Assert.IsNull( ChatSessionHelper.OpenMobileSession( person, rockContext ).Token, "the mobile app" );
+                    Assert.IsNull( new ChatPersonClient().SignToken( person, ChatPlatformConfigurationService.Read() ).ChurchToken, "their own AI" );
+                }
+
+                StoreBehindTheCache( rockContext, saved );
+                Assert.IsNotNull( ChatSessionHelper.MintToken( person, rockContext ).ChurchToken, "and in again without waiting for the cache" );
+            }
+        }
+
+        private static void StoreBehindTheCache( RockContext rockContext, string json )
+        {
+            Assert.AreEqual( 1, rockContext.Database.ExecuteSqlCommand(
+                "UPDATE [Attribute] SET [DefaultValue] = @p0 WHERE [Key] = @p1 AND [EntityTypeQualifierColumn] = 'SystemSetting'", json, Rock.SystemKey.SystemSetting.CHAT_PLATFORM_CONFIGURATION ) );
         }
 
         [TestMethod]

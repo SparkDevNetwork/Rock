@@ -384,7 +384,7 @@ namespace Rock.Communication.Chat.Platform.Ai
         {
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
-                return ChatSessionHelper.MintToken( person, new ChatSessionContext { Configuration = configuration }, rockContext );
+                return ChatSessionHelper.MintToken( person, rockContext );
             }
         }
 
