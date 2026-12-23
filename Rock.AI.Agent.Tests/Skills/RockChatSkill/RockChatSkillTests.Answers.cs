@@ -738,7 +738,7 @@ public partial class RockChatSkillTests
         var answer = Read( await Skill().SearchMessages( mentionsMe: true ) );
 
         CollectionAssert.AreEqual( new[] { "Ask Ted about the door" }, Words( answer["messages"] ) );
-        StringAssert.Contains( Instructions( answer ), "Nobody mentioned the person with @." );
+        StringAssert.Contains( Instructions( answer ), "No mention of the person with @ is among what you can see." );
     }
 
     [TestMethod]
@@ -856,11 +856,153 @@ public partial class RockChatSkillTests
         StringAssert.Contains( Instructions( answer ), AskWhich );
     }
 
+    /// <summary>
+    /// Has the platform fail to read one conversation, and the rest as before.
+    /// </summary>
+    private void FailToRead( Guid room )
+    {
+        _platform.On( "chat_get_history", a => ReadRoom( a["p_channel_id"] ) == room
+            ? throw new FakeChatRefusal( "rpc.failed" )
+            : Page( Readable( a )[ReadRoom( a["p_channel_id"] )].Where( m => m["parent_id"].Type == JTokenType.Null ), a ) );
+    }
+
+    [TestMethod]
+    public async Task AConversationThatCannotBeRead_IsTold_AndNeverCountsAsNothingWritten()
+    {
+        var one = SeedPerson( "Alex", 40 );
+        var two = SeedPerson( "Alex", 40 );
+        FindPeople( one, two );
+        Say( Commons, one, "Hello" );
+        Say( Elders, two, "The van is ready" );
+        FailToRead( Elders );
+
+        var answer = Instructions( Read( await Skill().SearchConversations( "alex" ) ) );
+
+        Assert.IsFalse( answer.Contains( TakeTheFirst ), "the other one may have written where nothing was read" );
+        StringAssert.Contains( answer, AskWhich );
+        StringAssert.Contains( answer, PartUnread );
+        StringAssert.Contains( Instructions( Read( await Skill().ListMessages() ) ), PartUnread );
+        StringAssert.Contains( Instructions( Read( await Skill().SearchMessages( "van" ) ) ), PartUnread );
+    }
+
+    private const string PartUnread = "Some conversations could not be read just now";
+
+    /// <summary>
+    /// Has the person be in a channel of this name with nothing written in it.
+    /// </summary>
+    private Guid SeedChannel( int id, string name )
+    {
+        var room = Guid.NewGuid();
+        SeedRoom( id, room, name, ChannelTypeId, true );
+        _rooms[room] = new List<JObject>();
+        _sidebar.Add( new JObject { ["channel_id"] = room.ToString(), ["is_unread"] = false } );
+
+        return room;
+    }
+
+    [TestMethod]
+    public async Task ConversationsWithManyAnsweredMessages_AreGivenWithAllTheirReplies()
+    {
+        // More threads than the platform gives at once.
+        foreach ( var room in new[] { SeedChannel( 9, "Kitchen" ), SeedChannel( 10, "Parking" ) } )
+        {
+            foreach ( var i in Enumerable.Range( 1, 26 ) )
+            {
+                Say( room, _anna, "Reply " + i, Say( room, _anna, "Word " + i ) );
+            }
+        }
+
+        var answer = Read( await Skill().SearchMessages( "kitchen or parking or word", limit: 1 ) );
+
+        Assert.AreEqual( 52, answer["writtenAround"].SelectMany( c => c["messages"] ).Count( m => m["replies"]?.Count() == 1 ) );
+    }
+
+    [TestMethod]
+    public async Task WhereNotAllThatStandsAroundFits_TheNewestStays_AndTheRestIsTold()
+    {
+        var named = new[] { SeedChannel( 9, "Kitchen" ), SeedChannel( 10, "Parking" ) };
+        Say( Commons, _anna, "Lunch in the kitchen, parking is free" );
+        foreach ( var i in Enumerable.Range( 1, 40 ) )
+        {
+            named.ToList().ForEach( r => Say( r, _anna, "Other " + i ) );
+            Say( Commons, _anna, i == 40 ? "Lunch is off" : "Word " + i );
+        }
+
+        var answer = Read( await Skill().SearchMessages( "lunch kitchen parking" ) );
+        var commons = answer["writtenAround"].Single( c => ( string ) c["conversation"]["name"] == "Commons" );
+
+        Assert.AreEqual( "Lunch is off", Words( commons["messages"] ).Last() );
+        Assert.IsTrue( ( bool ) commons["hasMore"] );
+        StringAssert.Contains( Instructions( answer ), "older messages were left out" );
+        Assert.IsFalse( Instructions( Read( await Skill().SearchMessages( "off" ) ) ).Contains( "older messages were left out" ) );
+    }
+
+    [TestMethod]
+    public async Task ASearchOfSomebodysWords_FindsTheirOwnNearestWords_AndNeverSaysTheyWroteNone()
+    {
+        Say( Commons, _anna, "The blue one is mine" );
+        Say( Commons, _me, "A blue sky" );
+
+        var answer = Read( await Skill().SearchMessages( "blue van", personIdKey: Key( _anna ) ) );
+
+        Assert.AreEqual( "The blue one is mine", Words( answer["messages"] ).First() );
+        Assert.IsFalse( Instructions( answer ).Contains( "wrote none" ) );
+    }
+
+    [TestMethod]
+    public async Task ASearchInOneConversation_ThatFindsNothing_StaysInIt()
+    {
+        Say( Elders, _anna, "Elsewhere" );
+        Say( Commons, _anna, "Hello" );
+
+        var answer = Read( await Skill().SearchMessages( "running", conversationIdKey: Key( Commons ) ) );
+
+        CollectionAssert.AreEqual( new[] { "Hello" }, Around( answer, "writtenLast" ) );
+        StringAssert.Contains( Instructions( answer ), "the newest messages of this conversation" );
+    }
+
+    [TestMethod]
+    public async Task TheNewestSinceATime_HoldTheMessageWhoseReplyIsNew()
+    {
+        var root = Say( Commons, _anna, "Who brings chairs?", at: new DateTimeOffset( 2026, 12, 14, 12, 0, 0, TimeSpan.Zero ) );
+        Enumerable.Range( 1, 10 ).ToList().ForEach( i => Say( Commons, _anna, "Old " + i, at: new DateTimeOffset( 2026, 12, 15, 12, i, 0, TimeSpan.Zero ) ) );
+        Say( Commons, _anna, "I can", root, new DateTimeOffset( 2026, 12, 22, 12, 0, 0, TimeSpan.Zero ) );
+
+        var messages = Read( await Skill().ListMessages( since: new DateTime( 2026, 12, 21 ) ) )["writtenLast"].Single()["messages"];
+
+        Assert.AreEqual( "Who brings chairs?", ( string ) messages.Single()["text"] );
+        Assert.AreEqual( "I can", ( string ) messages[0]["replies"][0]["text"] );
+        CollectionAssert.Contains( Around( Read( await Skill().ListMessages() ), "writtenLast" ), "Who brings chairs?", "a reply is as new as a message" );
+    }
+
+    [TestMethod]
+    public async Task ASearchInOthersWords_ThatFindsMore_SaysSo()
+    {
+        Enumerable.Range( 1, 3 ).ToList().ForEach( i => Say( Commons, _me, "Ted needs a sitter " + i ) );
+        Enumerable.Range( 1, 3 ).ToList().ForEach( i => Say( Commons, _anna, "Ask Ted " + i ) );
+
+        StringAssert.Contains( Instructions( Read( await Skill().SearchMessages( "sitter", personIdKey: Key( _anna ), limit: 2 ) ) ), "There is more." );
+        StringAssert.Contains( Instructions( Read( await Skill().SearchMessages( mentionsMe: true, limit: 2 ) ) ), "There is more." );
+    }
+
+    [TestMethod]
+    [DataRow( 0 )]
+    [DataRow( 1 )]
+    [DataRow( 2 )]
+    public async Task OfPeopleOfOneName_AMessageIsPreparedOnlyAfterAsking_WhateverTheyWrote( int writers )
+    {
+        var people = new[] { SeedPerson( "Sarah", 40 ), SeedPerson( "Sarah", 50 ) };
+        FindPeople( people );
+        people.Take( writers ).ToList().ForEach( p => Say( Commons, p, "I am the one who drives the van" ) );
+
+        StringAssert.Contains( Instructions( Read( await Skill().SearchConversations( "sarah" ) ) ), "Before you prepare a message, ask first" );
+    }
+
     #endregion
 
     #region Who is meant
 
-    private const string TakeTheFirst = "Take the first person listed";
+    private const string TakeTheFirst = "take the first person listed";
 
     private const string AskWhich = "ask which one is meant";
 
@@ -970,14 +1112,15 @@ public partial class RockChatSkillTests
     }
 
     [TestMethod]
-    public async Task ToTakeTheFirst_IsForReadingAndPreparing_AndNamesThemInFull()
+    public async Task ToTakeTheFirst_IsForReading_AndAMessageIsPreparedOnlyAfterAsking()
     {
         FindPeople( SeedPerson( "Sarah", 40 ), SeedNamesake( "Sarah", 9, new DateTimeOffset( 2026, 12, 20, 12, 0, 0, TimeSpan.Zero ) ) );
 
         var instructions = Instructions( Read( await Skill().SearchConversations( "sarah" ) ) );
 
-        StringAssert.Contains( instructions, "Take the first person listed, to read and to prepare a message" );
-        StringAssert.Contains( instructions, "in what AI may see" );
+        StringAssert.Contains( instructions, "To read, take the first person listed" );
+        StringAssert.Contains( instructions, "that AI may see" );
+        StringAssert.Contains( instructions, "Before you prepare a message, ask first" );
         StringAssert.Contains( instructions, "Say their full name" );
     }
 

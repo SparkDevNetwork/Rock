@@ -591,7 +591,7 @@ public partial class RockChatSkillTests
                 page["read_cursor"] = null;
                 return page;
             } )
-            .On( "chat_ai_get_threads", a => new JObject
+            .On( "chat_ai_get_threads", a => a["p_root_ids"].Count() > 50 ? throw new FakeChatRefusal( "rpc.bad_request" ) : new JObject
             {
                 ["threads"] = new JArray( All( m => m["parent_id"].Type == JTokenType.Null && a["p_root_ids"].Any( id => ( long ) id == ( long ) m["id"] ) ).Select( r => new JObject
                 {

@@ -140,6 +140,7 @@ internal sealed partial class RockChatSkill
         {
             // The conversations are still named, and the answer says that there may be more.
             reading.IsCutShort = true;
+            reading.IsPartUnread = true;
             return new List<ChatConversationMessagesResult>();
         }
     }

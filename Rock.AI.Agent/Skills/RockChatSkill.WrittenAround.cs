@@ -102,20 +102,29 @@ internal sealed partial class RockChatSkill
                 var messages = allowed[c.ChannelGuid].OrderBy( m => m.MessageId ).ToList();
                 var wanted = new HashSet<long>( found.Where( m => m.Conversation.ChannelGuid == c.ChannelGuid ).Select( StandsAt ) );
                 var place = named.Any( n => n.ChannelGuid == c.ChannelGuid ) ? 0 : rooms.FindIndex( r => r.Key == c.ChannelGuid );
-                var near = TakeNear( messages, wanted, place == 0 ? MaxNewestInFirst : place < MaxNewestConversations ? MaxNewest : 0 ).Take( MaxAroundInAnswer - given ).ToList();
-                given += near.Count;
-                return (Conversation: c, Messages: near);
-            } ).Where( c => c.Messages.Count > 0 ).ToList();
+                var near = TakeNear( messages, wanted, place == 0 ? MaxNewestInFirst : place < MaxNewestConversations ? MaxNewest : 0 );
+
+                // The end is kept where they are too many: it holds what changed last.
+                var kept = near.Skip( near.Count - Math.Min( MaxAroundInConversation, MaxAroundInAnswer - given ) ).ToList();
+                given += kept.Count;
+                return (Conversation: c, Messages: kept, NearCount: near.Count);
+            } ).Where( c => c.NearCount > 0 ).ToList();
 
             await ReadThreadsAsync( reading, chosen.SelectMany( c => c.Messages ).Where( m => m.IsAnswered ).Select( m => m.MessageId ) );
 
             var foundIds = new HashSet<long>( found.Select( m => m.MessageId ) );
-            results.AddRange( chosen.Select( c => DescribeConversation( reading, c.Conversation, c.Messages, foundIds, MaxRepliesAround ) ) );
+            results.AddRange( chosen.Select( c =>
+            {
+                var around = DescribeConversation( reading, c.Conversation, c.Messages, foundIds, MaxRepliesAround );
+                around.HasMore = around.Messages.Count < c.NearCount;
+                return around;
+            } ) );
         }
         catch ( OperationCanceledException )
         {
             // What was found is still given, and the answer says that the rest was not read.
             reading.IsCutShort = true;
+            reading.IsPartUnread = true;
         }
 
         return results;
@@ -180,19 +189,18 @@ internal sealed partial class RockChatSkill
     }
 
     /// <summary>
-    /// The messages within a few of a wanted one and the newest few, the end kept where they are too many.
+    /// The messages within a few of a wanted one and the newest few.
     /// </summary>
     private static List<ChatAiMessage> TakeNear( List<ChatAiMessage> messages, HashSet<long> wanted, int newest )
     {
         var places = messages.Select( ( m, i ) => i ).Where( i => wanted.Contains( messages[i].MessageId ) ).ToList();
-        var near = messages.Where( ( m, i ) => i >= messages.Count - newest || places.Any( p => i >= p - MaxBefore && i <= p + MaxAfter ) ).ToList();
 
-        return near.Skip( near.Count - MaxAroundInConversation ).ToList();
+        return messages.Where( ( m, i ) => i >= messages.Count - newest || places.Any( p => i >= p - MaxBefore && i <= p + MaxAfter ) ).ToList();
     }
 
     /// <summary>
-    /// Reads the newest messages of the conversations the person is in that were used last, with the
-    /// threads under them.
+    /// Reads the newest messages of the conversations the person is in that were used last, or of the
+    /// one the call names, with the threads under them.
     /// </summary>
     /// <param name="reading">The call.</param>
     /// <param name="sidebar">The person's conversations as the platform lists them, or null to ask for them.</param>
@@ -202,8 +210,12 @@ internal sealed partial class RockChatSkill
         try
         {
             var lastMessages = await ReadConversationTimesAsync( reading, sidebar );
-            var rooms = ( await reading.Filter.FilterConversationsAsync( lastMessages.Keys ) )
-                .OrderByDescending( c => lastMessages[c.ChannelGuid] )
+
+            // A channel can be named and read without being in it. Another conversation that is not
+            // among the person's own is one with somebody they blocked.
+            var rooms = ( await reading.Filter.FilterConversationsAsync( reading.ChannelGuid.HasValue ? new[] { reading.ChannelGuid.Value } : lastMessages.Keys ) )
+                .Where( c => c.Kind == ChatAiConversation.ChannelKind || lastMessages.ContainsKey( c.ChannelGuid ) )
+                .OrderByDescending( c => lastMessages.TryGetValue( c.ChannelGuid, out var time ) ? time : DateTimeOffset.MinValue )
                 .Take( MaxRecentConversations )
                 .ToList();
 
@@ -221,16 +233,30 @@ internal sealed partial class RockChatSkill
         catch ( OperationCanceledException )
         {
             reading.IsCutShort = true;
+            reading.IsPartUnread = true;
             return new List<List<ChatAiMessage>>();
         }
     }
 
     /// <summary>
-    /// The newest messages of each conversation as an answer gives them.
+    /// The newest messages of each conversation as an answer gives them. One is as new as the last
+    /// reply to it.
     /// </summary>
     private static List<ChatConversationMessagesResult> DescribeRecent( ChatReading reading, List<List<ChatAiMessage>> recent )
     {
-        return recent.Select( r => DescribeConversation( reading, r[0].Conversation, r.Take( MaxRecentInConversation ).Reverse().ToList(), new HashSet<long>(), MaxRepliesShown ) ).ToList();
+        return recent.Select( r =>
+        {
+            var newest = r.OrderByDescending( m => WithReplies( reading, m ).Max( w => w.MessageId ) ).Take( MaxRecentInConversation ).OrderBy( m => m.MessageId ).ToList();
+            return DescribeConversation( reading, r[0].Conversation, newest, new HashSet<long>(), MaxRepliesShown );
+        } ).ToList();
+    }
+
+    /// <summary>
+    /// A message and the replies to it that this call has read.
+    /// </summary>
+    private static IEnumerable<ChatAiMessage> WithReplies( ChatReading reading, ChatAiMessage message )
+    {
+        return ( FindThread( reading, message.Conversation.ChannelGuid, message.MessageId )?.Replies ?? new List<ChatAiMessage>() ).Prepend( message );
     }
 
     private static ChatConversationMessagesResult DescribeConversation( ChatReading reading, ChatAiConversation conversation, List<ChatAiMessage> messages, HashSet<long> foundIds, int mostReplies )
@@ -253,7 +279,7 @@ internal sealed partial class RockChatSkill
 
     /// <summary>
     /// Reads one page of a conversation's history as the platform gives it. One that cannot be read
-    /// any more has nothing.
+    /// leaves the others to be given, and the answer says that it is missing.
     /// </summary>
     private static async Task<List<ChatAiFoundMessage>> ReadHistoryAsync( ChatReading reading, Guid channelGuid, JObject paging )
     {
@@ -267,6 +293,7 @@ internal sealed partial class RockChatSkill
         }
         catch ( ChatRefusal )
         {
+            reading.IsPartUnread = true;
             return new List<ChatAiFoundMessage>();
         }
     }

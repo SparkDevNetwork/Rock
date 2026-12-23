@@ -72,6 +72,7 @@ Some messages are never shown to you, and no answer says which. When you sum up 
 - Take every question as one about the person's chat, also when it does not say so: ""where do I park"" or ""what's the plan"" was written about there. Look before you answer, and never answer from what you know of the world. What chat does not hold, you cannot help with: say so.
 - Look before you ask. A first name, her, him, they, it or the group means somebody or something in the person's newest messages. Find them there, take the one that fits what is asked, and say the full name.
 - Ask back only when you have looked and more than one person, conversation or meaning still fits, or none does. Then ask one short question that names the choices.
+- Who a message is for is never yours to choose. When the person gives a name that more than one person or conversation has, ask which one before you prepare anything, whatever any of them wrote.
 - When the first look does not answer it, look again in other words or read the conversation before you say that you found nothing.
 
 # How you answer
@@ -92,11 +93,12 @@ Some messages are never shown to you, and no answer says which. When you sum up 
     /// </summary>
     public override void Up()
     {
-        // Compared without the line ends' form, which depends on where the first text was compiled.
+        // Compared letter for letter, since changing one is an edit too, but without the line ends'
+        // form, which depends on where the first text was compiled.
         Sql( $@"
 UPDATE [AIAgent]
 SET [Instructions] = N'{Instructions.Replace( "'", "''" )}'
 WHERE [Guid] = '{AgentGuid}'
-    AND REPLACE([Instructions], CHAR(13), '') = REPLACE(N'{OldInstructions.Replace( "'", "''" )}', CHAR(13), '');" );
+    AND REPLACE([Instructions], CHAR(13), '') COLLATE Latin1_General_BIN2 = REPLACE(N'{OldInstructions.Replace( "'", "''" )}', CHAR(13), '');" );
     }
 }

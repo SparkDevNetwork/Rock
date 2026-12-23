@@ -211,6 +211,11 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
         try
         {
             result = await work( reading );
+
+            if ( reading.IsPartUnread && result.Status == ToolStatus.Success )
+            {
+                result.WithInstructions( "Some conversations could not be read just now, so this is not all there is. Say so, and do not say that nothing was written or that somebody did not write." );
+            }
         }
         catch ( ChatRefusal refusal )
         {
@@ -397,7 +402,8 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
     }
 
     /// <summary>
-    /// Reads threads by their first messages, those not read by this call yet, in one question.
+    /// Reads threads by their first messages, those not read by this call yet, in as few questions
+    /// as the platform takes.
     /// </summary>
     /// <param name="reading">The call.</param>
     /// <param name="threadMessageIds">The first messages.</param>
@@ -409,8 +415,9 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
             return;
         }
 
-        var answer = await reading.CallAsync( "chat_ai_get_threads", new JObject { ["p_root_ids"] = new JArray( asked ) }, ThreadNotFound );
-        var threads = ( await FilterThreadsAsync( reading, Rows( answer["threads"] ) ) ).ToDictionary( t => t.First.MessageId );
+        var parts = asked.Select( ( id, i ) => (Id: id, Part: i / MaxThreadsInRead) ).GroupBy( a => a.Part, a => a.Id );
+        var answers = await Task.WhenAll( parts.Select( p => reading.CallAsync( "chat_ai_get_threads", new JObject { ["p_root_ids"] = new JArray( p ) }, ThreadNotFound ) ) );
+        var threads = ( await FilterThreadsAsync( reading, answers.SelectMany( a => Rows( a["threads"] ) ) ) ).ToDictionary( t => t.First.MessageId );
 
         foreach ( var id in asked )
         {
@@ -632,6 +639,12 @@ internal sealed partial class RockChatSkill : AgentSkillComponent
         /// the replies were all read.
         /// </summary>
         public bool IsCutShort { get; set; }
+
+        /// <summary>
+        /// Gets or sets a value indicating whether a conversation that was to be read could not be.
+        /// That nothing of it is given says nothing of what was written there.
+        /// </summary>
+        public bool IsPartUnread { get; set; }
 
         /// <summary>
         /// Gets the threads already read by their first messages, null for one that may not be given.

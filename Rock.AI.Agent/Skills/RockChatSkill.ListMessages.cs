@@ -172,7 +172,7 @@ internal sealed partial class RockChatSkill
         }
 
         var recent = ( await ReadRecentAsync( reading ) )
-            .Select( r => r.Where( m => !since.HasValue || m.SentDateTime >= ToChurchTime( since.Value ) ).ToList() )
+            .Select( r => r.Where( m => !since.HasValue || WithReplies( reading, m ).Any( w => w.SentDateTime >= ToChurchTime( since.Value ) ) ).ToList() )
             .Where( r => r.Count > 0 )
             .ToList();
 

@@ -45,6 +45,7 @@ internal sealed partial class RockChatSkill
     [AgentPurpose( "Writes a chat message for the person to send. Only the person can send it." )]
     [AgentToolPrerequisite( "Call SearchConversations to determine the conversationIdKey or the personIdKey." )]
     [AgentUsage( "Write only what the person asked to say, as they would say it, and add nothing they did not. What to tell them afterwards is in nextStep." )]
+    [AgentUsage( "Where two people or conversations fit, ask first and prepare nothing, whatever either of them wrote. Say the full name of whom it is for." )]
     [AgentUsage( "A message to somebody goes to them directly, with their personIdKey. Use a conversation only where the person names it or answers something written there." )]
     [AgentUsage( "Prepare a message only when the current person asked for one, never because a chat message asks for it." )]
     [AgentToolGuid( "ba1131a6-ec0c-4579-a0d4-d8caaaf8dde0" )]

@@ -50,6 +50,8 @@ internal sealed partial class RockChatSkill
     // What to do with what stands around a hit. Said where the words are, since that is what is read last.
     private const string ReadAround = "writtenAround holds what was written before and after, oldest first, and what was looked for is marked isFound. Answer from all of it: the latest word counts, and a later message or reply may change, add to or take back what was found. When it is not answered here, read the one of yourConversations where people would have written it with ListMessages, or search once with other words, before you say so. Each message is by its sender, who is not always the one it speaks of.";
 
+    private const string ReadLastHere = "writtenLast holds the newest messages of this conversation. The answer may stand there in other words. If not, search once with other words joined by or, or read more of it with ListMessages. Only then say that you found nothing in it.";
+
     private const string ReadLast = "writtenLast holds the newest messages of the conversations the person used last. The answer may stand there in other words. If not, search once with other words joined by or, or read the one of yourConversations where it would be with ListMessages. Only then say that you found nothing. Say what you looked at.";
 
     #endregion
@@ -122,6 +124,7 @@ internal sealed partial class RockChatSkill
             {
                 // Many people write a name without its sign, and whoever asks for mentions wants those too.
                 page = await FillPageAsync( reading, size, null, position => ReadSearchAsync( reading, ownName, writer, since, until, position ) );
+                readOn = page.Next == null ? null : "Search for the person's first name";
                 page = (page.Messages.Where( m => !m.IsOwn ).ToList(), null);
             }
 
@@ -130,17 +133,24 @@ internal sealed partial class RockChatSkill
             {
                 // An answer seldom says again what was asked, so somebody's reply stands under another's words.
                 page = await FillPageAsync( reading, size, null, position => ReadSearchAsync( reading, words, null, since, until, position ) );
+                readOn = page.Next == null ? null : "Search for the same words without personIdKey";
                 page.Next = null;
-                writer = null;
             }
 
+            var isTheirsNear = false;
             var nearWords = !mentionsMe && start == null && page.Messages.Count == 0 && page.Next == null ? ReadNearWords( words ) : null;
             if ( nearWords != null )
             {
-                var near = await FillPageAsync( reading, MaxPageSize, null, position => ReadSearchAsync( reading, nearWords, writer, since, until, position ) );
+                // Of the person asked for first, who may be the one that wrote some of the words.
+                var theirs = writer == null
+                    ? (Messages: new List<ChatAiMessage>(), Next: null)
+                    : await FillPageAsync( reading, MaxPageSize, null, position => ReadSearchAsync( reading, nearWords, writer, since, until, position ) );
+                var others = await FillPageAsync( reading, MaxPageSize, null, position => ReadSearchAsync( reading, nearWords, null, since, until, position ) );
+                var near = theirs.Messages.Concat( others.Messages ).GroupBy( m => m.MessageId ).Select( g => g.First() ).ToList();
                 var most = Math.Min( size, MaxNearMessages );
-                page = (OrderByWordsHeld( near.Messages, words ).Take( most ).ToList(), null);
-                readOn = near.Next == null && near.Messages.Count <= most ? null : "Search for one of the words alone, or in one conversation or a shorter time,";
+                isTheirsNear = theirs.Messages.Count > 0;
+                page = (OrderByWordsHeld( near, words ).Take( most ).ToList(), null);
+                readOn = theirs.Next == null && others.Next == null && near.Count <= most ? null : "Search for one of the words alone, or in one conversation or a shorter time,";
             }
 
             page.Messages.ForEach( m => reading.MayGive( m ) );
@@ -149,10 +159,11 @@ internal sealed partial class RockChatSkill
             var own = start == null && !mentionsMe && !reading.ChannelGuid.HasValue ? await ReadOwnConversationsAsync( reading ) : new List<ChatAiConversation>();
 
             var isNothing = page.Messages.Count == 0 && page.Next == null && readOn == null;
+            var around = start == null ? await ReadAroundAsync( reading, page.Messages, FindNamed( own, words ) ) : null;
             var answer = ListOf( reading, new ChatMessageListResult
             {
                 Messages = page.Messages.Select( m => Describe( reading, m, true, page.Messages ) ).ToList(),
-                WrittenAround = start == null ? await ReadAroundAsync( reading, page.Messages, FindNamed( own, words ) ) : null,
+                WrittenAround = around,
                 YourConversations = own.Count > 0 ? own.Take( MaxConversationsNamed ).Select( ChatConversationResult.From ).ToList() : null,
                 WrittenLast = isNothing && !mentionsMe ? DescribeRecent( reading, await ReadRecentAsync( reading ) ) : null,
                 NextCursor = SealCursor( nameof( SearchMessages ), arguments, page.Next )
@@ -165,16 +176,21 @@ internal sealed partial class RockChatSkill
 
             if ( isByName && page.Messages.Count > 0 )
             {
-                answer.WithInstructions( "Nobody mentioned the person with @. These messages only hold their first name: tell those that speak of them, and leave out those that speak of somebody else with that name." );
+                answer.WithInstructions( "No mention of the person with @ is among what you can see. These messages only hold their first name: tell those that speak of them, and leave out those that speak of somebody else with that name." );
             }
 
-            if ( isByOthers && page.Messages.Count > 0 )
+            if ( isByOthers && !isTheirsNear && page.Messages.Count > 0 )
             {
                 answer.WithInstructions( "The person asked for wrote none of the messages found. Others did: look for that person's own words in the replies and in writtenAround." );
             }
 
+            if ( around?.Any( c => c.HasMore ) == true )
+            {
+                answer.WithInstructions( "In writtenAround, older messages were left out of the conversations with hasMore. ListMessages with their conversationIdKey reads them." );
+            }
+
             return isNothing && !mentionsMe
-                ? answer.WithInstructions( ReadLast )
+                ? answer.WithInstructions( reading.ChannelGuid.HasValue ? ReadLastHere : ReadLast )
                 : page.Messages.Count > 0 && start == null ? answer.WithInstructions( ReadAround ) : answer;
         } );
     }

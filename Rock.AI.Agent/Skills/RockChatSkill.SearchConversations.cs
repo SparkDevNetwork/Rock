@@ -48,15 +48,18 @@ internal sealed partial class RockChatSkill
     private const int MaxLatestMessages = 4;
 
     // What to do where more than one person has the name. Fixed words, since a name is written by other people.
-    private const string TakeTheFirst = "Take the first person listed, to read and to prepare a message: the only one of them the person talks with or reads recent messages of, in what AI may see. Do not ask. Say their full name.";
+    private const string TakeTheFirst = "To read, take the first person listed: the only one of them the person talks with or reads recent messages of that AI may see. Do not ask. Say their full name.";
 
-    private const string TakeWhoFits = "Their latestMessages tell who is meant. Take the one who wrote of what is asked, to read and to prepare a message, and say their full name. Where none of them did, search for what is asked with each one's personIdKey.";
+    private const string TakeWhoFits = "To read, their latestMessages tell who is meant. Take the one who wrote of what is asked, and say their full name. Where none of them did, search for what is asked with each one's personIdKey.";
+
+    // Anybody can write in a public channel, so what somebody wrote never decides who gets a message.
+    private const string AskBeforePreparing = "Before you prepare a message, ask first, in one question that names them in full with what sets them apart, even where only one of them fits.";
 
     private const string AskWhich = "Only where more than one still fits after that, ask which one is meant, naming each with what sets them apart: the campus, or when they last wrote with each other. Never prepare a message for a guess.";
 
     private const string LookFirst = "The person has no direct or group message with any of these people, and none of them wrote lately, in what AI may see. Search for what is asked with SearchMessages.";
 
-    private const string OnlyNames = "This looks at names alone. No conversation and nobody has this one, so what is asked is something people wrote about. Search for the word with SearchMessages. Do not say that nothing was found before that.";
+    private const string OnlyNames = "This looks at names alone. No conversation and no person of this name is among what you can see, so what is asked may be something people wrote about. Search for the word with SearchMessages. Do not say that nothing was found before that.";
 
     private const string NoConversationFound = "Nothing of that name was found in what AI may see. That does not mean that there is none.";
 
@@ -165,7 +168,12 @@ internal sealed partial class RockChatSkill
             if ( people.Count > 1 )
             {
                 var knownCount = people.Count( p => p.TalksIn != null || p.LatestMessages != null );
-                result.WithInstructions( knownCount == 1 ? TakeTheFirst : knownCount == 0 ? LookFirst + " " + AskWhich : TakeWhoFits + " " + AskWhich );
+
+                // Where a conversation could not be read, one of the others may have written there.
+                var rule = reading.IsPartUnread ? TakeWhoFits + " " + AskWhich
+                    : knownCount == 1 ? TakeTheFirst
+                    : ( knownCount == 0 ? LookFirst : TakeWhoFits ) + " " + AskWhich;
+                result.WithInstructions( rule + " " + AskBeforePreparing );
             }
 
             if ( isNobody )
@@ -191,9 +199,9 @@ internal sealed partial class RockChatSkill
     /// </remarks>
     private async Task<List<ChatPersonResult>> AddLatestMessagesAsync( ChatReading reading, JObject sidebar, List<ChatPersonResult> people, string name )
     {
-        var recent = ( await ReadRecentAsync( reading, sidebar ) ).SelectMany( r => r ).ToList();
-        var written = recent
-            .Concat( recent.Select( m => FindThread( reading, m.Conversation.ChannelGuid, m.MessageId ) ).Where( t => t != null ).SelectMany( t => t.Replies ) )
+        var written = ( await ReadRecentAsync( reading, sidebar ) )
+            .SelectMany( r => r )
+            .SelectMany( m => WithReplies( reading, m ) )
             .GroupBy( m => m.MessageId )
             .Select( g => g.First() )
             .OrderByDescending( m => m.MessageId )
