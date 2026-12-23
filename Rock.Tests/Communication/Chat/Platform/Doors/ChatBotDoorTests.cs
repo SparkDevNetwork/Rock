@@ -746,10 +746,10 @@ namespace Rock.Tests.Communication.Chat.Platform.Doors
         {
             // The post went out and only the read of it back failed: a refusal would keep its words
             // in the box with Send live, and a second Enter would post them again.
-            var viewer = new Person { Id = 5, NickName = "Ted", LastName = "Decker", PrimaryAliasGuid = TedAlias };
-            var unreached = ChatDoorHelper.ReadBack( 9, ChatPlatformSyncHelper.BotCall<ChatPlatformSyncHelper.BotTimeline>.Failed( "the chat platform could not be reached" ), viewer );
-            var refused = ChatDoorHelper.ReadBack( 9, ChatPlatformSyncHelper.BotCall<ChatPlatformSyncHelper.BotTimeline>.Refused( "rpc.rate_limited", null ), viewer );
-            var notInThePage = ChatDoorHelper.ReadBack( 9, ChatPlatformSyncHelper.BotCall<ChatPlatformSyncHelper.BotTimeline>.Ok( new ChatPlatformSyncHelper.BotTimeline() ), viewer );
+            var rockContext = ChatSessionFixture.CreateRockContextMock().Object;
+            var unreached = ChatDoorHelper.ReadBack( 9, ChatPlatformSyncHelper.BotCall<ChatPlatformSyncHelper.BotTimeline>.Failed( "the chat platform could not be reached" ), rockContext );
+            var refused = ChatDoorHelper.ReadBack( 9, ChatPlatformSyncHelper.BotCall<ChatPlatformSyncHelper.BotTimeline>.Refused( "rpc.rate_limited", null ), rockContext );
+            var notInThePage = ChatDoorHelper.ReadBack( 9, ChatPlatformSyncHelper.BotCall<ChatPlatformSyncHelper.BotTimeline>.Ok( new ChatPlatformSyncHelper.BotTimeline() ), rockContext );
 
             foreach ( var answer in new[] { unreached, refused, notInThePage } )
             {
@@ -761,10 +761,11 @@ namespace Rock.Tests.Communication.Chat.Platform.Doors
         [TestMethod]
         public void APostReadBackIsDrawnWithItsPoster()
         {
-            var viewer = new Person { Id = 5, NickName = "Ted", LastName = "Decker", PrimaryAliasGuid = TedAlias };
+            var rockContext = ChatSessionFixture.CreateRockContextMock().Object;
+            rockContext.Set<PersonAlias>().Add( new PersonAlias { Id = 50, Guid = TedAlias, PersonId = 5, Person = new Person { Id = 5, NickName = "Ted", LastName = "Decker" } } );
             var read = ChatPlatformSyncHelper.BotCall<ChatPlatformSyncHelper.BotTimeline>.Ok( new ChatPlatformSyncHelper.BotTimeline { Posts = new List<ChatPlatformSyncHelper.BotPost> { PersonPost( 9 ) } } );
 
-            var answer = ChatDoorHelper.ReadBack( 9, read, viewer );
+            var answer = ChatDoorHelper.ReadBack( 9, read, rockContext );
 
             Assert.IsTrue( answer.IsOk );
             Assert.AreEqual( 9, ( long ) ( ( JObject ) answer.Value.Message )["id"] );
