@@ -83,10 +83,10 @@ export type QueuedPost = {
     /** Where it goes; null for a room its scheduler can no longer read, which is then named nowhere. */
     channel: RoomPick | null;
 
-    /** Its words as typed. */
-    body: string;
+    /** Its words as typed; null of a bot the reader blocked, whose words are never sent. */
+    body: string | null;
 
-    /** Its words as chat draws them; null for plain words. */
+    /** Its words as chat draws them; null for plain words and for withheld ones. */
     pieces: DisplayPiece[] | null;
 
     /** When it posts, on the church's wall clock. */

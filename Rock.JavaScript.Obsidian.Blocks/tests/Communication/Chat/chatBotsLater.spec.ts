@@ -680,6 +680,16 @@ describe("the Chat Bots page, posting later", () => {
             expect(question()).toContain("It won't be posted.");
         });
 
+        test("asks the same of a bot the reader blocked, with the sentence that covers its words", async () => {
+            held.b1.comingUp = [queued("7", at, { body: null })];
+            await draw();
+            await row("7").get("[aria-label='Cancel post']").trigger("click");
+            await flushPromises();
+
+            expect(question()).toContain("It won't be posted in Prayer Requests.");
+            expect(question()).toContain("Message from someone you blocked");
+        });
+
         test("a cancel in flight hides both tools and leaves another editor alone", async () => {
             let release: (value: unknown) => void = () => undefined;
             answers.CancelScheduledPost = () => new Promise(resolve => release = resolve);

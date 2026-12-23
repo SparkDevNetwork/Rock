@@ -42,7 +42,7 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatBots
         public object Channel { get; set; }
 
         /// <summary>
-        /// Gets or sets its words as typed.
+        /// Gets or sets its words as typed; null where the reader blocked the bot.
         /// </summary>
         public string Body { get; set; }
 

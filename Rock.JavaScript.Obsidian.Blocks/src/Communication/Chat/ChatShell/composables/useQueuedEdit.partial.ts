@@ -16,7 +16,8 @@
 import { computed, ComputedRef, reactive, shallowRef } from "vue";
 import type { ChatError } from "../types.partial";
 
-type Post = { id: string, body: string, revision: number };
+/** A row of the queue; one whose words are withheld from the reader has none, and nothing to edit. */
+type Post = { id: string, body: string | null, revision: number };
 type Save = { body: string, at?: string };
 export type EditDraft = { text: string, at?: string };
 export type QueuedEdit<T> = {
@@ -62,7 +63,7 @@ export function useQueuedEdit<T extends Post>(rows: () => T[], time: (post: T) =
     });
 
     function edit(post: T): void {
-        if (!opened.value?.isSaving && !cancels.has(post.id)) {
+        if (post.body !== null && !opened.value?.isSaving && !cancels.has(post.id)) {
             opened.value = { post, draft: reactive({ text: post.body }), isSaving: false, error: null };
         }
     }

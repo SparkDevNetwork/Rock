@@ -86,7 +86,7 @@
                             </div>
                         </template>
                         <!-- Nobody can save an edit of a post whose channel is gone to them, so its words are offered instead. -->
-                        <template v-if="!post.channel" #fix>
+                        <template v-if="!post.channel && post.body !== null" #fix>
                             <Button size="sm" data-testid="queued-copy" @click="copyPost(post)">Copy text</Button>
                         </template>
                     </QueuedRow>
@@ -205,7 +205,7 @@
 
 <script setup lang="ts">
     import { computed, nextTick, onMounted, PropType, ref, watch } from "vue";
-    import { notPostedWords } from "./botQueue.partial";
+    import { notPostedWords, queuedText } from "./botQueue.partial";
     import { copyWords, QueuedEdit } from "../ChatShell/composables/useQueuedEdit.partial";
     import { BotPost, BotPoster, FeedReveal, QueuedPost } from "./types.partial";
     import { useChatSession } from "../ChatShell/chatSession.partial";
@@ -446,19 +446,19 @@
     }
 
     async function copyPost(post: QueuedPost): Promise<void> {
-        const { status } = await copyWords(post.body);
+        const { status } = await copyWords(queuedText(post));
         copied.value = { id: post.id, status };
         announce(status);
     }
 
     /** A scheduled post as chat's own row draws it. */
     function rowOf(post: QueuedPost): QueuedMessage {
-        return { id: post.id, body: post.body, pieces: post.pieces, at: post.at, reason: notPostedWords(post, props.botName) };
+        return { id: post.id, body: queuedText(post), pieces: post.pieces, at: post.at, reason: notPostedWords(post, props.botName), isWithheld: post.body === null };
     }
 
-    /** A scheduled post can be changed by someone who may post as the bot, where it goes to a room they read, while the bot is on. */
+    /** A scheduled post can be changed by someone who may post as the bot, where it goes to a room they read, while the bot is on; never one whose words are withheld from them. */
     function isQueuedEditOffered(post: QueuedPost): boolean {
-        return post.canEdit && !props.isBotOff;
+        return post.canEdit && post.body !== null && !props.isBotOff;
     }
 
     function chooseFromQueuedSheet(tool: "edit" | "cancel"): void {

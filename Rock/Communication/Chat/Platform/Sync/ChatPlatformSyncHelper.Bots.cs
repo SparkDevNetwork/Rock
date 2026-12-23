@@ -750,7 +750,7 @@ namespace Rock.Communication.Chat.Platform.Sync
             public JObject Channel { get; set; }
 
             /// <summary>
-            /// Its words as typed.
+            /// Its words as typed; null where the viewer blocked the bot.
             /// </summary>
             public string Body { get; set; }
 

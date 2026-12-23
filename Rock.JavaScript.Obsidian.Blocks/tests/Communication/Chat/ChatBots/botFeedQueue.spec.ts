@@ -90,6 +90,18 @@ describe("what is coming up in the bot's feed", () => {
         expect(row.get("[data-testid='queued-reason']").text()).toBe("Didn't post. Ted Decker can no longer post there.");
     });
 
+    // A block covers the bot's words here as in its posts, and the row stays, since this list is the one place to cancel it.
+    test("says whose words it withholds of a bot the reader blocked, and offers Cancel post alone", () => {
+        const wrapper = draw({ comingUp: [{ ...failed, body: null }, { ...waiting, body: null }, { ...failed, id: "6", body: null, channel: null }] });
+
+        expect(rowsOf(wrapper).map(row => row.get("[data-testid='queued-words']").text())).toEqual(Array(3).fill("Message from someone you blocked"));
+        expect(rowsOf(wrapper).map(row => row.get("[data-testid='queued-words']").classes("is-withheld"))).toEqual([true, true, true]);
+        expect(buttonsOf(wrapper)).toEqual([["Cancel post"], ["Cancel post"], ["Cancel post"]]);
+        expect(rowsOf(wrapper)[1].get(".chat-channel-pill-name").text()).toBe("Prayer Requests");
+        expect(rowsOf(wrapper)[1].find("[data-testid='queued-time']").text()).not.toBe("");
+        expect(rowsOf(draw({ comingUp: [waiting] }))[0].get("[data-testid='queued-words']").classes("is-withheld")).toBe(false);
+    });
+
     // An edit of it could never be saved, so its words are what is left to take elsewhere.
     test("offers Copy text in Edit's place on a post whose channel is gone, beside Cancel post, and says what came of it", async () => {
         const writeText = jest.fn().mockResolvedValue(undefined);
