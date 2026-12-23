@@ -30,9 +30,11 @@ using Rock.Communication.Chat.Platform.Doors;
 using Rock.Communication.Chat.Platform.Session;
 using Rock.Data;
 using Rock.Model;
+using Rock.Net;
 using Rock.Security;
 using Rock.Tests.Integration.Communication.Chat.Platform.Sync;
 using Rock.Tests.Integration.TestFramework.Database;
+using Rock.Tests.Shared.Utility;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatBots;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatShell;
 using Rock.Web;
@@ -335,6 +337,37 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         #endregion The card
 
         #region The page
+
+        /// <summary>
+        /// The page keeps the words typed for a bot only in a browser marked as the person's, under
+        /// the organization's id in chat, and they may open it before they ever open chat.
+        /// </summary>
+        [TestMethod]
+        [DataRow( "signed in", true )]
+        [DataRow( "nobody", false )]
+        [DataRow( "impersonation", false )]
+        public void OpeningThePageInAFreshBrowserMarksItForTheOneSignedInAlone( string who, bool isMarked )
+        {
+            using ( var scene = new BotScene() )
+            using ( ChatSyncProjectionFixture.InsideRequest() )
+            using ( var rockContext = new RockContext() )
+            {
+                var person = new PersonService( rockContext ).Get( scene.Doors.Fixture.AddPerson( "Typist" ) );
+                var response = new TrackingResponseContext();
+                var request = who == "nobody" ? new RockRequestContext( response ) : ChatSyncProjectionFixture.RequestFor( person, response );
+                if ( who == "impersonation" )
+                {
+                    request.PersonSession.CreationSource = Rock.Enums.Security.PersonSessionCreationSource.Impersonation;
+                }
+
+                var box = ( ChatBotsInitializationBox ) new ChatBots { RockContext = rockContext, RequestContext = request }.GetObsidianBlockInitialization();
+
+                var marks = response.AddedCookies.Where( c => c.Name == ChatSessionHelper.SignedInCookieName ).Select( c => c.Value.Split( '.' )[0] ).ToArray();
+                CollectionAssert.AreEqual( isMarked ? new[] { person.PrimaryAliasGuid.Value.ToString( "D" ) } : new string[0], marks );
+                Assert.AreEqual( isMarked ? scene.Doors.Configuration.TenantId : null, box.TenantId );
+                Assert.AreEqual( isMarked, box.ErrorMessage == null, box.ErrorMessage );
+            }
+        }
 
         [TestMethod]
         public void OpeningABotEnrolsNobodyAndTheFirstPostDoes()
