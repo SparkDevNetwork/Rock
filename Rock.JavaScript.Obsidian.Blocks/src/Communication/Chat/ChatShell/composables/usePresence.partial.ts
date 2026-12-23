@@ -176,13 +176,11 @@ export type TypingWords = {
 
 /**
  * One typist drawn in a place: the newest message their signal followed, when they were first
- * drawn, when a signal of theirs was last heard, when their typing expires, and when a stop heard
- * takes them, if one was.
+ * drawn, when their typing expires, and when a stop heard takes them, if one was.
  */
 type Typist = {
     after: number;
     shownAt: number;
-    heardAt: number;
     expiresAt: number;
 
     /** When a stop takes her, held to the minimum show: a stop heard, or a page's answer leaving her out. */
@@ -529,6 +527,17 @@ export function createPresence(dependencies: PresenceDependencies): Presence {
     /** The typists drawn in each place, by lower-case alias, whatever room is open. */
     const typists = new Map<string, Map<string, Typist>>();
 
+    /**
+     * When each person was last heard in a place, typing or stopped, by place and alias. Kept apart
+     * from who is drawn, since a stop ends the drawing and must still outlast an answer asked before it.
+     */
+    const heardAt = new Map<string, number>();
+
+    /** Whether a person was heard in a place since an answer was asked, which makes them newer than it. */
+    function isHeardSince(place: string, alias: string, askedAt: number): boolean {
+        return (heardAt.get(`${place} ${alias}`) ?? 0) >= askedAt;
+    }
+
     /** The one timer, set for the soonest typist due to go. */
     let endTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -627,16 +636,13 @@ export function createPresence(dependencies: PresenceDependencies): Presence {
             typist.after = Math.max(typist.after, after);
             typist.expiresAt = Math.max(typist.expiresAt, expiresAt);
             // still typing after a stop, or named again after an answer left her out: the stop is past
-            if (isHeard) {
-                typist.heardAt = Date.now();
-            }
             if (isHeard || typist.isLeftOut) {
                 typist.stopAt = null;
                 typist.isLeftOut = false;
             }
             return;
         }
-        held.set(alias, { after, shownAt: Date.now(), heardAt: isHeard ? Date.now() : 0, expiresAt, stopAt: null, isLeftOut: false });
+        held.set(alias, { after, shownAt: Date.now(), expiresAt, stopAt: null, isLeftOut: false });
         if (isFirst && isHeard) {
             motion.typingStarted(place);
         }
@@ -686,6 +692,7 @@ export function createPresence(dependencies: PresenceDependencies): Presence {
         const place = quoteKey(channelId, rootId);
         const typist = typists.get(place)?.get(alias);
         if (typing?.stopped === true) {
+            heardAt.set(`${place} ${alias}`, Date.now());
             if (typist) {
                 typist.stopAt = Math.max(Date.now(), typist.shownAt + settings().limits.typing_min_show_ms);
                 typist.isLeftOut = false;
@@ -701,6 +708,7 @@ export function createPresence(dependencies: PresenceDependencies): Presence {
             return;
         }
 
+        heardAt.set(`${place} ${alias}`, Date.now());
         draw(place, alias, after, Date.now() + expiryOf(typing?.interval_ms), true);
         changed();
     }
@@ -743,7 +751,8 @@ export function createPresence(dependencies: PresenceDependencies): Presence {
         const named = new Set<string>();
         for (const entry of answered as Partial<TypingSnapshot>[]) {
             const alias = typeof entry?.person_alias_guid === "string" ? entry.person_alias_guid.toLowerCase() : null;
-            if (!alias || !isOther(alias)) {
+            // one heard since the read was asked is as that signal left her, typing or stopped
+            if (!alias || !isOther(alias) || isHeardSince(place, alias, askedAt)) {
                 continue;
             }
             // the page and the typists are read together, so one of hers newer than what the signal followed ended it
@@ -764,7 +773,7 @@ export function createPresence(dependencies: PresenceDependencies): Presence {
         // page's render, so nothing moves; under it she is held to it, then goes as a stop does,
         // and a stop already heard is kept as it is.
         for (const [alias, typist] of [...typists.get(place) ?? []]) {
-            if (!named.has(alias) && typist.heardAt < askedAt) {
+            if (!named.has(alias) && !isHeardSince(place, alias, askedAt)) {
                 const at = typist.shownAt + settings().limits.typing_min_show_ms;
                 if (at <= now) {
                     end(place, alias, "overtaken");
@@ -848,6 +857,7 @@ export function createPresence(dependencies: PresenceDependencies): Presence {
                 forget(place);
             }
             typists.clear();
+            heardAt.clear();
             drawn.clear();
             changed();
             refusedPlaces.clear();

@@ -26,7 +26,7 @@
 import { readFileSync } from "fs";
 import { join } from "path";
 import { mount, VueWrapper } from "@vue/test-utils";
-import { defineComponent, h, nextTick, onErrorCaptured, reactive } from "vue";
+import { defineComponent, h, nextTick, onErrorCaptured, reactive, ref } from "vue";
 import { ChannelFacts, MentionRow, SidebarRow, TimelineMessage } from "../../../../src/Communication/Chat/ChatShell/types.partial";
 import { ShellOptions } from "../../../../src/Communication/Chat/ChatShell/shell.partial";
 import ChannelDirectoryComponent from "../../../../src/Communication/Chat/ChatShell/components/channelDirectory.partial.obs";
@@ -47,7 +47,7 @@ import { createMarkAll } from "../../../../src/Communication/Chat/ChatShell/comp
 import { createChannelStore } from "../../../../src/Communication/Chat/ChatShell/stores/channelStore.partial";
 import { Gifs, gifsKey } from "../../../../src/Communication/Chat/ChatShell/composables/useGifs.partial";
 import { createMessageMotion } from "../../../../src/Communication/Chat/ChatShell/messageMotion.partial";
-import { fakeAi } from "./aiShapes";
+import { fakeAi, preparedMessage } from "./aiShapes";
 import { online } from "./statusShapes";
 import { badgesIn, chatSheet, createStatusStore, shellFolder, StatusStore, styleRules } from "./statusStore";
 import { typeOver, typeText } from "../messageBox";
@@ -277,6 +277,7 @@ function fakeShell(): Record<string, unknown> {
             windowCount: () => 0,
             openWindow: jest.fn(async () => "stop"),
             closeWindow: jest.fn(),
+            stopOpening: jest.fn(),
             copies: (channelId: string, messageId: number) => timelineOf(channelId).messages.filter(message => message.id === messageId)
         },
         motion: createMessageMotion(),
@@ -361,6 +362,7 @@ function fakeShell(): Record<string, unknown> {
         signOutApps: jest.fn(async () => {
             state.appSignOut = "busy";
         }),
+        wordsBack: reactive({ sentence: null, hasText: false, copy: jest.fn(async () => undefined), drop: jest.fn() }),
         dismissAppSignOut: jest.fn(() => {
             state.appSignOut = "none";
         }),
@@ -389,7 +391,7 @@ function fakeShell(): Record<string, unknown> {
         blocks: fakeBlocks(),
         reports: fakeReports(),
         forwards: fakeForwards(),
-        replyInDm: jest.fn(async () => undefined),
+        replyInDm: jest.fn(async () => true),
         // no one else typing, and the person's own typing asked of nothing
         presence: { state: reactive({ typists: {} }), typed: jest.fn(), typingIn: () => null, status: (mockStatus = createStatusStore({ isSeeded: false })).store },
         // the quotes the composers draw and the Up key's edit, as useMessageActions holds them
@@ -398,7 +400,11 @@ function fakeShell(): Record<string, unknown> {
             startEditNewest: jest.fn(() => false),
             cancelQuote: jest.fn(),
             saveEdit: jest.fn(async () => true),
-            cancelEdit: jest.fn()
+            cancelEdit: jest.fn(),
+            keepEditText: jest.fn(),
+            keptEditText: jest.fn(() => null),
+            keptEditPieces: jest.fn(() => null),
+            endIfLoginOver: jest.fn(() => false)
         },
         // the reactions the rows, the composers and the picker read, as useReactions holds them
         reactions: {
@@ -1531,6 +1537,98 @@ describe("drafts", () => {
         await nextTick();
 
         expect(boxText(w, "frame-main")).toBe("before the reload");
+    });
+
+    // The platform takes no reply to a deleted message, so its thread offers no box to write one in.
+    describe("a thread whose first message was deleted", () => {
+        const closed = "The first message was deleted, so this thread takes no more replies.";
+        const panelOf = (w: VueWrapper) => w.get("[data-testid='frame-panel']");
+
+        async function openWithRoot(root: Partial<TimelineMessage> = {}): Promise<VueWrapper> {
+            const w = await mountBlock(1200, true);
+            await openRow(w, team.channel_id);
+            timelineOf(team.channel_id).messages.push(storedMessage(40, { reply_count: 2, last_reply_at: new Date().toISOString(), repliers: [], ...root } as Partial<TimelineMessage>));
+            await settle();
+            await openThread(w);
+            return w;
+        }
+
+        async function deleteRoot(): Promise<void> {
+            const { thread } = (mockShell!.threads as unknown as { state: { thread: { root: TimelineMessage } } }).state;
+            thread.root = { ...thread.root, deleted_at: new Date().toISOString(), body: null } as TimelineMessage;
+            await settle();
+        }
+
+        test("says so in place of the reply box, and leaves the conversation's box open", async () => {
+            const w = await openWithRoot({ deleted_at: new Date().toISOString(), body: null } as Partial<TimelineMessage>);
+
+            expect(panelOf(w).get("[data-testid='composer-locked']").text()).toBe(closed);
+            expect(panelOf(w).find("[data-testid='composer-input']").exists()).toBe(false);
+            expect(panelOf(w).find("[data-testid='composer-also']").exists()).toBe(false);
+            expect(panelOf(w).find("[data-testid='composer-draft']").exists()).toBe(false);
+            expect(w.find("[data-testid='frame-main'] [data-testid='composer-input']").exists()).toBe(true);
+        });
+
+        test("deleted while a reply is being typed, keeps the words over the line, to read and copy, and the keyboard by it", async () => {
+            const w = await openWithRoot();
+            (panelOf(w).get("[data-testid='composer-input']").element as HTMLElement).focus();
+            await typeInto(w, "frame-panel", "I can bring two tables");
+
+            await deleteRoot();
+
+            expect(panelOf(w).get("[data-testid='composer-draft']").text()).toContain("I can bring two tables");
+            expect(panelOf(w).get("[data-testid='composer-draft'] button").text()).toBe("Copy");
+            expect(document.activeElement).toBe(panelOf(w).get("[data-testid='composer-locked']").element);
+            const key = Array.from(mockStorage.keys()).find(k => k.endsWith(`${team.channel_id}/40`))!;
+            expect(JSON.parse(mockStorage.get(key) ?? "null")?.text).toBe("I can bring two tables");
+        });
+
+        test.each([["as the AI wrote it", "Setup starts at 8."], ["as the person changed it", "Setup starts at 7, by the side door."]])("keeps a reply the person's AI prepared in its box, %s, with why it can't be sent", async (_, text) => {
+            const w = await openWithRoot();
+            const { state } = (mockShell!.ai as ReturnType<typeof fakeAi>).message;
+            Object.assign(state, { opened: preparedMessage({ channelId: team.channel_id, rootId: 40 }), text, isHeld: false });
+            await settle();
+
+            await deleteRoot();
+
+            expect(panelOf(w).get("[data-testid='your-ai-strip']").text()).toContain(`This message can't be sent${closed}`);
+            expect(panelOf(w).get("[data-testid='your-ai-discard']").text()).toBe("Close");
+            expect(boxText(w, "frame-panel")).toBe(text);
+            expect(panelOf(w).find("[data-testid='composer-locked']").exists()).toBe(false);
+        });
+
+        test("a reply there offers no Quote, which would have no box to go to, and may still be edited", async () => {
+            const w = await openWithRoot();
+            const { thread } = (mockShell!.threads as unknown as { state: { thread: { replies: TimelineMessage[] } } }).state;
+            thread.replies = [storedMessage(41, { parent_id: 40, person_alias_guid: (mockConfig.session as { personAliasGuid: string }).personAliasGuid })];
+            await settle();
+            const tools = async (): Promise<(string | null)[]> => {
+                await panelOf(w).get("[data-hot-id='41']").trigger("pointerover");
+                await new Promise(resolve => setTimeout(resolve, 170));
+                await settle();
+                return Array.from(document.querySelectorAll("[data-testid='action-bar'] button")).map(tool => tool.getAttribute("aria-label"));
+            };
+            expect(await tools()).toContain("Quote");
+
+            await deleteRoot();
+
+            expect(await tools()).toContain("More actions");
+            expect(await tools()).not.toContain("Quote");
+            document.querySelector<HTMLElement>("[data-testid='action-bar'] button[aria-label='More actions']")?.click();
+            await settle();
+            expect(Array.from(document.querySelectorAll("[role='menuitem']")).map(item => item.textContent?.trim()).some(words => words?.startsWith("Edit message"))).toBe(true);
+        });
+
+        test("deleted while the person writes to the conversation, leaves the keyboard there", async () => {
+            const w = await openWithRoot();
+            const box = w.get("[data-testid='frame-main'] [data-testid='composer-input']").element as HTMLElement;
+            box.focus();
+
+            await deleteRoot();
+
+            expect(panelOf(w).get("[data-testid='composer-locked']").text()).toBe(closed);
+            expect(document.activeElement).toBe(box);
+        });
     });
 
     test("a focused thread keeps unsaved typing, then follows the saved draft even after blur", async () => {
@@ -6222,7 +6320,7 @@ describe("forwarding and replying in a direct message", () => {
         w.findComponent(MessageFeedComponent).vm.$emit("messageAction", { kind: "replyInDm", message: target });
         await settle();
 
-        expect(mockShell!.replyInDm).toHaveBeenCalledWith(team.channel_id, target);
+        expect(mockShell!.replyInDm).toHaveBeenCalledWith(team.channel_id, target, expect.any(Function));
     });
 });
 
@@ -7782,6 +7880,26 @@ describe("message search", () => {
         expect(w.getComponent(SearchPanelComponent).props("fromPeople")).toEqual([]);
     });
 
+    // Failures of one cause share its code, and the notices keep one for each code. While they wait
+    // unseen, neither may take the other's place: one sentence then stands for both.
+    test.each([["thumbs up, then Mark unread", false], ["Mark unread, then thumbs up", true]])("two different failures while chat is offline, %s, are told in one sentence for both", async (_order, isReversed) => {
+        const w = await mountBlock(1200);
+        const connection = (mockShell!.state as { connection: { cause: string } }).connection;
+        connection.cause = "offline";
+        await settle();
+        const words = ["Chat is having trouble right now. Try again in a moment.", "Couldn't mark unread. Try again in a moment."];
+        for (const text of isReversed ? words.reverse() : words) {
+            mockShellOptions!.notify!({ code: "rpc.transport", text, icon: "alert", tone: "failure", error: { code: "rpc.transport", severity: "failed" } });
+            await settle();
+        }
+        expect(w.findAll("[data-testid='error-toast'] .chat-notice.is-failure")).toHaveLength(0);
+
+        connection.cause = "ok";
+        await settle();
+
+        expect(w.findAll("[data-testid='error-toast'] .chat-notice.is-failure").map(pill => pill.text())).toEqual(["Something you did while chat was offline wasn't saved. Try it again."]);
+    });
+
     // While chat cannot reach its server the whole chat's one state says why, so Download and Mark
     // all as read wait in their places and raise no notice of their own beside it.
     test("while the connection state shows, Search's Download and Mark all as read wait, and the one state is all that speaks", async () => {
@@ -9241,6 +9359,40 @@ describe("the members panel", () => {
         expect(directMessagesOf().begin).not.toHaveBeenCalled();
     });
 
+    test("a member's Message drops a profile answer once the person writes in the room beside the panel", async () => {
+        const w = await mountBlock(1200);
+        await openTeam(w);
+        await openMembers(w);
+        membersOf().state.rows = [annaMember];
+        let resolvePerson!: (person: unknown) => void;
+        profileOf().readPerson.mockReturnValue(new Promise(resolve => { resolvePerson = resolve; }));
+        await settle();
+
+        await w.get("[data-testid='member-message']").trigger("click");
+        await w.get("[data-testid='composer-input']").trigger("input");
+        resolvePerson({ ok: true, person: { ...annaMember, is_self: false, dm_channel_id: dmAnna.channel_id } });
+        await settle();
+
+        expect(mockShell!.selectChannel).toHaveBeenLastCalledWith(team.channel_id);
+    });
+
+    test("a member's Message that fails says so to a person writing in the room beside the panel", async () => {
+        const w = await mountBlock(1200);
+        await openTeam(w);
+        await openMembers(w);
+        membersOf().state.rows = [annaMember];
+        let resolvePerson!: (person: unknown) => void;
+        profileOf().readPerson.mockReturnValue(new Promise(resolve => { resolvePerson = resolve; }));
+        await settle();
+
+        await w.get("[data-testid='member-message']").trigger("click");
+        await w.get("[data-testid='composer-input']").trigger("input");
+        resolvePerson({ ok: false, error: { code: "rpc.unavailable", severity: "failed" } });
+        await settle();
+
+        expect(w.findAll(".chat-notice.is-failure .chat-notice-words").map(n => n.text())).toEqual(["Couldn't open the conversation. Try again in a moment."]);
+    });
+
     test("a member's Message drops a profile answer after the same members panel was closed and reopened", async () => {
         const w = await mountBlock(1200);
         await openTeam(w);
@@ -9694,6 +9846,39 @@ describe("settings", () => {
         finally {
             delete window.rockChatDesktop;
         }
+    });
+
+    test("the words of a lost conversation are given back in one notice, to copy or let go", async () => {
+        await mountBlock(1200);
+        const wordsBack = mockShell!.wordsBack as { sentence: string | null, hasText: boolean, copy: jest.Mock, drop: jest.Mock };
+        const notice = (): HTMLElement | null => document.querySelector("[data-code='words-back']");
+        expect(notice()).toBeNull();
+
+        Object.assign(wordsBack, { sentence: "Your message “Bring the key” wasn't sent.", hasText: true });
+        await settle();
+        expect(notice()!.textContent).toContain("Your message “Bring the key” wasn't sent.");
+        const [copy, dismiss] = Array.from(notice()!.querySelectorAll("button"));
+        copy.click();
+        await settle();
+        expect(wordsBack.copy).toHaveBeenCalledTimes(1);
+        expect(notice()).not.toBeNull();
+        dismiss.click();
+        expect(wordsBack.drop).toHaveBeenCalledTimes(1);
+
+        Object.assign(wordsBack, { sentence: "Your message wasn't sent.", hasText: false });
+        await settle();
+        expect(notice()!.textContent).not.toContain("Copy text");
+    });
+
+    test("a notice whose news another took over is no longer drawn", async () => {
+        await mountBlock(1200);
+        const isOver = ref(false);
+        mockShellOptions!.notify!({ code: "edit-not-saved", text: "Your edit wasn't saved.", icon: "alert", tone: "failure", isOver: () => isOver.value });
+        await settle();
+        expect(document.querySelector("[data-code='edit-not-saved']")).not.toBeNull();
+        isOver.value = true;
+        await settle();
+        expect(document.querySelector("[data-code='edit-not-saved']")).toBeNull();
     });
 
     test("the blocks are told Chat settings shows their list from its open to its close", async () => {

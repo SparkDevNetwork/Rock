@@ -15,6 +15,7 @@
 // </copyright>
 //
 // Where the message a person's own AI prepared is put on screen, and what that leaves of the person's own.
+import { flushPromises } from "@vue/test-utils";
 import { effectScope, reactive, ref, shallowRef } from "vue";
 import { AiViewDependencies, useAiView } from "../../../../../src/Communication/Chat/ChatShell/composables/useAiView.partial";
 import { PersonRow } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
@@ -23,6 +24,8 @@ import { fakeAi, preparedMessage } from "../aiShapes";
 const ben = "a0000002-0000-4000-8000-000000000000";
 const cara = "a0000003-0000-4000-8000-000000000000";
 const person = (alias: string): PersonRow => ({ person_alias_guid: alias, nick_name: "Ben", last_name: "Cole", avatar_url: null });
+const room = "c0000001-0000-4000-8000-000000000000";
+const leadersOnly = { can_post: false, can_post_code: "authz.leaders_only", can_post_reason: "Only leaders and chat admins can post here." };
 const scope = effectScope();
 
 function build(channelId: string | null = null, rootId: number | null = null) {
@@ -30,14 +33,17 @@ function build(channelId: string | null = null, rootId: number | null = null) {
     ai.message.state.opened = preparedMessage({ channelId, rootId, recipientId: channelId ? null : ben, audience: { kind: "person" } });
     ai.personOf.mockResolvedValue(person(ben));
     const directMessages = reactive({ chosen: [] as PersonRow[], boxText: "" });
+    const row: { value: Record<string, unknown> | undefined } = shallowRef(undefined);
     const shell = {
         ai,
+        rooms: { factsOf: () => null },
         directMessages,
         presence: { status: { now: () => 0 } },
-        channels: { rowOf: () => undefined },
-        drafts: { of: () => ({ text: "" }) },
+        channels: { rowOf: () => row.value },
+        drafts: { of: () => ({ text: "" }), append: jest.fn() },
         reloadChannel: jest.fn(async () => "refused")
     };
+    const isHere = ref(true);
     const dependencies = {
         shell: shallowRef(shell),
         activeChannelId: ref<string | null>(null),
@@ -45,14 +51,15 @@ function build(channelId: string | null = null, rootId: number | null = null) {
         mainView: ref<string | null>(null),
         isConversationHidden: ref(false),
         isPanelHidden: ref(true),
-        askFocus: jest.fn(),
+        returnFocus: jest.fn(),
+        askedHere: () => () => isHere.value,
         openMainView: jest.fn(async () => undefined),
         openPlace: jest.fn(),
         onSelect: jest.fn(),
         showNotice: jest.fn()
     };
     const view = scope.run(() => useAiView(dependencies as unknown as AiViewDependencies)) as ReturnType<typeof useAiView>;
-    return { ...dependencies, ai, directMessages, view };
+    return { ...dependencies, isHere, row, ai, directMessages, view };
 }
 
 afterAll(() => scope.stop());
@@ -83,8 +90,25 @@ describe("a direct message to a person with no conversation yet", () => {
     });
 });
 
+test("the line opens nothing for a person who went on while the message or its person was read", async () => {
+    const h = build();
+    h.ai.personOf.mockImplementation(async () => {
+        h.isHere.value = false;
+        return person(ben);
+    });
+    await h.view.onLine();
+    expect(h.openMainView).not.toHaveBeenCalled();
+
+    const inRoom = build(room);
+    inRoom.isHere.value = false;
+    await inRoom.view.onLine();
+    expect(inRoom.onSelect).not.toHaveBeenCalled();
+    // still offered, so nothing is lost
+    expect(inRoom.view.line.value).not.toBeNull();
+});
+
 test("a room closed to the person takes the words with it, and says so once", async () => {
-    const h = build("c0000001-0000-4000-8000-000000000000");
+    const h = build(room);
 
     await h.view.onLine();
 
@@ -109,6 +133,163 @@ test.each([["conversation", null], ["thread", 12]])("the line names it again whi
     expect(h.view.line.value).toBe(h.ai.message.state.opened);
     expect(h.view.place.value).toBe(at);
     expect(h.view.box.value).toBe(box);
+});
+
+test("one refused as gone after the person went to another room says so in a notice, as its strip is out of sight", async () => {
+    const h = build(room);
+    h.activeChannelId.value = room;
+    h.ai.message.send.mockImplementation(async () => {
+        h.activeChannelId.value = null;
+        h.ai.message.state.ended = "gone";
+    });
+
+    h.view.box.value?.onSend("From my AI");
+    await flushPromises();
+
+    expect(h.showNotice.mock.calls).toEqual([[expect.objectContaining({ text: "This message is no longer available. Ask your AI to prepare it again." })]]);
+});
+
+test("one refused as gone once the person is back at a phone's list says so in a notice, and one closed there with none of their words goes", async () => {
+    const h = build(room);
+    h.activeChannelId.value = room;
+    h.ai.message.send.mockImplementation(async () => {
+        h.isConversationHidden.value = true;
+        h.ai.message.state.ended = "gone";
+    });
+    h.view.box.value?.onSend("From my AI");
+    await flushPromises();
+    expect(h.showNotice).toHaveBeenCalledTimes(1);
+
+    const other = build(room);
+    other.activeChannelId.value = room;
+    other.isConversationHidden.value = true;
+    other.row.value = leadersOnly;
+    await flushPromises();
+    expect(other.ai.message.discard).toHaveBeenCalledTimes(1);
+});
+
+test("the line goes back to words kept in one that is gone, before anything takes their box", async () => {
+    const h = build(room);
+    h.ai.message.state.ended = "gone";
+    h.ai.message.state.waiting = preparedMessage({ id: "a1000001-0000-4000-8000-000000000002" });
+    h.ai.message.open.mockResolvedValue(null);
+
+    await h.view.onLine();
+
+    expect(h.onSelect).toHaveBeenCalledWith("c0000001-0000-4000-8000-000000000000");
+});
+
+test("a room now for its leaders keeps the message in its box with the room's own reason, and gives it back when it opens", () => {
+    const h = build(room);
+    h.activeChannelId.value = room;
+    h.ai.message.state.text = "From my AI";
+    h.ai.message.state.isHeld = false;
+    h.row.value = leadersOnly;
+
+    expect(h.view.box.value).toMatchObject({ text: "From my AI", isHeld: true, ended: { title: "This message can't be sent", detail: "Only leaders and chat admins can post here." } });
+    h.view.box.value?.onSend("From my AI");
+    expect(h.ai.message.send).not.toHaveBeenCalled();
+    expect(h.ai.message.discard).not.toHaveBeenCalled();
+    expect(h.ai.message.lose).not.toHaveBeenCalled();
+
+    h.row.value = { can_post: true };
+    expect(h.view.box.value).toMatchObject({ isHeld: false, ended: null });
+});
+
+test("a room closed out of sight takes the AI's words, and keeps the person's on the line with why", async () => {
+    for (const isChanged of [false, true]) {
+        const h = build(room);
+        Object.assign(h.ai.message, { isChanged });
+        h.row.value = leadersOnly;
+        await flushPromises();
+        expect(h.ai.message.discard).toHaveBeenCalledTimes(isChanged ? 0 : 1);
+        expect(h.view.lineTitle.value).toBe("This message can't be sent");
+    }
+});
+
+test("a room only paused keeps the message as it is", () => {
+    const h = build(room);
+    h.activeChannelId.value = room;
+    h.row.value = { can_post: false, can_post_code: "rpc.read_only", can_post_reason: "Back at 9." };
+    expect(h.view.box.value?.ended).toBeNull();
+});
+
+test("one another window sent says so, whatever became of its room", () => {
+    const h = build(room);
+    h.activeChannelId.value = room;
+    h.ai.message.state.ended = "sent";
+    h.row.value = leadersOnly;
+    expect(h.view.box.value?.ended?.title).toBe("This message was already sent");
+});
+
+test("Close where the room takes no messages ends the message here first, so it needs no answer", () => {
+    const h = build(room);
+    h.activeChannelId.value = room;
+    h.row.value = leadersOnly;
+    h.view.box.value?.onDiscard();
+    expect(h.ai.message.lose).toHaveBeenCalledTimes(1);
+    expect(h.ai.message.discard).toHaveBeenCalledTimes(1);
+});
+
+test("changed words whose room can't be opened any more wait as an unsent draft of that room, and nothing else stays", async () => {
+    const h = build(room);
+    h.ai.message.state.text = "My own words";
+    Object.assign(h.ai.message, { isChanged: true });
+
+    await h.view.onLine();
+
+    expect(h.shell.value.drafts.append.mock.calls).toEqual([[room, "My own words"]]);
+    expect(h.ai.message.discard).toHaveBeenCalledTimes(1);
+    expect(h.showNotice).toHaveBeenCalledTimes(1);
+    expect(h.view.place.value).toBeNull();
+});
+
+test("changed words of a reply that has ended are shown over its conversation, as its thread may be gone", async () => {
+    const h = build(room);
+    h.ai.message.state.opened = preparedMessage({ channelId: room, rootId: 7 });
+    h.ai.message.state.ended = "gone";
+    Object.assign(h.ai.message, { isChanged: true });
+    h.onSelect.mockImplementation(() => h.activeChannelId.value = room);
+    h.shell.value.reloadChannel.mockResolvedValue("opened");
+
+    await h.view.onLine();
+
+    expect(h.openPlace).not.toHaveBeenCalled();
+    expect(h.view.place.value).toBe("conversation");
+});
+
+test("changed words of a reply that has ended stay with their own conversation for a person who moved on while it was read", async () => {
+    const h = build(room);
+    h.ai.message.state.opened = preparedMessage({ channelId: room, rootId: 7 });
+    h.ai.message.state.ended = "gone";
+    Object.assign(h.ai.message, { isChanged: true });
+    h.shell.value.reloadChannel.mockImplementation(async () => {
+        h.activeChannelId.value = "c0000002-0000-4000-8000-000000000000";
+        return "opened";
+    });
+
+    await h.view.onLine();
+    expect(h.view.place.value).toBeNull();
+
+    h.activeChannelId.value = room;
+    expect(h.view.place.value).toBe("conversation");
+});
+
+test("one gone by the time it is pressed is said in a notice to a person who went on", async () => {
+    const h = build(room);
+    const message = h.ai.message.state.opened;
+    h.ai.message.state.opened = null;
+    h.ai.message.state.waiting = message;
+    h.ai.message.open.mockImplementation(async () => {
+        Object.assign(h.ai.message.state, { opened: message, waiting: null, ended: "gone" });
+        h.isHere.value = false;
+        return message;
+    });
+
+    await h.view.onLine();
+
+    expect(h.onSelect).not.toHaveBeenCalled();
+    expect(h.showNotice).toHaveBeenCalledTimes(1);
 });
 
 test("the box takes nothing while a Discard is on its way", () => {

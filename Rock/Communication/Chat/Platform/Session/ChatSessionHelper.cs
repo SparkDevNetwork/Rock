@@ -894,12 +894,14 @@ namespace Rock.Communication.Chat.Platform.Session
 
             // A redirect has no page to run a script. Carry only a flag to the
             // next page on this host, never a device token or person identifier.
+            // It waits as long as the sign-in mark does: until a page has read it, this
+            // browser can still be sent what is meant for the person who left.
             request.Response.AddCookie( new BrowserCookie
             {
                 Name = DismissCookieName,
                 Value = "1",
                 Path = "/",
-                Expires = DateTime.UtcNow.AddMinutes( 5 ),
+                Expires = RockDateTime.Now.AddYears( 1 ),
                 SameSite = Enums.Net.CookieSameSiteMode.Lax,
                 IsEssential = true
             } );
@@ -1042,9 +1044,9 @@ namespace Rock.Communication.Chat.Platform.Session
 
         /// <summary>
         /// Unregisters on the thread pool, so two calls to the platform never slow the sign-out. The
-        /// cookie is expired whether or not this reaches the platform, so a device left behind drops
-        /// out when the next chat page on this browser that will not register lets go the token the
-        /// browser holds, or when FCM reports the token gone.
+        /// cookie is expired whether or not this reaches the platform, since the next Rock page on
+        /// this browser ends the address the token stands for; a device left behind then reaches
+        /// nobody and drops out when FCM reports the token gone.
         /// </summary>
         /// <param name="personId">The person signing out.</param>
         /// <param name="deviceToken">The browser's push token.</param>

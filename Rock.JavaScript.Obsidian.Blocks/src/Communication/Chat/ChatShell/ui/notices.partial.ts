@@ -26,6 +26,9 @@ export type NoticeTone = "info" | "failure";
 export type NoticeAction = {
     label: string;
     onPress: () => void;
+
+    /** Pressing it leaves the notice standing, for its owner to let go once what was asked is done. */
+    isNoticeKept?: boolean;
 };
 
 /** Raised again under its key, a notice replaces itself rather than stacking. */

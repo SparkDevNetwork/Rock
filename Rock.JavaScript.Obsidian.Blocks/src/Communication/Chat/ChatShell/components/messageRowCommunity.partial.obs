@@ -63,6 +63,7 @@
                            :message="view.message"
                            :error="view.editError"
                            :isSaving="view.isEditSaving"
+                           :gone="view.editGone"
                            isCommunity
                            v-on="on.editor" />
             <div v-else-if="isTextLineShown" class="chat-cm-text" :class="{ 'is-tomb': view.isTomb, 'is-jumbo': view.isJumbo, 'is-crossfading': view.isCrossfading }">

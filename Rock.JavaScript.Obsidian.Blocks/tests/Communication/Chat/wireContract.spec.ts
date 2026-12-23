@@ -17,6 +17,7 @@
 
 import { readFileSync } from "fs";
 import { resolve } from "path";
+import { aiSendArgs, aiSendCall } from "../../../src/Communication/Chat/ChatShell/aiCalls.partial";
 import { defaultLimits } from "../../../src/Communication/Chat/ChatShell/composables/useSession.partial";
 import { searchPageSize, searchQueryMin, searchWordsMax } from "../../../src/Communication/Chat/ChatShell/composables/useSearch.partial";
 import { reportReasonWords } from "../../../src/Communication/Chat/ChatShell/composables/useReports.partial";
@@ -37,6 +38,7 @@ type WireContract = {
     tables: { schema: string; name: string; columns: string[] }[];
     error_codes: { families: string[]; pattern: string; codes: string[] };
     limits: Record<string, unknown>;
+    calls: { name: string; arguments: string[]; carries: string }[];
     wire_hash: string;
 };
 
@@ -118,6 +120,13 @@ describe("chat wire contract", () => {
             searchQueryMin: contract.limits.search_query_min,
             searchWordsMax: contract.limits.search_words_max
         });
+    });
+
+    // PostgREST finds a function by its argument names, so one name apart and no such message is sent.
+    it("sends a message the person's AI prepared by the call and the arguments the contract names", () => {
+        const call = readContract().calls.find(one => one.name === aiSendCall);
+
+        expect(Object.keys(aiSendArgs("id", "channel", "body", null, null))).toEqual(call?.arguments);
     });
 
     // A report's reasons are the platform's list, read at run time; the dialog has words for each,

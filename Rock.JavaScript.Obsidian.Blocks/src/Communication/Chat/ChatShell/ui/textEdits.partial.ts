@@ -16,7 +16,7 @@
 //
 /// <reference lib="es2022.intl" />
 
-import { FormatDoc, parseFormat } from "../formatGrammar.partial";
+import { FormatDoc, FormatLine, parseFormat } from "../formatGrammar.partial";
 import type { FormatKind } from "./chipEditor.partial.obs";
 
 /** A format's edit: the new text and the selection in it, as offsets in the wire text. */
@@ -31,12 +31,18 @@ export const lineTools = ["quote", "bullet", "numbered"];
 /** Shift and Enter after an unfinished fence has no parsed block yet. */
 const openingFence = /^```[a-z0-9+#-]*\s*$/i;
 
+/** Whether a line is a fenced block's, its fences included, where no other format applies. */
+function isBlockLine(line: FormatLine): boolean {
+    return line.kind === "code" || line.kind === "fence";
+}
+
 /**
  * A mark around the selection, each line's words wrapped on their own, since the server reads a
  * mark within a line; edge white space and a line's list or quote mark stay outside, where a
  * marker would not be read or would hide the line's mark. A selection already wrapped, inside
  * or just outside it, is unwrapped; words of the selection already marked this way join the one
- * run. With nothing selected, the pair goes in with the caret between.
+ * run. A block of code is left as it is, since a mark there is only a letter of the code. With
+ * nothing selected, the pair goes in with the caret between.
  */
 export function wrapped(text: string, from: number, to: number, markers: readonly string[], doc = parseFormat(text)): FormatEdit | null {
     const marker = markers[0];
@@ -78,7 +84,7 @@ export function wrapped(text: string, from: number, to: number, markers: readonl
     }
     const spans: Span[] = [];
     let remove = true;
-    for (const line of doc.lines) {
+    for (const line of doc.lines.filter(each => !isBlockLine(each))) {
         let start = Math.max(from, line.markerTo ?? line.from);
         let end = Math.min(to, line.to);
         while (start < end && !units[start].trim()) {
@@ -136,7 +142,7 @@ export function prefixed(text: string, start: number, end: number, kind: FormatK
     let number = 0;
     const out = lines.map(line => {
         const original = text.slice(line.from, line.to);
-        if (line.kind === "code" || line.kind === "fence" || (words.length && !original.trim())) {
+        if (isBlockLine(line) || (words.length && !original.trim())) {
             return original;
         }
         const body = text.slice(line.markerTo ?? line.from, line.to);
@@ -429,6 +435,28 @@ function segmentAt(text: string, at: number, byWord: boolean): Span {
     return { from: at, to: at };
 }
 
+/** Only a fenced block's opening marker takes the line break after it. */
+function isFenced(text: string, { open }: Pair): boolean {
+    return text[open.to - 1] === "\n";
+}
+
+/**
+ * The line break on each side of a fenced block is the block's own: words joined to a fence would
+ * make it plain letters. An edit that only reaches such a break from outside leaves it, unless
+ * nothing would be left beside the fence.
+ */
+function besideFences(text: string, { from, to }: Span, pairs: Pair[]): Span {
+    for (const { open, close } of pairs.filter(pair => isFenced(text, pair))) {
+        if (from === close.to && from < to && to < text.length && text[to] !== "\n") {
+            from++;
+        }
+        if (to === open.from && from < to && from > 0 && text[from - 1] !== "\n") {
+            to--;
+        }
+    }
+    return { from, to };
+}
+
 /** Word jumps see past hidden markers, without losing their wire offsets. */
 export function deleteSpan(edit: TextEdit, kind: DeleteKind, doc: FormatDoc, pairs = markerPairs(edit.text, doc)): Span {
     const { text, from, to } = edit;
@@ -499,7 +527,7 @@ export function deleted(edit: TextEdit, kind: DeleteKind, read: Read = parseForm
     const { text } = edit;
     const doc = read(text);
     const pairs = markerPairs(text, doc);
-    const { from, to } = deleteSpan(edit, kind, doc, pairs);
+    const { from, to } = besideFences(text, deleteSpan(edit, kind, doc, pairs), pairs);
     if (from === to) {
         return edit;
     }
@@ -631,6 +659,14 @@ export function editAtCaret(before: TextEdit, action: Change, doc: FormatDoc, he
             ({ from, to } = span);
         }
     }
+    const kept = besideFences(text, { from, to }, pairs);
+    if (isDeletion && from !== to && kept.from === kept.to) {
+        // The key crosses the block's edge, so the next one deletes what the person sees there.
+        const isBackward = "erase" in action ? action.erase.endsWith("ackward") : action.caret !== from;
+        const crossed = pairs.find(pair => isFenced(text, pair) && (isBackward ? pair.close.to === from : pair.open.from === to));
+        return { edit: caret(text, isBackward ? crossed?.close.from ?? from : crossed?.open.to ?? to), run: null };
+    }
+    ({ from, to } = kept);
     let insert = "insert" in action ? action.insert : "";
     if ("line" in action) {
         const next = continued(before, read);

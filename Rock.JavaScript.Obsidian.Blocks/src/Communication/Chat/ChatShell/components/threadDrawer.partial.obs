@@ -161,6 +161,11 @@
         </div>
 
         <template #foot>
+            <InlineNotice v-if="refreshNote"
+                         class="chat-th-err"
+                         :note="refreshNote"
+                         data-testid="thread-refresh-error"
+                         @retry="focusNewest" />
             <slot name="composer" />
         </template>
     </PanelHost>
@@ -267,7 +272,7 @@
     import { ReactionHost } from "../composables/useReactions.partial";
     import { useSentHold, useSlowSend } from "../composables/useSend.partial";
     import { FollowError } from "../composables/useThreads.partial";
-    import { messageForError } from "../errors.partial";
+    import { failureWords, messageForError } from "../errors.partial";
     import { isHeldByConnection, waitingSentence } from "../connection.partial";
     import { useViewArrivals } from "../messageMotion.partial";
     import { useFeedTail } from "../composables/useFeedTail.partial";
@@ -381,6 +386,12 @@
             default: null
         },
 
+        /** Why the thread's newest reread failed, shown while what it would have brought may be missing. */
+        refreshError: {
+            type: Object as PropType<ChatError | null>,
+            default: null
+        },
+
         /** Whether the reader leads this conversation, for the Leader pill on their own messages. */
         isPersonLeader: {
             type: Boolean,
@@ -456,6 +467,7 @@
         (e: "close"): void,
         (e: "back"): void,
         (e: "follow", isFollowing: boolean): void,
+        (e: "refresh"): void,
         (e: "seen", messageId: number): void,
         /** A failed reply's own Try again: the replies to send again, oldest first. */
         (e: "retry", localIds: string[]): void,
@@ -523,6 +535,11 @@
         const failed = props.followError;
         return failed ? failureNote(failed.failure, () => emit("follow", failed.isFollowing)) : null;
     });
+
+    /** A failed reread as its note, over the box so it shows wherever the thread is scrolled, with Try again where that can pass. */
+    const refreshNote = computed((): Note | null => props.refreshError
+        ? failureNote({ ...failureWords(props.refreshError), besideRetry: "Couldn't load new replies." }, () => emit("refresh"))
+        : null);
 
     /** Ties Follow to the sentence that says what following means, once per drawer. */
     const followTipId = `chat-th-follow-${newGuid()}`;
@@ -677,6 +694,11 @@
         followElement.value?.focus();
     }
 
+    /** Try again goes once the read lands, so focus goes to where the replies will be. */
+    function focusNewest(): void {
+        bodyElement.value?.querySelector<HTMLElement>(`[data-reply-id='${newestReplyId()}']`)?.focus({ preventScroll: true });
+    }
+
     /** A jump's ring plays once: it goes from the reply as it ends. */
     function onAnimationEnd(event: AnimationEvent): void {
         if (flashingId.value !== null && event.animationName.includes("flash")) {
@@ -772,10 +794,11 @@
 
     // A failed page and a refused follow change are said at once, each as it first shows. Each
     // failure is its own error, so a retry that fails again with the same words is said again.
-    watch(() => props.error ?? props.olderError, error => {
+    watch(() => props.error ?? props.olderError ?? props.refreshError, error => {
+        const note = pageNote.value ?? refreshNote.value;
         // the whole chat's state is what is said while it explains the failure
-        if (error && pageNote.value && !isHeldByConnection(error, session.connection?.value)) {
-            announcer.announce(pageNote.value.text, "assertive");
+        if (error && note && !isHeldByConnection(error, session.connection?.value)) {
+            announcer.announce(note.text, "assertive");
         }
     }, { immediate: true });
 

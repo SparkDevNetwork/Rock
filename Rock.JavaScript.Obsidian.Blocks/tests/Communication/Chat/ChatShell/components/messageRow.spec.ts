@@ -37,7 +37,7 @@ import { PendingMessage, QuotedMessage, TimelineMessage } from "../../../../../s
 import { problemReportKey } from "../../../../../src/Communication/Chat/ChatShell/problemReport.partial";
 import { harness, settle } from "../attachmentFakes";
 import { attachmentViewsKey, createAttachments } from "../../../../../src/Communication/Chat/ChatShell/composables/useAttachments.partial";
-import { isEditableMessage, isSenderBlockable } from "../../../../../src/Communication/Chat/ChatShell/composables/useMessageActions.partial";
+import { editTextsKey, isEditableMessage, isSenderBlockable } from "../../../../../src/Communication/Chat/ChatShell/composables/useMessageActions.partial";
 import { createMessageMotion, MessageMotion, messageMotionKey } from "../../../../../src/Communication/Chat/ChatShell/messageMotion.partial";
 import { caretToEnd, typeOver, typeText } from "../../messageBox";
 
@@ -1307,6 +1307,38 @@ describe("edit in place", () => {
     function requests(w: VueWrapper): Array<Record<string, unknown>> {
         return (w.emitted("messageAction") ?? []).map(([request]) => request as Record<string, unknown>);
     }
+
+    describe.each([["a direct message", false], ["a channel", true]] as const)("a changed edit of a message gone from %s", (_kind, isChannel) => {
+        const kept = (text: string | null): object => ({ keepEditText: jest.fn(), keptEditText: () => text, keptEditPieces: () => null, endIfLoginOver: () => false });
+
+        function drawn(props: RowProps, text: string | null): VueWrapper {
+            const options = inSession({ props: { personAliasGuid: me, isOwn: true, position: "single", isChannel, ...props }, attachTo: document.body }) as { global: { provide: object } };
+            options.global.provide = { ...options.global.provide, [editTextsKey as symbol]: kept(text) };
+            mounted = mount(MessageRow, options as never);
+            return mounted;
+        }
+
+        test.each([
+            ["deleted", { deleted_at: "2026-09-23T10:01:00Z", body: null, pieces: null }, "This message was deleted. Your edit can't be saved."],
+            ["removed by a moderator", { visibility: "removed", visibility_notice: "Removed by a moderator.", body: null, pieces: null }, "Removed by a moderator. Your edit can't be saved."]
+        ])("%s, stands closed in its place with the words, and asks to close by its own message", async (_how, change, sentence) => {
+            const message = ownConfirmed(change as never);
+            const w = drawn({ message, isEditing: false }, "Bring two tables");
+            await nextTick();
+
+            expect(w.get("[data-testid='edit-input']").text()).toBe("Bring two tables");
+            expect(w.get("[data-testid='edit-error']").text()).toBe(sentence);
+            await w.get("[data-testid='edit-close']").trigger("click");
+            expect(requests(w)).toEqual([{ kind: "cancelEdit", message }]);
+        });
+
+        test("with nothing changed only the deleted line stands", () => {
+            const w = drawn({ message: ownConfirmed({ deleted_at: "2026-09-23T10:01:00Z", body: null, pieces: null } as never), isEditing: true }, null);
+
+            expect(w.find("[data-testid='message-editor']").exists()).toBe(false);
+            expect(w.text()).toContain("This message was deleted.");
+        });
+    });
 
     test.each([["a direct message", false], ["a channel", true]] as const)("takes the text's place in %s, loaded with the body and its mention as a chip", async (_kind, isChannel) => {
         const w = editing({ message: lineup, isChannel });

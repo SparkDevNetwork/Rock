@@ -31,17 +31,18 @@
 // stored with its answer lost; changed words are a new message under a new key. Once stopped,
 // nothing more is sent, a wait to send again sends nothing, and no answer still on its way
 // reaches the screen.
-import { computed, onBeforeUnmount, reactive, Ref, watch } from "vue";
+import { onBeforeUnmount, reactive, Ref, watch } from "vue";
 import { AttachmentItem, ChatError, ChatPerson, DisplayPiece, FailureWords, isFileItem, isGifItem, MessageBlock, PendingMessage, QuotedMessage, QuoteKind, RoomKind, SidebarRow, TimelineMessage } from "../types.partial";
 import { sendingQuietMs, sentHoldMs } from "../feedLayout.partial";
 import { tokenDuration } from "../ui/brand.partial";
 import { failureWords, finalRefusals, finalWords, inRoomKind, isConnectionCause, isRefusedForGood, messageForError, readOnlySentence } from "../errors.partial";
 import { Timelines } from "./useHistory.partial";
-import { sendKey } from "../heldMessage.partial";
+import { maskHeld, MessageMask, sendKey } from "../heldMessage.partial";
+import { layOnQuote } from "../revisions.partial";
 import type { MessageMotion } from "../messageMotion.partial";
 import { ChatSettings } from "./useSession.partial";
-import type { Drafts } from "./useDrafts.partial";
-import { quoteKey } from "./useMessageActions.partial";
+import { Drafts, draftWords, joined } from "./useDrafts.partial";
+import { KeptEdit, quoteKey } from "./useMessageActions.partial";
 
 /** What Rock's Join door answers. */
 export type JoinResult = {
@@ -246,6 +247,67 @@ export function isOwnedByConversation(row: PendingMessage, openThreadRootId: num
     return isInConversation(row) && (openThreadRootId === null || row.parentId !== openThreadRootId);
 }
 
+/** The person's own words that chat could not place, for one notice to give back. */
+export type WordsBack = {
+    sentence: string;
+
+    /** All of them as they read, oldest first; blank for files alone. */
+    words: string;
+};
+
+/** How much of a message its notice shows, enough to know it by. */
+const knownByLength = 32;
+
+/** What a person wrote that a notice tells of. */
+export type OwnWords = "message" | "edit";
+
+/** One message or edit by its first words, or several by their number. */
+function named(what: OwnWords, texts: string[]): string {
+    if (texts.length > 1) {
+        return `${texts.length} ${what}s`;
+    }
+    const text = texts[0].replace(/\s+/g, " ").trim();
+    // by whole characters, so an emoji is never cut in two, and by whole words where there are any
+    const characters = Array.from(text);
+    const start = characters.length > knownByLength ? `${characters.slice(0, knownByLength + 1).join("").replace(/\s\S*$/, "")}…` : text;
+    return start ? `your ${what} “${start}”` : `your ${what}`;
+}
+
+/** What a send or an edit says that reached the platform after its room was lost to the person. */
+export function placedSentence(what: OwnWords, words: string): string {
+    return capitalized(`${named(what, [words])} was ${what === "message" ? "sent" : "saved"}.`);
+}
+
+function capitalized(sentence: string): string {
+    return sentence.charAt(0).toUpperCase() + sentence.slice(1);
+}
+
+/**
+ * What a person is told of their words whose room is lost to them, and the words themselves: their
+ * own alone, never what they quoted.
+ *
+ * @param rows Their sends there that failed, oldest first.
+ * @param edits Their edits there not saved.
+ *
+ * @returns The notice's sentence and the words, or null with nothing to give back.
+ */
+export function wordsBack(rows: PendingMessage[], edits: KeptEdit[]): WordsBack | null {
+    // A row read back from the device never heard its answer, whatever it is refused for since.
+    const isAnswered = (row: PendingMessage): boolean => row.startedAt !== undefined && row.errorCode !== null && !isConnectionCause({ code: row.errorCode, severity: "failed" });
+    const sent = rows.map(row => ({ words: draftWords(row.body, row.mentions ?? []), isKnown: isAnswered(row) }));
+    const changed = edits.map(edit => ({ words: draftWords(edit.text, edit.pieces ?? []), isKnown: !edit.isUnsure }));
+    const wordsOf = (some: typeof sent, isKnown: boolean): string[] => some.filter(one => one.isKnown === isKnown).map(one => one.words);
+    const [refused, unknown, unsaved, unsure] = [wordsOf(sent, true), wordsOf(sent, false), wordsOf(changed, true), wordsOf(changed, false)];
+    const sentences = [
+        refused.length ? `${named("message", refused)} ${refused.length > 1 ? "weren't" : "wasn't"} sent.` : "",
+        unknown.length ? `couldn't confirm that ${named("message", unknown)} ${unknown.length > 1 ? "were" : "was"} sent.` : "",
+        unsaved.length ? `${named("edit", unsaved)} ${unsaved.length > 1 ? "weren't" : "wasn't"} saved.` : "",
+        unsure.length ? `couldn't confirm that ${named("edit", unsure)} ${unsure.length > 1 ? "were" : "was"} saved.` : ""
+    ].filter(sentence => sentence);
+
+    return sentences.length ? { sentence: sentences.map(capitalized).join(" "), words: joined(...[...sent, ...changed].map(one => one.words)) } : null;
+}
+
 /** What the platform's send answers. */
 export type SendResult =
     | { ok: true, id: number, createdAt: string, notice?: string | null, pieces?: DisplayPiece[] | null, blocks?: MessageBlock[] | null, attachments?: AttachmentItem[] | null }
@@ -286,6 +348,9 @@ export function lockedReason(row: Pick<SidebarRow, "can_post" | "can_post_code" 
 
     return service?.state === "read_only" ? service.banner?.trim() || readOnlySentence : null;
 }
+
+/** What stands in the reply box's place in a thread whose first message was deleted, which the platform takes no reply to. */
+export const closedThreadSentence = "The first message was deleted, so this thread takes no more replies.";
 
 /**
  * What the composer's box holds after it hands its text over. A failed ordinary send keeps its
@@ -409,7 +474,10 @@ export type SenderDependencies = {
     reupload?: (channelId: string, attachments: AttachmentItem[]) => Promise<AttachmentItem[] | null>;
 
     /** The timelines a confirmed message is put into. */
-    timelines: Pick<Timelines, "upsert" | "copies">;
+    timelines: Pick<Timelines, "upsert" | "copies" | "revisions">;
+
+    /** What the reader may see of a message, applied to the quotes rows carry. */
+    mask: MessageMask;
     threadCopy?: (channelId: string, id: number) => TimelineMessage | undefined;
 
     /** A confirmed reply, for the open thread to put in place without waiting for its live copy. */
@@ -478,6 +546,9 @@ export type SenderDependencies = {
     /** The platform refused a GIF because the church has GIFs off, which hides them at once. */
     onGifsOff?: () => void;
 
+    /** The platform's own answer that a send is stored, before any other copy of it arrived. */
+    onStored?: (row: PendingMessage) => void;
+
     /**
      * Returns a refused send to the box that supplied it and drops its pending row.
      */
@@ -505,7 +576,10 @@ export type ForwardSendResult = { ok: true } | {
     isConfirmed?: () => boolean;
 };
 
-/** How a message the person's own AI prepared went, by the platform's own answer. */
+/** Another send than the ordinary one, and the thread it answers, or null. */
+export type PreparedSend = { rootId: number | null, send: () => Promise<SendResult> };
+
+/** How words another box holds went, by the platform's own answer. */
 export type PreparedSendResult = { ok: true } | { ok: false, error: ChatError };
 
 /** The sender a shell holds. */
@@ -522,6 +596,9 @@ export type Sender = {
     /** The person's pending and failed rows in a channel, oldest first. */
     pending: (channelId: string) => PendingMessage[];
 
+    /** The failed rows of the rooms asked for, oldest first. A forward's note stays the forward dialog's. */
+    failedIn: (isAsked: (channelId: string) => boolean) => PendingMessage[];
+
     /**
      * Sends a message. Resolves true as soon as any copy of it reaches the page, or the platform
      * answers it. Blank text sends nothing. A try names the row it shares with the message's other
@@ -535,11 +612,12 @@ export type Sender = {
     sendForward: (channelId: string, note: string, originalId: number, crossing: QuoteCrossing, key?: string) => Promise<ForwardSendResult>;
 
     /**
-     * Sends the words of a message the person's own AI prepared, under the message's id. It is
-     * posted only once the platform answers so: a copy of it on the page may be other words
-     * another window sent. A refused one leaves no row, since its words go back to its own box.
+     * Sends words another box holds, under the key it keeps for them. They are posted only once the
+     * platform answers so: a copy on the page may be other words another window sent. A refused
+     * send leaves no row, since its words go back to that box. A message the person's own AI
+     * prepared names the thread it answers and the platform's own send of it.
      */
-    sendPrepared: (channelId: string, body: string, key: string, reply?: ReplyTarget) => Promise<PreparedSendResult>;
+    sendPrepared: (channelId: string, body: string, key: string, by?: PreparedSend) => Promise<PreparedSendResult>;
 
     /**
      * Sends failed rows again, one at a time and oldest first, each once the one before it is
@@ -556,6 +634,9 @@ export type Sender = {
 
     /** Drops a failed row. */
     discard: (localId: string) => void;
+
+    /** The people blocked gained someone: the quotes rows carry are masked again, in place. */
+    remask: () => void;
 
     /**
      * A copy of a message reached the page: put in a timeline, or in the open thread. One sent
@@ -595,6 +676,18 @@ export function createSender(dependencies: SenderDependencies): Sender {
     }
     const failures = reactive<{ last: SendFailureNews | null }>({ last: null });
 
+    // A row carries its own copy of the quote, since a read may replace the message it came from.
+    const { revisions } = dependencies.timelines;
+    revisions.register(dependencies.mask, (_channelId, id) => {
+        for (const row of rows) {
+            if (row.quoted?.id === id) {
+                row.quoted = layOnQuote(revisions.ledger, row.quoted);
+            }
+        }
+    },
+    // a row is the person's own words, which wait for them whatever becomes of the room
+    () => { });
+
     // The id each key's message landed under. A key in here is posted, whatever an answer still
     // on its way says: the answer may have been lost, or refused a replay of a different text.
     const landedKeys = new Map<string, number>();
@@ -614,7 +707,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
      * Sends a row's text once, under its key, after a status choice of hers still being saved;
      * a stopped sender sends nothing.
      */
-    async function sendOnce(row: PendingMessage): Promise<SendResult> {
+    async function sendOnce(row: PendingMessage, send = (): Promise<SendResult> => sendRow(row)): Promise<SendResult> {
         if (isStopped) {
             return notSent;
         }
@@ -631,21 +724,26 @@ export function createSender(dependencies: SenderDependencies): Sender {
         // A send that rejects is a failure like any other, so its row ends failed with a Retry
         // and a Discard rather than sending for good.
         try {
-            // read off the row, so a retry sends the same reply the first try did
-            const reply = typeof row.parentId === "number" ? { parentId: row.parentId, isShownInChannel: row.isShownInChannel === true } : undefined;
-            if (row.quoteKind) {
-                return await dependencies.send(row.channelId, row.body, row.localId, reply, row.quotedMessageId, row.attachments, row.quoteKind);
-            }
-            if (row.attachments?.length) {
-                return await dependencies.send(row.channelId, row.body, row.localId, reply, row.quotedMessageId, row.attachments);
-            }
-            return typeof row.quotedMessageId === "number"
-                ? await dependencies.send(row.channelId, row.body, row.localId, reply, row.quotedMessageId)
-                : await dependencies.send(row.channelId, row.body, row.localId, reply);
+            return await send();
         }
         catch {
             return notSent;
         }
+    }
+
+    /** The ordinary send of a row. */
+    function sendRow(row: PendingMessage): Promise<SendResult> {
+        // read off the row, so a retry sends the same reply the first try did
+        const reply = typeof row.parentId === "number" ? { parentId: row.parentId, isShownInChannel: row.isShownInChannel === true } : undefined;
+        if (row.quoteKind) {
+            return dependencies.send(row.channelId, row.body, row.localId, reply, row.quotedMessageId, row.attachments, row.quoteKind);
+        }
+        if (row.attachments?.length) {
+            return dependencies.send(row.channelId, row.body, row.localId, reply, row.quotedMessageId, row.attachments);
+        }
+        return typeof row.quotedMessageId === "number"
+            ? dependencies.send(row.channelId, row.body, row.localId, reply, row.quotedMessageId)
+            : dependencies.send(row.channelId, row.body, row.localId, reply);
     }
 
     /**
@@ -876,6 +974,8 @@ export function createSender(dependencies: SenderDependencies): Sender {
             dependencies.timelines.upsert(row.channelId, confirmed);
         }
 
+        dependencies.onStored?.(row);
+
         // Where the timelines and the thread report what lands this has settled already; it is
         // said here too, so a send with no thread open to hold its reply still settles.
         landed(confirmed);
@@ -902,11 +1002,14 @@ export function createSender(dependencies: SenderDependencies): Sender {
     }
 
     const sender: Sender = {
+        remask: () => maskHeld(rows.flatMap(row => row.quoted ?? []), dependencies.mask),
         get hasPending() { return rows.length > 0; },
         get hasFiles() { return rows.some(row => !!row.attachments?.length); },
         hasQueued: localId => sentKeys.has(localId),
 
         pending: (channelId: string): PendingMessage[] => rows.filter(row => row.channelId === channelId),
+
+        failedIn: isAsked => failedSends(rows).filter(row => row.quoteKind !== "forward" && isAsked(row.channelId)),
 
         send: async (channelId: string, body: string, attempt?: SendTry, reply?: ReplyTarget, quotedMessageId?: number, attachments?: AttachmentItem[], crossing?: QuoteCrossing, onQueued?: () => void): Promise<boolean> => {
             // files alone are a message, and so is a message carried from another room; blank text alone is nothing
@@ -938,10 +1041,12 @@ export function createSender(dependencies: SenderDependencies): Sender {
             }
             dependencies.motion.sent(localId, quoteKey(channelId, reply?.parentId));
 
-            // Keep the box's original so a pending quote follows its changes. A crossing
-            // carries the preview frozen when the person chose it.
-            const taken = typeof quotedMessageId === "number" && !crossing ? dependencies.quoteTaken?.(channelId, reply?.parentId) : undefined;
-            const quoted = crossing?.quoted ?? (taken && taken.id === quotedMessageId ? computed(() => quotePreview(taken)) : undefined);
+            // The box's original comes back with the words. A crossing carries the preview frozen
+            // when the person chose it.
+            const inBox = typeof quotedMessageId === "number" ? dependencies.quoteTaken?.(channelId, reply?.parentId) : undefined;
+            const taken = inBox?.id === quotedMessageId ? inBox : undefined;
+            const preview = crossing?.quoted ?? (taken ? quotePreview(taken) : undefined);
+            const quoted = preview && layOnQuote(revisions.ledger, preview);
             const mentions = dependencies.mentionsTyped?.(channelId, reply?.parentId) ?? [];
 
             rows.push(reactive({
@@ -952,6 +1057,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
                 errorCode: null,
                 startedAt: Date.now(),
                 ...(quoted ? { quoted } : {}),
+                ...(taken ? { quotedMessage: taken } : {}),
                 // A forward supplies its own key even on the first try.
                 ...(attempt && !attempt.opening && crossing?.kind !== "forward" ? { isFirstMessage: true } : {}),
                 ...(reply ? { parentId: reply.parentId, isShownInChannel: reply.isShownInChannel } : {}),
@@ -1007,7 +1113,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
             };
         },
 
-        sendPrepared: async (channelId, body, key, reply) => {
+        sendPrepared: async (channelId, body, key, by) => {
             const localId = sendKey(key);
             if (isStopped || !localId) {
                 return notSent;
@@ -1017,17 +1123,17 @@ export function createSender(dependencies: SenderDependencies): Sender {
                 localId, channelId, body,
                 status: "sending", errorCode: null, startedAt: Date.now(),
                 isPrepared: true,
-                ...(reply ? { parentId: reply.parentId, isShownInChannel: reply.isShownInChannel } : {})
+                ...(typeof by?.rootId === "number" ? { parentId: by.rootId, isShownInChannel: false } : {})
             });
-            dependencies.motion.sent(localId, quoteKey(channelId, reply?.parentId));
+            dependencies.motion.sent(localId, quoteKey(channelId, by?.rootId ?? undefined));
             rows.push(row);
             sentKeys.add(localId);
             await retrying.get(channelId);
 
-            let result = await sendOnce(row);
+            let result = await sendOnce(row, by?.send);
             // Posted, with its answer lost: asked again, the platform says whether these were the words.
             if (!result.ok && isConnectionCause(result.error) && landedKeys.has(localId)) {
-                result = await sendOnce(row);
+                result = await sendOnce(row, by?.send);
             }
             if (isStopped) {
                 return notSent;

@@ -236,6 +236,7 @@ function setup(options: { isCampusLimited?: boolean } = {}): Setup {
         },
         channels,
         activeChannelId: () => active.value,
+        isReadInDoubt: () => false,
         isCampusLimited: options.isCampusLimited ?? false,
         notify: notice => toasts.push(notice),
         announce: (text, politeness) => said.push({ text, isAssertive: politeness === "assertive" })
