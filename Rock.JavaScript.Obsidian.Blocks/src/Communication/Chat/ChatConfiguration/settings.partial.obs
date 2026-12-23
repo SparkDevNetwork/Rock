@@ -28,7 +28,7 @@
                          :rules="isAddressChanged ? 'required' : ''"
                          :disabled="isLocked">
                     <template #inputGroupPrepend>
-                        <span class="input-group-addon text-truncate" style="max-width: 60%;" :title="configuration.chatAddressRoot ?? undefined">{{ configuration.chatAddressRoot }}</span>
+                        <span class="input-group-addon text-truncate" style="max-width: 45vw;" :title="configuration.chatAddressRoot ?? undefined">{{ configuration.chatAddressRoot }}</span>
                     </template>
                 </TextBox>
                 <NotificationBox v-if="isFirstAddressOffered" class="chat-configuration-address-free" :alertType="AlertType.Info">

@@ -6,7 +6,7 @@
             <span v-if="manifestLastRefreshedText" class="label label-default">{{ manifestLastRefreshedText }}</span>
         </template>
 
-        <p>Your ministry does more than manage data. Spark Connected Services lets you extend Rock RMS with the additional tools your organization needs, without adding to your team's workload. Connect Rock to the services your church needs, all working directly within Rock, so your data stays in one place and your team doesn't have to learn a new system or juggle logins.</p>
+        <p>Your ministry does more than manage data. Spark Connected Services lets you extend Rock RMS with the additional tools your organization needs, without adding to your team's workload. Connect Rock to the services your organization needs, all working directly within Rock, so your data stays in one place and your team doesn't have to learn a new system or juggle logins.</p>
 
         <p>The result: fewer manual tasks, cleaner data, and more time for what matters most, ministry.</p>
 
@@ -88,14 +88,17 @@
                     </div>
                 </template>
             </DisplayCard>
+        </template>
 
+        <template v-if="isRockIntelligenceVisible || isChatVisible">
             <h4>Services</h4>
 
             <RockIntelligence v-if="isRockIntelligenceVisible"
                               v-model:configuration="rockIntelligenceConfiguration" />
 
             <Chat v-if="isChatVisible"
-                  v-model:configuration="chatConfiguration" />
+                  v-model:configuration="chatConfiguration"
+                  :billing="billing" />
         </template>
     </Panel>
 </template>
@@ -129,6 +132,7 @@
     import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
     import Panel from "@Obsidian/Controls/panel.obs";
     import Chat from "./SparkConnectedServices/chat.partial.obs";
+    import { ChatCardBilling } from "./SparkConnectedServices/chatViewModel.partial";
     import RockIntelligence from "./SparkConnectedServices/rockIntelligence.partial.obs";
     import { useConfigurationValues, useInvokeBlockAction } from "@Obsidian/Utility/block";
     import { alert } from "@Obsidian/Utility/dialogs";
@@ -228,8 +232,22 @@
         return isCreditCardValid.value || !!rockIntelligenceConfiguration.value;
     });
 
+    const isChatSetUp = computed((): boolean => {
+        return !!chatConfiguration.value?.state && chatConfiguration.value.state !== "NotSetUp";
+    });
+
+    const billing = computed((): ChatCardBilling => {
+        return {
+            isReachable: !config.isOrganizationInvalid && !!config.creditCardSummary,
+            isCardOnFile: config.creditCardSummary?.isCardOnFile === true,
+            isCardExpired: config.creditCardSummary?.isCardExpired === true
+        };
+    });
+
     const isChatVisible = computed((): boolean => {
-        return isCreditCardValid.value || chatConfiguration.value?.isEnabled === true;
+        // Chat's own state comes from Rock, so the card is there whatever Spark answers. Only an
+        // organization that has yet to be linked is told that first, and nothing else.
+        return !config.isOrganizationInvalid || isChatSetUp.value;
     });
 
     // #endregion

@@ -57,7 +57,7 @@ const jestWorkers = '--maxWorkers=4';
 // The chat specs as globs, the same set the full run names by folder below, so a run that picks
 // the specs related to a change keeps to them: a related spec anywhere else is upstream Rock's,
 // which neither run reaches.
-const chatSpecGlobs = ['**/tests/Communication/Chat/**/?(*.)+(spec|test).ts', '**/tests/Administration/sparkConnectedServices?(*.)+(spec|test).ts'];
+const chatSpecGlobs = ['**/tests/Communication/Chat/**/?(*.)+(spec|test).ts', '**/tests/Administration/sparkConnectedServices?(*.)+(spec|test).ts', '**/tests/Administration/chatCard?(*.)+(spec|test).ts'];
 
 // What every spec runs with: a change to one of these can fail any spec, and jest traces no spec
 // back to it.
@@ -123,7 +123,7 @@ const typeGate = {
 const clientTestsGate = {
   name: 'client tests',
   cmd: 'npx',
-  args: ['jest', jestWorkers, 'tests/Communication/Chat', 'tests/Administration/sparkConnectedServices'],
+  args: ['jest', jestWorkers, 'tests/Communication/Chat', 'tests/Administration/sparkConnectedServices', 'tests/Administration/chatCard'],
   cwd: clientProject,
   shell: true,
 };
