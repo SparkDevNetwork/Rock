@@ -1883,14 +1883,6 @@ public partial class PersonSessionService
         var cookieValue = requestContext.GetCookieValue( AuthCookieName );
         if ( cookieValue.IsNullOrWhiteSpace() )
         {
-            // A browser drops a cookie that has run out by itself, so this is how most sign-ins that
-            // expire arrive. A visit from another site is no such sign: where the auth cookie is set
-            // to SameSite Strict, the browser holds it back from that one request alone.
-            if ( !requestContext.GetHeader( "Sec-Fetch-Site" ).Contains( "cross-site", StringComparer.OrdinalIgnoreCase ) )
-            {
-                ReleaseAlerts( requestContext, () => null );
-            }
-
             return null;
         }
 
@@ -2254,7 +2246,9 @@ public partial class PersonSessionService
     /// <summary>
     /// Takes the browser out of chat's alerts, which show a person's messages
     /// with no page open. The mark of who was signed in stays, since the same
-    /// person's drafts are kept by it and nobody else has signed in.
+    /// person's drafts are kept by it and nobody else has signed in. Where nobody
+    /// can say whose alerts they are, only a page that renders can end them, and
+    /// it knows of them by the push cookie, so the cookie is left for it.
     /// </summary>
     private void ReleaseAlerts( RockRequestContext requestContext, Func<int?> readOwner )
     {
@@ -2270,8 +2264,12 @@ public partial class PersonSessionService
         }
         catch ( Exception ex )
         {
-            // Without its owner the browser still lets go; only the platform's own row is left.
             ExceptionLogService.LogException( ex );
+        }
+
+        if ( !owner.HasValue )
+        {
+            return;
         }
 
         try
@@ -2642,7 +2640,7 @@ public partial class PersonSessionService
         var userData = Authorization.GetUserData( ticket );
         if ( userData?.IsImpersonated == true )
         {
-            RejectAuthCookie( requestContext, () => null );
+            ExpireAuthCookie( requestContext );
             return null;
         }
 
@@ -2669,7 +2667,7 @@ public partial class PersonSessionService
         var userLogin = new UserLoginService( rockContext ).GetByUserName( ticket.Name );
         if ( userLogin == null )
         {
-            RejectAuthCookie( requestContext, () => null );
+            ExpireAuthCookie( requestContext );
             return null;
         }
 

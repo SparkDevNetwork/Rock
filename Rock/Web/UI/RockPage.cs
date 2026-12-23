@@ -1975,6 +1975,8 @@ namespace Rock.Web.UI
         {
             base.OnLoadComplete( e );
 
+            ChatSessionHelper.ReleaseAlertsOfNobody( RequestContext );
+
             // Sign-out can finish on a page without a chat block, including after a redirect.
             if ( GetCookie( ChatSessionHelper.DismissCookieName )?.Value == "1" )
             {

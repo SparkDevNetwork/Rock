@@ -3726,9 +3726,30 @@ public class PersonSessionServiceTests
     [DataRow( "ended by an administrator", 42 )]
     [DataRow( "cookie past its timeout", 42 )]
     [DataRow( "refused by its issue date", 42 )]
-    [DataRow( "session no longer there", null )]
-    [DataRow( "the browser dropped the cookie", null )]
-    public void ResolveSessionForRequest_SignInIsOver_LetsGoOfTheBrowsersAlerts( string end, int? owner )
+    public void ResolveSessionForRequest_SignInIsOver_LetsGoOfTheBrowsersAlerts( string end, int owner )
+    {
+        var (response, started) = ResolveWithAlerts( end );
+
+        AssertAlertsLetGo( response, started, owner );
+    }
+
+    /// <summary>
+    /// Where nobody can say whose sign-in it was, the push cookie is the only trace of the alerts,
+    /// so an answer that may run no script does not use it up.
+    /// </summary>
+    [TestMethod]
+    [DataRow( "session no longer there" )]
+    [DataRow( "the browser dropped the cookie" )]
+    public void ResolveSessionForRequest_SignInIsOverAndNobodyKnowsWhose_LeavesTheAlertsToAPage( string end )
+    {
+        var (response, started) = ResolveWithAlerts( end );
+
+        Assert.IsFalse( response.RemovedCookies.Any( c => c.Name == ChatSessionHelper.PushCookieName ), "the only trace is kept" );
+        Assert.HasCount( 0, response.AddedCookies );
+        Assert.HasCount( 0, started );
+    }
+
+    private static (TrackingResponseContext Response, List<(int PersonId, string Token)> Started) ResolveWithAlerts( string end )
     {
         using var scope = TestHelper.CreateScopedRockApp();
         var rockContext = scope.App.CreateRockContext();
@@ -3775,28 +3796,38 @@ public class PersonSessionServiceTests
         var response = new TrackingResponseContext();
         Assert.IsNull( service.ResolveSessionForRequest( BuildRequestContext( cookies, response ) ) );
 
-        AssertAlertsLetGo( response, started, owner );
+        return (response, started);
     }
 
     /// <summary>
-    /// A request that brings no auth cookie because it came from another site says nothing of
-    /// whether the person is signed in, so their alerts are left alone.
+    /// A page that renders with nobody signed in runs the script that ends the browser's alerts,
+    /// so it alone uses the push cookie up. A visit from another site may hold the auth cookie
+    /// back, and a cookie Rock could not read may be another site's, so neither says that the
+    /// sign-in is over.
     /// </summary>
     [TestMethod]
-    [DataRow( "cross-site", false )]
-    [DataRow( "none", true )]
-    [DataRow( "same-origin", true )]
-    public void ResolveSessionForRequest_NoCookieFromAnotherSite_KeepsTheAlerts( string fetchSite, bool isLetGo )
+    [DataRow( "none", false, true )]
+    [DataRow( "same-origin", false, true )]
+    [DataRow( null, false, true )]
+    [DataRow( "cross-site", false, false )]
+    [DataRow( "none", true, false )]
+    public void ReleaseAlertsOfNobody_OnlyAPageWithNobodySignedInLetsGo( string fetchSite, bool hasAuthCookie, bool isLetGo )
     {
         using var scope = TestHelper.CreateScopedRockApp();
-        var service = new PersonSessionService( scope.App.CreateRockContext() ) { StartPushUnregister = ( id, token ) => { } };
         var response = new TrackingResponseContext();
         var cookies = new Dictionary<string, string> { [ChatSessionHelper.PushCookieName] = "fcm%3Adevice" };
+        if ( hasAuthCookie )
+        {
+            cookies[PersonSessionService.AuthCookieName] = "unread";
+        }
 
-        Assert.IsNull( service.ResolveSessionForRequest( BuildRequestContext( cookies, response, fetchSite: fetchSite ) ) );
+        var request = BuildRequestContext( cookies, response, fetchSite: fetchSite );
+        ChatSessionHelper.ReleaseAlertsOfNobody( request );
+        ChatSessionHelper.ReleaseAlertsOfNobody( request );
 
-        Assert.AreEqual( isLetGo ? 1 : 0, response.RemovedCookies.Count );
-        Assert.AreEqual( isLetGo ? 1 : 0, response.AddedCookies.Count );
+        Assert.AreEqual( isLetGo ? 1 : 0, response.RemovedCookies.Count( c => c.Name == ChatSessionHelper.PushCookieName ) );
+        Assert.AreEqual( isLetGo ? 1 : 0, response.AddedCookies.Count( c => c.Name == ChatSessionHelper.DismissCookieName ) );
+        Assert.AreEqual( isLetGo ? "no-store" : null, response.Headers.GetValueOrNull( "Cache-Control" ) );
     }
 
     /// <summary>
@@ -3825,14 +3856,15 @@ public class PersonSessionServiceTests
     }
 
     /// <summary>
-    /// The alerts are let go of once, on the platform too where their owner is known, and the mark
-    /// that keeps the same person's drafts is left alone.
+    /// The alerts are let go of once, on the platform too, and the mark that keeps the same
+    /// person's drafts is left alone.
     /// </summary>
-    private static void AssertAlertsLetGo( TrackingResponseContext response, List<(int PersonId, string Token)> started, int? owner )
+    private static void AssertAlertsLetGo( TrackingResponseContext response, List<(int PersonId, string Token)> started, int owner )
     {
         Assert.AreEqual( 1, response.RemovedCookies.Count( c => c.Name == ChatSessionHelper.PushCookieName && c.Path == "/" ), "the browser keeps no address for alerts" );
         Assert.AreEqual( 1, response.AddedCookies.Count( c => c.Name == ChatSessionHelper.DismissCookieName && c.Value == "1" ), "the next page takes the browser out of alerts" );
-        CollectionAssert.AreEqual( owner.HasValue ? new[] { (owner.Value, "fcm:device") } : new (int, string)[0], started );
+        CollectionAssert.AreEqual( new[] { (owner, "fcm:device") }, started );
+        Assert.AreEqual( "no-store", response.Headers.GetValueOrNull( "Cache-Control" ), "no cache may replay this answer's cookies to another browser" );
         Assert.IsFalse( response.RemovedCookies.Any( c => c.Name == ChatSessionHelper.SignedInCookieName ), "who was signed in is not what changed" );
     }
 
