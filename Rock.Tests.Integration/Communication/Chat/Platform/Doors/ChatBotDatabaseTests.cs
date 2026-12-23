@@ -33,6 +33,7 @@ using Rock.Model;
 using Rock.Security;
 using Rock.Tests.Integration.Communication.Chat.Platform.Sync;
 using Rock.Tests.Integration.TestFramework.Database;
+using Rock.ViewModels.Blocks.Communication.Chat.ChatBots;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatShell;
 using Rock.Web;
 using Rock.Web.Cache;
@@ -102,6 +103,93 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                     ChatDoorHelper.SetBotActive( b, viewer, false, context, rockContext ) );
                 Assert.AreEqual( "The bot could not be saved.", turnedOff.Refusal );
                 Assert.IsTrue( scene.Load( bot.Id ).IsActive );
+            }
+        }
+
+        /// <summary>
+        /// A bot's face is a photo uploaded for it. Any other file Rock holds is refused and left
+        /// as it was, since saving would keep it for good and show it to everyone in chat.
+        /// </summary>
+        [TestMethod]
+        [DataRow( Rock.SystemGuid.BinaryFiletype.PERSON_IMAGE, "image/png", true, true, DisplayName = "an uploaded photo" )]
+        [DataRow( Rock.SystemGuid.BinaryFiletype.PERSON_IMAGE, "text/plain", true, false, DisplayName = "an upload that is no image" )]
+        [DataRow( Rock.SystemGuid.BinaryFiletype.DEFAULT, "image/png", true, false, DisplayName = "an image of another file type" )]
+        [DataRow( Rock.SystemGuid.BinaryFiletype.COMMUNICATION_ATTACHMENT, "application/pdf", true, false, DisplayName = "a document" )]
+        [DataRow( Rock.SystemGuid.BinaryFiletype.PERSON_IMAGE, "image/png", false, false, DisplayName = "a photo something else already keeps" )]
+        public void ABotsFaceIsOnlyAPhotoUploadedForIt( string fileTypeGuid, string mimeType, bool isTemporary, bool isTaken )
+        {
+            using ( var scene = new BotScene() )
+            {
+                var bot = scene.AddBot( "Greeter", enrolled: true );
+                var fileGuid = Guid.NewGuid();
+                using ( var rockContext = new RockContext() )
+                {
+                    new BinaryFileService( rockContext ).Add( new BinaryFile
+                    {
+                        Guid = fileGuid,
+                        ForeignKey = scene.Doors.Fixture.ForeignKey,
+                        IsTemporary = isTemporary,
+                        BinaryFileTypeId = new BinaryFileTypeService( rockContext ).Get( fileTypeGuid.AsGuid() ).Id,
+                        FileName = "face.bin",
+                        MimeType = mimeType,
+                        DatabaseData = new BinaryFileData { Content = new byte[] { 1, 2, 3 } }
+                    } );
+                    rockContext.SaveChanges();
+                }
+
+                Func<string, BotAnswer<ChatBotBag>> save = description => scene.AsPerson( scene.RockAdministratorId, bot, ( b, viewer, context, rockContext ) =>
+                    ChatDoorHelper.SaveBot( b, viewer, "Greeter", description, true, fileGuid, context, rockContext ) );
+
+                try
+                {
+                    var saved = save( "First words" );
+                    using ( var rockContext = new RockContext() )
+                    {
+                        var file = new BinaryFileService( rockContext ).Get( fileGuid );
+                        var photoId = new PersonService( rockContext ).Get( bot.PersonId ).PhotoId;
+
+                        Assert.AreEqual( isTaken ? null : "The bot could not be saved.", saved.Refusal );
+                        Assert.AreEqual( isTaken ? file.Id : ( int? ) null, photoId );
+                        Assert.AreEqual( isTemporary && !isTaken, file.IsTemporary, "a refused file is left as it was" );
+                    }
+
+                    if ( isTaken )
+                    {
+                        Assert.IsTrue( save( "Second words" ).IsOk, "the face it already has may be saved again" );
+                    }
+                }
+                finally
+                {
+                    using ( var rockContext = new RockContext() )
+                    {
+                        rockContext.Database.ExecuteSqlCommand( "UPDATE [Person] SET [PhotoId] = NULL WHERE [Id] = @p0", bot.PersonId );
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// A post keeps the name of whoever made it when a colleague edits it.
+        /// </summary>
+        [TestMethod]
+        public void APostAColleagueEditsStillNamesWhoMadeIt()
+        {
+            using ( var scene = new BotScene() )
+            {
+                var bot = scene.AddBot( "Chip", enrolled: true );
+                var channel = scene.Doors.Fixture.AddChannel( scene.Doors.Fixture.SharedGroupTypeId, "General" );
+                var ann = scene.Doors.AddChatPerson( "Ann" );
+                var ben = scene.Doors.AddChatPerson( "Ben" );
+                scene.AllowPost( bot, ann );
+                scene.AllowPost( bot, ben );
+
+                var made = scene.AsPerson( ann, bot, ( b, person, context, rockContext ) => ChatDoorHelper.PostAsBot( b, person, channel, "hello", context, rockContext ) );
+                Assert.IsTrue( made.IsOk, made.Refusal );
+                var edited = scene.AsPerson( ben, bot, ( b, person, context, rockContext ) => ChatDoorHelper.EditBotPost( b, person, 1, "hello all", context, rockContext ) );
+
+                Assert.IsTrue( edited.IsOk, edited.Refusal );
+                Assert.AreEqual( made.Value.Poster.Name, edited.Value.Poster.Name );
+                StringAssert.Contains( edited.Value.Poster.Name, "Ann" );
             }
         }
 
